@@ -1,0 +1,1633 @@
+{
+  "schema_version": "1.0",
+  "project_info": {
+    "project_name": "Nhà phố dân dụng 4 tầng",
+    "location": "TP. Hồ Chí Minh",
+    "client_name": "",
+    "engineer_name": "",
+    "wind_zone": "II",
+    "terrain_category": "C",
+    "importance_class": "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)",
+    "created_at": "2026-11-24 16:17",
+    "materials": {
+      "concrete_grade": "B25",
+      "lean_concrete_grade": "B7.5",
+      "main_rebar_grade": "CB400-V",
+      "slab_rebar_grade": "CB300-V",
+      "stirrup_rebar_grade": "CB240-T"
+    },
+    "grid": {
+      "x_spans_m": [
+        4.5
+      ],
+      "y_spans_m": [
+        4.2,
+        4.0,
+        4.5,
+        3.8
+      ]
+    },
+    "soil": {
+      "foundation_type": "Móng cọc ép",
+      "soil_bearing_R0_kPa": 120.0,
+      "foundation_depth_m": 1.5,
+      "pile_section_mm": 250,
+      "pile_capacity_kN": 400.0
+    },
+    "walls": [],
+    "preliminary": {
+      "slab_h_mm": 120,
+      "main_beam_b_mm": 200,
+      "main_beam_h_mm": 450,
+      "sec_beam_b_mm": 200,
+      "sec_beam_h_mm": 400,
+      "col_b_mm": 200,
+      "col_h_mm": 300
+    },
+    "foundation_prelim_dims": {
+      "DC-1-A": [
+        2,
+        700
+      ],
+      "DC-1-B": [
+        2,
+        700
+      ],
+      "DC-1-C": [
+        2,
+        700
+      ],
+      "DC-1-D": [
+        2,
+        700
+      ],
+      "DC-1-E": [
+        2,
+        700
+      ],
+      "DC-2-A": [
+        2,
+        700
+      ],
+      "DC-2-B": [
+        2,
+        700
+      ],
+      "DC-2-C": [
+        2,
+        700
+      ],
+      "DC-2-D": [
+        2,
+        700
+      ],
+      "DC-2-E": [
+        2,
+        700
+      ]
+    },
+    "stories": [
+      {
+        "name": "Tầng Trệt",
+        "height_m": 3.8,
+        "usage": "A1_PHONG_O",
+        "is_roof": false,
+        "front_cantilever_m": 0.0,
+        "rear_cantilever_m": 0.0,
+        "front_cantilever_h_mm": 120,
+        "rear_cantilever_h_mm": 120,
+        "bay_modes": {
+          "0-0": "Sàn chính",
+          "0-1": "Sàn chính",
+          "0-2": "Sàn chính",
+          "0-3": "Sàn chính"
+        },
+        "bay_thickness_mm": {
+          "0-1": 100,
+          "0-2": 100,
+          "0-3": 100,
+          "0-0": 100
+        },
+        "column_sections": {
+          "1-A": [
+            200,
+            200
+          ],
+          "1-B": [
+            200,
+            250
+          ],
+          "1-C": [
+            200,
+            300
+          ],
+          "1-D": [
+            200,
+            250
+          ],
+          "1-E": [
+            200,
+            200
+          ],
+          "2-A": [
+            200,
+            200
+          ],
+          "2-B": [
+            200,
+            250
+          ],
+          "2-C": [
+            200,
+            300
+          ],
+          "2-D": [
+            200,
+            250
+          ],
+          "2-E": [
+            200,
+            200
+          ]
+        },
+        "beams": [
+          {
+            "beam_id": "BX-A-0",
+            "label": "DC-A(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 0.0,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-B-0",
+            "label": "DC-B(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-C-0",
+            "label": "DC-C(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-D-0",
+            "label": "DC-D(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-E-0",
+            "label": "DC-E(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 16.5,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-0",
+            "label": "DD-1(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 0.0,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-1",
+            "label": "DD-1(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 0.0,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-2",
+            "label": "DD-1(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 0.0,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-3",
+            "label": "DD-1(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 0.0,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-0",
+            "label": "DD-2(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-1",
+            "label": "DD-2(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-2",
+            "label": "DD-2(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-3",
+            "label": "DD-2(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          }
+        ],
+        "walls": [
+          {
+            "segment_id": "X-A-0",
+            "direction": "X",
+            "axis_label": "A",
+            "span_index": 0,
+            "span_name": "Trục A (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.5,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-B-0",
+            "direction": "X",
+            "axis_label": "B",
+            "span_index": 0,
+            "span_name": "Trục B (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 0,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-C-0",
+            "direction": "X",
+            "axis_label": "C",
+            "span_index": 0,
+            "span_name": "Trục C (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 0,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-D-0",
+            "direction": "X",
+            "axis_label": "D",
+            "span_index": 0,
+            "span_name": "Trục D (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 0,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-E-0",
+            "direction": "X",
+            "axis_label": "E",
+            "span_index": 0,
+            "span_name": "Trục E (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.2,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-0",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 0,
+            "span_name": "Trục 1 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-1",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 1,
+            "span_name": "Trục 1 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-2",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 2,
+            "span_name": "Trục 1 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-3",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 3,
+            "span_name": "Trục 1 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-0",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 0,
+            "span_name": "Trục 2 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-1",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 1,
+            "span_name": "Trục 2 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-2",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 2,
+            "span_name": "Trục 2 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-3",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 3,
+            "span_name": "Trục 2 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          }
+        ]
+      },
+      {
+        "name": "Lầu 1",
+        "height_m": 3.4,
+        "usage": "A1_PHONG_O",
+        "is_roof": false,
+        "front_cantilever_m": 0.0,
+        "rear_cantilever_m": 0.0,
+        "front_cantilever_h_mm": 120,
+        "rear_cantilever_h_mm": 120,
+        "bay_modes": {
+          "0-0": "Sàn chính",
+          "0-1": "Sàn chính",
+          "0-2": "Sàn chính",
+          "0-3": "Sàn chính"
+        },
+        "bay_thickness_mm": {
+          "0-1": 100,
+          "0-2": 120,
+          "0-3": 100,
+          "0-0": 110
+        },
+        "column_sections": {
+          "1-A": [
+            200,
+            200
+          ],
+          "1-B": [
+            200,
+            200
+          ],
+          "1-C": [
+            200,
+            200
+          ],
+          "1-D": [
+            200,
+            200
+          ],
+          "1-E": [
+            200,
+            200
+          ],
+          "2-A": [
+            200,
+            200
+          ],
+          "2-B": [
+            200,
+            200
+          ],
+          "2-C": [
+            200,
+            200
+          ],
+          "2-D": [
+            200,
+            200
+          ],
+          "2-E": [
+            200,
+            200
+          ]
+        },
+        "beams": [
+          {
+            "beam_id": "BX-A-0",
+            "label": "DC-A(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 0.0,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-B-0",
+            "label": "DC-B(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-C-0",
+            "label": "DC-C(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-D-0",
+            "label": "DC-D(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-E-0",
+            "label": "DC-E(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 16.5,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-0",
+            "label": "DD-1(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 0.0,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-1",
+            "label": "DD-1(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 0.0,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-2",
+            "label": "DD-1(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 0.0,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-3",
+            "label": "DD-1(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 0.0,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-0",
+            "label": "DD-2(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-1",
+            "label": "DD-2(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-2",
+            "label": "DD-2(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-3",
+            "label": "DD-2(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          }
+        ],
+        "walls": [
+          {
+            "segment_id": "X-A-0",
+            "direction": "X",
+            "axis_label": "A",
+            "span_index": 0,
+            "span_name": "Trục A (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.3,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-B-0",
+            "direction": "X",
+            "axis_label": "B",
+            "span_index": 0,
+            "span_name": "Trục B (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 100,
+            "opening_ratio": 0.15,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-C-0",
+            "direction": "X",
+            "axis_label": "C",
+            "span_index": 0,
+            "span_name": "Trục C (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 100,
+            "opening_ratio": 0.15,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-D-0",
+            "direction": "X",
+            "axis_label": "D",
+            "span_index": 0,
+            "span_name": "Trục D (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 100,
+            "opening_ratio": 0.15,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-E-0",
+            "direction": "X",
+            "axis_label": "E",
+            "span_index": 0,
+            "span_name": "Trục E (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.3,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-0",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 0,
+            "span_name": "Trục 1 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-1",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 1,
+            "span_name": "Trục 1 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-2",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 2,
+            "span_name": "Trục 1 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-3",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 3,
+            "span_name": "Trục 1 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-0",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 0,
+            "span_name": "Trục 2 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-1",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 1,
+            "span_name": "Trục 2 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-2",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 2,
+            "span_name": "Trục 2 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-3",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 3,
+            "span_name": "Trục 2 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          }
+        ]
+      },
+      {
+        "name": "Lầu 2",
+        "height_m": 3.4,
+        "usage": "A1_PHONG_O",
+        "is_roof": false,
+        "front_cantilever_m": 0.0,
+        "rear_cantilever_m": 0.0,
+        "front_cantilever_h_mm": 120,
+        "rear_cantilever_h_mm": 120,
+        "bay_modes": {
+          "0-0": "Sàn chính",
+          "0-1": "Sàn chính",
+          "0-2": "Sàn chính",
+          "0-3": "Sàn chính"
+        },
+        "bay_thickness_mm": {
+          "0-1": 100,
+          "0-2": 120,
+          "0-3": 100,
+          "0-0": 110
+        },
+        "column_sections": {
+          "1-A": [
+            200,
+            200
+          ],
+          "1-B": [
+            200,
+            200
+          ],
+          "1-C": [
+            200,
+            200
+          ],
+          "1-D": [
+            200,
+            200
+          ],
+          "1-E": [
+            200,
+            200
+          ],
+          "2-A": [
+            200,
+            200
+          ],
+          "2-B": [
+            200,
+            200
+          ],
+          "2-C": [
+            200,
+            200
+          ],
+          "2-D": [
+            200,
+            200
+          ],
+          "2-E": [
+            200,
+            200
+          ]
+        },
+        "beams": [
+          {
+            "beam_id": "BX-A-0",
+            "label": "DC-A(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 0.0,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-B-0",
+            "label": "DC-B(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-C-0",
+            "label": "DC-C(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-D-0",
+            "label": "DC-D(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-E-0",
+            "label": "DC-E(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 16.5,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-0",
+            "label": "DD-1(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 0.0,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-1",
+            "label": "DD-1(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 0.0,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-2",
+            "label": "DD-1(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 0.0,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-3",
+            "label": "DD-1(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 0.0,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-0",
+            "label": "DD-2(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-1",
+            "label": "DD-2(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-2",
+            "label": "DD-2(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-3",
+            "label": "DD-2(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          }
+        ],
+        "walls": [
+          {
+            "segment_id": "X-A-0",
+            "direction": "X",
+            "axis_label": "A",
+            "span_index": 0,
+            "span_name": "Trục A (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.3,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-B-0",
+            "direction": "X",
+            "axis_label": "B",
+            "span_index": 0,
+            "span_name": "Trục B (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 100,
+            "opening_ratio": 0.15,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-C-0",
+            "direction": "X",
+            "axis_label": "C",
+            "span_index": 0,
+            "span_name": "Trục C (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 100,
+            "opening_ratio": 0.15,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-D-0",
+            "direction": "X",
+            "axis_label": "D",
+            "span_index": 0,
+            "span_name": "Trục D (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 100,
+            "opening_ratio": 0.15,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-E-0",
+            "direction": "X",
+            "axis_label": "E",
+            "span_index": 0,
+            "span_name": "Trục E (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.3,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-0",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 0,
+            "span_name": "Trục 1 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-1",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 1,
+            "span_name": "Trục 1 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-2",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 2,
+            "span_name": "Trục 1 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-3",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 3,
+            "span_name": "Trục 1 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-0",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 0,
+            "span_name": "Trục 2 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-1",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 1,
+            "span_name": "Trục 2 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-2",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 2,
+            "span_name": "Trục 2 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-3",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 3,
+            "span_name": "Trục 2 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          }
+        ]
+      },
+      {
+        "name": "Tầng Tum / Mái",
+        "height_m": 3.2,
+        "usage": "I1_SAN_THUONG",
+        "is_roof": true,
+        "front_cantilever_m": 0.0,
+        "rear_cantilever_m": 0.0,
+        "front_cantilever_h_mm": 120,
+        "rear_cantilever_h_mm": 120,
+        "bay_modes": {
+          "0-0": "Sân thượng",
+          "0-1": "Sân thượng",
+          "0-2": "Sân thượng",
+          "0-3": "Sân thượng"
+        },
+        "bay_thickness_mm": {
+          "0-1": 100,
+          "0-2": 120,
+          "0-3": 100,
+          "0-0": 110
+        },
+        "column_sections": {
+          "1-A": [
+            200,
+            200
+          ],
+          "1-B": [
+            200,
+            200
+          ],
+          "1-C": [
+            200,
+            200
+          ],
+          "1-D": [
+            200,
+            200
+          ],
+          "1-E": [
+            200,
+            200
+          ],
+          "2-A": [
+            200,
+            200
+          ],
+          "2-B": [
+            200,
+            200
+          ],
+          "2-C": [
+            200,
+            200
+          ],
+          "2-D": [
+            200,
+            200
+          ],
+          "2-E": [
+            200,
+            200
+          ]
+        },
+        "beams": [
+          {
+            "beam_id": "BX-A-0",
+            "label": "DC-A(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 0.0,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-B-0",
+            "label": "DC-B(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-C-0",
+            "label": "DC-C(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-D-0",
+            "label": "DC-D(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BX-E-0",
+            "label": "DC-E(1-2)",
+            "beam_type": "Dầm chính",
+            "x1_m": 0.0,
+            "y1_m": 16.5,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 450,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-0",
+            "label": "DD-1(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 0.0,
+            "x2_m": 0.0,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-1",
+            "label": "DD-1(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 4.2,
+            "x2_m": 0.0,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-2",
+            "label": "DD-1(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 8.2,
+            "x2_m": 0.0,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-1-3",
+            "label": "DD-1(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 0.0,
+            "y1_m": 12.7,
+            "x2_m": 0.0,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-0",
+            "label": "DD-2(A-B)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 0.0,
+            "x2_m": 4.5,
+            "y2_m": 4.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-1",
+            "label": "DD-2(B-C)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 4.2,
+            "x2_m": 4.5,
+            "y2_m": 8.2,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-2",
+            "label": "DD-2(C-D)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 8.2,
+            "x2_m": 4.5,
+            "y2_m": 12.7,
+            "b_mm": 200,
+            "h_mm": 400,
+            "active": true,
+            "is_secondary": false
+          },
+          {
+            "beam_id": "BY-2-3",
+            "label": "DD-2(D-E)",
+            "beam_type": "Dầm dọc",
+            "x1_m": 4.5,
+            "y1_m": 12.7,
+            "x2_m": 4.5,
+            "y2_m": 16.5,
+            "b_mm": 200,
+            "h_mm": 350,
+            "active": true,
+            "is_secondary": false
+          }
+        ],
+        "walls": [
+          {
+            "segment_id": "X-A-0",
+            "direction": "X",
+            "axis_label": "A",
+            "span_index": 0,
+            "span_name": "Trục A (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-B-0",
+            "direction": "X",
+            "axis_label": "B",
+            "span_index": 0,
+            "span_name": "Trục B (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 0,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-C-0",
+            "direction": "X",
+            "axis_label": "C",
+            "span_index": 0,
+            "span_name": "Trục C (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 0,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-D-0",
+            "direction": "X",
+            "axis_label": "D",
+            "span_index": 0,
+            "span_name": "Trục D (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 0,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "X-E-0",
+            "direction": "X",
+            "axis_label": "E",
+            "span_index": 0,
+            "span_name": "Trục E (1–2)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-0",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 0,
+            "span_name": "Trục 1 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-1",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 1,
+            "span_name": "Trục 1 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-2",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 2,
+            "span_name": "Trục 1 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-1-3",
+            "direction": "Y",
+            "axis_label": "1",
+            "span_index": 3,
+            "span_name": "Trục 1 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-0",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 0,
+            "span_name": "Trục 2 (A–B)",
+            "length_m": 4.2,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-1",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 1,
+            "span_name": "Trục 2 (B–C)",
+            "length_m": 4.0,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-2",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 2,
+            "span_name": "Trục 2 (C–D)",
+            "length_m": 4.5,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          },
+          {
+            "segment_id": "Y-2-3",
+            "direction": "Y",
+            "axis_label": "2",
+            "span_index": 3,
+            "span_name": "Trục 2 (D–E)",
+            "length_m": 3.8,
+            "thickness_mm": 200,
+            "opening_ratio": 0.0,
+            "brick_type": "tuong_gach_ong_xay_vua"
+          }
+        ]
+      }
+    ]
+  },
+  "geometry": {
+    "slabs": [],
+    "beams": [],
+    "columns": []
+  },
+  "results": {
+    "slab_results": [],
+    "beam_results": [],
+    "column_results": [],
+    "foundation_results": [],
+    "stair_results": [],
+    "aux_results": [],
+    "boq_summary": {
+      "total_earthwork_m3": 0.0,
+      "total_lean_concrete_m3": 0.0,
+      "total_concrete_m3": 0.0,
+      "total_formwork_m2": 0.0,
+      "total_rebar_kg": 0.0,
+      "rebar_by_diameter_kg": {}
+    }
+  }
+}

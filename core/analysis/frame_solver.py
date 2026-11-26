@@ -1,0 +1,261 @@
+"""Bộ giải khung phẳng 2D theo phương pháp phần tử hữu hạn (độ cứng trực tiếp FEM)."""
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+import numpy as np
+
+
+@dataclass
+class FrameNode:
+    id: int
+    x_m: float
+    y_m: float
+    label: str = ""
+    restraints: Tuple[bool, bool, bool] = (False, False, False)  # (ux, uy, rz)
+
+
+@dataclass
+class FrameMember:
+    id: str
+    node_i: int
+    node_j: int
+    member_type: str       # "beam" | "column"
+    story_name: str
+    b_mm: int
+    h_mm: int
+    E_MPa: float
+    udl_kN_m: float = 0.0  # Tải phân bố đều hướng thẳng đứng xuống dưới trên dầm (kN/m)
+
+    @property
+    def area_m2(self) -> float:
+        return (self.b_mm / 1000.0) * (self.h_mm / 1000.0)
+
+    @property
+    def inertia_m4(self) -> float:
+        return (self.b_mm / 1000.0) * ((self.h_mm / 1000.0) ** 3) / 12.0
+
+    @property
+    def E_kN_m2(self) -> float:
+        return self.E_MPa * 1000.0
+
+
+@dataclass
+class MemberForceResult:
+    member_id: str
+    member_type: str
+    story_name: str
+    length_m: float
+    N_i_kN: float          # Lực dọc đầu i (>0 là nén)
+    N_j_kN: float
+    V_i_kN: float          # Lực cắt đầu i
+    V_j_kN: float          # Lực cắt đầu j
+    M_i_kNm: float         # Mô men uốn đầu i (quy ước dầm: <0 căng trên, >0 căng dưới)
+    M_j_kNm: float         # Mô men uốn đầu j
+    M_max_pos_kNm: float   # Mô men dương lớn nhất trong nhịp
+    M_min_neg_kNm: float   # Mô men âm cực trị (nhỏ nhất)
+    V_max_abs_kN: float    # |V| lớn nhất trên cấu kiện
+    N_max_comp_kN: float   # Lực nén lớn nhất
+    x_pts: List[float] = field(default_factory=list)
+    M_pts: List[float] = field(default_factory=list)
+    V_pts: List[float] = field(default_factory=list)
+    N_pts: List[float] = field(default_factory=list)
+
+
+@dataclass
+class FrameSolution:
+    combo_code: str
+    displacements: Dict[int, Tuple[float, float, float]]     # node_id -> (ux_m, uy_m, rz_rad)
+    reactions: Dict[int, Tuple[float, float, float]]         # node_id -> (Rx_kN, Ry_kN, Mz_kNm)
+    member_forces: Dict[str, MemberForceResult]
+    max_drift_mm: float
+
+
+def _local_stiffness_matrix(E: float, A: float, I: float, L: float) -> np.ndarray:
+    ea_l = E * A / L
+    ei_l3 = E * I / (L ** 3)
+    k = np.array(
+        [
+            [ea_l, 0.0, 0.0, -ea_l, 0.0, 0.0],
+            [0.0, 12 * ei_l3, 6 * ei_l3 * L, 0.0, -12 * ei_l3, 6 * ei_l3 * L],
+            [0.0, 6 * ei_l3 * L, 4 * ei_l3 * L * L, 0.0, -6 * ei_l3 * L, 2 * ei_l3 * L * L],
+            [-ea_l, 0.0, 0.0, ea_l, 0.0, 0.0],
+            [0.0, -12 * ei_l3, -6 * ei_l3 * L, 0.0, 12 * ei_l3, -6 * ei_l3 * L],
+            [0.0, 6 * ei_l3 * L, 2 * ei_l3 * L * L, 0.0, -6 * ei_l3 * L, 4 * ei_l3 * L * L],
+        ],
+        dtype=float,
+    )
+    return k
+
+
+def _transformation_matrix(c: float, s: float) -> np.ndarray:
+    t_sub = np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+    T = np.zeros((6, 6), dtype=float)
+    T[0:3, 0:3] = t_sub
+    T[3:6, 3:6] = t_sub
+    return T
+
+
+def _fixed_end_forces_local(w_perp_down: float, w_axial: float, L: float) -> np.ndarray:
+    """
+    Lực đầu phần tử ngàm cứng trong hệ tọa độ địa phương.
+    - w_perp_down > 0: tải phân bố hướng ngược chiều +y địa phương (hướng xuống với dầm ngang).
+    - w_axial > 0: tải phân bố dọc trục theo chiều +x địa phương.
+    """
+    return np.array(
+        [
+            -w_axial * L / 2.0,
+            w_perp_down * L / 2.0,
+            w_perp_down * (L ** 2) / 12.0,
+            -w_axial * L / 2.0,
+            w_perp_down * L / 2.0,
+            -w_perp_down * (L ** 2) / 12.0,
+        ],
+        dtype=float,
+    )
+
+
+def solve_frame_2d(
+    nodes: List[FrameNode],
+    members: List[FrameMember],
+    nodal_loads: Dict[int, Tuple[float, float, float]],
+    member_udls: Dict[str, float] | None = None,
+    combo_code: str = "CASE",
+    n_samples: int = 21,
+) -> FrameSolution:
+    """
+    Giải hệ khung phẳng 2D bằng phương pháp độ cứng trực tiếp.
+    - nodal_loads: {node_id: (Fx_kN, Fy_kN, Mz_kNm)} trong hệ tọa độ tổng thể (+X phải, +Y lên, +Mz ngược kim đồng hồ).
+    - member_udls: {member_id: w_kN_m} tải phân bố đều thẳng đứng hướng xuống (-Y tổng thể).
+    """
+    node_map = {n.id: idx for idx, n in enumerate(nodes)}
+    n_nodes = len(nodes)
+    n_dof = 3 * n_nodes
+
+    K_global = np.zeros((n_dof, n_dof), dtype=float)
+    F_global = np.zeros(n_dof, dtype=float)
+
+    # Đặt tải trọng nút
+    for nid, (fx, fy, mz) in nodal_loads.items():
+        idx = node_map[nid]
+        F_global[3 * idx + 0] += fx
+        F_global[3 * idx + 1] += fy
+        F_global[3 * idx + 2] += mz
+
+    elem_cache = []
+    for m in members:
+        ni = nodes[node_map[m.node_i]]
+        nj = nodes[node_map[m.node_j]]
+        dx = nj.x_m - ni.x_m
+        dy = nj.y_m - ni.y_m
+        L = float(np.hypot(dx, dy))
+        if L <= 1e-6:
+            raise ValueError(f"Phần tử {m.id} có chiều dài bằng 0.")
+        c, s = dx / L, dy / L
+
+        k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
+        T = _transformation_matrix(c, s)
+        k_glob = T.T @ k_loc @ T
+
+        w_global_down = member_udls.get(m.id, m.udl_kN_m) if member_udls is not None else m.udl_kN_m
+        # Chiếu tải thẳng đứng xuống (-Y) sang hệ địa phương
+        w_perp_down = w_global_down * c
+        w_axial = -w_global_down * s
+        f_fix_loc = _fixed_end_forces_local(w_perp_down, w_axial, L)
+        f_eq_glob = -(T.T @ f_fix_loc)
+
+        idx_i = node_map[m.node_i]
+        idx_j = node_map[m.node_j]
+        dofs = [
+            3 * idx_i,
+            3 * idx_i + 1,
+            3 * idx_i + 2,
+            3 * idx_j,
+            3 * idx_j + 1,
+            3 * idx_j + 2,
+        ]
+
+        for a in range(6):
+            F_global[dofs[a]] += f_eq_glob[a]
+            for b in range(6):
+                K_global[dofs[a], dofs[b]] += k_glob[a, b]
+
+        elem_cache.append((m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, dofs))
+
+    # Phân tách bậc tự do tự do và bị ngàm
+    fixed_dofs = []
+    for idx, n in enumerate(nodes):
+        for k_dir in range(3):
+            if n.restraints[k_dir]:
+                fixed_dofs.append(3 * idx + k_dir)
+
+    free_dofs = [d for d in range(n_dof) if d not in fixed_dofs]
+
+    U = np.zeros(n_dof, dtype=float)
+    if free_dofs:
+        K_ff = K_global[np.ix_(free_dofs, free_dofs)]
+        F_f = F_global[free_dofs]
+        U[free_dofs] = np.linalg.solve(K_ff, F_f)
+
+    # Phản lực gối tựa tại các nút bị ràng buộc
+    R_vec = K_global @ U - F_global
+    displacements: Dict[int, Tuple[float, float, float]] = {}
+    reactions: Dict[int, Tuple[float, float, float]] = {}
+    max_ux = 0.0
+
+    for idx, n in enumerate(nodes):
+        ux, uy, rz = float(U[3 * idx]), float(U[3 * idx + 1]), float(U[3 * idx + 2])
+        displacements[n.id] = (ux, uy, rz)
+        max_ux = max(max_ux, abs(ux))
+        if any(n.restraints):
+            reactions[n.id] = (
+                round(float(R_vec[3 * idx]), 2),
+                round(float(R_vec[3 * idx + 1]), 2),
+                round(float(R_vec[3 * idx + 2]), 2),
+            )
+
+    # Trích xuất nội lực chi tiết từng phần tử
+    member_forces: Dict[str, MemberForceResult] = {}
+    for m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, dofs in elem_cache:
+        u_e_glob = U[dofs]
+        f_loc = k_loc @ (T @ u_e_glob) + f_fix_loc
+
+        # Nội lực tại các điểm lấy mẫu dọc phần tử
+        xs = np.linspace(0.0, L, n_samples)
+        N_i = float(f_loc[0])          # > 0 là nén
+        N_j = float(-f_loc[3])
+        V_i = float(f_loc[1])
+        M_i_end = float(f_loc[2])
+
+        M_vals = [-M_i_end + V_i * x - 0.5 * w_perp_down * (x ** 2) for x in xs]
+        V_vals = [V_i - w_perp_down * x for x in xs]
+        N_vals = [N_i + (N_j - N_i) * (x / L) for x in xs]
+
+        member_forces[m.id] = MemberForceResult(
+            member_id=m.id,
+            member_type=m.member_type,
+            story_name=m.story_name,
+            length_m=round(L, 3),
+            N_i_kN=round(N_i, 2),
+            N_j_kN=round(N_j, 2),
+            V_i_kN=round(V_vals[0], 2),
+            V_j_kN=round(V_vals[-1], 2),
+            M_i_kNm=round(M_vals[0], 2),
+            M_j_kNm=round(M_vals[-1], 2),
+            M_max_pos_kNm=round(max(M_vals), 2),
+            M_min_neg_kNm=round(min(M_vals), 2),
+            V_max_abs_kN=round(max(abs(v) for v in V_vals), 2),
+            N_max_comp_kN=round(max(N_vals), 2),
+            x_pts=[round(float(x), 4) for x in xs],
+            M_pts=[round(float(v), 3) for v in M_vals],
+            V_pts=[round(float(v), 3) for v in V_vals],
+            N_pts=[round(float(v), 3) for v in N_vals],
+        )
+
+    return FrameSolution(
+        combo_code=combo_code,
+        displacements=displacements,
+        reactions=reactions,
+        member_forces=member_forces,
+        max_drift_mm=round(max_ux * 1000.0, 2),
+    )

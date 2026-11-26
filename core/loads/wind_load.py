@@ -1,0 +1,152 @@
+"""Tính tải trọng gió tác dụng lên công trình nhà phố dưới 7 tầng theo TCVN 2737:2023."""
+
+from dataclasses import dataclass
+from typing import Dict, List, Tuple
+
+from config.load_standards import (
+    IMPORTANCE_FACTORS,
+    WIND_CONVERSION_20Y_TO_10Y,
+    WIND_GAMMA_F,
+    WIND_ZONES_W0_DAN_M2,
+)
+from models.project_model import ProjectInfo
+
+# TCVN 2737:2023 - Bảng 8: Thông số dạng địa hình (zg, zmin, alpha, k_max)
+TERRAIN_PARAMS: Dict[str, Dict[str, float]] = {
+    "A": {"zg": 213.36, "zmin": 2.13, "alpha": 11.5, "k_max": 1.99},
+    "B": {"zg": 274.32, "zmin": 4.57, "alpha": 9.5, "k_max": 1.97},
+    "C": {"zg": 365.76, "zmin": 9.14, "alpha": 7.0, "k_max": 1.98},
+}
+
+
+@dataclass
+class StoryWindLoad:
+    story_name: str
+    elevation_m: float
+    ze_m: float
+    k_ze: float
+    c_windward: float
+    c_leeward: float
+    wk_windward_kN_m2: float
+    wk_leeward_kN_m2: float
+    wd_total_kN_m2: float
+    tributary_height_m: float
+    force_k_kN: float
+    force_d_kN: float
+
+
+def calc_equivalent_height_ze(z_m: float, total_h_m: float, width_b_m: float) -> float:
+    """Xác định độ cao tương đương ze theo Mục 10.2.4 - TCVN 2737:2023."""
+    if total_h_m <= width_b_m:
+        return total_h_m
+    if total_h_m <= 2.0 * width_b_m:
+        return width_b_m if z_m <= width_b_m else total_h_m
+    # Trường hợp h > 2b
+    if z_m <= width_b_m:
+        return width_b_m
+    if z_m >= total_h_m - width_b_m:
+        return total_h_m
+    return z_m
+
+
+def calc_k_ze(ze_m: float, terrain_category: str) -> float:
+    """Tính hệ số thay đổi áp lực gió theo độ cao và địa hình k(ze) - Bảng 8 & Công thức (4)."""
+    params = TERRAIN_PARAMS.get(terrain_category, TERRAIN_PARAMS["C"])
+    z_eff = max(ze_m, params["zmin"])
+    k_val = 2.01 * ((z_eff / params["zg"]) ** (2.0 / params["alpha"]))
+    return round(min(k_val, params["k_max"]), 4)
+
+
+def calc_aerodynamic_coeffs(h_m: float, d_m: float) -> Tuple[float, float]:
+    """
+    Nội suy hệ số khí động tường đón gió (c_D > 0) và tường hút gió (c_E < 0)
+    theo tỷ lệ h/d (Phụ lục F.4, Bảng F.4 - TCVN 2737:2023).
+    """
+    ratio = h_m / max(d_m, 0.1)
+    if ratio <= 0.25:
+        return 0.7, -0.3
+    if ratio <= 1.0:
+        t = (ratio - 0.25) / (1.0 - 0.25)
+        c_d = 0.7 + t * (0.8 - 0.7)
+        c_e = -0.3 + t * (-0.5 - (-0.3))
+        return round(c_d, 3), round(c_e, 3)
+    if ratio <= 5.0:
+        t = (ratio - 1.0) / (5.0 - 1.0)
+        c_d = 0.8
+        c_e = -0.5 + t * (-0.7 - (-0.5))
+        return round(c_d, 3), round(c_e, 3)
+    return 0.8, -0.7
+
+
+def calc_wind_loads_by_story(
+    project_info: ProjectInfo,
+    direction: str = "Y",
+    gust_factor_Gf: float = 0.85,
+    parapet_height_m: float = 1.0,
+) -> List[StoryWindLoad]:
+    """
+    Tính lực gió phân bố và lực gió tập trung tại cao trình sàn từng tầng.
+    - direction = "Y": Gió thổi vào mặt tiền/mặt hậu (bề rộng đón gió B = tổng nhịp X, chiều sâu D = tổng nhịp Y).
+    - direction = "X": Gió thổi vào mặt hông nhà (bề rộng đón gió B = tổng nhịp Y, chiều sâu D = tổng nhịp X).
+    """
+    stories = project_info.stories
+    if not stories:
+        return []
+
+    w0_kN_m2 = WIND_ZONES_W0_DAN_M2[project_info.wind_zone] / 100.0
+    w3s_10 = w0_kN_m2 * WIND_CONVERSION_20Y_TO_10Y
+    gamma_n = IMPORTANCE_FACTORS.get(project_info.importance_class, 1.0)
+
+    total_h = project_info.total_height_m
+    if direction.upper() == "Y":
+        width_b = project_info.grid.total_width_m
+        depth_d = project_info.grid.total_length_m
+    else:
+        width_b = project_info.grid.total_length_m
+        depth_d = project_info.grid.total_width_m
+
+    c_d, c_e = calc_aerodynamic_coeffs(total_h, depth_d)
+
+    results: List[StoryWindLoad] = []
+    current_elev = 0.0
+
+    for idx, story in enumerate(stories):
+        current_elev = round(current_elev + story.height_m, 2)
+        ze = calc_equivalent_height_ze(current_elev, total_h, width_b)
+        k_ze = calc_k_ze(ze, project_info.terrain_category)
+
+        # Áp lực gió tiêu chuẩn mặt đón & mặt hút (kN/m2)
+        wk_windward = round(w3s_10 * k_ze * c_d * gust_factor_Gf, 4)
+        wk_leeward = round(w3s_10 * k_ze * abs(c_e) * gust_factor_Gf, 4)
+        wk_total = wk_windward + wk_leeward
+        wd_total = round(wk_total * WIND_GAMMA_F * gamma_n, 4)
+
+        # Chiều cao truyền tải gió về cao trình sàn tầng hiện tại
+        h_below = story.height_m / 2.0
+        if idx < len(stories) - 1:
+            h_above = stories[idx + 1].height_m / 2.0
+        else:
+            h_above = parapet_height_m  # Tường lan can sân thượng / sê nô mái
+        h_trib = round(h_below + h_above, 3)
+
+        force_k = round(wk_total * width_b * h_trib, 2)
+        force_d = round(wd_total * width_b * h_trib, 2)
+
+        results.append(
+            StoryWindLoad(
+                story_name=story.name,
+                elevation_m=current_elev,
+                ze_m=round(ze, 2),
+                k_ze=k_ze,
+                c_windward=c_d,
+                c_leeward=c_e,
+                wk_windward_kN_m2=wk_windward,
+                wk_leeward_kN_m2=wk_leeward,
+                wd_total_kN_m2=wd_total,
+                tributary_height_m=h_trib,
+                force_k_kN=force_k,
+                force_d_kN=force_d,
+            )
+        )
+
+    return results

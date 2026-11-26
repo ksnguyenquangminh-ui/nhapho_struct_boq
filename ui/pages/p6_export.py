@@ -1,0 +1,197 @@
+"""Trang 6: Kiểm tra tổng thể đồng bộ hồ sơ và xuất Excel BOQ, Thuyết minh Word & Bản vẽ DXF."""
+
+import hashlib
+import io
+import json
+import re
+import zipfile
+from dataclasses import asdict
+from datetime import datetime
+from typing import Any, List
+
+import streamlit as st
+
+from core.boq import BOQSettings
+from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
+from core.loads.dead_live_load import get_default_finishing_layers
+from exporters.dxf_sketch_exporter import export_sketches_to_dxf_bytes
+from exporters.excel_boq_exporter import export_boq_to_excel_bytes
+from exporters.word_report_exporter import export_report_to_word_bytes
+from core.rebar_bbs_generator import export_bbs_cutting_excel_bytes, generate_project_bbs_items
+from models.project_model import ProjectInfo
+from models.result_model import ProjectResults
+from ui.pages.p5_boq import compute_boq_sync_sig
+from ui.ui_helpers import render_zone_header
+
+
+def _safe_slug(text: str) -> str:
+    cleaned = re.sub(r"[^\w\s-]", "", text.strip(), flags=re.UNICODE)
+    cleaned = re.sub(r"[-\s]+", "_", cleaned)
+    return cleaned or "ho_so_ket_cau"
+
+
+def _compute_model_sig(info: ProjectInfo, layers: List[Any]) -> str:
+    layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
+    payload = json.dumps(
+        {"project": info.to_dict(), "layers": layer_payload},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.md5(payload.encode("utf-8")).hexdigest()
+
+
+def render() -> None:
+    info: ProjectInfo = st.session_state.project_info
+    results: ProjectResults = st.session_state.results
+    ver: int = st.session_state.get("project_version", 0)
+    layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+    info.ensure_story_layouts()
+
+    st.header("6. Xuất Hồ sơ Kỹ thuật (Excel BOQ • Thuyết minh Word • AutoCAD DXF)")
+    render_zone_header(
+        "Kiểm soát đồng bộ & Đóng gói bộ hồ sơ kỹ thuật hoàn chỉnh",
+        "auto",
+        f"{info.project_name} • {info.num_stories} tầng ({info.total_floor_area_m2} m²) • {info.materials.concrete_grade}",
+    )
+
+    # Cảnh báo nếu kết quả thiết kế ở Bước 4 đang cũ hơn cấu hình Tab 1 / lớp hoàn thiện Tab 2
+    model_sig = _compute_model_sig(info, layers)
+    stale_parts = []
+    if results.slab_results and st.session_state.get("p4_slab_sync_sig") not in (None, model_sig):
+        stale_parts.append("Bản sàn")
+    if results.beam_results and st.session_state.get("p4_beam_sync_sig") not in (None, model_sig):
+        stale_parts.append("Dầm")
+    if results.column_results and st.session_state.get("p4_col_sync_sig") not in (None, model_sig):
+        stale_parts.append("Cột")
+    if results.foundation_results and st.session_state.get("p4_fnd_sync_sig") not in (None, model_sig):
+        stale_parts.append("Móng")
+    if stale_parts:
+        st.warning(
+            f"⚠️ Các hạng mục ở Bước 4 ({', '.join(stale_parts)}) được tính trước lần chỉnh sửa Tab 1 / Tab 2 gần nhất. "
+            f"Nên chạy lại Bước 3–4 để mọi con số trong Thuyết minh Word, Excel BOQ và DXF đồng bộ tuyệt đối."
+        )
+
+    # Đảm bảo BOQReport luôn là bản mới nhất khớp với ProjectInfo + Results + BOQSettings
+    boq_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
+    expected_boq_sig = compute_boq_sync_sig(info, results, boq_cfg)
+    boq_report: BOQReport | None = st.session_state.get("boq_report")
+    if boq_report is None or st.session_state.get("boq_sync_sig") != expected_boq_sig:
+        boq_report = aggregate_project_boq(info, results, boq_cfg)
+        st.session_state.boq_report = boq_report
+        st.session_state.boq_sync_sig = expected_boq_sig
+
+    # Bảng trạng thái hoàn thiện hồ sơ
+    st.subheader("📋 Kiểm tra mức độ hoàn tất dữ liệu trước khi xuất")
+    checks = [
+        ("Bản sàn BTCT", len(results.slab_results), "ô sàn"),
+        ("Dầm khung", len(results.beam_results), "dầm"),
+        ("Cột khung", len(results.column_results), "cột"),
+        ("Nền móng", len(results.foundation_results), "móng"),
+        ("Cầu thang", len(results.stair_results), "bộ"),
+        ("Cấu kiện phụ", len(results.aux_results), "mục"),
+    ]
+    cols = st.columns(len(checks))
+    for col, (label, count, unit) in zip(cols, checks):
+        status_icon = "✅" if count > 0 else "⚪"
+        col.metric(f"{status_icon} {label}", f"{count} {unit}")
+
+    st.divider()
+    stamp = datetime.now().strftime("%Y%m%d")
+    slug = _safe_slug(info.project_name)
+
+    full_res = st.session_state.get("building_analysis")
+    frame_bundle = st.session_state.get("frame_bundle")
+    k_ecc = float(st.session_state.get(f"prelim_k_ecc_{ver}", st.session_state.get("prelim_k_ecc", 1.25)))
+
+    # Tạo sẵn dữ liệu bytes cho 3 định dạng hồ sơ đồng bộ 100% đầu vào
+    excel_bytes = export_boq_to_excel_bytes(info, boq_report)
+    word_bytes = export_report_to_word_bytes(
+        info,
+        results,
+        boq_report,
+        frame_bundle=frame_bundle,
+        finishing_layers=layers,
+        building_analysis=full_res,
+        k_col_eccentricity=k_ecc,
+    )
+    dxf_bytes = export_sketches_to_dxf_bytes(info, results)
+    bbs_items = generate_project_bbs_items(info, results, boq_cfg.tie_beam_b_mm, boq_cfg.tie_beam_h_mm, boq_cfg.tie_beam_rebar_diam_mm)
+    bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items)
+
+    # Đóng gói file ZIP trọn bộ
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"BOQ_{slug}_{stamp}.xlsx", excel_bytes)
+        zf.writestr(f"ThuyetMinh_{slug}_{stamp}.docx", word_bytes)
+        zf.writestr(f"BanVeSoDo_{slug}_{stamp}.dxf", dxf_bytes)
+        zf.writestr(f"BBS_CatThep_{slug}_{stamp}.xlsx", bbs_excel_bytes)
+    zip_bytes = zip_buf.getvalue()
+
+    c1, c2, c3 = st.columns(3)
+
+    with c1:
+        st.subheader("📊 Bảng BOQ & Thép (.xlsx)")
+        st.write(
+            "Gồm 6 sheet có sẵn hàm `SUM`: Tổng hợp & định mức m², Đặt hàng thép theo đường kính (quy đổi cây 11.7m), "
+            "Đào đắp & BT lót, Bê tông, Cốt thép chi tiết và Ván khuôn."
+        )
+        st.download_button(
+            label="⬇️ Tải file Excel BOQ (.xlsx)",
+            data=excel_bytes,
+            file_name=f"BOQ_{slug}_{stamp}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            type="primary",
+            key=f"p6_dl_xlsx_{ver}",
+        )
+
+    with c2:
+        st.subheader("📄 Thuyết minh Kết cấu (.docx)")
+        st.write(
+            "Định dạng chuẩn khổ A4, font Times New Roman gồm 5 chương: Tiêu chuẩn & Sơ bộ tiết diện, "
+            "Tải trọng gió 2 phương X–Y & Truyền tải 4 cấp, Kiểm chứng FEM Audit, Thiết kế thép toàn công trình và Tổng hợp BOQ."
+        )
+        st.download_button(
+            label="⬇️ Tải Thuyết minh Word (.docx)",
+            data=word_bytes,
+            file_name=f"ThuyetMinh_{slug}_{stamp}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            use_container_width=True,
+            type="primary",
+            key=f"p6_dl_docx_{ver}",
+        )
+
+    with c3:
+        st.subheader("📐 Bản vẽ AutoCAD (.dxf)")
+        st.write(
+            "Xuất trực tiếp file DXF R2010 đơn vị mm phân lớp Layer chuẩn (`GRID`, `CONCRETE`, `REBAR`, `STIRRUP`, `TEXT`): "
+            "Mặt bằng lưới trục, Mặt cắt Dầm (Gối/Nhịp), Mặt cắt Cột và Sơ đồ Móng."
+        )
+        st.download_button(
+            label="⬇️ Tải Bản vẽ CAD (.dxf)",
+            data=dxf_bytes,
+            file_name=f"BanVeSoDo_{slug}_{stamp}.dxf",
+            mime="application/dxf",
+            use_container_width=True,
+            type="primary",
+            key=f"p6_dl_dxf_{ver}",
+        )
+
+    st.divider()
+    st.download_button(
+        label=f"✂️ Tải Bảng Thống kê Số hiệu (BBS) & Detail Cắt thép 11.7m ({len(bbs_items)} số hiệu SH) (.xlsx)",
+        data=bbs_excel_bytes,
+        file_name=f"BBS_CatThep_{slug}_{stamp}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        key=f"p6_dl_bbs_{ver}",
+    )
+    st.download_button(
+        label="📦 TẢI TRỌN BỘ HỒ SƠ KỸ THUẬT (BOQ + BBS Cắt thép + Word + AutoCAD DXF dạng .zip)",
+        data=zip_bytes,
+        file_name=f"HoSoKetCau_{slug}_{stamp}.zip",
+        mime="application/zip",
+        use_container_width=True,
+        key=f"p6_dl_zip_{ver}",
+    )
