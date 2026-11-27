@@ -1,4 +1,9 @@
-﻿"""Thanh điều hướng quy trình 6 bước siêu gọn và nút chuyển bước 2 chiều."""
+"""Thanh điều hướng quy trình 6 bước có dẫn hướng, trạng thái đồng bộ thời gian thực và chạy thử 1 chạm."""
+
+import hashlib
+import json
+from dataclasses import asdict
+from typing import Any, Dict, List, Mapping, Tuple
 
 import streamlit as st
 
@@ -25,6 +30,39 @@ STEP_SHORT_LABELS = [
     "6. Xuất HS",
 ]
 
+STEP_GUIDES: Dict[str, Dict[str, str]] = {
+    STEPS[0]: {
+        "goal": "Khai báo tên công trình, lưới trục X–Y, số tầng, mặt bằng dầm–sàn, cầu thang, vật liệu và địa chất.",
+        "subflow": "Thông số chung & Lưới trục → Phân tầng & Cầu thang → Mặt bằng Dầm–Sàn → Địa chất → Sơ bộ tiết diện",
+        "next_hint": "Kiểm tra xong mặt bằng 2D/3D và tiết diện sơ bộ rồi chuyển sang Bước 2 để rà tải trọng.",
+    },
+    STEPS[1]: {
+        "goal": "Khai báo cấu tạo hoàn thiện sàn, tường xây trên dầm/sàn, tải đặc biệt, kiểm tra dòng truyền tải 4 cấp và tải gió.",
+        "subflow": "Tĩnh/Hoạt tải & Tải đặc biệt → Tải trọng Tường → Sơ đồ Truyền tải 4 cấp → Tải trọng Gió từng tầng",
+        "next_hint": "Xác nhận sai số bảo toàn truyền tải |Δ| ≈ 0 và vùng gió đúng tiêu chuẩn rồi chuyển sang Bước 3.",
+    },
+    STEPS[2]: {
+        "goal": "Xem trước sơ đồ khung – tải trọng – bảng tổ hợp và bấm chạy giải FEM toàn bộ khung X, khung Y, dầm phụ.",
+        "subflow": "Kiểm tra 3 sơ đồ xem trước → Bấm [🚀 Chạy giải Toàn bộ Công trình] → Soát biểu đồ & Kiểm chứng 6 lớp",
+        "next_hint": "Khi kiểm chứng FEM 6 lớp báo ĐẠT, chuyển sang Bước 4 để tính và chọn cốt thép toàn nhà.",
+    },
+    STEPS[3]: {
+        "goal": "Tính đồng bộ cốt thép Sàn, Dầm, Cột (2 phương), Móng (2 phương) và Cầu thang; đối chiếu hoặc tự chọn thép nếu cần.",
+        "subflow": "Bấm [🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4] → Soát lần lượt Bản sàn → Dầm → Cột → Móng & Thang",
+        "next_hint": "Rà soát trạng thái ĐẠT của các cấu kiện (và Lanh tô/Bể ngầm nếu cần) rồi chuyển sang Bước 5.",
+    },
+    STEPS[4]: {
+        "goal": "Bóc tách khối lượng Đất – Bê tông – Cốt thép – Ván khuôn, khớp Bảng Số hiệu (BBS) & cắt thép cây 11.7m, xem khái toán.",
+        "subflow": "Chỉnh hao hụt & đà kiềng → Bấm [🚀 Chạy Bóc tách Khối lượng] → Soát BOQ, BBS 11.7m & Khái toán",
+        "next_hint": "Kiểm tra định mức m³ bê tông / kg thép trên m² sàn hợp lý rồi sang Bước 6 tải trọn bộ hồ sơ.",
+    },
+    STEPS[5]: {
+        "goal": "Kiểm tra trạng thái đồng bộ cuối cùng và tải trọn bộ hồ sơ kỹ thuật (Excel BOQ, BBS 11.7m, Word .docx, AutoCAD .dxf).",
+        "subflow": "Soát bảng hoàn tất dữ liệu → Tải từng file lẻ hoặc bấm [📦 TẢI TRỌN BỘ HỒ SƠ (.zip)]",
+        "next_hint": "Hoàn tất quy trình thiết kế! Có thể lưu dự án (.json) bên cột trái hoặc quay lại Bước 1 điều chỉnh phương án.",
+    },
+}
+
 
 def _set_nav_step(target_step: str) -> None:
     """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar radio."""
@@ -32,34 +70,362 @@ def _set_nav_step(target_step: str) -> None:
         st.session_state["nav_step"] = target_step
 
 
+def _compute_sigs_light(info: ProjectInfo, layers: List[Any] | None) -> Tuple[str, str]:
+    """Trả về (model_sig, struct_sig) khớp tuyệt đối với Bước 3, Bước 4 và Bước 6."""
+    info_dict = info.to_dict()
+    layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
+
+    raw_full = json.dumps(
+        {"project": info_dict, "layers": layer_payload},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    ).encode("utf-8")
+    model_sig = hashlib.md5(raw_full).hexdigest()
+
+    struct_dict = dict(info_dict)
+    for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
+        struct_dict.pop(meta_k, None)
+    raw_struct = json.dumps(
+        {"project": struct_dict, "layers": layer_payload},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    ).encode("utf-8")
+    struct_sig = hashlib.md5(raw_struct).hexdigest()
+    return model_sig, struct_sig
+
+
+def _compute_stair_sig_light(sw: Any) -> str:
+    payload = (
+        bool(sw.enabled),
+        str(getattr(sw, "stair_type_code", "2_ve_chu_U")),
+        int(sw.bay_ix),
+        int(sw.bay_iy),
+        bool(sw.full_bay),
+        str(sw.span_direction),
+        int(sw.start_story_index),
+        int(sw.end_story_index),
+        int(sw.num_steps),
+        float(sw.tread_mm),
+        int(sw.waist_mm),
+        float(sw.flight_width_m),
+        float(sw.landing_width_m),
+        int(sw.landing_beam_h_mm),
+        int(getattr(sw, "flight1_steps", 12)),
+        int(getattr(sw, "middle_flight_steps", 3)),
+    )
+    return hashlib.md5(str(payload).encode("utf-8")).hexdigest()
+
+
+def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """
+    Tính trạng thái đồng bộ thời gian thực cho cả 6 bước:
+    state code: 'done' (✅) | 'stale' (⚠️) | 'partial' (🟡) | 'pending' (⚪)
+    """
+    info: ProjectInfo | None = state.get("project_info")
+    results: ProjectResults | None = state.get("results")
+    if info is None:
+        return {s: {"code": "pending", "icon": "⚪", "detail": "Chưa khởi tạo"} for s in STEPS}
+
+    layers = state.get("slab_layers")
+    if layers is None:
+        from core.loads.dead_live_load import get_default_finishing_layers
+
+        layers = get_default_finishing_layers()
+
+    model_sig, struct_sig = _compute_sigs_light(info, layers)
+    visited = set(state.get("_visited_steps") or ())
+
+    # Bước 3: FEM
+    has_fem = state.get("building_analysis") is not None
+    p3_sig = state.get("_p3_solved_sig")
+    if not has_fem:
+        s3 = {"code": "pending", "icon": "⚪", "detail": "Chưa giải FEM"}
+    elif p3_sig not in (None, struct_sig):
+        s3 = {"code": "stale", "icon": "⚠️", "detail": "Cần giải lại FEM"}
+    else:
+        s3 = {"code": "done", "icon": "✅", "detail": "FEM đã đồng bộ"}
+
+    # Bước 1 & Bước 2
+    s1_ready = bool(info.stories and info.grid.x_spans_m and info.grid.y_spans_m)
+    s1 = (
+        {"code": "done", "icon": "✅", "detail": f"{info.num_stories} tầng • {info.total_floor_area_m2} m²"}
+        if s1_ready
+        else {"code": "pending", "icon": "⚪", "detail": "Chưa thiết lập"}
+    )
+    s2_done = (state.get("_lt_cache_report") is not None) or (s3["code"] == "done") or (STEPS[1] in visited)
+    s2 = (
+        {"code": "done", "icon": "✅", "detail": f"Gió vùng {info.wind_zone}"}
+        if s2_done
+        else {"code": "pending", "icon": "⚪", "detail": "Chưa rà tải trọng"}
+    )
+
+    # Bước 4: Thiết kế Cốt thép (4 hạng mục khi chưa bật cầu thang, 5 hạng mục khi bật cầu thang)
+    total_4 = 5 if info.stairwell.enabled else 4
+    if results is None:
+        s4 = {"code": "pending", "icon": "⚪", "detail": f"0/{total_4} hạng mục"}
+        done_4 = 0
+    else:
+        done_4 = sum(
+            [
+                1 if results.slab_results else 0,
+                1 if results.beam_results else 0,
+                1 if results.column_results else 0,
+                1 if results.foundation_results else 0,
+            ]
+            + ([1 if results.stair_results else 0] if info.stairwell.enabled else [])
+        )
+        p4_stale = (
+            (bool(results.slab_results) and state.get("p4_slab_sync_sig") not in (None, model_sig))
+            or (bool(results.beam_results) and state.get("p4_beam_sync_sig") not in (None, model_sig))
+            or (bool(results.column_results) and state.get("p4_col_sync_sig") not in (None, model_sig))
+            or (bool(results.foundation_results) and state.get("p4_fnd_sync_sig") not in (None, model_sig))
+            or (
+                info.stairwell.enabled
+                and bool(results.stair_results)
+                and results.stair_results[0].get("_stair_sync_sig") not in (None, _compute_stair_sig_light(info.stairwell))
+            )
+            or (done_4 > 0 and s3["code"] == "stale")
+        )
+        if done_4 == 0:
+            s4 = {"code": "pending", "icon": "⚪", "detail": f"Chưa tính thép (0/{total_4})"}
+        elif p4_stale:
+            s4 = {"code": "stale", "icon": "⚠️", "detail": f"Cũ ({done_4}/{total_4}) — cần chạy lại"}
+        elif done_4 < total_4:
+            s4 = {"code": "partial", "icon": "🟡", "detail": f"Mới tính {done_4}/{total_4} hạng mục"}
+        else:
+            s4 = {"code": "done", "icon": "✅", "detail": f"Đủ {total_4}/{total_4} hạng mục"}
+
+    # Bước 5: BOQ & BBS
+    has_boq = state.get("boq_report") is not None
+    if not has_boq:
+        s5 = {"code": "pending", "icon": "⚪", "detail": "Chưa bóc tách BOQ"}
+    else:
+        boq_stale = s3["code"] == "stale" or s4["code"] == "stale"
+        if not boq_stale and results is not None and state.get("boq_sync_sig") is not None:
+            from core.boq import BOQSettings
+            from ui.pages.p5_boq import compute_boq_sync_sig
+
+            boq_cfg = state.get("boq_settings") or BOQSettings()
+            if state.get("boq_sync_sig") != compute_boq_sync_sig(info, results, boq_cfg):
+                boq_stale = True
+        if boq_stale:
+            s5 = {"code": "stale", "icon": "⚠️", "detail": "BOQ cũ — cần chạy lại"}
+        else:
+            s5 = {"code": "done", "icon": "✅", "detail": "BOQ & BBS đã khớp"}
+
+    # Bước 6: Xuất hồ sơ
+    if s3["code"] == "done" and s4["code"] == "done" and s5["code"] == "done":
+        s6 = {"code": "done", "icon": "✅", "detail": "Sẵn sàng xuất trọn bộ"}
+    elif "stale" in (s3["code"], s4["code"], s5["code"]):
+        s6 = {"code": "stale", "icon": "⚠️", "detail": "Có mục cần cập nhật"}
+    elif s4["code"] in ("done", "partial") or s5["code"] == "done":
+        s6 = {"code": "partial", "icon": "🟡", "detail": "Có thể xuất bản nháp"}
+    else:
+        s6 = {"code": "pending", "icon": "⚪", "detail": "Chờ hoàn tất Bước 3–5"}
+
+    return {
+        STEPS[0]: s1,
+        STEPS[1]: s2,
+        STEPS[2]: s3,
+        STEPS[3]: s4,
+        STEPS[4]: s5,
+        STEPS[5]: s6,
+    }
+
+
+def _run_quick_demo_pipeline() -> Dict[str, Any]:
+    """Chạy tự động 1 chạm toàn bộ chuỗi Bước 1 -> Bước 6 cho công trình hiện tại để người mới xem ngay kết quả."""
+    from core.boq import BOQSettings
+    from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
+    from core.boq.boq_aggregator import aggregate_project_boq
+    from core.loads.dead_live_load import get_default_finishing_layers
+    from ui.pages.p4_rebar_design import _run_all_step4_design
+    from ui.pages.p5_boq import compute_boq_sync_sig
+
+    info: ProjectInfo = st.session_state.project_info
+    geom: BuildingGeometry = st.session_state.geometry
+    results: ProjectResults = st.session_state.results
+    ver: int = st.session_state.get("project_version", 0)
+    info.ensure_story_layouts()
+    if "slab_layers" not in st.session_state:
+        st.session_state.slab_layers = get_default_finishing_layers()
+
+    stat = _run_all_step4_design(info, geom, results, ver)
+
+    boq_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
+    st.session_state.boq_settings = boq_cfg
+    boq_rep = aggregate_project_boq(info, results, boq_cfg)
+    sync_info = sync_boq_report_with_bbs(info, results, boq_rep, boq_cfg)
+    st.session_state.boq_report = boq_rep
+    st.session_state.boq_bbs_sync_info = sync_info
+    st.session_state.boq_sync_sig = compute_boq_sync_sig(info, results, boq_cfg)
+
+    visited = set(st.session_state.get("_visited_steps") or ())
+    visited.update(STEPS)
+    st.session_state["_visited_steps"] = visited
+    st.session_state["_workflow_guide_expanded"] = False
+    return stat
+
+
 def render_step_nav_top(selected_step: str) -> None:
-    """Thanh nút chuyển nhanh giữa cả 6 bước đặt ở đầu mỗi trang."""
+    """Thanh tiến trình 6 bước có trạng thái đồng bộ + Hộp bắt đầu nhanh (Bước 1) + Chỉ dẫn quy trình."""
+    visited = set(st.session_state.get("_visited_steps") or ())
+    visited.add(selected_step)
+    st.session_state["_visited_steps"] = visited
+
+    statuses = get_workflow_step_statuses(st.session_state)
+    done_steps = sum(1 for st_item in statuses.values() if st_item["code"] == "done")
+    cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
+
+    # 1. Thanh 6 bước ngang có biểu tượng trạng thái thực tế
     cols = st.columns(len(STEPS), gap="small")
     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
         is_active = step_full == selected_step
+        st_info = statuses[step_full]
+        icon = "🔵" if is_active and st_info["code"] != "stale" else st_info["icon"]
         with cols[idx]:
             st.button(
-                step_short,
+                f"{icon} {step_short}",
                 key=f"top_nav_step_{idx}",
                 type="primary" if is_active else "secondary",
                 use_container_width=True,
-                help=step_full,
+                help=f"{step_full} — {st_info['detail']}",
                 on_click=_set_nav_step,
                 args=(step_full,),
             )
 
+    # 2. Thanh tiến độ + Thông báo kết quả chạy thử 1 chạm (nếu có)
+    st.progress(
+        done_steps / float(len(STEPS)),
+        text=f"Tiến độ thiết kế công trình: {done_steps}/{len(STEPS)} bước hoàn tất & đồng bộ  •  Đang ở: {selected_step}",
+    )
+
+    flash_msg = st.session_state.pop("_workflow_flash_msg", None)
+    if flash_msg:
+        st.success(flash_msg)
+
+    # 3. Hộp "Bắt đầu nhanh — Quy trình 6 bước" ở Bước 1 (mở sẵn khi mới vào ứng dụng)
+    if cur_idx == 0:
+        default_exp = st.session_state.get("_workflow_guide_expanded", statuses[STEPS[2]]["code"] != "done")
+        with st.expander("🧭 Hướng dẫn Bắt đầu nhanh — Quy trình thiết kế công trình 6 bước", expanded=bool(default_exp)):
+            g1, g2, g3 = st.columns(3, gap="small")
+            with g1:
+                st.markdown(
+                    "**Chặng 1 • Dựng mô hình (Bước 1 → 2)**\n\n"
+                    "Nhập kích thước đất, lưới trục, số tầng, cầu thang, địa chất ở **Bước 1**; "
+                    "kiểm tra lớp sàn, tường xây và tải gió ở **Bước 2**."
+                )
+            with g2:
+                st.markdown(
+                    "**Chặng 2 • Giải lực & Chọn thép (Bước 3 → 4)**\n\n"
+                    "Bấm giải FEM toàn công trình ở **Bước 3** để kiểm chứng 6 lớp; "
+                    "sang **Bước 4** bấm nút chạy đồng bộ 1 chạm để tính Sàn – Dầm – Cột – Móng – Thang."
+                )
+            with g3:
+                st.markdown(
+                    "**Chặng 3 • Khối lượng & Hồ sơ (Bước 5 → 6)**\n\n"
+                    "Chạy bóc tách BOQ, BBS & cắt thép cây 11.7m ở **Bước 5**; "
+                    "vào **Bước 6** tải trọn bộ Excel BOQ, Thuyết minh Word và AutoCAD DXF."
+                )
+            qa1, qa2 = st.columns([1.4, 1.0], gap="small")
+            with qa1:
+                if st.button(
+                    "⚡ Chạy thử trọn bộ công trình mẫu ngay (Tự chạy Bước 1 → 6)",
+                    type="primary",
+                    use_container_width=True,
+                    key="wf_quick_demo_run_btn",
+                ):
+                    with st.spinner("Đang chạy trọn bộ FEM → Sàn/Dầm/Cột/Móng/Thang → BOQ & BBS 11.7m..."):
+                        stat = _run_quick_demo_pipeline()
+                    st.session_state["_workflow_flash_msg"] = (
+                        f"✅ Đã chạy xong trọn bộ 6 bước ({stat['n_slabs']} ô sàn · {stat['n_beams']} dầm · "
+                        f"{stat['n_cols']} cột · {stat['n_fnds']} móng · {stat['n_stairs']} cầu thang + BOQ/BBS 11.7m). "
+                        f"Bấm trực tiếp các bước 2 → 6 trên thanh trên cùng để xem kết quả!"
+                    )
+                    st.rerun()
+            with qa2:
+                st.button(
+                    "➡️ Bắt đầu nhập xong → Sang Bước 2",
+                    use_container_width=True,
+                    key="wf_quick_to_s2_btn",
+                    on_click=_set_nav_step,
+                    args=(STEPS[1],),
+                )
+
+    # 4. Thẻ chỉ dẫn thứ tự làm việc trong bước hiện tại
+    guide = STEP_GUIDES.get(selected_step)
+    if guide:
+        st.caption(f"🎯 **Mục tiêu Bước {cur_idx + 1}:** {guide['goal']}  |  **Trình tự tab con:** {guide['subflow']}")
+
+    # 5. Nhắc nhở & nút quay nhanh khi người dùng nhảy cóc bước tiên quyết
+    if cur_idx == 3 and statuses[STEPS[2]]["code"] != "done":
+        w1, w2 = st.columns([2.2, 1.0], gap="small")
+        with w1:
+            st.info(
+                "💡 **Bước 3 (Nội lực FEM)** chưa chạy hoặc dữ liệu vừa đổi. "
+                "Bạn có thể bấm **🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4** bên dưới (hệ thống tự giải lại FEM trước) "
+                "hoặc quay lại Bước 3 để kiểm tra biểu đồ nội lực chi tiết."
+            )
+        with w2:
+            st.write("")
+            st.button(
+                "⬅️ Về Bước 3 xem FEM",
+                use_container_width=True,
+                key="wf_jump_s4_to_s3",
+                on_click=_set_nav_step,
+                args=(STEPS[2],),
+            )
+    elif cur_idx == 4 and statuses[STEPS[3]]["code"] != "done":
+        w1, w2 = st.columns([2.2, 1.0], gap="small")
+        with w1:
+            st.warning(
+                f"⚠️ **Bước 4 (Thiết kế Cốt thép)** hiện đang ở trạng thái: **{statuses[STEPS[3]]['detail']}**. "
+                f"Nên hoàn tất Bước 4 trước để khối lượng cốt thép BOQ & cắt thép 11.7m khớp 100% thiết kế."
+            )
+        with w2:
+            st.write("")
+            st.button(
+                "⬅️ Về Bước 4 tính thép",
+                use_container_width=True,
+                key="wf_jump_s5_to_s4",
+                on_click=_set_nav_step,
+                args=(STEPS[3],),
+            )
+    elif cur_idx == 5 and (statuses[STEPS[2]]["code"] != "done" or statuses[STEPS[3]]["code"] != "done"):
+        w1, w2 = st.columns([2.2, 1.0], gap="small")
+        with w1:
+            st.warning(
+                "⚠️ Hồ sơ chưa đủ kết quả đồng bộ từ **Bước 3 (FEM)** và **Bước 4 (Thiết kế Cốt thép)**. "
+                "Quay về Bước 4 bấm nút chạy đồng bộ 1 chạm để hoàn thiện toàn bộ số liệu trước khi xuất."
+            )
+        with w2:
+            st.write("")
+            st.button(
+                "⬅️ Về Bước 4 đồng bộ",
+                use_container_width=True,
+                key="wf_jump_s6_to_s4",
+                on_click=_set_nav_step,
+                args=(STEPS[3],),
+            )
+
 
 def render_step_nav_bottom(selected_step: str) -> None:
-    """Thanh nút Quay lại / Bước tiếp theo đặt ở cuối mỗi trang trong quy trình 6 bước."""
+    """Thanh điều hướng cuối mỗi trang kèm gợi ý bước kế tiếp để dẫn mạch xuyên suốt Bước 1 → Bước 6."""
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
+    guide = STEP_GUIDES.get(selected_step, {})
     st.divider()
+    if guide.get("next_hint"):
+        st.caption(f"📌 **Gợi ý chuyển bước:** {guide['next_hint']}")
+
     c_prev, c_mid, c_next = st.columns([1.3, 1.4, 1.3], gap="small")
 
     with c_prev:
         if cur_idx > 0:
             prev_step = STEPS[cur_idx - 1]
             st.button(
-                f"⬅️ {STEP_SHORT_LABELS[cur_idx - 1]}",
+                f"⬅️ Quay lại: {STEP_SHORT_LABELS[cur_idx - 1]}",
                 key=f"bot_nav_prev_{cur_idx}",
                 use_container_width=True,
                 help=f"Quay lại: {prev_step}",
@@ -79,7 +445,7 @@ def render_step_nav_bottom(selected_step: str) -> None:
         if cur_idx < len(STEPS) - 1:
             next_step = STEPS[cur_idx + 1]
             st.button(
-                f"{STEP_SHORT_LABELS[cur_idx + 1]} ➡️",
+                f"Tiếp tục: {STEP_SHORT_LABELS[cur_idx + 1]} ➡️",
                 key=f"bot_nav_next_{cur_idx}",
                 type="primary",
                 use_container_width=True,
@@ -88,7 +454,15 @@ def render_step_nav_bottom(selected_step: str) -> None:
                 args=(next_step,),
             )
         else:
-            st.button("✅ Bước cuối cùng", key="bot_nav_next_dis", use_container_width=True, disabled=True)
+            st.button(
+                "🔄 Quay về Bước 1 (Chỉnh PA)",
+                key="bot_nav_back_s1",
+                type="primary",
+                use_container_width=True,
+                help="Quay lại Bước 1 để điều chỉnh phương án hoặc tạo dự án mới",
+                on_click=_set_nav_step,
+                args=(STEPS[0],),
+            )
 
 
 def render_sidebar() -> str:
@@ -97,12 +471,15 @@ def render_sidebar() -> str:
     if st.session_state.get("nav_step") not in STEPS:
         st.session_state["nav_step"] = STEPS[0]
 
+    statuses = get_workflow_step_statuses(st.session_state)
+
     with st.sidebar:
         st.markdown('<div class="nhapho-sb-sep"></div>', unsafe_allow_html=True)
-        st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình thiết kế</div>', unsafe_allow_html=True)
+        st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình thiết kế (Bước 1 → 6)</div>', unsafe_allow_html=True)
         selected_step = st.radio(
             "Chọn bước làm việc:",
             STEPS,
+            format_func=lambda s: f"{statuses[s]['icon']} {s}",
             label_visibility="collapsed",
             key="nav_step",
         )
@@ -126,6 +503,9 @@ def render_sidebar() -> str:
                 st.session_state.geometry = BuildingGeometry()
                 st.session_state.results = ProjectResults()
                 st.session_state.project_version += 1
+                st.session_state.pop("_visited_steps", None)
+                st.session_state.pop("_workflow_flash_msg", None)
+                st.session_state["_workflow_guide_expanded"] = True
                 st.rerun()
 
         saved_files = list_saved_projects()
@@ -138,6 +518,7 @@ def render_sidebar() -> str:
                 st.session_state.geometry = geom
                 st.session_state.results = res
                 st.session_state.project_version += 1
+                st.session_state.pop("_visited_steps", None)
                 st.success(f"Đã mở: {chosen_name}")
                 st.rerun()
         else:
