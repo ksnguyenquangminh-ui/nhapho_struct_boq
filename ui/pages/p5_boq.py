@@ -16,6 +16,7 @@ from ui.components.cost_compare_view import render_cost_and_compare_tab
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 from ui.ui_helpers import (
+    render_action_button_marker,
     render_input_auto_legend,
     render_lazy_tab_bar,
     render_zone_header,
@@ -34,8 +35,9 @@ def compute_boq_sync_sig(
     info: ProjectInfo,
     results: ProjectResults,
     settings: BOQSettings | None = None,
+    sync_bbs_rebar: bool = True,
 ) -> str:
-    """Tạo chữ ký MD5 cho đầu vào BOQ (ProjectInfo + kết quả thiết kế Bước 4 + BOQSettings)."""
+    """Tạo chữ ký MD5 cho đầu vào BOQ (ProjectInfo + kết quả thiết kế Bước 4 + BOQSettings + cờ BBS)."""
     cfg = settings or BOQSettings()
     payload = json.dumps(
         {
@@ -47,6 +49,7 @@ def compute_boq_sync_sig(
             "stairs": results.stair_results,
             "aux": results.aux_results,
             "settings": asdict(cfg),
+            "sync_bbs_rebar": bool(sync_bbs_rebar),
         },
         sort_keys=True,
         ensure_ascii=False,
@@ -275,19 +278,23 @@ def render() -> None:
             tie_beam_h_mm=int(dk_h),
             tie_beam_rebar_diam_mm=int(dk_d),
         )
-        cur_sig = compute_boq_sync_sig(info, results, cur_cfg)
-
-        if st.session_state.get("boq_report") is not None and st.session_state.get("boq_sync_sig") != cur_sig:
-            st.warning(
-                "⚠️ Mô hình Tab 1, kết quả thiết kế Bước 4 hoặc thông số hao hụt/đà kiềng vừa thay đổi sau lần chạy BOQ gần nhất. "
-                "Vui lòng nhấn nút chạy lại bên dưới để cập nhật số liệu đồng bộ."
-            )
-
         sync_bbs_rebar = st.checkbox(
             "✍️ Đồng bộ 100% khối lượng Cốt thép BOQ theo Bảng Số hiệu (BBS) & Cắt thép 11.7m (ưu tiên thép tự chọn Bước 4 & Dầm liên tục)",
             value=True,
             key=f"p5_sync_bbs_chk_{ver}",
         )
+        cur_sig = compute_boq_sync_sig(info, results, cur_cfg, sync_bbs_rebar=sync_bbs_rebar)
+
+        if st.session_state.get("boq_report") is not None and st.session_state.get("boq_sync_sig") != cur_sig:
+            st.warning(
+                "⚠️ Mô hình Tab 1, kết quả thiết kế Bước 4, chế độ BBS hoặc thông số hao hụt/đà kiềng vừa thay đổi sau lần chạy BOQ gần nhất. "
+                "Vui lòng nhấn nút chạy lại bên dưới để cập nhật số liệu đồng bộ."
+            )
+        p5_is_done = (
+            st.session_state.get("boq_report") is not None
+            and st.session_state.get("boq_sync_sig") == cur_sig
+        )
+        render_action_button_marker(p5_is_done)
         if st.button("🚀 Chạy Bóc tách Khối lượng Toàn công trình", type="primary", key=f"p5_run_boq_{ver}"):
             st.session_state.boq_settings = cur_cfg
             report = aggregate_project_boq(info, results, cur_cfg)
@@ -303,7 +310,11 @@ def render() -> None:
                 if (sync_bbs_rebar and st.session_state.get("boq_bbs_sync_info", {}).get("synced"))
                 else ""
             )
-            st.success(f"Đã hoàn tất bóc tách khối lượng toàn bộ công trình và đồng bộ vào hồ sơ dự án!{extra_sync_msg}")
+            st.session_state["_p5_flash_msg"] = f"Đã hoàn tất bóc tách khối lượng toàn bộ công trình và đồng bộ vào hồ sơ dự án!{extra_sync_msg}"
+            st.rerun()
+        _p5_msg = st.session_state.pop("_p5_flash_msg", None)
+        if _p5_msg:
+            st.success(_p5_msg)
 
     report: BOQReport | None = st.session_state.get("boq_report")
     if report is None:

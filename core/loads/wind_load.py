@@ -33,6 +33,7 @@ class StoryWindLoad:
     tributary_height_m: float
     force_k_kN: float
     force_d_kN: float
+    k_h: float = 0.0
 
 
 def calc_equivalent_height_ze(z_m: float, total_h_m: float, width_b_m: float) -> float:
@@ -97,7 +98,7 @@ def calc_wind_loads_by_story(
     w3s_10 = w0_kN_m2 * WIND_CONVERSION_20Y_TO_10Y
     gamma_n = IMPORTANCE_FACTORS.get(project_info.importance_class, 1.0)
 
-    total_h = project_info.total_height_m
+    total_h = round(project_info.total_height_m + max(0.0, float(parapet_height_m)), 2)
     if direction.upper() == "Y":
         width_b = project_info.grid.total_width_m
         depth_d = project_info.grid.total_length_m
@@ -106,6 +107,7 @@ def calc_wind_loads_by_story(
         depth_d = project_info.grid.total_width_m
 
     c_d, c_e = calc_aerodynamic_coeffs(total_h, depth_d)
+    k_h = calc_k_ze(total_h, project_info.terrain_category)
 
     results: List[StoryWindLoad] = []
     current_elev = 0.0
@@ -115,9 +117,9 @@ def calc_wind_loads_by_story(
         ze = calc_equivalent_height_ze(current_elev, total_h, width_b)
         k_ze = calc_k_ze(ze, project_info.terrain_category)
 
-        # Áp lực gió tiêu chuẩn mặt đón & mặt hút (kN/m2)
+        # Áp lực gió tiêu chuẩn mặt đón D dùng k(ze), mặt hút E dùng k(h) (Mục 10.2.4 & Phụ lục F.4 TCVN 2737:2023)
         wk_windward = round(w3s_10 * k_ze * c_d * gust_factor_Gf, 4)
-        wk_leeward = round(w3s_10 * k_ze * abs(c_e) * gust_factor_Gf, 4)
+        wk_leeward = round(w3s_10 * k_h * abs(c_e) * gust_factor_Gf, 4)
         wk_total = wk_windward + wk_leeward
         wd_total = round(wk_total * WIND_GAMMA_F * gamma_n, 4)
 
@@ -146,6 +148,7 @@ def calc_wind_loads_by_story(
                 tributary_height_m=h_trib,
                 force_k_kN=force_k,
                 force_d_kN=force_d,
+                k_h=k_h,
             )
         )
 

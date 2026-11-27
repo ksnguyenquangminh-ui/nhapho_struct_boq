@@ -67,7 +67,7 @@ def calc_earthwork_boq(
 
         if f.get("foundation_type") == "Móng cọc ép":
             p_cnt = int(f.get("pile_count", 0))
-            p_len = float(f.get("pile_length_m", 12.0))
+            p_len = float(f.get("pile_length_m", getattr(info.soil, "pile_length_m", 12.0)) or 12.0)
             total_pile_count += p_cnt
             total_pile_m += p_cnt * p_len
 

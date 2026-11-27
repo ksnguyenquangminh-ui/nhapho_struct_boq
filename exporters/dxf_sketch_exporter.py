@@ -557,17 +557,23 @@ def _draw_column_elevation_and_section_dxf(
     _add_rect(msp, ox + s_off, oy + s_off, ox + cw - s_off, oy + ch - s_off, "STIRRUP")
 
     m_off = cover + d_st + max(d_bar, 14) / 2.0
-    if n_bars <= 4:
-        coords = [(m_off, m_off), (h_mm - m_off, m_off), (m_off, b_mm - m_off), (h_mm - m_off, b_mm - m_off)]
-    elif n_bars == 6:
-        coords = [
-            (m_off, m_off), (h_mm / 2.0, m_off), (h_mm - m_off, m_off),
-            (m_off, b_mm - m_off), (h_mm / 2.0, b_mm - m_off), (h_mm - m_off, b_mm - m_off),
-        ]
-    else:
-        step = (h_mm - 2.0 * m_off) / 3.0
-        xs = [m_off + i * step for i in range(4)]
-        coords = [(x, m_off) for x in xs] + [(x, b_mm - m_off) for x in xs]
+    coords = [(m_off, m_off), (h_mm - m_off, m_off), (m_off, b_mm - m_off), (h_mm - m_off, b_mm - m_off)]
+    rem_bars = max(0, n_bars - 4)
+    n_h_mid, n_b_mid = 0, 0
+    while rem_bars >= 2:
+        if n_h_mid <= n_b_mid + (1 if h_mm >= 1.2 * b_mm else 0):
+            n_h_mid += 1
+        else:
+            n_b_mid += 1
+        rem_bars -= 2
+    if n_h_mid > 0:
+        for i in range(1, n_h_mid + 1):
+            xv = m_off + i * (h_mm - 2.0 * m_off) / (n_h_mid + 1)
+            coords.extend([(xv, m_off), (xv, b_mm - m_off)])
+    if n_b_mid > 0:
+        for i in range(1, n_b_mid + 1):
+            yv = m_off + i * (b_mm - 2.0 * m_off) / (n_b_mid + 1)
+            coords.extend([(m_off, yv), (h_mm - m_off, yv)])
 
     for cx, cy in coords:
         msp.add_circle((ox + cx * scale, oy + cy * scale), (d_bar / 2.0) * scale, dxfattribs={"layer": "REBAR"})
@@ -669,8 +675,18 @@ def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict
         elif n_p == 3:
             h_tri = s * math.sqrt(3) / 2.0
             p_pts = [(-s / 2, -h_tri / 3), (s / 2, -h_tri / 3), (0.0, 2 * h_tri / 3)]
-        else:
+        elif n_p == 4:
             p_pts = [(-s / 2, -s / 2), (s / 2, -s / 2), (-s / 2, s / 2), (s / 2, s / 2)]
+        elif n_p == 5:
+            p_pts = [(-s / 2, -s / 2), (s / 2, -s / 2), (-s / 2, s / 2), (s / 2, s / 2), (0.0, 0.0)]
+        elif n_p == 6:
+            p_pts = [(gx, gy) for gx in (-s, 0.0, s) for gy in (-s / 2, s / 2)]
+        elif n_p == 7:
+            p_pts = [(gx, gy) for gx in (-s, 0.0, s) for gy in (-s, s)] + [(0.0, 0.0)]
+        elif n_p == 8:
+            p_pts = [(gx, gy) for gx in (-s, 0.0, s) for gy in (-s, 0.0, s) if not (gx == 0.0 and gy == 0.0)]
+        else:
+            p_pts = [(gx, gy) for gx in (-s, 0.0, s) for gy in (-s, 0.0, s)]
         for px, py in p_pts:
             _add_rect(msp, cx + px - d_mm / 2, cy + py - d_mm / 2, cx + px + d_mm / 2, cy + py + d_mm / 2, "STIRRUP")
 
@@ -731,9 +747,19 @@ def _draw_bbs_summary_table_dxf(
     oy: float,
     info: ProjectInfo,
     results: ProjectResults,
+    boq_settings: Optional[Any] = None,
 ) -> float:
     """Vẽ Bảng Tổng hợp Cốt thép theo Đường kính (BBS & Cắt thép 11.7m) ngay trên bản vẽ CAD."""
-    bbs_items = generate_project_bbs_items(info, results)
+    bbs_items = (
+        generate_project_bbs_items(
+            info, results,
+            tie_beam_b_mm=int(boq_settings.tie_beam_b_mm),
+            tie_beam_h_mm=int(boq_settings.tie_beam_h_mm),
+            tie_beam_d_mm=int(boq_settings.tie_beam_rebar_diam_mm),
+        )
+        if boq_settings is not None
+        else generate_project_bbs_items(info, results)
+    )
     if not bbs_items:
         return oy
     cut_res = optimize_rebar_cutting(bbs_items)
@@ -831,7 +857,7 @@ def _draw_title_block_dxf(
         _add_label(msp, txt, tx0 + 180.0, 0.5 * (ry_top + ry_bot), height=h_txt, layer=lay, align=TextEntityAlignment.MIDDLE_LEFT)
 
 
-def export_sketches_to_dxf_bytes(info: ProjectInfo, results: ProjectResults) -> bytes:
+def export_sketches_to_dxf_bytes(info: ProjectInfo, results: ProjectResults, boq_settings: Optional[Any] = None) -> bytes:
     """Xuất trọn bộ bản vẽ triển khai kết cấu (Lưới trục, Dầm liên tục, Cột, Thang, Móng, BBS & Khung tên) sang .dxf."""
     doc = ezdxf.new("R2010")
     doc.units = ezdxf.units.MM
@@ -926,7 +952,7 @@ def export_sketches_to_dxf_bytes(info: ProjectInfo, results: ProjectResults) -> 
 
     # 7. Bảng Tổng hợp Cốt thép BBS & Cắt thép 11.7m
     bbs_x = max(right_x + 6500.0, elev_right_x - 6600.0)
-    bbs_bot_y = _draw_bbs_summary_table_dxf(msp, ox=bbs_x, oy=sec_y + 1100.0, info=info, results=results)
+    bbs_bot_y = _draw_bbs_summary_table_dxf(msp, ox=bbs_x, oy=sec_y + 1100.0, info=info, results=results, boq_settings=boq_settings)
 
     # 8. Khung bản vẽ tổng thể & Khung tên chuẩn công ty
     frame_x_min = -2900.0

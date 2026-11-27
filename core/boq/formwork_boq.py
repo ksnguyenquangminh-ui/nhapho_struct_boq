@@ -33,10 +33,12 @@ def calc_formwork_boq(
     avg_H_found = 0.0
     for f in founds:
         L_m, B_m, H_m = float(f["L_m"]), float(f["B_m"]), float(f["H_m"])
-        avg_H_found += H_m
+        avg_H_found += (float(f.get("beam_h_mm", 600)) / 1000.0) if f.get("foundation_type") == "Móng băng" else H_m
         if f.get("foundation_type") == "Móng băng":
             h_bm = float(f.get("beam_h_mm", 600)) / 1000.0
             fw_found += 2.0 * (L_m + B_m) * H_m + 2.0 * L_m * max(0.0, h_bm - H_m)
+        elif f.get("foundation_type") == "Móng đơn":
+            fw_found += 2.0 * (L_m + B_m) * (0.55 * H_m)
         else:
             fw_found += 2.0 * (L_m + B_m) * H_m
 
@@ -162,8 +164,22 @@ def calc_formwork_boq(
         # 3.3 Ván khuôn Đáy sàn & Ban công (trừ ô Trống, trừ diện tích đáy dầm & cột thực tế)
         col_footprint_m2 = sum((c["b_mm"] / 1000.0) * (c["h_mm"] / 1000.0) for c in cols_st)
         area_gross = sum(float(p["lx_m"]) * float(p["ly_m"]) for p in slabs_st)
-        deduct_beams_cols = beam_bottom_area + col_footprint_m2
-        fw_slab = max(0.0, area_gross - deduct_beams_cols)
+        sw_void_m2 = 0.0
+        if info.is_stairwell_on_story(s_idx) and not info.stairwell.full_bay:
+            sw_r = info.get_stairwell_rect_in_bay(s_idx, info.stairwell.bay_ix, info.stairwell.bay_iy)
+            if sw_r is not None:
+                sw_void_m2 = max(0.0, (sw_r[2] - sw_r[0]) * (sw_r[3] - sw_r[1]))
+        deduct_beams_cols = beam_bottom_area + col_footprint_m2 + sw_void_m2
+        fw_slab_edge = 0.0
+        if slabs_st:
+            fw_slab_edge += 2.0 * (info.grid.total_width_m + info.grid.total_length_m) * h_slab_avg_m
+            if story.front_cantilever_m > 0:
+                h_fc = float(getattr(story, "front_cantilever_h_mm", int(h_slab_avg_m * 1000))) / 1000.0
+                fw_slab_edge += (2.0 * story.front_cantilever_m + info.grid.total_width_m) * h_fc
+            if story.rear_cantilever_m > 0:
+                h_rc = float(getattr(story, "rear_cantilever_h_mm", int(h_slab_avg_m * 1000))) / 1000.0
+                fw_slab_edge += (2.0 * story.rear_cantilever_m + info.grid.total_width_m) * h_rc
+        fw_slab = max(0.0, area_gross - deduct_beams_cols) + fw_slab_edge
         src_txt = "thiết kế Bước 4" if slab_from_des else "mặt bằng Tab 1 (trừ ô Trống + gồm BC)"
         ns, gs = apply_waste(fw_slab, waste)
         items.append(
@@ -180,9 +196,17 @@ def calc_formwork_boq(
         )
 
     # --- 4. VÁN KHUÔN CẦU THANG + DẦM CHIẾU NGHỈ (DCN), LANH TÔ & BỂ NGẦM ---
-    n_stair_stories = max(1, info.num_stories - 1)
+    sw_cfg = getattr(info, "stairwell", None)
+    n_stair_stories = (
+        max(1, int(sw_cfg.end_story_index) - int(sw_cfg.start_story_index) + 1)
+        if (sw_cfg is not None and sw_cfg.enabled)
+        else max(1, info.num_stories - 1)
+    )
     if results.stair_results:
         st_r = results.stair_results[0]
+        n_fl = max(1, int(st_r.get("num_flights", 2) or 2))
+        n_land = max(0, int(st_r.get("num_landings", 1) if st_r.get("num_landings") is not None else 1))
+        has_dcn = bool(st_r.get("has_landing_beam", True)) and n_land > 0
         slope_rad = math.radians(float(st_r["slope_deg"]))
         len_inc = float(st_r["flight_run_m"]) / max(math.cos(slope_rad), 0.5)
         w_fl = float(st_r["flight_width_m"])
@@ -192,10 +216,20 @@ def calc_formwork_boq(
         dcn_h_m = float(st_r.get("landing_beam_h_mm", 300)) / 1000.0
         dcn_rib_h = max(0.05, dcn_h_m - t_waist)
 
-        fw_dcn = well_w * (2.0 * dcn_rib_h + 0.20)
+        fw_dcn = (n_land * well_w * (2.0 * dcn_rib_h + 0.20)) if has_dcn else 0.0
+        st_code = str(st_r.get("stair_type_code", "2_ve_chu_U"))
+        land_span_w = w_fl if st_code == "2_ve_chu_L" else (2.0 * w_fl + 0.1)
+        fw_land = (n_land * land_span_w * w_land) if (n_land > 0 and w_land > 0) else 0.0
+        if st_code == "ban_gap_khuc":
+            h_st_m = float(st_r.get("step_rise_mm", 165.0)) / 1000.0
+            b_st_m = float(st_r.get("step_tread_mm", 260.0)) / 1000.0
+            fold_ratio = (h_st_m + b_st_m) / max(b_st_m, 0.15)
+            fw_flight_bot = n_fl * float(st_r["flight_run_m"]) * fold_ratio * w_fl
+        else:
+            fw_flight_bot = n_fl * len_inc * w_fl
         fw_one_stair = (
-            2.0 * len_inc * w_fl
-            + (2.0 * w_fl + 0.1) * w_land
+            fw_flight_bot
+            + fw_land
             + float(st_r["total_steps"]) * (float(st_r["step_rise_mm"]) / 1000.0) * w_fl
             + fw_dcn
         )
@@ -220,7 +254,7 @@ def calc_formwork_boq(
         if aux.get("kind") == "lintel":
             n_lin_tot = settings.num_lintels_per_floor * max(1, info.num_stories - 1)
             clear_l = float(aux["clear_span_m"])
-            l_full = clear_l + 0.40
+            l_full = clear_l + (0.50 if clear_l >= 2.0 else 0.40)
             b_m = float(aux["b_mm"]) / 1000.0
             h_m = float(aux["h_mm"]) / 1000.0
             # 2 mặt thành suốt chiều dài lanh tô + 1 mặt đáy trong phạm vi thông thủy cửa

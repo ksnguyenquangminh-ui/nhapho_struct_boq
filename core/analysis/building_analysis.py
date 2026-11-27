@@ -18,6 +18,7 @@ from core.analysis.load_transfer import (
     BuildingLoadTransferReport,
     build_bay_subpanels,
     build_full_load_transfer_report,
+    _split_stairwell_region,
     classify_and_split_panel,
     ensure_layouts_preserving_walls,
 )
@@ -29,7 +30,7 @@ from core.loads.dead_live_load import (
     calc_wall_line_load,
     resolve_finishing_layers_for_preset,
 )
-from models.project_model import ProjectInfo, StoryBeam, StoryConfig, WallSegment, make_beam_full_id
+from models.project_model import ProjectInfo, StoryBeam, StoryConfig, WallSegment, get_wall_height_on_story_beam_m, make_beam_full_id
 
 
 @dataclass
@@ -139,12 +140,17 @@ def _analyze_secondary_beam(
                 spec_gd_m2 += (max(0.0, float(sp_ld.gk_kN)) * float(sp_ld.gamma_f_g)) / bay_area
                 spec_qd_m2 += (max(0.0, float(sp_ld.qk_kN)) * float(sp_ld.gamma_f_q)) / bay_area
 
+        sw_dir = str(info.stairwell.span_direction or "Y").upper()
+        sw_type_code = str(getattr(info.stairwell, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U")
+        sw_dcn_span = ((sw_rect[2] - sw_rect[0]) if sw_dir == "Y" else (sw_rect[3] - sw_rect[1])) if sw_rect is not None else None
         st_ld = (
-            calc_stairwell_plan_loads(story.height_m, info.stairwell, finishing_layers)
+            calc_stairwell_plan_loads(
+                story.height_m, info.stairwell, finishing_layers,
+                well_area_m2=sw_area, well_span_dcn_m=sw_dcn_span,
+            )
             if (sw_rect is not None and sw_area > 1e-6)
             else None
         )
-        sw_dir = str(info.stairwell.span_direction or "Y").upper()
 
         subpanels = build_bay_subpanels(info, story, bay_ix, bay_iy)
         for sp in subpanels:
@@ -199,12 +205,15 @@ def _analyze_secondary_beam(
                     got_load = True
 
             if st_ld is not None and ov_a > 1e-9:
-                if sw_dir == "Y" and bot_ok and top_ok:
-                    st_edge_a = 0.5 * ov_a if beam.beam_id in (sp["bot_id"], sp["top_id"]) else 0.0
-                elif sw_dir == "X" and left_ok and right_ok:
-                    st_edge_a = 0.5 * ov_a if beam.beam_id in (sp["left_id"], sp["right_id"]) else 0.0
-                else:
-                    st_edge_a = (a_edge_std * (ov_a / a_tot_sp)) if a_tot_sp > 1e-9 else 0.0
+                _, st_b, st_t, st_l, st_r = _split_stairwell_region(
+                    sp["lx_m"], sp["ly_m"], ov_a,
+                    bot_ok=bot_ok, top_ok=top_ok, left_ok=left_ok, right_ok=right_ok,
+                    span_direction=sw_dir, stair_type_code=sw_type_code,
+                )
+                st_edge_a = {
+                    sp["bot_id"]: st_b, sp["top_id"]: st_t,
+                    sp["left_id"]: st_l, sp["right_id"]: st_r,
+                }.get(beam.beam_id, 0.0)
 
                 if st_edge_a > 1e-9:
                     g_slab_u += (st_ld["total_gd"] * st_edge_a) / max(L, 1e-6)
@@ -221,11 +230,7 @@ def _analyze_secondary_beam(
     if use_wall_layout:
         dp_w_seg = _find_dp_wall_segment(info, story, beam)
         if dp_w_seg is not None and dp_w_seg.thickness_mm > 0:
-            h_w = (
-                float(dp_w_seg.custom_height_m)
-                if dp_w_seg.custom_height_m > 0.0
-                else max(0.0, story.height_m - beam.h_mm / 1000.0)
-            )
+            h_w = get_wall_height_on_story_beam_m(info, s_idx, beam.h_mm, False, dp_w_seg.custom_height_m)
             wl = calc_wall_line_load(
                 h_w,
                 dp_w_seg.thickness_mm,
@@ -248,7 +253,8 @@ def _analyze_secondary_beam(
                 v_lt_end = float(b_lt.reaction_each_end_des_kN)
                 break
 
-    m_mid = round(w_tot * (L ** 2) / 10.0, 2)
+    # Dầm phụ 1 nhịp gác lên dầm chính b=200mm làm việc gần như tựa khớp đàn hồi (M_nhịp = wL²/8.5)
+    m_mid = round(w_tot * (L ** 2) / 8.5, 2)
     m_sup = round(w_tot * (L ** 2) / 16.0, 2)
     v_max = round(max(w_tot * L / 2.0, v_lt_end), 2)
 
@@ -354,6 +360,8 @@ def analyze_full_building(
                     Vx_max_kN=c.Vx_max_kN,
                     Vy_max_kN=c.Vy_max_kN,
                     N_lt_kN=c.N_lt_kN,
+                    N_min_kN=c.N_min_kN,
+                    M_corr_Nmin_kNm=c.M_corr_Nmin_kNm,
                 )
             else:
                 cur = col_merged[c.member_id]
@@ -373,6 +381,9 @@ def analyze_full_building(
                     cur.N_corr_Mmax_kN = c.N_corr_Mmax_kN
                     cur.governing_combo = f"{c.governing_combo} ({dir_tag})"
                 cur.V_max_kN = max(cur.V_max_kN, c.V_max_kN)
+                if c.N_min_kN < cur.N_min_kN:
+                    cur.N_min_kN = c.N_min_kN
+                    cur.M_corr_Nmin_kNm = c.M_corr_Nmin_kNm
                 if cur.N_lt_kN <= 0.0 and c.N_lt_kN > 0.0:
                     cur.N_lt_kN = c.N_lt_kN
 
@@ -394,6 +405,7 @@ def analyze_full_building(
                     My_std_kNm=r.My_std_kNm,
                     N_lt_std_kN=r.N_lt_std_kN,
                     N_lt_des_kN=r.N_lt_des_kN,
+                    N_min_kN=r.N_min_kN,
                 )
             else:
                 cur_r = sup_merged[r.axis_label]
@@ -413,6 +425,7 @@ def analyze_full_building(
                 cur_r.H_max_kN = max(cur_r.Hx_max_kN, cur_r.Hy_max_kN)
                 if cur_r.N_lt_std_kN <= 0.0 and r.N_lt_std_kN > 0.0:
                     cur_r.N_lt_std_kN = r.N_lt_std_kN
+                cur_r.N_min_kN = min(cur_r.N_min_kN, r.N_min_kN)
                 if cur_r.N_lt_des_kN <= 0.0 and r.N_lt_des_kN > 0.0:
                     cur_r.N_lt_des_kN = r.N_lt_des_kN
 
@@ -486,7 +499,7 @@ def analyze_full_building(
     all_sups = list(sup_merged.values())
     all_sups.sort(key=lambda r: r.axis_label)
 
-    tot_lt_des = round(lt_report.total_source_des_kN, 2) if lt_report is not None else 0.0
+    tot_lt_des = round(lt_report.total_at_t1_cols_des_kN, 2) if lt_report is not None else 0.0
     tot_fem_x_r = round(tot_fem_x_uls1, 2)
     tot_fem_y_r = round(tot_fem_y_uls1, 2)
     diff_pct = (

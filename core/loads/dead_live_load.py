@@ -64,7 +64,7 @@ def get_default_finishing_presets() -> Dict[str, List[SlabLayer]]:
         "WC / Khu ướt (Chống thấm)": [
             SlabLayer("Gạch chống trượt WC", 10.0, 20.0, 1.1),
             SlabLayer("Vữa chống thấm & tạo dốc", 40.0, 18.0, 1.3),
-            SlabLayer("Bê tông nhẹ / xà bần tôn nền WC", 60.0, 14.0, 1.2),
+            SlabLayer("Bê tông nhẹ / xà bần tôn nền WC", 60.0, 14.0, 1.3),
             SlabLayer("Vữa trát trần mặt dưới", 15.0, 18.0, 1.3),
             SlabLayer("Trần thạch cao chống ẩm + M&E", 10.0, 15.0, 1.2),
         ],
@@ -154,7 +154,7 @@ def calc_slab_loads(
     preset = LIVE_LOAD_PRESETS.get(usage_code, LIVE_LOAD_PRESETS["A1_PHONG_O"])
     if qk_override_kN_m2 is not None and float(qk_override_kN_m2) >= 0.0:
         qk = round(float(qk_override_kN_m2), 3)
-        gamma_q = 1.3 if qk < 2.0 else 1.2
+        gamma_q = 1.3  # Mục 8.3.5a TCVN 2737:2023
         qd = round(qk * gamma_q, 3)
     else:
         qk = preset.qk_kN_m2

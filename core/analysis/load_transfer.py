@@ -19,6 +19,7 @@ from models.project_model import (
     StoryBeam,
     StoryConfig,
     WallSegment,
+    get_wall_height_on_story_beam_m,
     make_beam_full_id,
     make_column_axis_id,
     make_column_full_id,
@@ -1312,11 +1313,8 @@ def build_full_load_transfer_report(
             g_wall_std_m, g_wall_des_m = 0.0, 0.0
             if w_seg is not None and w_seg.thickness_mm > 0:
                 if not (story.is_roof and not is_perim and not story.walls):
-                    h_beam_for_wall = (h_mm if h_mm > 0 else info.preliminary.main_beam_h_mm) / 1000.0
-                    if w_seg.custom_height_m > 0.0:
-                        h_w = float(w_seg.custom_height_m)
-                    else:
-                        h_w = parapet_height_m if (story.is_roof and is_perim) else max(0.0, story.height_m - h_beam_for_wall)
+                    h_bm_for_w = h_mm if h_mm > 0 else info.preliminary.main_beam_h_mm
+                    h_w = get_wall_height_on_story_beam_m(info, s_idx, h_bm_for_w, is_perim, w_seg.custom_height_m)
                     wl = calc_wall_line_load(
                         h_w,
                         w_seg.thickness_mm,
@@ -1422,13 +1420,9 @@ def build_full_load_transfer_report(
             p_self_des = g_self_des_m * span_m
 
             g_wall_std_m, g_wall_des_m = 0.0, 0.0
-            dp_w_seg = wall_by_dp_beam.get(bm.beam_id)
+            dp_w_seg = wall_by_dp_beam.get(bm.beam_id) or wall_by_dp_beam.get(bm.label)
             if dp_w_seg is not None and dp_w_seg.thickness_mm > 0:
-                h_w = (
-                    float(dp_w_seg.custom_height_m)
-                    if dp_w_seg.custom_height_m > 0.0
-                    else max(0.0, story.height_m - bm.h_mm / 1000.0)
-                )
+                h_w = get_wall_height_on_story_beam_m(info, s_idx, bm.h_mm, False, dp_w_seg.custom_height_m)
                 wl = calc_wall_line_load(
                     h_w,
                     dp_w_seg.thickness_mm,
@@ -1563,7 +1557,19 @@ def build_full_load_transfer_report(
     # -------------------------------------------------------------------------
     n_stories = len(info.stories)
     cum_col: Dict[str, Dict[str, float]] = {
-        ax: {"dead_std": 0.0, "dead_des": 0.0, "live_std": 0.0, "live_des": 0.0, "trib_area": 0.0}
+        ax: {
+            "dead_std": 0.0,
+            "dead_des": 0.0,
+            "live_std": 0.0,
+            "live_des": 0.0,
+            "live_red_std": 0.0,
+            "live_red_des": 0.0,
+            "live_nonred_std": 0.0,
+            "live_nonred_des": 0.0,
+            "trib_area": 0.0,
+            "trib_red_area": 0.0,
+            "n_red": 0.0,
+        }
         for ax in axis_pos_type
     }
     base_eff_col: Dict[str, Dict[str, float]] = {}
@@ -1573,7 +1579,7 @@ def build_full_load_transfer_report(
         story = info.stories[s_idx]
         s_tag = make_story_tag(s_idx)
         c_del = story_col_delta[s_idx]
-        n_above = n_stories - s_idx
+        is_nonred_story = bool(story.is_roof)
 
         for ix, xl in enumerate(x_labels):
             for iy, yl in enumerate(y_labels):
@@ -1592,11 +1598,22 @@ def build_full_load_transfer_report(
                 cum_col[ax]["live_des"] += d_live_des
                 cum_col[ax]["trib_area"] += d["trib_area"]
 
-                avg_trib = cum_col[ax]["trib_area"] / max(n_above, 1)
-                psi_n = calc_live_load_reduction_psi_n(n_above, avg_trib) if (use_live_red and n_above >= 2) else 1.0
+                if is_nonred_story:
+                    cum_col[ax]["live_nonred_std"] += d_live_std
+                    cum_col[ax]["live_nonred_des"] += d_live_des
+                else:
+                    cum_col[ax]["live_red_std"] += d_live_std
+                    cum_col[ax]["live_red_des"] += d_live_des
+                    cum_col[ax]["trib_red_area"] += d["trib_area"]
+                    cum_col[ax]["n_red"] += 1.0
 
-                eff_live_std = cum_col[ax]["live_std"] * psi_n
-                eff_live_des = cum_col[ax]["live_des"] * psi_n
+                n_red = int(cum_col[ax]["n_red"])
+                avg_trib = cum_col[ax]["trib_red_area"] / max(n_red, 1)
+                psi_n = calc_live_load_reduction_psi_n(n_red, avg_trib) if (use_live_red and n_red >= 2) else 1.0
+
+                # Mục 8.3.3.2 TCVN 2737:2023: chỉ giảm hoạt tải các tầng sàn có mái, giữ nguyên 100% hoạt tải sân thượng/mái
+                eff_live_std = cum_col[ax]["live_nonred_std"] + cum_col[ax]["live_red_std"] * psi_n
+                eff_live_des = cum_col[ax]["live_nonred_des"] + cum_col[ax]["live_red_des"] * psi_n
                 cum_std = cum_col[ax]["dead_std"] + eff_live_std
                 cum_des = cum_col[ax]["dead_des"] + eff_live_des
 

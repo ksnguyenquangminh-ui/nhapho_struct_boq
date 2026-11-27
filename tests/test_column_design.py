@@ -24,6 +24,6 @@ def test_column_design_passes_typical_load():
 def test_full_townhouse_frame_analysis():
     info = ProjectInfo()
     bundle = analyze_townhouse_frame(info, FrameBuildConfig())
-    assert len(bundle.combo_solutions) == 7
+    assert len(bundle.combo_solutions) >= 9
     assert len(bundle.beam_envelopes) == info.num_stories * len(info.grid.x_spans_m)
     assert all(r.N_max_kN > 0 for r in bundle.support_envelopes)

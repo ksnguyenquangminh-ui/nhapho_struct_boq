@@ -169,6 +169,7 @@ def _estimate_deflection_mm(
     Eb_MPa: float,
     edge_condition: str,
     slab_type: str,
+    cantilever_edge_line_load_std_kN_m: float = 0.0,
 ) -> Tuple[float, float, bool]:
     """Ước tính độ võng dài hạn kể suy giảm độ cứng sau nứt (B_eff ≈ 0.35·Eb·I0) theo Phụ lục G - TCVN 2737:2023."""
     b_mm = 1000.0
@@ -179,8 +180,11 @@ def _estimate_deflection_mm(
     q_N_mm = q_std_kN_m2
 
     if edge_condition == "cong_xon":
-        f_mm = (q_N_mm * (L_mm ** 4)) / (8.0 * B_eff_Nmm2)
-        allow_mm = (2.0 * L_mm) * DEFLECTION_LIMITS["cong_xon_ban_cong"]
+        p_tip_N = max(0.0, float(cantilever_edge_line_load_std_kN_m)) * 1000.0
+        f_mm = (q_N_mm * (L_mm ** 4)) / (8.0 * B_eff_Nmm2) + (p_tip_N * (L_mm ** 3)) / (3.0 * B_eff_Nmm2)
+        cx_ratio = float(DEFLECTION_LIMITS["cong_xon_ban_cong"])
+        # TCVN 2737:2023 Phụ lục G: [f] = 2L/200 = L/100 (tránh nhân đôi nếu bảng đã lưu 1/100)
+        allow_mm = (2.0 * L_mm * cx_ratio) if cx_ratio <= 0.006 else (L_mm * cx_ratio)
     else:
         if edge_condition == "4_khop":
             k_def = 5.0 / 384.0
@@ -232,7 +236,7 @@ def design_slab_panel(
     )
 
     q_des_eff = round(loads["total_design_kN_m2"] * gn, 3)
-    cant_eff = round(cantilever_edge_line_load_kN_m * gn, 3)
+    cant_eff = round(cantilever_edge_line_load_kN_m * 1.1 * gn, 3)
 
     forces = analyze_slab_panel(
         lx_m=panel.lx_m,
@@ -241,6 +245,23 @@ def design_slab_panel(
         edge_condition=panel.edge_condition,
         cantilever_edge_line_load_kN_m=cant_eff,
     )
+
+    # TCVN 2737:2023 Bảng 4 (Mục 9): Ban công kiểm tra thêm ca hoạt tải dải mép 4.0 kN/m² (q_d=5.2, γf=1.3) rộng 0.8m
+    if (
+        panel.edge_condition == "cong_xon"
+        and panel.usage == "A1_BAN_CONG"
+        and (qk_override_kN_m2 is None or float(qk_override_kN_m2) < 0.0)
+    ):
+        l_cx = float(panel.lx_m)
+        w_strip = min(0.8, l_cx)
+        m_live_a = 0.5 * (loads["qd"] * gn) * (l_cx ** 2)
+        m_live_b = (5.2 * gn) * w_strip * (l_cx - 0.5 * w_strip)
+        v_live_a = (loads["qd"] * gn) * l_cx
+        v_live_b = (5.2 * gn) * w_strip
+        if m_live_b > m_live_a:
+            forces.MI_sup_kNm_m = round(forces.MI_sup_kNm_m + (m_live_b - m_live_a), 3)
+        if v_live_b > v_live_a:
+            forces.V_max_kN_m = round(forces.V_max_kN_m + (v_live_b - v_live_a), 3)
 
     cover = MIN_CONCRETE_COVER_MM["slab"]
     h0_short = float(panel.thickness_mm - cover - 5)
@@ -290,6 +311,7 @@ def design_slab_panel(
         Eb_MPa=conc.Eb,
         edge_condition=panel.edge_condition,
         slab_type=forces.slab_type,
+        cantilever_edge_line_load_std_kN_m=cantilever_edge_line_load_kN_m,
     )
 
     all_rebar_ok = all([bot_short.ok, bot_long.ok, top_short.ok, top_long.ok])

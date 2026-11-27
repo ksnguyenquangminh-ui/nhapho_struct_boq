@@ -122,10 +122,10 @@ def calc_rebar_boq(
     b_found: Dict[int, float] = {}
     for f in founds:
         L_m, B_m, H_m = float(f["L_m"]), float(f["B_m"]), float(f["H_m"])
-        dx = int(f.get("rebar_x_diam_mm", 12))
-        sx = int(f.get("rebar_x_spacing_mm", 150)) / 1000.0
-        dy = int(f.get("rebar_y_diam_mm", 12))
-        sy = int(f.get("rebar_y_spacing_mm", 150)) / 1000.0
+        dx_lbl, sx_lbl = _parse_mesh_label(str(f.get("rebar_x_label", "")), int(f.get("rebar_x_diam_mm", 12)), int(f.get("rebar_x_spacing_mm", 150)))
+        dy_lbl, sy_lbl = _parse_mesh_label(str(f.get("rebar_y_label", "")), int(f.get("rebar_y_diam_mm", 12)), int(f.get("rebar_y_spacing_mm", 150)))
+        dx, sx = dx_lbl, max(0.05, sx_lbl / 1000.0)
+        dy, sy = dy_lbl, max(0.05, sy_lbl / 1000.0)
         hook_end = 0.25
 
         n_x = math.floor((B_m - 0.1) / sx) + 1
@@ -134,9 +134,28 @@ def calc_rebar_boq(
         add_bar(dy, n_y * (B_m - 0.08 + 2.0 * hook_end) * _lap_multiplier(dy, True), b_found)
 
         if f.get("foundation_type") == "Móng cọc ép" and H_m >= 0.6:
-            nx_t = math.floor((B_m - 0.1) / 0.20) + 1
-            ny_t = math.floor((L_m - 0.1) / 0.20) + 1
-            add_bar(10, nx_t * (L_m - 0.08) + ny_t * (B_m - 0.08), b_found)
+            from core.design.foundation_design import ensure_pile_cap_cage_fields
+            ensure_pile_cap_cage_fields(f)
+            dtx = int(f.get("top_rebar_x_diam_mm", 10) or 10)
+            stx = max(0.08, int(f.get("top_rebar_x_spacing_mm", 200) or 200) / 1000.0)
+            dty = int(f.get("top_rebar_y_diam_mm", 10) or 10)
+            sty = max(0.08, int(f.get("top_rebar_y_spacing_mm", 200) or 200) / 1000.0)
+            nx_t = math.floor((B_m - 0.1) / stx) + 1
+            ny_t = math.floor((L_m - 0.1) / sty) + 1
+            add_bar(dtx, nx_t * (L_m - 0.08 + 2.0 * hook_end), b_found)
+            add_bar(dty, ny_t * (B_m - 0.08 + 2.0 * hook_end), b_found)
+            sh_d = int(f.get("side_hoop_diam_mm", 10) or 10)
+            sh_ly = int(f.get("side_hoop_layers", 2) or 2)
+            if sh_ly > 0:
+                add_bar(sh_d, sh_ly * (2.0 * (L_m + B_m - 0.2) + 0.30), b_found)
+            n_p_c = max(1, int(f.get("pile_count", 2) or 2))
+            pd_d = int(f.get("pile_dowel_diam_mm", 16) or 16)
+            pd_c = int(f.get("pile_dowel_count_per_pile", 4) or 4)
+            pd_l = (int(f.get("pile_dowel_anchor_mm", 560) or 560) * 1.4) / 1000.0
+            add_bar(pd_d, n_p_c * pd_c * pd_l, b_found)
+            ch_d = int(f.get("chair_bar_diam_mm", 12) or 12)
+            ch_c = int(f.get("chair_bar_count", 4) or 4)
+            add_bar(ch_d, ch_c * (0.25 + 2.0 * max(0.2, H_m - 0.18)), b_found)
 
         if f.get("foundation_type") == "Móng băng":
             b_bm = int(f.get("beam_b_mm", 300))
@@ -163,7 +182,7 @@ def calc_rebar_boq(
         else []
     )
     b_neck: Dict[int, float] = {}
-    avg_H_found = (sum(float(f["H_m"]) for f in founds) / len(founds)) if founds else 0.6
+    avg_H_found = (sum((float(f.get("beam_h_mm", 600)) / 1000.0) if f.get("foundation_type") == "Móng băng" else float(f["H_m"]) for f in founds) / len(founds)) if founds else 0.6
     h_neck_m = max(0.3, round(info.soil.foundation_depth_m - avg_H_found, 2))
     for c in t1_cols:
         d_c0 = int(c["rebar_diam_mm"])
@@ -225,6 +244,9 @@ def calc_rebar_boq(
                 n_st_col * _stirrup_unit_length_m(c["b_mm"], c["h_mm"], MIN_CONCRETE_COVER_MM["column"], d_st),
                 b_col,
             )
+            if n_c >= 6:
+                c_link_len = (max(80.0, min(c["b_mm"], c["h_mm"]) - 2.0 * MIN_CONCRETE_COVER_MM["column"]) + 2.0 * max(75.0, 10.0 * d_st)) / 1000.0
+                add_bar(d_st, n_st_col * c_link_len, b_col)
 
         uniq_c_reb = sorted({f"{c['rebar_count']}Ø{c['rebar_diam_mm']}" for c in cols_st})
         commit_element_row(
@@ -275,6 +297,14 @@ def calc_rebar_boq(
                 u_st_beam *= 1.65
             add_bar(bm["stirrup_d"], n_st_beam * u_st_beam, b_beam)
 
+        for br_t in (results.beam_results or []):
+            if br_t.get("story_name") != st_name:
+                continue
+            tor = br_t.get("torsion") or {}
+            if tor.get("needs_torsion_rebar"):
+                for n_sd, d_sd in _parse_bar_groups(str(tor.get("side_rebar_label") or ""), [(2, 12)]):
+                    add_bar(d_sd, float(n_sd) * (float(br_t.get("span_m", 4.0) or 4.0) + 0.60), b_beam)
+
         commit_element_row(
             st_name,
             f"Cốt thép Dầm sàn ({n_dc} DC + {n_dd} DD + {n_dp} DP, L={L_beam_tot:.1f}m)",
@@ -289,17 +319,15 @@ def calc_rebar_boq(
                 lx, ly = float(p["lx_m"]), float(p["ly_m"])
                 l1, l2 = min(lx, ly), max(lx, ly)
                 area_p = lx * ly
-                d_b1 = int(p["bot_short"]["diameter_mm"])
-                s_b1 = int(p["bot_short"]["spacing_mm"]) / 1000.0
-                d_b2 = int(p["bot_long"]["diameter_mm"])
-                s_b2 = int(p["bot_long"]["spacing_mm"]) / 1000.0
+                d_b1, sb1_mm = _parse_mesh_label(str(p["bot_short"].get("label", "")), int(p["bot_short"].get("diam_mm", p["bot_short"].get("diameter_mm", 10))), int(p["bot_short"].get("spacing_mm", 150)))
+                d_b2, sb2_mm = _parse_mesh_label(str(p["bot_long"].get("label", "")), int(p["bot_long"].get("diam_mm", p["bot_long"].get("diameter_mm", 10))), int(p["bot_long"].get("spacing_mm", 150)))
+                s_b1, s_b2 = max(0.05, sb1_mm / 1000.0), max(0.05, sb2_mm / 1000.0)
                 add_bar(d_b1, (l2 / s_b1) * (l1 + 0.40) * _lap_multiplier(d_b1, True), b_slab)
                 add_bar(d_b2, (l1 / s_b2) * (l2 + 0.40) * _lap_multiplier(d_b2, True), b_slab)
 
-                d_t1 = int(p["top_short"]["diameter_mm"])
-                s_t1 = int(p["top_short"]["spacing_mm"]) / 1000.0
-                d_t2 = int(p["top_long"]["diameter_mm"])
-                s_t2 = int(p["top_long"]["spacing_mm"]) / 1000.0
+                d_t1, st1_mm = _parse_mesh_label(str(p["top_short"].get("label", "")), int(p["top_short"].get("diam_mm", p["top_short"].get("diameter_mm", 10))), int(p["top_short"].get("spacing_mm", 150)))
+                d_t2, st2_mm = _parse_mesh_label(str(p["top_long"].get("label", "")), int(p["top_long"].get("diam_mm", p["top_long"].get("diameter_mm", 10))), int(p["top_long"].get("spacing_mm", 150)))
+                s_t1, s_t2 = max(0.05, st1_mm / 1000.0), max(0.05, st2_mm / 1000.0)
                 if p.get("edge_condition") == "cong_xon":
                     add_bar(d_t1, (ly / s_t1) * (2.0 * lx + 0.30), b_slab)
                     add_bar(8, (lx / 0.20) * ly, b_slab)
@@ -329,43 +357,54 @@ def calc_rebar_boq(
         commit_element_row(st_name, "Cốt thép Bản sàn & Ban công BTCT", b_slab, slab_note)
 
     # --- 4. CỐT THÉP CẦU THANG & CẤU KIỆN PHỤ (đọc đúng kết quả thiết kế Bước 4) ---
-    n_stair_stories = max(1, info.num_stories - 1)
+    sw_cfg = getattr(info, "stairwell", None)
+    n_stair_stories = (
+        max(1, int(sw_cfg.end_story_index) - int(sw_cfg.start_story_index) + 1)
+        if (sw_cfg is not None and sw_cfg.enabled)
+        else max(1, info.num_stories - 1)
+    )
     if results.stair_results:
         st_r = results.stair_results[0]
+        st_code = str(st_r.get("stair_type_code", "2_ve_chu_U"))
+        n_fl = max(1, int(st_r.get("num_flights", 2) or 2))
+        n_land = max(0, int(st_r.get("num_landings", 1) if st_r.get("num_landings") is not None else 1))
+        has_dcn = bool(st_r.get("has_landing_beam", True)) and n_land > 0
         b_st: Dict[int, float] = {}
         slope_rad = math.radians(float(st_r["slope_deg"]))
         len_inc = float(st_r["flight_run_m"]) / max(math.cos(slope_rad), 0.5)
         w_fl = float(st_r["flight_width_m"])
         w_land = float(st_r["landing_width_m"])
-        total_run_len = 2.0 * (len_inc + w_land + 0.50)
+        total_run_len = n_fl * (len_inc + (w_land if n_land > 0 else 0.0) + 0.50)
 
-        db = int(st_r["main_bot_diam_mm"])
-        sb = int(st_r["main_bot_spacing_mm"]) / 1000.0
-        dt = int(st_r["top_sup_diam_mm"])
-        sp_t = int(st_r["top_sup_spacing_mm"]) / 1000.0
+        db, sb_mm = _parse_mesh_label(str(st_r.get("main_bot_label", "")), int(st_r.get("main_bot_diam_mm", 10)), int(st_r.get("main_bot_spacing_mm", 150)))
+        dt, st_mm = _parse_mesh_label(str(st_r.get("top_sup_label", "")), int(st_r.get("top_sup_diam_mm", 10)), int(st_r.get("top_sup_spacing_mm", 150)))
+        sb, sp_t = max(0.05, sb_mm / 1000.0), max(0.05, st_mm / 1000.0)
         d_dist, s_dist_mm = _parse_mesh_label(st_r.get("dist_rebar_label", "Ø8a200"), 8, 200)
         s_dist = max(s_dist_mm / 1000.0, 0.10)
 
         add_bar(db, n_stair_stories * (w_fl / sb) * total_run_len, b_st)
-        add_bar(dt, n_stair_stories * (w_fl / sp_t) * (0.55 * total_run_len), b_st)
+        top_mult = 1.25 if st_code == "ban_gap_khuc" else 0.55
+        add_bar(dt, n_stair_stories * (w_fl / sp_t) * (top_mult * total_run_len), b_st)
         add_bar(d_dist, n_stair_stories * (total_run_len / s_dist) * (w_fl * 1.5), b_st)
 
-        # Dầm chiếu nghỉ (đọc đúng nhịp, chiều cao & thép từ kết quả Bước 4)
+        # Dầm chiếu nghỉ (khớp đúng khóa landing_beam_top / landing_beam_bot từ StairDesignResult)
         well_w = float(st_r.get("well_width_m", 2.0 * w_fl + 0.2))
         dcn_h_mm = int(st_r.get("landing_beam_h_mm", 300))
-        dcn_lbl = " ".join(
-            str(st_r.get(k, "") or "")
-            for k in ("landing_beam_rebar", "landing_beam_bot_rebar", "landing_beam_top_rebar")
-        )
-        dcn_bars = _parse_bar_groups(dcn_lbl, [(4, 16)])
-        for n_b, d_b in dcn_bars:
-            add_bar(d_b, n_stair_stories * float(n_b) * (well_w + 0.6), b_st)
-        d_dcn_st, s_dcn_1, _ = _parse_stirrup_label(str(st_r.get("landing_beam_stirrup", "") or dcn_lbl), 8, 150, 150)
-        add_bar(
-            d_dcn_st,
-            n_stair_stories * math.ceil(well_w / max(s_dcn_1 / 1000.0, 0.05)) * _stirrup_unit_length_m(200, dcn_h_mm, 25, d_dcn_st),
-            b_st,
-        )
+        if has_dcn:
+            dcn_lbl = " ".join(
+                str(st_r.get(k, "") or "")
+                for k in ("landing_beam_top", "landing_beam_bot", "landing_beam_rebar", "landing_beam_bot_rebar", "landing_beam_top_rebar")
+            )
+            dcn_bars = _parse_bar_groups(dcn_lbl, [(4, 16)])
+            n_dcn_tot = n_stair_stories * n_land
+            for n_b, d_b in dcn_bars:
+                add_bar(d_b, n_dcn_tot * float(n_b) * (well_w + 0.6), b_st)
+            d_dcn_st, s_dcn_1, _ = _parse_stirrup_label(str(st_r.get("landing_beam_stirrup", "") or dcn_lbl), 8, 150, 150)
+            add_bar(
+                d_dcn_st,
+                n_dcn_tot * math.ceil(well_w / max(s_dcn_1 / 1000.0, 0.05)) * _stirrup_unit_length_m(200, dcn_h_mm, 25, d_dcn_st),
+                b_st,
+            )
 
         commit_element_row(
             "Cầu thang & Phụ",
@@ -379,19 +418,23 @@ def calc_rebar_boq(
             b_tk: Dict[int, float] = {}
             L_i, B_i, H_i = aux["inner_L_m"], aux["inner_B_m"], aux["inner_H_m"]
             area_walls = 2.0 * (L_i + B_i) * H_i
-            area_bot_top = 2.0 * (L_i * B_i)
+            area_plan = L_i * B_i
             dw, sw = _parse_mesh_label(aux.get("wall_rebar_label", "Ø10a150"))
-            add_bar(dw, 4.0 * ((area_walls + area_bot_top) / (sw / 1000.0)) * 1.15, b_tk)
+            db_t, sb_t = _parse_mesh_label(aux.get("bottom_rebar_label", aux.get("wall_rebar_label", "Ø10a150")), dw, sw)
+            dt_t, st_t = _parse_mesh_label(aux.get("top_rebar_label", aux.get("wall_rebar_label", "Ø10a150")), dw, sw)
+            add_bar(dw, 4.0 * (area_walls / max(sw / 1000.0, 0.05)) * 1.15, b_tk)
+            add_bar(db_t, 4.0 * (area_plan / max(sb_t / 1000.0, 0.05)) * 1.15, b_tk)
+            add_bar(dt_t, 4.0 * (area_plan / max(st_t / 1000.0, 0.05)) * 1.15, b_tk)
             commit_element_row(
                 "Phần Móng",
-                f"Cốt thép {aux['tank_type']} (2 lớp chống thấm Ø{dw}a{sw})",
+                f"Cốt thép {aux['tank_type']} (Thành Ø{dw}a{sw} | Đáy Ø{db_t}a{sb_t} | Nắp Ø{dt_t}a{st_t})",
                 b_tk,
-                f"Diện tích thành + đáy + nắp = {area_walls + area_bot_top:.1f} m² (2 lớp 2 phương)",
+                f"Diện tích thành {area_walls:.1f} + đáy {area_plan:.1f} + nắp {area_plan:.1f} m² (2 lớp 2 phương)",
             )
         elif aux.get("kind") == "lintel":
             b_lin: Dict[int, float] = {}
             n_lin_tot = settings.num_lintels_per_floor * max(1, info.num_stories - 1)
-            l_full = float(aux["clear_span_m"]) + 0.40
+            l_full = float(aux["clear_span_m"]) + (0.50 if float(aux["clear_span_m"]) >= 2.0 else 0.40)
             bot_bars = _parse_bar_groups(str(aux.get("bot_rebar", "")), [(2, 12)])
             top_bars = _parse_bar_groups(str(aux.get("top_rebar", "")), [(2, 12)])
             for n_b, d_b in bot_bars + top_bars:

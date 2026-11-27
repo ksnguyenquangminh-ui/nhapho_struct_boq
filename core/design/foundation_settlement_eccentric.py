@@ -83,7 +83,7 @@ def _soil_at_depth(profile: List[Dict[str, float]], z: float) -> Dict[str, float
 
 
 def _effective_gamma(gamma_nat: float, z_mid: float, gwl_m: float) -> float:
-    return max(7.5, gamma_nat - 10.0) if z_mid > gwl_m else gamma_nat
+    return max(5.0, gamma_nat - 10.0) if z_mid > gwl_m else gamma_nat
 
 
 def calc_foundation_settlement_tcvn9362(
@@ -129,7 +129,7 @@ def calc_foundation_settlement_tcvn9362(
         sigma_zg0 += _effective_gamma(ly["gamma"], zm, gwl) * dz
         z_walk += dz
 
-    gamma_tb_above = max(16.0, float(getattr(info.soil, "soil_gamma_avg_kN_m3", 18.5) or 18.5))
+    gamma_tb_above = 20.0  # Dung trọng trung bình khối bê tông móng + đất đắp (TCVN 9362:2012)
     if ftype == "Móng cọc ép":
         # Trọng lượng khối móng quy ước gần bằng sigma_zg0 => áp lực gây lún p_gl ≈ N_std / (L_qu * B_qu)
         p_tc = sigma_zg0 + N_std / max(L_eff * B_eff, 0.5)
@@ -354,7 +354,7 @@ def design_eccentric_footing_and_strap_beam(
     N_std = max(10.0, float(found_rec.get("N_std_kN", 0.0) or float(found_rec.get("N_design_kN", 200.0)) / 1.2))
     N_des = max(12.0, float(found_rec.get("N_design_kN", N_std * 1.2) or N_std * 1.2))
     R0_allow = float(found_rec.get("R0_allow_kPa", info.soil.soil_bearing_R0_kPa) or 150.0)
-    gamma_tb = max(16.0, float(getattr(info.soil, "soil_gamma_avg_kN_m3", 18.5) or 18.5))
+    gamma_tb = 20.0  # Dung trọng trung bình khối bê tông móng + đất đắp (TCVN 9362:2012)
 
     e = max(0.0, min(float(eccentricity_m), 0.48 * max(L_m, B_m)))
     L_strap = max(1.8, float(strap_span_m))
@@ -452,24 +452,29 @@ def design_eccentric_footing_and_strap_beam(
             continue
         break
 
-    # Kiểm tra cắt & chọn cốt đai đà kiềng
-    Qb_min = round(0.5 * Rbt * b_sb * h0_sb / 1000.0, 1)
+    # Kiểm tra cắt & chọn cốt đai đà kiềng đúng Mục 8.1.3.3 TCVN 5574:2018 (tối ưu C trong [h0, 2h0])
     Q_crush = round(0.3 * Rb * b_sb * h0_sb / 1000.0, 1)
-    d_st = 8
-    s_st = 150
-    for s_try in (200, 150, 100):
-        asw = bar_area_mm2(2, d_st)
-        q_sw = (Rsw * asw) / s_try
-        q_u = round((1.5 * Rbt * b_sb * h0_sb + 0.75 * q_sw * h0_sb) / 1000.0, 1)
+    s_sup_max = min(int(0.5 * h_sb), 150 if h_sb <= 450 else 200)
+
+    def _strap_shear_cap(dw_mm: int, sw_mm: int) -> float:
+        asw = bar_area_mm2(2, dw_mm)
+        q_sw = (Rsw * asw) / max(50.0, float(sw_mm))
+        mb = 1.5 * Rbt * b_sb * (h0_sb ** 2)
+        c_opt = math.sqrt(mb / max(0.75 * q_sw, 1e-6))
+        c_eff = max(h0_sb, min(2.0 * h0_sb, c_opt))
+        q_b = min(2.5 * Rbt * b_sb * h0_sb, max(0.5 * Rbt * b_sb * h0_sb, mb / c_eff))
+        q_s = 0.75 * q_sw * c_eff
+        return round(min(q_b + q_s, 0.3 * Rb * b_sb * h0_sb) / 1000.0, 1)
+
+    d_st, s_st = 10, 100
+    Qu_cap = _strap_shear_cap(d_st, s_st)
+    for d_try, s_try in ((8, 200), (8, 150), (8, 100), (10, 150), (10, 100)):
+        if s_try > s_sup_max:
+            continue
+        q_u = _strap_shear_cap(d_try, s_try)
+        d_st, s_st, Qu_cap = d_try, s_try, q_u
         if q_u >= V_strap_kN:
-            s_st = s_try
-            Qu_cap = q_u
             break
-    else:
-        d_st, s_st = 10, 100
-        asw = bar_area_mm2(2, d_st)
-        q_sw = (Rsw * asw) / s_st
-        Qu_cap = round((1.5 * Rbt * b_sb * h0_sb + 0.75 * q_sw * h0_sb) / 1000.0, 1)
 
     shear_ok = (V_strap_kN <= Q_crush) and (V_strap_kN <= Qu_cap)
     strap_ok = section_flex_ok and duct_sb and (Mu_strap >= M_strap_top_kNm - 0.1) and shear_ok and footing_with_strap_ok and uplift_ok

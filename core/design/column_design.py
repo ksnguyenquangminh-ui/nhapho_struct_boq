@@ -1,4 +1,4 @@
-"""Tính toán cốt thép cột chịu nén lệch tâm đối xứng theo TCVN 5574:2018."""
+"""Tính toán cốt thép cột chịu nén lệch tâm phẳng & lệch tâm xiên 2 phương (N, Mx, My) theo TCVN 5574:2018."""
 
 import math
 from dataclasses import asdict, dataclass
@@ -20,15 +20,15 @@ class ColumnDesignResult:
     M_design_kNm: float
     slenderness_lambda: float
     eta_factor: float
-    eccentricity_case: str    # "Lệch tâm lớn" | "Lệch tâm bé"
+    eccentricity_case: str
     As_total_calc_mm2: float
     As_total_req_mm2: float
     rebar_count: int
     rebar_diam_mm: int
-    rebar_label: str          # Ví dụ: "4Ø18" hoặc "6Ø18"
+    rebar_label: str
     As_total_prov_mm2: float
     mu_total_pct: float
-    stirrup_label: str        # Ví dụ: "Ø8a100/200"
+    stirrup_label: str
     overall_status: str
     note: str = ""
 
@@ -43,23 +43,26 @@ def _calc_eta_factor(
     h_mm: int,
     l0_mm: float,
     Eb_MPa: float,
+    Rb_MPa: float = 14.5,
+    a_mm: float = 43.0,
 ) -> Tuple[float, float]:
-    """Tính độ mảnh lambda và hệ số xét ảnh hưởng uốn dọc eta theo TCVN 5574:2018 (Mục 8.1.2.4.3)."""
+    """Tính độ mảnh lambda và hệ số xét ảnh hưởng uốn dọc eta theo TCVN 5574:2018 (Mục 8.1.2.4.3, CT 103 & 105)."""
     lam = l0_mm / (0.288 * h_mm)
     if lam <= 14.0 or N_kN <= 0:
         return round(lam, 1), 1.0
 
     I_mm4 = b_mm * (h_mm ** 3) / 12.0
-    delta_e = max(0.15, min(1.5, e0_mm / h_mm))
-    phi_l = 1.5  # Hệ số xét tải trọng dài hạn (an toàn cho nhà phố)
+    delta_e_min = max(0.15, 0.5 - 0.01 * (l0_mm / max(h_mm, 1.0)) - 0.01 * Rb_MPa)
+    delta_e = max(delta_e_min, min(1.5, e0_mm / h_mm))
+    phi_l = 1.5
     k_b = 0.15 / (phi_l * (0.3 + delta_e))
 
-    # Kể sơ bộ đóng góp độ cứng cốt thép khoảng 1% tiết diện
-    D_Nmm2 = k_b * Eb_MPa * I_mm4 + 0.7 * 200000.0 * (0.01 * b_mm * h_mm * ((0.4 * h_mm) ** 2))
+    z_s = max(0.2 * h_mm, 0.5 * h_mm - a_mm)
+    D_Nmm2 = k_b * Eb_MPa * I_mm4 + 0.7 * 200000.0 * (0.01 * b_mm * h_mm * (z_s ** 2))
     N_cr_kN = (math.pi ** 2 * D_Nmm2) / (l0_mm ** 2) / 1000.0
 
     if N_kN >= 0.85 * N_cr_kN:
-        return round(lam, 1), 9.99  # Mất ổn định tổng thể
+        return round(lam, 1), 9.99
     eta = 1.0 / (1.0 - N_kN / N_cr_kN)
     return round(lam, 1), round(eta, 3)
 
@@ -79,26 +82,21 @@ def _solve_symmetrical_as_one_face(
     Es_MPa: float,
     xi_R: float,
 ) -> Tuple[float, float, float, str, bool]:
-    """
-    Giải diện tích cốt thép một phía As = As' (mm2) cho cặp nội lực (N, M).
-    Trả về: (As_one_face_mm2, lambda, eta, case_name, stability_ok).
-    """
+    """Giải diện tích cốt thép một phía As = As' (mm2) cho cặp nội lực (N, M)."""
     N_N = max(N_kN, 1.0) * 1000.0
     M_Nmm = abs(M_kNm) * 1e6
 
-    # Độ lệch tâm ngẫu nhiên & tĩnh học
     ea_mm = max(l0_mm / 600.0, h_mm / 30.0, 10.0)
     e1_mm = M_Nmm / N_N
     e0_mm = max(e1_mm, ea_mm)
 
-    lam, eta = _calc_eta_factor(N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa)
+    lam, eta = _calc_eta_factor(N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa, Rb_MPa=Rb_MPa, a_mm=a_mm)
     if eta >= 9.0:
         return 0.0, lam, eta, "Mất ổn định dọc", False
 
     e_mm = eta * e0_mm + 0.5 * h_mm - a_mm
     x1 = N_N / (Rb_MPa * b_mm)
 
-    # Trường hợp 1: Nén lệch tâm lớn (x1 <= xi_R * h0)
     if x1 <= xi_R * h0_mm:
         if x1 >= 2.0 * a_mm:
             num = N_N * e_mm - Rb_MPa * b_mm * x1 * (h0_mm - 0.5 * x1)
@@ -108,8 +106,6 @@ def _solve_symmetrical_as_one_face(
             as_face = max(0.0, (N_N * e_prime) / (Rs_MPa * (h0_mm - a_mm)))
         return round(as_face, 1), lam, eta, "Lệch tâm lớn", True
 
-    # Trường hợp 2: Nén lệch tâm bé (x > xi_R * h0)
-    # Quét cân bằng lực dọc & mô men theo tương thích biến dạng TCVN 5574:2018
     eps_b2 = 0.0035
     best_as = 1e9
     x_start = xi_R * h0_mm + 1.0
@@ -119,7 +115,7 @@ def _solve_symmetrical_as_one_face(
     for i in range(steps + 1):
         x = x_start + (x_end - x_start) * (i / steps)
         eps_s = eps_b2 * (0.8 * h0_mm / x - 1.0)
-        sigma_s = max(-Rsc_MPa, min(Rs_MPa, Es_MPa * eps_s))  # >0 là kéo, <0 là nén
+        sigma_s = max(-Rsc_MPa, min(Rs_MPa, Es_MPa * eps_s))
 
         denom_n = Rsc_MPa - sigma_s
         as_from_n = (N_N - Rb_MPa * b_mm * x) / denom_n if denom_n > 1e-3 else 1e9
@@ -131,16 +127,32 @@ def _solve_symmetrical_as_one_face(
     return round(best_as, 1), lam, eta, "Lệch tâm bé", True
 
 
-def _select_column_rebar(as_total_req_mm2: float, b_mm: int, h_mm: int) -> Tuple[int, int, float, str]:
-    """Chọn bố trí thép cột đối xứng thực tế nhà phố (4, 6 hoặc 8 thanh: Ø14..Ø25)."""
+def _effective_face_ratio(n_bars: int, b_mm: int, h_mm: int) -> float:
+    """Tỷ lệ thép nằm ở 2 mép cực trị chịu uốn trong mặt phẳng cạnh h_mm (trừ thanh giữa trục trung hòa của 6Ø/8Ø)."""
+    if n_bars <= 4:
+        return 1.0
+    if n_bars == 6:
+        return (4.0 / 6.0) if h_mm >= b_mm else 1.0
+    return 6.0 / 8.0
+
+
+def _select_column_rebar(
+    as_total_req_mm2: float,
+    b_mm: int,
+    h_mm: int,
+    as_total_calc_mm2: float | None = None,
+) -> Tuple[int, int, float, str]:
+    """Chọn bố trí thép cột đối xứng (4, 6 hoặc 8 thanh: Ø14..Ø25) có kể hiệu quả vị trí thanh giữa."""
     valid_counts = [4, 6] if max(b_mm, h_mm) <= 350 else [4, 6, 8]
     diams = [14, 16, 18, 20, 22, 25]
+    as_calc_need = float(as_total_calc_mm2) if as_total_calc_mm2 is not None else 0.0
 
     candidates = []
     for n in valid_counts:
+        eff = _effective_face_ratio(n, b_mm, h_mm)
         for d in diams:
             area = get_rebar_area_mm2(d, n)
-            if area >= as_total_req_mm2:
+            if area >= as_total_req_mm2 and (area * eff + 1e-6 >= as_calc_need):
                 candidates.append((area, n, d, f"{n}Ø{d}"))
 
     if candidates:
@@ -163,10 +175,7 @@ def design_column(
     main_rebar_grade: str,
     psi_length_factor: float = 0.8,
 ) -> ColumnDesignResult:
-    """
-    Tính toán & chọn cốt thép cột chịu nén lệch tâm cho danh sách các cặp nội lực (N_kN, M_kNm).
-    Tự động chọn cặp nguy hiểm nhất cho diện tích thép lớn nhất.
-    """
+    """Tính toán & chọn cốt thép cột chịu nén lệch tâm phẳng cho danh sách các cặp nội lực (N_kN, M_kNm)."""
     conc = get_concrete(concrete_grade)
     rebar = get_rebar(main_rebar_grade)
     xi_r = calc_xi_R(rebar.name)
@@ -182,19 +191,8 @@ def design_column(
 
     for n_val, m_val in pairs_N_M:
         as_face, lam, eta, case_name, stab_ok = _solve_symmetrical_as_one_face(
-            n_val,
-            m_val,
-            b_mm,
-            h_mm,
-            h0_mm,
-            a_mm,
-            l0_mm,
-            conc.Rb,
-            conc.Eb,
-            rebar.Rs,
-            rebar.Rsc,
-            rebar.Es,
-            xi_r,
+            n_val, m_val, b_mm, h_mm, h0_mm, a_mm, l0_mm,
+            conc.Rb, conc.Eb, rebar.Rs, rebar.Rsc, rebar.Es, xi_r,
         )
         if not stab_ok:
             best_pair = (n_val, m_val)
@@ -209,51 +207,33 @@ def design_column(
     lam, eta, case_name, stab_ok = best_meta
     if not stab_ok:
         return ColumnDesignResult(
-            col_id=col_id,
-            story_name=story_name,
-            height_m=height_m,
-            b_mm=b_mm,
-            h_mm=h_mm,
-            N_design_kN=round(best_pair[0], 2),
-            M_design_kNm=round(best_pair[1], 2),
-            slenderness_lambda=lam,
-            eta_factor=eta,
-            eccentricity_case=case_name,
-            As_total_calc_mm2=0.0,
-            As_total_req_mm2=0.0,
-            rebar_count=0,
-            rebar_diam_mm=0,
-            rebar_label="KHÔNG ĐẠT",
-            As_total_prov_mm2=0.0,
-            mu_total_pct=0.0,
-            stirrup_label="-",
+            col_id=col_id, story_name=story_name, height_m=height_m, b_mm=b_mm, h_mm=h_mm,
+            N_design_kN=round(best_pair[0], 2), M_design_kNm=round(best_pair[1], 2),
+            slenderness_lambda=lam, eta_factor=eta, eccentricity_case=case_name,
+            As_total_calc_mm2=0.0, As_total_req_mm2=0.0, rebar_count=0, rebar_diam_mm=0,
+            rebar_label="KHÔNG ĐẠT", As_total_prov_mm2=0.0, mu_total_pct=0.0, stirrup_label="-",
             overall_status="KHÔNG ĐẠT (Mất ổn định)",
             note="Lực nén vượt lực tới hạn Ncr — tăng kích thước tiết diện cột",
         )
 
-    # Hàm lượng cốt thép tổng tối thiểu theo độ mảnh (TCVN 5574:2018 Bảng 32, tổng 2 phía)
-    if lam < 17:
-        mu_min_total = 0.004
-    elif lam <= 35:
-        mu_min_total = 0.005
-    else:
-        mu_min_total = 0.006
-
+    mu_min_total = 0.004 if lam < 17 else (0.005 if lam <= 35 else 0.006)
     as_total_calc = round(2.0 * max_as_face, 1)
     as_total_min = round(mu_min_total * b_mm * h0_mm, 1)
     as_total_req = max(as_total_calc, as_total_min)
 
-    n_bar, d_bar, as_prov, label = _select_column_rebar(as_total_req, b_mm, h_mm)
+    n_bar, d_bar, as_prov, label = _select_column_rebar(
+        as_total_req, b_mm, h_mm, as_total_calc_mm2=as_total_calc
+    )
+    eff_r = _effective_face_ratio(n_bar, b_mm, h_mm)
     mu_total_pct = round((as_prov / (b_mm * h_mm)) * 100.0, 2)
 
-    # Thép đai cột theo cấu tạo TCVN 5574:2018 (d_sw >= max(6, d_max/4); s <= min(15*d_min, 400mm))
     d_stir = 8 if d_bar >= 18 else 6
     s_mid = min(200, int(15 * d_bar))
-    s_end = 100  # Gia cường vùng đầu/chân cột
+    s_end = 100
     stirrup_label = f"Ø{d_stir}a{s_end}/{s_mid}"
 
     note = ""
-    if as_prov < as_total_req or mu_total_pct > 6.0:
+    if as_prov < as_total_req or (as_prov * eff_r + 1e-6 < as_total_calc) or mu_total_pct > 6.0:
         status = "KHÔNG ĐẠT"
         note = f"Hàm lượng thép vượt giới hạn ({mu_total_pct}%) — cần tăng tiết diện cột"
     elif mu_total_pct > 3.5:
@@ -263,24 +243,90 @@ def design_column(
         status = "ĐẠT"
 
     return ColumnDesignResult(
-        col_id=col_id,
-        story_name=story_name,
-        height_m=height_m,
-        b_mm=b_mm,
-        h_mm=h_mm,
-        N_design_kN=round(best_pair[0], 2),
-        M_design_kNm=round(best_pair[1], 2),
-        slenderness_lambda=lam,
-        eta_factor=eta,
-        eccentricity_case=case_name,
-        As_total_calc_mm2=as_total_calc,
-        As_total_req_mm2=as_total_req,
-        rebar_count=n_bar,
-        rebar_diam_mm=d_bar,
-        rebar_label=label,
-        As_total_prov_mm2=as_prov,
-        mu_total_pct=mu_total_pct,
-        stirrup_label=stirrup_label,
-        overall_status=status,
-        note=note,
+        col_id=col_id, story_name=story_name, height_m=height_m, b_mm=b_mm, h_mm=h_mm,
+        N_design_kN=round(best_pair[0], 2), M_design_kNm=round(best_pair[1], 2),
+        slenderness_lambda=lam, eta_factor=eta, eccentricity_case=case_name,
+        As_total_calc_mm2=as_total_calc, As_total_req_mm2=as_total_req,
+        rebar_count=n_bar, rebar_diam_mm=d_bar, rebar_label=label,
+        As_total_prov_mm2=as_prov, mu_total_pct=mu_total_pct,
+        stirrup_label=stirrup_label, overall_status=status, note=note,
     )
+
+
+def design_column_biaxial(
+    col_id: str,
+    story_name: str,
+    height_m: float,
+    b_mm: int,
+    h_mm: int,
+    triplets_N_Mx_My: List[Tuple[float, float, float]],
+    concrete_grade: str,
+    main_rebar_grade: str,
+    psi_length_factor: float = 0.8,
+) -> ColumnDesignResult:
+    """
+    Kiểm tra nén lệch tâm xiên 2 phương đồng thời (N, Mx, My) theo phương pháp quy đổi mô-men tương đương
+    chuẩn TCVN 5574:2018 (Mx uốn trong mặt phẳng cạnh h_mm; My uốn trong mặt phẳng cạnh b_mm).
+    """
+    conc = get_concrete(concrete_grade)
+    cover = MIN_CONCRETE_COVER_MM["column"]
+    a_mm = float(cover + 8 + 10)
+
+    pairs_eq_x: List[Tuple[float, float]] = []
+    pairs_eq_y: List[Tuple[float, float]] = []
+    best_triplet = (0.0, 0.0, 0.0)
+    max_m_score = -1.0
+
+    for n_val, mx_val, my_val in triplets_N_Mx_My:
+        n_pos = max(float(n_val), 1.0)
+        mx = abs(float(mx_val))
+        my = abs(float(my_val))
+        h0_x = max(50.0, float(h_mm) - a_mm)
+        h0_y = max(50.0, float(b_mm) - a_mm)
+        x1_ratio = (n_pos * 1000.0) / max(conc.Rb * b_mm * min(h0_x, h0_y), 1.0)
+        m0 = max(0.4, min(1.0, 1.0 - 0.6 * x1_ratio))
+
+        if (mx / max(h_mm, 1.0)) >= (my / max(b_mm, 1.0)):
+            m_eq = mx + m0 * my * (float(h_mm) / max(float(b_mm), 1.0))
+            pairs_eq_x.append((n_pos, round(m_eq, 2)))
+            score = m_eq / max(h_mm, 1.0)
+        else:
+            m_eq = my + m0 * mx * (float(b_mm) / max(float(h_mm), 1.0))
+            pairs_eq_y.append((n_pos, round(m_eq, 2)))
+            score = m_eq / max(b_mm, 1.0)
+        if score > max_m_score:
+            max_m_score = score
+            best_triplet = (round(n_pos, 1), round(mx, 1), round(my, 1))
+
+    cands: List[ColumnDesignResult] = []
+    if pairs_eq_x:
+        cands.append(
+            design_column(
+                col_id, story_name, height_m, b_mm, h_mm, pairs_eq_x,
+                concrete_grade, main_rebar_grade, psi_length_factor,
+            )
+        )
+    if pairs_eq_y:
+        ry = design_column(
+            col_id, story_name, height_m, h_mm, b_mm, pairs_eq_y,
+            concrete_grade, main_rebar_grade, psi_length_factor,
+        )
+        ry.b_mm = b_mm
+        ry.h_mm = h_mm
+        cands.append(ry)
+
+    if not cands:
+        return design_column(
+            col_id, story_name, height_m, b_mm, h_mm, [(1.0, 0.0)],
+            concrete_grade, main_rebar_grade, psi_length_factor,
+        )
+
+    def _rank(r: ColumnDesignResult) -> Tuple[int, float]:
+        fail = 1 if "KHÔNG ĐẠT" in r.overall_status else 0
+        return (fail, r.As_total_req_mm2)
+
+    gov = max(cands, key=_rank)
+    if best_triplet[1] > 1e-3 and best_triplet[2] > 1e-3:
+        biax_txt = f"Lệch tâm xiên 2P (Mx={best_triplet[1]}, My={best_triplet[2]} kNm -> M_eq={gov.M_design_kNm} kNm)"
+        gov.note = f"{gov.note}; {biax_txt}".strip("; ")
+    return gov

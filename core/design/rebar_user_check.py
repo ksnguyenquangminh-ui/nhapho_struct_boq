@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lõi kiểm tra lại cốt thép theo TCVN 5574:2018 khi người dùng tự chọn thép
 (Sàn, Dầm, Cột, Móng, Cầu thang) & cơ chế lưu/khôi phục phương án mặc định hệ thống.
 """
@@ -174,7 +174,7 @@ def apply_user_slab_override(
         d_i = int(d_mm)
         s_i = int(s_mm)
         as_prov = mesh_area_mm2_per_m(d_i, s_i)
-        as_req = float(z_dict.get("As_req_mm2", 0.0) or 0.0)
+        as_req = float(z_dict.get("As_req_mm2_m", z_dict.get("As_req_mm2", 0.0)) or 0.0)
         m_des = abs(float(z_dict.get("M_kNm", z_dict.get("moment_kNm", 0.0)) or 0.0))
 
         # Chiều cao làm việc lớp 1 (phương ngắn) và lớp 2 (phương dài)
@@ -202,6 +202,7 @@ def apply_user_slab_override(
         z_dict["diam_mm"] = d_i
         z_dict["spacing_mm"] = s_i
         z_dict["As_prov_mm2"] = as_prov
+        z_dict["As_prov_mm2_m"] = as_prov
         z_dict["label"] = f"Ø{d_i}a{s_i}"
         z_dict["Mu_kNm"] = mu_cap
 
@@ -272,7 +273,7 @@ def apply_user_beam_override(
         ac_i, ad_i = max(0, int(ac)), (int(ad) if int(ac) > 0 else 0)
         as_prov = round(bar_area_mm2(mc_i, md_i) + bar_area_mm2(ac_i, ad_i), 1)
         as_req = float(z.get("As_req_mm2", 0.0) or 0.0)
-        m_des = abs(float(z.get("M_kNm", z.get("M_design_kNm", 0.0)) or 0.0))
+        m_des = abs(float(z.get("moment_kNm", z.get("M_kNm", z.get("M_design_kNm", 0.0))) or 0.0))
 
         # Ước lượng a_tt (1 lớp nếu <= 3 thanh, 2 lớp nếu có thép tăng cường/nhiều thanh)
         a_tt = 35.0 if ac_i == 0 else 55.0
@@ -335,13 +336,13 @@ def apply_user_beam_override(
     mb = 1.5 * mat["Rbt"] * b_mm * (h0_sh ** 2)
     c_opt = math.sqrt(mb / max(0.75 * q_sw, 1e-6))
     c_eff = max(h0_sh, min(2.0 * h0_sh, c_opt))
-    Qb_N = max(0.5 * mat["Rbt"] * b_mm * h0_sh, mb / c_eff)
+    Qb_N = min(2.5 * mat["Rbt"] * b_mm * h0_sh, max(0.5 * mat["Rbt"] * b_mm * h0_sh, mb / c_eff))
     Qsw_N = 0.75 * q_sw * min(c_eff, 2.0 * h0_sh)
     Q_strut_max_N = 0.3 * mat["Rb"] * b_mm * h0_sh
     Qu_kN = round(min(Qb_N + Qsw_N, Q_strut_max_N) / 1000.0, 1)
 
-    s_sup_max = min(int(0.5 * h0_sh), 300)
-    s_mid_max = min(int(0.75 * h0_sh), 500)
+    s_sup_max = min(int(0.5 * h_mm), 150 if h_mm <= 450 else 300)
+    s_mid_max = min(int(0.75 * h_mm), 500)
     sh_issues: List[str] = []
     if Qu_kN + 0.1 < v_max:
         sh_issues.append(f"Qu ({Qu_kN:.1f}) < V_max ({v_max:.1f} kN)")
@@ -376,11 +377,12 @@ def apply_user_beam_override(
         }
     )
 
-    overall = "ĐẠT" if all_ok else "KHÔNG ĐẠT"
+    torsion_ok = bool((record.get("torsion") or {}).get("ok", True))
+    overall = "ĐẠT" if (all_ok and torsion_ok) else "KHÔNG ĐẠT"
     record["overall_status"] = overall
     record["rebar_source"] = "✍️ Người dùng chọn"
     report = {
-        "passed": all_ok,
+        "passed": all_ok and torsion_ok,
         "overall_status": overall,
         "checks": checks,
         "note": f"Kiểm tra uốn, cắt & khe hở thông thủy theo TCVN 5574:2018 (μ_max ≈ {mu_max_pct:.2f}%).",
@@ -416,15 +418,37 @@ def apply_user_column_override(
     eta = max(1.0, float(record.get("eta_factor", 1.0) or 1.0))
 
     mu_pct = round(100.0 * as_prov / max(b_mm * h_mm, 1.0), 2)
-    # Ước tính sức chịu nén đúng tâm & hệ số làm việc D/C kết hợp N - M
+    # Kiểm tra nén lệch tâm đối xứng TCVN 5574:2018 §8.1.2.4 trên phương khống chế
     Nu_axial_kN = round((mat["Rb"] * b_mm * h_mm + mat["Rsc"] * as_prov) / 1000.0, 1)
-    h0 = max(100.0, h_mm - 35.0)
+    gov_y = "Phương Y" in str(record.get("governing_dir", ""))
+    b_calc, h_calc = (h_mm, b_mm) if gov_y else (b_mm, h_mm)
+    H_mm = max(2200.0, float(record.get("height_m", 3.4) or 3.4) * 1000.0)
+    a_c = 40.0
+    h0 = max(100.0, h_calc - a_c)
     as_one_side = 0.5 * as_prov
-    Mu_pure_kNm, _, _ = _calc_flexural_capacity_kNm(as_one_side, b_mm, h0, mat["Rb"], mat["Rs"], mat["xi_R"])
-    # Hệ số sử dụng tổng hợp D/C (kết hợp yêu cầu diện tích thép & tương tác N-M)
+    Mu_pure_kNm, _, _ = _calc_flexural_capacity_kNm(as_one_side, b_calc, h0, mat["Rb"], mat["Rs"], mat["xi_R"])
+
+    ea_mm = max(H_mm / 600.0, h_calc / 30.0, 10.0)
+    e0_mm = max((m_des_kNm * 1e6) / max(n_des_kN * 1e3, 1.0), ea_mm) if n_des_kN > 1e-3 else ea_mm
+    e_mm = eta * e0_mm + 0.5 * h_calc - a_c
+    M_dem_kNm = round((n_des_kN * e_mm) / 1000.0, 2)
+    x_1 = (n_des_kN * 1000.0) / max(mat["Rb"] * b_calc, 1.0)
+    if x_1 <= mat["xi_R"] * h0:
+        if x_1 < 2.0 * a_c:
+            M_cap_kNm = (mat["Rs"] * as_one_side * (h0 - a_c)) / 1e6
+        else:
+            M_cap_kNm = (mat["Rb"] * b_calc * x_1 * (h0 - 0.5 * x_1) + mat["Rsc"] * as_one_side * (h0 - a_c)) / 1e6
+    else:
+        xi_r = mat["xi_R"]
+        denom = mat["Rb"] * b_calc + (2.0 * mat["Rs"] * as_one_side) / max((1.0 - xi_r) * h0, 1.0)
+        x_2 = min(h0, (n_des_kN * 1000.0 + mat["Rs"] * as_one_side * ((1.0 + xi_r) / max(1.0 - xi_r, 0.1)) - mat["Rsc"] * as_one_side) / max(denom, 1.0))
+        M_cap_kNm = (mat["Rb"] * b_calc * x_2 * (h0 - 0.5 * x_2) + mat["Rsc"] * as_one_side * (h0 - a_c)) / 1e6
+    M_cap_kNm = round(max(1.0, M_cap_kNm), 2)
+
     dc_as = as_req / max(as_prov, 1.0) if as_req > 0 else 0.0
     dc_axial = n_des_kN / max(Nu_axial_kN, 1.0)
-    dc_ratio = round(max(dc_as, dc_axial), 3)
+    dc_moment = M_dem_kNm / M_cap_kNm if M_dem_kNm > 0 else 0.0
+    dc_ratio = round(max(dc_as, dc_axial, dc_moment), 3)
 
     s_sup = max(50, int(stirrup_s_sup))
     s_mid = max(50, int(stirrup_s_mid))
@@ -444,6 +468,8 @@ def apply_user_column_override(
         long_issues.append("Đường kính thép dọc cột phải ≥ Ø12")
     if dc_axial > 1.0:
         long_issues.append(f"N_tt ({n_des_kN:.0f}) > Nu ({Nu_axial_kN:.0f} kN)")
+    if dc_moment > 1.005:
+        long_issues.append(f"N·e ({M_dem_kNm:.1f}) > M_gh ({M_cap_kNm:.1f} kNm)")
 
     st_issues: List[str] = []
     if int(stirrup_d) < max(6, int(math.ceil(0.25 * d_i))):
@@ -520,8 +546,8 @@ def apply_user_foundation_override(
 
     asx_prov = mesh_area_mm2_per_m(dx_mm, sx_mm)
     asy_prov = mesh_area_mm2_per_m(dy_mm, sy_mm)
-    asx_req = float(record.get("As_x_req_mm2_m", record.get("As_req_x_mm2_m", 0.0)) or 0.0)
-    asy_req = float(record.get("As_y_req_mm2_m", record.get("As_req_y_mm2_m", 0.0)) or 0.0)
+    asx_req = float(record.get("As_x_req_mm2_m", record.get("As_x_req_mm2", record.get("As_req_x_mm2_m", 0.0))) or 0.0)
+    asy_req = float(record.get("As_y_req_mm2_m", record.get("As_y_req_mm2", record.get("As_req_y_mm2_m", 0.0))) or 0.0)
     mx_des = abs(float(record.get("Mx_kNm_m", record.get("M_x_kNm", 0.0)) or 0.0))
     my_des = abs(float(record.get("My_kNm_m", record.get("M_y_kNm", 0.0)) or 0.0))
 
@@ -583,6 +609,10 @@ def apply_user_foundation_override(
     record["rebar_x_spacing_mm"] = int(sx_mm)
     record["rebar_y_diam_mm"] = int(dy_mm)
     record["rebar_y_spacing_mm"] = int(sy_mm)
+    record["As_x_prov_mm2"] = asx_prov
+    record["As_y_prov_mm2"] = asy_prov
+    record["As_x_prov_mm2_m"] = asx_prov
+    record["As_y_prov_mm2_m"] = asy_prov
     if extra_beam_rebar is not None and extra_beam_rebar.strip():
         record["extra_beam_rebar"] = extra_beam_rebar.strip()
 

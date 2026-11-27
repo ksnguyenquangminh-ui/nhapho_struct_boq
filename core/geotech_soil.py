@@ -1,4 +1,4 @@
-﻿"""Module tính toán Địa chất & Nền móng theo TCVN 9362:2012 và TCVN 10304:2025."""
+"""Module tính toán Địa chất & Nền móng theo TCVN 9362:2012 và TCVN 10304:2025."""
 
 import io
 import json
@@ -7,6 +7,8 @@ import unicodedata
 from typing import Any, Dict, List, Tuple
 
 import pandas as pd
+
+from config.load_standards import PILE_IMPORTANCE_FACTORS
 
 # Bảng tra nhanh 9 loại đất tiêu chuẩn theo Phụ lục B (Bảng B.1 & B.3) — TCVN 9362:2012
 TCVN9362_SOIL_PRESETS: Dict[str, Dict[str, Any]] = {
@@ -372,14 +374,17 @@ def calc_bearing_from_geotech(
             break
 
     gamma_above = _weighted_gamma_interval(norm, 0.0, df, gwl)
-    gamma_below = _weighted_gamma_interval(norm, df, df + b, gwl)
+    # Mục 4.6.9 TCVN 9362:2012: γ_II tính trung bình trong phạm vi độ sâu z = b/2 dưới đáy móng (khi b < 10m)
+    z_below_depth = (0.5 * b) if b < 10.0 else 5.0
+    gamma_below = _weighted_gamma_interval(norm, df, df + z_below_depth, gwl)
     phi_ii = bearing_layer["phi_deg"]
     c_ii = bearing_layer["c_kPa"]
     A, B, D = calc_tcvn9362_abd(phi_ii)
 
     R_val = (m1_v * m2_v / ktc_v) * (A * b * gamma_below + B * df * gamma_above + D * c_ii)
     R_val = round(max(35.0, R_val), 1)
-    R_net = round(max(20.0, R_val - gamma_above * df), 1)
+    # Cường độ tính đổi trừ trọng lượng trung bình khối bê tông móng + đất đắp (γ_tb = 20 kN/m³)
+    R_net = round(max(20.0, R_val - 20.0 * df), 1)
 
     warnings: List[str] = []
     if df > total_depth:
@@ -400,7 +405,7 @@ def calc_bearing_from_geotech(
         f"**3. Cường độ tính toán đất nền $R$ (Công thức 15 — Mục 4.6.9 — TCVN 9362:2012):**\n"
         f"$$R = \\frac{{m_1 \\cdot m_2}}{{k_{{tc}}}}\\left(A \\cdot b \\cdot \\gamma_{{II}} + B \\cdot D_f \\cdot \\gamma_{{II}}' + D \\cdot c_{{II}}\\right) "
         f"= \\frac{{{m1_v:.2f} \\times {m2_v:.2f}}}{{{ktc_v:.2f}}}\\left({A:.2f} \\times {b:.2f} \\times {gamma_below:.2f} + {B:.2f} \\times {df:.2f} \\times {gamma_above:.2f} + {D:.2f} \\times {c_ii:.1f}\\right) = \\mathbf{{{R_val:.1f}\\text{{ kPa}}}}$$\n\n"
-        f"**4. Cường độ tính đổi:** $R_{{net}} = R - \\gamma_{{II}}' \\cdot D_f = {R_val:.1f} - {gamma_above:.2f} \\times {df:.2f} = \\mathbf{{{R_net:.1f}\\text{{ kPa}}}}$."
+        f"**4. Cường độ tính đổi (trừ BT móng + đất đắp $\\gamma_{{tb}}=20\\text{{ kN/m}}^3$):** $R_{{net}} = R - 20 \\cdot D_f = {R_val:.1f} - 20 \\times {df:.2f} = \\mathbf{{{R_net:.1f}\\text{{ kPa}}}}$."
     )
 
     return {
@@ -420,6 +425,18 @@ def calc_bearing_from_geotech(
     }
 
 
+def _calc_cohesive_adhesion_alpha(cu_kPa: float) -> float:
+    """Hệ số bám dính thành cọc đóng/ép α_p trong đất dính theo cường độ không thoát nước c_u (TCVN 10304 / AIJ)."""
+    cu = max(0.0, float(cu_kPa))
+    if cu <= 25.0:
+        return 1.0
+    if cu <= 75.0:
+        return round(1.0 - 0.30 * (cu - 25.0) / 50.0, 3)
+    if cu <= 200.0:
+        return round(0.70 - 0.20 * (cu - 75.0) / 125.0, 3)
+    return 0.50
+
+
 def calc_pile_capacity_spt(
     layers: List[Dict[str, Any]],
     df_m: float,
@@ -427,8 +444,18 @@ def calc_pile_capacity_spt(
     pile_sec_mm: int = 250,
     safety_factor: float = 2.5,
     pile_concrete_Rb_MPa: float = 14.5,
+    importance_class: str | None = None,
+    gamma_k: float | None = None,
+    pile_rebar_Rsc_MPa: float = 350.0,
 ) -> Dict[str, Any]:
-    """Tính sức chịu tải 1 cọc ép theo chỉ số SPT N30 (Phụ lục G.3.2 — TCVN 10304:2025 — Viện Kiến trúc Nhật Bản)."""
+    """
+    Tính sức chịu tải 1 cọc ép BTCT theo chỉ số SPT N30 (Phụ lục D / phương pháp AIJ — TCVN 10304:2025):
+    - Đất cát: f_i = min(100, 10·N/3) kPa; q_b = min(15000, 300·N_p) kPa.
+    - Đất dính: c_u = 6.25·N kPa; f_i = min(100, α_p·c_u) kPa; q_b = min(3000, 6·c_u = 37.5·N_p) kPa.
+    - Bùn sét chảy (I_L > 1.0 hoặc Đất yếu có N <= 2): loại bỏ ma sát dương (f_i = 0) & cảnh báo ma sát âm.
+    - Ngàm mũi cọc vào lớp chịu lực L_b < 5d: chiết giảm sức kháng mũi tuyến tính (tối thiểu 0.4).
+    - Tích hợp hệ số tầm quan trọng γ_n của móng cọc (TCVN 10304:2025: C1=1.00, C2=1.15, C3=1.20).
+    """
     norm = _normalize_layers(layers)
     if not norm:
         norm = _normalize_layers(DEFAULT_GEOTECH_LAYERS_SOFT)
@@ -439,11 +466,34 @@ def calc_pile_capacity_spt(
     a_m = max(0.15, float(pile_sec_mm) / 1000.0)
     A_b = a_m * a_m
     u_m = 4.0 * a_m
-    fs = max(1.4, float(safety_factor))
+
+    gn_pile = float(PILE_IMPORTANCE_FACTORS.get(importance_class, 1.15)) if importance_class else 1.15
+    if gamma_k is not None:
+        fs_eff = round(max(1.4, float(gamma_k)) * gn_pile, 3)
+    elif importance_class is not None:
+        fs_eff = round(max(1.4, float(safety_factor)) * (gn_pile / 1.15), 3)
+    else:
+        fs_eff = max(1.4, float(safety_factor))
 
     total_depth = norm[-1]["z_bot_m"]
     detail_rows: List[Dict[str, Any]] = []
     q_skin_total = 0.0
+    soft_mud_len = 0.0
+    has_fill_above_mud = False
+
+    def _eval_skin_layer(ly: Dict[str, Any]) -> Tuple[float, str, bool]:
+        sandy = _is_sandy(ly["soil_type"], ly["name"])
+        n_val = int(ly["spt_N"])
+        is_mud = (not sandy) and (float(ly.get("IL", 0.5)) > 1.0 or (ly["soil_type"] == "Đất yếu" and n_val <= 2))
+        if is_mud:
+            return 0.0, "Bùn chảy (I_L>1 / N≤2): bỏ qua ma sát dương", True
+        if sandy:
+            f_v = min(100.0, round(10.0 * n_val / 3.0, 2)) if n_val > 0 else max(10.0, float(ly["c_kPa"]))
+            return f_v, "min(100, 10·N/3) [Cát]", False
+        cu_v = (6.25 * n_val) if n_val > 0 else max(8.0, float(ly["c_kPa"]))
+        ap = _calc_cohesive_adhesion_alpha(cu_v)
+        f_v = min(100.0, round(ap * cu_v, 2))
+        return f_v, f"α_p({ap:.2f})·6.25·N [Đất dính]", False
 
     for ly in norm:
         seg_top = max(df, ly["z_top_m"])
@@ -451,42 +501,38 @@ def calc_pile_capacity_spt(
         if seg_bot <= seg_top:
             continue
         seg_len = round(seg_bot - seg_top, 3)
-        sandy = _is_sandy(ly["soil_type"], ly["name"])
-        n_val = ly["spt_N"]
-        if sandy:
-            f_i = min(100.0, round(10.0 * n_val / 3.0, 2)) if n_val > 0 else max(10.0, ly["c_kPa"])
-            formula_txt = "min(100, 10·N/3)"
-        else:
-            f_i = min(100.0, round(10.0 * n_val, 2)) if n_val > 0 else min(80.0, max(8.0, ly["c_kPa"]))
-            formula_txt = "min(100, 10·N)"
+        f_i, formula_txt, is_mud = _eval_skin_layer(ly)
+        if is_mud:
+            soft_mud_len += seg_len
+            if ly["z_top_m"] > 0.2:
+                has_fill_above_mud = True
         qs_i = round(u_m * f_i * seg_len, 1)
         q_skin_total += qs_i
         detail_rows.append(
             {
                 "Lớp đất": f"{ly['layer_no']} — {ly['name']}",
                 "Đoạn cọc qua lớp (m)": f"{seg_top:.2f} → {seg_bot:.2f} (l={seg_len:.2f}m)",
-                "SPT N₃₀": n_val,
+                "SPT N₃₀": ly["spt_N"],
                 "Ma sát fᵢ (kPa)": f_i,
                 "Công thức": formula_txt,
                 "Q_thành,i (kN)": qs_i,
             }
         )
 
-    # Nếu mũi cọc sâu hơn hố khoan -> nội suy kéo dài theo lớp cuối
     if z_tip > total_depth:
         ly_last = norm[-1]
         rem_len = round(z_tip - max(df, total_depth), 3)
         if rem_len > 0:
-            sandy = _is_sandy(ly_last["soil_type"], ly_last["name"])
-            n_val = ly_last["spt_N"]
-            f_i = min(100.0, round(10.0 * n_val / 3.0, 2)) if sandy else min(100.0, round(10.0 * n_val, 2))
+            f_i, _, is_mud = _eval_skin_layer(ly_last)
+            if is_mud:
+                soft_mud_len += rem_len
             qs_i = round(u_m * f_i * rem_len, 1)
             q_skin_total += qs_i
             detail_rows.append(
                 {
                     "Lớp đất": f"{ly_last['layer_no']} (ngoại suy)",
                     "Đoạn cọc qua lớp (m)": f"{max(df, total_depth):.2f} → {z_tip:.2f} (l={rem_len:.2f}m)",
-                    "SPT N₃₀": n_val,
+                    "SPT N₃₀": ly_last["spt_N"],
                     "Ma sát fᵢ (kPa)": f_i,
                     "Công thức": "Ngoại suy lớp cuối",
                     "Q_thành,i (kN)": qs_i,
@@ -500,40 +546,60 @@ def calc_pile_capacity_spt(
             break
 
     tip_sandy = _is_sandy(tip_layer["soil_type"], tip_layer["name"])
-    n_tip = tip_layer["spt_N"]
+    n_tip = int(tip_layer["spt_N"])
     if tip_sandy:
-        q_b = min(15000.0, 300.0 * n_tip) if n_tip > 0 else 1500.0
+        q_b_raw = min(15000.0, 300.0 * n_tip) if n_tip > 0 else 1500.0
         qb_note = "300·N_p (đất cát, cọc ép)"
     else:
-        q_b = min(7500.0, 150.0 * n_tip) if n_tip > 0 else max(300.0, 6.0 * tip_layer["c_kPa"])
-        qb_note = "150·N_p (đất dính, cọc ép)"
+        cu_tip = (6.25 * n_tip) if n_tip > 0 else max(15.0, float(tip_layer["c_kPa"]))
+        q_b_raw = min(3000.0, round(6.0 * cu_tip, 1))
+        qb_note = "6·c_u = 37.5·N_p (đất dính, cọc ép)"
+
+    embed_m = round(max(0.0, z_tip - float(tip_layer["z_top_m"])), 2)
+    min_embed_m = round(5.0 * a_m, 2)
+    embed_factor = 1.0
+    if float(tip_layer["z_top_m"]) > df and embed_m < min_embed_m:
+        embed_factor = round(max(0.4, min(1.0, embed_m / max(min_embed_m, 1e-6))), 2)
+    q_b = round(q_b_raw * embed_factor, 1)
 
     q_tip = round(q_b * A_b, 1)
     q_skin_total = round(q_skin_total, 1)
     R_cu = round(q_tip + q_skin_total, 1)
-    P_soil = round(R_cu / fs, 1)
+    P_soil = round(R_cu / fs_eff, 1)
 
-    # Sức chịu tải tham khảo theo vật liệu cọc BTCT vuông (4Ø14 cho cọc 200/250, 4Ø16 cho cọc 300)
+    # Sức chịu tải vật liệu cọc BTCT vuông (4Ø14 cho cọc 200/250, 4Ø16 cho cọc 300), xét uốn dọc qua bùn dày
     ast_m2 = 8.04e-4 if pile_sec_mm >= 300 else 6.16e-4
-    P_mat = round(0.85 * (pile_concrete_Rb_MPa * A_b * 1000.0 + 350.0 * ast_m2 * 1000.0), 1)
+    phi_buck = 0.85 if soft_mud_len >= 3.0 else 0.95
+    P_mat = round(phi_buck * 0.85 * (pile_concrete_Rb_MPa * A_b * 1000.0 + float(pile_rebar_Rsc_MPa) * ast_m2 * 1000.0), 1)
     P_design = round(min(P_soil, P_mat), 1)
 
     warnings: List[str] = []
     if z_tip > total_depth:
         warnings.append(f"Mũi cọc (-{z_tip:.2f} m) vượt quá chiều sâu hố khoan ({total_depth:.2f} m) — đang ngoại suy theo lớp cuối.")
+    if embed_factor < 1.0:
+        warnings.append(
+            f"Mũi cọc mới cắm sâu L_b = {embed_m:.2f} m < 5d = {min_embed_m:.2f} m vào lớp chịu lực "
+            f"({tip_layer['layer_no']}) — đã chiết giảm sức kháng mũi hệ số {embed_factor:.2f}."
+        )
+    if soft_mud_len > 0.0:
+        msg_mud = f"Cọc xuyên qua {soft_mud_len:.1f} m bùn sét chảy (I_L > 1.0): đã bỏ ma sát thành dương"
+        if has_fill_above_mud:
+            msg_mud += " — lưu ý kiểm tra thêm ma sát âm do lớp đất san lấp phía trên"
+        warnings.append(msg_mud + ".")
     if n_tip < 15:
         warnings.append(f"Mũi cọc đang dừng ở lớp đất có SPT N₃₀ = {n_tip} (< 15). Nên tăng chiều dài cọc cắm sâu vào lớp đất tốt hơn.")
 
+    embed_txt = f" (chiết giảm ngàm L_b={embed_m:.2f}m < 5d: ×{embed_factor:.2f})" if embed_factor < 1.0 else ""
     memo_md = (
         f"**1. Thông số cọc:** Cọc BTCT vuông `{pile_sec_mm}×{pile_sec_mm} mm` ($A_b = {A_b:.4f}\\text{{ m}}^2$, $u = {u_m:.2f}\\text{{ m}}$), "
         f"chiều dài $L_p = {Lp:.1f}\\text{{ m}}$, mũi cọc tại độ sâu `-{z_tip:.2f} m` trong `{tip_layer['layer_no']} — {tip_layer['name']}` ($N_p = {n_tip}$).\n\n"
-        f"**2. Sức chịu tải cực hạn theo SPT (Phụ lục G.3.2 — TCVN 10304:2025):**\n"
-        f"- Sức kháng mũi: $Q_{{mũi}} = q_b \\cdot A_b = {q_b:,.0f} \\times {A_b:.4f} = \\mathbf{{{q_tip:.1f}\\text{{ kN}}}}$ (*{qb_note}*).\n"
-        f"- Ma sát thành bên: $Q_{{thành}} = u \\sum f_i l_i = \\mathbf{{{q_skin_total:.1f}\\text{{ kN}}}}$.\n"
+        f"**2. Sức chịu tải cực hạn theo SPT (Phụ lục D / phương pháp AIJ — TCVN 10304:2025):**\n"
+        f"- Sức kháng mũi: $Q_{{mũi}} = q_b \\cdot A_b = {q_b:,.1f} \\times {A_b:.4f} = \\mathbf{{{q_tip:.1f}\\text{{ kN}}}}$ (*{qb_note}*{embed_txt}).\n"
+        f"- Ma sát thành bên: $Q_{{thành}} = u \\sum f_i l_i = \\mathbf{{{q_skin_total:.1f}\\text{{ kN}}}}$ *(đã loại bỏ ma sát dương tầng bùn chảy)*.\n"
         f"- Sức chịu tải cực hạn: $R_{{c,u}} = Q_{{mũi}} + Q_{{thành}} = \\mathbf{{{R_cu:.1f}\\text{{ kN}}}}$.\n\n"
-        f"**3. Sức chịu tải thiết kế 1 cọc:**\n"
-        f"- Theo đất nền ($FS = {fs:.2f}$): $P_{{đất}} = R_{{c,u}} / FS = \\mathbf{{{P_soil:.1f}\\text{{ kN}}}}$.\n"
-        f"- Theo vật liệu cọc tham khảo: $P_{{vl}} \\approx \\mathbf{{{P_mat:.1f}\\text{{ kN}}}}$.\n"
+        f"**3. Sức chịu tải thiết kế 1 cọc (TCVN 10304:2025 — $\\gamma_n = {gn_pile:.2f}$):**\n"
+        f"- Theo đất nền ($FS_{{eff}} = \\gamma_k \\cdot \\gamma_n = {fs_eff:.2f}$): $P_{{đất}} = R_{{c,u}} / FS_{{eff}} = \\mathbf{{{P_soil:.1f}\\text{{ kN}}}}$.\n"
+        f"- Theo vật liệu cọc ($\\varphi = {phi_buck:.2f}, \\gamma_{{cb}} = 0.85, R_{{sc}} = {pile_rebar_Rsc_MPa:.0f}\\text{{ MPa}}$): $P_{{vl}} \\approx \\mathbf{{{P_mat:.1f}\\text{{ kN}}}}$.\n"
         f"- **Giá trị đồng bộ tính móng:** $P_{{tk}} = \\min(P_{{đất}}, P_{{vl}}) = \\mathbf{{{P_design:.1f}\\text{{ kN}}}}$.\n"
     )
 
@@ -549,7 +615,12 @@ def calc_pile_capacity_spt(
         "detail_rows": detail_rows,
         "warnings": warnings,
         "memo_md": memo_md,
+        "gamma_n_pile": gn_pile,
+        "eff_safety_factor": fs_eff,
+        "embed_depth_m": embed_m,
+        "embed_factor": embed_factor,
     }
+
 
 
 def _strip_accents_key(text: str) -> str:

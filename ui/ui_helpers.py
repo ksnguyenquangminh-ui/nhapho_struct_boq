@@ -815,6 +815,7 @@ def render_brand_and_theme_sidebar() -> None:
     st.session_state["_brand_sidebar_active"] = True
     inject_ux_styles()
     inject_plot_click_zoom_script()
+    st.markdown(_ACTION_BTN_STATUS_CSS, unsafe_allow_html=True)
 
 
 def render_author_footer() -> None:
@@ -993,3 +994,65 @@ def evaluate_size_status(
     if chosen_area > 1.35 * rec_area:
         return "ℹ️ Dư kích thước"
     return "✅ Đạt đề xuất"
+
+
+_ACTION_BTN_STATUS_CSS = """
+<style>
+div[data-testid="stElementContainer"]:has(.nhapho-act-marker):not(:has([data-testid="stElementContainer"])),
+div.element-container:has(.nhapho-act-marker):not(:has(.element-container)) {
+    display: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: 0 !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button,
+div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button {
+    background-color: #DC2626 !important;
+    border: 1px solid #B91C1C !important;
+    color: #FFFFFF !important;
+    font-weight: 700 !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:hover,
+div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button:hover {
+    background-color: #B91C1C !important;
+    border-color: #991B1B !important;
+    color: #FFFFFF !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button p,
+div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button span,
+div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button p,
+div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button span {
+    color: #FFFFFF !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:disabled,
+div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button:disabled {
+    opacity: 0.55 !important;
+    cursor: not-allowed !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button,
+div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button {
+    background-color: #16A34A !important;
+    border: 1px solid #15803D !important;
+    color: #FFFFFF !important;
+    font-weight: 700 !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:hover,
+div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button:hover {
+    background-color: #15803D !important;
+    border-color: #166534 !important;
+    color: #FFFFFF !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button p,
+div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button span,
+div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button p,
+div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button span {
+    color: #FFFFFF !important;
+}
+</style>
+"""
+
+
+def render_action_button_marker(is_done: bool) -> None:
+    """Đánh dấu nút tính toán/xuất hồ sơ ngay kế tiếp: Đỏ khi chưa chạy hoặc cũ, Xanh khi đã chạy & đồng bộ."""
+    cls = "nhapho-act-done" if is_done else "nhapho-act-todo"
+    st.markdown(f'<span class="nhapho-act-marker {cls}"></span>', unsafe_allow_html=True)

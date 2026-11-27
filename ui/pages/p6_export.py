@@ -22,7 +22,7 @@ from exporters.word_report_exporter import export_report_to_word_bytes
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 from ui.pages.p5_boq import compute_boq_sync_sig
-from ui.ui_helpers import render_zone_header
+from ui.ui_helpers import render_action_button_marker, render_zone_header
 
 
 def _safe_slug(text: str) -> str:
@@ -83,6 +83,14 @@ def _compute_stairwell_sync_sig(sw: Any) -> str:
     return hashlib.md5(str(payload).encode("utf-8")).hexdigest()
 
 
+
+def _mark_p6_downloaded(cache_sig: str, ver: int, btn_id: str) -> None:
+    """Đánh dấu nút tải hồ sơ đã được bấm tải cho phiên bản số liệu hiện hành."""
+    done_set = set(st.session_state.get("_p6_dl_done") or ())
+    done_set.add((int(ver), str(cache_sig), str(btn_id)))
+    st.session_state["_p6_dl_done"] = done_set
+
+
 def render() -> None:
     info: ProjectInfo = st.session_state.project_info
     results: ProjectResults = st.session_state.results
@@ -102,8 +110,12 @@ def render() -> None:
     struct_sig = _compute_structural_sig(info, layers)
     stale_parts: List[str] = []
 
-    if st.session_state.get("building_analysis") is not None and st.session_state.get("_p3_solved_sig") not in (None, struct_sig):
+    if st.session_state.get("building_analysis") is None:
+        stale_parts.append("Nội lực FEM (chưa chạy Bước 3)")
+    elif st.session_state.get("_p3_solved_sig") not in (None, struct_sig):
         stale_parts.append("Nội lực FEM (Bước 3)")
+    if not (results.slab_results and results.beam_results and results.column_results and results.foundation_results):
+        stale_parts.append("Thiết kế Cốt thép (chưa chạy đủ Bước 4)")
     if results.slab_results and st.session_state.get("p4_slab_sync_sig") not in (None, model_sig):
         stale_parts.append("Bản sàn")
     if results.beam_results and st.session_state.get("p4_beam_sync_sig") not in (None, model_sig):
@@ -136,7 +148,7 @@ def render() -> None:
     # Đảm bảo BOQReport luôn là bản mới nhất khớp với ProjectInfo + Results + BOQSettings + BBS 11.7m
     boq_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
     sync_bbs_on = bool(st.session_state.get(f"p5_sync_bbs_chk_{ver}", True))
-    expected_boq_sig = compute_boq_sync_sig(info, results, boq_cfg)
+    expected_boq_sig = compute_boq_sync_sig(info, results, boq_cfg, sync_bbs_rebar=sync_bbs_on)
     boq_report: BOQReport | None = st.session_state.get("boq_report")
     if boq_report is None or st.session_state.get("boq_sync_sig") != expected_boq_sig:
         boq_report = aggregate_project_boq(info, results, boq_cfg)
@@ -191,8 +203,9 @@ def render() -> None:
             finishing_layers=layers,
             building_analysis=full_res,
             k_col_eccentricity=k_ecc,
+            boq_settings=boq_cfg,
         )
-        dxf_bytes = export_sketches_to_dxf_bytes(info, results)
+        dxf_bytes = export_sketches_to_dxf_bytes(info, results, boq_settings=boq_cfg)
         bbs_items = generate_project_bbs_items(
             info,
             results,
@@ -228,6 +241,11 @@ def render() -> None:
     zip_bytes = cached_bundle["zip_bytes"]
     n_bbs_items = cached_bundle["n_bbs_items"]
 
+    def _is_dl_done(btn_id: str) -> bool:
+        return (not export_disabled) and (
+            (int(ver), str(export_cache_sig), str(btn_id)) in (st.session_state.get("_p6_dl_done") or set())
+        )
+
     c1, c2, c3 = st.columns(3)
 
     with c1:
@@ -236,6 +254,7 @@ def render() -> None:
             "Gồm 6 sheet có sẵn hàm `SUM`: Tổng hợp & định mức m², Đặt hàng thép theo đường kính (quy đổi cây 11.7m), "
             "Đào đắp & BT lót, Bê tông, Cốt thép chi tiết và Ván khuôn."
         )
+        render_action_button_marker(_is_dl_done("xlsx"))
         st.download_button(
             label="⬇️ Tải file Excel BOQ (.xlsx)",
             data=excel_bytes,
@@ -244,6 +263,8 @@ def render() -> None:
             use_container_width=True,
             type="primary",
             disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "xlsx"),
             key=f"p6_dl_xlsx_{ver}",
         )
 
@@ -253,6 +274,7 @@ def render() -> None:
             "Định dạng chuẩn khổ A4, font Times New Roman gồm 5 chương: Tiêu chuẩn & Sơ bộ tiết diện, "
             "Tải trọng gió 2 phương X–Y & Truyền tải 4 cấp, Kiểm chứng FEM Audit, Thiết kế thép toàn công trình và Tổng hợp BOQ."
         )
+        render_action_button_marker(_is_dl_done("docx"))
         st.download_button(
             label="⬇️ Tải Thuyết minh Word (.docx)",
             data=word_bytes,
@@ -261,6 +283,8 @@ def render() -> None:
             use_container_width=True,
             type="primary",
             disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "docx"),
             key=f"p6_dl_docx_{ver}",
         )
 
@@ -270,6 +294,7 @@ def render() -> None:
             "Xuất trực tiếp file DXF R2010 đơn vị mm phân lớp Layer chuẩn (`GRID`, `CONCRETE`, `REBAR`, `STIRRUP`, `TEXT`): "
             "Mặt bằng lưới trục, Mặt cắt Dầm (Gối/Nhịp), Mặt cắt Cột và Sơ đồ Móng."
         )
+        render_action_button_marker(_is_dl_done("dxf"))
         st.download_button(
             label="⬇️ Tải Bản vẽ CAD (.dxf)",
             data=dxf_bytes,
@@ -278,10 +303,13 @@ def render() -> None:
             use_container_width=True,
             type="primary",
             disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "dxf"),
             key=f"p6_dl_dxf_{ver}",
         )
 
     st.divider()
+    render_action_button_marker(_is_dl_done("bbs"))
     st.download_button(
         label=f"✂️ Tải Bảng Thống kê Số hiệu (BBS) & Detail Cắt thép 11.7m ({n_bbs_items} số hiệu SH) (.xlsx)",
         data=bbs_excel_bytes,
@@ -289,8 +317,11 @@ def render() -> None:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
         disabled=export_disabled,
+        on_click=_mark_p6_downloaded,
+        args=(export_cache_sig, ver, "bbs"),
         key=f"p6_dl_bbs_{ver}",
     )
+    render_action_button_marker(_is_dl_done("zip"))
     st.download_button(
         label="📦 TẢI TRỌN BỘ HỒ SƠ KỸ THUẬT (BOQ + BBS Cắt thép + Word + AutoCAD DXF dạng .zip)",
         data=zip_bytes,
@@ -298,5 +329,7 @@ def render() -> None:
         mime="application/zip",
         use_container_width=True,
         disabled=export_disabled,
+        on_click=_mark_p6_downloaded,
+        args=(export_cache_sig, ver, "zip"),
         key=f"p6_dl_zip_{ver}",
     )

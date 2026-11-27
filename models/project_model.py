@@ -51,6 +51,36 @@ def make_foundation_id(foundation_type: str, axis_or_grid_label: str) -> str:
     return f"M-{axis_or_grid_label}"
 
 
+def get_wall_height_on_story_beam_m(
+    info: "ProjectInfo",
+    story_index: int,
+    beam_h_mm: int,
+    is_perim: bool = False,
+    custom_height_m: float = 0.0,
+) -> float:
+    """
+    Chiều cao tính tải tường xây đặt trên dầm sàn ở đỉnh tầng `story_index`:
+    - Nếu người dùng chỉ định custom_height_m > 0 -> dùng giá trị riêng.
+    - Nếu tầng đang xét là tầng mái (is_roof=True): dầm biên lấy tường chắn mái parapet_height_m;
+      dầm trong (nếu có xây tường) lấy theo chiều cao tầng trừ h_dầm.
+    - Nếu có tầng phía trên (story_index + 1 < num_stories): tường đứng trên dầm sàn này thuộc tầng kế trên
+      -> H_tường = H_{tầng kế trên} - h_dầm (phản ánh đúng cao độ thực tế nhà phố).
+    """
+    if float(custom_height_m or 0.0) > 0.0:
+        return round(float(custom_height_m), 3)
+    if not info.stories or story_index < 0 or story_index >= len(info.stories):
+        return 0.0
+    story = info.stories[story_index]
+    h_bm_m = max(0.0, float(beam_h_mm) / 1000.0)
+    if story.is_roof:
+        if is_perim:
+            return round(max(0.0, float(getattr(info, "parapet_height_m", 1.0) or 0.0)), 3)
+        return round(max(0.0, float(story.height_m) - h_bm_m), 3)
+    if story_index + 1 < len(info.stories):
+        return round(max(0.0, float(info.stories[story_index + 1].height_m) - h_bm_m), 3)
+    return round(max(0.0, float(story.height_m) - h_bm_m), 3)
+
+
 @dataclass
 class MaterialSelection:
     concrete_grade: str = "B25"
@@ -176,7 +206,7 @@ class SpecialLoadItem:
     gk_kN: float = 0.0
     qk_kN: float = 0.0
     gamma_f_g: float = 1.1
-    gamma_f_q: float = 1.2
+    gamma_f_q: float = 1.3
 
 
 @dataclass
@@ -620,7 +650,7 @@ class ProjectInfo:
             story.beams = fresh_beams + cur_sec_beams
 
             # 4. Tường xây trên dầm: đồng bộ chiều dài cho cả dầm lưới & dầm phụ DP
-            preset = "roof" if story.is_roof else ("ground" if idx == 0 else "typical")
+            preset = "roof" if story.is_roof else "typical"
             old_by_id = {w.segment_id: w for w in story.walls}
             old_dp_by_bid = {
                 (w.beam_id or w.segment_id): w
@@ -773,9 +803,38 @@ def classify_building_grade_tt34(info: "ProjectInfo"):
     Tự động xác định Cấp công trình theo Mục 2.1.1 — Bảng 2 — Phụ lục II,
     Thông tư số 34/2026/TT-BXD (ban hành 25/06/2026, hiệu lực 01/07/2026).
     """
-    n_st = max(1, int(info.num_stories))
-    total_h = float(info.total_height_m)
-    total_s = float(info.total_floor_area_m2)
+    raw_n_st = max(1, int(info.num_stories))
+    # Ghi chú Bảng 2 TT 34/2026/TT-BXD: Tầng tum/mái có diện tích xây dựng có mái <= 30% S mái không tính vào số tầng cao
+    footprint_a = max(float(info.grid.footprint_area_m2), 1e-6)
+    tum_excluded = False
+    if raw_n_st >= 2 and info.stories and info.stories[-1].is_roof:
+        top_st = info.stories[-1]
+        top_enclosed_a = sum(
+            lx * ly
+            for ix, lx in enumerate(info.grid.x_spans_m)
+            for iy, ly in enumerate(info.grid.y_spans_m)
+            if info.get_bay_mode(top_st, ix, iy) in ("Sàn chính", "Cầu thang")
+        )
+        if top_enclosed_a <= 0.30 * footprint_a + 1e-6:
+            tum_excluded = True
+    n_st = max(1, raw_n_st - 1) if tum_excluded else raw_n_st
+
+    # Chiều cao công trình H tính đến điểm cao nhất (kể cả tường chắn mái parapet_height_m)
+    parapet_h = max(0.0, float(getattr(info, "parapet_height_m", 0.0) or 0.0))
+    total_h = round(float(info.total_height_m) + parapet_h, 2)
+
+    # Tổng diện tích sàn có mái phục vụ phân cấp (không tính ô Sân thượng hở không mái)
+    enclosed_s = 0.0
+    for s_cfg in info.stories:
+        for ix, lx in enumerate(info.grid.x_spans_m):
+            for iy, ly in enumerate(info.grid.y_spans_m):
+                if info.get_bay_mode(s_cfg, ix, iy) in ("Sàn chính", "Cầu thang"):
+                    enclosed_s += lx * ly
+        if not s_cfg.is_roof:
+            enclosed_s += info.grid.total_width_m * (
+                max(0.0, float(s_cfg.front_cantilever_m)) + max(0.0, float(s_cfg.rear_cantilever_m))
+            )
+    total_s = round(enclosed_s if enclosed_s > 0.0 else float(info.total_floor_area_m2), 2)
     all_spans = list(info.grid.x_spans_m) + list(info.grid.y_spans_m)
     max_span = max(all_spans) if all_spans else 0.0
     max_cant = max(
@@ -839,9 +898,9 @@ def classify_building_grade_tt34(info: "ProjectInfo"):
 
     span_txt = f"{max_span:.2f} m" if max_span >= 2.0 * max_cant else f"{max_span:.2f} m (công xôn {max_cant:.2f} m)"
     criteria = [
-        ("Số tầng cao (tầng nổi)", f"{n_st} tầng", g_n),
-        ("Chiều cao công trình H", f"{total_h:.2f} m", g_h),
-        ("Tổng diện tích sàn ∑S", f"{total_s:,.2f} m²", g_s),
+        ("Số tầng cao (tầng nổi)", f"{n_st} tầng" + (" (trừ tum/mái ≤ 30%)" if tum_excluded else ""), g_n),
+        ("Chiều cao công trình H (kể chắn mái)", f"{total_h:.2f} m", g_h),
+        ("Tổng diện tích sàn có mái ∑S", f"{total_s:,.2f} m²", g_s),
         ("Nhịp kết cấu lớn nhất Lmax", span_txt, g_l),
     ]
     best_idx = max(BUILDING_GRADE_ORDER.index(c[2]) for c in criteria)

@@ -1,5 +1,6 @@
 """Tổng hợp bảng BOQ toàn công trình theo hạng mục, theo tầng và tính chỉ số định mức m2 sàn."""
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List
 
@@ -56,7 +57,7 @@ def aggregate_project_boq(
         d_mm = int(lbl.replace("Ø", ""))
         unit_w = REBAR_CATALOG[d_mm].weight_kg_per_m
         total_m = round(kg_gross / unit_w, 1)
-        bars_11_7 = f"{int(-(-total_m // 11.7))} cây" if d_mm >= 10 else "Thép cuộn"
+        bars_11_7 = f"{int(math.ceil(total_m / 11.7 - 1e-9))} cây" if d_mm >= 10 else "Thép cuộn"
         pct = round((kg_gross / tot_rebar_gross * 100.0), 1) if tot_rebar_gross > 0 else 0.0
         diam_table.append(
             {

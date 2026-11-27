@@ -128,10 +128,10 @@ def get_story_beam_spec(
             "bot_main_d": int(gov["bot_mid"].get("main_diam_mm", 16)) or 16,
             "bot_add_n": int(gov["bot_mid"].get("add_count", 0)),
             "bot_add_d": int(gov["bot_mid"].get("add_diam_mm", 0)),
-            "stirrup_d": int(gov["shear"].get("stirrup_diam_mm", 8)) or 8,
-            "stirrup_legs": int(gov["shear"].get("legs", 2)) or 2,
-            "s_sup_mm": int(gov["shear"].get("s_support_mm", 150)) or 150,
-            "s_mid_mm": int(gov["shear"].get("s_midspan_mm", 200)) or 200,
+            "stirrup_d": int(gov["shear"].get("diam_mm") or gov["shear"].get("stirrup_diam_mm") or 8) or 8,
+            "stirrup_legs": int(gov["shear"].get("n_legs") or gov["shear"].get("legs") or 2) or 2,
+            "s_sup_mm": int(gov["shear"].get("s_sup_mm") or gov["shear"].get("spacing_support_mm") or gov["shear"].get("s_support_mm") or 150) or 150,
+            "s_mid_mm": int(gov["shear"].get("s_mid_mm") or gov["shear"].get("spacing_mid_mm") or gov["shear"].get("s_midspan_mm") or 200) or 200,
             "from_design": True,
         }
     return {
@@ -308,10 +308,10 @@ def get_story_beams_detailed(
                 "bot_main_d": int(bot_m.get("main_diam_mm", 16)) or 16,
                 "bot_add_n": int(bot_m.get("add_count", 0)),
                 "bot_add_d": int(bot_m.get("add_diam_mm", 0)),
-                "stirrup_d": int(sh.get("stirrup_diam_mm", 8)) or 8,
-                "stirrup_legs": int(sh.get("legs", 2)) or 2,
-                "s_sup_mm": int(sh.get("s_support_mm", 150)) or 150,
-                "s_mid_mm": int(sh.get("s_midspan_mm", 200)) or 200,
+                "stirrup_d": int(sh.get("diam_mm") or sh.get("stirrup_diam_mm") or 8) or 8,
+                "stirrup_legs": int(sh.get("n_legs") or sh.get("legs") or 2) or 2,
+                "s_sup_mm": int(sh.get("s_sup_mm") or sh.get("spacing_support_mm") or sh.get("s_support_mm") or 150) or 150,
+                "s_mid_mm": int(sh.get("s_mid_mm") or sh.get("spacing_mid_mm") or sh.get("s_midspan_mm") or 200) or 200,
                 "from_design": True,
             }
         elif bm.is_secondary:
@@ -380,10 +380,18 @@ def get_story_slabs_detailed(
 
     panels: List[Dict[str, Any]] = []
     pre_hs = int(info.preliminary.slab_h_mm)
+    s_idx = next((i for i, st_c in enumerate(info.stories) if st_c is story or st_c.name == story.name), -1)
     for ix, lx in enumerate(info.grid.x_spans_m):
         for iy, ly in enumerate(info.grid.y_spans_m):
             mode = info.get_bay_mode(story, ix, iy)
-            if mode == "Trống":
+            sw_full_here = (
+                s_idx >= 0
+                and info.is_stairwell_on_story(s_idx)
+                and bool(info.stairwell.full_bay)
+                and info.stairwell.bay_ix == ix
+                and info.stairwell.bay_iy == iy
+            )
+            if mode in ("Trống", "Cầu thang") or sw_full_here:
                 continue
             panels.append(
                 {
@@ -494,7 +502,7 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
                 {
                     "foundation_id": f_id,
                     "foundation_type": "Móng băng",
-                    "L_m": round(info.grid.total_length_m + 1.0, 2),
+                    "L_m": round(info.grid.total_length_m + 0.4, 2),
                     "B_m": b_m,
                     "H_m": h_m,
                     "Df_m": df,
@@ -540,7 +548,7 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
                         "beam_h_mm": 0,
                         "pile_count": n_piles,
                         "pile_section_mm": info.soil.pile_section_mm,
-                        "pile_length_m": 12.0,
+                        "pile_length_m": float(getattr(info.soil, "pile_length_m", 12.0) or 12.0),
                         "rebar_x_diam_mm": 14,
                         "rebar_x_spacing_mm": 150,
                         "rebar_y_diam_mm": 14,

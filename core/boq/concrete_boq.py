@@ -39,7 +39,7 @@ def calc_concrete_boq(
     avg_H_found = 0.0
     for f in founds:
         L_m, B_m, H_m = float(f["L_m"]), float(f["B_m"]), float(f["H_m"])
-        avg_H_found += H_m
+        avg_H_found += (float(f.get("beam_h_mm", 600)) / 1000.0) if f.get("foundation_type") == "Móng băng" else H_m
         if f.get("foundation_type") == "Móng băng":
             b_bm = float(f.get("beam_b_mm", 300)) / 1000.0
             h_bm = float(f.get("beam_h_mm", 600)) / 1000.0
@@ -178,7 +178,12 @@ def calc_concrete_boq(
                 for p in slabs_st
             )
             slab_area_gross = sum(float(p["lx_m"]) * float(p["ly_m"]) for p in slabs_st)
-            v_slab_net = max(0.0, v_slab_gross - col_footprint_m2 * h_slab_avg_m)
+            sw_void_m2 = 0.0
+            if info.is_stairwell_on_story(s_idx) and not info.stairwell.full_bay:
+                sw_r = info.get_stairwell_rect_in_bay(s_idx, info.stairwell.bay_ix, info.stairwell.bay_iy)
+                if sw_r is not None:
+                    sw_void_m2 = max(0.0, (sw_r[2] - sw_r[0]) * (sw_r[3] - sw_r[1]))
+            v_slab_net = max(0.0, v_slab_gross - (col_footprint_m2 + sw_void_m2) * h_slab_avg_m)
             src_txt = "thiết kế Bước 4" if slab_from_des else "mặt bằng Tab 1 (trừ ô Trống + gồm BC)"
             slab_note = (
                 f"{len(slabs_st)} ô ({src_txt}, S={slab_area_gross:.1f}m²) "
@@ -203,9 +208,18 @@ def calc_concrete_boq(
         )
 
     # --- 5. CẦU THANG BỘ (bản nghiêng + bậc tam giác + chiếu nghỉ + dầm chiếu nghỉ) ---
-    n_stair_stories = max(1, info.num_stories - 1)
+    sw_cfg = getattr(info, "stairwell", None)
+    n_stair_stories = (
+        max(1, int(sw_cfg.end_story_index) - int(sw_cfg.start_story_index) + 1)
+        if (sw_cfg is not None and sw_cfg.enabled)
+        else max(1, info.num_stories - 1)
+    )
     if results.stair_results:
         st_r = results.stair_results[0]
+        st_code = str(st_r.get("stair_type_code", "2_ve_chu_U"))
+        n_fl = max(1, int(st_r.get("num_flights", 2) or 2))
+        n_land = max(0, int(st_r.get("num_landings", 1) if st_r.get("num_landings") is not None else 1))
+        has_dcn = bool(st_r.get("has_landing_beam", True)) and n_land > 0
         slope_rad = math.radians(float(st_r["slope_deg"]))
         len_inclined = float(st_r["flight_run_m"]) / max(math.cos(slope_rad), 0.5)
         w_fl = float(st_r["flight_width_m"])
@@ -218,10 +232,16 @@ def calc_concrete_boq(
         dcn_h_m = float(st_r.get("landing_beam_h_mm", 300)) / 1000.0
         dcn_rib_h = max(0.05, dcn_h_m - t_waist)
 
-        v_waist = 2.0 * (len_inclined * w_fl * t_waist)
-        v_steps = n_steps_tot * 0.5 * h_step_m * b_step_m * w_fl
-        v_landing = (2.0 * w_fl + 0.1) * w_land * t_waist
-        v_dcn = well_w * 0.20 * dcn_rib_h
+        if st_code == "ban_gap_khuc":
+            fold_ratio = (h_step_m + b_step_m) / max(b_step_m, 0.15)
+            v_waist = n_fl * (float(st_r["flight_run_m"]) * fold_ratio * w_fl * t_waist)
+            v_steps = 0.0
+        else:
+            v_waist = n_fl * (len_inclined * w_fl * t_waist)
+            v_steps = n_steps_tot * 0.5 * h_step_m * b_step_m * w_fl
+        land_span_w = w_fl if st_code == '2_ve_chu_L' else (2.0 * w_fl + 0.1)
+        v_landing = (n_land * land_span_w * w_land * t_waist) if (n_land > 0 and w_land > 0) else 0.0
+        v_dcn = (n_land * well_w * 0.20 * dcn_rib_h) if has_dcn else 0.0
         v_one_stair = v_waist + v_steps + v_landing + v_dcn
         v_stair_total = v_one_stair * n_stair_stories
         nst, gst = apply_waste(v_stair_total, waste)
@@ -245,7 +265,7 @@ def calc_concrete_boq(
     for aux in results.aux_results:
         if aux.get("kind") == "lintel":
             n_lin_tot = settings.num_lintels_per_floor * max(1, info.num_stories - 1)
-            l_full = float(aux["clear_span_m"]) + 0.40
+            l_full = float(aux["clear_span_m"]) + (0.50 if float(aux["clear_span_m"]) >= 2.0 else 0.40)
             v_lin = n_lin_tot * l_full * (aux["b_mm"] / 1000.0) * (aux["h_mm"] / 1000.0)
             nl, gl = apply_waste(v_lin, waste)
             items.append(

@@ -38,6 +38,7 @@ from models.project_model import (
     SlabPartitionWall,
     SpecialLoadItem,
     generate_default_walls,
+    get_wall_height_on_story_beam_m,
 )
 from ui.ui_helpers import (
     render_input_auto_legend,
@@ -270,10 +271,17 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
 
         rows = []
         row_keys: List[str] = []
+        dup_pw_bays: List[str] = []
         for ix, lx in enumerate(info.grid.x_spans_m):
             for iy, ly in enumerate(info.grid.y_spans_m):
                 mode = info.get_bay_mode(story, ix, iy)
-                if mode == "Trống":
+                sw_full_here = (
+                    info.is_stairwell_on_story(sel_s_idx)
+                    and bool(info.stairwell.full_bay)
+                    and info.stairwell.bay_ix == ix
+                    and info.stairwell.bay_iy == iy
+                )
+                if mode in ("Trống", "Cầu thang") or sw_full_here:
                     continue
                 bk = f"{ix}-{iy}"
                 cfg = info.get_bay_load_config(story, bk)
@@ -282,6 +290,10 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 eff_u = cfg.usage_code if cfg.usage_code else ("I1_SAN_THUONG" if mode == "Sân thượng" else story.usage)
                 qk_ov = cfg.qk_override_kN_m2 if cfg.qk_override_kN_m2 >= 0 else None
                 sl = calc_slab_loads(hs_mm, eff_u, p_layers, cfg.partition_equiv_kN_m2, cfg.extra_dead_kN_m2, qk_ov)
+                bay_pws = info.get_bay_partition_walls(story, bk)
+                pw_eq = calc_slab_partition_wall_equiv_load(bay_pws, max(lx * ly, 1e-6))
+                if cfg.partition_equiv_kN_m2 > 0.0 and bay_pws:
+                    dup_pw_bays.append(bk)
                 pos_lbl = f"({info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]})×({info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]})"
                 row_keys.append(bk)
                 rows.append(
@@ -293,7 +305,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                         "✍️ Ghi đè qk (-1=Tự tra)": float(cfg.qk_override_kN_m2),
                         "✍️ Tĩnh tải thêm (kN/m²)": float(cfg.extra_dead_kN_m2),
                         "✍️ Tường ngăn q.đổi (kN/m²)": float(cfg.partition_equiv_kN_m2),
-                        "🤖 Tổng tt (kN/m²)": sl["total_design_kN_m2"],
+                        "🤖 Tổng tt (kN/m²)": round(sl["total_design_kN_m2"] + pw_eq["equiv_gd_kN_m2"], 2),
                     }
                 )
 
@@ -339,17 +351,28 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 },
                 key=f"p2_bl_ed_{ver}_{sel_s_idx}_{bl_rev}",
             )
+            bl_changed = False
             for idx_r, (_, r) in enumerate(ed_bl.iterrows()):
                 bk = row_keys[idx_r]
                 raw_u = str(r["✍️ Công năng riêng"])
-                story.bay_loads[bk] = SlabLoadConfig(
+                new_cfg = SlabLoadConfig(
                     finishing_preset=str(r["✍️ Preset hoàn thiện"]),
                     usage_code="" if raw_u == "(Kế thừa tầng)" else raw_u,
                     qk_override_kN_m2=float(r["✍️ Ghi đè qk (-1=Tự tra)"]),
                     extra_dead_kN_m2=max(0.0, float(r["✍️ Tĩnh tải thêm (kN/m²)"])),
                     partition_equiv_kN_m2=max(0.0, float(r["✍️ Tường ngăn q.đổi (kN/m²)"])),
                 )
-            _invalidate_load_caches()
+                old_cfg = info.get_bay_load_config(story, bk)
+                if new_cfg != old_cfg:
+                    story.bay_loads[bk] = new_cfg
+                    bl_changed = True
+            if bl_changed:
+                _invalidate_load_caches()
+            if dup_pw_bays:
+                st.warning(
+                    f"⚠️ Ô sàn **{', '.join(dup_pw_bays)}** đang nhập đồng thời cả *Tường ngăn quy đổi (kN/m²)* ở đây "
+                    f"lẫn *Đoạn tường ngăn trên sàn* ở Tab 2.2 (hệ thống sẽ cộng gộp cả hai). Hãy giữ 1 cách nhập để tránh trùng tải."
+                )
 
     # --- SUB-TAB 3: LAN CAN BAN CÔNG, TẢI ĐẶC BIỆT & GIẢM HOẠT TẢI ψ_n ---
     else:
@@ -495,7 +518,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                 st.rerun()
         with bc2:
             if st.button("🔄 Mẫu chuẩn", use_container_width=True, key=f"p2_w_rst_btn_{ver}_{sel_s_idx}"):
-                preset = "roof" if story.is_roof else ("ground" if sel_s_idx == 0 else "typical")
+                preset = "roof" if story.is_roof else "typical"
                 story.walls = generate_default_walls(info.grid, preset=preset)
                 story.slab_partition_walls = []
                 info.ensure_story_layouts()
@@ -516,26 +539,31 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         if active_w_sub == w_sub_opts[0]:
             cur_hl_w = st.session_state[hl_w_key]
             beam_h_map: Dict[str, int] = {b.beam_id: int(b.h_mm) for b in story.beams}
-            nx_ax, ny_ax = len(info.grid.x_labels), len(info.grid.y_labels)
+            active_beam_ids = {b.beam_id for b in story.beams if b.active}
             rows_w = []
             for w in story.walls:
                 bid = w.beam_id or f"B{w.direction.upper()}-{w.axis_label}-{w.span_index}"
-                h_bm = beam_h_map.get(bid, info.preliminary.main_beam_h_mm) / 1000.0
+                is_active_bm = bid in active_beam_ids
+                h_bm_mm = beam_h_map.get(bid, info.preliminary.main_beam_h_mm)
                 is_perim = (
                     (w.direction == "X" and w.axis_label in (info.grid.y_labels[0], info.grid.y_labels[-1]))
                     or (w.direction == "Y" and w.axis_label in (info.grid.x_labels[0], info.grid.x_labels[-1]))
                 )
-                eff_h = w.custom_height_m if w.custom_height_m > 0 else (info.parapet_height_m if (story.is_roof and is_perim) else max(0.0, story.height_m - h_bm))
-                wl = calc_wall_line_load(
-                    eff_h,
-                    w.thickness_mm,
-                    brick_type=w.brick_type,
-                    opening_ratio=0.0 if (story.is_roof and is_perim and w.custom_height_m <= 0) else w.opening_ratio,
+                eff_h = get_wall_height_on_story_beam_m(info, sel_s_idx, h_bm_mm, is_perim, w.custom_height_m)
+                wl = (
+                    calc_wall_line_load(
+                        eff_h,
+                        w.thickness_mm,
+                        brick_type=w.brick_type,
+                        opening_ratio=0.0 if (story.is_roof and is_perim and w.custom_height_m <= 0) else w.opening_ratio,
+                    )
+                    if is_active_bm
+                    else {"gk_kN_m": 0.0, "gd_kN_m": 0.0}
                 )
                 rows_w.append(
                     {
                         "✨ Soi": w.segment_id in cur_hl_w,
-                        "🤖 Tuyến dầm": w.span_name,
+                        "🤖 Tuyến dầm": w.span_name if is_active_bm else f"{w.span_name} (dầm tắt)",
                         "🤖 ID": w.segment_id,
                         "🤖 L (m)": w.length_m,
                         "✍️ Dày (mm)": int(w.thickness_mm),
@@ -562,18 +590,31 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
             )
             w_by_id = {w.segment_id: w for w in story.walls}
             new_hl_w = set()
+            w_changed = False
             for _, row in edited_w.iterrows():
                 wid = str(row["🤖 ID"])
                 if bool(row["✨ Soi"]):
                     new_hl_w.add(wid)
                 seg = w_by_id.get(wid)
                 if seg is not None:
-                    seg.thickness_mm = int(row["✍️ Dày (mm)"])
-                    seg.opening_ratio = round(float(row["✍️ Cửa (%)"]) / 100.0, 2)
-                    seg.brick_type = str(row["✍️ Vật liệu"])
-                    seg.custom_height_m = max(0.0, float(row["✍️ H riêng (0=Tự)"]))
+                    nth = int(row["✍️ Dày (mm)"])
+                    nop = round(float(row["✍️ Cửa (%)"]) / 100.0, 2)
+                    nbr = str(row["✍️ Vật liệu"])
+                    nch = max(0.0, float(row["✍️ H riêng (0=Tự)"]))
+                    if (
+                        seg.thickness_mm != nth
+                        or abs(seg.opening_ratio - nop) > 1e-6
+                        or seg.brick_type != nbr
+                        or abs(seg.custom_height_m - nch) > 1e-6
+                    ):
+                        seg.thickness_mm = nth
+                        seg.opening_ratio = nop
+                        seg.brick_type = nbr
+                        seg.custom_height_m = nch
+                        w_changed = True
             st.session_state[hl_w_key] = new_hl_w
-            _invalidate_load_caches()
+            if w_changed:
+                _invalidate_load_caches()
             st.caption(
                 "📌 Mã vật liệu: `tuong_gach_ong_xay_vua` (Gạch ống 18) • `tuong_gach_dac` (Gạch đặc 20) • "
                 "`tuong_gach_nhe_aac` (Gạch AAC 8.5) • `vach_thach_cao_kinh` (Vách nhẹ 3.5 kN/m³)."
@@ -630,7 +671,11 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                     )
                 with p2:
                     pw_len = st.number_input("✍️ Chiều dài tường (m)", 0.5, 12.0, 2.5, 0.1, key=f"p2_pw_len_{ver}_{sel_s_idx}")
-                    pw_h = st.number_input("✍️ Chiều cao tường (m)", 0.5, 5.0, round(max(1.0, story.height_m - 0.12), 2), 0.1, key=f"p2_pw_h_{ver}_{sel_s_idx}")
+                    sel_bk_pw = bay_choices[pw_bay_i][0]
+                    ix_pw, iy_pw = (int(v) for v in sel_bk_pw.split("-"))
+                    hs_pw_m = info.get_bay_thickness_mm(story, ix_pw, iy_pw) / 1000.0
+                    room_h_m = float(info.stories[sel_s_idx + 1].height_m) if (not story.is_roof and sel_s_idx + 1 < len(info.stories)) else float(story.height_m)
+                    pw_h = st.number_input("✍️ Chiều cao tường (m)", 0.5, 5.0, round(max(1.0, room_h_m - hs_pw_m), 2), 0.1, key=f"p2_pw_h_{ver}_{sel_s_idx}")
                     pc_a, pc_b = st.columns(2)
                     with pc_a:
                         pw_th = st.selectbox("✍️ Dày (mm)", [100, 200], key=f"p2_pw_th_{ver}_{sel_s_idx}")
@@ -1039,7 +1084,7 @@ def _render_importance_guide(selected_imp: str) -> None:
     """Hiển thị thuyết minh & bảng tra Cấp hậu quả và Hệ số tầm quan trọng γn theo TCVN 2737:2023."""
     st.markdown("#### 📖 Thuyết minh Cấp hậu quả & Hệ số tầm quan trọng γₙ (TCVN 2737:2023)")
     st.markdown(
-        "**TCVN 2737:2023 (Mục 4.3, Bảng 1 & Phụ lục E):** Hệ số tầm quan trọng $\\gamma_n$ nhân vào tất cả các tổ hợp tải trọng "
+        "**TCVN 2737:2023 (Mục 4.3 & Phụ lục H):** Hệ số tầm quan trọng $\\gamma_n$ nhân vào tất cả các tổ hợp tải trọng "
         "ở **TTGH1 (ULS — tính bền/thép)**, không nhân khi kiểm tra võng/lún/chuyển vị ở **TTGH2 (SLS)**."
     )
     imp_notes = {
@@ -1054,7 +1099,7 @@ def _render_importance_guide(selected_imp: str) -> None:
             {
                 "Cấp hậu quả": f"👉 {k_imp}" if k_imp == selected_imp else k_imp,
                 "Hệ số γₙ": f"{gn_val:.2f}",
-                "Phạm vi áp dụng": imp_notes.get(prefix, "Tra Phụ lục E — TCVN 2737:2023"),
+                "Phạm vi áp dụng": imp_notes.get(prefix, "Tra Phụ lục H — TCVN 2737:2023"),
             }
         )
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
@@ -1204,7 +1249,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                     "🤖 Tầng": r.story_name,
                     "🤖 Cao độ z (m)": r.elevation_m,
                     "🤖 Độ cao t.đương ze (m)": r.ze_m,
-                    "🤖 Hệ số k(ze)": r.k_ze,
+                    "🤖 k(ze) / k(h)": f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
                     "🤖 c đẩy / c hút": f"+{r.c_windward} / {r.c_leeward}",
                     "🤖 Wd tổng (kN/m²)": r.wd_total_kN_m2,
                     "🤖 H truyền tải (m)": r.tributary_height_m,

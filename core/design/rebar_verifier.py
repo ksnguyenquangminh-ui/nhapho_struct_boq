@@ -1,4 +1,4 @@
-﻿"""
+"""
 Bộ kiểm tra lại cốt thép do người dùng tự chọn theo TCVN 5574:2018 cho 5 nhóm cấu kiện:
 Bản sàn, Dầm, Cột, Móng và Cầu thang.
 - Tự động sao lưu kết quả mặc định hệ thống vào '_auto_snapshot' để đối chiếu & khôi phục.
@@ -197,7 +197,7 @@ def verify_and_apply_slab_rebar(
             continue
         d_mm, s_mm = int(choices[z_key][0]), int(choices[z_key][1])
         z_dict = r[z_key]
-        As_req = _get_first_float(z_dict, ("As_req_mm2", "as_req_mm2", "As_req"), 0.0)
+        As_req = _get_first_float(z_dict, ("As_req_mm2_m", "As_req_mm2", "as_req_mm2", "As_req"), 0.0)
         M_req = _get_first_float(z_dict, ("M_kNm", "M_design_kNm", "moment_kNm"), 0.0)
         if M_req <= 0 and As_req > 0:
             M_req = round((mat["Rs"] * As_req * 0.9 * h0) / 1e6, 2)
@@ -229,6 +229,7 @@ def verify_and_apply_slab_rebar(
         z_dict["diam_mm"] = d_mm
         z_dict["spacing_mm"] = s_mm
         z_dict["As_prov_mm2"] = As_prov
+        z_dict["As_prov_mm2_m"] = As_prov
         for k_alias in ("diameter_mm", "bar_diam_mm"):
             if k_alias in z_dict:
                 z_dict[k_alias] = d_mm
@@ -463,7 +464,8 @@ def verify_and_apply_column_rebar(
     eta = max(1.0, float(r.get("eta_factor", 1.0) or 1.0))
 
     # Kiểm tra khả năng chịu nén lệch tâm đối xứng TCVN 5574:2018 §8.1.2.4
-    ea_mm = max(h_calc / 30.0, 10.0)
+    H_mm = max(2200.0, float(r.get("height_m", 3.4) or 3.4) * 1000.0)
+    ea_mm = max(H_mm / 600.0, h_calc / 30.0, 10.0)
     e0_mm = max((M_kNm * 1e6) / max(N_kN * 1e3, 1.0), ea_mm)
     e_mm = eta * e0_mm + 0.5 * h_calc - a_c
     M_dem_kNm = round((N_kN * e_mm) / 1000.0, 2)
@@ -564,8 +566,8 @@ def verify_and_apply_foundation_rebar(
     h_mm = max(250.0, float(r.get("H_m", 0.5) or 0.5) * 1000.0)
     h0 = max(180.0, h_mm - 60.0)
 
-    As_x_req = _get_first_float(r, ("As_x_req_mm2", "as_x_req_mm2"), 0.0)
-    As_y_req = _get_first_float(r, ("As_y_req_mm2", "as_y_req_mm2"), 0.0)
+    As_x_req = _get_first_float(r, ("As_x_req_mm2_m", "As_x_req_mm2", "as_x_req_mm2"), 0.0)
+    As_y_req = _get_first_float(r, ("As_y_req_mm2_m", "As_y_req_mm2", "as_y_req_mm2"), 0.0)
     # Nếu dict cũ không tách As_req -> lấy mốc từ phương án mặc định trước khi sửa
     snap = r.get("_auto_snapshot", {})
     if As_x_req <= 0:
@@ -613,8 +615,10 @@ def verify_and_apply_foundation_rebar(
     r["rebar_y_label"] = f"Ø{dy_mm}a{sy_mm}"
     if "As_x_prov_mm2" in r:
         r["As_x_prov_mm2"] = As_x_prov
-    if "As_y_prov_mm2" in r:
-        r["As_y_prov_mm2"] = As_y_prov
+    r["As_x_prov_mm2"] = As_x_prov
+    r["As_y_prov_mm2"] = As_y_prov
+    r["As_x_prov_mm2_m"] = As_x_prov
+    r["As_y_prov_mm2_m"] = As_y_prov
 
     if r.get("foundation_type") == "Móng băng" and beam_top_cfg and beam_bot_cfg and beam_stirrup_cfg:
         nt, dt = int(beam_top_cfg[0]), int(beam_top_cfg[1])

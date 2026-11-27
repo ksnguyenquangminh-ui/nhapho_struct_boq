@@ -25,6 +25,15 @@ from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 
 
+
+def _with_lap_40d(length_mm: int, d_mm: int) -> int:
+    """Cộng chiều dài nối chồng 40d khi chiều dài thanh vượt cây thương mại 11.7m."""
+    if length_mm <= 11700:
+        return length_mm
+    n_laps = int((length_mm - 1) // 11700)
+    return length_mm + n_laps * 40 * max(10, int(d_mm))
+
+
 def _extract_n_diam(text: str, default_n: int = 3, default_d: int = 16) -> Tuple[int, int]:
     """Đọc nhanh mẫu dạng '3Ø18' hoặc '4d16' từ chuỗi ghi chú."""
     m = re.search(r"(\d+)\s*[ØøΦdD]\s*(\d+)", str(text or ""))
@@ -157,29 +166,40 @@ def generate_project_bbs_items(
         )
 
         if ftype == "Móng băng":
-            # Thép dọc & đai dầm móng băng
-            n_bm, d_bm = _extract_n_diam(r.get("extra_beam_rebar", ""), 3, 18)
-            _add(
-                "Móng",
-                f"{fid} ({ax_id})",
-                f"Thép dọc trên/dưới Dầm móng băng ({n_bm}×2Ø{d_bm})",
-                d_bm,
-                "U_HOOK_2",
-                {"a": max(500, L_mm - 100), "b": max(250, H_mm - 100), "c": max(250, H_mm - 100)},
-                n_bm * 2,
-                1,
-                src,
-                g_main,
-            )
-            sd_bm, s_bm, _ = parse_stirrup_label(r.get("extra_beam_rebar", ""), 8, 150, 150)
+            # Thép dọc trên (nhịp) + dưới (gối cột) & đai theo đúng kích thước dầm móng băng beam_b × beam_h
+            bm_b_mb = int(r.get("beam_b_mm", 300) or 300)
+            bm_h_mb = int(r.get("beam_h_mm", 600) or 600)
+            mb_hook = max(250, bm_h_mb - 100)
+            extra_txt = str(r.get("extra_beam_rebar", "") or "")
+            raw_grps = re.findall(r"(\d+)\s*[ØøΦdD]\s*(\d+)(?!\s*a\d)", extra_txt)
+            mb_groups = [(int(n), int(d)) for n, d in raw_grps if int(n) > 0]
+            if not mb_groups:
+                mb_groups = [(3, 18), (3, 18)]
+            elif len(mb_groups) == 1:
+                mb_groups = [mb_groups[0], mb_groups[0]]
+            for g_idx, (n_g, d_g) in enumerate(mb_groups):
+                pos_g = "Thép dọc trên (nhịp)" if g_idx == 0 else "Thép dọc dưới (gối cột)"
+                _add(
+                    "Móng",
+                    f"{fid} ({ax_id})",
+                    f"{pos_g} Dầm móng băng ({n_g}Ø{d_g})",
+                    d_g,
+                    "U_HOOK_2",
+                    {"a": max(500, L_mm - 100), "b": mb_hook, "c": mb_hook},
+                    n_g,
+                    1,
+                    src,
+                    g_main,
+                )
+            sd_bm, s_bm, _ = parse_stirrup_label(extra_txt, 8, 150, 150)
             n_st_bm = int(math.ceil(L_mm / max(100, s_bm))) + 1
             _add(
                 "Móng",
                 f"{fid} ({ax_id})",
-                f"Thép đai Dầm móng băng (Ø{sd_bm}a{s_bm})",
+                f"Thép đai Dầm móng băng {bm_b_mb}×{bm_h_mb} (Ø{sd_bm}a{s_bm})",
                 sd_bm,
                 "STIRRUP_135",
-                {"a": 240, "b": max(250, H_mm - 80)},
+                {"a": max(150, bm_b_mb - 80), "b": max(250, bm_h_mb - 80)},
                 n_st_bm,
                 1,
                 src,
@@ -315,7 +335,7 @@ def generate_project_bbs_items(
             "🤖 Mặc định",
             g_stir,
         )
-    if l_tot_mm > 0 and n_y_lines > 0:
+    if l_tot_mm > 0 and n_y_lines > 0 and info.soil.foundation_type != "Móng băng":
         _add(
             "Đà kiềng",
             f"Đà kiềng phương Y ({tie_beam_b_mm}×{tie_beam_h_mm})",
@@ -456,10 +476,10 @@ def generate_project_bbs_items(
                 _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép tăng cường nhịp 0.75L ({bm_ac}Ø{bm_ad})", bm_ad, "STRAIGHT", {"a": int(round(0.75 * L_mm))}, bm_ac, 1, src, g_main)
 
             sd_p, ss_p, sm_p = parse_stirrup_label(sh.get("label", ""), 8, 100, 200)
-            sd = int(sh.get("diam_mm") or sd_p)
-            s_sup = int(sh.get("s_sup_mm") or ss_p)
-            s_mid = int(sh.get("s_mid_mm") or sm_p)
-            n_legs = int(sh.get("n_legs") or 2)
+            sd = int(sh.get("diam_mm") or sh.get("stirrup_diam_mm") or sd_p)
+            s_sup = int(sh.get("s_sup_mm") or sh.get("spacing_support_mm") or sh.get("s_support_mm") or ss_p)
+            s_mid = int(sh.get("s_mid_mm") or sh.get("spacing_mid_mm") or sh.get("s_midspan_mm") or sm_p)
+            n_legs = int(sh.get("n_legs") or sh.get("legs") or 2)
             n_st_bm = int(math.ceil((0.5 * L_mm) / max(50, s_sup))) + int(math.ceil((0.5 * L_mm) / max(50, s_mid))) + 2
             _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép đai dầm ({sh.get('label', f'Ø{sd}a{s_sup}/{s_mid}')})", sd, "STIRRUP_135", {"a": max(100, b_mm - 50), "b": max(150, h_mm - 50)}, n_st_bm, 1, src, g_stir)
             if n_legs >= 3:
@@ -559,10 +579,10 @@ def generate_project_bbs_items(
                     _add("Dầm", f"{bid} [Nhịp {k + 1}/{n_sp}] ({st_name})", f"Tăng cường giữa nhịp 0.75L ({bm_ac}Ø{bm_ad})", bm_ad, "STRAIGHT", {"a": int(round(0.75 * Lk_mm))}, bm_ac, 1, src, g_main)
 
                 sd_p, ss_p, sm_p = parse_stirrup_label(sh.get("label", ""), 8, 100, 200)
-                sd = int(sh.get("diam_mm") or sd_p)
-                s_sup = int(sh.get("s_sup_mm") or ss_p)
-                s_mid = int(sh.get("s_mid_mm") or sm_p)
-                n_legs = int(sh.get("n_legs") or 2)
+                sd = int(sh.get("diam_mm") or sh.get("stirrup_diam_mm") or sd_p)
+                s_sup = int(sh.get("s_sup_mm") or sh.get("spacing_support_mm") or sh.get("s_support_mm") or ss_p)
+                s_mid = int(sh.get("s_mid_mm") or sh.get("spacing_mid_mm") or sh.get("s_midspan_mm") or sm_p)
+                n_legs = int(sh.get("n_legs") or sh.get("legs") or 2)
                 n_st_bm = int(math.ceil((0.5 * Lk_mm) / max(50, s_sup))) + int(math.ceil((0.5 * Lk_mm) / max(50, s_mid))) + 2
                 _add("Dầm", f"{bid} [Nhịp {k + 1}/{n_sp}] ({st_name})", f"Thép đai nhịp ({sh.get('label', f'Ø{sd}a{s_sup}/{s_mid}')})", sd, "STIRRUP_135", {"a": max(100, b_mm - 50), "b": max(150, h_mm - 50)}, n_st_bm, 1, src, g_stir)
                 if n_legs >= 3:
@@ -587,10 +607,18 @@ def generate_project_bbs_items(
         ts = sl.get("top_short", {})
         tl_s = sl.get("top_long", {})
 
-        d_bs, s_bs = int(bs.get("diam_mm") or parse_mesh_label(bs.get("label", ""), 10, 150)[0]), int(bs.get("spacing_mm") or parse_mesh_label(bs.get("label", ""), 10, 150)[1])
-        d_bl, s_bl = int(bl.get("diam_mm") or parse_mesh_label(bl.get("label", ""), 10, 200)[0]), int(bl.get("spacing_mm") or parse_mesh_label(bl.get("label", ""), 10, 200)[1])
-        d_ts, s_ts = int(ts.get("diam_mm") or parse_mesh_label(ts.get("label", ""), 10, 150)[0]), int(ts.get("spacing_mm") or parse_mesh_label(ts.get("label", ""), 10, 150)[1])
-        d_tl, s_tl = int(tl_s.get("diam_mm") or parse_mesh_label(tl_s.get("label", ""), 10, 200)[0]), int(tl_s.get("spacing_mm") or parse_mesh_label(tl_s.get("label", ""), 10, 200)[1])
+        def _resolve_mesh(z_dict: Dict[str, Any], def_d: int, def_s: int) -> Tuple[int, int]:
+            lbl_s = str(z_dict.get("label", "") or "")
+            if lbl_s:
+                pd_v, ps_v = parse_mesh_label(lbl_s, -1, -1)
+                if pd_v > 0 and ps_v > 0:
+                    return pd_v, ps_v
+            return int(z_dict.get("diam_mm") or z_dict.get("diameter_mm") or def_d), int(z_dict.get("spacing_mm") or def_s)
+
+        d_bs, s_bs = _resolve_mesh(bs, 10, 150)
+        d_bl, s_bl = _resolve_mesh(bl, 10, 200)
+        d_ts, s_ts = _resolve_mesh(ts, 10, 150)
+        d_tl, s_tl = _resolve_mesh(tl_s, 10, 200)
 
         # Thép dưới lớp 1 (phương ngắn)
         n_bs = int(math.ceil(l_long / max(80, s_bs))) + 1
@@ -638,6 +666,19 @@ def generate_project_bbs_items(
                 src,
                 g_slab,
             )
+            n_dist_bc = int(math.ceil(lx_mm / 200.0)) + 1
+            _add(
+                "Bản sàn",
+                f"{pid} ({st_name})",
+                "Thép phân bố lớp trên ban công (Ø8a200)",
+                8,
+                "STRAIGHT",
+                {"a": ly_mm},
+                n_dist_bc,
+                1,
+                src,
+                g_stir,
+            )
         else:
             # Thép mũ gối phương ngắn (2 biên dọc cạnh dài, vươn L/4 + neo 250mm)
             cap_s = max(800, int(round(l_short / 4.0)) + 250)
@@ -678,7 +719,7 @@ def generate_project_bbs_items(
         st_r = results.stair_results[0]
         src = str(st_r.get("rebar_source", "🤖 Mặc định"))
         sw = info.stairwell
-        n_stories_st = max(1, (int(sw.end_story_index) - int(sw.start_story_index)) if sw.enabled else (info.num_stories - 1))
+        n_stories_st = max(1, (int(sw.end_story_index) - int(sw.start_story_index) + 1) if sw.enabled else (info.num_stories - 1))
         st_code = str(st_r.get("stair_type_code", "2_ve_chu_U"))
         n_fl_per_st = max(1, int(st_r.get("num_flights", 2) or 2))
         n_land_per_st = max(0, int(st_r.get("num_landings", 1) if st_r.get("num_landings") is not None else 1))
@@ -825,13 +866,18 @@ def generate_project_bbs_items(
             lt_id = str(aux.get("lintel_id", "LT-1"))
             lt_b = int(aux.get("b_mm", 200) or 200)
             lt_h = int(aux.get("h_mm", 200) or 200)
-            lt_L = int(round(float(aux.get("calc_span_m", 1.6) or 1.6) * 1000)) + 200
+            clear_l_m = float(aux.get("clear_span_m", 0.0) or 0.0)
+            if clear_l_m > 0.0:
+                lt_L = int(round((clear_l_m + (0.50 if clear_l_m >= 2.0 else 0.40)) * 1000))
+            else:
+                lt_L = int(round(float(aux.get("calc_span_m", 1.6) or 1.6) * 1000)) + 200
             n_lb, d_lb = _extract_n_diam(str(aux.get("bot_rebar", "")), 2, 12)
             n_lt, d_lt = _extract_n_diam(str(aux.get("top_rebar", "")), 2, 10)
             sd_l, sp_l, _ = parse_stirrup_label(str(aux.get("stirrup", "")), 6, 150, 150)
-            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép dưới lanh tô ({n_lb}Ø{d_lb})", d_lb, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lb, 1, "🤖 Mặc định", g_main)
-            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép trên lanh tô ({n_lt}Ø{d_lt})", d_lt, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lt, 1, "🤖 Mặc định", g_main)
-            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép đai lanh tô (Ø{sd_l}a{sp_l})", sd_l, "STIRRUP_135", {"a": max(80, lt_b - 40), "b": max(80, lt_h - 40)}, int(math.ceil(lt_L / max(80, sp_l))) + 1, 1, "🤖 Mặc định", g_stir)
+            n_lin_bbs = max(1, info.num_stories - 1) * 4
+            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép dưới lanh tô ({n_lb}Ø{d_lb})", d_lb, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lb, n_lin_bbs, "🤖 Mặc định", g_main)
+            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép trên lanh tô ({n_lt}Ø{d_lt})", d_lt, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lt, n_lin_bbs, "🤖 Mặc định", g_main)
+            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép đai lanh tô (Ø{sd_l}a{sp_l})", sd_l, "STIRRUP_135", {"a": max(80, lt_b - 40), "b": max(80, lt_h - 40)}, int(math.ceil(lt_L / max(80, sp_l))) + 1, n_lin_bbs, "🤖 Mặc định", g_stir)
         elif kind == "tank":
             tk_name = str(aux.get("tank_type", "Bể ngầm BTCT"))
             tL = int(round(float(aux.get("inner_L_m", 2.6) or 2.6) * 1000))
@@ -843,13 +889,16 @@ def generate_project_bbs_items(
             m_w = re.search(r"Ø(\d+)a(\d+)", str(aux.get("wall_rebar_label", "")))
             if m_w:
                 d_w, s_w = int(m_w.group(1)), int(m_w.group(2))
-            d_b, s_b = 10, 150
-            m_b = re.search(r"Ø(\d+)a(\d+)", str(aux.get("bottom_rebar_label", "")))
-            if m_b:
-                d_b, s_b = int(m_b.group(1)), int(m_b.group(2))
+            d_b, s_b = parse_mesh_label(str(aux.get("bottom_rebar_label", "")), d_w, s_w)
+            d_t, s_t = parse_mesh_label(str(aux.get("top_rebar_label", "")), d_b, s_b)
+            n_h_w = int(math.ceil(tH / max(80, s_w))) + 1
             _add("Cấu kiện phụ", tk_name, f"Thép đứng thành bể 2 lớp (Ø{d_w}a{s_w})", d_w, "U_HOOK_2", {"a": tH + 400, "b": 250, "c": 250}, int(math.ceil(perim / max(80, s_w))) * 2, 1, "🤖 Mặc định", g_slab)
-            _add("Cấu kiện phụ", tk_name, f"Thép ngang thành bể 2 lớp (Ø{d_w}a{s_w})", d_w, "U_HOOK_2", {"a": tL + 2 * wt, "b": 200, "c": 200}, int(math.ceil(tH / max(80, s_w))) * 4, 1, "🤖 Mặc định", g_slab)
-            _add("Cấu kiện phụ", tk_name, f"Thép đáy & nắp bể 2 lớp (Ø{d_b}a{s_b})", d_b, "U_HOOK_2", {"a": tL + 2 * wt, "b": 150, "c": 150}, int(math.ceil((tB + 2 * wt) / max(80, s_b))) * 4, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép ngang thành dài L 2 lớp (Ø{d_w}a{s_w})", d_w, "U_HOOK_2", {"a": tL + 2 * wt, "b": 200, "c": 200}, n_h_w * 4, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép ngang thành ngắn B 2 lớp (Ø{d_w}a{s_w})", d_w, "U_HOOK_2", {"a": tB + 2 * wt, "b": 200, "c": 200}, n_h_w * 4, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép đáy bể phương dài L 2 lớp (Ø{d_b}a{s_b})", d_b, "U_HOOK_2", {"a": tL + 2 * wt, "b": 150, "c": 150}, (int(math.ceil((tB + 2 * wt) / max(80, s_b))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép đáy bể phương ngắn B 2 lớp (Ø{d_b}a{s_b})", d_b, "U_HOOK_2", {"a": tB + 2 * wt, "b": 150, "c": 150}, (int(math.ceil((tL + 2 * wt) / max(80, s_b))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép nắp bể phương dài L 2 lớp (Ø{d_t}a{s_t})", d_t, "U_HOOK_2", {"a": tL + 2 * wt, "b": 120, "c": 120}, (int(math.ceil((tB + 2 * wt) / max(80, s_t))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép nắp bể phương ngắn B 2 lớp (Ø{d_t}a{s_t})", d_t, "U_HOOK_2", {"a": tB + 2 * wt, "b": 120, "c": 120}, (int(math.ceil((tL + 2 * wt) / max(80, s_t))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
 
     return items
 

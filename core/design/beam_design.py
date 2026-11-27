@@ -216,17 +216,39 @@ def _design_beam_section_flexure(
 
     n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
 
+    h0_eff = h0_mm
     if not in_l1:
         h0_2l = float(h_mm - (a_mm + 22))
         alpha_2l = (moment_kNm * 1e6) / (Rb_MPa * b_mm * (h0_2l ** 2))
-        if alpha_2l <= alpha_R:
-            xi_2l = 1.0 - math.sqrt(max(0.0, 1.0 - 2.0 * alpha_2l))
-            as_req_2l = max(round((xi_2l * Rb_MPa * b_mm * h0_2l) / Rs_MPa, 1), as_min)
-            if as_req_2l > as_prov:
-                as_req = as_req_2l
-                n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
+        if alpha_2l > alpha_R:
+            return BeamFlexureDesign(
+                location=location,
+                moment_kNm=round(moment_kNm, 2),
+                alpha_m=round(alpha_2l, 4),
+                As_calc_mm2=as_calc,
+                As_req_mm2=as_req,
+                rebar_label="KHÔNG ĐẠT (2 lớp vượt αR)",
+                main_count=n_m,
+                main_diam_mm=d_m,
+                add_count=n_a,
+                add_diam_mm=d_a,
+                As_prov_mm2=0.0,
+                mu_pct=0.0,
+                ok=False,
+                note=f"Tách 2 lớp giảm h0={h0_2l:.0f}mm làm αm ({alpha_2l:.3f}) > αR ({alpha_R:.3f}): Cần tăng chiều cao h dầm",
+                add_in_layer1=False,
+            )
+        h0_eff = h0_2l
+        xi_2l = 1.0 - math.sqrt(max(0.0, 1.0 - 2.0 * alpha_2l))
+        as_calc_2l = round((xi_2l * Rb_MPa * b_mm * h0_2l) / Rs_MPa, 1)
+        as_req_2l = max(as_calc_2l, as_min)
+        if as_req_2l > as_req:
+            as_calc = as_calc_2l
+            as_req = as_req_2l
+        if as_req > as_prov:
+            n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
 
-    mu_pct = round(as_prov / (b_mm * h0_mm) * 100.0, 2)
+    mu_pct = round(as_prov / (b_mm * h0_eff) * 100.0, 2)
     is_ok = (as_prov >= as_req) and (mu_pct <= 2.5)
     note = ""
     if as_prov < as_req:
@@ -251,6 +273,27 @@ def _design_beam_section_flexure(
         note=note,
         add_in_layer1=in_l1,
     )
+
+
+
+def _calc_beam_shear_qu_kN(b_mm: int, h0_mm: float, Rbt_MPa: float, q_sw: float) -> float:
+    """
+    Tính khả năng chịu cắt Qu = min(Qb(c) + Qsw(c0)) theo Mục 8.1.3.3 - TCVN 5574:2018:
+    - Xét vết nứt nghiêng c ∈ [h0, 3*h0], với c0 = min(c, 2*h0) cho đóng góp cốt đai Qsw = 0.75*q_sw*c0.
+    - Qb(c) = 1.5*Rbt*b*h0^2 / c ∈ [0.5*Rbt*b*h0, 2.5*Rbt*b*h0].
+    """
+    Mb_Nmm = 1.5 * Rbt_MPa * b_mm * (h0_mm ** 2)
+    qb_min_N = 0.5 * Rbt_MPa * b_mm * h0_mm
+    qb_max_N = 2.5 * Rbt_MPa * b_mm * h0_mm
+
+    c_opt = math.sqrt(Mb_Nmm / max(0.75 * q_sw, 1e-6))
+    c1 = max(h0_mm, min(2.0 * h0_mm, c_opt))
+    qb1 = max(qb_min_N, min(qb_max_N, Mb_Nmm / c1))
+    qu1 = qb1 + 0.75 * q_sw * c1
+
+    qu2 = qb_min_N + 0.75 * q_sw * (2.0 * h0_mm)
+
+    return round(min(qu1, qu2) / 1000.0, 2)
 
 
 def _design_beam_shear(
@@ -316,11 +359,7 @@ def _design_beam_shear(
         if q_sw < 0.25 * Rbt_MPa * b_mm:
             continue
 
-        c_opt = math.sqrt(Mb_Nmm / (0.75 * q_sw))
-        c_val = max(h0_mm, min(2.0 * h0_mm, c_opt))
-        Qb_kN = max(qb_min_kN, min(qb_max_kN, (Mb_Nmm / c_val) / 1000.0))
-        Qsw_kN = (0.75 * q_sw * c_val) / 1000.0
-        Qu_kN = round(Qb_kN + Qsw_kN, 2)
+        Qu_kN = _calc_beam_shear_qu_kN(b_mm, h0_mm, Rbt_MPa, q_sw)
 
         if Qu_kN >= V_max_kN:
             s_mid = max(s_sup, s_mid_std)
@@ -469,11 +508,7 @@ def _design_beam_torsion(
         q_sw_rem = Rsw_MPa * (legs * rem_a1_per_mm)
         if q_sw_rem < 0.25 * Rbt_MPa * b_mm:
             continue
-        c_opt = math.sqrt(Mb_Nmm / (0.75 * q_sw_rem))
-        c_val = max(h0_mm, min(2.0 * h0_mm, c_opt))
-        Qb_kN = max(qb_min_kN, min(qb_max_kN, (Mb_Nmm / c_val) / 1000.0))
-        Qsw_kN = (0.75 * q_sw_rem * c_val) / 1000.0
-        Qu_kN = round(Qb_kN + Qsw_kN, 2)
+        Qu_kN = _calc_beam_shear_qu_kN(b_mm, h0_mm, Rbt_MPa, q_sw_rem)
         if Qu_kN >= V_max_kN:
             chosen_comb = (d_sw, s_sup, Qu_kN)
             break
@@ -584,6 +619,30 @@ def design_beam(
         shear_res=shear,
         context_note=torsion_note_context,
     )
+
+    # Bổ sung 25% cốt dọc chịu xoắn Asl,T cho mỗi mặt trên & dưới (50% còn lại đã bố trí ở 2 thanh sườn giữa)
+    if torsion.needs_torsion_rebar and torsion.ok and torsion.Asl_torsion_mm2 > 0.0:
+        as_t_face = round(0.25 * torsion.Asl_torsion_mm2, 1)
+        h0_nom = float(h_mm - (MIN_CONCRETE_COVER_MM["beam"] + 18))
+        for sec_obj, is_top_f in ((top_left, True), (bot_mid, False), (top_right, True)):
+            if not sec_obj.ok:
+                continue
+            as_req_comb = round(sec_obj.As_req_mm2 + as_t_face, 1)
+            sec_obj.As_req_mm2 = as_req_comb
+            if sec_obj.As_prov_mm2 < as_req_comb:
+                n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req_comb, b_mm, is_top_f)
+                sec_obj.main_count = n_m
+                sec_obj.main_diam_mm = d_m
+                sec_obj.add_count = n_a
+                sec_obj.add_diam_mm = d_a
+                sec_obj.As_prov_mm2 = as_prov
+                sec_obj.rebar_label = lbl
+                sec_obj.add_in_layer1 = in_l1
+                h0_u = h0_nom if in_l1 else (h0_nom - 22.0)
+                sec_obj.mu_pct = round(as_prov / (b_mm * h0_u) * 100.0, 2)
+                sec_obj.ok = (as_prov >= as_req_comb) and (sec_obj.mu_pct <= 2.5)
+                extra_n = f"Đã cộng +{as_t_face:.0f} mm² thép dọc xoắn"
+                sec_obj.note = f"{sec_obj.note}; {extra_n}".strip("; ")
 
     all_ok = all([top_left.ok, bot_mid.ok, top_right.ok, shear.ok, torsion.ok])
     return BeamDesignResult(

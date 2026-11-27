@@ -7,6 +7,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from config.rebar_catalog import REBAR_CATALOG
 from core.boq import BOQLineItem
 from core.boq.boq_aggregator import BOQReport
 from models.project_model import ProjectInfo
@@ -239,16 +240,19 @@ def export_boq_to_excel_bytes(info: ProjectInfo, report: BOQReport) -> bytes:
         _style_cell(ws2.cell(row=3, column=ci, value=h), bold=True, color="FFFFFF", fill=_HEADER_FILL, align="center")
 
     d_start = 4
+    d_tot_row = d_start + len(report.rebar_diameter_table)
     for idx, d_row in enumerate(report.rebar_diameter_table):
         r = d_start + idx
+        d_num = int(str(d_row.get("Đường kính", "0")).replace("Ø", "").replace("D", "").strip() or 0)
+        uw_def = REBAR_CATALOG[d_num].weight_kg_per_m if d_num in REBAR_CATALOG else round(0.0061654 * (d_num ** 2), 3)
         vals = [
             d_row["Đường kính"],
             d_row["Loại thép"],
-            d_row.get("Trọng lượng riêng (kg/m)", round(0.0061654 * (int(str(d_row.get("Đường kính", "0")).replace("Ø", "").replace("D", "").strip() or 0) ** 2), 3)),
+            d_row.get("Trọng lượng riêng (kg/m)", uw_def),
             d_row["Tổng chiều dài (m)"],
             d_row["Quy đổi đặt hàng"],
             d_row["Khối lượng tổng (kg)"],
-            d_row["Tỷ trọng (%)"],
+            f"=IF($F${d_tot_row}>0,ROUND(F{r}/$F${d_tot_row}*100,1),0)",
         ]
         aligns = ["center", "left", "right", "right", "center", "right", "right"]
         fmts = [None, None, "0.000", "#,##0.0", None, "#,##0.0", "0.0"]

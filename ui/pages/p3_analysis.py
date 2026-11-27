@@ -24,6 +24,7 @@ from core.loads.dead_live_load import get_default_finishing_layers
 from core.loads.load_combinations import get_standard_combinations
 from models.project_model import ProjectInfo, make_column_axis_id
 from ui.ui_helpers import (
+    render_action_button_marker,
     render_input_auto_legend,
     render_lazy_tab_bar,
     render_zone_header,
@@ -59,6 +60,35 @@ _LOAD_CASE_OPTIONS = [
     ("HT_STD", "Hoạt tải tiêu chuẩn (HT_tc)"),
     ("SLS-1", "Tổ hợp SLS-1 (TT_tc + HT_tc)"),
 ]
+
+
+
+_COMBO_DESC_MAP = {
+    "ULS-1": "TT + Hoạt tải toàn phần",
+    "ULS-1a": "TT + Hoạt tải cách nhịp (Nhịp lẻ 1, 3, 5...)",
+    "ULS-1b": "TT + Hoạt tải cách nhịp (Nhịp chẵn 2, 4, 6...)",
+    "ULS-1c": "TT + Hoạt tải bàn cờ (1) — Cách nhịp & tầng",
+    "ULS-1d": "TT + Hoạt tải bàn cờ (2) — Đảo pha",
+    "ULS-1e": "TT + Hoạt tải cách tầng (Tầng lẻ T1, T3, T5...)",
+    "ULS-1f": "TT + Hoạt tải cách tầng (Tầng chẵn T2, T4, T6...)",
+    "ULS-2": "TT + HT (chủ đạo) + 0.9 Gió trái",
+    "ULS-3": "TT + HT (chủ đạo) + 0.9 Gió phải",
+    "ULS-4": "TT + 0.9 HT + Gió trái (chủ đạo)",
+    "ULS-5": "TT + 0.9 HT + Gió phải (chủ đạo)",
+    "ULS-6": "0.9 TT_tc + Gió trái (kiểm tra nhổ/lật)",
+    "ULS-7": "0.9 TT_tc + Gió phải (kiểm tra nhổ/lật)",
+}
+
+
+def _format_combo_option(code: str) -> str:
+    if code.startswith("BAO"):
+        return code
+    if code in _COMBO_DESC_MAP:
+        return f"{code} — {_COMBO_DESC_MAP[code]}"
+    if code.startswith("ULS-1g"):
+        sup_no = code.replace("ULS-1g", "") or "1"
+        return f"{code} — TT + Hoạt tải 2 nhịp kề gối giữa {sup_no} (tối đa M⁻)"
+    return code
 
 
 def _compute_structural_model_sig(info: ProjectInfo, layers: List[Any] | None = None) -> str:
@@ -212,17 +242,6 @@ def _render_p3_preview_fragment(
             format_func=lambda i: info.stories[i].name,
             key=f"p3_plan_story_sel_{ver}",
         )
-    with pv4:
-        case_keys = [k for k, _ in _LOAD_CASE_OPTIONS]
-        case_lbl_map = dict(_LOAD_CASE_OPTIONS)
-        sel_load_case = st.selectbox(
-            "✍️ Loại tải tác dụng lên khung (Sơ đồ 3):",
-            case_keys,
-            index=0,
-            format_func=lambda k: case_lbl_map[k],
-            key=f"p3_pv_load_case_{ver}",
-        )
-
     sample_ax = (
         make_column_axis_id(info.grid.x_labels[0], pv_axis_lbl)
         if preview_dir == "X"
@@ -240,6 +259,27 @@ def _render_p3_preview_fragment(
         use_wall_layout=use_wall_layout,
         model_sig=model_sig,
     )
+
+    blc = getattr(pv_bundle, "basic_load_cases", None) or {}
+    if blc:
+        case_keys = list(blc.keys())
+        case_lbl_map = {k: str(v.get("label", k)) for k, v in blc.items()}
+    else:
+        case_keys = [k for k, _ in _LOAD_CASE_OPTIONS]
+        case_lbl_map = dict(_LOAD_CASE_OPTIONS)
+
+    lc_state_key = f"p3_pv_load_case_{ver}_{preview_dir}"
+    if st.session_state.get(lc_state_key) not in case_keys:
+        st.session_state[lc_state_key] = case_keys[0]
+
+    with pv4:
+        sel_load_case = st.selectbox(
+            "✍️ Loại tải tác dụng lên khung (Sơ đồ 3):",
+            case_keys,
+            index=case_keys.index(st.session_state[lc_state_key]),
+            format_func=lambda k: case_lbl_map.get(k, k),
+            key=lc_state_key,
+        )
 
     p1, p2, p3 = st.columns([1.0, 1.0, 1.15])
     with p1:
@@ -391,8 +431,16 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         st.caption(f"Đang hiển thị biểu đồ của: **{sel_frame_key}**")
         d1, d2 = st.columns([1.3, 1.5])
         with d1:
-            combo_opts = ["BAO NỘI LỰC (7 Tổ hợp ULS)"] + list(bundle.combo_solutions.keys())
-            sel_combo = st.selectbox("✍️ Chọn chế độ hiển thị:", combo_opts, key=f"p3_diag_combo_{ver}")
+            combo_opts = [f"BAO NỘI LỰC ({len(bundle.combo_solutions)} Tổ hợp ULS)"] + list(bundle.combo_solutions.keys())
+            diag_state_key = f"p3_diag_combo_{ver}"
+            if st.session_state.get(diag_state_key) not in combo_opts:
+                st.session_state[diag_state_key] = combo_opts[0]
+            sel_combo = st.selectbox(
+                "✍️ Chọn chế độ hiển thị:",
+                combo_opts,
+                format_func=_format_combo_option,
+                key=diag_state_key,
+            )
         with d2:
             sel_type = st.radio(
                 "✍️ Loại biểu đồ:",
@@ -418,7 +466,6 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 config=_PLOTLY_CFG,
             )
 
-        render_building_3d_expander(info, key_prefix=f"p3_{ver}")
 
     # --- TAB 2: BAO TOÀN BỘ DẦM ---
     elif active_tab == tab_labels[1]:
@@ -529,6 +576,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         audit_combo = st.selectbox(
             "✍️ Chọn tổ hợp kiểm chứng sâu (Lớp 3, Lớp 4, Lớp 5a):",
             list(bundle.combo_solutions.keys()),
+            format_func=_format_combo_option,
             key=f"p3_audit_combo_{ver}",
         )
         wind_combo = pick_wind_audit_combo(bundle)
@@ -595,7 +643,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         )
         st.dataframe(df_bench, use_container_width=True, hide_index=True)
 
-        st.subheader(f"Lớp 2. Cân bằng Tĩnh học Tổng thể — {sel_frame_key} (7 Tổ hợp TTGH1)")
+        st.subheader(f"Lớp 2. Cân bằng Tĩnh học Tổng thể — {sel_frame_key} ({len(eq_checks)} Tổ hợp TTGH1)")
         df_eq = pd.DataFrame(
             [
                 {
@@ -883,6 +931,12 @@ def render() -> None:
 
         _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)
 
+        p3_is_done = (
+            st.session_state.get("building_analysis") is not None
+            and st.session_state.get("_p3_solved_sig") == cur_sig
+            and st.session_state.get("_p3_solved_opts") == (bool(include_wind), bool(use_wall_layout))
+        )
+        render_action_button_marker(p3_is_done)
         if st.button(
             "🚀 Chạy giải Toàn bộ Công trình (Tất cả Khung X + Khung Y + Dầm phụ + Kiểm chứng FEM 6 lớp)",
             type="primary",
@@ -908,11 +962,16 @@ def render() -> None:
             st.session_state.frame_bundle = full_res.frame_bundles[default_key]
 
             cnt = full_res.summary_counts
-            st.success(
+            st.session_state["_p3_flash_msg"] = (
                 f"Đã giải xong toàn bộ **{cnt['n_frames_x']} khung ngang X**, **{cnt['n_frames_y']} khung dọc Y** "
                 f"({cnt['n_main_beams']} dầm chính, {cnt['n_long_beams']} dầm dọc, {cnt['n_sec_beams']} dầm phụ, "
                 f"{cnt['n_columns']} đoạn cột hợp nhất 2 phương) — Sai lệch đối chiếu Tab 2 ↔ FEM: **{full_res.lt_vs_fem_diff_pct:.2f}%**!"
             )
+            st.rerun()
+
+        _p3_msg = st.session_state.pop("_p3_flash_msg", None)
+        if _p3_msg:
+            st.success(_p3_msg)
 
     full_res: FullBuildingAnalysis | None = st.session_state.get("building_analysis")
     if full_res is None:

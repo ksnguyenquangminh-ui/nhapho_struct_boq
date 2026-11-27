@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Tuple
 from config.materials import get_concrete
 from core.analysis.load_transfer import (
     BuildingLoadTransferReport,
+    build_bay_subpanels,
     build_full_load_transfer_report,
     ensure_layouts_preserving_walls,
 )
@@ -96,7 +97,13 @@ def _build_detailed_elements(
             x_pair = f"{grid.x_labels[ix]}–{grid.x_labels[ix + 1]}"
             for iy, ly in enumerate(grid.y_spans_m):
                 mode = info.get_bay_mode(story, ix, iy)
-                if mode == "Trống":
+                sw_full_here = (
+                    info.is_stairwell_on_story(s_idx)
+                    and bool(info.stairwell.full_bay)
+                    and info.stairwell.bay_ix == ix
+                    and info.stairwell.bay_iy == iy
+                )
+                if mode in ("Trống", "Cầu thang") or sw_full_here:
                     continue
                 if mode == "Sân thượng":
                     roof_cnt += 1
@@ -106,11 +113,18 @@ def _build_detailed_elements(
                     panel_short = make_slab_panel_id(mode, main_cnt)
 
                 y_pair = f"{grid.y_labels[iy]}–{grid.y_labels[iy + 1]}"
-                l1, l2 = min(lx, ly), max(lx, ly)
-                ratio = round(l2 / max(l1, 0.1), 2)
-                work_mode = "1 phương" if ratio > 2.0 else "2 phương"
-                m_coef = 32.0 if ratio > 2.0 else 40.0
-                rec_h = max(100, _round_up_mm((1.0 / m_coef) * (l1 * 1000.0), 10))
+                subpanels = build_bay_subpanels(info, story, ix, iy)
+                gov_l1, gov_l2, gov_ratio, gov_m, gov_h_raw = min(lx, ly), max(lx, ly), 1.0, 40.0, 0.0
+                for sp in subpanels:
+                    sl1, sl2 = min(sp["lx_m"], sp["ly_m"]), max(sp["lx_m"], sp["ly_m"])
+                    sr = sl2 / max(sl1, 0.1)
+                    sm = 32.0 if sr > 2.0 else 40.0
+                    sh_req = (1.0 / sm) * (sl1 * 1000.0)
+                    if sh_req >= gov_h_raw:
+                        gov_l1, gov_l2, gov_ratio, gov_m, gov_h_raw = sl1, sl2, round(sr, 2), sm, sh_req
+                l1, l2, ratio, m_coef = gov_l1, gov_l2, gov_ratio, gov_m
+                work_mode = ("1 phương" if ratio > 2.0 else "2 phương") + (" (+DP)" if len(subpanels) > 1 else "")
+                rec_h = max(100, _round_up_mm(gov_h_raw, 10))
                 cur_h = info.get_bay_thickness_mm(story, ix, iy)
 
                 detailed.append(
@@ -297,7 +311,7 @@ def _build_detailed_elements(
             f_item = fnd_by_id.get(f_id)
             sum_n_std = round(f_item.N_std_total_kN, 1) if f_item else 0.0
             sum_n_des = round(f_item.N_design_total_kN, 1) if f_item else 0.0
-            l_band = round(grid.total_length_m + 1.0, 2)
+            l_band = round(grid.total_length_m + 0.4, 2)
             b_req_m = (1.15 * sum_n_std) / max(net_r * l_band, 1.0)
             rec_b = max(1000, _round_up_mm(b_req_m * 1000.0, 100))
             rec_h = max(450, _round_up_mm(rec_b * 0.35, 50))
@@ -343,7 +357,7 @@ def _build_detailed_elements(
                 if ftype == "Móng cọc ép":
                     n_piles_raw = (1.15 * n_des) / max(info.soil.pile_capacity_kN, 50.0)
                     rec_n_piles = max(2, int(math.ceil(n_piles_raw)))
-                    rec_h_cap = 700 if rec_n_piles <= 3 else (800 if rec_n_piles <= 5 else 900)
+                    rec_h_cap = 700 if rec_n_piles <= 3 else (800 if rec_n_piles <= 5 else (900 if rec_n_piles <= 6 else 1000))
                     cur_b = int(saved[0]) if saved and len(saved) >= 2 else rec_n_piles
                     cur_h = int(saved[1]) if saved and len(saved) >= 2 else rec_h_cap
 
@@ -501,20 +515,27 @@ def calc_preliminary_sizing(
     worst_mode = "2 phương"
     found_active_bay = False
 
-    for story in info.stories:
+    for s_idx, story in enumerate(info.stories):
         for ix, lx in enumerate(info.grid.x_spans_m):
             for iy, ly in enumerate(info.grid.y_spans_m):
-                if info.get_bay_mode(story, ix, iy) == "Trống":
+                sw_full_here = (
+                    info.is_stairwell_on_story(s_idx)
+                    and bool(info.stairwell.full_bay)
+                    and info.stairwell.bay_ix == ix
+                    and info.stairwell.bay_iy == iy
+                )
+                if info.get_bay_mode(story, ix, iy) in ("Trống", "Cầu thang") or sw_full_here:
                     continue
                 found_active_bay = True
-                l1, l2 = min(lx, ly), max(lx, ly)
-                ratio = l2 / max(l1, 0.1)
-                m_coef = 32.0 if ratio > 2.0 else 40.0
-                h_req = (1.0 / m_coef) * (l1 * 1000.0)
-                if h_req >= best_h_req or worst_l1 == 0.0:
-                    best_h_req = max(best_h_req, h_req)
-                    worst_l1, worst_l2, worst_ratio = l1, l2, round(ratio, 2)
-                    worst_mode = "1 phương" if ratio > 2.0 else "2 phương"
+                for sp in build_bay_subpanels(info, story, ix, iy):
+                    l1, l2 = min(sp["lx_m"], sp["ly_m"]), max(sp["lx_m"], sp["ly_m"])
+                    ratio = l2 / max(l1, 0.1)
+                    m_coef = 32.0 if ratio > 2.0 else 40.0
+                    h_req = (1.0 / m_coef) * (l1 * 1000.0)
+                    if h_req >= best_h_req or worst_l1 == 0.0:
+                        best_h_req = max(best_h_req, h_req)
+                        worst_l1, worst_l2, worst_ratio = l1, l2, round(ratio, 2)
+                        worst_mode = "1 phương" if ratio > 2.0 else "2 phương"
 
     if not found_active_bay:
         for lx in info.grid.x_spans_m:
@@ -654,7 +675,7 @@ def calc_preliminary_sizing(
     if ftype == "Móng cọc ép":
         n_piles_raw = (1.15 * gov_col.cum_des_kN) / max(info.soil.pile_capacity_kN, 50.0)
         n_piles_est = max(2, int(math.ceil(n_piles_raw)))
-        h_cap_est = 700 if n_piles_est <= 3 else (800 if n_piles_est <= 5 else 900)
+        h_cap_est = 700 if n_piles_est <= 3 else (800 if n_piles_est <= 5 else (900 if n_piles_est <= 6 else 1000))
         f_input = f"Trục {gov_col.axis_id}: N_tc={gov_col.cum_std_kN:.1f} kN | N_tt={gov_col.cum_des_kN:.1f} kN"
         f_formula = f"n_cọc ≥ 1.15·N_tt / P_tk (P_tk = {info.soil.pile_capacity_kN:.0f} kN)"
         f_range = f"Tối thiểu {n_piles_est} cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm} tại trục {gov_col.axis_id}"
@@ -667,7 +688,7 @@ def calc_preliminary_sizing(
         )
     elif ftype == "Móng băng":
         gov_strip = max(lt_report.foundation_items, key=lambda f: f.N_std_total_kN)
-        l_band = round(info.grid.total_length_m + 1.0, 2)
+        l_band = round(info.grid.total_length_m + 0.4, 2)
         b_req_m = (1.15 * gov_strip.N_std_total_kN) / max(net_r * l_band, 1.0)
         rec_b_mm = max(1000, _round_up_mm(b_req_m * 1000.0, 100))
         rec_h_mm = max(450, _round_up_mm(rec_b_mm * 0.35, 50))

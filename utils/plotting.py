@@ -770,9 +770,9 @@ def plot_frame_envelope_diagram(bundle, diagram_type: str = "M") -> go.Figure:
     scale = (0.14 * ref_dim) / max_val
 
     title_map = {
-        "M": "BAO Mô men uốn M (kN·m) — 7 Tổ hợp ULS",
-        "V": "BAO Lực cắt Q (kN) — 7 Tổ hợp ULS",
-        "N": "BAO Lực dọc N (kN) — 7 Tổ hợp ULS",
+        "M": f"BAO Mô men uốn M (kN·m) — {len(bundle.combo_solutions)} Tổ hợp ULS",
+        "V": f"BAO Lực cắt Q (kN) — {len(bundle.combo_solutions)} Tổ hợp ULS",
+        "N": f"BAO Lực dọc N (kN) — {len(bundle.combo_solutions)} Tổ hợp ULS",
     }
 
     for idx_m, m in enumerate(bundle.members):

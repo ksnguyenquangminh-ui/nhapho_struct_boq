@@ -5,6 +5,9 @@ MIN_CONCRETE_COVER_MM = {
     "slab": 20,          # Sàn, cầu thang (trong nhà)
     "beam": 25,          # Dầm (trong nhà)
     "column": 25,        # Cột (trong nhà)
+    "slab_outdoor": 30,  # Ban công, sân thượng, mái ngoài trời (Bảng 19 TCVN 5574:2018)
+    "beam_outdoor": 30,  # Dầm biên ngoài trời (Bảng 19 TCVN 5574:2018)
+    "column_outdoor": 30,  # Cột ngoài trời (Bảng 19 TCVN 5574:2018)
     "foundation_with_lean": 40,   # Móng có bê tông lót
     "foundation_no_lean": 70,     # Móng đổ trực tiếp trên đất
 }

@@ -125,10 +125,11 @@ def analyze_slab_panel(
     if ratio > 2.0:
         if edge_condition == "4_khop":
             a1, b1 = 1.0 / 8.0, 0.0
-        elif edge_condition == "2_ngam_ke":
+        elif edge_condition in ("2_ngam_ke", "3_ngam_1_khop"):
+            # Ô biên/góc có cạnh khớp: sơ đồ 1 đầu ngàm - 1 đầu khớp theo phương ngắn (M_nhịp = ql²/14.2, M_gối = ql²/8)
             a1, b1 = 1.0 / 14.2, 1.0 / 8.0
-        else:  # 4_ngam hoặc 3_ngam_1_khop (2 đầu ngàm theo phương ngắn)
-            a1, b1 = 1.0 / 24.0, 1.0 / 12.0
+        else:  # 4_ngam: kể hoạt tải cách nhịp trên bản liên tục (M_nhịp = ql²/16, M_gối = ql²/12)
+            a1, b1 = 1.0 / 16.0, 1.0 / 12.0
 
         m1 = round(a1 * q_design_kN_m2 * (l1 ** 2), 3)
         m_i = round(b1 * q_design_kN_m2 * (l1 ** 2), 3)

@@ -9,6 +9,7 @@ from core.analysis.frame_solver import (
     FrameMember,
     FrameNode,
     _fixed_end_forces_local,
+    _fixed_end_forces_point_local,
     _local_stiffness_matrix,
     _transformation_matrix,
     solve_frame_2d,
@@ -300,6 +301,7 @@ def verify_global_equilibrium_all_combos(bundle, include_sls: bool = False) -> L
         applied = bundle.combo_applied_loads.get(code, {})
         udls: Dict[str, float] = applied.get("udls", {})
         nodal: Dict[int, tuple[float, float, float]] = applied.get("nodal", {})
+        point_loads: Dict[str, List[tuple[float, float]]] = applied.get("point_loads", {})
 
         sum_fx_load = 0.0
         sum_fy_load = 0.0  # Quy ước hệ trục tổng thể (+Y lên trên)
@@ -323,6 +325,25 @@ def verify_global_equilibrium_all_combos(bundle, include_sls: bool = False) -> L
             fy_m = -w * L
             sum_fy_load += fy_m
             sum_mo_load += xm * fy_m
+
+        # 2b. Cộng tải tập trung trên thanh (phản lực đầu dầm phụ DP)
+        for m in bundle.members:
+            pts = point_loads.get(m.id, [])
+            if not pts:
+                continue
+            ni, nj = node_map[m.node_i], node_map[m.node_j]
+            dx_p = nj.x_m - ni.x_m
+            dy_p = nj.y_m - ni.y_m
+            L_p = (dx_p ** 2 + dy_p ** 2) ** 0.5
+            if L_p <= 1e-9:
+                continue
+            for a_m, p_down in pts:
+                if abs(p_down) <= 1e-9 or not (0.0 < float(a_m) < L_p):
+                    continue
+                xp = ni.x_m + (float(a_m) / L_p) * dx_p
+                fy_p = -float(p_down)
+                sum_fy_load += fy_p
+                sum_mo_load += xp * fy_p
 
         # 3. Cộng toàn bộ phản lực tại các nút ngàm chân cột
         sum_rx = 0.0
@@ -367,6 +388,7 @@ def verify_joint_equilibrium(bundle, combo_code: str = "ULS-1") -> List[JointEqu
     applied = bundle.combo_applied_loads.get(combo_code, {})
     udls: Dict[str, float] = applied.get("udls", {})
     nodal: Dict[int, tuple[float, float, float]] = applied.get("nodal", {})
+    point_loads: Dict[str, List[tuple[float, float]]] = applied.get("point_loads", {})
 
     accum: Dict[int, List[float]] = {n.id: [0.0, 0.0, 0.0] for n in bundle.nodes}
 
@@ -387,6 +409,12 @@ def verify_joint_equilibrium(bundle, combo_code: str = "ULS-1") -> List[JointEqu
 
         w_down = float(udls.get(m.id, 0.0))
         f_fix_loc = _fixed_end_forces_local(w_down * c, -w_down * s, L)
+        for a_m, p_down in point_loads.get(m.id, []):
+            if abs(p_down) <= 1e-9 or not (0.0 < float(a_m) < L):
+                continue
+            f_fix_loc = f_fix_loc + _fixed_end_forces_point_local(
+                float(p_down) * c, -float(p_down) * s, float(a_m), L
+            )
         f_glob = T.T @ (k_loc @ (T @ u_e) + f_fix_loc)
 
         accum[m.node_i][0] += float(f_glob[0])
@@ -433,7 +461,9 @@ def verify_beam_statics(bundle, combo_code: str = "ULS-1") -> List[BeamStaticChe
     - Lực cắt: V_trái - V_phải == w * L
     """
     sol = bundle.combo_solutions[combo_code]
-    udls = bundle.combo_applied_loads.get(combo_code, {}).get("udls", {})
+    applied_bs = bundle.combo_applied_loads.get(combo_code, {})
+    udls = applied_bs.get("udls", {})
+    point_loads = applied_bs.get("point_loads", {})
     checks: List[BeamStaticCheck] = []
 
     for m in bundle.members:
@@ -442,18 +472,19 @@ def verify_beam_statics(bundle, combo_code: str = "ULS-1") -> List[BeamStaticChe
         mf = sol.member_forces[m.id]
         w = float(udls.get(m.id, 0.0))
         L = mf.length_m
-        mid_idx = len(mf.M_pts) // 2
+        pts = [(float(a), float(p)) for a, p in point_loads.get(m.id, []) if abs(p) > 1e-9 and 0.0 < float(a) < L]
 
         m_i = mf.M_pts[0]
-        m_mid = mf.M_pts[mid_idx]
+        m_mid = float(np.interp(0.5 * L, mf.x_pts, mf.M_pts))
         m_j = mf.M_pts[-1]
 
         m0_fem = round(m_mid - 0.5 * (m_i + m_j), 3)
-        m0_th = round(w * (L ** 2) / 8.0, 3)
+        m0_pts = sum(p * min(a, L - a) / 2.0 for a, p in pts)
+        m0_th = round(w * (L ** 2) / 8.0 + m0_pts, 3)
         err_m = round(m0_fem - m0_th, 3)
 
         dv_fem = round(mf.V_i_kN - mf.V_j_kN, 2)
-        dv_th = round(w * L, 2)
+        dv_th = round(w * L + sum(p for _, p in pts), 2)
         err_v = round(dv_fem - dv_th, 2)
 
         checks.append(
@@ -484,6 +515,7 @@ def verify_story_axial_equilibrium(bundle, combo_code: str = "ULS-1") -> List[St
     applied = bundle.combo_applied_loads.get(combo_code, {})
     udls: Dict[str, float] = applied.get("udls", {})
     nodal: Dict[int, tuple[float, float, float]] = applied.get("nodal", {})
+    point_loads: Dict[str, List[tuple[float, float]]] = applied.get("point_loads", {})
 
     story_order: List[tuple[str, float]] = []
     seen = set()
@@ -509,6 +541,9 @@ def verify_story_axial_equilibrium(bundle, combo_code: str = "ULS-1") -> List[St
                 if y_beam >= y_cut_top - 1e-4:
                     L = sol.member_forces[m.id].length_m
                     sum_down += float(udls.get(m.id, 0.0)) * L
+                    sum_down += sum(
+                        float(p) for a, p in point_loads.get(m.id, []) if abs(p) > 1e-9 and 0.0 < float(a) < L
+                    )
 
         err_n = round(sum_col_n - sum_down, 2)
         checks.append(

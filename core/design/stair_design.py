@@ -265,7 +265,7 @@ def design_staircase(
     M_span = round(q_eq_des * (calc_span_m ** 2) / moment_span_div, 2)
     M_sup = round(q_eq_des * (calc_span_m ** 2) / moment_sup_div, 2)
 
-    eff_waist = waist_thickness_mm if stype != "ban_gap_khuc" else max(100, int(waist_thickness_mm * 0.92))
+    eff_waist = waist_thickness_mm if stype != "ban_gap_khuc" else max(100, int(waist_thickness_mm * 0.85))
     h0_mm = float(eff_waist - MIN_CONCRETE_COVER_MM["slab"] - 6)
     db, sb, lbl_bot, ok_bot = _select_stair_rebar(M_span, h0_mm, conc.Rb, r_slab.Rs, alpha_r)
     dt, st_sp, lbl_top, ok_top = _select_stair_rebar(M_sup, h0_mm, conc.Rb, r_slab.Rs, alpha_r)
@@ -286,7 +286,8 @@ def design_staircase(
         dcn_factor = 1.25 if stype == "3_ve_chu_U" else 1.0
         reaction_from_stair_kN_m = 0.5 * q_eq_des * calc_span_m * dcn_factor
         beam_sw = (landing_beam_b_mm / 1000.0) * (landing_beam_h_mm / 1000.0) * 25.0 * 1.1 * gn
-        wall_on_beam = calc_wall_line_load(story_height_m / 2.0, wall_on_landing_beam_mm)["gd_kN_m"] * gn
+        wall_h_dcn = max(0.5, story_height_m - landing_beam_h_mm / 1000.0)
+        wall_on_beam = calc_wall_line_load(wall_h_dcn, wall_on_landing_beam_mm)["gd_kN_m"] * gn
         q_dcn = reaction_from_stair_kN_m + beam_sw + wall_on_beam
 
         M_dcn_mid = round(q_dcn * (stairwell_width_m ** 2) / 10.0, 2)

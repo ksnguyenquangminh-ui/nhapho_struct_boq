@@ -10,6 +10,7 @@ import streamlit as st
 from models.geometry_model import BuildingGeometry
 from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.result_model import ProjectResults
+from ui.ui_helpers import render_action_button_marker
 from utils.project_io import list_saved_projects, load_project, save_project
 
 STEPS = [
@@ -34,7 +35,7 @@ STEP_GUIDES: Dict[str, Dict[str, str]] = {
     STEPS[0]: {
         "goal": "Khai báo tên công trình, lưới trục X–Y, số tầng, mặt bằng dầm–sàn, cầu thang, vật liệu và địa chất.",
         "subflow": "Thông số chung & Lưới trục → Phân tầng & Cầu thang → Mặt bằng Dầm–Sàn → Địa chất → Sơ bộ tiết diện",
-        "next_hint": "Kiểm tra xong mặt bằng 2D/3D và tiết diện sơ bộ rồi chuyển sang Bước 2 để rà tải trọng.",
+        "next_hint": "Tiếp tục đến tab Thông số đầu vào để thiết kế mô hình kết cấu công trình.",
     },
     STEPS[1]: {
         "goal": "Khai báo cấu tạo hoàn thiện sàn, tường xây trên dầm/sàn, tải đặc biệt, kiểm tra dòng truyền tải 4 cấp và tải gió.",
@@ -265,7 +266,6 @@ def _run_quick_demo_pipeline() -> Dict[str, Any]:
     visited = set(st.session_state.get("_visited_steps") or ())
     visited.update(STEPS)
     st.session_state["_visited_steps"] = visited
-    st.session_state["_workflow_guide_expanded"] = False
     return stat
 
 
@@ -308,8 +308,7 @@ def render_step_nav_top(selected_step: str) -> None:
 
     # 3. Hộp "Bắt đầu nhanh — Quy trình 6 bước" ở Bước 1 (mở sẵn khi mới vào ứng dụng)
     if cur_idx == 0:
-        default_exp = st.session_state.get("_workflow_guide_expanded", statuses[STEPS[2]]["code"] != "done")
-        with st.expander("🧭 Hướng dẫn Bắt đầu nhanh — Quy trình thiết kế công trình 6 bước", expanded=bool(default_exp)):
+        with st.expander("🧭 Hướng dẫn Bắt đầu nhanh — Quy trình thiết kế công trình 6 bước", expanded=False):
             g1, g2, g3 = st.columns(3, gap="small")
             with g1:
                 st.markdown(
@@ -331,6 +330,12 @@ def render_step_nav_top(selected_step: str) -> None:
                 )
             qa1, qa2 = st.columns([1.4, 1.0], gap="small")
             with qa1:
+                _demo_done = (
+                    statuses[STEPS[2]]["code"] == "done"
+                    and statuses[STEPS[3]]["code"] == "done"
+                    and statuses[STEPS[4]]["code"] == "done"
+                )
+                render_action_button_marker(_demo_done)
                 if st.button(
                     "⚡ Chạy thử trọn bộ công trình mẫu ngay (Tự chạy Bước 1 → 6)",
                     type="primary",
@@ -476,13 +481,20 @@ def render_sidebar() -> str:
     with st.sidebar:
         st.markdown('<div class="nhapho-sb-sep"></div>', unsafe_allow_html=True)
         st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình thiết kế (Bước 1 → 6)</div>', unsafe_allow_html=True)
-        selected_step = st.radio(
-            "Chọn bước làm việc:",
-            STEPS,
-            format_func=lambda s: f"{statuses[s]['icon']} {s}",
-            label_visibility="collapsed",
-            key="nav_step",
-        )
+        selected_step = str(st.session_state["nav_step"])
+        for sb_idx, step_full in enumerate(STEPS):
+            st_item = statuses[step_full]
+            is_cur = step_full == selected_step
+            sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
+            st.button(
+                f"{sb_icon} {step_full}",
+                key=f"sb_nav_step_{sb_idx}",
+                type="primary" if is_cur else "secondary",
+                use_container_width=True,
+                help=st_item["detail"],
+                on_click=_set_nav_step,
+                args=(step_full,),
+            )
 
         st.markdown('<div class="nhapho-sb-sep-lg"></div>', unsafe_allow_html=True)
         st.markdown('<div class="nhapho-sb-sec">💾 Quản lý Dự án</div>', unsafe_allow_html=True)
@@ -505,7 +517,6 @@ def render_sidebar() -> str:
                 st.session_state.project_version += 1
                 st.session_state.pop("_visited_steps", None)
                 st.session_state.pop("_workflow_flash_msg", None)
-                st.session_state["_workflow_guide_expanded"] = True
                 st.rerun()
 
         saved_files = list_saved_projects()

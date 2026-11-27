@@ -299,6 +299,7 @@ def export_report_to_word_bytes(
     finishing_layers=None,
     building_analysis=None,
     k_col_eccentricity: float = 1.25,
+    boq_settings=None,
 ) -> bytes:
     """Xuất Thuyết minh tính toán kết cấu đầy đủ (đồng bộ tải ô sàn, cầu thang, gió Gf 2 phương, FEM Audit & BOQ) sang .docx."""
     effective_layers = finishing_layers if finishing_layers is not None else get_default_finishing_layers()
@@ -510,7 +511,7 @@ def export_report_to_word_bytes(
                 r.story_name,
                 f"+{r.elevation_m:.2f}",
                 f"{r.ze_m:.2f}",
-                f"{r.k_ze:.4f}",
+                f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
                 f"+{r.c_windward} / {r.c_leeward}",
                 f"{r.wd_total_kN_m2:.3f}",
                 f"{r.force_d_kN:.1f}",
@@ -519,7 +520,7 @@ def export_report_to_word_bytes(
         ]
         _add_styled_table(
             doc,
-            ["Tầng", "Cao độ (m)", "ze (m)", "k(ze)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"],
+            ["Tầng", "Cao độ (m)", "ze (m)", "k(ze) / k(h)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"],
             w_table_y,
             font_size=9.0,
         )
@@ -531,7 +532,7 @@ def export_report_to_word_bytes(
                 r.story_name,
                 f"+{r.elevation_m:.2f}",
                 f"{r.ze_m:.2f}",
-                f"{r.k_ze:.4f}",
+                f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
                 f"+{r.c_windward} / {r.c_leeward}",
                 f"{r.wd_total_kN_m2:.3f}",
                 f"{r.force_d_kN:.1f}",
@@ -540,7 +541,7 @@ def export_report_to_word_bytes(
         ]
         _add_styled_table(
             doc,
-            ["Tầng", "Cao độ (m)", "ze (m)", "k(ze)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"],
+            ["Tầng", "Cao độ (m)", "ze (m)", "k(ze) / k(h)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"],
             w_table_x,
             font_size=9.0,
         )
@@ -687,7 +688,7 @@ def export_report_to_word_bytes(
             _add_figure_png(
                 doc,
                 render_frame_moment_envelope_png(audit_bundle),
-                f"Hình 3.1. Biểu đồ Bao Mô-men uốn khung phẳng 2D — {getattr(audit_bundle, 'frame_title', '')} (7 tổ hợp TTGH1)",
+                f"Hình 3.1. Biểu đồ Bao Mô-men uốn khung phẳng 2D — {getattr(audit_bundle, 'frame_title', '')} ({len(audit_bundle.combo_solutions)} tổ hợp TTGH1)",
             )
         except Exception:
             pass
@@ -1107,7 +1108,16 @@ def export_report_to_word_bytes(
             )
 
         try:
-            bbs_items = generate_project_bbs_items(info, results)
+            bbs_items = (
+                generate_project_bbs_items(
+                    info, results,
+                    tie_beam_b_mm=int(boq_settings.tie_beam_b_mm),
+                    tie_beam_h_mm=int(boq_settings.tie_beam_h_mm),
+                    tie_beam_d_mm=int(boq_settings.tie_beam_rebar_diam_mm),
+                )
+                if boq_settings is not None
+                else generate_project_bbs_items(info, results)
+            )
             if bbs_items:
                 cut_res = optimize_rebar_cutting(bbs_items)
                 tots = cut_res["totals"]
@@ -1308,7 +1318,7 @@ def export_analysis_audit_word_bytes(
 
     eqs = verify_global_equilibrium_all_combos(bundle)
     if eqs:
-        _add_paragraph(doc, "Cân bằng tĩnh học tổng thể 7 tổ hợp TTGH1:", size_pt=10.5, bold=True, space_before=6)
+        _add_paragraph(doc, f"Cân bằng tĩnh học tổng thể ({len(eqs)} tổ hợp TTGH1):", size_pt=10.5, bold=True, space_before=6)
         _add_styled_table(
             doc,
             ["Tổ hợp", "ΣFx tải", "ΣRx gối", "ΔFx", "ΣFy xuống", "ΣRy lên", "ΔFy", "ΔMo", "KL"],

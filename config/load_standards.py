@@ -14,13 +14,14 @@ class LiveLoadPreset:
 
 
 # TCVN 2737:2023 - Bảng 4 (Khu vực nhà ở dân dụng & công trình thấp tầng)
+# Mục 8.3.5a TCVN 2737:2023: toàn bộ hoạt tải phân bố đều Bảng 4/Bảng 5 lấy thống nhất gamma_f = 1.3
 LIVE_LOAD_PRESETS: Dict[str, LiveLoadPreset] = {
     "A1_PHONG_O": LiveLoadPreset("A1", "Phòng ngủ, phòng khách, bếp, WC", 1.5, 1.3, 0.35),
-    "A1_BAN_CONG": LiveLoadPreset("A1-BC", "Ban công, lô gia nhà ở", 2.0, 1.2, 0.35),
-    "A1_CAU_THANG": LiveLoadPreset("A1-CT", "Cầu thang bộ, hành lang nhà ở", 3.0, 1.2, 0.35),
-    "I1_SAN_THUONG": LiveLoadPreset("I1", "Sân thượng có sử dụng", 2.0, 1.2, 0.35),
-    "I2_MAI_KHONG_SD": LiveLoadPreset("I2", "Mái BTCT không sử dụng (chỉ sửa chữa)", 0.75, 1.3, 0.0),
-    "F_GARA_XE_CON": LiveLoadPreset("F", "Gara xe ô tô con (<= 30 kN)", 2.5, 1.2, 0.35),
+    "A1_BAN_CONG": LiveLoadPreset("A1-BC", "Ban công, lô gia nhà ở", 2.0, 1.3, 0.35),
+    "A1_CAU_THANG": LiveLoadPreset("A1-CT", "Cầu thang bộ, hành lang nhà ở", 3.0, 1.3, 0.35),
+    "I1_SAN_THUONG": LiveLoadPreset("I1", "Sân thượng có sử dụng (Khu vực I)", 2.0, 1.3, 0.35),
+    "I2_MAI_KHONG_SD": LiveLoadPreset("H", "Mái BTCT không sử dụng — Khu vực H (chỉ sửa chữa)", 0.30, 1.3, 0.0),
+    "F_GARA_XE_CON": LiveLoadPreset("F", "Gara xe ô tô con <= 30 kN (Bảng 5)", 3.5, 1.3, 0.35),
 }
 
 # Trọng lượng riêng vật liệu phổ biến (kN/m3) & Hệ số độ tin cậy gamma_f (Bảng 1 - TCVN 2737:2023)
@@ -59,6 +60,13 @@ IMPORTANCE_FACTORS: Dict[str, float] = {
     "C1 (Công trình cấp thấp / nhà tạm)": 0.87,
     "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)": 1.00,
     "C3 (Công trình quan trọng đặc biệt)": 1.15,
+}
+
+# Hệ số tầm quan trọng công trình cho Móng cọc gamma_n (TCVN 10304:2025 & QCVN 03:2022/BXD)
+PILE_IMPORTANCE_FACTORS: Dict[str, float] = {
+    "C1 (Công trình cấp thấp / nhà tạm)": 1.00,
+    "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)": 1.15,
+    "C3 (Công trình quan trọng đặc biệt)": 1.20,
 }
 
 # Giới hạn độ võng [f/L] cơ bản (Phụ lục G - TCVN 2737:2023)

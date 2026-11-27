@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lõi hợp nhất khối lượng cốt thép BOQ <-> Bảng Số hiệu thép (BBS) & Cắt thép 11.7m,
 tính Khái toán Chi phí phần thô (VNĐ) và xuất Excel Báo giá + So sánh Phương án.
 """
@@ -6,6 +6,7 @@ tính Khái toán Chi phí phần thô (VNĐ) và xuất Excel Báo giá + So s�
 import io
 from typing import Any, Dict, List, Optional
 
+from config.rebar_catalog import REBAR_CATALOG
 from core.boq import BOQSettings
 from core.boq.boq_aggregator import BOQReport
 from core.rebar_bbs_cutting import COILED_MAX_DIAMETER_MM, optimize_rebar_cutting
@@ -68,7 +69,7 @@ def sync_boq_report_with_bbs(
         pur_kg = float(row["KL cần mua (kg)"])
         des_len = float(row["Tổng dài TK (m)"])
         n_stocks = int(row["Số cây 11.7m cần mua"])
-        unit_w = round(0.0061654 * (d_mm ** 2), 3)
+        unit_w = REBAR_CATALOG[d_mm].weight_kg_per_m if d_mm in REBAR_CATALOG else round(0.0061654 * (d_mm ** 2), 3)
 
         if d_mm <= COILED_MAX_DIAMETER_MM:
             kind_lbl = f"Thép cuộn ({info.materials.stirrup_rebar_grade})"
@@ -94,6 +95,19 @@ def sync_boq_report_with_bbs(
         rebar_by_d[d_lbl] = round(pur_kg, 1)
 
     report.rebar_diameter_table = new_diam_table
+    report.rebar_by_diameter_kg = dict(rebar_by_d)
+
+    # Đồng bộ bảng chi tiết cấu kiện (report.rebar_items) khớp 100% tổng KL đặt mua BBS 11.7m
+    if report.rebar_items:
+        old_sum_net = sum(float(it.net_qty or 0.0) for it in report.rebar_items)
+        old_sum_gross = sum(float(it.gross_qty or 0.0) for it in report.rebar_items)
+        if old_sum_net > 1e-3 and old_sum_gross > 1e-3:
+            sc_net = new_net_kg / old_sum_net
+            sc_gross = new_gross_kg / old_sum_gross
+            for it in report.rebar_items:
+                it.net_qty = round(float(it.net_qty or 0.0) * sc_net, 1)
+                it.gross_qty = round(float(it.gross_qty or 0.0) * sc_gross, 1)
+                it.waste_pct = round(((it.gross_qty / max(it.net_qty, 1e-6)) - 1.0) * 100.0, 2)
 
     # Cập nhật KPI tổng hợp BOQ khớp 100% với BBS & Cắt thép 11.7m
     floor_area = max(float(report.kpi.get("total_floor_area_m2", info.total_floor_area_m2) or 1.0), 1.0)
@@ -329,6 +343,7 @@ def export_cost_estimate_excel_bytes(
     ws.row_dimensions[hdr_row].height = 26
 
     cur_r = hdr_row + 1
+    tot_row = hdr_row + 1 + len(cost_res["rows"])
     for idx, r in enumerate(cost_res["rows"], start=1):
         ws.cell(cur_r, 1, idx).alignment = Alignment(horizontal="center")
         ws.cell(cur_r, 2, r["Hạng mục công việc"])
@@ -336,7 +351,7 @@ def export_cost_estimate_excel_bytes(
         c_q = ws.cell(cur_r, 4, r["Khối lượng"])
         c_p = ws.cell(cur_r, 5, r["Đơn giá (VNĐ)"])
         c_a = ws.cell(cur_r, 6, f"=ROUND(D{cur_r}*E{cur_r},0)")
-        c_pct = ws.cell(cur_r, 7, r["Tỷ trọng (%)"])
+        c_pct = ws.cell(cur_r, 7, f"=IF($F${tot_row}>0,ROUND(F{cur_r}/$F${tot_row}*100,1),0)")
 
         c_q.number_format = "#,##0.00"
         c_p.number_format = "#,##0"

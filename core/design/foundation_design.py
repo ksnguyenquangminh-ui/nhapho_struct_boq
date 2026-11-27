@@ -220,9 +220,21 @@ def design_isolated_footing(
         h_c = col_h_mm / 1000.0
 
         a_pyr = min(L_m, h_c + 2.0 * h0_m) * min(B_m, b_c + 2.0 * h0_m)
-        punch_force = round(max(0.0, (N_design_kN / A_m2) * max(0.0, A_m2 - a_pyr)), 1)
+        punch_base = max(0.0, (N_design_kN / A_m2) * max(0.0, A_m2 - a_pyr))
         u_tb_mm = 2.0 * (col_b_mm + col_h_mm + 2.0 * h0_mm)
         punch_cap = round((conc.Rbt * u_tb_mm * h0_mm) / 1000.0, 1)
+
+        # Kiểm tra chọc thủng có kể mô-men lệch tâm Mx, My (Mục 8.1.5.3, CT 144-147 TCVN 5574:2018)
+        ax_mm = col_h_mm + h0_mm
+        ay_mm = col_b_mm + h0_mm
+        Wbx_mm2 = (ax_mm ** 2) / 3.0 + ax_mm * ay_mm
+        Wby_mm2 = (ay_mm ** 2) / 3.0 + ax_mm * ay_mm
+        Mbx_u_kNm = (conc.Rbt * Wbx_mm2 * h0_mm) / 1e6
+        Mby_u_kNm = (conc.Rbt * Wby_mm2 * h0_mm) / 1e6
+        f_ratio = punch_base / max(punch_cap, 1e-6)
+        m_ratio_raw = (0.5 * mx_des) / max(Mbx_u_kNm, 1e-6) + (0.5 * my_des) / max(Mby_u_kNm, 1e-6)
+        m_ratio_eff = min(0.5 * f_ratio, m_ratio_raw)
+        punch_force = round(punch_base + m_ratio_eff * punch_cap, 1)
 
         if punch_force <= punch_cap:
             punch_ok = True
@@ -338,15 +350,16 @@ def design_strip_footing(
     M_beam_mid = round(q_des_kN_m * (avg_span_m ** 2) / 12.0, 1)
     V_beam = round(0.55 * q_des_kN_m * avg_span_m, 1)
 
+    # Phản lực đất đẩy ngược từ dưới lên: gối cột căng thớ DƯỚI (qL²/10), giữa nhịp căng thớ TRÊN (qL²/12)
     beam_res = design_beam(
         beam_id=f"DM-{axis_id}",
         story_name="Móng",
         span_m=avg_span_m,
         b_mm=beam_b,
         h_mm=beam_h,
-        M_left_neg_kNm=M_beam_sup,
-        M_mid_pos_kNm=M_beam_mid,
-        M_right_neg_kNm=M_beam_sup,
+        M_left_neg_kNm=M_beam_mid,
+        M_mid_pos_kNm=M_beam_sup,
+        M_right_neg_kNm=M_beam_mid,
         V_max_kN=V_beam,
         concrete_grade=concrete_grade,
         main_rebar_grade=rebar_grade,
@@ -354,8 +367,8 @@ def design_strip_footing(
     )
 
     extra_lbl = (
-        f"Dầm {beam_b}×{beam_h}: Trên {beam_res.top_left.rebar_label} / "
-        f"Dưới {beam_res.bot_mid.rebar_label} | Đai {beam_res.shear.label}"
+        f"Dầm {beam_b}×{beam_h}: Trên (nhịp) {beam_res.top_left.rebar_label} / "
+        f"Dưới (gối cột) {beam_res.bot_mid.rebar_label} | Đai {beam_res.shear.label}"
     )
 
     all_ok = soil_ok and ok_wing and shear_wing_ok and (beam_res.overall_status == "ĐẠT")
@@ -475,6 +488,7 @@ def design_pile_cap(
     Mx_design_kNm: float | None = None,
     My_design_kNm: float = 0.0,
     gamma_tb_kN_m3: float = 20.0,
+    N_min_design_kN: float | None = None,
 ) -> FoundationDesignResult:
     """Thiết kế Đài cọc ép BTCT (2–9 cọc) chịu lệch tâm 1 phương hoặc 2 phương đồng thời (N, Mx, My) theo TCVN 10304:2025 & TCVN 5574:2018."""
     conc = get_concrete(concrete_grade)
@@ -504,44 +518,97 @@ def design_pile_cap(
         sum_x2 = sum(x ** 2 for x, _ in coords)
         sum_y2 = sum(y ** 2 for _, y in coords)
         p_avg = (N_design_kN + G_cap_kN) / n_piles
+        n_min_u = float(N_min_design_kN) if N_min_design_kN is not None else N_design_kN
+        p_avg_min = (min(N_design_kN, n_min_u) + 0.9 * (L_m * B_m * Df_m * gamma_tb_kN_m3)) / n_piles
         p_max_list = []
         p_min_list = []
         for px, py in coords:
             dx_p = (mx_des * abs(px) / sum_x2) if sum_x2 > 1e-6 else 0.0
             dy_p = (my_des * abs(py) / sum_y2) if sum_y2 > 1e-6 else 0.0
             p_max_list.append(p_avg + dx_p + dy_p)
-            p_min_list.append(p_avg - dx_p - dy_p)
+            p_min_list.append(p_avg_min - dx_p - dy_p)
         p_max = max(p_max_list) if p_max_list else p_avg
         p_min = min(p_min_list) if p_min_list else p_avg
-        if p_max <= pile_capacity_kN or n_piles >= max_piles:
+        has_moment_cap = (mx_des > 1e-3) or (my_des > 1e-3)
+        p_max_size_lim = (1.1 * pile_capacity_kN) if has_moment_cap else pile_capacity_kN
+        if (p_avg <= pile_capacity_kN and p_max <= p_max_size_lim) or n_piles >= max_piles:
             break
         n_piles += 1
 
+    p_avg_final_chk = (N_design_kN + 1.1 * (L_m * B_m * Df_m * gamma_tb_kN_m3)) / max(n_piles, 1)
     p_max = round(p_max, 1)
     p_min = round(p_min, 1)
-    pile_ok = p_max <= 1.1 * pile_capacity_kN
+    has_moment_cap = (mx_des > 1e-3) or (my_des > 1e-3)
+    pile_ok = (p_avg_final_chk <= pile_capacity_kN) and (
+        p_max <= (1.2 * pile_capacity_kN if has_moment_cap else pile_capacity_kN)
+    )
 
-    # 2. Kiểm tra chọc thủng cột qua đài cọc (TCVN 5574:2018 / TCVN 10304:2025)
+    # 2. Kiểm tra chọc thủng tháp nghiêng & cắt 1 phương qua đài cọc (TCVN 10304:2025 & TCVN 5574:2018)
     punch_ok = False
     punch_force = 0.0
     punch_cap = 0.0
     h_c_m = col_h_mm / 1000.0
     b_c_m = col_b_mm / 1000.0
+    sum_x2_chk = sum(x ** 2 for x, _ in coords)
+    sum_y2_chk = sum(y ** 2 for _, y in coords)
 
-    for _ in range(8):
+    for _ in range(10):
         h0_mm = H_m * 1000.0 - 120.0
         h0_m = h0_mm / 1000.0
 
         outer_piles = [
             (px, py)
             for px, py in coords
-            if abs(px) > (h_c_m / 2.0 + h0_m) or abs(py) > (b_c_m / 2.0 + h0_m)
+            if abs(px) > (h_c_m / 2.0 + 1e-6) or abs(py) > (b_c_m / 2.0 + 1e-6)
         ]
-        punch_force = round(len(outer_piles) * p_max, 1)
-        u_tb_mm = 2.0 * (col_b_mm + col_h_mm + 2.0 * h0_mm)
-        punch_cap = round((conc.Rbt * u_tb_mm * h0_mm) / 1000.0, 1)
+        f_punch_kN = round(N_design_kN * (len(outer_piles) / max(n_piles, 1)), 1)
 
-        if punch_force <= punch_cap:
+        cx_vals = [max(0.0, abs(px) - d_m / 2.0 - h_c_m / 2.0) for px, _ in outer_piles if abs(px) > h_c_m / 2.0 + 1e-6]
+        cy_vals = [max(0.0, abs(py) - d_m / 2.0 - b_c_m / 2.0) for _, py in outer_piles if abs(py) > b_c_m / 2.0 + 1e-6]
+
+        if cx_vals and not cy_vals:
+            cx_eff = max(0.4 * h0_m, min(1.0 * h0_m, min(cx_vals)))
+            beta_x = h0_m / cx_eff
+            cap_punch_kN = round((2.0 * beta_x * conc.Rbt * (B_m * 1000.0) * h0_mm) / 1000.0, 1)
+        else:
+            cx_eff = max(0.4 * h0_m, min(1.0 * h0_m, min(cx_vals))) if cx_vals else h0_m
+            cy_eff = max(0.4 * h0_m, min(1.0 * h0_m, min(cy_vals))) if cy_vals else h0_m
+            beta_x = h0_m / cx_eff
+            beta_y = h0_m / cy_eff
+            btb_x_mm = min(B_m, b_c_m + cy_eff) * 1000.0
+            btb_y_mm = min(L_m, h_c_m + cx_eff) * 1000.0
+            cap_punch_kN = round(
+                (2.0 * beta_x * conc.Rbt * btb_x_mm * h0_mm + 2.0 * beta_y * conc.Rbt * btb_y_mm * h0_mm) / 1000.0,
+                1,
+            )
+
+        q_1x = sum(
+            p_avg_final_chk
+            + ((mx_des * px / sum_x2_chk) if sum_x2_chk > 1e-6 else 0.0)
+            + ((my_des * abs(py) / sum_y2_chk) if sum_y2_chk > 1e-6 else 0.0)
+            for px, py in coords
+            if px > h_c_m / 2.0 + 1e-6
+        )
+        q_1y = sum(
+            p_avg_final_chk
+            + ((mx_des * abs(px) / sum_x2_chk) if sum_x2_chk > 1e-6 else 0.0)
+            + ((my_des * py / sum_y2_chk) if sum_y2_chk > 1e-6 else 0.0)
+            for px, py in coords
+            if py > b_c_m / 2.0 + 1e-6
+        )
+        c1x = max(0.3 * h0_m, min(3.0 * h0_m, min(cx_vals))) if cx_vals else h0_m
+        c1y = max(0.3 * h0_m, min(3.0 * h0_m, min(cy_vals))) if cy_vals else h0_m
+        qb_1x = round(min(2.5, max(0.5, 1.5 * h0_m / c1x)) * conc.Rbt * (B_m * 1000.0) * h0_mm / 1000.0, 1)
+        qb_1y = round(min(2.5, max(0.5, 1.5 * h0_m / c1y)) * conc.Rbt * (L_m * 1000.0) * h0_mm / 1000.0, 1)
+
+        ratios_chk = [(f_punch_kN / max(cap_punch_kN, 1e-6), f_punch_kN, cap_punch_kN)]
+        if q_1x > 0.0:
+            ratios_chk.append((q_1x / max(qb_1x, 1e-6), round(q_1x, 1), qb_1x))
+        if q_1y > 0.0:
+            ratios_chk.append((q_1y / max(qb_1y, 1e-6), round(q_1y, 1), qb_1y))
+        worst_r, punch_force, punch_cap = max(ratios_chk, key=lambda t: t[0])
+
+        if worst_r <= 1.0:
             punch_ok = True
             break
         H_m = round(H_m + 0.1, 2)

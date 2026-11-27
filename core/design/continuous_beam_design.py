@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lõi phân tách Dầm đơn (1 nhịp) vs Dầm liên tục (N nhịp), thống nhất cốt thép chạy suốt
 toàn tuyến & hợp nhất tính toán cốt thép tại các Gối giữa theo TCVN 5574:2018.
 """
@@ -49,6 +49,7 @@ def _select_unified_continuous_bars(
     min_b_mm: float,
     main_pairs: List[Tuple[int, int]],
     is_top: bool,
+    d_stir: int = 8,
 ) -> Tuple[int, int]:
     """
     Thống nhất số thanh & đường kính cốt thép chạy suốt toàn tuyến dầm liên tục:
@@ -62,9 +63,9 @@ def _select_unified_continuous_bars(
 
     # Ưu tiên số thanh khớp lớp 1 không bị quá chật (nhà phố thường 2 hoặc 3 thanh chạy suốt)
     cnt = min(max_c, 3)
-    while cnt > 2 and not _layer1_clear_ok(min_b_mm, cnt, max_d, is_top=is_top):
+    while cnt > 2 and not _layer1_clear_ok(min_b_mm, cnt, max_d, is_top=is_top, d_stir=d_stir):
         cnt -= 1
-    if cnt == 2 and not _layer1_clear_ok(min_b_mm, 2, max_d, is_top=is_top):
+    if cnt == 2 and not _layer1_clear_ok(min_b_mm, 2, max_d, is_top=is_top, d_stir=d_stir):
         max_d = min(max_d, 22)
     return cnt, max_d
 
@@ -80,6 +81,7 @@ def _select_extra_bars_for_zone(
     Rs: float,
     xi_R: float,
     is_top: bool,
+    d_stir: int = 8,
 ) -> Tuple[int, int, float, float, bool]:
     """
     Chọn cốt thép tăng cường (add_count, add_diam) tối ưu bổ sung trên nền thép chạy suốt
@@ -106,10 +108,10 @@ def _select_extra_bars_for_zone(
     for ac in (1, 2, 3, 4):
         for ad in pref_diams:
             # Không đặt 1 thanh lẻ ở hàng 2 nếu hàng 1 không đủ chỗ nhét giữa
-            fits_l1 = _layer1_clear_ok(b_mm, main_cnt + ac, max(main_d, ad), is_top=is_top)
+            fits_l1 = _layer1_clear_ok(b_mm, main_cnt + ac, max(main_d, ad), is_top=is_top, d_stir=d_stir)
             if ac == 1 and not fits_l1 and b_mm < 220:
                 continue
-            if ac >= 3 and not _layer1_clear_ok(b_mm, ac, ad, is_top=is_top):
+            if ac >= 3 and not _layer1_clear_ok(b_mm, ac, ad, is_top=is_top, d_stir=d_stir):
                 continue
 
             as_tot = round(as_main + bar_area_mm2(ac, ad), 1)
@@ -354,8 +356,12 @@ def apply_continuous_beam_design_rules(
             for sp in spans
         ]
 
-        uni_top_c, uni_top_d = _select_unified_continuous_bars(min_b, top_main_pairs, is_top=True)
-        uni_bot_c, uni_bot_d = _select_unified_continuous_bars(min_b, bot_main_pairs, is_top=False)
+        max_d_stir = max(
+            (int((sp.get("shear") or {}).get("stirrup_diam_mm", (sp.get("shear") or {}).get("diam_mm", 8)) or 8) for sp in spans),
+            default=8,
+        )
+        uni_top_c, uni_top_d = _select_unified_continuous_bars(min_b, top_main_pairs, is_top=True, d_stir=max_d_stir)
+        uni_bot_c, uni_bot_d = _select_unified_continuous_bars(min_b, bot_main_pairs, is_top=False, d_stir=max_d_stir)
 
         def _update_zone(zone_dict: Dict[str, Any], b_mm: float, h_mm: float, mc: int, md: int, ac: int, ad: int, as_p: float, mu_c: float, ok_z: bool) -> None:
             h0_approx = max(100.0, h_mm - (38.0 if ac == 0 else 56.0))
@@ -418,7 +424,8 @@ def apply_continuous_beam_design_rules(
             # Cập nhật lại kết luận đạt/không đạt cho nhịp sau đồng bộ
             flex_ok = bool(sp["top_left"].get("ok", True)) and bool(sp["bot_mid"].get("ok", True)) and bool(sp["top_right"].get("ok", True))
             shear_ok = bool(sp.get("shear", {}).get("ok", True))
-            sp["overall_status"] = "ĐẠT" if (flex_ok and shear_ok) else "KHÔNG ĐẠT"
+            torsion_ok = bool((sp.get("torsion") or {}).get("ok", True))
+            sp["overall_status"] = "ĐẠT" if (flex_ok and shear_ok and torsion_ok) else "KHÔNG ĐẠT"
             sp["unified_top_main"] = f"{uni_top_c}Ø{uni_top_d}"
             sp["unified_bot_main"] = f"{uni_bot_c}Ø{uni_bot_d}"
             sp["continuity_note"] = (

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Kiểm tra nâng cao theo TCVN 5574:2018 & TCVN 2737:2023:
 1. Dầm BTCT ở TTGH2: Bề rộng khe nứt (a_crc <= 0.30 mm) & Độ võng dài hạn (f <= [f]).
 2. Cột BTCT chịu nén lệch tâm xiên 2 phương (N - Mx - My) & Biểu đồ tương tác N-M.
@@ -13,10 +13,11 @@ from plotly.subplots import make_subplots
 
 from core.design.rebar_user_check import _get_mat_params, bar_area_mm2
 
-# Bảng tra cường độ TTGH2 (MPa) & mô-đun đàn hồi Eb (MPa) theo TCVN 5574:2018 (Bảng 6, 7, 10)
+# Bảng tra cường độ TTGH2 (MPa) & mô-đun đàn hồi Eb (MPa) theo TCVN 5574:2018 (Bảng 6, 9)
 _CONC_SLS_TABLE: Dict[str, Tuple[float, float, float]] = {
-    "B15": (11.0, 1.15, 24000.0),
+    "B15": (11.0, 1.10, 24000.0),
     "B20": (15.0, 1.35, 27500.0),
+    "B22.5": (16.75, 1.45, 28750.0),
     "B25": (18.5, 1.55, 30000.0),
     "B30": (22.0, 1.75, 32500.0),
     "B35": (25.5, 1.95, 34500.0),
@@ -27,8 +28,13 @@ _ES_MPA = 200000.0
 
 
 def _get_conc_sls(concrete_grade: str) -> Tuple[float, float, float]:
-    """Trả về (Rb_ser, Rbt_ser, Eb) đơn vị MPa."""
-    return _CONC_SLS_TABLE.get(concrete_grade, (18.5, 1.55, 30000.0))
+    """Trả về (Rb_ser, Rbt_ser, Eb) đơn vị MPa — ưu tiên đồng bộ trực tiếp từ config/materials.py."""
+    try:
+        from config.materials import get_concrete
+        c = get_concrete(concrete_grade)
+        return float(c.Rbn), float(c.Rbtn), float(c.Eb)
+    except Exception:
+        return _CONC_SLS_TABLE.get(concrete_grade, (18.5, 1.55, 30000.0))
 
 
 # ==============================================================================
@@ -48,7 +54,10 @@ def _calc_section_crack_and_curv(
     Eb: float,
     a_cov_mm: float = 40.0,
 ) -> Dict[str, Any]:
-    """Tính M_crc, bề rộng khe nứt a_crc (ngắn hạn & dài hạn) và độ cong 1/r tại 1 tiết diện dầm."""
+    """
+    Tính M_crc, bề rộng khe nứt a_crc (ngắn hạn & dài hạn) và độ cong toàn phần
+    (1/r) = (1/r)_1 - (1/r)_2 + (1/r)_3 theo Công thức (155)–(160) — TCVN 5574:2018 (§8.2.2 & §8.2.3).
+    """
     h0 = max(100.0, h_mm - a_cov_mm)
     a_p = 38.0
     m_ser = abs(float(M_ser_kNm))
@@ -73,13 +82,18 @@ def _calc_section_crack_and_curv(
     W_pl = 1.3 * W_red  # Tiết diện chữ nhật: gamma = 1.3
     M_crc_kNm = round((Rbt_ser * W_pl) / 1e6, 2)
 
-    # Độ cứng không nứt dài hạn (kể từ biến phi_b,cr ≈ 2.0 -> Eb_long ≈ Eb / 3.0)
     phi_b_cr = 2.0
-    Eb_long = Eb / (1.0 + phi_b_cr)
-    D_uncracked_long = 0.85 * Eb_long * I_red  # N·mm²
+    Eb1_short = 0.85 * Eb
+    Eb1_long = Eb / (1.0 + phi_b_cr)
+    D_uncr_short = Eb1_short * I_red
+    D_uncr_long = Eb1_long * I_red
 
     if m_ser <= M_crc_kNm + 1e-4 or m_ser <= 0.05:
-        curv_long = (m_long * 1e6) / max(D_uncracked_long, 1.0)
+        curv_1 = (m_ser * 1e6) / max(D_uncr_short, 1.0)
+        curv_2 = (m_long * 1e6) / max(D_uncr_short, 1.0)
+        curv_3 = (m_long * 1e6) / max(D_uncr_long, 1.0)
+        curv_tot = max(curv_3, curv_1 - curv_2 + curv_3)
+        D_eff_eq = (m_ser * 1e6) / max(curv_tot, 1e-12) if m_ser > 0.05 else D_uncr_long
         return {
             "cracked": False,
             "M_ser_kNm": round(m_ser, 2),
@@ -89,41 +103,43 @@ def _calc_section_crack_and_curv(
             "psi_s": 0.0,
             "a_crc_short_mm": 0.0,
             "a_crc_long_mm": 0.0,
-            "curv_long_1_mm": curv_long,
-            "D_eff_kNm2": round(D_uncracked_long / 1e9, 1),
+            "curv_long_1_mm": curv_tot,
+            "D_eff_kNm2": round(min(D_uncr_short, D_eff_eq) / 1e9, 1),
         }
 
-    # Tiết diện ĐÃ NỨT: xác định trục trung hòa quy đổi x_m với Eb1 = Eb / (1 + phi_b,cr) cho dài hạn
-    alpha_s1 = _ES_MPA / max(Eb_long, 5000.0)
-    mu_t = as_t / (b_mm * h0)
-    mu_c = as_c / (b_mm * h0)
-    # Phương trình: 0.5 * b * x^2 + alpha_s1 * As' * (x - a') = alpha_s1 * As * (h0 - x)
-    A_q = 0.5 * b_mm
-    B_q = alpha_s1 * (as_t + as_c)
-    C_q = -alpha_s1 * (as_t * h0 + as_c * a_p)
-    disc = max(0.0, B_q * B_q - 4.0 * A_q * C_q)
-    x_m = (-B_q + math.sqrt(disc)) / (2.0 * A_q)
-    x_m = max(0.10 * h0, min(0.75 * h0, x_m))
+    def _solve_cracked_D(eb_eff: float, psi_s_val: float) -> Tuple[float, float]:
+        """Độ cứng chống uốn tiết diện đã nứt theo §8.2.3.2 (Es_red = Es/psi_s, KHÔNG chia bê tông cho psi_s)."""
+        es_red = _ES_MPA / max(0.20, min(1.0, psi_s_val))
+        a_eff = es_red / max(eb_eff, 5000.0)
+        Aq = 0.5 * b_mm
+        Bq = a_eff * (as_t + as_c)
+        Cq = -a_eff * (as_t * h0 + as_c * a_p)
+        xm = (-Bq + math.sqrt(max(0.0, Bq * Bq - 4.0 * Aq * Cq))) / (2.0 * Aq)
+        xm = max(0.10 * h0, min(0.75 * h0, xm))
+        I_cr_red = (
+            b_mm * (xm ** 3) / 3.0
+            + a_eff * as_t * ((h0 - xm) ** 2)
+            + a_eff * as_c * ((xm - a_p) ** 2)
+        )
+        return xm, eb_eff * I_cr_red
 
+    # Trục trung hòa quy đổi để tính ứng suất thép kiểm tra nứt (Eb1 = Eb / (1 + phi_b,cr))
+    x_m, _ = _solve_cracked_D(Eb1_long, 1.0)
     z_s = max(0.5 * h0, h0 - x_m / 3.0)
     sigma_s_tot = (m_ser * 1e6) / (as_t * z_s)
     sigma_s_long = (m_long * 1e6) / (as_t * z_s)
 
-    # Hệ số phân bố biến dạng thép giữa các khe nứt psi_s (TCVN 5574:2018 Eq. 141)
     psi_s_tot = max(0.20, min(1.0, 1.0 - 0.8 * (M_crc_kNm / max(m_ser, 1e-6))))
     psi_s_long = max(0.20, min(1.0, 1.0 - 0.8 * (M_crc_kNm / max(m_long, 1e-6)))) if m_long > M_crc_kNm else 0.35
 
-    # Bước khe nứt cơ sở l_s (TCVN 5574:2018 Eq. 142)
     h_bt = min(max(2.0 * a_cov_mm, h_mm - x_m), 0.5 * h_mm)
     A_bt = b_mm * h_bt
     l_s_raw = 0.5 * (A_bt / as_t) * d_s
     l_s = max(100.0, 10.0 * d_s, min(400.0, 40.0 * d_s, l_s_raw))
 
-    # Hệ số cấu tạo theo TCVN 5574:2018 §8.2.2.3
-    phi_2 = 0.8 if str(rebar_grade).endswith("-T") else 0.5  # 0.5 cho thép có gân (-V)
-    phi_3 = 1.0  # cấu kiện chịu uốn
+    phi_2 = 0.8 if str(rebar_grade).endswith("-T") else 0.5
+    phi_3 = 1.0
 
-    # a_crc1 (tác dụng ngắn hạn của toàn bộ tải), a_crc2 (ngắn hạn dài hạn), a_crc3 (dài hạn của tải thường xuyên)
     a_1 = 1.0 * phi_2 * phi_3 * psi_s_tot * (sigma_s_tot / _ES_MPA) * l_s
     a_2 = 1.0 * phi_2 * phi_3 * psi_s_long * (sigma_s_long / _ES_MPA) * l_s
     a_3 = 1.4 * phi_2 * phi_3 * psi_s_long * (sigma_s_long / _ES_MPA) * l_s
@@ -131,15 +147,24 @@ def _calc_section_crack_and_curv(
     a_crc_long = max(0.0, a_3)
     a_crc_short = max(0.0, a_1 - a_2 + a_3)
 
-    # Độ cứng chống uốn tương đương tiết diện đã nứt (TCVN 5574:2018 §8.2.3.2)
-    I_cr = (
-        b_mm * (x_m ** 3) / 3.0
-        + alpha_s1 * as_t * ((h0 - x_m) ** 2)
-        + alpha_s1 * as_c * ((x_m - a_p) ** 2)
-    )
-    D_cr_long = (Eb_long * I_cr) / max(psi_s_long, 0.35)
-    D_eff = min(D_uncracked_long, max(0.18 * D_uncracked_long, D_cr_long))
-    curv_long = (m_long * 1e6) / max(D_eff, 1.0)
+    # Độ cong toàn phần (Công thức 155 TCVN 5574:2018): (1/r) = (1/r)_1 - (1/r)_2 + (1/r)_3
+    _, D1_cr = _solve_cracked_D(Eb1_short, psi_s_tot)
+    D1 = min(D_uncr_short, max(0.15 * D_uncr_short, D1_cr))
+    curv_1 = (m_ser * 1e6) / max(D1, 1.0)
+
+    if m_long <= M_crc_kNm + 1e-4:
+        curv_2 = (m_long * 1e6) / max(D_uncr_short, 1.0)
+        curv_3 = (m_long * 1e6) / max(D_uncr_long, 1.0)
+    else:
+        _, D2_cr = _solve_cracked_D(Eb1_short, psi_s_long)
+        _, D3_cr = _solve_cracked_D(Eb1_long, psi_s_long)
+        D2 = min(D_uncr_short, max(0.15 * D_uncr_short, D2_cr))
+        D3 = min(D_uncr_long, max(0.15 * D_uncr_long, D3_cr))
+        curv_2 = (m_long * 1e6) / max(D2, 1.0)
+        curv_3 = (m_long * 1e6) / max(D3, 1.0)
+
+    curv_total = max(curv_3, curv_1 - curv_2 + curv_3)
+    D_eff = (m_ser * 1e6) / max(curv_total, 1e-12)
 
     return {
         "cracked": True,
@@ -150,9 +175,10 @@ def _calc_section_crack_and_curv(
         "psi_s": round(psi_s_tot, 3),
         "a_crc_short_mm": round(a_crc_short, 3),
         "a_crc_long_mm": round(a_crc_long, 3),
-        "curv_long_1_mm": curv_long,
+        "curv_long_1_mm": curv_total,
         "D_eff_kNm2": round(D_eff / 1e9, 1),
     }
+
 
 
 def check_beam_sls_tcvn5574(
@@ -421,11 +447,12 @@ def check_column_biaxial_tcvn5574(
     """
     Kiểm tra cột BTCT chịu nén lệch tâm xiên 2 phương (N - Mx - My) theo TCVN 5574:2018 & công thức Bresler:
     - Tính đường cong tương tác N-Mx và N-My từ đúng bố trí thép dọc cột.
-    - Xét đồng thời độ lệch tâm ngẫu nhiên ea và hệ số uốn dọc η.
+    - Tính ĐỘC LẬP hệ số uốn dọc η_x (theo cạnh h) và η_y (theo cạnh b) theo §8.1.2.4.4 TCVN 5574:2018.
     - Kiểm tra hệ số sử dụng xiên D/C = [(Mx_tt / Mux)^α + (My_tt / Muy)^α]^(1/α) <= 1.0.
     """
     mat = _get_mat_params(concrete_grade, main_rebar_grade)
     Rb, Rs, Rsc = mat["Rb"], mat["Rs"], mat["Rsc"]
+    _, _, Eb = _get_conc_sls(concrete_grade)
 
     b_mm = float(col_rec.get("b_mm", 220))
     h_mm = float(col_rec.get("h_mm", 300))
@@ -433,17 +460,41 @@ def check_column_biaxial_tcvn5574(
     cnt = max(4, int(col_rec.get("rebar_count", 4)))
     d_mm = int(col_rec.get("rebar_diam_mm", 16))
     a_each = bar_area_mm2(1, d_mm)
+    as_tot = cnt * a_each
 
     N_d = max(0.0, float(col_rec.get("N_design_kN", 0.0) or 0.0))
     Mx_raw = abs(float(col_rec.get("Mx_max_kNm", col_rec.get("M_design_kNm", 0.0)) or 0.0))
     My_raw = abs(float(col_rec.get("My_max_kNm", 0.0) or 0.0))
-    eta = max(1.0, float(col_rec.get("eta_factor", 1.0) or 1.0))
+    eta_rec = max(1.0, float(col_rec.get("eta_factor", 1.0) or 1.0))
+    psi_len = max(0.7, min(1.5, float(col_rec.get("psi_length_factor", 0.8) or 0.8)))
+    l0_mm = psi_len * H_m * 1000.0
 
-    # Độ lệch tâm ngẫu nhiên theo 2 phương (TCVN 5574:2018 §8.1.2.4)
+    def _calc_eta_dir(m_kNm: float, b_w: float, h_d: float) -> float:
+        lam = l0_mm / max(0.288 * h_d, 1.0)
+        if lam <= 14.0 or N_d <= 1e-3:
+            return 1.0
+        ea_d = max(H_m * 1000.0 / 600.0, h_d / 30.0, 10.0)
+        e0_d = max((m_kNm * 1e6) / max(N_d * 1e3, 1.0), ea_d)
+        delta_e = max(0.15, min(1.5, e0_d / h_d))
+        kb = 0.15 / (2.0 * (0.3 + delta_e))
+        I_c = b_w * (h_d ** 3) / 12.0
+        a_c = min(40.0, 0.25 * h_d)
+        I_s = as_tot * ((0.5 * h_d - a_c) ** 2)
+        D_st = kb * Eb * I_c + 0.7 * _ES_MPA * I_s
+        N_cr_kN = (math.pi ** 2 * D_st) / (l0_mm ** 2) / 1000.0
+        if N_d >= 0.92 * N_cr_kN:
+            return 4.0
+        return round(max(1.0, 1.0 / (1.0 - N_d / N_cr_kN)), 3)
+
+    gov_is_y = "Phương Y" in str(col_rec.get("governing_dir", ""))
+    eta_x = max(_calc_eta_dir(Mx_raw, b_mm, h_mm), eta_rec if not gov_is_y else 1.0)
+    eta_y = max(_calc_eta_dir(My_raw, h_mm, b_mm), eta_rec if gov_is_y else 1.0)
+
+    # Độ lệch tâm ngẫu nhiên độc lập 2 phương (TCVN 5574:2018 §8.1.2.4)
     ea_x_m = max(H_m / 600.0, (h_mm / 1000.0) / 30.0, 0.010)
     ea_y_m = max(H_m / 600.0, (b_mm / 1000.0) / 30.0, 0.010)
-    Mx_design = round(eta * max(Mx_raw, N_d * ea_x_m), 2)
-    My_design = round(eta * max(My_raw, N_d * ea_y_m), 2)
+    Mx_design = round(eta_x * max(Mx_raw, N_d * ea_x_m), 2)
+    My_design = round(eta_y * max(My_raw, N_d * ea_y_m), 2)
 
     pts = _column_bar_coords(b_mm, h_mm, cnt, cover_a=40.0)
     mx_curve, nx_curve, N_u0, N_t0 = _compute_uniaxial_nm_curve(
@@ -470,7 +521,6 @@ def check_column_biaxial_tcvn5574(
     nu_axial = round((N_d * 1000.0) / max(Rb * b_mm * h_mm, 1.0), 3)
     n_ratio = N_d / max(N_u0, 1.0)
 
-    # Số mũ tương tác Bresler α_b ∈ [1.15, 1.55] theo tỷ số nén N/Nu0
     alpha_b = round(max(1.15, min(1.55, 1.0 + 0.6 * n_ratio)), 2)
 
     rx = Mx_design / max(Mux_N, 1e-3) if Mux_N > 1e-3 else (9.99 if Mx_design > 0.05 else 0.0)
@@ -487,11 +537,11 @@ def check_column_biaxial_tcvn5574(
 
     memo_lines = [
         f"**Thuyết minh kiểm tra Cột nén lệch tâm xiên 2 phương ($N - M_x - M_y$) — Cột `{col_rec.get('col_id', '')}` ({int(b_mm)}×{int(h_mm)} mm, {cnt}Ø{d_mm})**",
-        f"1. **Vật liệu & Cốt thép thực tế:** {concrete_grade} ($R_b = {Rb}\\text{{ MPa}}$), {main_rebar_grade} ($R_s = {Rs}\\text{{ MPa}}, R_{{sc}} = {Rsc}\\text{{ MPa}}$); bố trí **{cnt}Ø{d_mm}** ($A_{{s,\\text{{tổng}}}} = {cnt * a_each:.1f}\\text{{ mm}}^2$, $N_{{u0}} = {N_u0:,.1f}\\text{{ kN}}$).",
-        f"2. **Nội lực thiết kế đồng thời 2 phương (kể lệch tâm ngẫu nhiên $e_a$ & uốn dọc $\\eta = {eta:.2f}$):**",
+        f"1. **Vật liệu & Cốt thép thực tế:** {concrete_grade} ($R_b = {Rb}\\text{{ MPa}}$), {main_rebar_grade} ($R_s = {Rs}\\text{{ MPa}}, R_{{sc}} = {Rsc}\\text{{ MPa}}$); bố trí **{cnt}Ø{d_mm}** ($A_{{s,\\text{{tổng}}}} = {as_tot:.1f}\\text{{ mm}}^2$, $N_{{u0}} = {N_u0:,.1f}\\text{{ kN}}$).",
+        f"2. **Nội lực thiết kế đồng thời 2 phương (kể $e_a$ và uốn dọc độc lập $\\eta_x = {eta_x:.3f}, \\eta_y = {eta_y:.3f}$):**",
         f"   - Lực nén dọc $N_d = {N_d:.1f}\\text{{ kN}}$ ($N_d / N_{{u0}} = {n_ratio:.2f}$, hệ số nén quy đổi $\\nu = \\frac{{N_d}}{{R_b b h}} = {nu_axial:.3f}$ {'≤ 0.65 — Đạt độ dẻo DCM' if seismic_nu_ok else '> 0.65 — Nén cao'}).",
-        f"   - Phương X (uốn theo $h={int(h_mm)}$ mm): $M_{{x,tt}} = \\eta \\cdot \\max(M_x, N_d e_{{ax}}) = {Mx_design:.2f}\\text{{ kN·m}}$ vs sức kháng $M_{{ux}}(N_d) = {Mux_N:.2f}\\text{{ kN·m}}$ (tỷ số $r_x = {rx:.3f}$).",
-        f"   - Phương Y (uốn theo $b={int(b_mm)}$ mm): $M_{{y,tt}} = \\eta \\cdot \\max(M_y, N_d e_{{ay}}) = {My_design:.2f}\\text{{ kN·m}}$ vs sức kháng $M_{{uy}}(N_d) = {Muy_N:.2f}\\text{{ kN·m}}$ (tỷ số $r_y = {ry:.3f}$).",
+        f"   - Phương X (uốn theo $h={int(h_mm)}$ mm, $\\eta_x={eta_x:.3f}$): $M_{{x,tt}} = \\eta_x \\cdot \\max(M_x, N_d e_{{ax}}) = {Mx_design:.2f}\\text{{ kN·m}}$ vs $M_{{ux}}(N_d) = {Mux_N:.2f}\\text{{ kN·m}}$ ($r_x = {rx:.3f}$).",
+        f"   - Phương Y (uốn theo $b={int(b_mm)}$ mm, $\\eta_y={eta_y:.3f}$): $M_{{y,tt}} = \\eta_y \\cdot \\max(M_y, N_d e_{{ay}}) = {My_design:.2f}\\text{{ kN·m}}$ vs $M_{{uy}}(N_d) = {Muy_N:.2f}\\text{{ kN·m}}$ ($r_y = {ry:.3f}$).",
         f"3. **Kiểm tra tương tác lệch tâm xiên 2 phương (Bresler / TCVN 5574:2018 §8.1.2.6, $\\alpha_b = {alpha_b}$):**",
         f"   - $D/C_{{\\text{{xiên}}}} = \\left[\\left(\\frac{{{Mx_design:.2f}}}{{{max(Mux_N, 0.01):.2f}}}\\right)^{{{alpha_b}}} + \\left(\\frac{{{My_design:.2f}}}{{{max(Muy_N, 0.01):.2f}}}\\right)^{{{alpha_b}}}\\right]^{{1/{alpha_b}}} = \\mathbf{{{dc_bresler:.3f}}} {'\\le' if ok_biaxial else '>'} 1.00$ "
         f"(tổng tuyến tính $r_x + r_y = {dc_linear:.3f}$) $\\Rightarrow$ **{'✅ ĐẠT LỆCH TÂM XIÊN' if ok_biaxial else '❌ KHÔNG ĐẠT — CẦN TĂNG THÉP HOẶC TIẾT DIỆN CỘT'}**.",
@@ -507,6 +557,8 @@ def check_column_biaxial_tcvn5574(
         "N_t0_kN": N_t0,
         "N_nu065_kN": round(0.65 * Rb * b_mm * h_mm / 1000.0, 1),
         "nu_axial": nu_axial,
+        "eta_x": eta_x,
+        "eta_y": eta_y,
         "Mx_design_kNm": Mx_design,
         "My_design_kNm": My_design,
         "Mux_N_kNm": Mux_N,
@@ -524,6 +576,7 @@ def check_column_biaxial_tcvn5574(
         "ny_curve": ny_curve,
         "memo_md": "\n".join(memo_lines),
     }
+
 
 
 def plot_column_nm_interaction_2d(

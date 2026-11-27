@@ -1,4 +1,4 @@
-﻿"""
+"""
 Sinh hình vẽ kỹ thuật độ phân giải cao (PNG, khử răng cưa 2x bằng Pillow — có sẵn cùng Streamlit)
 để nhúng trực tiếp vào Thuyết minh tính toán kết cấu Word (.docx):
 1. Mặt bằng kết cấu Lưới trục – Cột – Dầm – Ban công – Cầu thang (kích thước mm).
@@ -238,7 +238,7 @@ def render_frame_moment_envelope_png(bundle: Any) -> Optional[bytes]:
         return ox + xm * sc, oy - ym * sc
 
     ttl = getattr(bundle, "frame_title", "Khung phẳng 2D")
-    _draw_centered_text(draw, W / 2.0, 52, f"BIỂU ĐỒ BAO MÔ-MEN UỐN M (kN·m) — {ttl} (7 TỔ HỢP TTGH1)", f_title, "#0F172A")
+    _draw_centered_text(draw, W / 2.0, 52, f"BIỂU ĐỒ BAO MÔ-MEN UỐN M (kN·m) — {ttl} ({len(sols)} TỔ HỢP TTGH1)", f_title, "#0F172A")
 
     for m in bundle.members:
         ni, nj = node_map[m.node_i], node_map[m.node_j]

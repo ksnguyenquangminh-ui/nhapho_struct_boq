@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 from ui.components.foundation_plan_2d import render_foundation_plan_editor
 from ui.components.model_3d_viewer import render_building_3d_expander
+from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
 from core.geotech_soil import (
     TCVN9362_SOIL_PRESETS,
     build_geotech_template_csv,
@@ -440,7 +441,7 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                 help="Khôi phục Dầm – Sàn chuẩn cho tầng này",
                 key=f"btn_reset_st_{ver}_{sel_s_idx}",
             ):
-                preset = "roof" if story.is_roof else ("ground" if sel_s_idx == 0 else "typical")
+                preset = "roof" if story.is_roof else "typical"
                 story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
                 story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
                 story.beams = generate_default_story_beams(info.grid, info.preliminary)
@@ -1067,12 +1068,6 @@ def _render_tab_prelim_fragment(info: ProjectInfo, ver: int, layers: List[Any]) 
         "auto",
         "Hệ thống tự động quét toàn bộ ô sàn, nhịp dầm, cột chịu tải lớn nhất và nền móng",
     )
-    ov1, ov2, ov3, ov4, ov5 = st.columns(5)
-    ov1.metric("🤖 Tổng cấu kiện", f"{len(all_detailed)}", f"{len(slab_els)} sàn • {len(beam_els)} dầm")
-    ov2.metric("🤖 Sàn đề xuất max", f"h = {sug.slab_h_mm} mm", f"{len(slab_els)} ô/ban công")
-    ov3.metric("🤖 Dầm chính (X)", f"{sug.main_beam_b_mm}×{sug.main_beam_h_mm}", f"Dọc: {sug.sec_beam_b_mm}×{sug.sec_beam_h_mm}")
-    ov4.metric("🤖 Cột bất lợi nhất", f"{sug.col_b_mm}×{sug.col_h_mm}", f"Trục {prelim_report.max_col_axis} ({len(col_els)} cột)")
-    ov5.metric("🤖 Nền móng", info.soil.foundation_type, f"{len(fnd_els)} móng/trục")
 
     render_zone_header(
         "Bảng Chọn Kích thước Sơ bộ cho TỪNG CẤU KIỆN toàn công trình",
@@ -1166,6 +1161,7 @@ def _render_tab_prelim_fragment(info: ProjectInfo, ver: int, layers: List[Any]) 
         ):
             updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
             _invalidate_prelim_cache()
+            invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
             st.session_state.preliminary_report = prelim_report
             st.session_state.prelim_custom_applied = True
             st.session_state.prelim_applied_snapshot = {
@@ -1245,7 +1241,7 @@ def _render_materials_reference_memo(info: ProjectInfo) -> None:
     }
 
     with st.expander("📖 Thuyết minh & Bảng tra Cường độ Bê tông, Cốt thép theo từng cấp độ (TCVN 5574:2018)", expanded=False):
-        st.markdown("#### 1. Bảng cường độ & Mô-đun đàn hồi các cấp độ bền Bê tông (Bảng 6, 7, 10 — TCVN 5574:2018)")
+        st.markdown("#### 1. Bảng cường độ & Mô-đun đàn hồi các cấp độ bền Bê tông (Bảng 6, 7, 9 — TCVN 5574:2018)")
         conc_rows = []
         for g_key, g_obj in CONCRETE_GRADES.items():
             mark = f"👉 {g_obj.name}" if g_key == sel_conc else g_obj.name
@@ -1269,7 +1265,7 @@ def _render_materials_reference_memo(info: ProjectInfo) -> None:
         )
 
         st.divider()
-        st.markdown("#### 2. Bảng cường độ các mác Cốt thép (Bảng 12, 13 — TCVN 5574:2018 & TCVN 1651:2018)")
+        st.markdown("#### 2. Bảng cường độ các mác Cốt thép (Bảng 13, 14 — TCVN 5574:2018 & TCVN 1651:2018)")
         rebar_rows = []
         for r_key, r_obj in REBAR_GRADES.items():
             roles = []
@@ -1460,7 +1456,7 @@ def _render_tcvn10304_pile_guide(pile_sec_mm: int, pile_cap_kN: float) -> None:
         "   Sức chịu tải thiết kế của 1 cọc đơn $P_{tk}$ lấy theo giá trị **nhỏ nhất** trong 3 điều kiện:\n"
         "   $$P_{tk} = \\min\\left(R_{c,d}^{(vl)},\\; R_{c,d}^{(đất)},\\; \\frac{P_{ép,\\min}}{1.8 \\div 2.0}\\right)$$\n"
         "   - **$R_{c,d}^{(vl)}$ (theo vật liệu cọc):** Khả năng chịu nén của thân cọc BTCT (B25–B30, 4Ø14–4Ø18, có xét hệ số điều kiện làm việc $\\gamma_{cb} = 0.85$ và uốn dọc).\n"
-        "   - **$R_{c,d}^{(đất)} = \\frac{\\gamma_o}{\\gamma_n \\cdot \\gamma_k} R_{c,u}$ (theo đất nền):** Xác định từ hồ sơ địa chất (SPT Phụ lục D / CPT Mục 7.3.4 / cơ lý — đã bỏ hệ số γ₀, lấy γ_n theo QCVN 03:2022) với hệ số tin cậy đất nền $\\gamma_k = 1.4 \\div 1.75$ (tương đương hệ số an toàn tổng $FS \\approx 2.0 \\div 2.5$).\n"
+        "   - **$R_{c,d}^{(đất)} = \\frac{R_{c,u}}{\\gamma_n \\cdot \\gamma_k}$ (theo đất nền):** Xác định từ hồ sơ địa chất (SPT Phụ lục D / CPT Mục 7.3.4 / cơ lý — đã bỏ hệ số γ₀, lấy γ_n theo QCVN 03:2022) với hệ số tin cậy đất nền $\\gamma_k = 1.4 \\div 1.75$ (tương đương hệ số an toàn tổng $FS \\approx 2.0 \\div 2.5$).\n"
         "   - **Theo lực ép thi công ($P_{ép}$):** Yêu cầu lực ép nhỏ nhất $P_{ép,\\min} \\ge (1.8 \\div 2.0)\\,P_{tk}$ và lực ép lớn nhất $P_{ép,\\max} \\le R_{c,d}^{(vl)}$ để không nứt/vỡ đầu cọc."
     )
 
@@ -1977,6 +1973,8 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 pile_sec_mm=int(soil.pile_section_mm or 250),
                 safety_factor=float(getattr(soil, "pile_safety_factor", 2.5)),
                 pile_concrete_Rb_MPa=conc_p.Rb,
+                importance_class=info.importance_class,
+                pile_rebar_Rsc_MPa=get_rebar(info.materials.main_rebar_grade).Rsc,
             )
             soil.pile_capacity_kN = float(geo_pile["P_design_kN"])
 
@@ -1987,7 +1985,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
         st.warning(f"⚠️ {w}")
 
     gamma_tb = float(getattr(soil, "soil_gamma_avg_kN_m3", 18.5))
-    net_r = round(max(20.0, soil.soil_bearing_R0_kPa - gamma_tb * soil.foundation_depth_m), 1)
+    net_r = round(max(20.0, soil.soil_bearing_R0_kPa - 20.0 * soil.foundation_depth_m), 1)
     gm1, gm2, gm3, gm4 = st.columns(4, gap="small")
     gm1.metric(
         "🤖 Nguồn địa chất",
@@ -2106,22 +2104,33 @@ def _render_foundation_workspace(
                 pile_sec_mm=soil.pile_section_mm,
                 safety_factor=soil.pile_safety_factor,
                 pile_concrete_Rb_MPa=conc_pile.Rb,
+                importance_class=info.importance_class,
+                pile_rebar_Rsc_MPa=get_rebar(info.materials.main_rebar_grade).Rsc,
             )
             soil.pile_capacity_kN = float(geo_pile_res["P_design_kN"])
             for w in geo_pile_res["warnings"]:
                 st.warning(f"⚠️ {w}")
         else:
-            pc1, pc2, pc_hd = st.columns([1.2, 1.6, 0.55], gap="small")
+            pc1, pc2, pc3, pc_hd = st.columns([0.95, 0.95, 1.35, 0.50], gap="small")
             with pc1:
                 soil.pile_section_mm = st.selectbox(
-                    "✍️ Tiết diện cọc BTCT vuông (mm)",
+                    "✍️ Cọc vuông (mm)",
                     p_sec_opts,
                     index=p_sec_opts.index(soil.pile_section_mm) if soil.pile_section_mm in p_sec_opts else 1,
                     key=f"pile_sec_{ver}",
                 )
             with pc2:
+                soil.pile_length_m = st.number_input(
+                    "✍️ Dài cọc Lp (m)",
+                    min_value=4.0,
+                    max_value=40.0,
+                    value=float(getattr(soil, "pile_length_m", 12.0)),
+                    step=1.0,
+                    key=f"pile_len_q_{ver}",
+                )
+            with pc3:
                 soil.quick_pile_capacity_kN = st.number_input(
-                    "✍️ Sức chịu tải thiết kế 1 cọc P_tk (kN) — TCVN 10304:2025",
+                    "✍️ Sức chịu tải 1 cọc P_tk (kN) — TCVN 10304:2025",
                     min_value=150.0,
                     max_value=1200.0,
                     value=float(getattr(soil, "quick_pile_capacity_kN", soil.pile_capacity_kN)),
@@ -2178,12 +2187,12 @@ def _render_foundation_workspace(
                 if geo_pile_res["detail_rows"]:
                     st.dataframe(pd.DataFrame(geo_pile_res["detail_rows"]), use_container_width=True, hide_index=True)
     else:
-        net_r = round(max(20.0, soil.soil_bearing_R0_kPa - gamma_tb * soil.foundation_depth_m), 1)
+        net_r = round(max(20.0, soil.soil_bearing_R0_kPa - 20.0 * soil.foundation_depth_m), 1)
         sc1, sc2, sc3, sc4 = st.columns(4, gap="small")
         sc1.metric("🤖 Giải pháp móng", soil.foundation_type, "TCVN 9362:2012")
         sc2.metric("🤖 Cường độ R (từ Địa chất)", f"{soil.soil_bearing_R0_kPa:.1f} kPa", "TCVN 9362:2012")
-        sc3.metric("🤖 Áp lực đất γ·Df", f"{gamma_tb * soil.foundation_depth_m:.1f} kPa", f"γ={gamma_tb:.1f} × Df={soil.foundation_depth_m:.1f}m")
-        sc4.metric("🤖 Cường độ tính đổi R_net", f"{net_r:.1f} kPa", "R − γ_tb·Df")
+        sc3.metric("🤖 TL bản thân móng+đất", f"{20.0 * soil.foundation_depth_m:.1f} kPa", f"γ_tb=20.0 × Df={soil.foundation_depth_m:.1f}m")
+        sc4.metric("🤖 Cường độ tính đổi R_net", f"{net_r:.1f} kPa", "R − 20·Df (TCVN 9362)")
 
     # Bảng chọn Sơ bộ kích thước Móng
     st.markdown(f"**📋 Bảng Sơ bộ Kích thước {soil.foundation_type} ({len(fnd_els)} móng/trục)**")
@@ -2231,6 +2240,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     # 2. THANH ĐIỀU KHIỂN CHUNG: CHỌN TẦNG + CHÉP TẦNG + HỆ SỐ LỆCH TÂM CỘT k
     story_names = [s.name for s in info.stories]
+    _forced_st = st.session_state.pop("_p1_force_story_idx", None)
+    if _forced_st is not None and 0 <= int(_forced_st) < len(story_names):
+        st.session_state[f"tab4_sel_story_{ver}"] = int(_forced_st)
     top1, top2, top3, top4, top5 = st.columns([1.25, 1.15, 0.85, 1.35, 0.45], gap="small")
     with top1:
         sel_s_idx = st.selectbox(
@@ -2277,7 +2289,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 st.rerun()
         with bc_b:
             if st.button("🔄", help="Khôi phục Dầm–Sàn mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_st_{ver}_{sel_s_idx}"):
-                preset = "roof" if story.is_roof else ("ground" if sel_s_idx == 0 else "typical")
+                preset = "roof" if story.is_roof else "typical"
                 story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
                 story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
                 story.beams = generate_default_story_beams(info.grid, info.preliminary)
@@ -2359,12 +2371,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     story_beam_els = [el for el in beam_els if _el_matches_story(el, sel_s_idx, story)]
     story_col_els = [el for el in col_els if _el_matches_story(el, sel_s_idx, story)]
 
-    ov1, ov2, ov3, ov4, ov5 = st.columns(5, gap="small")
-    ov1.metric("🤖 Tổng cấu kiện", f"{len(all_detailed)}", f"{len(slab_els)} sàn • {len(beam_els)} dầm")
-    ov2.metric("🤖 Sàn đề xuất max", f"h = {sug.slab_h_mm} mm", f"{len(slab_els)} ô/BC")
-    ov3.metric("🤖 Dầm chính (X)", f"{sug.main_beam_b_mm}×{sug.main_beam_h_mm}", f"Dọc {sug.sec_beam_b_mm}×{sug.sec_beam_h_mm}")
-    ov4.metric("🤖 Cột bất lợi nhất", f"{sug.col_b_mm}×{sug.col_h_mm}", f"Trục {prelim_report.max_col_axis}")
-    ov5.metric("🤖 Nền móng", info.soil.foundation_type, f"{len(fnd_els)} móng/trục")
 
     # 4. THANH CHỌN NHÓM CẤU KIỆN (BAO GỒM CẢ MÓNG & BẢN VẼ MÓNG 2D)
     sub_opts = [
@@ -2375,6 +2381,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         f"⚓ Móng & Bản vẽ Móng ({len(fnd_els)})",
         "📋 Sơ bộ toàn nhà",
     ]
+    _forced_sub = st.session_state.pop("_p1_force_input_subtab", None)
+    if _forced_sub is not None:
+        _sub_idx_map = {"beam": 0, "slab": 1, "column": 2, "stair": 3, "foundation": 4, "all": 5}
+        _s_i = _sub_idx_map.get(str(_forced_sub), 5)
+        _sub_k = f"nhapho_t1_in_subnav_v2_{ver}"
+        st.session_state[_sub_k] = sub_opts[_s_i]
+        st.session_state[f"_last_{_sub_k}"] = sub_opts[_s_i]
     active_sub = render_lazy_tab_bar(sub_opts, key=f"nhapho_t1_in_subnav_v2_{ver}")
 
     any_draft_changed = False
@@ -3097,6 +3110,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         if st.button(apply_btn_label, use_container_width=True, key=apply_btn_key):
             updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
             _invalidate_prelim_cache()
+            invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
             st.session_state.preliminary_report = prelim_report
             st.session_state.prelim_custom_applied = True
             st.session_state.prelim_applied_snapshot = {
@@ -3104,11 +3118,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             }
             st.session_state.layout_rev = st.session_state.get("layout_rev", 0) + 1
             st.session_state.prelim_flash_msg = (
-                f"Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
+                f"✅ Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
                 f"(Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
-                f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm})!"
+                f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
+                f"Toàn bộ **Bước 2 (Tải trọng) → Bước 6** đã được đánh dấu cập nhật — hãy rà soát Tải trọng & bấm chạy lại các nút đỏ!"
             )
-            st.rerun()
+            try:
+                st.rerun(scope="app")
+            except TypeError:
+                st.rerun()
     with act_c2:
         if st.button("🔄 Đặt tất cả theo Đề xuất", use_container_width=True, key=f"btn_pre_reset_{ver}"):
             for el in all_detailed:
@@ -3212,6 +3230,12 @@ def render() -> None:
         "📋 Thông tin dự án",
         "⚙️ Thông số đầu vào",
     ]
+    if st.session_state.pop("_p1_force_open_input_tab", False):
+        _p1_opts = list(tab_labels)
+        _p1_key = f"nhapho_p1_nav_v4_{ver}"
+        _p1_tgt = next((t for t in _p1_opts if "thông số đầu vào" in str(t).lower()), _p1_opts[min(1, len(_p1_opts) - 1)])
+        st.session_state[_p1_key] = _p1_tgt
+        st.session_state[f"_last_{_p1_key}"] = _p1_tgt
     active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p1_nav_v4_{ver}")
 
     # --- TAB 1: THÔNG TIN DỰ ÁN (HỒ SƠ CHUNG + LƯỚI TRỤC & TẦNG + ĐỊA CHẤT CÔNG TRÌNH) ---
