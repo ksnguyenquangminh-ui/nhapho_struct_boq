@@ -492,10 +492,10 @@ def _render_slab_design_tab() -> None:
                 st.dataframe(
                     pd.DataFrame(
                         [
-                            {"Vị trí thép": "Dưới phương ngắn L1", "Bố trí hiện hành": sr_cur["bot_short"]["label"], "As yc / bt (mm²)": f"{sr_cur['bot_short']['As_req_mm2']:.0f} / {sr_cur['bot_short']['As_prov_mm2']:.0f}"},
-                            {"Vị trí thép": "Dưới phương dài L2", "Bố trí hiện hành": sr_cur["bot_long"]["label"], "As yc / bt (mm²)": f"{sr_cur['bot_long']['As_req_mm2']:.0f} / {sr_cur['bot_long']['As_prov_mm2']:.0f}"},
-                            {"Vị trí thép": "Mũ gối phương ngắn L1", "Bố trí hiện hành": sr_cur["top_short"]["label"], "As yc / bt (mm²)": f"{sr_cur['top_short']['As_req_mm2']:.0f} / {sr_cur['top_short']['As_prov_mm2']:.0f}"},
-                            {"Vị trí thép": "Mũ gối phương dài L2", "Bố trí hiện hành": sr_cur["top_long"]["label"], "As yc / bt (mm²)": f"{sr_cur['top_long']['As_req_mm2']:.0f} / {sr_cur['top_long']['As_prov_mm2']:.0f}"},
+                            {"Vị trí thép": "Dưới phương ngắn L1", "Bố trí hiện hành": sr_cur["bot_short"]["label"], "As yc / bt (mm²/m)": f"{sr_cur['bot_short'].get('As_req_mm2_m', 0.0):.0f} / {sr_cur['bot_short'].get('As_prov_mm2_m', 0.0):.0f}"},
+                            {"Vị trí thép": "Dưới phương dài L2", "Bố trí hiện hành": sr_cur["bot_long"]["label"], "As yc / bt (mm²/m)": f"{sr_cur['bot_long'].get('As_req_mm2_m', 0.0):.0f} / {sr_cur['bot_long'].get('As_prov_mm2_m', 0.0):.0f}"},
+                            {"Vị trí thép": "Mũ gối phương ngắn L1", "Bố trí hiện hành": sr_cur["top_short"]["label"], "As yc / bt (mm²/m)": f"{sr_cur['top_short'].get('As_req_mm2_m', 0.0):.0f} / {sr_cur['top_short'].get('As_prov_mm2_m', 0.0):.0f}"},
+                            {"Vị trí thép": "Mũ gối phương dài L2", "Bố trí hiện hành": sr_cur["top_long"]["label"], "As yc / bt (mm²/m)": f"{sr_cur['top_long'].get('As_req_mm2_m', 0.0):.0f} / {sr_cur['top_long'].get('As_prov_mm2_m', 0.0):.0f}"},
                         ]
                     ),
                     use_container_width=True,
