@@ -66,6 +66,7 @@ class StairDesignResult:
     flight1_steps: int = 10
     middle_flight_steps: int = 0
     step_detail_note: str = "Tách thép chịu kéo góc lõm, neo sâu ≥ 40d vào vùng nén."
+    gamma_n: float = 1.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -118,6 +119,7 @@ def design_staircase(
     wall_on_landing_beam_mm: int = 100,
     flight1_steps: int = 0,
     middle_flight_steps: int = 3,
+    gamma_n: float = 1.0,
 ) -> StairDesignResult:
     """
     Thiết kế tổng quát 5 dạng Cầu thang bộ BTCT (TCVN 5574:2018 & TCVN 2737:2023):
@@ -247,9 +249,10 @@ def design_staircase(
     q_live_k = live.qk_kN_m2
     q_live_d = q_live_k * live.gamma_f
 
+    gn = max(0.5, float(gamma_n))
     q_flight_std = round(g_flight_k + q_live_k, 2)
-    q_flight_des = round(g_flight_d + q_live_d, 2)
-    q_land_des = round(g_land_d + q_live_d, 2)
+    q_flight_des = round((g_flight_d + q_live_d) * gn, 2)
+    q_land_des = round((g_land_d + q_live_d) * gn, 2)
 
     if eff_landing_w <= 0.01:
         q_eq_des = q_flight_des
@@ -282,8 +285,8 @@ def design_staircase(
         # Thang 3 vế: mỗi DCN nhận thêm phản lực từ vế giữa (~1.25x tải chiếu nghỉ 2 vế)
         dcn_factor = 1.25 if stype == "3_ve_chu_U" else 1.0
         reaction_from_stair_kN_m = 0.5 * q_eq_des * calc_span_m * dcn_factor
-        beam_sw = (landing_beam_b_mm / 1000.0) * (landing_beam_h_mm / 1000.0) * 25.0 * 1.1
-        wall_on_beam = calc_wall_line_load(story_height_m / 2.0, wall_on_landing_beam_mm)["gd_kN_m"]
+        beam_sw = (landing_beam_b_mm / 1000.0) * (landing_beam_h_mm / 1000.0) * 25.0 * 1.1 * gn
+        wall_on_beam = calc_wall_line_load(story_height_m / 2.0, wall_on_landing_beam_mm)["gd_kN_m"] * gn
         q_dcn = reaction_from_stair_kN_m + beam_sw + wall_on_beam
 
         M_dcn_mid = round(q_dcn * (stairwell_width_m ** 2) / 10.0, 2)
@@ -371,6 +374,7 @@ def design_staircase(
         flight1_steps=int(f1_steps),
         middle_flight_steps=int(mid_steps),
         step_detail_note=detail_note,
+        gamma_n=round(gn, 3),
     )
 
 
@@ -391,6 +395,7 @@ def design_two_flight_staircase(
     landing_beam_b_mm: int = 200,
     landing_beam_h_mm: int = 300,
     wall_on_landing_beam_mm: int = 100,
+    gamma_n: float = 1.0,
 ) -> StairDesignResult:
     """Hàm tương thích ngược cho cầu thang bộ 2 vế chữ U."""
     return design_staircase(
@@ -411,6 +416,7 @@ def design_two_flight_staircase(
         landing_beam_b_mm=landing_beam_b_mm,
         landing_beam_h_mm=landing_beam_h_mm,
         wall_on_landing_beam_mm=wall_on_landing_beam_mm,
+        gamma_n=gamma_n,
     )
 
 

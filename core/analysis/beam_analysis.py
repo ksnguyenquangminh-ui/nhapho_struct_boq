@@ -193,6 +193,33 @@ def _rebalance_non_negative_nodal(raw_vals: List[float]) -> List[float]:
     return out
 
 
+
+def _merge_member_point_loads(
+    pts_a: List[Tuple[float, float]],
+    f_a: float,
+    pts_b: List[Tuple[float, float]],
+    f_b: float,
+) -> List[Tuple[float, float]]:
+    """Gộp các lực tập trung cùng tọa độ a_m (sai số <= 1mm) trên 1 thanh dầm."""
+    merged: List[List[float]] = []
+    for pts, fac in ((pts_a, f_a), (pts_b, f_b)):
+        if abs(fac) <= 1e-9 or not pts:
+            continue
+        for a_m, p_kN in pts:
+            val = float(fac) * float(p_kN)
+            if abs(val) <= 1e-9:
+                continue
+            found = False
+            for item in merged:
+                if abs(item[0] - float(a_m)) <= 1e-3:
+                    item[1] += val
+                    found = True
+                    break
+            if not found:
+                merged.append([float(a_m), val])
+    return [(round(a, 4), round(p, 4)) for a, p in sorted(merged, key=lambda t: t[0]) if abs(p) > 1e-6]
+
+
 def analyze_townhouse_frame(
     info: ProjectInfo,
     cfg: FrameBuildConfig,
@@ -237,6 +264,22 @@ def analyze_townhouse_frame(
             dp_react_by_beam[key]["live_des"] += float(r_dp.get("R_live_des_kN", 0.0))
             dp_react_by_beam[key]["dead_std"] += float(r_dp.get("R_dead_std_kN", 0.0))
             dp_react_by_beam[key]["live_std"] += float(r_dp.get("R_live_std_kN", 0.0))
+    dp_pts_by_beam: Dict[Tuple[int, str], List[Dict[str, float]]] = {}
+    if use_lt_sync and lt_report is not None:
+        for r_dp in lt_report.secondary_beam_support_reactions:
+            sup_eid = r_dp.get("support_grid_beam_id")
+            if not sup_eid:
+                continue
+            key = (int(r_dp["story_index"]), str(sup_eid))
+            dp_pts_by_beam.setdefault(key, []).append(
+                {
+                    "a_m": float(r_dp.get("dist_from_start_m", 0.0)),
+                    "dead_des": float(r_dp.get("R_dead_des_kN", 0.0)),
+                    "live_des": float(r_dp.get("R_live_des_kN", 0.0)),
+                    "dead_std": float(r_dp.get("R_dead_std_kN", 0.0)),
+                    "live_std": float(r_dp.get("R_live_std_kN", 0.0)),
+                }
+            )
 
     special_by_story_bay: Dict[Tuple[int, str], Dict[str, float]] = {}
     for sp_ld in info.special_loads:
@@ -314,6 +357,12 @@ def analyze_townhouse_frame(
     udl_HT: Dict[str, float] = {}
     udl_TT_std: Dict[str, float] = {}
     udl_HT_std: Dict[str, float] = {}
+    pt_TT: Dict[str, List[Tuple[float, float]]] = {}
+    pt_HT: Dict[str, List[Tuple[float, float]]] = {}
+    pt_TT_std: Dict[str, List[Tuple[float, float]]] = {}
+    pt_HT_std: Dict[str, List[Tuple[float, float]]] = {}
+    pt_HT_odd: Dict[str, List[Tuple[float, float]]] = {}
+    pt_HT_even: Dict[str, List[Tuple[float, float]]] = {}
 
     beam_load_details: List[Dict[str, Any]] = []
     nodal_TT: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
@@ -711,11 +760,42 @@ def analyze_townhouse_frame(
                 l_res = _calc_bay_load_on_grid_edge(ax_idx - 1, b_idx, grid_eid, span_m, left_perp) if ax_idx > 0 else (0.0,) * 8
                 r_res = _calc_bay_load_on_grid_edge(ax_idx, b_idx, grid_eid, span_m, right_perp) if ax_idx < len(perp_spans) else (0.0,) * 8
 
-            dp_r = dp_react_by_beam.get((s_idx, grid_eid))
-            dp_g_des_line = (dp_r["dead_des"] / max(span_m, 1e-6)) if dp_r else 0.0
-            dp_q_des_line = (dp_r["live_des"] / max(span_m, 1e-6)) if dp_r else 0.0
-            dp_g_std_line = (dp_r["dead_std"] / max(span_m, 1e-6)) if dp_r else 0.0
-            dp_q_std_line = (dp_r["live_std"] / max(span_m, 1e-6)) if dp_r else 0.0
+            dp_pts_raw = dp_pts_by_beam.get((s_idx, grid_eid), [])
+            beam_pt_tt: List[Tuple[float, float]] = []
+            beam_pt_ht: List[Tuple[float, float]] = []
+            beam_pt_tt_std: List[Tuple[float, float]] = []
+            beam_pt_ht_std: List[Tuple[float, float]] = []
+            dp_end_dd_l = dp_end_dd_r = dp_end_ld_l = dp_end_ld_r = 0.0
+            dp_end_ds_l = dp_end_ds_r = dp_end_ls_l = dp_end_ls_r = 0.0
+            dp_g_des_line = dp_q_des_line = dp_g_std_line = dp_q_std_line = 0.0
+            for item_dp in dp_pts_raw:
+                a_dp = float(item_dp["a_m"])
+                dd_p, ld_p = float(item_dp["dead_des"]), float(item_dp["live_des"])
+                ds_p, ls_p = float(item_dp["dead_std"]), float(item_dp["live_std"])
+                if 0.02 < a_dp < (span_m - 0.02):
+                    if dd_p > 1e-9:
+                        beam_pt_tt.append((a_dp, dd_p))
+                    if ld_p > 1e-9:
+                        beam_pt_ht.append((a_dp, ld_p))
+                    if ds_p > 1e-9:
+                        beam_pt_tt_std.append((a_dp, ds_p))
+                    if ls_p > 1e-9:
+                        beam_pt_ht_std.append((a_dp, ls_p))
+                    w_l = (span_m - a_dp) / max(span_m, 1e-6)
+                    w_r = a_dp / max(span_m, 1e-6)
+                    dp_end_dd_l += dd_p * w_l
+                    dp_end_dd_r += dd_p * w_r
+                    dp_end_ld_l += ld_p * w_l
+                    dp_end_ld_r += ld_p * w_r
+                    dp_end_ds_l += ds_p * w_l
+                    dp_end_ds_r += ds_p * w_r
+                    dp_end_ls_l += ls_p * w_l
+                    dp_end_ls_r += ls_p * w_r
+                else:
+                    dp_g_des_line += dd_p / max(span_m, 1e-6)
+                    dp_q_des_line += ld_p / max(span_m, 1e-6)
+                    dp_g_std_line += ds_p / max(span_m, 1e-6)
+                    dp_q_std_line += ls_p / max(span_m, 1e-6)
 
             h_wall_this = max(0.0, story.height_m - bm_h / 1000.0)
             wall_desc = f"Mặc định {cfg.wall_thickness_mm}mm"
@@ -770,11 +850,26 @@ def analyze_townhouse_frame(
             udl_TT_std[beam_id] = g_tot_beam_std
             udl_HT_std[beam_id] = q_slab_beam_std
 
+            pt_TT[beam_id] = beam_pt_tt
+            pt_HT[beam_id] = beam_pt_ht
+            pt_TT_std[beam_id] = beam_pt_tt_std
+            pt_HT_std[beam_id] = beam_pt_ht_std
+            pt_HT_odd[beam_id] = beam_pt_ht if (b_idx % 2 == 0) else []
+            pt_HT_even[beam_id] = beam_pt_ht if (b_idx % 2 == 1) else []
+
             for end_c_idx in (b_idx, b_idx + 1):
                 frame_beam_half_dead_des[end_c_idx] += 0.5 * g_tot_beam_des * span_m
                 frame_beam_half_live_des[end_c_idx] += 0.5 * q_slab_beam_des * span_m
                 frame_beam_half_dead_std[end_c_idx] += 0.5 * g_tot_beam_std * span_m
                 frame_beam_half_live_std[end_c_idx] += 0.5 * q_slab_beam_std * span_m
+            frame_beam_half_dead_des[b_idx] += dp_end_dd_l
+            frame_beam_half_dead_des[b_idx + 1] += dp_end_dd_r
+            frame_beam_half_live_des[b_idx] += dp_end_ld_l
+            frame_beam_half_live_des[b_idx + 1] += dp_end_ld_r
+            frame_beam_half_dead_std[b_idx] += dp_end_ds_l
+            frame_beam_half_dead_std[b_idx + 1] += dp_end_ds_r
+            frame_beam_half_live_std[b_idx] += dp_end_ls_l
+            frame_beam_half_live_std[b_idx + 1] += dp_end_ls_r
 
             beam_load_details.append(
                 {
@@ -958,9 +1053,15 @@ def analyze_townhouse_frame(
             mz = f_tt * nodal_TT[n.id][2] + f_ht * nodal_HT[n.id][2]
             comb_nodal[n.id] = (fx, fy, mz)
 
+        comb_pts = {
+            m.id: _merge_member_point_loads(pt_TT.get(m.id, []), f_tt, pt_HT.get(m.id, []), f_ht)
+            for m in members
+            if pt_TT.get(m.id) or pt_HT.get(m.id)
+        }
         combo_applied_loads[combo.code] = {
             "udls": comb_udls,
             "nodal": comb_nodal,
+            "point_loads": comb_pts,
             "factors": dict(combo.factors),
         }
         combo_solutions[combo.code] = solve_frame_2d(
@@ -969,6 +1070,7 @@ def analyze_townhouse_frame(
             nodal_loads=comb_nodal,
             member_udls=comb_udls,
             combo_code=combo.code,
+            member_point_loads=comb_pts,
         )
 
     # Giải tổ hợp trọng lực tiêu chuẩn SLS-1
@@ -981,7 +1083,12 @@ def analyze_townhouse_frame(
         )
         for n in nodes
     }
-    sol_sls_grav = solve_frame_2d(nodes, members, sls_nodal, sls_udls, "SLS-1")
+    sls_pts = {
+        m.id: _merge_member_point_loads(pt_TT_std.get(m.id, []), 1.0, pt_HT_std.get(m.id, []), 1.0)
+        for m in members
+        if pt_TT_std.get(m.id) or pt_HT_std.get(m.id)
+    }
+    sol_sls_grav = solve_frame_2d(nodes, members, sls_nodal, sls_udls, "SLS-1", member_point_loads=sls_pts)
 
     # Kiểm tra chuyển vị đỉnh do gió tiêu chuẩn (SLS)
     wind_sls_nodal: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}

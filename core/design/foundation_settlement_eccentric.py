@@ -1,4 +1,4 @@
-﻿"""
+"""
 Kiểm tra Lún cộng tầng (TCVN 9362:2012 — Phụ lục C & E) và
 Móng lệch tâm biên theo ranh đất + Thiết kế Đà kiềng gánh lệch tâm (Strap Beam — TCVN 5574:2018).
 """
@@ -304,7 +304,10 @@ def infer_default_edge_eccentricity_m(info: ProjectInfo, found_rec: Dict[str, An
     span_y = float(info.grid.y_spans_m[0]) if info.grid.y_spans_m else 4.0
 
     # Đọc offset tùy chỉnh từ Mặt bằng Móng 2D nếu có lưu trên info.soil
-    custom_map = getattr(info.soil, "foundation_plan_offsets", None) or getattr(info.soil, "footing_offsets", None)
+    flay = getattr(info.soil, "foundation_layout", None) or {}
+    custom_map = flay.get("offsets") if isinstance(flay, dict) else None
+    if not custom_map:
+        custom_map = getattr(info.soil, "foundation_plan_offsets", None) or getattr(info.soil, "footing_offsets", None)
     if isinstance(custom_map, dict) and ax in custom_map:
         val = custom_map[ax]
         if isinstance(val, (tuple, list)) and len(val) >= 2:

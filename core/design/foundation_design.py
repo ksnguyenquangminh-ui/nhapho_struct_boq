@@ -1,4 +1,4 @@
-"""Thiết kế Móng đơn, Móng băng (TCVN 9362:2012) và Đài cọc ép (TCVN 10304:2025 & TCVN 5574:2018)."""
+"""Thiết kế Móng đơn, Móng băng (TCVN 9362:2012) và Đài cọc ép (TCVN 10304:2025 & TCVN 5574:2018) — Hỗ trợ lệch tâm 2 phương N, Mx, My."""
 
 import math
 from dataclasses import asdict, dataclass
@@ -69,6 +69,13 @@ class FoundationDesignResult:
     chair_bar_diam_mm: int = 0
     chair_bar_count: int = 0
     chair_bar_label: str = ""
+    # Mở rộng lệch tâm 2 phương (N, Mx, My) — mặc định 0.0 để tương thích ngược 100%
+    Mx_design_kNm: float = 0.0
+    My_design_kNm: float = 0.0
+    Mx_std_kNm: float = 0.0
+    My_std_kNm: float = 0.0
+    p_base_min_kPa: float = 0.0
+    P_min_pile_kN: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -88,7 +95,7 @@ def _select_footing_rebar_1m(
 ) -> Tuple[int, int, str, bool]:
     """Tính & chọn cốt thép chịu uốn đáy móng/đài trên dải rộng 1m (TCVN 5574:2018)."""
     b_mm = 1000.0
-    as_min = 0.001 * b_mm * h0_mm  # Tối thiểu 0.1%
+    as_min = 0.001 * b_mm * h0_mm
 
     if moment_kNm_m <= 0.1:
         as_req = as_min
@@ -130,42 +137,77 @@ def design_isolated_footing(
     concrete_grade: str,
     rebar_grade: str,
     gamma_tb_kN_m3: float = 20.0,
+    Mx_design_kNm: float | None = None,
+    My_design_kNm: float = 0.0,
+    Mx_std_kNm: float | None = None,
+    My_std_kNm: float | None = None,
 ) -> FoundationDesignResult:
-    """Thiết kế Móng đơn BTCT chịu tải lệch tâm theo TCVN 9362:2012 & TCVN 5574:2018."""
+    """Thiết kế Móng đơn BTCT chịu nén lệch tâm 1 phương hoặc 2 phương đồng thời (N, Mx, My) theo TCVN 9362:2012 & TCVN 5574:2018."""
     conc = get_concrete(concrete_grade)
     rebar = get_rebar(rebar_grade)
     alpha_r = calc_alpha_R(rebar.name)
     cover = MIN_CONCRETE_COVER_MM["foundation_with_lean"]
 
-    # 1. Xác định sơ bộ diện tích đáy móng (kể đến hệ số lệch tâm ~1.15)
-    net_allow_kPa = max(25.0, R0_kPa - gamma_tb_kN_m3 * Df_m)
-    a_req_m2 = (1.15 * N_std_kN) / net_allow_kPa
+    mx_des = abs(float(Mx_design_kNm)) if Mx_design_kNm is not None else abs(float(M_design_kNm))
+    my_des = abs(float(My_design_kNm))
+    mx_std = abs(float(Mx_std_kNm)) if Mx_std_kNm is not None else (mx_des / 1.15)
+    my_std = abs(float(My_std_kNm)) if My_std_kNm is not None else (my_des / 1.15)
+    is_biaxial = (mx_std > 1e-3) and (my_std > 1e-3)
+    allow_corner_kPa = round((1.5 if is_biaxial else 1.2) * R0_kPa, 1)
 
-    # Tỷ lệ L/B gần bằng tỷ lệ cạnh cột (tối thiểu 1.0m x 1.0m)
+    # 1. Xác định sơ bộ diện tích đáy móng (kể hệ số lệch tâm ~1.15..1.25)
+    net_allow_kPa = max(25.0, R0_kPa - gamma_tb_kN_m3 * Df_m)
+    ecc_boost = 1.25 if is_biaxial else 1.15
+    a_req_m2 = (ecc_boost * N_std_kN) / net_allow_kPa
+
     ratio = max(1.0, min(1.5, col_h_mm / max(col_b_mm, 100)))
     B_m = max(1.0, _round_up_step(math.sqrt(a_req_m2 / ratio), 0.1))
     L_m = max(1.0, _round_up_step(B_m * ratio, 0.1))
 
-    # Kiểm tra & tăng kích thước nếu áp lực đáy vượt R0
-    M_std_kNm = abs(M_design_kNm) / 1.15
-    for _ in range(15):
+    # Kiểm tra & tăng kích thước theo TCVN 9362:2012 §4.6.9 (p_tb <= R0, p_cạnh <= 1.2*R0, p_góc <= 1.5*R0, p_min >= 0)
+    for _ in range(25):
         A_m2 = L_m * B_m
-        W_m3 = B_m * (L_m ** 2) / 6.0
+        Wx_m3 = B_m * (L_m ** 2) / 6.0
+        Wy_m3 = L_m * (B_m ** 2) / 6.0
         p_tb = N_std_kN / A_m2 + gamma_tb_kN_m3 * Df_m
-        p_max = p_tb + (M_std_kNm / W_m3)
-        if p_tb <= R0_kPa and p_max <= 1.2 * R0_kPa:
+        p_ex = p_tb + (mx_std / Wx_m3)
+        p_ey = p_tb + (my_std / Wy_m3)
+        p_max = p_tb + (mx_std / Wx_m3) + (my_std / Wy_m3)
+        p_min = p_tb - (mx_std / Wx_m3) - (my_std / Wy_m3)
+        if (
+            p_tb <= R0_kPa
+            and p_ex <= 1.2 * R0_kPa
+            and p_ey <= 1.2 * R0_kPa
+            and p_max <= allow_corner_kPa
+            and p_min >= 0.0
+        ):
             break
-        B_m = round(B_m + 0.1, 2)
-        L_m = round(L_m + 0.1, 2)
+        if p_ey > p_ex:
+            B_m = round(B_m + 0.1, 2)
+        else:
+            L_m = round(L_m + 0.1, 2)
+            if L_m > 1.6 * B_m:
+                B_m = round(B_m + 0.1, 2)
 
     A_m2 = L_m * B_m
-    W_m3 = B_m * (L_m ** 2) / 6.0
+    Wx_m3 = B_m * (L_m ** 2) / 6.0
+    Wy_m3 = L_m * (B_m ** 2) / 6.0
     p_tb_std = round(N_std_kN / A_m2 + gamma_tb_kN_m3 * Df_m, 1)
-    p_max_std = round(p_tb_std + M_std_kNm / W_m3, 1)
-    soil_ok = (p_tb_std <= R0_kPa) and (p_max_std <= 1.2 * R0_kPa)
+    p_ex_std = p_tb_std + mx_std / Wx_m3
+    p_ey_std = p_tb_std + my_std / Wy_m3
+    p_max_std = round(p_tb_std + mx_std / Wx_m3 + my_std / Wy_m3, 1)
+    p_min_std = round(p_tb_std - mx_std / Wx_m3 - my_std / Wy_m3, 1)
+    soil_ok = (
+        (p_tb_std <= R0_kPa)
+        and (p_ex_std <= 1.2 * R0_kPa)
+        and (p_ey_std <= 1.2 * R0_kPa)
+        and (p_max_std <= allow_corner_kPa)
+        and (p_min_std >= 0.0)
+    )
 
     # 2. Chọn chiều cao móng H và kiểm tra chọc thủng (TCVN 5574:2018 Mục 8.1.5)
-    p_net_tt = N_design_kN / A_m2 + abs(M_design_kNm) / W_m3
+    p_net_tt_x = N_design_kN / A_m2 + mx_des / Wx_m3
+    p_net_tt_y = N_design_kN / A_m2 + my_des / Wy_m3
     H_m = max(0.4, _round_up_step((max(L_m, B_m) - min(col_b_mm, col_h_mm) / 1000.0) / 4.0, 0.05))
     punch_ok = False
     punch_force = 0.0
@@ -177,7 +219,6 @@ def design_isolated_footing(
         b_c = col_b_mm / 1000.0
         h_c = col_h_mm / 1000.0
 
-        # Diện tích đáy tháp chọc thủng nằm trong đáy móng
         a_pyr = min(L_m, h_c + 2.0 * h0_m) * min(B_m, b_c + 2.0 * h0_m)
         punch_force = round(max(0.0, (N_design_kN / A_m2) * max(0.0, A_m2 - a_pyr)), 1)
         u_tb_mm = 2.0 * (col_b_mm + col_h_mm + 2.0 * h0_mm)
@@ -188,40 +229,45 @@ def design_isolated_footing(
             break
         H_m = round(H_m + 0.05, 2)
 
-    # 3. Tính thép chịu uốn 2 phương tại mép cột
+    # 3. Tính thép chịu uốn 2 phương tại mép cột (kể đủ áp lực lệch tâm theo cả X và Y)
     h0_x_mm = H_m * 1000.0 - cover - 8.0
     h0_y_mm = H_m * 1000.0 - cover - 22.0
     l_cant_x = max(0.0, (L_m - col_h_mm / 1000.0) / 2.0)
     l_cant_y = max(0.0, (B_m - col_b_mm / 1000.0) / 2.0)
 
-    M_x = 0.5 * p_net_tt * (l_cant_x ** 2)
-    M_y = 0.5 * (N_design_kN / A_m2) * (l_cant_y ** 2)
+    M_x = 0.5 * p_net_tt_x * (l_cant_x ** 2)
+    M_y = 0.5 * p_net_tt_y * (l_cant_y ** 2)
 
     dx, sx, lbl_x, ok_x = _select_footing_rebar_1m(M_x, h0_x_mm, conc.Rb, rebar.Rs, alpha_r, min_diam=12)
     dy, sy, lbl_y, ok_y = _select_footing_rebar_1m(M_y, h0_y_mm, conc.Rb, rebar.Rs, alpha_r, min_diam=12)
 
     notes = []
-    if not soil_ok:
-        notes.append(f"Áp lực đất p_max={p_max_std} kPa vượt giới hạn — nên đổi sang Móng băng/Cọc ép")
+    if is_biaxial:
+        notes.append(f"Lệch tâm 2P (Mx={mx_des:.1f}, My={my_des:.1f} kNm; p_min={p_min_std:.1f} kPa)")
+    if p_min_std < 0.0:
+        notes.append(f"Tách đáy móng (p_min={p_min_std} < 0) — cần tăng kích thước hoặc đổi Móng băng/Cọc")
+    elif not soil_ok:
+        notes.append(f"Áp lực đất p_max={p_max_std} kPa vượt giới hạn ({allow_corner_kPa} kPa) — nên đổi sang Móng băng/Cọc ép")
     if not punch_ok:
         notes.append("Không đạt chọc thủng — cần tăng chiều cao móng H")
     if not (ok_x and ok_y):
         notes.append("Thép chịu uốn vượt giới hạn — tăng H móng")
 
     status = "ĐẠT" if (soil_ok and punch_ok and ok_x and ok_y) else "KHÔNG ĐẠT"
+    m_res_disp = round(math.hypot(mx_des, my_des) if is_biaxial else mx_des, 1)
     return FoundationDesignResult(
         foundation_id=foundation_id,
         axis_id=axis_id,
         foundation_type="Móng đơn",
         N_std_kN=round(N_std_kN, 1),
         N_design_kN=round(N_design_kN, 1),
-        M_design_kNm=round(M_design_kNm, 1),
+        M_design_kNm=m_res_disp,
         L_m=L_m,
         B_m=B_m,
         H_m=H_m,
         Df_m=Df_m,
         p_base_std_kPa=p_max_std,
-        R0_allow_kPa=round(1.2 * R0_kPa, 1),
+        R0_allow_kPa=allow_corner_kPa,
         punch_force_kN=punch_force,
         punch_capacity_kN=punch_cap,
         punch_ok=punch_ok,
@@ -233,6 +279,11 @@ def design_isolated_footing(
         rebar_y_label=lbl_y,
         overall_status=status,
         note="; ".join(notes) if notes else "Thỏa mãn nền, chọc thủng & chịu uốn",
+        Mx_design_kNm=round(mx_des, 1),
+        My_design_kNm=round(my_des, 1),
+        Mx_std_kNm=round(mx_std, 1),
+        My_std_kNm=round(my_std, 1),
+        p_base_min_kPa=p_min_std,
     )
 
 
@@ -258,7 +309,7 @@ def design_strip_footing(
     alpha_r = calc_alpha_R(rebar.name)
     cover = MIN_CONCRETE_COVER_MM["foundation_with_lean"]
 
-    L_strip = max(total_length_m + 1.0, 2.0)  # Kể 2 đầu vươn công xôn 0.5m
+    L_strip = max(total_length_m + 1.0, 2.0)
     q_std_kN_m = total_N_std_kN / L_strip
     q_des_kN_m = total_N_design_kN / L_strip
 
@@ -267,12 +318,10 @@ def design_strip_footing(
     p_std = round(q_std_kN_m / B_m + gamma_tb_kN_m3 * Df_m, 1)
     soil_ok = p_std <= R0_kPa
 
-    # Tiết diện dầm móng & chiều dày cánh móng
     beam_b = 300
     beam_h = max(600, int(_round_up_step(avg_span_m / 6.0, 0.1) * 1000))
     H_wing_m = max(0.30, _round_up_step((B_m - beam_b / 1000.0) / 5.0, 0.05))
 
-    # 1. Tính thép ngang cánh móng băng (ngàm tại mép dầm móng)
     l_wing = max(0.0, (B_m - beam_b / 1000.0) / 2.0)
     p_net_tt = q_des_kN_m / B_m
     M_wing = 0.5 * p_net_tt * (l_wing ** 2)
@@ -281,12 +330,10 @@ def design_strip_footing(
         M_wing, h0_wing, conc.Rb, rebar.Rs, alpha_r, min_diam=12
     )
 
-    # Kiểm tra cắt tại mép dầm móng
     V_wing = round(p_net_tt * l_wing, 1)
     Qb_wing = round((0.5 * conc.Rbt * 1000.0 * h0_wing) / 1000.0, 1)
     shear_wing_ok = V_wing <= Qb_wing
 
-    # 2. Tính thép dọc dầm móng băng (sơ đồ dầm liên tục ngược chịu phản lực đất q_des)
     M_beam_sup = round(q_des_kN_m * (avg_span_m ** 2) / 10.0, 1)
     M_beam_mid = round(q_des_kN_m * (avg_span_m ** 2) / 12.0, 1)
     V_beam = round(0.55 * q_des_kN_m * avg_span_m, 1)
@@ -347,11 +394,12 @@ def design_strip_footing(
         extra_beam_rebar=extra_lbl,
         overall_status="ĐẠT" if all_ok else "KHÔNG ĐẠT",
         note="; ".join(notes) if notes else "Thỏa mãn nền đất, cánh móng & dầm móng",
+        p_base_min_kPa=p_std,
     )
 
 
 def _pile_layout(n_piles: int, d_m: float) -> Tuple[float, float, List[Tuple[float, float]]]:
-    """Tạo tọa độ cọc (x_i, y_i) và kích thước đài (L, B) theo quy chuẩn khoảng cách cọc 3d, mép đài 1d (>=0.25m)."""
+    """Tạo tọa độ cọc (x_i, y_i) và kích thước đài (L, B) cho đài 2 đến 9 cọc (khoảng cách cọc >= 3d, mép đài >= max(1d, 0.25m))."""
     s = 3.0 * d_m
     edge = max(0.25, 1.0 * d_m)
 
@@ -373,17 +421,39 @@ def _pile_layout(n_piles: int, d_m: float) -> Tuple[float, float, List[Tuple[flo
         coords = [(0.0, 0.0), (-off, -off), (off, -off), (-off, off), (off, off)]
         L = _round_up_step(2.0 * off + 2.0 * edge, 0.1)
         B = L
-    else:  # 6 cọc (2 hàng x 3 cột)
+    elif n_piles == 6:
         coords = [
-            (-s, -s / 2.0),
-            (0.0, -s / 2.0),
-            (s, -s / 2.0),
-            (-s, s / 2.0),
-            (0.0, s / 2.0),
-            (s, s / 2.0),
+            (-s, -s / 2.0), (0.0, -s / 2.0), (s, -s / 2.0),
+            (-s, s / 2.0), (0.0, s / 2.0), (s, s / 2.0),
         ]
         L = _round_up_step(2.0 * s + 2.0 * edge, 0.1)
         B = _round_up_step(s + 2.0 * edge, 0.1)
+    elif n_piles == 7:
+        # 2 - 3 - 2 đối xứng 2 trục (khoảng cách tối thiểu >= 3d)
+        coords = [
+            (-s / 2.0, -s), (s / 2.0, -s),
+            (-s, 0.0), (0.0, 0.0), (s, 0.0),
+            (-s / 2.0, s), (s / 2.0, s),
+        ]
+        L = _round_up_step(2.0 * s + 2.0 * edge, 0.1)
+        B = L
+    elif n_piles == 8:
+        # Vành 3x3 khuyết tâm (8 cọc chu vi)
+        coords = [
+            (-s, -s), (0.0, -s), (s, -s),
+            (-s, 0.0), (s, 0.0),
+            (-s, s), (0.0, s), (s, s),
+        ]
+        L = _round_up_step(2.0 * s + 2.0 * edge, 0.1)
+        B = L
+    else:  # 9 cọc (lưới 3x3)
+        coords = [
+            (ix * s, iy * s)
+            for iy in (-1, 0, 1)
+            for ix in (-1, 0, 1)
+        ]
+        L = _round_up_step(2.0 * s + 2.0 * edge, 0.1)
+        B = L
 
     return L, B, coords
 
@@ -402,32 +472,54 @@ def design_pile_cap(
     concrete_grade: str,
     rebar_grade: str,
     pile_length_m: float = 12.0,
+    Mx_design_kNm: float | None = None,
+    My_design_kNm: float = 0.0,
+    gamma_tb_kN_m3: float = 20.0,
 ) -> FoundationDesignResult:
-    """Thiết kế Đài cọc ép BTCT theo TCVN 10304:2025 & TCVN 5574:2018."""
+    """Thiết kế Đài cọc ép BTCT (2–9 cọc) chịu lệch tâm 1 phương hoặc 2 phương đồng thời (N, Mx, My) theo TCVN 10304:2025 & TCVN 5574:2018."""
     conc = get_concrete(concrete_grade)
     rebar = get_rebar(rebar_grade)
     alpha_r = calc_alpha_R(rebar.name)
-    cover = 70  # Lớp bảo vệ đáy đài cọc (kể đầu cọc ngàm 100mm -> trọng tâm cốt thép ~120mm)
+
+    mx_des = abs(float(Mx_design_kNm)) if Mx_design_kNm is not None else abs(float(M_design_kNm))
+    my_des = abs(float(My_design_kNm))
+    is_biaxial = (mx_des > 1e-3) and (my_des > 1e-3)
 
     d_m = pile_section_mm / 1000.0
+    max_piles = 9
     # 1. Chọn số lượng cọc (kể trọng lượng đài & đất phủ ~ 1.15 lần tải chân cột)
     n_piles = max(2, int(math.ceil((1.15 * N_design_kN) / max(pile_capacity_kN, 50.0))))
-    n_piles = min(n_piles, 6)
+    n_piles = min(n_piles, max_piles)
 
-    # Kiểm tra phản lực đầu cọc cực đại, tự tăng số cọc nếu vượt P_tk
-    for _ in range(5):
+    p_max = 0.0
+    p_min = 0.0
+    L_m, B_m, H_m = 1.4, 0.8, 0.7
+    coords: List[Tuple[float, float]] = []
+
+    # Kiểm tra phản lực đầu cọc cực đại 2 phương, tự tăng số cọc (tối đa 9 cọc) nếu vượt P_tk
+    for _ in range(max_piles):
         L_m, B_m, coords = _pile_layout(n_piles, d_m)
-        H_m = 0.7 if n_piles <= 3 else (0.8 if n_piles <= 5 else 0.9)
-        G_cap_kN = 1.1 * (L_m * B_m * Df_m * 20.0)
+        H_m = 0.7 if n_piles <= 3 else (0.8 if n_piles <= 5 else (0.9 if n_piles <= 6 else 1.0))
+        G_cap_kN = 1.1 * (L_m * B_m * Df_m * gamma_tb_kN_m3)
         sum_x2 = sum(x ** 2 for x, _ in coords)
-        x_max = max(abs(x) for x, _ in coords) if coords else 0.0
-        p_max = (N_design_kN + G_cap_kN) / n_piles + (abs(M_design_kNm) * x_max / sum_x2 if sum_x2 > 1e-6 else 0.0)
-        if p_max <= pile_capacity_kN or n_piles >= 6:
+        sum_y2 = sum(y ** 2 for _, y in coords)
+        p_avg = (N_design_kN + G_cap_kN) / n_piles
+        p_max_list = []
+        p_min_list = []
+        for px, py in coords:
+            dx_p = (mx_des * abs(px) / sum_x2) if sum_x2 > 1e-6 else 0.0
+            dy_p = (my_des * abs(py) / sum_y2) if sum_y2 > 1e-6 else 0.0
+            p_max_list.append(p_avg + dx_p + dy_p)
+            p_min_list.append(p_avg - dx_p - dy_p)
+        p_max = max(p_max_list) if p_max_list else p_avg
+        p_min = min(p_min_list) if p_min_list else p_avg
+        if p_max <= pile_capacity_kN or n_piles >= max_piles:
             break
         n_piles += 1
 
     p_max = round(p_max, 1)
-    pile_ok = p_max <= 1.1 * pile_capacity_kN  # Cho phép hệ số góc có gió/mô men
+    p_min = round(p_min, 1)
+    pile_ok = p_max <= 1.1 * pile_capacity_kN
 
     # 2. Kiểm tra chọc thủng cột qua đài cọc (TCVN 5574:2018 / TCVN 10304:2025)
     punch_ok = False
@@ -437,10 +529,9 @@ def design_pile_cap(
     b_c_m = col_b_mm / 1000.0
 
     for _ in range(8):
-        h0_mm = H_m * 1000.0 - 120.0  # Ngàm đầu cọc 100mm + lớp thép đáy
+        h0_mm = H_m * 1000.0 - 120.0
         h0_m = h0_mm / 1000.0
 
-        # Các cọc nằm ngoài hình tháp chọc thủng 45 độ tính từ mép cột
         outer_piles = [
             (px, py)
             for px, py in coords
@@ -448,7 +539,6 @@ def design_pile_cap(
         ]
         punch_force = round(len(outer_piles) * p_max, 1)
         u_tb_mm = 2.0 * (col_b_mm + col_h_mm + 2.0 * h0_mm)
-        # Đài cọc có tỷ lệ c/h0 nhỏ làm tăng kháng chọc thủng (lấy hệ số an toàn tối thiểu 1.0)
         punch_cap = round((conc.Rbt * u_tb_mm * h0_mm) / 1000.0, 1)
 
         if punch_force <= punch_cap:
@@ -456,10 +546,22 @@ def design_pile_cap(
             break
         H_m = round(H_m + 0.1, 2)
 
-    # 3. Tính thép chịu uốn đáy đài cọc 2 phương (mô men của các cọc nằm ngoài mép cột)
+    # 3. Tính thép chịu uốn đáy đài cọc 2 phương (dùng phản lực thực của từng cọc ngoài mép cột)
     h0_mm = H_m * 1000.0 - 120.0
-    M_x_total = sum(p_max * max(0.0, abs(px) - h_c_m / 2.0) for px, _ in coords if px > 0)
-    M_y_total = sum(p_max * max(0.0, abs(py) - b_c_m / 2.0) for _, py in coords if py > 0)
+    G_cap_final = 1.1 * (L_m * B_m * Df_m * gamma_tb_kN_m3)
+    sum_x2_f = sum(x ** 2 for x, _ in coords)
+    sum_y2_f = sum(y ** 2 for _, y in coords)
+    p_avg_f = (N_design_kN + G_cap_final) / n_piles
+
+    M_x_total = 0.0
+    M_y_total = 0.0
+    for px, py in coords:
+        if px > 1e-6:
+            p_ix = p_avg_f + ((mx_des * px / sum_x2_f) if sum_x2_f > 1e-6 else 0.0) + ((my_des * abs(py) / sum_y2_f) if sum_y2_f > 1e-6 else 0.0)
+            M_x_total += p_ix * max(0.0, px - h_c_m / 2.0)
+        if py > 1e-6:
+            p_iy = p_avg_f + ((mx_des * abs(px) / sum_x2_f) if sum_x2_f > 1e-6 else 0.0) + ((my_des * py / sum_y2_f) if sum_y2_f > 1e-6 else 0.0)
+            M_y_total += p_iy * max(0.0, py - b_c_m / 2.0)
 
     M_x_1m = M_x_total / max(B_m, 0.5)
     M_y_1m = M_y_total / max(L_m, 0.5)
@@ -469,20 +571,18 @@ def design_pile_cap(
 
     # 4. Tính RỌ THÉP MÓNG CỌC (Lưới thép lớp trên + Đai vòng mặt bên + Râu đầu cọc + Chân chó kê)
     H_mm = int(round(H_m * 1000.0))
-    G_cap_kN_final = 1.1 * (L_m * B_m * Df_m * 20.0)
-    sum_x2_f = sum(x ** 2 for x, _ in coords)
-    x_max_f = max(abs(x) for x, _ in coords) if coords else 0.0
-    p_min = (N_design_kN + G_cap_kN_final) / n_piles - (abs(M_design_kNm) * x_max_f / sum_x2_f if sum_x2_f > 1e-6 else 0.0)
+    x_max_f = max((abs(x) for x, _ in coords), default=0.0)
+    y_max_f = max((abs(y) for _, y in coords), default=0.0)
     M_top_neg_1m = 0.0
     if p_min < 0.0:
-        # Cọc chịu nhổ gây mô-men âm căng thớ trên đài cọc
-        M_top_neg_1m = round(abs(p_min) * max(0.15, x_max_f - h_c_m / 2.0) / max(B_m, 0.5), 2)
+        m_top_x = abs(p_min) * max(0.15, x_max_f - h_c_m / 2.0) / max(B_m, 0.5)
+        m_top_y = abs(p_min) * max(0.15, y_max_f - b_c_m / 2.0) / max(L_m, 0.5)
+        M_top_neg_1m = round(max(m_top_x, m_top_y), 2)
 
     if M_top_neg_1m > 1.0:
         dtx, stx, lbl_tx, ok_tx = _select_footing_rebar_1m(M_top_neg_1m, max(200.0, H_mm - 65.0), conc.Rb, rebar.Rs, alpha_r, min_diam=12)
         dty, sty, lbl_ty, ok_ty = _select_footing_rebar_1m(M_top_neg_1m * 0.7, max(200.0, H_mm - 80.0), conc.Rb, rebar.Rs, alpha_r, min_diam=12)
     else:
-        # Lưới cấu tạo lớp trên tạo rọ hộp chống co ngót nhiệt & ổn định đầu cọc (TCVN 5574:2018)
         if H_mm <= 700:
             dtx, stx, dty, sty = 10, 200, 10, 200
         elif H_mm <= 800:
@@ -492,25 +592,27 @@ def design_pile_cap(
         lbl_tx, lbl_ty = f"Ø{dtx}a{stx}", f"Ø{dty}a{sty}"
         ok_tx, ok_ty = True, True
 
-    # Đai vòng mặt bên (đai hông chu vi đài chống nứt mặt bên & giữ khung rọ hộp)
     sh_d = 10 if H_mm <= 800 else 12
     sh_s = 200
     sh_layers = max(1, int(math.floor((H_mm - 200) / sh_s)))
     sh_lbl = f"{sh_layers} lớp Ø{sh_d}a{sh_s} (chu vi đài)"
 
-    # Thép râu đầu cọc (đập đầu cọc ngàm 100mm vào đài, 4 thanh thép chủ cọc bẻ loe neo >= 35d)
     pd_d = 14 if pile_section_mm <= 200 else (16 if pile_section_mm <= 250 else 18)
     pd_cnt = 4
     pd_lan = max(500, 35 * pd_d)
     pd_lbl = f"{pd_cnt}Ø{pd_d}/cọc (ngàm 100 + neo {pd_lan}mm)"
 
-    # Chân chó kê giữ khoảng cách giữa lưới dưới và lưới trên
     ch_d = 12 if H_mm <= 800 else 14
     ch_cnt = max(4, int(math.ceil(L_m * B_m * 1.5)))
     ch_lbl = f"{ch_cnt} cái Ø{ch_d}"
 
     all_ok = pile_ok and punch_ok and ok_x and ok_y and ok_tx and ok_ty
     notes = []
+    if is_biaxial:
+        if sum_y2_f <= 1e-6:
+            notes.append(f"Đài 2 cọc: lệch tâm Mx={mx_des:.1f} kNm, My={my_des:.1f} kNm do hệ đà kiềng cân bằng")
+        else:
+            notes.append(f"Lệch tâm 2P (Mx={mx_des:.1f}, My={my_des:.1f} kNm; P_min={p_min:.1f} kN)")
     if not pile_ok:
         notes.append(f"P_max ({p_max} kN) > P_tk ({pile_capacity_kN} kN): cần tăng sức chịu tải cọc hoặc số cọc")
     if not punch_ok:
@@ -520,13 +622,14 @@ def design_pile_cap(
     if M_top_neg_1m > 1.0:
         notes.append(f"Có lực nhổ cọc (M⁻ trên = {M_top_neg_1m} kNm/m) — đã tính chịu lực cho lưới lớp trên")
 
+    m_res_disp = round(math.hypot(mx_des, my_des) if is_biaxial else mx_des, 1)
     return FoundationDesignResult(
         foundation_id=foundation_id,
         axis_id=axis_id,
         foundation_type="Móng cọc ép",
         N_std_kN=round(N_std_kN, 1),
         N_design_kN=round(N_design_kN, 1),
-        M_design_kNm=round(M_design_kNm, 1),
+        M_design_kNm=m_res_disp,
         L_m=L_m,
         B_m=B_m,
         H_m=H_m,
@@ -566,6 +669,9 @@ def design_pile_cap(
         chair_bar_diam_mm=ch_d,
         chair_bar_count=ch_cnt,
         chair_bar_label=ch_lbl,
+        Mx_design_kNm=round(mx_des, 1),
+        My_design_kNm=round(my_des, 1),
+        P_min_pile_kN=p_min,
     )
 
 

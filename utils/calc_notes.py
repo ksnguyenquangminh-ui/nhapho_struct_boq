@@ -228,7 +228,7 @@ def build_slab_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         f"1. **Hình học & Vật liệu:** Nhịp $L_x \\times L_y = {r['lx_m']:.2f} \\times {r['ly_m']:.2f}\\text{{ m}}$, tỷ số $r = l_2/l_1 = {f['aspect_ratio']}$, "
         f"dày $h_s = {r['thickness_mm']}\\text{{ mm}}$, sơ đồ liên kết `{r['edge_condition']}`. "
         f"Bê tông **{conc.name}** ($R_b = {conc.Rb}\\text{{ MPa}}, E_b = {conc.Eb:,.0f}\\text{{ MPa}}$), thép **{rebar.name}** ($R_s = {rebar.Rs}\\text{{ MPa}}, \\alpha_R = {alpha_r}$).",
-        f"2. **Tải trọng tác dụng:** Tiêu chuẩn $q_{{tc}} = {r['q_std_kN_m2']:.2f}\\text{{ kN/m}}^2$; Tính toán $q_{{tt}} = {r['q_design_kN_m2']:.2f}\\text{{ kN/m}}^2$.",
+        f"2. **Tải trọng tác dụng ($\\gamma_n = {r.get('gamma_n', 1.0)}$):** Tiêu chuẩn $q_{{tc}} = {r['q_std_kN_m2']:.2f}\\text{{ kN/m}}^2$; Tính toán $q_{{tt}} = {r['q_design_kN_m2']:.2f}\\text{{ kN/m}}^2$.",
         f"3. **Nội lực trên dải bản rộng $b = 1000\\text{{ mm}}$:** "
         f"$M_{{1,\\text{{nhịp}}}} = {f['M1_span_kNm_m']:.3f}\\text{{ kN·m/m}}$, $M_{{2,\\text{{nhịp}}}} = {f['M2_span_kNm_m']:.3f}\\text{{ kN·m/m}}$, "
         f"$M_{{I,\\text{{gối}}}} = {f['MI_sup_kNm_m']:.3f}\\text{{ kN·m/m}}$, $M_{{II,\\text{{gối}}}} = {f['MII_sup_kNm_m']:.3f}\\text{{ kN·m/m}}$.",
@@ -253,7 +253,7 @@ def build_slab_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
 
 
 def build_beam_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
-    """Thuyết minh tính toán cốt thép dọc & đai chịu cắt dầm kèm giải thích ký hiệu (TCVN 5574:2018)."""
+    """Thuyết minh tính toán cốt thép dọc, đai chịu cắt & kiểm tra xoắn dầm kèm giải thích ký hiệu (TCVN 5574:2018)."""
     conc = get_concrete(info.materials.concrete_grade)
     r_main = get_rebar(info.materials.main_rebar_grade)
     r_stir = get_rebar(info.materials.stirrup_rebar_grade)
@@ -289,6 +289,24 @@ def build_beam_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
     q_sw_val = round((r_stir.Rsw * asw_mm2) / max(s_sup, 1), 1)
     q_sw_min = round(0.25 * conc.Rbt * b, 1)
 
+    tor = r.get("torsion") if isinstance(r.get("torsion"), dict) else None
+    has_tor = tor is not None and float(tor.get("T_max_kNm", 0.0) or 0.0) > 0.0
+    tor_lines = (
+        [
+            "4. **Kiểm tra Xoắn & Cắt–Xoắn đồng thời (Mục 8.1.4 — TCVN 5574:2018):**",
+            f"   - Mô-men xoắn tính toán $T_{{\\max}} = {tor['T_max_kNm']}\\text{{ kN·m}}$ "
+            f"(ngưỡng nứt $T_{{crc}} = {tor['T_crack_kNm']}\\text{{ kN·m}}$, giới hạn nén vỡ $T_0 = 0.1 R_b b^2 h = {tor['T_limit_crush_kNm']}\\text{{ kN·m}}$).",
+            f"   - Kiểm tra nén vỡ đồng thời: $T/T_0 + V/Q_0 = {tor['crush_ratio']} {'\\le' if tor['crush_ratio'] <= 1.0 else '>'} 1.0$. "
+            f"Cốt dọc xoắn yêu cầu $A_{{sl,T}} = {tor['Asl_torsion_mm2']}\\text{{ mm}}^2$, thép giá sườn giữa **{tor.get('side_rebar_label') or 'Không yêu cầu'}**, "
+            f"đai kín: **{tor.get('stirrup_label_combined') or sh['label']}** ({tor.get('note', '')}).",
+            f"5. **Kết luận:** Dầm `{r['beam_id']}` — **{r['overall_status']}** (tuân thủ khoảng hở thông thủy Mục 10.3.8 & cắt–xoắn Mục 8.1.4 TCVN 5574:2018).",
+        ]
+        if has_tor
+        else [
+            f"4. **Kết luận:** Dầm `{r['beam_id']}` — **{r['overall_status']}** (tuân thủ khoảng hở thông thủy thanh thép Mục 10.3.8 TCVN 5574:2018)."
+        ]
+    )
+
     lines = [
         f"**Thuyết minh tính Dầm `{r['beam_id']}` — {r['story_name']} (Tiết diện $b \\times h = {b} \\times {h}\\text{{ mm}}$, Nhịp $L = {r['span_m']}\\text{{ m}}$)**",
         f"1. **Vật liệu & Hình học:** Bê tông **{conc.name}** ($R_b = {conc.Rb}\\text{{ MPa}}, R_{{bt}} = {conc.Rbt}\\text{{ MPa}}$), "
@@ -308,7 +326,7 @@ def build_beam_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         f"(so với $q_{{sw,\\min}} = 0.25 R_{{bt}} b = {q_sw_min}\\text{{ N/mm}}$).",
         f"   - *Khả năng chịu cắt tổng:* $Q_u = Q_b + Q_{{sw}} = {sh['Qu_capacity_kN']}\\text{{ kN}} {'\\ge' if sh['ok'] else '<'} V_{{\\max}} = {sh['V_max_kN']}\\text{{ kN}}$ ({sh['note']}).",
         *([f"   - *Sơ đồ kết cấu & Cấu tạo liên tục:* {r['continuity_note']}"] if r.get("continuity_note") else []),
-        f"4. **Kết luận:** Dầm `{r['beam_id']}` — **{r['overall_status']}** (tuân thủ khoảng hở thông thủy thanh thép Mục 10.3.8 TCVN 5574:2018).",
+        *tor_lines,
         "**Giải thích ký hiệu & ý nghĩa thông số:**",
         "- $b, h$ (mm): Bề rộng và chiều cao tiết diện dầm; $a$ (mm): Khoảng cách từ mép ngoài bê tông tới trọng tâm cốt thép dọc (gồm lớp bảo vệ 25 mm + đai 8 mm + nửa đường kính thép dọc); $h_0 = h - a$: Chiều cao làm việc.",
         "- $R_b, R_{bt}$ (MPa): Cường độ chịu nén và chịu kéo tính toán của bê tông; $R_s, R_{sw}$ (MPa): Cường độ chịu kéo của thép dọc và thép đai chịu cắt.",
@@ -369,29 +387,36 @@ def build_column_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
 
 
 def build_foundation_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
-    """Thuyết minh tính toán Móng đơn, Móng băng hoặc Đài cọc ép kèm giải thích ký hiệu."""
+    """Thuyết minh tính toán Móng đơn, Móng băng hoặc Đài cọc ép (kể lệch tâm 2 phương N, Mx, My) kèm giải thích ký hiệu."""
     conc = get_concrete(info.materials.concrete_grade)
     rebar = get_rebar(info.materials.main_rebar_grade)
     ftype = r["foundation_type"]
+    my_val = float(r.get("My_design_kNm", 0.0) or 0.0)
+    m_xy_txt = (
+        f" ($M_{{x,tt}} = {r.get('Mx_design_kNm', 0.0)}$, $M_{{y,tt}} = {my_val}\\text{{ kN·m}}$)"
+        if my_val > 0.0
+        else ""
+    )
 
     lines = [
         f"**Thuyết minh tính {ftype} `{r['foundation_id']}` (Vị trí: {r['axis_id']})**",
         f"1. **Tải trọng chân cột & Vật liệu:** $N_{{tc}} = {r['N_std_kN']}\\text{{ kN}}$, $N_{{tt}} = {r['N_design_kN']}\\text{{ kN}}$, "
-        f"$M_{{tt}} = {r['M_design_kNm']}\\text{{ kN·m}}$, chiều sâu chôn móng $D_f = {r['Df_m']}\\text{{ m}}$. "
+        f"$M_{{tt}} = {r['M_design_kNm']}\\text{{ kN·m}}${m_xy_txt}, chiều sâu chôn móng $D_f = {r['Df_m']}\\text{{ m}}$. "
         f"Bê tông **{conc.name}** ($R_b = {conc.Rb}\\text{{ MPa}}, R_{{bt}} = {conc.Rbt}\\text{{ MPa}}$), thép **{rebar.name}** ($R_s = {rebar.Rs}\\text{{ MPa}}$).",
     ]
 
     if ftype == "Móng cọc ép":
         n_p = max(int(r["pile_count"]), 1)
         n_avg = round((float(r["N_design_kN"]) * 1.1) / n_p, 1)
+        pmin_txt = f"; $P_{{\\min}} = {r.get('P_min_pile_kN', 0.0)}\\text{{ kN}}$." if "P_min_pile_kN" in r else "."
         lines.extend(
             [
                 f"2. **Bố trí cọc & Kiểm tra sức chịu tải cọc (TCVN 10304:2025):** "
                 f"Chọn đài **{n_p} cọc BTCT {r['pile_section_mm']}×{r['pile_section_mm']} mm** (dài {r['pile_length_m']} m, bước cọc $3d = {3 * r['pile_section_mm']}\\text{{ mm}}$), "
                 f"kích thước đài $L \\times B \\times H = {r['L_m']} \\times {r['B_m']} \\times {r['H_m']}\\text{{ m}}$.",
-                f"   - Công thức phản lực đầu cọc: $P_{{\\max}} = \\frac{{N_{{tt}} + G_{{\\text{{đài}}}}}}{{n}} + \\frac{{M_{{tt}} \\cdot x_{{\\max}}}}{{\\sum x_i^2}}$ "
+                f"   - Công thức phản lực đầu cọc 2 phương: $P_i = \\frac{{N_{{tt}} + G_{{\\text{{đài}}}}}}{{n}} \\pm \\frac{{|M_{{x,tt}}| \\cdot |x_i|}}{{\\sum x_j^2}} \\pm \\frac{{|M_{{y,tt}}| \\cdot |y_i|}}{{\\sum y_j^2}}$ "
                 f"(trung bình $\\approx {n_avg}\\text{{ kN/cọc}}$) $\\Rightarrow P_{{\\max}} = {r['P_max_pile_kN']}\\text{{ kN}} "
-                f"{'\\le' if r['P_max_pile_kN'] <= r['P_allow_pile_kN'] else '>'} P_{{tk}} = {r['P_allow_pile_kN']}\\text{{ kN}}$.",
+                f"{'\\le' if r['P_max_pile_kN'] <= 1.1 * r['P_allow_pile_kN'] else '>'} P_{{tk}} = {r['P_allow_pile_kN']}\\text{{ kN}}${pmin_txt}",
                 f"3. **Kiểm tra chọc thủng đài cọc (Mục 8.1.5 — TCVN 5574:2018):** "
                 f"Điều kiện $F_{{ct}} \\le F_{{b,ct}} = \\sum \\beta_i R_{{bt}} b_i h_0$: "
                 f"$F_{{ct}} = {r['punch_force_kN']}\\text{{ kN}} {'\\le' if r['punch_ok'] else '>'} F_{{b,ct}} = {r['punch_capacity_kN']}\\text{{ kN}}$ "
@@ -401,12 +426,11 @@ def build_foundation_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
                 f"Rọ lớp trên (mỏ móc xuống khép hộp): X **{r.get('top_rebar_x_label', 'Ø10a200')}**, Y **{r.get('top_rebar_y_label', 'Ø10a200')}** "
                 f"| Đai vòng mặt bên: **{r.get('side_hoop_label', '2 lớp Ø10a200')}** "
                 f"| Thép râu đầu cọc: **{r.get('pile_dowel_label', '4Ø16/cọc')}** | Chân chó kê: **{r.get('chair_bar_label', '4 cái Ø12')}**.",
-                *([f"   - *Cấu tạo đặc thù dạng thang:* {r['step_detail_note']}"] if r.get("step_detail_note") else []),
-        f"5. **Kết luận:** **{r['overall_status']}** — {r['note']}.",
+                f"5. **Kết luận:** **{r['overall_status']}** — {r['note']}.",
                 "**Giải thích ký hiệu & ý nghĩa thông số:**",
-                "- $N_{tc}, N_{tt}$ (kN), $M_{tt}$ (kN·m): Lực nén tiêu chuẩn, lực nén tính toán và mô men tại chân cột; $G_{\\text{đài}}$: Trọng lượng bản thân đài cọc và đất đắp trên đài.",
+                "- $N_{tc}, N_{tt}$ (kN), $M_{x,tt}, M_{y,tt}$ (kN·m): Lực nén tiêu chuẩn, lực nén tính toán và mô men 2 phương tại chân cột; $G_{\\text{đài}}$: Trọng lượng bản thân đài cọc và đất đắp trên đài.",
                 "- $L, B, H$ (m): Chiều dài, chiều rộng và chiều cao đài cọc; $n$: Số lượng cọc trong đài; $3d$: Khoảng cách tim-tim tối thiểu giữa hai cọc để tránh hiệu ứng nhóm làm giảm sức chịu tải đất.",
-                "- $P_{\\max}, P_{tk}$ (kN): Tải trọng nén lên đầu cọc chịu lực lớn nhất và sức chịu tải thiết kế cho phép của 1 cọc; $x_i$ (m): Khoảng cách từ tim cọc thứ $i$ đến trọng tâm đài.",
+                "- $P_{\\max}, P_{\\min}, P_{tk}$ (kN): Tải trọng nén cực đại, cực tiểu lên đầu cọc và sức chịu tải thiết kế cho phép của 1 cọc; $x_i, y_i$ (m): Tọa độ tim cọc thứ $i$ đến trọng tâm đài.",
                 "- $F_{ct}, F_{b,ct}$ (kN): Tổng lực gây chọc thủng từ các cọc nằm ngoài tháp phá hoại và khả năng chống chọc thủng của bê tông đài (phụ thuộc $R_{bt}$, chiều cao làm việc $h_0$ và khoảng cách mép cột–mép cọc).",
                 "- $r_i$ (m), $M$ (kN·m), $A_s$ (mm²): Cánh tay đòn từ tâm cọc tới mép cột, mô men uốn đáy đài và diện tích cốt thép chịu kéo đặt dưới đáy đài cọc.",
             ]
@@ -433,12 +457,14 @@ def build_foundation_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         )
     else:
         area_m = round(float(r["L_m"]) * float(r["B_m"]), 2)
+        pmin_txt = f"; $p_{{\\min}}^{{tc}} = {r.get('p_base_min_kPa', 0.0)}\\text{{ kPa}} \\ge 0$." if "p_base_min_kPa" in r else "."
         lines.extend(
             [
                 f"2. **Kiểm tra cường độ nền đất (TCVN 9362:2012):** "
                 f"Kích thước đáy móng $L \\times B \\times H = {r['L_m']} \\times {r['B_m']} \\times {r['H_m']}\\text{{ m}}$ ($A_m = {area_m}\\text{{ m}}^2$).",
-                f"   - Công thức áp lực mép: $p_{{\\max}}^{{tc}} = \\frac{{N_{{tc}}}}{{A_m}} + \\frac{{6 M_{{tc}}}}{{B L^2}} + \\gamma_{{tb}} D_f = {r['p_base_std_kPa']}\\text{{ kPa}} "
-                f"{'\\le' if r['p_base_std_kPa'] <= r['R0_allow_kPa'] else '>'} 1.2 R_0 = {r['R0_allow_kPa']}\\text{{ kPa}}$.",
+                f"   - Công thức áp lực đáy 2 phương: $p_{{\\max/\\min}}^{{tc}} = \\frac{{N_{{tc}}}}{{A_m}} \\pm \\frac{{M_{{x,tc}}}}{{W_x}} \\pm \\frac{{M_{{y,tc}}}}{{W_y}} + \\gamma_{{tb}} D_f "
+                f"\\Rightarrow p_{{\\max}}^{{tc}} = {r['p_base_std_kPa']}\\text{{ kPa}} "
+                f"{'\\le' if r['p_base_std_kPa'] <= r['R0_allow_kPa'] else '>'} [p] = {r['R0_allow_kPa']}\\text{{ kPa}}${pmin_txt}",
                 f"3. **Kiểm tra chọc thủng móng đơn (Mục 8.1.5 — TCVN 5574:2018):** "
                 f"$F_{{ct}} = p_{{tt}} (A_m - A_{{tháp}}) = {r['punch_force_kN']}\\text{{ kN}} {'\\le' if r['punch_ok'] else '>'} R_{{bt}} u_{{tb}} h_0 = {r['punch_capacity_kN']}\\text{{ kN}}$ "
                 f"$\\Rightarrow$ **{'ĐẠT' if r['punch_ok'] else 'KHÔNG ĐẠT'}**.",
@@ -447,7 +473,7 @@ def build_foundation_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
                 f"5. **Kết luận:** **{r['overall_status']}** — {r['note']}.",
                 "**Giải thích ký hiệu & ý nghĩa thông số:**",
                 "- $L, B, H$ (m), $A_m$ (m²): Chiều dài, chiều rộng, chiều cao toàn phần và diện tích đáy móng đơn; $D_f$ (m): Chiều sâu chôn móng từ mặt đất tự nhiên xuống đáy móng.",
-                "- $p_{\\max}^{tc}$ (kPa): Áp lực nén lớn nhất tại mép đáy móng dưới tổ hợp tiêu chuẩn; $1.2 R_0$: Giới hạn cường độ mép cho phép của nền đất khi móng chịu nén lệch tâm theo TCVN 9362:2012.",
+                "- $p_{\\max}^{tc}, p_{\\min}^{tc}$ (kPa): Áp lực nén lớn nhất/nhỏ nhất tại góc đáy móng dưới tổ hợp tiêu chuẩn; $[p]$ ($1.2 R_0$ cho 1 phương, $1.5 R_0$ cho góc 2 phương): Giới hạn cường độ cho phép theo TCVN 9362:2012.",
                 "- $F_{ct}$ (kN), $A_{\\text{tháp}}$ (m²): Lực chọc thủng từ phản lực đất nằm ngoài đáy tháp chọc thủng $45^\\circ$ quanh chân cột; $u_{tb}$ (mm), $h_0$ (mm): Chu vi trung bình tháp chọc thủng và chiều cao làm việc móng.",
                 "- $p_{tt}$ (kPa), $l_{\\text{cánh}}$ (m): Phản lực ròng tính toán của đất đẩy lên cánh móng và độ vươn công xôn của cánh móng tính từ mép cột ra mép móng.",
             ]
@@ -457,7 +483,7 @@ def build_foundation_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
 
 
 def build_stair_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
-    """Thuyết minh tính toán Cầu thang bộ 2 vế và Dầm chiếu nghỉ kèm giải thích ký hiệu."""
+    """Thuyết minh tính toán Cầu thang bộ và Dầm chiếu nghỉ kèm giải thích ký hiệu."""
     cos_a = round(math.cos(math.radians(float(r["slope_deg"]))), 3)
     lines = [
         f"**Thuyết minh tính {r.get('stair_type_name', 'Cầu thang bộ 2 vế')} `{r['stair_id']}` ({r['story_name']})**",
@@ -466,7 +492,7 @@ def build_stair_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         f"$b_b = {r['step_tread_mm']}\\text{{ mm}}$, kiểm tra $2 h_b + b_b = {r['ergonomic_2h_b_mm']}\\text{{ mm}}$ (chuẩn 600÷640 mm), "
         f"độ dốc $\\alpha = {r['slope_deg']}^\\circ$ ($\\cos\\alpha = {cos_a}$). "
         f"Nhịp tính toán $L_{{tt}} = L_{{vế}} + L_{{cn}} = {r['flight_run_m']} + {r['landing_width_m']} = {r['calc_span_m']}\\text{{ m}}$, bản thang dày $h_s = {r['waist_thickness_mm']}\\text{{ mm}}$.",
-        f"2. **Tải trọng quy về hình chiếu bằng (TCVN 2737:2023):** Công thức $g_{{\\text{{chiếu}}}} = \\frac{{g_{{\\text{{bản}}}}}}{{\\cos\\alpha}} + g_{{\\text{{bậc}}}} + q_d$. "
+        f"2. **Tải trọng quy về hình chiếu bằng (TCVN 2737:2023, $\\gamma_n = {r.get('gamma_n', 1.0)}$):** Công thức $g_{{\\text{{chiếu}}}} = \\frac{{g_{{\\text{{bản}}}}}}{{\\cos\\alpha}} + g_{{\\text{{bậc}}}} + q_d$. "
         f"Tổng tải vế nghiêng $q_{{vế}} = {r['q_flight_design_kN_m2']}\\text{{ kN/m}}^2$; chiếu nghỉ $q_{{cn}} = {r['q_landing_design_kN_m2']}\\text{{ kN/m}}^2$.",
         f"3. **Nội lực & Cốt thép bản thang (TCVN 5574:2018):** "
         f"$M_{{\\text{{nhịp}}}} = \\frac{{q_{{eq}} L_{{tt}}^2}}{{10}} = {r['M_span_kNm_m']}\\text{{ kN·m/m}}$ $\\Rightarrow$ Thép chịu lực lớp dưới **{r['main_bot_label']}**; "
@@ -476,6 +502,7 @@ def build_stair_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         f"{'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$. "
         f"Dầm chiếu nghỉ **{r['landing_beam_size']} mm**: thép trên **{r['landing_beam_top']}**, thép dưới **{r['landing_beam_bot']}**, "
         f"đai **{r['landing_beam_stirrup']}** ({r['landing_beam_status']}).",
+        *([f"   - *Cấu tạo đặc thù dạng thang:* {r['step_detail_note']}"] if r.get("step_detail_note") else []),
         f"5. **Kết luận:** **{r['overall_status']}** — {r['note']}.",
         "**Giải thích ký hiệu & ý nghĩa thông số:**",
         "- $H$ (m): Chiều cao tầng cầu thang; $h_b, b_b$ (mm): Chiều cao cổ bậc và bề rộng mặt bậc; công thức công thái học $2 h_b + b_b \\in [600, 640]\\text{ mm}$ đảm bảo bước chân lên xuống thoải mái, không dốc gắt.",

@@ -1,7 +1,7 @@
-"""Tính toán và bố trí cốt thép dọc, cốt thép đai dầm BTCT chuẩn Mục 10.3.8 - TCVN 5574:2018."""
+"""Tính toán và bố trí cốt thép dọc, cốt thép đai và kiểm tra xoắn dầm BTCT chuẩn TCVN 5574:2018."""
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Tuple
 
 from config.boq_norms import MIN_CONCRETE_COVER_MM
@@ -44,6 +44,21 @@ class BeamShearDesign:
 
 
 @dataclass
+class BeamTorsionDesign:
+    T_max_kNm: float = 0.0
+    T_limit_crush_kNm: float = 0.0
+    T_crack_kNm: float = 0.0
+    needs_torsion_rebar: bool = False
+    Asw_torsion_mm2_m: float = 0.0
+    Asl_torsion_mm2: float = 0.0
+    stirrup_label_combined: str = ""
+    side_rebar_label: str = ""
+    crush_ratio: float = 0.0
+    ok: bool = True
+    note: str = "Không chịu xoắn đáng kể"
+
+
+@dataclass
 class BeamDesignResult:
     beam_id: str
     story_name: str
@@ -55,6 +70,7 @@ class BeamDesignResult:
     top_right: BeamFlexureDesign
     shear: BeamShearDesign
     overall_status: str
+    torsion: BeamTorsionDesign = field(default_factory=BeamTorsionDesign)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -95,7 +111,6 @@ def _select_beam_longitudinal_rebar(
                 continue
             area = get_rebar_area_mm2(d, n)
             if area >= as_req_mm2:
-                # ưu tiên: (tách 2 lớp?, diện tích thừa, phối hợp khác đường kính?, tổng số thanh)
                 candidates.append((0, area, 0, n, n, d, 0, 0, f"{n}Ø{d}", True))
 
     # 2. Phương án kết hợp 2 thanh chủ + thanh tăng cường (chênh tối đa 4mm)
@@ -104,7 +119,7 @@ def _select_beam_longitudinal_rebar(
             if d_add > d_main or (d_main - d_add) > 4:
                 continue
 
-            # 2a. Đặt chung HÀNG 1 (ví dụ: 2Ø20 + 1Ø18 đặt chung hàng 1: Ø20 - Ø18 - Ø20)
+            # 2a. Đặt chung HÀNG 1
             for n_add in (1, 2):
                 if _fits_single_layer(2, d_main, n_add, d_add, b_mm, is_top):
                     area = get_rebar_area_mm2(d_main, 2) + get_rebar_area_mm2(d_add, n_add)
@@ -113,7 +128,7 @@ def _select_beam_longitudinal_rebar(
                             (0, area, 1, 2 + n_add, 2, d_main, n_add, d_add, f"2Ø{d_main}+{n_add}Ø{d_add}", True)
                         )
 
-            # 2b. Tách HÀNG 2 đối xứng (bắt buộc n_add >= 2, trùng trục đứng với hàng 1)
+            # 2b. Tách HÀNG 2 đối xứng
             for n_main in (2, 3):
                 if not _fits_single_layer(n_main, d_main, 0, 0, b_mm, is_top):
                     continue
@@ -177,7 +192,6 @@ def _design_beam_section_flexure(
 
     alpha_m = (moment_kNm * 1e6) / (Rb_MPa * b_mm * (h0_mm ** 2))
     if alpha_m > alpha_R:
-        # Giữ tối thiểu 2Ø16 hiển thị sơ đồ cấu tạo nhưng đánh dấu KHÔNG ĐẠT rõ ràng
         return BeamFlexureDesign(
             location=location,
             moment_kNm=round(moment_kNm, 2),
@@ -202,7 +216,6 @@ def _design_beam_section_flexure(
 
     n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
 
-    # Nếu bố trí 2 lớp, tính kiểm tra lại với h0 thực tế giảm 25mm do trọng tâm thép dịch vào trong
     if not in_l1:
         h0_2l = float(h_mm - (a_mm + 22))
         alpha_2l = (moment_kNm * 1e6) / (Rb_MPa * b_mm * (h0_2l ** 2))
@@ -340,6 +353,193 @@ def _design_beam_shear(
     )
 
 
+def _design_beam_torsion(
+    T_max_kNm: float,
+    V_max_kN: float,
+    b_mm: int,
+    h_mm: int,
+    Rb_MPa: float,
+    Rbt_MPa: float,
+    Rs_MPa: float,
+    Rsw_MPa: float,
+    shear_res: BeamShearDesign,
+    context_note: str = "",
+) -> Tuple[BeamTorsionDesign, BeamShearDesign]:
+    """
+    Kiểm tra xoắn & cắt-xoắn đồng thời cho dầm biên đỡ ban công công-xôn theo Mục 8.1.4 - TCVN 5574:2018:
+    - Kiểm tra nén vỡ dải bê tông giữa các vết nứt xoắn: T / (0.1*Rb*b^2*h) + V / (0.3*Rb*b*h0) <= 1.0
+    - Nếu T > 0.25 * T_crc: tính đai kín chịu cắt + xoắn đồng thời và thép dọc chu vi (sườn giữa).
+    """
+    t_val = max(0.0, float(T_max_kNm))
+    b_min = float(min(b_mm, h_mm))
+    h_max = float(max(b_mm, h_mm))
+    cover = float(MIN_CONCRETE_COVER_MM["beam"])
+    h0_mm = float(h_mm - cover - 18.0)
+
+    T_crush_kNm = round(0.1 * Rb_MPa * (b_min ** 2) * h_max / 1e6, 2)
+    W_t_mm3 = 0.5 * (b_min ** 2) * (h_max - b_min / 3.0)
+    T_crack_kNm = round(Rbt_MPa * W_t_mm3 / 1e6, 2)
+
+    if t_val <= 1e-4:
+        return (
+            BeamTorsionDesign(
+                T_max_kNm=0.0,
+                T_limit_crush_kNm=T_crush_kNm,
+                T_crack_kNm=T_crack_kNm,
+                needs_torsion_rebar=False,
+                ok=True,
+                note="Không chịu xoắn đáng kể",
+            ),
+            shear_res,
+        )
+
+    Q_crush_kN = max(shear_res.Q_limit_crush_kN, 0.3 * Rb_MPa * b_mm * h0_mm / 1000.0, 1e-6)
+    crush_ratio = round((t_val / max(T_crush_kNm, 1e-6)) + (V_max_kN / Q_crush_kN), 3)
+    prefix = f"{context_note} • " if context_note else ""
+
+    if t_val <= 0.25 * T_crack_kNm and crush_ratio <= 1.0:
+        return (
+            BeamTorsionDesign(
+                T_max_kNm=round(t_val, 2),
+                T_limit_crush_kNm=T_crush_kNm,
+                T_crack_kNm=T_crack_kNm,
+                needs_torsion_rebar=False,
+                stirrup_label_combined=shear_res.label,
+                crush_ratio=crush_ratio,
+                ok=True,
+                note=f"{prefix}T ({t_val:.2f}) ≤ 0.25·Tcrc ({0.25 * T_crack_kNm:.2f} kNm): Không cần tăng cường thép xoắn",
+            ),
+            shear_res,
+        )
+
+    b1 = max(80.0, float(b_mm) - 2.0 * (cover + 4.0))
+    h1 = max(120.0, float(h_mm) - 2.0 * (cover + 4.0))
+    u1 = 2.0 * (b1 + h1)
+
+    # Cốt đai kín (1 nhánh chu vi) & cốt dọc chịu xoắn theo mô hình dàn không gian (TCVN 5574:2018 Mục 8.1.4.2)
+    asw1_t_per_mm = (t_val * 1e6) / (1.8 * b1 * h1 * max(Rsw_MPa, 1.0))
+    Asw_t_mm2_m = round(asw1_t_per_mm * 1000.0, 1)
+    Asl_t_mm2 = round((t_val * 1e6 * u1) / (1.8 * b1 * h1 * max(Rs_MPa, 1.0)), 1)
+
+    # Chọn 2 thanh thép giá giữa sườn (>= 50% Asl_t, tối thiểu 2Ø12; phần còn lại bổ sung vào lớp trên/dưới)
+    side_d = 12
+    for d_cand in (12, 14, 16, 18, 20):
+        if get_rebar_area_mm2(d_cand, 2) >= max(0.5 * Asl_t_mm2, 226.0):
+            side_d = d_cand
+            break
+    side_lbl = f"2Ø{side_d} (sườn giữa)"
+
+    if crush_ratio > 1.0:
+        return (
+            BeamTorsionDesign(
+                T_max_kNm=round(t_val, 2),
+                T_limit_crush_kNm=T_crush_kNm,
+                T_crack_kNm=T_crack_kNm,
+                needs_torsion_rebar=True,
+                Asw_torsion_mm2_m=Asw_t_mm2_m,
+                Asl_torsion_mm2=Asl_t_mm2,
+                stirrup_label_combined="KHÔNG ĐẠT (Nén vỡ cắt-xoắn)",
+                side_rebar_label=side_lbl,
+                crush_ratio=crush_ratio,
+                ok=False,
+                note=f"{prefix}T/T0 + V/Q0 = {crush_ratio:.2f} > 1.0: Nén vỡ bê tông cắt-xoắn — cần tăng b hoặc h dầm",
+            ),
+            shear_res,
+        )
+
+    # Chọn đai kín chịu đồng thời cắt + xoắn (bước đai kín s <= min(u1/8, 150 mm))
+    s_t_max = max(100, min(int(u1 / 8.0), 150))
+    qb_min_kN = shear_res.Qb_min_kN
+    qb_max_kN = 2.5 * Rbt_MPa * b_mm * h0_mm / 1000.0
+    Mb_Nmm = 1.5 * Rbt_MPa * b_mm * (h0_mm ** 2)
+    legs = shear_res.legs
+
+    chosen_comb = None
+    for d_sw, s_sup in [(8, 150), (8, 120), (8, 100), (10, 150), (10, 120), (10, 100), (10, 80)]:
+        if s_sup > s_t_max:
+            continue
+        a1 = REBAR_CATALOG[d_sw].area_mm2
+        rem_a1_per_mm = (a1 / s_sup) - asw1_t_per_mm
+        if rem_a1_per_mm < 0.0:
+            continue
+        if V_max_kN <= qb_min_kN:
+            qu_rem = max(shear_res.Qu_capacity_kN, qb_min_kN)
+            chosen_comb = (d_sw, s_sup, round(qu_rem, 2))
+            break
+        q_sw_rem = Rsw_MPa * (legs * rem_a1_per_mm)
+        if q_sw_rem < 0.25 * Rbt_MPa * b_mm:
+            continue
+        c_opt = math.sqrt(Mb_Nmm / (0.75 * q_sw_rem))
+        c_val = max(h0_mm, min(2.0 * h0_mm, c_opt))
+        Qb_kN = max(qb_min_kN, min(qb_max_kN, (Mb_Nmm / c_val) / 1000.0))
+        Qsw_kN = (0.75 * q_sw_rem * c_val) / 1000.0
+        Qu_kN = round(Qb_kN + Qsw_kN, 2)
+        if Qu_kN >= V_max_kN:
+            chosen_comb = (d_sw, s_sup, Qu_kN)
+            break
+
+    if chosen_comb is None:
+        return (
+            BeamTorsionDesign(
+                T_max_kNm=round(t_val, 2),
+                T_limit_crush_kNm=T_crush_kNm,
+                T_crack_kNm=T_crack_kNm,
+                needs_torsion_rebar=True,
+                Asw_torsion_mm2_m=Asw_t_mm2_m,
+                Asl_torsion_mm2=Asl_t_mm2,
+                stirrup_label_combined="Ø10a80 (KHÔNG ĐẠT)",
+                side_rebar_label=side_lbl,
+                crush_ratio=crush_ratio,
+                ok=False,
+                note=f"{prefix}Cắt + xoắn vượt khả năng đai kín Ø10a80 — cần tăng tiết diện dầm",
+            ),
+            shear_res,
+        )
+
+    d_c, s_c, qu_c = chosen_comb
+    s_mid_c = min(max(s_c, 150), s_t_max + 50, 200)
+    comb_lbl = f"Ø{d_c}a{s_c}/{s_mid_c}"
+
+    # Nâng cấp cốt đai của dầm nếu yêu cầu đai kín xoắn chặt hơn đai cắt đơn thuần
+    cur_dens = REBAR_CATALOG[shear_res.stirrup_diam_mm].area_mm2 / max(shear_res.s_support_mm, 1)
+    new_dens = REBAR_CATALOG[d_c].area_mm2 / max(s_c, 1)
+    updated_shear = shear_res
+    if new_dens > cur_dens + 1e-6 or s_c < shear_res.s_support_mm:
+        updated_shear = BeamShearDesign(
+            V_max_kN=shear_res.V_max_kN,
+            Q_limit_crush_kN=shear_res.Q_limit_crush_kN,
+            Qb_min_kN=shear_res.Qb_min_kN,
+            stirrup_diam_mm=d_c,
+            legs=legs,
+            s_support_mm=s_c,
+            s_midspan_mm=s_mid_c,
+            Qu_capacity_kN=qu_c,
+            label=f"{comb_lbl} (đai kín)",
+            ok=True,
+            note=f"Đã tăng cường đai kín chịu đồng thời cắt + xoắn (T={t_val:.1f} kNm)",
+        )
+
+    return (
+        BeamTorsionDesign(
+            T_max_kNm=round(t_val, 2),
+            T_limit_crush_kNm=T_crush_kNm,
+            T_crack_kNm=T_crack_kNm,
+            needs_torsion_rebar=True,
+            Asw_torsion_mm2_m=Asw_t_mm2_m,
+            Asl_torsion_mm2=Asl_t_mm2,
+            stirrup_label_combined=f"{comb_lbl} (đai kín 135°)",
+            side_rebar_label=side_lbl,
+            crush_ratio=crush_ratio,
+            ok=True,
+            note=(
+                f"{prefix}Đạt cắt-xoắn (T/T0+V/Q0={crush_ratio:.2f} ≤ 1.0) • "
+                f"Đai kín {comb_lbl}, bổ sung {side_lbl} (tổng Asl,T={Asl_t_mm2:.0f} mm²)"
+            ),
+        ),
+        updated_shear,
+    )
+
+
 def design_beam(
     beam_id: str,
     story_name: str,
@@ -353,8 +553,10 @@ def design_beam(
     concrete_grade: str,
     main_rebar_grade: str,
     stirrup_rebar_grade: str,
+    T_max_kNm: float = 0.0,
+    torsion_note_context: str = "",
 ) -> BeamDesignResult:
-    """Thiết kế trọn bộ cốt thép dọc (gối trái, nhịp, gối phải) và cốt thép đai cho 1 dầm."""
+    """Thiết kế trọn bộ cốt thép dọc (gối trái, nhịp, gối phải), cốt thép đai & kiểm tra xoắn cho 1 dầm."""
     conc = get_concrete(concrete_grade)
     r_main = get_rebar(main_rebar_grade)
     r_stir = get_rebar(stirrup_rebar_grade)
@@ -370,8 +572,20 @@ def design_beam(
         "Gối phải", M_right_neg_kNm, b_mm, h_mm, conc.Rb, r_main.Rs, alpha_r, is_top=True
     )
     shear = _design_beam_shear(V_max_kN, b_mm, h_mm, conc.Rb, conc.Rbt, r_stir.Rsw)
+    torsion, shear = _design_beam_torsion(
+        T_max_kNm=T_max_kNm,
+        V_max_kN=V_max_kN,
+        b_mm=b_mm,
+        h_mm=h_mm,
+        Rb_MPa=conc.Rb,
+        Rbt_MPa=conc.Rbt,
+        Rs_MPa=r_main.Rs,
+        Rsw_MPa=r_stir.Rsw,
+        shear_res=shear,
+        context_note=torsion_note_context,
+    )
 
-    all_ok = all([top_left.ok, bot_mid.ok, top_right.ok, shear.ok])
+    all_ok = all([top_left.ok, bot_mid.ok, top_right.ok, shear.ok, torsion.ok])
     return BeamDesignResult(
         beam_id=beam_id,
         story_name=story_name,
@@ -383,4 +597,5 @@ def design_beam(
         top_right=top_right,
         shear=shear,
         overall_status="ĐẠT" if all_ok else "KHÔNG ĐẠT",
+        torsion=torsion,
     )

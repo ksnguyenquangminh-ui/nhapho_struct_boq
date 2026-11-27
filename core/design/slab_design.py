@@ -1,4 +1,4 @@
-"""Tính toán, bố trí cốt thép bản sàn (TCVN 5574:2018) và kiểm tra độ võng (TCVN 2737:2023)."""
+"""Tính toán, bố trí cốt thép bản sàn (TCVN 5574:2018) và kiểm tra độ võng (TCVN 2737:2023) — Đồng bộ γ_n."""
 
 import math
 from dataclasses import asdict, dataclass
@@ -54,6 +54,7 @@ class SlabDesignResult:
     allow_deflection_mm: float
     deflection_ok: bool
     overall_status: str
+    gamma_n: float = 1.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -88,7 +89,6 @@ def _select_slab_rebar(
         _, best_d, best_s, best_as = candidates[0]
         return best_d, best_s, best_as, f"Ø{best_d}a{best_s}"
 
-    # Nếu quá lớn vượt quá D12a100
     max_d = diams[-1]
     min_s = valid_spacings[-1]
     max_as = get_slab_rebar_area_mm2_per_m(max_d, min_s)
@@ -106,7 +106,7 @@ def _design_strip_1m(
 ) -> StripRebarDesign:
     """Tính cốt thép cho dải bản rộng b = 1000 mm theo TCVN 5574:2018."""
     b_mm = 1000.0
-    mu_min = 0.001  # Hàm lượng cốt thép tối thiểu 0.1% cho bản sàn (TCVN 5574:2018)
+    mu_min = 0.001
     as_min = round(mu_min * b_mm * h0_mm, 1)
 
     if moment_kNm_m <= 0.001 or is_constructive_only:
@@ -170,35 +170,28 @@ def _estimate_deflection_mm(
     edge_condition: str,
     slab_type: str,
 ) -> Tuple[float, float, bool]:
-    """
-    Ước tính độ võng dài hạn kể đến suy giảm độ cứng do nứt & từ biến (B_eff ≈ 0.35 * Eb * I0)
-    và so sánh với giới hạn [f/L] theo Phụ lục G - TCVN 2737:2023.
-    """
+    """Ước tính độ võng dài hạn kể suy giảm độ cứng sau nứt (B_eff ≈ 0.35·Eb·I0) theo Phụ lục G - TCVN 2737:2023."""
     b_mm = 1000.0
     I0_mm4 = b_mm * (thickness_mm ** 3) / 12.0
-    B_eff_Nmm2 = 0.35 * Eb_MPa * I0_mm4  # Độ cứng uốn quy đổi sau nứt & từ biến
+    B_eff_Nmm2 = 0.35 * Eb_MPa * I0_mm4
 
     L_mm = l1_m * 1000.0
-    q_N_mm = q_std_kN_m2  # 1 kN/m2 trên dải 1m = 1 N/mm
+    q_N_mm = q_std_kN_m2
 
     if edge_condition == "cong_xon":
-        # Công xôn: f = q*L^4 / (8 * B)
         f_mm = (q_N_mm * (L_mm ** 4)) / (8.0 * B_eff_Nmm2)
         allow_mm = (2.0 * L_mm) * DEFLECTION_LIMITS["cong_xon_ban_cong"]
     else:
-        # Hệ số độ võng đàn hồi phụ thuộc điều kiện biên & làm việc 1/2 phương
         if edge_condition == "4_khop":
             k_def = 5.0 / 384.0
         elif edge_condition == "2_ngam_ke":
             k_def = 2.0 / 384.0
-        else:  # 4_ngam hoặc 3_ngam_1_khop
+        else:
             k_def = 1.2 / 384.0
 
-        # Giảm độ võng khi làm việc 2 phương
         two_way_factor = 0.65 if slab_type == "Sàn 2 phương" else 1.0
         f_mm = two_way_factor * k_def * (q_N_mm * (L_mm ** 4)) / B_eff_Nmm2
 
-        # Giới hạn độ võng theo Phụ lục G - TCVN 2737:2023
         if l1_m <= 1.0:
             ratio_lim = DEFLECTION_LIMITS["san_dam_L_le_1m"]
         elif l1_m <= 3.0:
@@ -219,30 +212,39 @@ def design_slab_panel(
     finishing_layers: List[SlabLayer] | None = None,
     partition_load_kN_m2: float = 0.0,
     cantilever_edge_line_load_kN_m: float = 0.0,
+    extra_dead_kN_m2: float = 0.0,
+    qk_override_kN_m2: float | None = None,
+    gamma_n: float = 1.0,
 ) -> SlabDesignResult:
-    """Chạy trọn bộ tính tải -> nội lực -> thép sàn -> kiểm tra võng cho 1 ô sàn."""
+    """Chạy trọn bộ tính tải (có γ_n cho ULS, không nhân γ_n cho SLS) -> nội lực -> thép sàn -> kiểm tra võng."""
     conc = get_concrete(concrete_grade)
     rebar = get_rebar(rebar_grade)
     alpha_r = calc_alpha_R(rebar.name)
+    gn = max(0.5, float(gamma_n))
 
     loads = calc_slab_loads(
         thickness_mm=panel.thickness_mm,
         usage_code=panel.usage,
         finishing_layers=finishing_layers,
         partition_load_kN_m2=partition_load_kN_m2,
+        extra_dead_kN_m2=extra_dead_kN_m2,
+        qk_override_kN_m2=qk_override_kN_m2,
     )
+
+    q_des_eff = round(loads["total_design_kN_m2"] * gn, 3)
+    cant_eff = round(cantilever_edge_line_load_kN_m * gn, 3)
 
     forces = analyze_slab_panel(
         lx_m=panel.lx_m,
         ly_m=panel.ly_m,
-        q_design_kN_m2=loads["total_design_kN_m2"],
+        q_design_kN_m2=q_des_eff,
         edge_condition=panel.edge_condition,
-        cantilever_edge_line_load_kN_m=cantilever_edge_line_load_kN_m,
+        cantilever_edge_line_load_kN_m=cant_eff,
     )
 
     cover = MIN_CONCRETE_COVER_MM["slab"]
-    h0_short = float(panel.thickness_mm - cover - 5)   # Lớp ngoài (phương ngắn, giả thiết Ø10)
-    h0_long = float(panel.thickness_mm - cover - 15)   # Lớp trong (phương dài)
+    h0_short = float(panel.thickness_mm - cover - 5)
+    h0_long = float(panel.thickness_mm - cover - 15)
 
     bot_short = _design_strip_1m(
         forces.M1_span_kNm_m,
@@ -307,7 +309,7 @@ def design_slab_panel(
         thickness_mm=panel.thickness_mm,
         edge_condition=panel.edge_condition,
         q_std_kN_m2=loads["total_std_kN_m2"],
-        q_design_kN_m2=loads["total_design_kN_m2"],
+        q_design_kN_m2=q_des_eff,
         forces=forces,
         bot_short=bot_short,
         bot_long=bot_long,
@@ -317,4 +319,5 @@ def design_slab_panel(
         allow_deflection_mm=f_allow,
         deflection_ok=defl_ok,
         overall_status=status,
+        gamma_n=round(gn, 3),
     )

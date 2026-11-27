@@ -687,7 +687,7 @@ def generate_project_bbs_items(
 
         calc_span_mm = int(round(float(st_r.get("calc_span_m", 3.6) or 3.6) * 1000))
         fw_mm = int(round(float(sw.flight_width_m or 1.05) * 1000))
-        lw_mm = int(round(float(sw.landing_width_m or 1.10) * 1000))
+        lw_mm = 0 if (st_code == "1_ve_thang" or n_land_per_st == 0) else int(round(float(sw.landing_width_m or 1.10) * 1000))
         well_mm = int(round(float(st_r.get("well_width_m", 2.4) or 2.4) * 1000))
         waist_mm = int(sw.waist_mm or 120)
         dcn_h_mm = int(st_r.get("landing_beam_h_mm", sw.landing_beam_h_mm or 300))
@@ -757,14 +757,17 @@ def generate_project_bbs_items(
         # Dầm chiếu nghỉ (nếu dạng thang có DCN: 1 DCN/tầng cho U/L, 2 DCN/tầng cho 3 vế)
         if has_dcn_st and n_land_per_st > 0:
             n_dcn_tot = n_stories_st * n_land_per_st
+            n_dt, d_dt = _extract_n_diam(st_r.get("landing_beam_top", ""), 2, 16)
+            n_db, d_db = _extract_n_diam(st_r.get("landing_beam_bot", ""), 2, 16)
+            sd_dcn, s_dcn_sup, _ = parse_stirrup_label(st_r.get("landing_beam_stirrup", ""), 8, 150, 150)
             _add(
                 "Cầu thang",
                 f"Dầm chiếu nghỉ DCN (200×{dcn_h_mm})",
-                "Thép dọc trên/dưới DCN (4Ø16)",
-                16,
+                f"Thép dọc trên DCN ({n_dt}Ø{d_dt})",
+                d_dt,
                 "U_HOOK_2",
                 {"a": well_mm + 200, "b": max(180, dcn_h_mm - 70), "c": max(180, dcn_h_mm - 70)},
-                4,
+                n_dt,
                 n_dcn_tot,
                 src,
                 g_main,
@@ -772,15 +775,81 @@ def generate_project_bbs_items(
             _add(
                 "Cầu thang",
                 f"Dầm chiếu nghỉ DCN (200×{dcn_h_mm})",
-                "Thép đai DCN (Ø8a150)",
-                8,
+                f"Thép dọc dưới DCN ({n_db}Ø{d_db})",
+                d_db,
+                "U_HOOK_2",
+                {"a": well_mm + 200, "b": max(180, dcn_h_mm - 70), "c": max(180, dcn_h_mm - 70)},
+                n_db,
+                n_dcn_tot,
+                src,
+                g_main,
+            )
+            _add(
+                "Cầu thang",
+                f"Dầm chiếu nghỉ DCN (200×{dcn_h_mm})",
+                f"Thép đai DCN (Ø{sd_dcn}a{s_dcn_sup})",
+                sd_dcn,
                 "STIRRUP_135",
                 {"a": 150, "b": max(150, dcn_h_mm - 50)},
-                int(math.ceil(well_mm / 150.0)) + 1,
+                int(math.ceil(well_mm / max(80, s_dcn_sup))) + 1,
                 n_dcn_tot,
                 src,
                 g_stir,
             )
+
+    # --- BỔ SUNG: Thép dọc sườn xoắn dầm biên ban công ---
+    for br in (results.beam_results or []):
+        tor = br.get("torsion") or {}
+        if not tor.get("needs_torsion_rebar"):
+            continue
+        side_lbl = str(tor.get("side_rebar_label") or "")
+        n_sd, d_sd = _extract_n_diam(side_lbl, 2, 12)
+        span_mm_t = int(round(float(br.get("span_m", 4.0) or 4.0) * 1000))
+        _add(
+            "Dầm",
+            f"{br.get('beam_id', 'DC')} ({br.get('story_name', '')})",
+            f"Thép giá sườn xoắn ({n_sd}Ø{d_sd})",
+            d_sd,
+            "U_HOOK_2",
+            {"a": span_mm_t + 300, "b": 150, "c": 150},
+            n_sd,
+            1,
+            br.get("rebar_source", "🤖 Mặc định"),
+            g_main,
+        )
+
+    # --- BỔ SUNG: Cấu kiện phụ (Lanh tô & Bể ngầm BTCT) ---
+    for aux in (results.aux_results or []):
+        kind = aux.get("kind")
+        if kind == "lintel":
+            lt_id = str(aux.get("lintel_id", "LT-1"))
+            lt_b = int(aux.get("b_mm", 200) or 200)
+            lt_h = int(aux.get("h_mm", 200) or 200)
+            lt_L = int(round(float(aux.get("calc_span_m", 1.6) or 1.6) * 1000)) + 200
+            n_lb, d_lb = _extract_n_diam(str(aux.get("bot_rebar", "")), 2, 12)
+            n_lt, d_lt = _extract_n_diam(str(aux.get("top_rebar", "")), 2, 10)
+            sd_l, sp_l, _ = parse_stirrup_label(str(aux.get("stirrup", "")), 6, 150, 150)
+            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép dưới lanh tô ({n_lb}Ø{d_lb})", d_lb, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lb, 1, "🤖 Mặc định", g_main)
+            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép trên lanh tô ({n_lt}Ø{d_lt})", d_lt, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lt, 1, "🤖 Mặc định", g_main)
+            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép đai lanh tô (Ø{sd_l}a{sp_l})", sd_l, "STIRRUP_135", {"a": max(80, lt_b - 40), "b": max(80, lt_h - 40)}, int(math.ceil(lt_L / max(80, sp_l))) + 1, 1, "🤖 Mặc định", g_stir)
+        elif kind == "tank":
+            tk_name = str(aux.get("tank_type", "Bể ngầm BTCT"))
+            tL = int(round(float(aux.get("inner_L_m", 2.6) or 2.6) * 1000))
+            tB = int(round(float(aux.get("inner_B_m", 1.6) or 1.6) * 1000))
+            tH = int(round(float(aux.get("inner_H_m", 1.6) or 1.6) * 1000))
+            wt = int(aux.get("wall_thick_mm", 200) or 200)
+            perim = 2 * (tL + tB + 2 * wt)
+            d_w, s_w = 10, 150
+            m_w = re.search(r"Ø(\d+)a(\d+)", str(aux.get("wall_rebar_label", "")))
+            if m_w:
+                d_w, s_w = int(m_w.group(1)), int(m_w.group(2))
+            d_b, s_b = 10, 150
+            m_b = re.search(r"Ø(\d+)a(\d+)", str(aux.get("bottom_rebar_label", "")))
+            if m_b:
+                d_b, s_b = int(m_b.group(1)), int(m_b.group(2))
+            _add("Cấu kiện phụ", tk_name, f"Thép đứng thành bể 2 lớp (Ø{d_w}a{s_w})", d_w, "U_HOOK_2", {"a": tH + 400, "b": 250, "c": 250}, int(math.ceil(perim / max(80, s_w))) * 2, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép ngang thành bể 2 lớp (Ø{d_w}a{s_w})", d_w, "U_HOOK_2", {"a": tL + 2 * wt, "b": 200, "c": 200}, int(math.ceil(tH / max(80, s_w))) * 4, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", tk_name, f"Thép đáy & nắp bể 2 lớp (Ø{d_b}a{s_b})", d_b, "U_HOOK_2", {"a": tL + 2 * wt, "b": 150, "c": 150}, int(math.ceil((tB + 2 * wt) / max(80, s_b))) * 4, 1, "🤖 Mặc định", g_slab)
 
     return items
 

@@ -187,6 +187,8 @@ def render() -> None:
         missing.append("Cột khung")
     if not results.foundation_results:
         missing.append("Móng")
+    if info.stairwell.enabled and not results.stair_results:
+        missing.append("Cầu thang")
     if missing:
         st.info(
             f"💡 Các cấu kiện chưa chạy thiết kế ở Bước 4 ({', '.join(missing)}) sẽ được bóc tách "

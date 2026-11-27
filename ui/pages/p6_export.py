@@ -12,12 +12,13 @@ from typing import Any, List
 import streamlit as st
 
 from core.boq import BOQSettings
+from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
 from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
 from core.loads.dead_live_load import get_default_finishing_layers
+from core.rebar_bbs_generator import export_bbs_cutting_excel_bytes, generate_project_bbs_items
 from exporters.dxf_sketch_exporter import export_sketches_to_dxf_bytes
 from exporters.excel_boq_exporter import export_boq_to_excel_bytes
 from exporters.word_report_exporter import export_report_to_word_bytes
-from core.rebar_bbs_generator import export_bbs_cutting_excel_bytes, generate_project_bbs_items
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 from ui.pages.p5_boq import compute_boq_sync_sig
@@ -41,6 +42,47 @@ def _compute_model_sig(info: ProjectInfo, layers: List[Any]) -> str:
     return hashlib.md5(payload.encode("utf-8")).hexdigest()
 
 
+def _compute_structural_sig(info: ProjectInfo, layers: List[Any]) -> str:
+    """Chữ ký hình học & tải trọng khớp 100% với _compute_structural_model_sig ở Bước 3."""
+    info_dict = info.to_dict()
+    for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
+        info_dict.pop(meta_k, None)
+    layer_sig = (
+        [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in layers]
+        if layers is not None
+        else []
+    )
+    payload = {
+        "project": info_dict,
+        "layers": layer_sig,
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.md5(raw).hexdigest()
+
+
+def _compute_stairwell_sync_sig(sw: Any) -> str:
+    """Chữ ký thông số cầu thang khớp 100% với _compute_stairwell_sync_sig ở Bước 4."""
+    payload = (
+        bool(sw.enabled),
+        str(getattr(sw, "stair_type_code", "2_ve_chu_U")),
+        int(sw.bay_ix),
+        int(sw.bay_iy),
+        bool(sw.full_bay),
+        str(sw.span_direction),
+        int(sw.start_story_index),
+        int(sw.end_story_index),
+        int(sw.num_steps),
+        float(sw.tread_mm),
+        int(sw.waist_mm),
+        float(sw.flight_width_m),
+        float(sw.landing_width_m),
+        int(sw.landing_beam_h_mm),
+        int(getattr(sw, "flight1_steps", 12)),
+        int(getattr(sw, "middle_flight_steps", 3)),
+    )
+    return hashlib.md5(str(payload).encode("utf-8")).hexdigest()
+
+
 def render() -> None:
     info: ProjectInfo = st.session_state.project_info
     results: ProjectResults = st.session_state.results
@@ -55,9 +97,13 @@ def render() -> None:
         f"{info.project_name} • {info.num_stories} tầng ({info.total_floor_area_m2} m²) • {info.materials.concrete_grade}",
     )
 
-    # Cảnh báo nếu kết quả thiết kế ở Bước 4 đang cũ hơn cấu hình Tab 1 / lớp hoàn thiện Tab 2
+    # Kiểm soát đồng bộ toàn tuyến Bước 1 -> Bước 4 (tách đúng chữ ký kết cấu Bước 3 & chữ ký Thang)
     model_sig = _compute_model_sig(info, layers)
-    stale_parts = []
+    struct_sig = _compute_structural_sig(info, layers)
+    stale_parts: List[str] = []
+
+    if st.session_state.get("building_analysis") is not None and st.session_state.get("_p3_solved_sig") not in (None, struct_sig):
+        stale_parts.append("Nội lực FEM (Bước 3)")
     if results.slab_results and st.session_state.get("p4_slab_sync_sig") not in (None, model_sig):
         stale_parts.append("Bản sàn")
     if results.beam_results and st.session_state.get("p4_beam_sync_sig") not in (None, model_sig):
@@ -66,18 +112,38 @@ def render() -> None:
         stale_parts.append("Cột")
     if results.foundation_results and st.session_state.get("p4_fnd_sync_sig") not in (None, model_sig):
         stale_parts.append("Móng")
+    if info.stairwell.enabled:
+        if not results.stair_results:
+            stale_parts.append("Cầu thang (chưa tính ở Bước 4)")
+        else:
+            r0_st = results.stair_results[0]
+            if r0_st.get("_stair_sync_sig") not in (None, _compute_stairwell_sync_sig(info.stairwell)):
+                stale_parts.append("Cầu thang (đã đổi thông số Tab 1)")
+
+    allow_stale_export = True
     if stale_parts:
         st.warning(
-            f"⚠️ Các hạng mục ở Bước 4 ({', '.join(stale_parts)}) được tính trước lần chỉnh sửa Tab 1 / Tab 2 gần nhất. "
-            f"Nên chạy lại Bước 3–4 để mọi con số trong Thuyết minh Word, Excel BOQ và DXF đồng bộ tuyệt đối."
+            f"⚠️ Các hạng mục sau chưa đồng bộ với cấu hình Tab 1 / Tab 2 hiện tại: **{', '.join(stale_parts)}**. "
+            f"Nên chạy lại Bước 3–4 trước khi xuất hồ sơ chính thức để mọi con số trong Word, Excel BOQ, BBS và DXF khớp 100%."
         )
+        allow_stale_export = st.checkbox(
+            "✍️ Tôi đã biết có hạng mục chưa tính lại, vẫn mở khóa tải bản nháp",
+            value=False,
+            key=f"p6_allow_stale_{ver}",
+        )
+    export_disabled = bool(stale_parts) and not allow_stale_export
 
-    # Đảm bảo BOQReport luôn là bản mới nhất khớp với ProjectInfo + Results + BOQSettings
+    # Đảm bảo BOQReport luôn là bản mới nhất khớp với ProjectInfo + Results + BOQSettings + BBS 11.7m
     boq_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
+    sync_bbs_on = bool(st.session_state.get(f"p5_sync_bbs_chk_{ver}", True))
     expected_boq_sig = compute_boq_sync_sig(info, results, boq_cfg)
     boq_report: BOQReport | None = st.session_state.get("boq_report")
     if boq_report is None or st.session_state.get("boq_sync_sig") != expected_boq_sig:
         boq_report = aggregate_project_boq(info, results, boq_cfg)
+        if sync_bbs_on:
+            st.session_state.boq_bbs_sync_info = sync_boq_report_with_bbs(info, results, boq_report, boq_cfg)
+        else:
+            st.session_state.boq_bbs_sync_info = None
         st.session_state.boq_report = boq_report
         st.session_state.boq_sync_sig = expected_boq_sig
 
@@ -104,29 +170,63 @@ def render() -> None:
     frame_bundle = st.session_state.get("frame_bundle")
     k_ecc = float(st.session_state.get(f"prelim_k_ecc_{ver}", st.session_state.get("prelim_k_ecc", 1.25)))
 
-    # Tạo sẵn dữ liệu bytes cho 3 định dạng hồ sơ đồng bộ 100% đầu vào
-    excel_bytes = export_boq_to_excel_bytes(info, boq_report)
-    word_bytes = export_report_to_word_bytes(
-        info,
-        results,
-        boq_report,
-        frame_bundle=frame_bundle,
-        finishing_layers=layers,
-        building_analysis=full_res,
-        k_col_eccentricity=k_ecc,
-    )
-    dxf_bytes = export_sketches_to_dxf_bytes(info, results)
-    bbs_items = generate_project_bbs_items(info, results, boq_cfg.tie_beam_b_mm, boq_cfg.tie_beam_h_mm, boq_cfg.tie_beam_rebar_diam_mm)
-    bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items)
+    # Đệm bộ file xuất theo chữ ký để không dựng lại Word/Excel/DXF/ZIP ở mỗi lần rerun trên Cloud
+    export_cache_sig = hashlib.md5(
+        f"{expected_boq_sig}|{model_sig}|{id(full_res)}|{id(frame_bundle)}|{k_ecc:.4f}|{stamp}|{slug}|{int(sync_bbs_on)}".encode("utf-8")
+    ).hexdigest()
 
-    # Đóng gói file ZIP trọn bộ
-    zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"BOQ_{slug}_{stamp}.xlsx", excel_bytes)
-        zf.writestr(f"ThuyetMinh_{slug}_{stamp}.docx", word_bytes)
-        zf.writestr(f"BanVeSoDo_{slug}_{stamp}.dxf", dxf_bytes)
-        zf.writestr(f"BBS_CatThep_{slug}_{stamp}.xlsx", bbs_excel_bytes)
-    zip_bytes = zip_buf.getvalue()
+    cached_bundle = (
+        st.session_state.get("_p6_export_cache_bundle")
+        if st.session_state.get("_p6_export_cache_sig") == export_cache_sig
+        else None
+    )
+
+    if cached_bundle is None:
+        excel_bytes = export_boq_to_excel_bytes(info, boq_report)
+        word_bytes = export_report_to_word_bytes(
+            info,
+            results,
+            boq_report,
+            frame_bundle=frame_bundle,
+            finishing_layers=layers,
+            building_analysis=full_res,
+            k_col_eccentricity=k_ecc,
+        )
+        dxf_bytes = export_sketches_to_dxf_bytes(info, results)
+        bbs_items = generate_project_bbs_items(
+            info,
+            results,
+            boq_cfg.tie_beam_b_mm,
+            boq_cfg.tie_beam_h_mm,
+            boq_cfg.tie_beam_rebar_diam_mm,
+        )
+        bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items)
+
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"BOQ_{slug}_{stamp}.xlsx", excel_bytes)
+            zf.writestr(f"ThuyetMinh_{slug}_{stamp}.docx", word_bytes)
+            zf.writestr(f"BanVeSoDo_{slug}_{stamp}.dxf", dxf_bytes)
+            zf.writestr(f"BBS_CatThep_{slug}_{stamp}.xlsx", bbs_excel_bytes)
+        zip_bytes = zip_buf.getvalue()
+
+        cached_bundle = {
+            "excel_bytes": excel_bytes,
+            "word_bytes": word_bytes,
+            "dxf_bytes": dxf_bytes,
+            "bbs_excel_bytes": bbs_excel_bytes,
+            "zip_bytes": zip_bytes,
+            "n_bbs_items": len(bbs_items),
+        }
+        st.session_state._p6_export_cache_sig = export_cache_sig
+        st.session_state._p6_export_cache_bundle = cached_bundle
+
+    excel_bytes = cached_bundle["excel_bytes"]
+    word_bytes = cached_bundle["word_bytes"]
+    dxf_bytes = cached_bundle["dxf_bytes"]
+    bbs_excel_bytes = cached_bundle["bbs_excel_bytes"]
+    zip_bytes = cached_bundle["zip_bytes"]
+    n_bbs_items = cached_bundle["n_bbs_items"]
 
     c1, c2, c3 = st.columns(3)
 
@@ -143,6 +243,7 @@ def render() -> None:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
             type="primary",
+            disabled=export_disabled,
             key=f"p6_dl_xlsx_{ver}",
         )
 
@@ -159,6 +260,7 @@ def render() -> None:
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             use_container_width=True,
             type="primary",
+            disabled=export_disabled,
             key=f"p6_dl_docx_{ver}",
         )
 
@@ -175,16 +277,18 @@ def render() -> None:
             mime="application/dxf",
             use_container_width=True,
             type="primary",
+            disabled=export_disabled,
             key=f"p6_dl_dxf_{ver}",
         )
 
     st.divider()
     st.download_button(
-        label=f"✂️ Tải Bảng Thống kê Số hiệu (BBS) & Detail Cắt thép 11.7m ({len(bbs_items)} số hiệu SH) (.xlsx)",
+        label=f"✂️ Tải Bảng Thống kê Số hiệu (BBS) & Detail Cắt thép 11.7m ({n_bbs_items} số hiệu SH) (.xlsx)",
         data=bbs_excel_bytes,
         file_name=f"BBS_CatThep_{slug}_{stamp}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
+        disabled=export_disabled,
         key=f"p6_dl_bbs_{ver}",
     )
     st.download_button(
@@ -193,5 +297,6 @@ def render() -> None:
         file_name=f"HoSoKetCau_{slug}_{stamp}.zip",
         mime="application/zip",
         use_container_width=True,
+        disabled=export_disabled,
         key=f"p6_dl_zip_{ver}",
     )

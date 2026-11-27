@@ -1,4 +1,4 @@
-"""Bộ giải khung phẳng 2D theo phương pháp phần tử hữu hạn (độ cứng trực tiếp FEM)."""
+"""Bộ giải khung phẳng 2D theo phương pháp phần tử hữu hạn (độ cứng trực tiếp FEM) — Hỗ trợ UDL & Lực tập trung trên thanh."""
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
@@ -74,7 +74,7 @@ class FrameSolution:
 def _local_stiffness_matrix(E: float, A: float, I: float, L: float) -> np.ndarray:
     ea_l = E * A / L
     ei_l3 = E * I / (L ** 3)
-    k = np.array(
+    return np.array(
         [
             [ea_l, 0.0, 0.0, -ea_l, 0.0, 0.0],
             [0.0, 12 * ei_l3, 6 * ei_l3 * L, 0.0, -12 * ei_l3, 6 * ei_l3 * L],
@@ -85,7 +85,6 @@ def _local_stiffness_matrix(E: float, A: float, I: float, L: float) -> np.ndarra
         ],
         dtype=float,
     )
-    return k
 
 
 def _transformation_matrix(c: float, s: float) -> np.ndarray:
@@ -97,11 +96,7 @@ def _transformation_matrix(c: float, s: float) -> np.ndarray:
 
 
 def _fixed_end_forces_local(w_perp_down: float, w_axial: float, L: float) -> np.ndarray:
-    """
-    Lực đầu phần tử ngàm cứng trong hệ tọa độ địa phương.
-    - w_perp_down > 0: tải phân bố hướng ngược chiều +y địa phương (hướng xuống với dầm ngang).
-    - w_axial > 0: tải phân bố dọc trục theo chiều +x địa phương.
-    """
+    """Lực đầu phần tử ngàm cứng cho tải phân bố đều (UDL) trong hệ tọa độ địa phương."""
     return np.array(
         [
             -w_axial * L / 2.0,
@@ -115,6 +110,28 @@ def _fixed_end_forces_local(w_perp_down: float, w_axial: float, L: float) -> np.
     )
 
 
+def _fixed_end_forces_point_local(p_perp_down: float, p_axial: float, a: float, L: float) -> np.ndarray:
+    """
+    Lực đầu phần tử ngàm cứng cho lực tập trung đặt tại khoảng cách a từ nút i (b = L - a):
+    - Vi = P * b^2 * (3a + b) / L^3; Mi = +P * a * b^2 / L^2
+    - Vj = P * a^2 * (a + 3b) / L^3; Mj = -P * a^2 * b / L^2
+    """
+    b = L - a
+    L2 = L * L
+    L3 = L2 * L
+    return np.array(
+        [
+            -p_axial * b / L,
+            p_perp_down * (b * b) * (3.0 * a + b) / L3,
+            p_perp_down * a * (b * b) / L2,
+            -p_axial * a / L,
+            p_perp_down * (a * a) * (a + 3.0 * b) / L3,
+            -p_perp_down * (a * a) * b / L2,
+        ],
+        dtype=float,
+    )
+
+
 def solve_frame_2d(
     nodes: List[FrameNode],
     members: List[FrameMember],
@@ -122,11 +139,13 @@ def solve_frame_2d(
     member_udls: Dict[str, float] | None = None,
     combo_code: str = "CASE",
     n_samples: int = 21,
+    member_point_loads: Dict[str, List[Tuple[float, float]]] | None = None,
 ) -> FrameSolution:
     """
     Giải hệ khung phẳng 2D bằng phương pháp độ cứng trực tiếp.
-    - nodal_loads: {node_id: (Fx_kN, Fy_kN, Mz_kNm)} trong hệ tọa độ tổng thể (+X phải, +Y lên, +Mz ngược kim đồng hồ).
-    - member_udls: {member_id: w_kN_m} tải phân bố đều thẳng đứng hướng xuống (-Y tổng thể).
+    - nodal_loads: {node_id: (Fx_kN, Fy_kN, Mz_kNm)} (+X phải, +Y lên, +Mz ngược kim đồng hồ).
+    - member_udls: {member_id: w_kN_m} tải phân bố đều thẳng đứng hướng xuống (-Y).
+    - member_point_loads: {member_id: [(a_m, P_kN_down), ...]} tải tập trung hướng xuống (-Y) tại vị trí a_m từ nút i.
     """
     node_map = {n.id: idx for idx, n in enumerate(nodes)}
     n_nodes = len(nodes)
@@ -135,7 +154,6 @@ def solve_frame_2d(
     K_global = np.zeros((n_dof, n_dof), dtype=float)
     F_global = np.zeros(n_dof, dtype=float)
 
-    # Đặt tải trọng nút
     for nid, (fx, fy, mz) in nodal_loads.items():
         idx = node_map[nid]
         F_global[3 * idx + 0] += fx
@@ -158,10 +176,20 @@ def solve_frame_2d(
         k_glob = T.T @ k_loc @ T
 
         w_global_down = member_udls.get(m.id, m.udl_kN_m) if member_udls is not None else m.udl_kN_m
-        # Chiếu tải thẳng đứng xuống (-Y) sang hệ địa phương
         w_perp_down = w_global_down * c
         w_axial = -w_global_down * s
         f_fix_loc = _fixed_end_forces_local(w_perp_down, w_axial, L)
+
+        loc_pts: List[Tuple[float, float, float]] = []
+        raw_pts = member_point_loads.get(m.id, []) if member_point_loads is not None else []
+        for a_m, p_down in raw_pts:
+            if abs(p_down) <= 1e-9 or not (0.0 < a_m < L):
+                continue
+            p_perp = p_down * c
+            p_ax = -p_down * s
+            f_fix_loc = f_fix_loc + _fixed_end_forces_point_local(p_perp, p_ax, float(a_m), L)
+            loc_pts.append((float(a_m), float(p_perp), float(p_ax)))
+
         f_eq_glob = -(T.T @ f_fix_loc)
 
         idx_i = node_map[m.node_i]
@@ -180,9 +208,8 @@ def solve_frame_2d(
             for b in range(6):
                 K_global[dofs[a], dofs[b]] += k_glob[a, b]
 
-        elem_cache.append((m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, dofs))
+        elem_cache.append((m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, w_axial, loc_pts, dofs))
 
-    # Phân tách bậc tự do tự do và bị ngàm
     fixed_dofs = []
     for idx, n in enumerate(nodes):
         for k_dir in range(3):
@@ -197,7 +224,6 @@ def solve_frame_2d(
         F_f = F_global[free_dofs]
         U[free_dofs] = np.linalg.solve(K_ff, F_f)
 
-    # Phản lực gối tựa tại các nút bị ràng buộc
     R_vec = K_global @ U - F_global
     displacements: Dict[int, Tuple[float, float, float]] = {}
     reactions: Dict[int, Tuple[float, float, float]] = {}
@@ -214,22 +240,41 @@ def solve_frame_2d(
                 round(float(R_vec[3 * idx + 2]), 2),
             )
 
-    # Trích xuất nội lực chi tiết từng phần tử
     member_forces: Dict[str, MemberForceResult] = {}
-    for m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, dofs in elem_cache:
+    for m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, w_axial, loc_pts, dofs in elem_cache:
         u_e_glob = U[dofs]
         f_loc = k_loc @ (T @ u_e_glob) + f_fix_loc
 
-        # Nội lực tại các điểm lấy mẫu dọc phần tử
-        xs = np.linspace(0.0, L, n_samples)
-        N_i = float(f_loc[0])          # > 0 là nén
+        N_i = float(f_loc[0])
         N_j = float(-f_loc[3])
         V_i = float(f_loc[1])
         M_i_end = float(f_loc[2])
 
-        M_vals = [-M_i_end + V_i * x - 0.5 * w_perp_down * (x ** 2) for x in xs]
-        V_vals = [V_i - w_perp_down * x for x in xs]
-        N_vals = [N_i + (N_j - N_i) * (x / L) for x in xs]
+        if not loc_pts:
+            xs = [float(x) for x in np.linspace(0.0, L, n_samples)]
+            M_vals = [-M_i_end + V_i * x - 0.5 * w_perp_down * (x ** 2) for x in xs]
+            V_vals = [V_i - w_perp_down * x for x in xs]
+            N_vals = [N_i + (N_j - N_i) * (x / L) for x in xs]
+        else:
+            raw_xs = [float(x) for x in np.linspace(0.0, L, n_samples)]
+            for a_m, _, _ in loc_pts:
+                raw_xs.extend([max(0.0, a_m - 1e-6), a_m, min(L, a_m + 1e-6)])
+            xs = sorted(raw_xs)
+            M_vals = []
+            V_vals = []
+            N_vals = []
+            for x in xs:
+                mx = -M_i_end + V_i * x - 0.5 * w_perp_down * (x ** 2)
+                vx = V_i - w_perp_down * x
+                nx = N_i + w_axial * x
+                for a_m, p_perp, p_ax in loc_pts:
+                    if x > a_m:
+                        mx -= p_perp * (x - a_m)
+                        vx -= p_perp
+                        nx += p_ax
+                M_vals.append(mx)
+                V_vals.append(vx)
+                N_vals.append(nx)
 
         member_forces[m.id] = MemberForceResult(
             member_id=m.id,

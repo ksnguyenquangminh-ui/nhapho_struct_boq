@@ -1,4 +1,4 @@
-﻿"""Điểm khởi chạy chính của ứng dụng Web Thiết kế Kết cấu & BOQ Nhà phố (< 7 tầng) — Nạp lười theo trang."""
+"""Điểm khởi chạy chính của ứng dụng Web Thiết kế Kết cấu & BOQ Nhà phố (< 7 tầng) — Nạp lười theo trang."""
 
 import importlib
 from types import ModuleType
@@ -33,6 +33,11 @@ _DERIVED_CACHE_KEYS = (
     "_lt_cache_key",
     "_lt_cache_report",
     "_p3_audit_cache",
+    "_p3_solved_sig",
+    "_p3_solved_opts",
+    "_p3_pv_bundle",
+    "_p3_pv_bundle_key",
+    "_p3_eq_cache_id",
     "building_analysis",
     "frame_bundle",
     "prelim_applied_snapshot",
@@ -41,10 +46,15 @@ _DERIVED_CACHE_KEYS = (
     "all_column_base_loads",
     "boq_report",
     "boq_sync_sig",
+    "boq_bbs_sync_info",
+    "p2_bl_rev",
+    "p2_wall_rev",
     "p4_slab_sync_sig",
     "p4_beam_sync_sig",
     "p4_col_sync_sig",
     "p4_fnd_sync_sig",
+    "_p6_export_cache_sig",
+    "_p6_export_cache_bundle",
 )
 
 
