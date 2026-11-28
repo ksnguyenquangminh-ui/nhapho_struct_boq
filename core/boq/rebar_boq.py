@@ -15,6 +15,7 @@ from core.boq import (
     get_story_beams_detailed,
     get_story_columns_detailed,
     get_story_slabs_detailed,
+    get_effective_neck_height_m,
     get_tie_beam_lengths,
 )
 from models.project_model import ProjectInfo
@@ -183,7 +184,7 @@ def calc_rebar_boq(
     )
     b_neck: Dict[int, float] = {}
     avg_H_found = (sum((float(f.get("beam_h_mm", 600)) / 1000.0) if f.get("foundation_type") == "Móng băng" else float(f["H_m"]) for f in founds) / len(founds)) if founds else 0.6
-    h_neck_m = max(0.3, round(info.soil.foundation_depth_m - avg_H_found, 2))
+    h_neck_m = get_effective_neck_height_m(info, avg_H_found)
     for c in t1_cols:
         d_c0 = int(c["rebar_diam_mm"])
         n_c0 = int(c["rebar_count"])

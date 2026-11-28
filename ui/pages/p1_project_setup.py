@@ -46,6 +46,8 @@ from core.design.preliminary_sizing import (
 from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
 from core.loads.dead_live_load import get_default_finishing_layers
 from models.project_model import (
+    get_story_scope_note,
+    make_default_story_name,
     BAY_MODES,
     BEAM_TYPES,
     STAIR_ANCHORS,
@@ -1294,38 +1296,55 @@ def _render_materials_reference_memo(info: ProjectInfo) -> None:
 
 
 def _resize_stories_count(info: ProjectInfo, target_n: int) -> None:
-    """Tăng/giảm số tầng giữ nguyên các tầng hiện có và giữ tầng mái/tum ở trên cùng."""
+    """Điều chỉnh số tầng cao (1–7) theo chuẩn thống nhất Tầng 1, Tầng 2, ..., Tầng N (Cách A)."""
+    import re as _re
+
     target_n = max(1, min(7, int(target_n)))
     cur = list(info.stories)
     cur_n = len(cur)
     if target_n == cur_n:
         return
+
+    auto_pat = _re.compile(r"^(Tầng Trệt|Lầu\s+\d+|Tầng\s+\d+|Tầng Tum\s*/\s*Mái|Tầng Mái)$", _re.I)
+
+    def _is_auto_name(nm: str) -> bool:
+        return bool(auto_pat.match((nm or "").strip()))
+
     if target_n < cur_n:
-        if target_n == 1:
-            info.stories = cur[:1]
-        elif cur[-1].is_roof:
-            info.stories = cur[: target_n - 1] + [cur[-1]]
-        else:
-            info.stories = cur[:target_n]
-    else:
-        has_roof_top = cur_n >= 2 and cur[-1].is_roof
-        base = cur[:-1] if has_roof_top else cur
-        roof_item = cur[-1] if has_roof_top else None
-        for _ in range(target_n - cur_n):
-            fl_idx = len(base)
-            base.append(
-                StoryConfig(
-                    name="Tầng Trệt" if fl_idx == 0 else f"Lầu {fl_idx}",
-                    height_m=3.8 if fl_idx == 0 else 3.4,
-                    usage="A1_PHONG_O",
-                    is_roof=False,
-                    front_cantilever_h_mm=info.preliminary.slab_h_mm,
-                    rear_cantilever_h_mm=info.preliminary.slab_h_mm,
-                )
+        kept = cur[:target_n]
+        for idx, st_item in enumerate(kept):
+            st_item.is_roof = idx == target_n - 1
+            if _is_auto_name(st_item.name):
+                st_item.name = make_default_story_name(idx)
+        info.stories = kept
+        return
+
+    has_roof_top = cur_n >= 2 and cur[-1].is_roof
+    base = cur[:-1] if has_roof_top else cur
+    roof_item = cur[-1] if has_roof_top else None
+
+    for _ in range(target_n - cur_n):
+        fl_idx = len(base)
+        base.append(
+            StoryConfig(
+                name=make_default_story_name(fl_idx),
+                height_m=3.8 if fl_idx == 0 else 3.4,
+                usage="A1_PHONG_O",
+                is_roof=False,
+                front_cantilever_h_mm=info.preliminary.slab_h_mm,
+                rear_cantilever_h_mm=info.preliminary.slab_h_mm,
             )
-        if roof_item is not None:
-            base.append(roof_item)
-        info.stories = base
+        )
+
+    if roof_item is not None:
+        base.append(roof_item)
+
+    for idx, st_item in enumerate(base):
+        st_item.is_roof = idx == len(base) - 1
+        if _is_auto_name(st_item.name):
+            st_item.name = make_default_story_name(idx)
+
+    info.stories = base
 
 
 def _render_building_grade_guide(info: ProjectInfo, selected_opt: str, auto_grade: str, criteria, governing) -> None:
@@ -3324,62 +3343,111 @@ def render() -> None:
                 st.rerun()
 
             usage_keys = list(LIVE_LOAD_PRESETS.keys())
-            df_stories = pd.DataFrame(
-                [
+            _NECK_USAGE_OPT = "— (Cổ móng / Ngầm)"
+            first_st_name = info.stories[0].name if info.stories else "Tầng 1"
+            cur_neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 2))
+
+            story_rows_ui = [
+                {
+                    "✍️ Tên tầng": "Cổ móng",
+                    "✍️ Chiều cao (m)": cur_neck_h,
+                    "🤖 Ghi chú phạm vi": f"Móng → {first_st_name}",
+                    "✍️ Công năng chính": _NECK_USAGE_OPT,
+                    "✍️ Là tầng mái": False,
+                }
+            ]
+            for idx_s, s in enumerate(info.stories):
+                story_rows_ui.append(
                     {
                         "✍️ Tên tầng": s.name,
-                        "✍️ Chiều cao (m)": s.height_m,
+                        "✍️ Chiều cao (m)": float(s.height_m),
+                        "🤖 Ghi chú phạm vi": get_story_scope_note(info.stories, idx_s),
                         "✍️ Công năng chính": s.usage,
-                        "✍️ Là tầng mái": s.is_roof,
+                        "✍️ Là tầng mái": bool(s.is_roof),
                     }
-                    for s in info.stories
-                ]
-            )
+                )
+            df_stories = pd.DataFrame(story_rows_ui)
 
             edited_df = st.data_editor(
                 df_stories,
-                num_rows="dynamic",
+                num_rows="fixed",
                 use_container_width=True,
+                disabled=["🤖 Ghi chú phạm vi"],
                 column_config={
-                    "✍️ Chiều cao (m)": st.column_config.NumberColumn(min_value=2.2, max_value=6.0, step=0.1),
-                    "✍️ Công năng chính": st.column_config.SelectboxColumn(options=usage_keys),
+                    "✍️ Tên tầng": st.column_config.TextColumn(
+                        help="Dòng 1 là Cổ móng (Móng → Tầng 1); các tầng thân mặc định Tầng 1, Tầng 2, ..., Tầng N."
+                    ),
+                    "✍️ Chiều cao (m)": st.column_config.NumberColumn(
+                        min_value=0.0,
+                        max_value=6.0,
+                        step=0.1,
+                        format="%.2f",
+                        help="Cổ móng: 0.00–3.50 m (từ mặt đài móng lên cốt ±0.00). Các tầng thân: 2.20–6.00 m.",
+                    ),
+                    "🤖 Ghi chú phạm vi": st.column_config.TextColumn(
+                        help="Phạm vi đo chiều cao đoạn cột tương ứng với từng dòng."
+                    ),
+                    "✍️ Công năng chính": st.column_config.SelectboxColumn(
+                        options=[_NECK_USAGE_OPT] + usage_keys,
+                    ),
                 },
                 key=f"stories_editor_{ver}_{st.session_state.get('story_cnt_rev', 0)}",
+            )
+            st.caption(
+                "📌 **Quy ước chiều cao:** **Cổ móng** là đoạn cổ cột từ mặt đài/đế móng lên cốt nền ±0.00 "
+                "(đưa vào mô hình nội lực FEM Bước 3 & BOQ Bước 5; không tính tải gió và không cộng vào chiều cao đón gió H). "
+                "Các dòng **Tầng 1 → Tầng N** là chiều cao thông tầng từ mặt sàn dưới đến mặt sàn trên."
             )
 
             old_stories = info.stories
             new_stories: List[StoryConfig] = []
+            neck_changed = False
+            names_changed = False
+
             for row_i, (_, row) in enumerate(edited_df.iterrows()):
-                if pd.notna(row["✍️ Tên tầng"]) and str(row["✍️ Tên tầng"]).strip():
-                    s_name = str(row["✍️ Tên tầng"]).strip()
-                    prev = old_stories[row_i] if row_i < len(old_stories) else None
-                    new_stories.append(
-                        StoryConfig(
-                            name=s_name,
-                            height_m=float(row["✍️ Chiều cao (m)"]) if pd.notna(row["✍️ Chiều cao (m)"]) else 3.4,
-                            usage=str(row["✍️ Công năng chính"]) if pd.notna(row["✍️ Công năng chính"]) else "A1_PHONG_O",
-                            is_roof=bool(row["✍️ Là tầng mái"]) if pd.notna(row["✍️ Là tầng mái"]) else False,
-                            front_cantilever_m=prev.front_cantilever_m if prev else 0.0,
-                            rear_cantilever_m=prev.rear_cantilever_m if prev else 0.0,
-                            front_cantilever_h_mm=prev.front_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
-                            rear_cantilever_h_mm=prev.rear_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
-                            bay_modes=dict(prev.bay_modes) if prev else {},
-                            bay_thickness_mm=dict(prev.bay_thickness_mm) if prev else {},
-                            column_sections=copy.deepcopy(prev.column_sections) if prev else {},
-                            beams=list(prev.beams) if prev else [],
-                            walls=list(prev.walls) if prev else [],
-                            bay_loads=copy.deepcopy(prev.bay_loads) if prev else {},
-                            slab_partition_walls=copy.deepcopy(prev.slab_partition_walls) if prev else [],
-                        )
+                if row_i == 0:
+                    raw_nh = float(row["✍️ Chiều cao (m)"]) if pd.notna(row["✍️ Chiều cao (m)"]) else cur_neck_h
+                    new_neck_h = max(0.0, min(3.5, round(raw_nh, 2)))
+                    if abs(new_neck_h - cur_neck_h) > 1e-4:
+                        info.soil.foundation_neck_height_m = new_neck_h
+                        neck_changed = True
+                    continue
+
+                st_idx = row_i - 1
+                prev = old_stories[st_idx] if st_idx < len(old_stories) else None
+                raw_nm = str(row["✍️ Tên tầng"]).strip() if pd.notna(row["✍️ Tên tầng"]) else ""
+                s_name = raw_nm or (prev.name if prev else make_default_story_name(st_idx))
+                if prev is not None and s_name != prev.name:
+                    names_changed = True
+                raw_h = float(row["✍️ Chiều cao (m)"]) if pd.notna(row["✍️ Chiều cao (m)"]) else (prev.height_m if prev else 3.4)
+                h_story = max(2.2, min(6.0, round(raw_h, 2)))
+                raw_u = str(row["✍️ Công năng chính"]) if pd.notna(row["✍️ Công năng chính"]) else "A1_PHONG_O"
+                usage_val = raw_u if raw_u in usage_keys else (prev.usage if prev else "A1_PHONG_O")
+                new_stories.append(
+                    StoryConfig(
+                        name=s_name,
+                        height_m=h_story,
+                        usage=usage_val,
+                        is_roof=bool(row["✍️ Là tầng mái"]) if pd.notna(row["✍️ Là tầng mái"]) else False,
+                        front_cantilever_m=prev.front_cantilever_m if prev else 0.0,
+                        rear_cantilever_m=prev.rear_cantilever_m if prev else 0.0,
+                        front_cantilever_h_mm=prev.front_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
+                        rear_cantilever_h_mm=prev.rear_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
+                        bay_modes=dict(prev.bay_modes) if prev else {},
+                        bay_thickness_mm=dict(prev.bay_thickness_mm) if prev else {},
+                        column_sections=copy.deepcopy(prev.column_sections) if prev else {},
+                        beams=list(prev.beams) if prev else [],
+                        walls=list(prev.walls) if prev else [],
+                        bay_loads=copy.deepcopy(prev.bay_loads) if prev else {},
+                        slab_partition_walls=copy.deepcopy(prev.slab_partition_walls) if prev else [],
                     )
-            if len(new_stories) > 7:
-                st.warning("Ứng dụng tối ưu cho nhà phố dưới 7 tầng. Đang giữ 7 tầng đầu tiên.")
-                new_stories = new_stories[:7]
+                )
+
             if new_stories:
                 n_changed = len(new_stories) != len(old_stories)
                 info.stories = new_stories
                 info.ensure_story_layouts()
-                if n_changed:
+                if n_changed or neck_changed or names_changed:
                     _invalidate_prelim_cache()
                     st.rerun()
 

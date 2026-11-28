@@ -591,3 +591,11 @@ def apply_waste(net_qty: float, waste_pct: float) -> Tuple[float, float]:
     n = round(max(0.0, net_qty), 3)
     g = round(n * (1.0 + waste_pct / 100.0), 3)
     return n, g
+
+
+def get_effective_neck_height_m(info: ProjectInfo, avg_H_found: float = 0.5) -> float:
+    """Chiều cao Cổ móng hiệu lực (m): lấy trực tiếp từ thông số Cổ móng ở Bước 1 (tương thích ngược file cũ)."""
+    raw_neck = getattr(getattr(info, "soil", None), "foundation_neck_height_m", None)
+    if raw_neck is not None:
+        return max(0.0, round(float(raw_neck), 2))
+    return max(0.3, round(float(info.soil.foundation_depth_m) - float(avg_H_found), 2))

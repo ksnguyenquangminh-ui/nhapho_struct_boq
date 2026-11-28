@@ -12,6 +12,7 @@ from core.boq import (
     get_story_columns_detailed,
     get_story_slab_thickness_mm,
     get_story_slabs_detailed,
+    get_effective_neck_height_m,
     get_tie_beam_lengths,
 )
 from models.project_model import ProjectInfo
@@ -63,7 +64,7 @@ def calc_formwork_boq(
         if info.stories
         else []
     )
-    h_neck_m = max(0.3, round(info.soil.foundation_depth_m - avg_H_found, 2))
+    h_neck_m = get_effective_neck_height_m(info, avg_H_found)
     fw_neck = sum(
         2.0 * (c["b_mm"] / 1000.0 + c["h_mm"] / 1000.0) * h_neck_m
         for c in t1_cols
