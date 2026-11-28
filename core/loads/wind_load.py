@@ -34,6 +34,8 @@ class StoryWindLoad:
     force_k_kN: float
     force_d_kN: float
     k_h: float = 0.0
+    shielded_ratio: float = 0.0
+    shielded_note: str = ""
 
 
 def calc_equivalent_height_ze(z_m: float, total_h_m: float, width_b_m: float) -> float:
@@ -112,16 +114,18 @@ def calc_wind_loads_by_story(
     results: List[StoryWindLoad] = []
     current_elev = 0.0
 
+    side_exp = str(getattr(project_info, "wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)")
+    nb_h = max(0.0, float(getattr(project_info, "wind_neighbor_height_m", 0.0) or 0.0))
+    apply_side_shield = (
+        direction.upper() == "X"
+        and nb_h > 1e-4
+        and side_exp in ("Liền kề 1 bên", "Liền kề 2 bên")
+    )
+
     for idx, story in enumerate(stories):
         current_elev = round(current_elev + story.height_m, 2)
         ze = calc_equivalent_height_ze(current_elev, total_h, width_b)
         k_ze = calc_k_ze(ze, project_info.terrain_category)
-
-        # Áp lực gió tiêu chuẩn mặt đón D dùng k(ze), mặt hút E dùng k(h) (Mục 10.2.4 & Phụ lục F.4 TCVN 2737:2023)
-        wk_windward = round(w3s_10 * k_ze * c_d * gust_factor_Gf, 4)
-        wk_leeward = round(w3s_10 * k_h * abs(c_e) * gust_factor_Gf, 4)
-        wk_total = wk_windward + wk_leeward
-        wd_total = round(wk_total * WIND_GAMMA_F * gamma_n, 4)
 
         # Chiều cao truyền tải gió về cao trình sàn tầng hiện tại
         h_below = story.height_m / 2.0
@@ -131,6 +135,36 @@ def calc_wind_loads_by_story(
             h_above = parapet_height_m  # Tường lan can sân thượng / sê nô mái
         h_trib = round(h_below + h_above, 3)
 
+        # Áp lực gió tiêu chuẩn mặt đón D dùng k(ze), mặt hút E dùng k(h) (Mục 10.2.4 & Phụ lục F.4 TCVN 2737:2023)
+        wk_windward = round(w3s_10 * k_ze * c_d * gust_factor_Gf, 4)
+        wk_leeward = round(w3s_10 * k_h * abs(c_e) * gust_factor_Gf, 4)
+
+        r_cov = 0.0
+        s_note = ""
+        if apply_side_shield and h_trib > 1e-6:
+            z_bot = current_elev - h_below
+            z_top = current_elev + h_above
+            h_cov = max(0.0, min(z_top, nb_h) - z_bot)
+            r_cov = round(min(1.0, h_cov / h_trib), 3)
+            if side_exp == "Liền kề 2 bên":
+                wk_windward = round(wk_windward * (1.0 - r_cov), 4)
+                wk_leeward = round(wk_leeward * (1.0 - r_cov), 4)
+                s_note = (
+                    f"Che 2 bên {int(round(r_cov * 100))}% (nhà bên {nb_h:.1f}m)"
+                    if r_cov > 1e-3
+                    else "Vượt trên nhà bên (100%)"
+                )
+            else:
+                # Liền kề 1 bên: trường hợp bất lợi gió thổi vào hông hở (đẩy 100%, chỉ giảm hút mặt bị che)
+                wk_leeward = round(wk_leeward * (1.0 - r_cov), 4)
+                s_note = (
+                    f"Che hút 1 bên {int(round(r_cov * 100))}% (đẩy 100%)"
+                    if r_cov > 1e-3
+                    else "Vượt trên nhà bên (100%)"
+                )
+
+        wk_total = wk_windward + wk_leeward
+        wd_total = round(wk_total * WIND_GAMMA_F * gamma_n, 4)
         force_k = round(wk_total * width_b * h_trib, 2)
         force_d = round(wd_total * width_b * h_trib, 2)
 
@@ -149,6 +183,8 @@ def calc_wind_loads_by_story(
                 force_k_kN=force_k,
                 force_d_kN=force_d,
                 k_h=k_h,
+                shielded_ratio=r_cov,
+                shielded_note=s_note,
             )
         )
 

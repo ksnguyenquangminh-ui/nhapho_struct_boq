@@ -243,7 +243,7 @@ def test_fem_audit_verification_and_detailed_word_report():
 
     # 3. Cân bằng lực dọc cắt ngang từng tầng
     st_checks = verify_story_axial_equilibrium(bundle, "ULS-1")
-    assert len(st_checks) == info.num_stories
+    assert len(st_checks) == info.num_stories + (1 if info.soil.foundation_neck_height_m > 1e-4 else 0)
     assert all(s.ok for s in st_checks)
 
     # 4. Thuyết minh Word chứa bảng kiểm chứng & không còn ký hiệu LaTeX thô
@@ -358,8 +358,8 @@ def test_unified_naming_and_full_building_sync_tab1_to_tab6():
 
     # 4. Sàn tự sinh khớp ký hiệu S1 (Lầu 1) và ST1 (Tầng Tum/Mái)
     slabs = _autogenerate_slabs_from_grid(info)
-    assert any(s.story_name == "Lầu 1" and s.id in ("S1", "S1-1") for s in slabs)
-    assert any(s.story_name == "Lầu 1" and s.id == "S1-2" for s in slabs)
+    assert any(s.story_name == info.stories[1].name and s.id in ("S1", "S1-1") for s in slabs)
+    assert any(s.story_name == info.stories[1].name and s.id == "S1-2" for s in slabs)
     assert any(s.story_name == info.stories[-1].name and s.id == "ST1" for s in slabs)
 
     # 5. Thiết kế toàn bộ dầm (DC + DD + DP) và xuất Word chứa đủ cả Dầm chính & Dầm dọc
@@ -1127,7 +1127,7 @@ def test_fem_story_shear_equilibrium_matches_wind_loads():
     for fb in full.frame_bundles.values():
         w_combo = pick_wind_audit_combo(fb)
         sh_checks = verify_story_shear_equilibrium(fb, w_combo)
-        assert len(sh_checks) == info.num_stories
+        assert len(sh_checks) == info.num_stories + (1 if info.soil.foundation_neck_height_m > 1e-4 else 0)
         assert all(s.ok for s in sh_checks)
         assert any(abs(s.sum_wind_above_kN) > 0.1 for s in sh_checks)
 

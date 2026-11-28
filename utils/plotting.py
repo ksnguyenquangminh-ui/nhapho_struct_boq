@@ -270,8 +270,9 @@ def plot_frame_diagram(
     fig = go.Figure()
 
     max_x = max(n.x_m for n in nodes)
+    min_y = min((n.y_m for n in nodes), default=0.0)
     max_y = max(n.y_m for n in nodes)
-    ref_dim = max(max_x, max_y, 1.0)
+    ref_dim = max(max_x, max_y - min_y, 1.0)
 
     all_vals = []
     for m in members:
@@ -361,7 +362,9 @@ def plot_frame_diagram(
     pad = ref_dim * 0.20
     apply_high_contrast_theme(fig, f"Biểu đồ {title_text} — Tổ hợp {solution.combo_code}", height=540)
     fig.update_xaxes(range=[-pad, max_x + pad], title="Phương ngang (m)", scaleanchor="y", scaleratio=1)
-    fig.update_yaxes(range=[-pad * 0.6, max_y + pad * 0.7], title="Cao độ (m)")
+    if min_y < -1e-3:
+        fig.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", line_width=1.1, annotation_text="Cốt ±0.00 (Đà kiềng)", annotation_position="top right")
+    fig.update_yaxes(range=[min_y - pad * 0.65, max_y + pad * 0.7], title="Cao độ (m)")
     return fig
 
 
@@ -746,8 +749,9 @@ def plot_frame_envelope_diagram(bundle, diagram_type: str = "M") -> go.Figure:
     fig = go.Figure()
 
     max_x = max(n.x_m for n in bundle.nodes)
+    min_y = min((n.y_m for n in bundle.nodes), default=0.0)
     max_y = max(n.y_m for n in bundle.nodes)
-    ref_dim = max(max_x, max_y, 1.0)
+    ref_dim = max(max_x, max_y - min_y, 1.0)
 
     env_cache = {}
     all_abs = []
@@ -873,7 +877,9 @@ def plot_frame_envelope_diagram(bundle, diagram_type: str = "M") -> go.Figure:
     pad = ref_dim * 0.20
     apply_high_contrast_theme(fig, f"Biểu đồ {title_map[diagram_type]}", height=550)
     fig.update_xaxes(range=[-pad, max_x + pad], title="Phương ngang (m)", scaleanchor="y", scaleratio=1)
-    fig.update_yaxes(range=[-pad * 0.6, max_y + pad * 0.7], title="Cao độ (m)")
+    if min_y < -1e-3:
+        fig.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", line_width=1.1, annotation_text="Cốt ±0.00 (Đà kiềng)", annotation_position="top right")
+    fig.update_yaxes(range=[min_y - pad * 0.65, max_y + pad * 0.7], title="Cao độ (m)")
     return fig
 
 
@@ -3236,6 +3242,7 @@ def plot_frame_load_diagram(
     case_label = case_data.get("label", load_case)
 
     max_x = max((n.x_m for n in bundle.nodes), default=4.5)
+    min_y = min((n.y_m for n in bundle.nodes), default=0.0)
     max_y = max((n.y_m for n in bundle.nodes), default=10.0)
     y_levels = sorted({round(n.y_m, 3) for n in bundle.nodes})
     story_hs = [y_levels[i + 1] - y_levels[i] for i in range(len(y_levels) - 1) if y_levels[i + 1] > y_levels[i]]
@@ -3255,7 +3262,7 @@ def plot_frame_load_diagram(
     pad_y_t = max(2.10, 0.68 * min_h)
 
     x_view = max_x + pad_x_l + pad_x_r
-    y_view = max_y + pad_y_b + pad_y_t
+    y_view = (max_y - min_y) + pad_y_b + pad_y_t
     ah_w_v = 0.014 * x_view   # Nửa bề rộng đầu mũi tên đứng (đơn vị X)
     ah_h_v = 0.020 * y_view   # Chiều cao đầu mũi tên đứng (đơn vị Y)
     ah_h_h = 0.022 * x_view   # Chiều dài đầu mũi tên ngang gió (đơn vị X)
@@ -3572,7 +3579,9 @@ def plot_frame_load_diagram(
     if not dark_bg:
         fig.update_layout(plot_bgcolor="#FFFFFF")
     fig.update_xaxes(range=[-pad_x_l, max_x + pad_x_r], visible=False)
-    fig.update_yaxes(range=[-pad_y_b, max_y + pad_y_t], visible=False)
+    if min_y < -1e-3:
+        fig.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", line_width=1.1, annotation_text="Cốt ±0.00 (Đà kiềng)", annotation_position="top right")
+    fig.update_yaxes(range=[min_y - pad_y_b, max_y + pad_y_t], visible=False)
     return fig
 # =============================================================================
 # HÀM TRỢ GIÚP VẼ Ô CẦU THANG, TƯỜNG TRÊN DẦM PHỤ (DP) & TƯỜNG NGĂN TRÊN SÀN

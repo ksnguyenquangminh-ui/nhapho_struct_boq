@@ -467,6 +467,9 @@ class BuildingLoadTransferReport:
     live_load_reduction_std_kN: float = 0.0
     live_load_reduction_des_kN: float = 0.0
     special_load_items: List[Dict[str, Any]] = field(default_factory=list)
+    foundation_neck_height_m: float = 0.0
+    neck_dead_std_by_axis: Dict[str, float] = field(default_factory=dict)
+    neck_dead_des_by_axis: Dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -1658,6 +1661,41 @@ def build_full_load_transfer_report(
     column_story_items = sorted(col_items_rev, key=lambda c: (c.story_index, c.axis_id))
 
     # -------------------------------------------------------------------------
+    # BỔ SUNG TRỌNG LƯỢNG BẢN THÂN CỔ MÓNG & HỆ ĐÀ KIỀNG (200×350) TẠI CỐT ±0.00
+    # -------------------------------------------------------------------------
+    neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+    neck_dead_std_by_axis: Dict[str, float] = {}
+    neck_dead_des_by_axis: Dict[str, float] = {}
+    tot_neck_dk_std = 0.0
+    tot_neck_dk_des = 0.0
+    if neck_h_m > 1e-4 and info.stories:
+        dk_sw_std = (200.0 / 1000.0) * (350.0 / 1000.0) * 25.0  # 1.75 kN/m (khớp BOQSettings 200×350)
+        x_sp = info.grid.x_spans_m
+        y_sp = info.grid.y_spans_m
+        st0 = info.stories[0]
+        for ix, xl in enumerate(x_labels):
+            lx_half = 0.5 * ((x_sp[ix - 1] if ix > 0 else 0.0) + (x_sp[ix] if ix < len(x_sp) else 0.0))
+            for iy, yl in enumerate(y_labels):
+                ly_half = 0.5 * ((y_sp[iy - 1] if iy > 0 else 0.0) + (y_sp[iy] if iy < len(y_sp) else 0.0))
+                ax = make_column_axis_id(xl, yl)
+                cb0, ch0 = info.get_column_section_mm(st0, ax)
+                cm_std = (cb0 / 1000.0) * (ch0 / 1000.0) * 25.0 * neck_h_m
+                dk_std = dk_sw_std * (lx_half + ly_half)
+                ax_nk_std = cm_std + dk_std
+                ax_nk_des = ax_nk_std * 1.1 * gamma_n
+                neck_dead_std_by_axis[ax] = round(ax_nk_std, 4)
+                neck_dead_des_by_axis[ax] = round(ax_nk_des, 4)
+                tot_neck_dk_std += ax_nk_std
+                tot_neck_dk_des += ax_nk_des
+                if ax in base_eff_col:
+                    base_eff_col[ax]["dead_std"] += ax_nk_std
+                    base_eff_col[ax]["dead_des"] += ax_nk_des
+                _add_flow(flow_std, "BT cổ móng & đà kiềng", axis_pos_type[ax], ax_nk_std)
+                _add_flow(flow_des, "BT cổ móng & đà kiềng", axis_pos_type[ax], ax_nk_des)
+        src_std["BT cổ móng & đà kiềng"] = tot_neck_dk_std
+        src_des["BT cổ móng & đà kiềng"] = tot_neck_dk_des
+
+    # -------------------------------------------------------------------------
     # CẤP 4: TRUYỀN XUỐNG MÓNG & KIỂM CHỨNG CÂN BẰNG 100%
     # -------------------------------------------------------------------------
     ftype = info.soil.foundation_type
@@ -1721,8 +1759,8 @@ def build_full_load_transfer_report(
 
     tot_src_std = sum(src_std.values())
     tot_src_des = sum(src_des.values())
-    tot_beams_col_std = raw_beams_tot_std + src_std["BT bản thân cột"] + direct_slab_to_col_std
-    tot_beams_col_des = raw_beams_tot_des + src_des["BT bản thân cột"] + direct_slab_to_col_des
+    tot_beams_col_std = raw_beams_tot_std + src_std["BT bản thân cột"] + direct_slab_to_col_std + tot_neck_dk_std
+    tot_beams_col_des = raw_beams_tot_des + src_des["BT bản thân cột"] + direct_slab_to_col_des + tot_neck_dk_des
 
     err_std = round(abs(tot_src_std - (tot_fnd_std_raw + tot_red_std)), 3)
     err_des = round(abs(tot_src_des - (tot_fnd_des_raw + tot_red_des)), 3)
@@ -1753,6 +1791,9 @@ def build_full_load_transfer_report(
         live_load_reduction_std_kN=round(tot_red_std, 2),
         live_load_reduction_des_kN=round(tot_red_des, 2),
         special_load_items=special_load_items,
+        foundation_neck_height_m=neck_h_m,
+        neck_dead_std_by_axis=neck_dead_std_by_axis,
+        neck_dead_des_by_axis=neck_dead_des_by_axis,
     )
 
 

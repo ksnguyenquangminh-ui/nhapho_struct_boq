@@ -33,6 +33,7 @@ from core.loads.dead_live_load import (
 from core.loads.wind_load import calc_wind_loads_by_story
 from models.project_model import (
     WALL_BRICK_TYPES,
+    WIND_SIDE_EXPOSURE_OPTIONS,
     ProjectInfo,
     SlabLoadConfig,
     SlabPartitionWall,
@@ -1287,6 +1288,45 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 info.parapet_height_m = float(new_parapet)
                 _invalidate_load_caches()
 
+        ws_a, ws_b = st.columns([1.4, 1.0])
+        cur_exp = getattr(info, "wind_side_exposure", WIND_SIDE_EXPOSURE_OPTIONS[0])
+        if cur_exp not in WIND_SIDE_EXPOSURE_OPTIONS:
+            cur_exp = WIND_SIDE_EXPOSURE_OPTIONS[0]
+        with ws_a:
+            new_exp = st.selectbox(
+                "✍️ Che chắn gió hông nhà phố (Phương X)",
+                WIND_SIDE_EXPOSURE_OPTIONS,
+                index=WIND_SIDE_EXPOSURE_OPTIONS.index(cur_exp),
+                key=f"p2_wind_side_exp_{ver}",
+                help="Áp dụng cho gió thổi vào mặt hông (Phương X); gió mặt tiền/hậu (Phương Y) luôn giữ 100%.",
+            )
+            if new_exp != cur_exp:
+                info.wind_side_exposure = new_exp
+                if new_exp != WIND_SIDE_EXPOSURE_OPTIONS[0] and float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0) <= 0.0:
+                    info.wind_neighbor_height_m = round(max(3.5, info.total_height_m - 3.0), 1)
+                _invalidate_load_caches()
+                st.rerun()
+        with ws_b:
+            is_indep = info.wind_side_exposure == WIND_SIDE_EXPOSURE_OPTIONS[0]
+            new_nb_h = st.number_input(
+                "✍️ Cao nhà kế bên (m)",
+                0.0,
+                40.0,
+                float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0),
+                0.5,
+                disabled=is_indep,
+                key=f"p2_wind_nb_h_{ver}",
+            )
+            if not is_indep and abs(new_nb_h - float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0)) > 1e-4:
+                info.wind_neighbor_height_m = float(new_nb_h)
+                _invalidate_load_caches()
+
+        if info.wind_side_exposure != WIND_SIDE_EXPOSURE_OPTIONS[0] and float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0) > 0.0:
+            st.warning(
+                f"⚠️ **Lưu ý thẩm tra ({info.wind_side_exposure}, nhà bên cao {info.wind_neighbor_height_m:.1f} m):** "
+                "Phần chiều cao vượt trên nhà kế bên vẫn chịu 100% gió. Nếu hồ sơ thẩm tra yêu cầu dự phòng rủi ro nhà kế bên tháo dỡ/cải tạo, nên chọn lại **Độc lập**."
+            )
+
         wind_dir = st.radio(
             "✍️ Hướng gió tính toán hiển thị:",
             ["Y", "X"],
@@ -1316,6 +1356,11 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                     "🤖 H truyền tải (m)": r.tributary_height_m,
                     "🤖 Lực gió tc Fk (kN)": r.force_k_kN,
                     "🤖 Lực gió tt Fd (kN)": r.force_d_kN,
+                    **(
+                        {"🤖 Che chắn hông (X)": getattr(r, "shielded_note", "") or "Độc lập (100%)"}
+                        if wind_dir == "X"
+                        else {}
+                    ),
                 }
                 for r in wind_rows
             ]

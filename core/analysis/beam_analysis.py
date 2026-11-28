@@ -49,6 +49,9 @@ class FrameBuildConfig:
     include_wind: bool = True
     use_wall_layout: bool = True
     use_story_sections: bool = True  # Tự động lấy tiết diện từng dầm, cột từng tầng & chiều dày từng ô sàn từ Tab 1
+    tie_beam_b_mm: int = 200
+    tie_beam_h_mm: int = 350
+    include_foundation_neck: bool = True
 
 
 @dataclass
@@ -96,6 +99,18 @@ class ColumnEnvelope:
 
 
 @dataclass
+class StoryDriftCheck:
+    story_name: str
+    elevation_m: float
+    story_height_m: float
+    ux_top_mm: float
+    delta_ux_mm: float
+    limit_mm: float
+    drift_ratio_inv: float
+    ok: bool
+
+
+@dataclass
 class SupportReactionEnvelope:
     node_id: int
     axis_label: str
@@ -132,7 +147,10 @@ class FrameAnalysisBundle:
     frame_title: str = ""
     sls_gravity_solution: FrameSolution | None = None
     basic_load_cases: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-
+    neck_column_envelopes: List[ColumnEnvelope] = field(default_factory=list)
+    tie_beam_envelopes: List[BeamEnvelope] = field(default_factory=list)
+    foundation_neck_height_m: float = 0.0
+    story_drift_checks: List[StoryDriftCheck] = field(default_factory=list)
 
 def _rect_overlap_area(
     ax0: float, ay0: float, ax1: float, ay1: float,
@@ -338,13 +356,37 @@ def analyze_townhouse_frame(
     def _col_xy_labels(c_idx: int) -> Tuple[str, str]:
         return (axis_labels[c_idx], frame_axis_label) if dir_u == "X" else (frame_axis_label, axis_labels[c_idx])
 
+    neck_h_m = (
+        max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+        if getattr(cfg, "include_foundation_neck", True)
+        else 0.0
+    )
+    has_neck = neck_h_m > 1e-4
+    base_level = -1 if has_neck else 0
+
     nodes: List[FrameNode] = []
     node_grid: Dict[Tuple[int, int], int] = {}
     node_story_col: Dict[int, Tuple[int, int]] = {}
     nid = 0
+
+    if has_neck:
+        for c_idx, x_val in enumerate(x_coords):
+            xl, yl = _col_xy_labels(c_idx)
+            nodes.append(
+                FrameNode(
+                    id=nid,
+                    x_m=x_val,
+                    y_m=round(-neck_h_m, 3),
+                    label=f"{make_column_axis_id(xl, yl)}-M",
+                    restraints=(True, True, True),
+                )
+            )
+            node_grid[(-1, c_idx)] = nid
+            nid += 1
+
     for s_idx, y_val in enumerate(y_coords):
         for c_idx, x_val in enumerate(x_coords):
-            is_base = s_idx == 0
+            is_base = (s_idx == 0) and (not has_neck)
             xl, yl = _col_xy_labels(c_idx)
             nodes.append(
                 FrameNode(
@@ -390,6 +432,92 @@ def analyze_townhouse_frame(
 
     default_beam_sw_std = (cfg.beam_b_mm / 1000.0) * (cfg.beam_h_mm / 1000.0) * 25.0
     default_beam_sw_des = default_beam_sw_std * 1.1
+
+    # -------------------------------------------------------------------------
+    # 0. ĐỐT CỘT CỔ MÓNG (Móng -> Tầng 1) & HỆ ĐÀ KIỀNG TẠI CỐT ±0.00
+    # -------------------------------------------------------------------------
+    if has_neck and info.stories:
+        st0_cfg = info.stories[0]
+        dk_b_mm = int(getattr(cfg, "tie_beam_b_mm", 200) or 200)
+        dk_h_mm = int(getattr(cfg, "tie_beam_h_mm", 350) or 350)
+        dk_sw_std = (dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0
+        dk_sw_des = dk_sw_std * 1.1
+
+        for c_idx in range(len(x_coords)):
+            n_m = node_grid[(-1, c_idx)]
+            n_g = node_grid[(0, c_idx)]
+            xl, yl = _col_xy_labels(c_idx)
+            col_axis_lbl = make_column_axis_id(xl, yl)
+            cm_id = f"CM-{col_axis_lbl}"
+            col_meta[cm_id] = col_axis_lbl
+
+            if cfg.use_story_sections and st0_cfg.column_sections and col_axis_lbl in st0_cfg.column_sections:
+                cb_c, ch_c = info.get_column_section_mm(st0_cfg, col_axis_lbl)
+            else:
+                cb_c, ch_c = int(cfg.col_b_mm), int(cfg.col_h_mm)
+            col_canon_sec[cm_id] = (cb_c, ch_c)
+
+            fem_cm_b = cb_c if dir_u == "X" else ch_c
+            fem_cm_h = ch_c if dir_u == "X" else cb_c
+            members.append(
+                FrameMember(
+                    id=cm_id,
+                    node_i=n_m,
+                    node_j=n_g,
+                    member_type="column",
+                    story_name="Cổ móng",
+                    b_mm=fem_cm_b,
+                    h_mm=fem_cm_h,
+                    E_MPa=conc.Eb,
+                )
+            )
+            udl_TT[cm_id] = 0.0
+            udl_HT[cm_id] = 0.0
+            udl_TT_std[cm_id] = 0.0
+            udl_HT_std[cm_id] = 0.0
+            udl_HT_odd[cm_id] = 0.0
+            udl_HT_even[cm_id] = 0.0
+
+            # Trọng lượng bản thân Cổ móng + phần Đà kiềng phương vuông góc đặt tại nút cốt ±0.00
+            cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
+            perp_dk_std = dk_sw_std * trib_width_m
+            node_nk_std = cm_self_std + perp_dk_std
+            node_nk_des = node_nk_std * 1.1
+
+            fx, fy, mz = nodal_TT[n_g]
+            nodal_TT[n_g] = (fx, fy - node_nk_des, mz)
+            fxs, fys, mzs = nodal_TT_std[n_g]
+            nodal_TT_std[n_g] = (fxs, fys - node_nk_std, mzs)
+
+        for b_idx in range(len(spans)):
+            n_l = node_grid[(0, b_idx)]
+            n_r = node_grid[(0, b_idx + 1)]
+            dk_base = f"DK-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
+            dk_id = dk_base
+            members.append(
+                FrameMember(
+                    id=dk_id,
+                    node_i=n_l,
+                    node_j=n_r,
+                    member_type="beam",
+                    story_name="Cổ móng",
+                    b_mm=dk_b_mm,
+                    h_mm=dk_h_mm,
+                    E_MPa=conc.Eb,
+                )
+            )
+            beam_meta[dk_id] = {
+                "beam_type": "Đà kiềng",
+                "axis_label": f"Trục {frame_axis_label}",
+                "base_label": dk_base,
+                "active": True,
+            }
+            udl_TT[dk_id] = dk_sw_des
+            udl_HT[dk_id] = 0.0
+            udl_TT_std[dk_id] = dk_sw_std
+            udl_HT_std[dk_id] = 0.0
+            udl_HT_odd[dk_id] = 0.0
+            udl_HT_even[dk_id] = 0.0
 
     for s_idx, story in enumerate(info.stories):
         top_level = s_idx + 1
@@ -1277,6 +1405,31 @@ def analyze_townhouse_frame(
     sol_drift = solve_frame_2d(nodes, cracked_members, wind_sls_nodal_l, {m.id: 0.0 for m in members}, "SLS-WIND")
     drift_limit_mm = round((info.total_height_m * 1000.0) / 500.0, 2)
 
+    def _avg_level_ux_mm(lvl_idx: int) -> float:
+        vals = [sol_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+        return sum(vals) / max(len(vals), 1)
+
+    story_drift_checks: List[StoryDriftCheck] = []
+    for s_idx, st_cfg in enumerate(info.stories):
+        ux_bot = _avg_level_ux_mm(s_idx)
+        ux_top = _avg_level_ux_mm(s_idx + 1)
+        dux = abs(ux_top - ux_bot)
+        h_mm = st_cfg.height_m * 1000.0
+        lim_i = round(h_mm / 300.0, 2)
+        ratio_inv = round(h_mm / dux, 0) if dux > 1e-4 else 99999.0
+        story_drift_checks.append(
+            StoryDriftCheck(
+                story_name=st_cfg.name,
+                elevation_m=round(y_coords[s_idx + 1], 2),
+                story_height_m=round(st_cfg.height_m, 2),
+                ux_top_mm=round(abs(ux_top), 3),
+                delta_ux_mm=round(dux, 3),
+                limit_mm=lim_i,
+                drift_ratio_inv=ratio_inv,
+                ok=(dux <= lim_i + 1e-4),
+            )
+        )
+
     # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn
     sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
     sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
@@ -1285,8 +1438,9 @@ def analyze_townhouse_frame(
 
     ref_sol = combo_solutions.get("ULS-1") or next(iter(combo_solutions.values()))
 
-    # Bao nội lực Dầm
+    # Bao nội lực Dầm tầng & Hệ Đà kiềng (tách riêng để không bóc trùng BOQ/BBS)
     beam_envelopes: List[BeamEnvelope] = []
+    tie_beam_envelopes: List[BeamEnvelope] = []
     for m in [x for x in members if x.member_type == "beam"]:
         m_left_neg, m_right_neg, m_mid_pos, v_max = 0.0, 0.0, 0.0, 0.0
         gov = "ULS-1"
@@ -1302,7 +1456,8 @@ def analyze_townhouse_frame(
             m_mid_pos = max(m_mid_pos, mid_p)
             v_max = max(v_max, mf.V_max_abs_kN)
         meta = beam_meta[m.id]
-        beam_envelopes.append(
+        target_b_list = tie_beam_envelopes if m.story_name == "Cổ móng" else beam_envelopes
+        target_b_list.append(
             BeamEnvelope(
                 member_id=m.id,
                 story_name=m.story_name,
@@ -1321,9 +1476,10 @@ def analyze_townhouse_frame(
             )
         )
 
-    # Bao nội lực Cột
+    # Bao nội lực Cột tầng & Cổ móng (tách riêng để giữ nguyên số cột thân và tránh trùng BOQ)
     story_idx_by_name = {st_cfg.name: i for i, st_cfg in enumerate(info.stories)}
     column_envelopes: List[ColumnEnvelope] = []
+    neck_column_envelopes: List[ColumnEnvelope] = []
     for m in [x for x in members if x.member_type == "column"]:
         n_max, m_corr_nmax, m_max, n_corr_mmax, v_max = -1e9, 0.0, -1.0, 0.0, 0.0
         n_min, m_corr_nmin = 1e9, 0.0
@@ -1346,11 +1502,18 @@ def analyze_townhouse_frame(
 
         cb_canon, ch_canon = col_canon_sec.get(m.id, (m.b_mm, m.h_mm))
         ax_lbl = col_meta[m.id]
-        s_i = story_idx_by_name.get(m.story_name, 0)
+        is_neck_col = m.story_name == "Cổ móng"
+        s_i = 0 if is_neck_col else story_idx_by_name.get(m.story_name, 0)
         c_lt = lt_col_map.get((s_i, ax_lbl))
-        n_lt_val = round(c_lt.cum_des_kN, 2) if c_lt is not None else 0.0
+        nk_add_des = (
+            float(lt_report.neck_dead_des_by_axis.get(ax_lbl, 0.0))
+            if (is_neck_col and lt_report is not None)
+            else 0.0
+        )
+        n_lt_val = round((c_lt.cum_des_kN if c_lt is not None else 0.0) + nk_add_des, 2)
 
-        column_envelopes.append(
+        target_c_list = neck_column_envelopes if is_neck_col else column_envelopes
+        target_c_list.append(
             ColumnEnvelope(
                 member_id=m.id,
                 axis_label=ax_lbl,
@@ -1379,7 +1542,7 @@ def analyze_townhouse_frame(
     # Phản lực bao chân cột
     support_envelopes: List[SupportReactionEnvelope] = []
     for c_idx in range(len(x_coords)):
-        base_nid = node_grid[(0, c_idx)]
+        base_nid = node_grid[(base_level, c_idx)]
         xl, yl = _col_xy_labels(c_idx)
         ax_lbl = make_column_axis_id(xl, yl)
         n_max, n_min_s, m_max, h_max = 0.0, 1e9, 0.0, 0.0
@@ -1415,8 +1578,16 @@ def analyze_townhouse_frame(
                 Hy_max_kN=round(h_max, 2) if dir_u == "Y" else 0.0,
                 Mx_std_kNm=round(abs(mz_s), 2) if dir_u == "X" else 0.0,
                 My_std_kNm=round(abs(mz_s), 2) if dir_u == "Y" else 0.0,
-                N_lt_std_kN=round(c_lt_t1.cum_std_kN, 2) if c_lt_t1 is not None else 0.0,
-                N_lt_des_kN=round(c_lt_t1.cum_des_kN, 2) if c_lt_t1 is not None else 0.0,
+                N_lt_std_kN=round(
+                    (c_lt_t1.cum_std_kN if c_lt_t1 is not None else 0.0)
+                    + (float(lt_report.neck_dead_std_by_axis.get(ax_lbl, 0.0)) if (has_neck and lt_report is not None) else 0.0),
+                    2,
+                ),
+                N_lt_des_kN=round(
+                    (c_lt_t1.cum_des_kN if c_lt_t1 is not None else 0.0)
+                    + (float(lt_report.neck_dead_des_by_axis.get(ax_lbl, 0.0)) if (has_neck and lt_report is not None) else 0.0),
+                    2,
+                ),
                 N_min_kN=round(n_min_s, 2) if n_min_s < 1e8 else 0.0,
             )
         )
@@ -1522,4 +1693,8 @@ def analyze_townhouse_frame(
         frame_title=frame_title,
         sls_gravity_solution=sol_sls_grav,
         basic_load_cases=basic_load_cases,
+        neck_column_envelopes=neck_column_envelopes,
+        tie_beam_envelopes=tie_beam_envelopes,
+        foundation_neck_height_m=neck_h_m,
+        story_drift_checks=story_drift_checks,
     )

@@ -416,6 +416,89 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
     max_n_base = max((r.N_max_kN for r in full_res.all_support_envelopes), default=0.0)
     k4.metric("🤖 Lực nén chân cột max", f"{max_n_base:.1f} kN", f"~{max_n_base / 10:.1f} tấn ({cnt['n_columns']} đoạn cột)")
 
+    # Bảng & Biểu đồ Kiểm tra Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (h_i/300) — TCVN 2737:2023
+    _dx_list = getattr(full_res, "story_drift_x", []) or []
+    _dy_list = getattr(full_res, "story_drift_y", []) or []
+    _drift_all_ok = bool(getattr(full_res, "drift_x_ok", True)) and bool(getattr(full_res, "drift_y_ok", True))
+    if _dx_list or _dy_list:
+        _exp_title = (
+            f"📐 Kiểm tra Chuyển vị ngang đỉnh (H/500 = {full_res.drift_limit_mm:.1f} mm) & Độ lệch tầng (hᵢ/300) — "
+            + ("✅ ĐẠT CẢ 2 PHƯƠNG X–Y" if _drift_all_ok else "⚠️ CẢNH BÁO VƯỢT GIỚI HẠN")
+        )
+        with st.expander(_exp_title, expanded=(not _drift_all_ok)):
+            st.caption(
+                "📌 Giải trên sơ đồ khung giảm độ cứng do nứt bê tông (**0.5·EᵦI** cho dầm, **0.7·EᵦI** cho cột) "
+                "dưới tải trọng gió tiêu chuẩn **SLS-WIND** (TCVN 2737:2023 Phụ lục G & TCVN 5574:2018)."
+            )
+            dc1, dc2 = st.columns(2)
+            for _col, _dir_lbl, _d_list, _f_top, _ok_dir in (
+                (dc1, "Phương X (Gió hông / Khung ngang)", _dx_list, full_res.max_drift_x_mm, getattr(full_res, "drift_x_ok", True)),
+                (dc2, "Phương Y (Gió mặt tiền / Khung dọc)", _dy_list, full_res.max_drift_y_mm, getattr(full_res, "drift_y_ok", True)),
+            ):
+                with _col:
+                    _top_inv = int(round((info.total_height_m * 1000.0) / _f_top)) if _f_top > 1e-4 else 99999
+                    _st_txt = "✅ ĐẠT" if _ok_dir else "❌ KHÔNG ĐẠT"
+                    st.markdown(
+                        f"**{_dir_lbl}** — Đỉnh: **`{_f_top:.2f} mm`** "
+                        f"(`H/{_top_inv}` ≤ `H/500 = {full_res.drift_limit_mm:.1f} mm`) → **{_st_txt}**"
+                    )
+                    if _d_list:
+                        df_dr = pd.DataFrame(
+                            [
+                                {
+                                    "🤖 Tầng": d.story_name,
+                                    "🤖 Cao độ (m)": d.elevation_m,
+                                    "🤖 uₓ đỉnh (mm)": d.ux_top_mm,
+                                    "🤖 Δuᵢ tầng (mm)": d.delta_ux_mm,
+                                    "🤖 Tỷ số hᵢ/Δuᵢ": f"h/{int(d.drift_ratio_inv)}" if d.drift_ratio_inv < 90000 else "≈ 0",
+                                    "🤖 [hᵢ/300] (mm)": d.limit_mm,
+                                    "🤖 Kết luận": "✅ Đạt" if d.ok else "❌ Vượt",
+                                }
+                                for d in _d_list
+                            ]
+                        )
+                        st.dataframe(df_dr, use_container_width=True, hide_index=True)
+
+            if _dx_list and _dy_list:
+                import plotly.graph_objects as _go_dr
+                fig_dr = _go_dr.Figure()
+                fig_dr.add_trace(
+                    _go_dr.Scatter(
+                        x=[0.0] + [d.ux_top_mm for d in _dx_list],
+                        y=[0.0] + [d.elevation_m for d in _dx_list],
+                        mode="lines+markers",
+                        name="Phương X (Gió hông)",
+                        line=dict(color="#38BDF8", width=2.5),
+                        marker=dict(size=7),
+                    )
+                )
+                fig_dr.add_trace(
+                    _go_dr.Scatter(
+                        x=[0.0] + [d.ux_top_mm for d in _dy_list],
+                        y=[0.0] + [d.elevation_m for d in _dy_list],
+                        mode="lines+markers",
+                        name="Phương Y (Gió mặt tiền)",
+                        line=dict(color="#F59E0B", width=2.5),
+                        marker=dict(size=7),
+                    )
+                )
+                fig_dr.add_vline(
+                    x=full_res.drift_limit_mm,
+                    line_dash="dash",
+                    line_color="#EF4444",
+                    annotation_text=f"Giới hạn H/500 = {full_res.drift_limit_mm:.1f} mm",
+                    annotation_position="top left",
+                )
+                fig_dr.update_layout(
+                    title="Đường cong Chuyển vị ngang theo chiều cao công trình (SLS-WIND)",
+                    xaxis_title="Chuyển vị ngang uₓ (mm)",
+                    yaxis_title="Cao độ z (m)",
+                    height=310,
+                    margin=dict(l=45, r=25, t=42, b=36),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
+                )
+                st.plotly_chart(fig_dr, use_container_width=True, key=f"p3_drift_curve_{ver}", config=_PLOTLY_CFG)
+
     tab_labels = [
         "📈 Biểu đồ Khung & Bao M-Q-N",
         "📊 Bao Toàn bộ Dầm (DC + DD + DP)",
@@ -512,6 +595,27 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         )
         st.dataframe(df_b, use_container_width=True, hide_index=True)
 
+        tie_envs = getattr(full_res, "all_tie_beam_envelopes", []) or []
+        if tie_envs:
+            st.subheader("🧱 Bảng Nội lực Bao Hệ Đà kiềng tại cốt ±0.00 (DK-...)")
+            df_dk = pd.DataFrame(
+                [
+                    {
+                        "🤖 Ký hiệu đà kiềng": b.member_id,
+                        "🤖 Trục": b.axis_label,
+                        "🤖 Nhịp L (m)": b.span_m,
+                        "🤖 Tiết diện (b×h)": f"{b.b_mm}×{b.h_mm}",
+                        "🤖 M_trái (-) kNm": b.M_left_neg_kNm,
+                        "🤖 M_nhịp (+) kNm": b.M_mid_pos_kNm,
+                        "🤖 M_phải (-) kNm": b.M_right_neg_kNm,
+                        "🤖 V_max (kN)": b.V_max_kN,
+                        "🤖 Tổ hợp chi phối": b.governing_combo,
+                    }
+                    for b in tie_envs
+                ]
+            )
+            st.dataframe(df_dk, use_container_width=True, hide_index=True)
+
     # --- TAB 3: BAO TOÀN BỘ CỘT ---
     elif active_tab == tab_labels[2]:
         st.subheader(f"Biểu đồ Bao Cột của {sel_frame_key}")
@@ -551,9 +655,37 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         )
         st.dataframe(df_c, use_container_width=True, hide_index=True)
 
+        neck_envs = getattr(full_res, "all_neck_column_envelopes", []) or []
+        if neck_envs:
+            st.subheader("🧱 Bảng Nội lực Bao Cổ móng (CM-... — Móng → Tầng 1)")
+            df_nk = pd.DataFrame(
+                [
+                    {
+                        "🤖 Ký hiệu cổ móng": c.member_id,
+                        "🤖 Trục": c.axis_label,
+                        "🤖 Cao H_cổ (m)": c.height_m,
+                        "🤖 Tiết diện (b×h)": f"{c.b_mm}×{c.h_mm}",
+                        "🤖 N_max (kN)": c.N_max_kN,
+                        "🤖 Mx_max (kNm)": c.Mx_max_kNm,
+                        "🤖 My_max (kNm)": c.My_max_kNm,
+                        "🤖 Vx_max (kN)": c.Vx_max_kN,
+                        "🤖 Vy_max (kN)": c.Vy_max_kN,
+                        "🤖 Tổ hợp chi phối": c.governing_combo,
+                    }
+                    for c in neck_envs
+                ]
+            )
+            st.dataframe(df_nk, use_container_width=True, hide_index=True)
+
     # --- TAB 4: PHẢN LỰC MÓNG ---
     elif active_tab == tab_labels[3]:
         st.subheader("Phản lực Bao tại Chân cột toàn mặt bằng (TTGH1 ULS & TTGH2 SLS — 2 phương X–Y)")
+        _nk_h = float(getattr(full_res, "foundation_neck_height_m", 0.0) or 0.0)
+        if _nk_h > 1e-4:
+            st.caption(
+                f"📌 Phản lực lấy tại ngàm mặt đài/đế móng (cao độ **-{_nk_h:.2f} m**), "
+                "đã tính đủ đốt cột **Cổ móng**, hệ **Đà kiềng** tại cốt ±0.00 và bảo toàn cân bằng tải 4 cấp."
+            )
         df_r = pd.DataFrame(
             [
                 {

@@ -15,6 +15,7 @@ from core.analysis.slab_analysis import EDGE_CONDITION_LABELS
 from core.design.aux_elements import design_lintel, design_underground_tank
 from core.design.beam_design import design_beam
 from core.design.advanced_tcvn_checks import (
+    check_beam_end_anchorage_tcvn5574,
     check_beam_sls_tcvn5574,
     check_column_biaxial_tcvn5574,
     plot_column_nm_interaction_2d,
@@ -581,6 +582,41 @@ def _render_beam_design_tab() -> None:
         for r in results.beam_results:
             all_warns.extend(validate_beam_detailing(r))
         render_design_status_cards(results.beam_results, "đoạn dầm", all_warns)
+
+        # Kiểm tra điều kiện neo thép gối dầm vào Cột biên mỏng (TCVN 5574:2018 §10.3.2)
+        anch_all = check_beam_end_anchorage_tcvn5574(info, results.beam_results)
+        anch_warns = [a for a in anch_all if not a["ok"]]
+        if anch_all:
+            if anch_warns:
+                st.warning(
+                    f"⚠️ **Cảnh báo neo thép gối dầm vào Cột biên mỏng ({len(anch_warns)}/{len(anch_all)} đầu gối biên):** "
+                    "Có thanh thép đường kính lớn neo vào mặt cột mỏng (≤ 200–250 mm) không đủ đoạn thẳng ngang tối thiểu trước móc 90° theo TCVN 5574:2018. "
+                    "Nên hạ đường kính tăng số thanh hoặc mở rộng tiết diện cột biên."
+                )
+            _anch_title = (
+                f"🔩 Kiểm tra Neo thép gối dầm vào Cột biên (TCVN 5574:2018 §10.3.2) — "
+                + (f"⚠️ {len(anch_warns)} đầu gối cần lưu ý" if anch_warns else f"✅ {len(anch_all)}/{len(anch_all)} đầu gối đạt (bẻ móc 90°)")
+            )
+            with st.expander(_anch_title, expanded=bool(anch_warns)):
+                show_rows = anch_warns if anch_warns else anch_all
+                df_anch = pd.DataFrame(
+                    [
+                        {
+                            "🤖 Dầm": a["beam_id"],
+                            "🤖 Đầu gối": a["end_label"],
+                            "🤖 Cột biên": f"{a['col_axis']} ({a['col_section']})",
+                            "🤖 Mặt cột (mm)": a["h_col_dir_mm"],
+                            "🤖 Thép gối": a["rebar_label"],
+                            "🤖 l_an (mm)": a["l_an_mm"],
+                            "🤖 Ngang có / Yêu cầu": f"{a['l_horiz_mm']} / {a['l_horiz_min_mm']} mm",
+                            "🤖 Móc 90° đứng (mm)": a["hook_leg_mm"],
+                            "🤖 Đánh giá": a["status_label"],
+                            "🤖 Khuyến nghị thi công": a["recommendation"],
+                        }
+                        for a in show_rows
+                    ]
+                )
+                st.dataframe(df_anch, use_container_width=True, hide_index=True)
 
         beam_lines_now = group_beam_lines(info, results.beam_results)
         n_cont_l = sum(1 for ln in beam_lines_now if ln["is_continuous"])

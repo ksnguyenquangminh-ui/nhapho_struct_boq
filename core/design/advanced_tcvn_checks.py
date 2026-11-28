@@ -313,6 +313,178 @@ def check_beam_sls_tcvn5574(
     }
 
 
+def check_beam_end_anchorage_tcvn5574(
+    info: Any,
+    beam_results: List[Dict[str, Any]],
+    col_cover_mm: float = 35.0,
+) -> List[Dict[str, Any]]:
+    """
+    Kiểm tra điều kiện neo cốt thép chịu kéo gối dầm vào Cột biên theo TCVN 5574:2018 (Mục 10.3.2 & 10.3.3):
+    - Tính chiều dài neo cơ sở l_0,an = (Rs * d) / (4 * eta1 * eta2 * Rbt) và chiều dài neo yêu cầu l_an.
+    - Đối chiếu chiều sâu cột dọc phương dầm (h_col theo phương X; b_col theo phương Y) sau khi trừ lớp bảo vệ + đai cột.
+    - Cảnh báo khi thanh đường kính lớn (Ø18–Ø25) neo vào cột biên mỏng (VD: 200mm) không đủ đoạn thẳng ngang trước móc 90°.
+    """
+    import math as _math
+    import re as _re
+    from config.materials import get_concrete as _get_conc, get_rebar as _get_reb
+    from models.project_model import make_beam_full_id as _mk_bid, make_column_axis_id as _mk_cax
+
+    if not beam_results or info is None or not getattr(info, "stories", None):
+        return []
+
+    conc = _get_conc(info.materials.concrete_grade)
+    reb = _get_reb(info.materials.main_rebar_grade)
+    rbt_mpa = max(float(conc.Rbt), 0.5)
+    rs_mpa = max(float(reb.Rs), 170.0)
+    eta_1 = 1.5 if "240" in str(info.materials.main_rebar_grade) else 2.5
+
+    x_labels = list(info.grid.x_labels)
+    y_labels = list(info.grid.y_labels)
+    nx_spans = len(info.grid.x_spans_m)
+    ny_spans = len(info.grid.y_spans_m)
+    story_by_name = {st.name: (idx, st) for idx, st in enumerate(info.stories)}
+
+    # Bản đồ nhanh các dầm lưới đang bật theo từng tầng để nhận diện chính xác đầu gối biên
+    beam_lookup: Dict[Tuple[int, str], Any] = {}
+    active_spans: Dict[Tuple[int, str, str], set] = {}
+    for s_idx, st_cfg in enumerate(info.stories):
+        for bm in (st_cfg.beams or []):
+            if not getattr(bm, "active", True):
+                continue
+            b_dir = str(getattr(bm, "direction", "")).upper()
+            if b_dir not in ("X", "Y"):
+                continue
+            full_id = _mk_bid(bm.label, s_idx)
+            beam_lookup[(s_idx, full_id)] = bm
+            active_spans.setdefault((s_idx, b_dir, str(bm.axis_label)), set()).add(int(bm.span_index))
+
+    def _zone_max_diam(zone: Dict[str, Any]) -> int:
+        d_main = int(zone.get("main_diam_mm", 0) or 0)
+        d_add = int(zone.get("add_diam_mm", 0) or 0) if int(zone.get("add_count", 0) or 0) > 0 else 0
+        return max(d_main, d_add)
+
+    def _max_safe_diam(l_horiz: float) -> int:
+        best = 12
+        for d_cand in (12, 14, 16, 18, 20, 22, 25):
+            r_bond_c = eta_1 * (1.0 if d_cand <= 32 else 0.9) * rbt_mpa
+            l0_c = (rs_mpa * d_cand) / (4.0 * max(r_bond_c, 0.5))
+            if max(10.0 * d_cand, 0.30 * l0_c) <= l_horiz + 1e-6:
+                best = d_cand
+        return best
+
+    checks: List[Dict[str, Any]] = []
+    for r in beam_results:
+        bid = str(r.get("beam_id", "") or "")
+        b_type = str(r.get("beam_type", "") or "")
+        if "Dầm phụ" in b_type or bid.upper().startswith("DP"):
+            continue
+
+        st_name = str(r.get("story_name", "") or "")
+        st_pair = story_by_name.get(st_name)
+        if st_pair is None:
+            continue
+        s_idx, st_cfg = st_pair
+
+        end_specs: List[Tuple[str, str, str, Dict[str, Any]]] = []  # (end_lbl, col_ax, beam_dir, zone_dict)
+        bm_obj = beam_lookup.get((s_idx, bid))
+        if bm_obj is not None:
+            b_dir = str(bm_obj.direction).upper()
+            ax_l = str(bm_obj.axis_label)
+            sp_i = int(bm_obj.span_index)
+            act_set = active_spans.get((s_idx, b_dir, ax_l), set())
+            if b_dir == "X" and 0 <= sp_i < nx_spans:
+                if sp_i == 0 or (sp_i - 1) not in act_set:
+                    end_specs.append(("Gối trái", _mk_cax(x_labels[sp_i], ax_l), "X", r.get("top_left") or {}))
+                if sp_i == nx_spans - 1 or (sp_i + 1) not in act_set:
+                    end_specs.append(("Gối phải", _mk_cax(x_labels[sp_i + 1], ax_l), "X", r.get("top_right") or {}))
+            elif b_dir == "Y" and 0 <= sp_i < ny_spans:
+                if sp_i == 0 or (sp_i - 1) not in act_set:
+                    end_specs.append(("Gối trái", _mk_cax(ax_l, y_labels[sp_i]), "Y", r.get("top_left") or {}))
+                if sp_i == ny_spans - 1 or (sp_i + 1) not in act_set:
+                    end_specs.append(("Gối phải", _mk_cax(ax_l, y_labels[sp_i + 1]), "Y", r.get("top_right") or {}))
+        else:
+            m_id = _re.match(r"^(DC|DD)-([^\(]+)\(([^-]+)-([^\)]+)\)", bid)
+            if m_id:
+                pfx, perp_lbl, lbl_i, lbl_j = m_id.groups()
+                if pfx == "DC":
+                    if lbl_i == x_labels[0]:
+                        end_specs.append(("Gối trái", _mk_cax(lbl_i, perp_lbl), "X", r.get("top_left") or {}))
+                    if lbl_j == x_labels[-1]:
+                        end_specs.append(("Gối phải", _mk_cax(lbl_j, perp_lbl), "X", r.get("top_right") or {}))
+                else:
+                    if lbl_i == y_labels[0]:
+                        end_specs.append(("Gối trái", _mk_cax(perp_lbl, lbl_i), "Y", r.get("top_left") or {}))
+                    if lbl_j == y_labels[-1]:
+                        end_specs.append(("Gối phải", _mk_cax(perp_lbl, lbl_j), "Y", r.get("top_right") or {}))
+
+        for end_lbl, col_ax, b_dir, zone in end_specs:
+            d_mm = _zone_max_diam(zone)
+            if d_mm <= 0:
+                continue
+            cb_c, ch_c = info.get_column_section_mm(st_cfg, col_ax)
+            # Quy ước đồng bộ FEM: khung X lấy chiều cao cột h_canon; khung Y lấy bề rộng cột b_canon
+            h_col_dir = int(ch_c if b_dir == "X" else cb_c)
+            l_horiz = max(0.0, float(h_col_dir) - float(col_cover_mm))
+
+            eta_2 = 1.0 if d_mm <= 32 else 0.9
+            r_bond = eta_1 * eta_2 * rbt_mpa
+            l0_an = (rs_mpa * d_mm) / (4.0 * max(r_bond, 0.5))
+
+            as_req = float(zone.get("As_req_mm2", 0.0) or 0.0)
+            as_prov = float(zone.get("As_prov_mm2", 0.0) or 0.0)
+            as_ratio = min(1.0, max(0.5, as_req / as_prov)) if (as_req > 0 and as_prov > 0) else 1.0
+            lan_req = max(0.3 * l0_an, 10.0 * d_mm, 200.0, l0_an * as_ratio)
+            lan_req_10 = int(_math.ceil(lan_req / 10.0) * 10)
+
+            l_horiz_min = max(10.0 * d_mm, 0.30 * l0_an)
+            straight_ok = l_horiz >= lan_req - 1e-6
+            hook_horiz_ok = l_horiz >= l_horiz_min - 1e-6
+            hook_leg_mm = 0 if straight_ok else int(_math.ceil(max(12.0 * d_mm, lan_req - l_horiz) / 10.0) * 10)
+
+            d_rec = _max_safe_diam(l_horiz)
+            col_min_rec = int(_math.ceil((l_horiz_min + float(col_cover_mm)) / 50.0) * 50)
+            if hook_horiz_ok:
+                status_txt = "✅ Đạt neo thẳng" if straight_ok else "✅ Đạt (bẻ móc 90°)"
+                note_txt = (
+                    "Đủ chiều dài neo thẳng trong lõi cột."
+                    if straight_ok
+                    else f"Bẻ móc 90° xuống cột đoạn đứng ≥ {hook_leg_mm} mm (tổng neo l_an = {lan_req_10} mm)."
+                )
+            else:
+                status_txt = "⚠️ Cột mỏng — Chật neo"
+                note_txt = (
+                    f"Mặt cột {h_col_dir} mm (l_ngang = {int(l_horiz)} mm < {int(round(l_horiz_min))} mm) quá chật để neo Ø{d_mm} "
+                    f"(l_an = {lan_req_10} mm). Khuyến nghị hạ xuống ≤ Ø{d_rec} tăng số thanh, hoặc tăng chiều cột phương {b_dir} lên ≥ {col_min_rec} mm."
+                )
+
+            checks.append(
+                {
+                    "beam_id": bid,
+                    "story_name": st_name,
+                    "end_label": end_lbl,
+                    "col_axis": col_ax,
+                    "beam_dir": b_dir,
+                    "col_section": f"{cb_c}×{ch_c}",
+                    "h_col_dir_mm": h_col_dir,
+                    "rebar_diam_mm": d_mm,
+                    "rebar_label": str(zone.get("rebar_label", f"Ø{d_mm}")),
+                    "l0_an_mm": int(round(l0_an)),
+                    "l_an_mm": lan_req_10,
+                    "l_horiz_mm": int(round(l_horiz)),
+                    "l_horiz_min_mm": int(round(l_horiz_min)),
+                    "hook_leg_mm": hook_leg_mm,
+                    "straight_ok": straight_ok,
+                    "ok": hook_horiz_ok,
+                    "d_max_rec_mm": d_rec,
+                    "col_min_rec_mm": col_min_rec,
+                    "status_label": status_txt,
+                    "recommendation": note_txt,
+                }
+            )
+
+    return checks
+
+
 # ==============================================================================
 # 2. KIỂM TRA CỘT NÉN LỆCH TÂM XIÊN 2 PHƯƠNG (N - Mx - My) & BIỂU ĐỒ TƯƠNG TÁC N-M
 # ==============================================================================

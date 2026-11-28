@@ -286,7 +286,14 @@ def generate_project_bbs_items(
             # Thép chờ cổ cột cắm vào đế móng / đài cọc
             c_cnt, c_d, c_src = ground_col_map.get(ax_id, (4, 16, src))
             df_mm = int(round(float(info.soil.foundation_depth_m or 1.5) * 1000))
-            vert_mm = max(1200, df_mm + 40 * c_d)
+            neck_cfg_m = getattr(info.soil, "foundation_neck_height_m", None)
+            if neck_cfg_m is not None:
+                _h_raw = (r.get("H_m") or r.get("H_cap_m") or 0.5) if isinstance(r, dict) else 0.5
+                h_embed_mm = max(350, int(round(float(_h_raw) * 1000)) - 100)
+                neck_tot_mm = int(round(max(0.0, float(neck_cfg_m)) * 1000)) + h_embed_mm
+                vert_mm = max(1000, neck_tot_mm + 40 * c_d)
+            else:
+                vert_mm = max(1200, df_mm + 40 * c_d)
             bend_mm = max(250, 20 * c_d)
             _add(
                 "Móng",

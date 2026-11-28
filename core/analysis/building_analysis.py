@@ -9,6 +9,7 @@ from core.analysis.beam_analysis import (
     ColumnEnvelope,
     FrameAnalysisBundle,
     FrameBuildConfig,
+    StoryDriftCheck,
     SupportReactionEnvelope,
     _rect_overlap_area,
     _split_slab_load_to_beam_and_col,
@@ -49,6 +50,13 @@ class FullBuildingAnalysis:
     total_fem_base_N_uls1_x_kN: float = 0.0
     total_fem_base_N_uls1_y_kN: float = 0.0
     lt_vs_fem_diff_pct: float = 0.0
+    all_neck_column_envelopes: List[ColumnEnvelope] = field(default_factory=list)
+    all_tie_beam_envelopes: List[BeamEnvelope] = field(default_factory=list)
+    foundation_neck_height_m: float = 0.0
+    story_drift_x: List[StoryDriftCheck] = field(default_factory=list)
+    story_drift_y: List[StoryDriftCheck] = field(default_factory=list)
+    drift_x_ok: bool = True
+    drift_y_ok: bool = True
 
 
 def _find_dp_wall_segment(info: ProjectInfo, story: StoryConfig, beam: StoryBeam) -> WallSegment | None:
@@ -329,6 +337,8 @@ def analyze_full_building(
     frame_bundles: Dict[str, FrameAnalysisBundle] = {}
     all_beams: List[BeamEnvelope] = []
     col_merged: Dict[str, ColumnEnvelope] = {}
+    neck_merged: Dict[str, ColumnEnvelope] = {}
+    all_tie_beams: List[BeamEnvelope] = []
     sup_merged: Dict[str, SupportReactionEnvelope] = {}
 
     max_drift_x = 0.0
@@ -337,7 +347,59 @@ def analyze_full_building(
     tot_fem_x_uls1 = 0.0
     tot_fem_y_uls1 = 0.0
 
+    def _merge_col_list(target_map: Dict[str, ColumnEnvelope], env_list: List[ColumnEnvelope], dir_u: str, dir_tag: str) -> None:
+        for c in env_list:
+            if c.member_id not in target_map:
+                target_map[c.member_id] = ColumnEnvelope(
+                    member_id=c.member_id,
+                    axis_label=c.axis_label,
+                    story_name=c.story_name,
+                    height_m=c.height_m,
+                    b_mm=c.b_mm,
+                    h_mm=c.h_mm,
+                    N_max_kN=c.N_max_kN,
+                    M_corr_Nmax_kNm=c.M_corr_Nmax_kNm,
+                    M_max_kNm=c.M_max_kNm,
+                    N_corr_Mmax_kN=c.N_corr_Mmax_kN,
+                    V_max_kN=c.V_max_kN,
+                    governing_combo=f"{c.governing_combo} ({dir_tag})",
+                    Mx_max_kNm=c.Mx_max_kNm,
+                    My_max_kNm=c.My_max_kNm,
+                    N_corr_Mx_kN=c.N_corr_Mx_kN,
+                    N_corr_My_kN=c.N_corr_My_kN,
+                    Vx_max_kN=c.Vx_max_kN,
+                    Vy_max_kN=c.Vy_max_kN,
+                    N_lt_kN=c.N_lt_kN,
+                    N_min_kN=c.N_min_kN,
+                    M_corr_Nmin_kNm=c.M_corr_Nmin_kNm,
+                )
+            else:
+                cur = target_map[c.member_id]
+                if c.N_max_kN > cur.N_max_kN:
+                    cur.N_max_kN = c.N_max_kN
+                    cur.M_corr_Nmax_kNm = c.M_corr_Nmax_kNm
+                if dir_u == "X":
+                    cur.Mx_max_kNm = max(cur.Mx_max_kNm, c.Mx_max_kNm)
+                    cur.N_corr_Mx_kN = c.N_corr_Mx_kN
+                    cur.Vx_max_kN = max(cur.Vx_max_kN, c.Vx_max_kN)
+                else:
+                    cur.My_max_kNm = max(cur.My_max_kNm, c.My_max_kNm)
+                    cur.N_corr_My_kN = c.N_corr_My_kN
+                    cur.Vy_max_kN = max(cur.Vy_max_kN, c.Vy_max_kN)
+                if c.M_max_kNm > cur.M_max_kNm:
+                    cur.M_max_kNm = c.M_max_kNm
+                    cur.N_corr_Mmax_kN = c.N_corr_Mmax_kN
+                    cur.governing_combo = f"{c.governing_combo} ({dir_tag})"
+                cur.V_max_kN = max(cur.V_max_kN, c.V_max_kN)
+                if c.N_min_kN < cur.N_min_kN:
+                    cur.N_min_kN = c.N_min_kN
+                    cur.M_corr_Nmin_kNm = c.M_corr_Nmin_kNm
+                if cur.N_lt_kN <= 0.0 and c.N_lt_kN > 0.0:
+                    cur.N_lt_kN = c.N_lt_kN
+
     def _merge_columns_and_supports(bundle: FrameAnalysisBundle, dir_u: str, dir_tag: str) -> None:
+        all_tie_beams.extend(bundle.tie_beam_envelopes)
+        _merge_col_list(neck_merged, bundle.neck_column_envelopes, dir_u, dir_tag)
         for c in bundle.column_envelopes:
             if c.member_id not in col_merged:
                 col_merged[c.member_id] = ColumnEnvelope(
@@ -495,6 +557,9 @@ def analyze_full_building(
 
     all_cols = list(col_merged.values())
     all_cols.sort(key=lambda c: (story_rank.get(c.story_name, 99), c.axis_label))
+    all_necks = sorted(neck_merged.values(), key=lambda c: c.axis_label)
+    all_tie_beams.sort(key=lambda b: b.member_id)
+    neck_h_eff = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
 
     all_sups = list(sup_merged.values())
     all_sups.sort(key=lambda r: r.axis_label)
@@ -522,7 +587,18 @@ def analyze_full_building(
         "n_sec_beams": sum(1 for b in all_beams if b.beam_type == "Dầm phụ"),
         "n_columns": len(all_cols),
         "n_unique_col_sections": len(unique_col_secs),
+        "n_neck_columns": len(all_necks),
+        "n_tie_beams": len(all_tie_beams),
     }
+
+    x_bundles = [b for b in frame_bundles.values() if b.config.direction.upper() == "X"]
+    y_bundles = [b for b in frame_bundles.values() if b.config.direction.upper() == "Y"]
+    best_drift_x = (
+        max(x_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if x_bundles else []
+    )
+    best_drift_y = (
+        max(y_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if y_bundles else []
+    )
 
     return FullBuildingAnalysis(
         frame_bundles=frame_bundles,
@@ -538,4 +614,11 @@ def analyze_full_building(
         total_fem_base_N_uls1_x_kN=tot_fem_x_r,
         total_fem_base_N_uls1_y_kN=tot_fem_y_r,
         lt_vs_fem_diff_pct=diff_pct,
+        all_neck_column_envelopes=all_necks,
+        all_tie_beam_envelopes=all_tie_beams,
+        foundation_neck_height_m=neck_h_eff,
+        story_drift_x=best_drift_x,
+        story_drift_y=best_drift_y,
+        drift_x_ok=(round(max_drift_x, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_x),
+        drift_y_ok=(round(max_drift_y, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_y),
     )

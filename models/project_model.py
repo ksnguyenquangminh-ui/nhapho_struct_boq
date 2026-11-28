@@ -264,6 +264,7 @@ class SoilConfig:
     foundation_type: str = "Móng cọc ép"
     soil_bearing_R0_kPa: float = 120.0
     foundation_depth_m: float = 1.5
+    foundation_neck_height_m: float = 1.0
     pile_section_mm: int = 250
     pile_capacity_kN: float = 400.0
     soil_input_mode: str = "quick_tcvn"
@@ -422,16 +423,18 @@ class ProjectInfo:
     stairwell: StairwellConfig = field(default_factory=StairwellConfig)
     finishing_presets: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     wind_gf: float = 0.85
+    wind_side_exposure: str = "Độc lập (không che chắn)"
+    wind_neighbor_height_m: float = 0.0
     parapet_height_m: float = 1.0
     balcony_railing_kN_m: float = 0.0         # Tải đường tiêu chuẩn lan can đầu ban công (kN/m)
     use_live_load_reduction: bool = False     # Bật/tắt hệ số giảm hoạt tải theo số tầng ψ_n (TCVN 2737 §8.3.3)
     special_loads: List[SpecialLoadItem] = field(default_factory=list)
     stories: List[StoryConfig] = field(
         default_factory=lambda: [
-            StoryConfig("Tầng Trệt", 3.8, "A1_PHONG_O", False),
-            StoryConfig("Lầu 1", 3.4, "A1_PHONG_O", False),
-            StoryConfig("Lầu 2", 3.4, "A1_PHONG_O", False),
-            StoryConfig("Tầng Tum / Mái", 3.2, "I1_SAN_THUONG", True),
+            StoryConfig("Tầng 1", 3.8, "A1_PHONG_O", False),
+            StoryConfig("Tầng 2", 3.4, "A1_PHONG_O", False),
+            StoryConfig("Tầng 3", 3.4, "A1_PHONG_O", False),
+            StoryConfig("Tầng 4", 3.2, "I1_SAN_THUONG", True),
         ]
     )
 
@@ -801,6 +804,8 @@ class ProjectInfo:
             stairwell=stairwell,
             finishing_presets=fin_presets,
             wind_gf=float(data.get("wind_gf", 0.85)),
+            wind_side_exposure=str(data.get("wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)"),
+            wind_neighbor_height_m=max(0.0, float(data.get("wind_neighbor_height_m", 0.0) or 0.0)),
             parapet_height_m=float(data.get("parapet_height_m", 1.0)),
             balcony_railing_kN_m=float(data.get("balcony_railing_kN_m", 0.0)),
             use_live_load_reduction=bool(data.get("use_live_load_reduction", False)),
@@ -931,3 +936,25 @@ def resolve_effective_building_grade(info: "ProjectInfo") -> str:
     if not raw or raw == "Tự động theo quy mô" or raw not in BUILDING_GRADE_ORDER:
         return auto_grade
     return raw
+
+
+def make_default_story_name(story_index: int) -> str:
+    """Tên tầng chuẩn thống nhất: Tầng 1, Tầng 2, Tầng 3, ... (không dùng Tầng Trệt / Lầu X)."""
+    return f"Tầng {int(story_index) + 1}"
+
+
+def get_story_scope_note(stories: List[StoryConfig], story_index: int) -> str:
+    """Ghi chú phạm vi chiều cao mỗi tầng (VD: Tầng 1 → Tầng 2, ..., Tầng 4 → Tầng Mái)."""
+    if not stories or story_index < 0 or story_index >= len(stories):
+        return ""
+    cur_name = str(stories[story_index].name).strip() or make_default_story_name(story_index)
+    if story_index + 1 < len(stories):
+        nxt_name = str(stories[story_index + 1].name).strip() or make_default_story_name(story_index + 1)
+        return f"{cur_name} → {nxt_name}"
+    return f"{cur_name} → Tầng Mái"
+
+WIND_SIDE_EXPOSURE_OPTIONS = [
+    "Độc lập (không che chắn)",
+    "Liền kề 1 bên",
+    "Liền kề 2 bên",
+]

@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import streamlit as st
 
-from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574
+from core.design.advanced_tcvn_checks import check_beam_sls_tcvn5574, check_column_biaxial_tcvn5574
 from core.design.preliminary_sizing import calc_preliminary_sizing
 from core.loads.dead_live_load import get_default_finishing_layers
 from core.geotech_soil import calc_bearing_from_geotech, calc_pile_capacity_spt
@@ -154,10 +154,18 @@ def collect_failed_elements(info: ProjectInfo, results: ProjectResults) -> List[
             }
         )
 
-    # 2. HỆ DẦM (DC + DD + DP)
+    # 2. HỆ DẦM (DC + DD + DP) — KIỂM TRA ĐỒNG THỜI BỀN TTGH1 (ULS) & VÕNG/NỨT TTGH2 (SLS)
     for r in (results.beam_results or []):
-        if not _is_fail_status(r.get("overall_status")):
+        uls_fail = _is_fail_status(r.get("overall_status"))
+        sls = check_beam_sls_tcvn5574(
+            r,
+            info.materials.concrete_grade,
+            info.materials.main_rebar_grade,
+        )
+        sls_fail = not bool(sls.get("overall_ok", True))
+        if not (uls_fail or sls_fail):
             continue
+
         cur_b = int(r.get("b_mm", 200) or 200)
         cur_h = int(r.get("h_mm", 400) or 400)
         tl = r.get("top_left") or {}
@@ -168,25 +176,50 @@ def collect_failed_elements(info: ProjectInfo, results: ProjectResults) -> List[
 
         reasons = []
         need_wider_b = False
-        if not bool(tl.get("ok", True)) or not bool(bm.get("ok", True)) or not bool(tr.get("ok", True)) or any(
-            _is_fail_status(z.get("rebar_label")) for z in (tl, bm, tr)
-        ):
-            reasons.append("Vượt khả năng chịu uốn (αm > αR), thiếu diện tích thép hoặc hở thông thủy lớp 1 quá chật.")
-        if not bool(sh.get("ok", True)) or float(sh.get("V_max_kN", 0.0) or 0.0) > float(sh.get("Qu_capacity_kN", 1e9) or 1e9) + 0.1:
-            reasons.append(f"Không đạt chịu cắt (V = {sh.get('V_max_kN', 0)} > Qu = {sh.get('Qu_capacity_kN', 0)} kN) hoặc vượt ứng suất nén nghiêng.")
-            need_wider_b = True
-        if not bool(tor.get("ok", True)):
-            reasons.append(f"Không đạt chịu xoắn dầm biên ban công (T = {tor.get('T_max_kNm', 0)} kNm > giới hạn bê tông).")
-            need_wider_b = True
-        if not reasons:
-            reasons.append("Tiết diện dầm không đủ khả năng chịu lực theo TCVN 5574:2018.")
+        if uls_fail:
+            if not bool(tl.get("ok", True)) or not bool(bm.get("ok", True)) or not bool(tr.get("ok", True)) or any(
+                _is_fail_status(z.get("rebar_label")) for z in (tl, bm, tr)
+            ):
+                reasons.append("Vượt khả năng chịu uốn (αm > αR), thiếu diện tích thép hoặc hở thông thủy lớp 1 quá chật.")
+            if not bool(sh.get("ok", True)) or float(sh.get("V_max_kN", 0.0) or 0.0) > float(sh.get("Qu_capacity_kN", 1e9) or 1e9) + 0.1:
+                reasons.append(f"Không đạt chịu cắt (V = {sh.get('V_max_kN', 0)} > Qu = {sh.get('Qu_capacity_kN', 0)} kN) hoặc vượt ứng suất nén nghiêng.")
+                need_wider_b = True
+            if not bool(tor.get("ok", True)):
+                reasons.append(f"Không đạt chịu xoắn dầm biên ban công (T = {tor.get('T_max_kNm', 0)} kNm > giới hạn bê tông).")
+                need_wider_b = True
 
-        rec_h = min(800, cur_h + 100 if cur_h <= 450 else cur_h + 50)
+        if sls_fail:
+            if not bool(sls.get("defl_ok", True)):
+                reasons.append(
+                    f"Vượt độ võng dài hạn TTGH2 (f = {sls['f_long_mm']:.2f} mm > [f] = L/250 = {sls['f_allow_mm']:.2f} mm — Phụ lục G TCVN 2737:2023)."
+                )
+            if not bool(sls.get("crack_ok", True)):
+                reasons.append(
+                    f"Vượt bề rộng khe nứt TTGH2 (a_crc,dh = {sls['a_crc_long_max_mm']:.3f} mm [≤0.30]; "
+                    f"a_crc,nh = {sls['a_crc_short_max_mm']:.3f} mm [≤0.40] — TCVN 5574:2018)."
+                )
+
+        if not reasons:
+            reasons.append("Tiết diện dầm không đủ khả năng chịu lực hoặc biến dạng theo TCVN 5574:2018.")
+
+        defl_severe = (
+            (not bool(sls.get("defl_ok", True)))
+            and float(sls.get("f_long_mm", 0.0)) > 1.25 * max(float(sls.get("f_allow_mm", 1.0)), 1.0)
+        )
+        if sls_fail and (not uls_fail) and (not defl_severe):
+            rec_h = min(800, cur_h + 50)
+        else:
+            rec_h = min(800, cur_h + 100 if cur_h <= 450 else cur_h + 50)
         rec_b = min(350, max(cur_b, 250 if (need_wider_b and cur_b < 250) else cur_b))
         opts, rec_lbl = _build_section_options(cur_b, cur_h, _BEAM_B_CANDIDATES, _BEAM_H_CANDIDATES, rec_b, rec_h)
-        solution = (
-            f"Tăng tiết diện dầm lên {rec_lbl} để tăng cánh tay đòn h₀, hạ αm và tăng sức kháng cắt/xoắn."
-        )
+        if sls_fail and not uls_fail:
+            solution = (
+                f"Tăng chiều cao dầm lên {rec_lbl} để tăng độ cứng uốn dài hạn D_eff, kéo độ võng f ≤ L/250 và bề rộng khe nứt a_crc về ngưỡng an toàn."
+            )
+        else:
+            solution = (
+                f"Tăng tiết diện dầm lên {rec_lbl} để tăng cánh tay đòn h₀, hạ αm, tăng sức kháng cắt/xoắn và khống chế võng – nứt TTGH2."
+            )
 
         bid = str(r.get("beam_id", ""))
         st_name = str(r.get("story_name", ""))
