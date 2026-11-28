@@ -228,9 +228,45 @@ def collect_failed_elements(info: ProjectInfo, results: ProjectResults) -> List[
         if mu_p > 5.0 or (stat_fail and not reasons):
             reasons.append(f"Hàm lượng thép dọc vượt ngưỡng cấu tạo (μ = {mu_p:.2f}%) hoặc độ mảnh lớn (λ = {r.get('slenderness_lambda', 0)}).")
 
+        # Tìm trực tiếp tiết diện cột nhỏ nhất đạt đồng thời ν <= 0.65 và D/C xiên <= 0.90 (dự phòng 12% hút mô-men FEM) ở μ <= 3.0%
+        from core.design.column_design import get_rebar_area_mm2
+
         bump_b = (float(bx.get("ry", 0.0)) >= float(bx.get("rx", 0.0)) * 0.85) or (cur_b <= 200 and nu_v > 0.65)
         rec_b = min(400, (250 if cur_b <= 220 else cur_b + 50) if bump_b else cur_b)
         rec_h = min(600, max(rec_b, cur_h + 50 if cur_h < 500 else cur_h + 100))
+
+        cand_secs = [
+            (cb, ch)
+            for cb in _COL_B_CANDIDATES
+            for ch in _COL_H_CANDIDATES
+            if ch >= cb and cb >= cur_b and ch >= cur_h and (cb > cur_b or ch > cur_h)
+        ]
+        cand_secs.sort(key=lambda p: (p[0] * p[1], p[0], p[1]))
+        for cb, ch in cand_secs:
+            v_cnts = [4, 6] if max(cb, ch) <= 350 else [4, 6, 8]
+            # Lấy bố trí thép mục tiêu <= 3.0% để kiểm chứng khả năng đạt thoáng trong 1 lượt
+            feas_bars = [
+                (get_rebar_area_mm2(db, nb), nb, db)
+                for nb in v_cnts
+                for db in (14, 16, 18, 20, 22, 25)
+                if (get_rebar_area_mm2(db, nb) / (cb * ch)) * 100.0 <= 3.0
+            ]
+            if not feas_bars:
+                continue
+            _, nb_t, db_t = max(feas_bars, key=lambda x: x[0])
+            tr_rec = dict(r)
+            tr_rec["b_mm"] = cb
+            tr_rec["h_mm"] = ch
+            tr_rec["rebar_count"] = nb_t
+            tr_rec["rebar_diam_mm"] = db_t
+            tr_rec["governing_dir"] = "Xiên 2P (X+Y)"
+            tr_rec["Mx_max_kNm"] = float(r.get("Mx_max_kNm", r.get("M_design_kNm", 0.0)) or 0.0) * 1.12
+            tr_rec["My_max_kNm"] = float(r.get("My_max_kNm", 0.0) or 0.0) * 1.12
+            bx_t = check_column_biaxial_tcvn5574(tr_rec, info.materials.concrete_grade, info.materials.main_rebar_grade)
+            if bool(bx_t.get("ok", False)) and float(bx_t.get("dc_bresler", 9.9)) <= 0.92 and float(bx_t.get("nu_axial", 9.9)) <= 0.65:
+                rec_b, rec_h = cb, ch
+                break
+
         opts, rec_lbl = _build_section_options(cur_b, cur_h, _COL_B_CANDIDATES, _COL_H_CANDIDATES, rec_b, rec_h)
         solution = f"Tăng tiết diện cột lên {rec_lbl} (cân nhắc giữ đồng bộ cột các tầng bên dưới) để giảm ν, giảm độ mảnh và hạ D/C ≤ 1.0."
 
@@ -471,6 +507,12 @@ def apply_failed_size_upgrades(
                             break
                 if ax_lbl:
                     story.column_sections[ax_lbl] = (new_b, new_h)
+                    # Đảm bảo nguyên tắc cấu tạo: cột các tầng dưới trên cùng trục >= cột tầng trên
+                    for low_idx in range(st_idx):
+                        low_st = info.stories[low_idx]
+                        lb, lh = info.get_column_section_mm(low_st, ax_lbl)
+                        if lb < new_b or lh < new_h:
+                            low_st.column_sections[ax_lbl] = (max(lb, new_b), max(lh, new_h))
                     applied_logs.append(f"Cột {cid}: {item['current_size']} → {choice}")
 
         elif kind == "foundation":

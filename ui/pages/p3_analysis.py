@@ -926,7 +926,7 @@ def render() -> None:
         with opt3:
             st.caption(
                 "🤖 Tiết diện từng dầm/cột/ô sàn & cầu thang lấy từ **Bước 1**; "
-                "Preset hoàn thiện, tường (lưới/DP/trên sàn), tải lan can, tải đặc biệt & gió Gf đồng bộ 100% từ **Bước 2**."
+                "Preset hoàn thiện, tường (lưới/DP/trên sàn), tải đặc biệt & gió Gf đồng bộ 100% từ **Bước 2**."
             )
 
         _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)

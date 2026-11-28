@@ -2116,7 +2116,7 @@ def plot_load_transfer_sankey(
         "Hoạt tải sàn & BC": "#F59E0B",
         "Tường xây trên dầm": "#EF4444",
         "Tường ngăn trên sàn": "#F97316",
-        "Lan can & Tải đặc biệt": "#14B8A6",
+        "Tải trọng đặc biệt": "#14B8A6",
         "BT bản thân dầm": "#EC4899",
         "BT bản thân cột": "#8B5CF6",
         "Sàn chính & Sân thượng": "#0284C7",

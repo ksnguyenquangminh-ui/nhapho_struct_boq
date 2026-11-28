@@ -539,7 +539,7 @@ def build_full_load_transfer_report(
     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
     custom_presets = info.finishing_presets or {}
     parapet_height_m = max(0.0, float(info.parapet_height_m))
-    balcony_railing_kN_m = max(0.0, float(info.balcony_railing_kN_m))
+    balcony_railing_kN_m = 0.0  # Đã bỏ tải lan can theo cấu hình đồng bộ dự án
     use_live_red = bool(info.use_live_load_reduction)
 
     grid = info.grid
@@ -859,8 +859,8 @@ def build_full_load_transfer_report(
                 src_des["Hoạt tải sàn & BC"] += p_live_des
                 _add_src(src_std, "Tường ngăn trên sàn", p_part_std)
                 _add_src(src_des, "Tường ngăn trên sàn", p_part_des)
-                _add_src(src_std, "Lan can & Tải đặc biệt", p_extra_std)
-                _add_src(src_des, "Lan can & Tải đặc biệt", p_extra_des)
+                _add_src(src_std, "Tải trọng đặc biệt", p_extra_std)
+                _add_src(src_des, "Tải trọng đặc biệt", p_extra_des)
 
                 slab_node_name = "Sàn chính & Sân thượng"
                 _add_flow(flow_std, "BT bản thân sàn", slab_node_name, p_self_std)
@@ -871,8 +871,8 @@ def build_full_load_transfer_report(
                 _add_flow(flow_des, "Hoạt tải sàn & BC", slab_node_name, p_live_des)
                 _add_flow(flow_std, "Tường ngăn trên sàn", slab_node_name, p_part_std)
                 _add_flow(flow_des, "Tường ngăn trên sàn", slab_node_name, p_part_des)
-                _add_flow(flow_std, "Lan can & Tải đặc biệt", slab_node_name, p_extra_std)
-                _add_flow(flow_des, "Lan can & Tải đặc biệt", slab_node_name, p_extra_des)
+                _add_flow(flow_std, "Tải trọng đặc biệt", slab_node_name, p_extra_std)
+                _add_flow(flow_des, "Tải trọng đặc biệt", slab_node_name, p_extra_des)
 
                 tot_x_area = 0.0
                 tot_y_area = 0.0
@@ -1038,8 +1038,8 @@ def build_full_load_transfer_report(
             src_des["Hoạt tải sàn & BC"] += p_live_des
             _add_src(src_std, "Tường ngăn trên sàn", p_part_std)
             _add_src(src_des, "Tường ngăn trên sàn", p_part_des)
-            _add_src(src_std, "Lan can & Tải đặc biệt", p_extra_std)
-            _add_src(src_des, "Lan can & Tải đặc biệt", p_extra_des)
+            _add_src(src_std, "Tải trọng đặc biệt", p_extra_std)
+            _add_src(src_des, "Tải trọng đặc biệt", p_extra_des)
 
             bc_node = "Ban công"
             _add_flow(flow_std, "BT bản thân sàn", bc_node, p_self_std)
@@ -1050,8 +1050,8 @@ def build_full_load_transfer_report(
             _add_flow(flow_des, "Hoạt tải sàn & BC", bc_node, p_live_des)
             _add_flow(flow_std, "Tường ngăn trên sàn", bc_node, p_part_std)
             _add_flow(flow_des, "Tường ngăn trên sàn", bc_node, p_part_des)
-            _add_flow(flow_std, "Lan can & Tải đặc biệt", bc_node, p_extra_std)
-            _add_flow(flow_des, "Lan can & Tải đặc biệt", bc_node, p_extra_des)
+            _add_flow(flow_std, "Tải trọng đặc biệt", bc_node, p_extra_std)
+            _add_flow(flow_des, "Tải trọng đặc biệt", bc_node, p_extra_des)
 
             bc_g_tot_std = p_self_std + p_fin_std + p_part_std + p_extra_std
             bc_g_tot_des = p_self_des + p_fin_des + p_part_des + p_extra_des
@@ -1130,8 +1130,8 @@ def build_full_load_transfer_report(
             g_d = g_s * float(sp_ld.gamma_f_g) * gamma_n
             q_d = q_s * float(sp_ld.gamma_f_q) * gamma_n
 
-            _add_src(src_std, "Lan can & Tải đặc biệt", g_s + q_s)
-            _add_src(src_des, "Lan can & Tải đặc biệt", g_d + q_d)
+            _add_src(src_std, "Tải trọng đặc biệt", g_s + q_s)
+            _add_src(src_des, "Tải trọng đặc biệt", g_d + q_d)
 
             sp_bk = str(sp_ld.bay_key or "")
             routed = False
@@ -1139,8 +1139,8 @@ def build_full_load_transfer_report(
             if sp_bk in ("BC-FRONT", "BC-REAR"):
                 y_e_idx = 0 if sp_bk == "BC-FRONT" else (ny_axes - 1)
                 y_lbl_e = y_labels[y_e_idx]
-                _add_flow(flow_std, "Lan can & Tải đặc biệt", "Ban công", g_s + q_s)
-                _add_flow(flow_des, "Lan can & Tải đặc biệt", "Ban công", g_d + q_d)
+                _add_flow(flow_std, "Tải trọng đặc biệt", "Ban công", g_s + q_s)
+                _add_flow(flow_des, "Tải trọng đặc biệt", "Ban công", g_d + q_d)
                 for ix, lx in enumerate(x_spans):
                     frac_x = lx / max(grid.total_width_m, 1e-9)
                     eid = f"BX-{y_lbl_e}-{ix}"
@@ -1173,8 +1173,8 @@ def build_full_load_transfer_report(
                     if 0 <= b_ix < len(x_spans) and 0 <= b_iy < len(y_spans):
                         sp_subs = build_bay_subpanels(info, story, b_ix, b_iy)
                         bay_area = max(x_spans[b_ix] * y_spans[b_iy], 1e-9)
-                        _add_flow(flow_std, "Lan can & Tải đặc biệt", "Sàn chính & Sân thượng", g_s + q_s)
-                        _add_flow(flow_des, "Lan can & Tải đặc biệt", "Sàn chính & Sân thượng", g_d + q_d)
+                        _add_flow(flow_std, "Tải trọng đặc biệt", "Sàn chính & Sân thượng", g_s + q_s)
+                        _add_flow(flow_des, "Tải trọng đặc biệt", "Sàn chính & Sân thượng", g_d + q_d)
                         b_corners = [
                             make_column_axis_id(x_labels[cx_i], y_labels[cy_i])
                             for cx_i in (b_ix, b_ix + 1)
@@ -1231,8 +1231,8 @@ def build_full_load_transfer_report(
                     col_delta[ax_n]["beam_dead_des"] += g_d * wt
                     col_delta[ax_n]["beam_live_std"] += q_s * wt
                     col_delta[ax_n]["beam_live_des"] += q_d * wt
-                    _add_flow(flow_std, "Lan can & Tải đặc biệt", axis_pos_type[ax_n], (g_s + q_s) * wt)
-                    _add_flow(flow_des, "Lan can & Tải đặc biệt", axis_pos_type[ax_n], (g_d + q_d) * wt)
+                    _add_flow(flow_std, "Tải trọng đặc biệt", axis_pos_type[ax_n], (g_s + q_s) * wt)
+                    _add_flow(flow_des, "Tải trọng đặc biệt", axis_pos_type[ax_n], (g_d + q_d) * wt)
 
             special_load_items.append(
                 {

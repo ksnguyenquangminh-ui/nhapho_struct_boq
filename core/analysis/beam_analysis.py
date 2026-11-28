@@ -244,7 +244,7 @@ def analyze_townhouse_frame(
     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
     custom_presets = info.finishing_presets or {}
     parapet_h = max(0.0, float(info.parapet_height_m))
-    balcony_rail_std = max(0.0, float(info.balcony_railing_kN_m))
+    balcony_rail_std = 0.0  # Đã bỏ tải lan can theo cấu hình đồng bộ dự án
 
     use_lt_sync = bool(cfg.use_story_sections and cfg.use_wall_layout)
     if use_lt_sync and lt_report is None:

@@ -1,4 +1,4 @@
-"""Trang 2: Khai báo tải trọng (Sàn, Tường trên dầm/DP & trên sàn, Tải đặc biệt), Truyền tải 4 cấp & Gió (TCVN 2737:2023)."""
+"""Trang 2: Khai báo tải trọng (Sàn, Preset, Tải đặc biệt, Tường, Gió) & Sơ đồ Truyền tải 4 cấp (TCVN 2737:2023)."""
 
 import copy
 import hashlib
@@ -64,10 +64,33 @@ def _ensure_slab_layers() -> List[SlabLayer]:
 
 
 def _invalidate_load_caches() -> None:
-    st.session_state.pop("_lt_cache_key", None)
-    st.session_state.pop("_lt_cache_report", None)
-    st.session_state.pop("_prelim_cache_key", None)
-    st.session_state.pop("_prelim_cache_report", None)
+    """Xóa đồng bộ toàn bộ cache Bước 2 -> Bước 6 khi bất kỳ thông số tải trọng nào thay đổi."""
+    for key in (
+        "_lt_cache_key",
+        "_lt_cache_report",
+        "_prelim_cache_key",
+        "_prelim_cache_report",
+        "building_analysis",
+        "frame_results",
+        "wind_results",
+        "_p3_analysis_sig",
+        "_p4_design_sig",
+    ):
+        st.session_state.pop(key, None)
+
+    res = st.session_state.get("results")
+    if res is not None:
+        for attr in ("slab_results", "beam_results", "column_results", "foundation_results", "stair_results"):
+            val = getattr(res, attr, None)
+            if isinstance(val, list):
+                val.clear()
+        for attr in ("boq_items", "boq_summary"):
+            if hasattr(res, attr):
+                cur = getattr(res, attr)
+                if isinstance(cur, list):
+                    cur.clear()
+                elif isinstance(cur, dict):
+                    cur.clear()
 
 
 def _compute_lt_cache_key(info: ProjectInfo, layers: List[SlabLayer]) -> str:
@@ -105,173 +128,236 @@ def _available_preset_names(info: ProjectInfo) -> List[str]:
     return names
 
 
+def _layer_signature(items: List[SlabLayer]) -> List[tuple]:
+    return [
+        (x.name.strip(), round(float(x.thickness_mm), 4), round(float(x.unit_weight_kN_m3), 4), round(float(x.gamma_f), 4))
+        for x in items
+    ]
+
+
 @_fragment
 def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) -> None:
-    """Fragment Tab 2.1: Lớp hoàn thiện + Preset + Gán tải từng ô sàn/BC + Lan can + Tải đặc biệt + ψ_n."""
+    """Fragment Tab 2.1: Gộp Cấu tạo hoàn thiện + Preset + Gán tải từng Ô sàn/BC & Tải đặc biệt + ψ_n."""
     sub_opts = [
-        "🧱 Cấu tạo & Preset hoàn thiện",
-        "🟦 Gán tải riêng từng Ô sàn & BC",
-        "💧 Lan can, Tải đặc biệt & Giảm HT ψ_n",
+        "📐 Cấu tạo Hoàn thiện, Preset & Gán tải Ô sàn",
+        "⚡ Tải đặc biệt & Giảm hoạt tải ψ_n",
     ]
     active_sub = render_lazy_tab_bar(sub_opts, key=f"nhapho_p2_t1_sub_{ver}")
 
-    # --- SUB-TAB 1: LỚP HOÀN THIỆN CHUNG & THƯ VIỆN PRESET ---
+    # --- SUB-TAB 1: WORKSPACE HỢP NHẤT CẤU TẠO HOÀN THIỆN + PRESET + GÁN TẢI TỪNG Ô SÀN ---
     if active_sub == sub_opts[0]:
-        render_zone_header(
-            "1. Các lớp cấu tạo hoàn thiện sàn mặc định (áp dụng cho ô để 'Mặc định')",
-            "input",
-            "Thêm/sửa trực tiếp vữa lót, gạch lát, trần thạch cao; hệ thống tự cộng tổng",
-        )
-        df_layers = pd.DataFrame(
-            [
-                {
-                    "✍️ Tên lớp cấu tạo": l.name,
-                    "✍️ Chiều dày (mm)": l.thickness_mm,
-                    "✍️ Trọng lượng riêng (kN/m³)": l.unit_weight_kN_m3,
-                    "✍️ Hệ số γf": l.gamma_f,
-                }
-                for l in layers
-            ]
-        )
-        edited = st.data_editor(
-            df_layers,
-            num_rows="dynamic",
-            use_container_width=True,
-            key=f"slab_layers_editor_{ver}",
-        )
-        updated_layers: List[SlabLayer] = []
-        for _, row in edited.iterrows():
-            if pd.notna(row["✍️ Tên lớp cấu tạo"]) and str(row["✍️ Tên lớp cấu tạo"]).strip():
-                updated_layers.append(
-                    SlabLayer(
-                        name=str(row["✍️ Tên lớp cấu tạo"]).strip(),
-                        thickness_mm=float(row["✍️ Chiều dày (mm)"]) if pd.notna(row["✍️ Chiều dày (mm)"]) else 0.0,
-                        unit_weight_kN_m3=float(row["✍️ Trọng lượng riêng (kN/m³)"]) if pd.notna(row["✍️ Trọng lượng riêng (kN/m³)"]) else 18.0,
-                        gamma_f=float(row["✍️ Hệ số γf"]) if pd.notna(row["✍️ Hệ số γf"]) else 1.2,
-                    )
-                )
-        if updated_layers:
-            st.session_state.slab_layers = updated_layers
-            layers = updated_layers
-
-        with st.expander("📚 Thư viện Preset hoàn thiện riêng (WC, Ban công, Mái chống nóng...)", expanded=False):
-            preset_list = [p for p in _available_preset_names(info) if p != "Mặc định"]
-            pc1, pc2 = st.columns([1.4, 1.0])
-            with pc1:
-                sel_preset = st.selectbox("✍️ Chọn Preset để xem / hiệu chỉnh:", preset_list, key=f"p2_sel_preset_{ver}")
-            cur_p_layers = resolve_finishing_layers_for_preset(sel_preset, info.finishing_presets, layers)
-            with pc2:
-                st.metric(
-                    "🤖 Tổng tĩnh tải hoàn thiện Preset",
-                    f"{sum(x.gd_kN_m2 for x in cur_p_layers):.2f} kN/m² (tt)",
-                    f"tc: {sum(x.gk_kN_m2 for x in cur_p_layers):.2f} kN/m²",
-                )
-            df_p = pd.DataFrame(
-                [
-                    {
-                        "✍️ Tên lớp": x.name,
-                        "✍️ Dày (mm)": x.thickness_mm,
-                        "✍️ γ (kN/m³)": x.unit_weight_kN_m3,
-                        "✍️ γf": x.gamma_f,
-                    }
-                    for x in cur_p_layers
-                ]
-            )
-            ed_p = st.data_editor(df_p, num_rows="dynamic", use_container_width=True, key=f"p2_preset_ed_{ver}_{sel_preset}")
-            pb1, pb2 = st.columns(2)
-            with pb1:
-                if st.button("💾 Lưu Preset vào dự án", use_container_width=True, key=f"p2_save_preset_{ver}_{sel_preset}"):
-                    saved_list = []
-                    for _, r in ed_p.iterrows():
-                        if pd.notna(r["✍️ Tên lớp"]) and str(r["✍️ Tên lớp"]).strip():
-                            saved_list.append(
-                                asdict(
-                                    SlabLayer(
-                                        name=str(r["✍️ Tên lớp"]).strip(),
-                                        thickness_mm=float(r["✍️ Dày (mm)"]) if pd.notna(r["✍️ Dày (mm)"]) else 0.0,
-                                        unit_weight_kN_m3=float(r["✍️ γ (kN/m³)"]) if pd.notna(r["✍️ γ (kN/m³)"]) else 18.0,
-                                        gamma_f=float(r["✍️ γf"]) if pd.notna(r["✍️ γf"]) else 1.2,
-                                    )
-                                )
-                            )
-                    if saved_list:
-                        info.finishing_presets[sel_preset] = saved_list
-                        _invalidate_load_caches()
-                        st.success(f"Đã lưu Preset **{sel_preset}**.")
-            with pb2:
-                if sel_preset in info.finishing_presets and st.button(
-                    "🔄 Khôi phục Preset chuẩn", use_container_width=True, key=f"p2_rst_preset_{ver}_{sel_preset}"
-                ):
-                    info.finishing_presets.pop(sel_preset, None)
-                    _invalidate_load_caches()
-                    st.rerun()
-
-        render_zone_header("2. Kiểm tra nhanh tổng tải trên 1 m² bản sàn", "mixed")
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            preview_hs = st.number_input("✍️ Chiều dày sàn kiểm tra (mm)", 80, 220, int(info.preliminary.slab_h_mm), 10, key=f"p2_pv_hs_{ver}")
-        with c2:
-            usage_keys = list(LIVE_LOAD_PRESETS.keys())
-            preview_usage = st.selectbox(
-                "✍️ Công năng ô sàn",
-                usage_keys,
-                format_func=lambda k: f"{k} — {LIVE_LOAD_PRESETS[k].name}",
-                key=f"p2_pv_usg_{ver}",
-            )
-        with c3:
-            part_load = st.number_input("✍️ Tải tường ngăn quy đổi (kN/m²)", 0.0, 5.0, 0.0, 0.2, key=f"p2_pv_pt_{ver}")
-
-        summary = calc_slab_loads(preview_hs, preview_usage, layers, part_load)
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("🤖 Tĩnh tải hoàn thiện (tt)", f"{summary['finish_gd']:.2f} kN/m²", f"tc: {summary['finish_gk']:.2f}")
-        m2.metric("🤖 Tổng tĩnh tải sàn (tt)", f"{summary['total_gd']:.2f} kN/m²", f"tc: {summary['total_gk']:.2f}")
-        m3.metric("🤖 Hoạt tải tính toán", f"{summary['qd']:.2f} kN/m²", f"tc: {summary['qk']:.2f}")
-        m4.metric("🤖 TỔNG TẢI THIẾT KẾ", f"{summary['total_design_kN_m2']:.2f} kN/m²", f"tc: {summary['total_std_kN_m2']:.2f}")
-
-    # --- SUB-TAB 2: GÁN TẢI RIÊNG TỪNG Ô SÀN & BAN CÔNG ---
-    elif active_sub == sub_opts[1]:
-        render_zone_header(
-            "Gán Preset hoàn thiện, Hoạt tải & Tĩnh tải bổ sung riêng cho từng Ô sàn / Ban công",
-            "mixed",
-            "Để 'Mặc định' / công năng trống / qk = -1 để tự động kế thừa cấu hình chung của tầng",
-        )
+        preset_opts = _available_preset_names(info)
         story_names = [s.name for s in info.stories]
-        s_c1, s_c2, s_c3 = st.columns([1.4, 1.3, 1.0])
+        p_rev = st.session_state.get("p2_preset_rev", 0)
+        bl_rev = st.session_state.get("p2_bl_rev", 0)
+
+        def_gk = sum(x.gk_kN_m2 for x in layers)
+        def_gd = sum(x.gd_kN_m2 for x in layers)
+        n_custom_presets = len(info.finishing_presets or {})
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("🤖 Hoàn thiện Mặc định (tt)", f"{def_gd:.2f} kN/m²", f"tc: {def_gk:.2f} kN/m²")
+        k2.metric("🤖 Thư viện Preset", f"{len(preset_opts)} cấu hình", f"{n_custom_presets} tùy chỉnh riêng")
+        k3.metric("🤖 Số tầng khai báo", f"{len(story_names)} tầng", f"Tổng sàn: {info.total_floor_area_m2:.1f} m²")
+        k4.metric(
+            "🤖 Giảm hoạt tải ψ_n",
+            "Đang bật" if info.use_live_load_reduction else "Tắt (100% HT)",
+            "TCVN 2737:2023" if info.use_live_load_reduction else "Thiên về an toàn",
+        )
+
+        # KHỐI 1: CẤU TẠO LỚP HOÀN THIỆN & THƯ VIỆN PRESET (HỢP NHẤT TRONG 1 BẢNG CHỈNH DUY NHẤT)
+        with st.expander("🧱 1. Cấu tạo lớp hoàn thiện & Thư viện Preset (Mặc định + WC, Ban công, Mái...)", expanded=True):
+            cfg_l, cfg_r = st.columns([1.05, 1.55])
+            with cfg_l:
+                sel_preset = st.selectbox(
+                    "✍️ Chọn cấu hình hoàn thiện để xem / chỉnh sửa:",
+                    preset_opts,
+                    format_func=lambda p: "⭐ Mặc định (Toàn nhà)" if p == "Mặc định" else f"📌 {p}",
+                    key=f"p2_unified_preset_sel_{ver}",
+                )
+                preset_summary_rows = []
+                for p_name in preset_opts:
+                    p_ly = layers if p_name == "Mặc định" else resolve_finishing_layers_for_preset(p_name, info.finishing_presets, layers)
+                    is_cust = p_name in (info.finishing_presets or {})
+                    preset_summary_rows.append(
+                        {
+                            "🤖 Cấu hình": f"👉 {p_name}" if p_name == sel_preset else p_name,
+                            "🤖 g_tc (kN/m²)": round(sum(x.gk_kN_m2 for x in p_ly), 2),
+                            "🤖 g_tt (kN/m²)": round(sum(x.gd_kN_m2 for x in p_ly), 2),
+                            "🤖 Trạng thái": "Tùy chỉnh" if is_cust else ("Toàn nhà" if p_name == "Mặc định" else "Chuẩn"),
+                        }
+                    )
+                st.dataframe(pd.DataFrame(preset_summary_rows), use_container_width=True, hide_index=True, height=225)
+
+            with cfg_r:
+                cur_layers = (
+                    layers
+                    if sel_preset == "Mặc định"
+                    else resolve_finishing_layers_for_preset(sel_preset, info.finishing_presets, layers)
+                )
+                hc1, hc2 = st.columns([1.5, 1.0])
+                with hc1:
+                    st.markdown(f"**Chi tiết các lớp cấu tạo — `{sel_preset}`**")
+                with hc2:
+                    st.markdown(
+                        f"<div style='text-align:right;font-weight:600;padding-top:2px;'>"
+                        f"Tổng: {sum(x.gk_kN_m2 for x in cur_layers):.2f} tc / "
+                        f"<span style='color:#38BDF8'>{sum(x.gd_kN_m2 for x in cur_layers):.2f} kN/m² tt</span></div>",
+                        unsafe_allow_html=True,
+                    )
+
+                df_ed_src = pd.DataFrame(
+                    [
+                        {
+                            "✍️ Tên lớp cấu tạo": x.name,
+                            "✍️ Dày (mm)": float(x.thickness_mm),
+                            "✍️ γ (kN/m³)": float(x.unit_weight_kN_m3),
+                            "✍️ γf": float(x.gamma_f),
+                        }
+                        for x in cur_layers
+                    ]
+                )
+                ed_ly = st.data_editor(
+                    df_ed_src,
+                    num_rows="dynamic",
+                    use_container_width=True,
+                    column_config={
+                        "✍️ Dày (mm)": st.column_config.NumberColumn(min_value=0.0, max_value=300.0, step=5.0),
+                        "✍️ γ (kN/m³)": st.column_config.NumberColumn(min_value=0.5, max_value=30.0, step=0.5),
+                        "✍️ γf": st.column_config.NumberColumn(min_value=1.0, max_value=1.5, step=0.05),
+                    },
+                    key=f"p2_unified_ly_ed_{ver}_{sel_preset}_{p_rev}",
+                )
+
+                parsed_layers: List[SlabLayer] = []
+                for _, r in ed_ly.iterrows():
+                    if pd.notna(r["✍️ Tên lớp cấu tạo"]) and str(r["✍️ Tên lớp cấu tạo"]).strip():
+                        parsed_layers.append(
+                            SlabLayer(
+                                name=str(r["✍️ Tên lớp cấu tạo"]).strip(),
+                                thickness_mm=float(r["✍️ Dày (mm)"]) if pd.notna(r["✍️ Dày (mm)"]) else 0.0,
+                                unit_weight_kN_m3=float(r["✍️ γ (kN/m³)"]) if pd.notna(r["✍️ γ (kN/m³)"]) else 18.0,
+                                gamma_f=float(r["✍️ γf"]) if pd.notna(r["✍️ γf"]) else 1.2,
+                            )
+                        )
+
+                if sel_preset == "Mặc định":
+                    if parsed_layers and _layer_signature(parsed_layers) != _layer_signature(layers):
+                        st.session_state.slab_layers = parsed_layers
+                        layers = parsed_layers
+                        _invalidate_load_caches()
+                        st.rerun()
+                    b1, b2 = st.columns([1.4, 1.0])
+                    with b1:
+                        st.caption("Chỉnh trực tiếp trên bảng — hệ thống tự lưu và đồng bộ toàn bộ dự án.")
+                    with b2:
+                        if st.button("🔄 Khôi phục mặc định chuẩn", use_container_width=True, key=f"p2_rst_def_ly_{ver}"):
+                            st.session_state.slab_layers = get_default_finishing_layers()
+                            _invalidate_load_caches()
+                            st.session_state["p2_preset_rev"] = p_rev + 1
+                            st.rerun()
+                else:
+                    pb1, pb2 = st.columns(2)
+                    with pb1:
+                        if st.button("💾 Lưu Preset & Đồng bộ", type="primary", use_container_width=True, key=f"p2_save_preset_{ver}_{sel_preset}"):
+                            if parsed_layers:
+                                info.finishing_presets[sel_preset] = [asdict(x) for x in parsed_layers]
+                                _invalidate_load_caches()
+                                st.session_state["p2_preset_rev"] = p_rev + 1
+                                st.session_state["p2_bl_rev"] = bl_rev + 1
+                                st.rerun()
+                    with pb2:
+                        if sel_preset in (info.finishing_presets or {}) and st.button(
+                            "🔄 Khôi phục Preset chuẩn", use_container_width=True, key=f"p2_rst_preset_{ver}_{sel_preset}"
+                        ):
+                            info.finishing_presets.pop(sel_preset, None)
+                            _invalidate_load_caches()
+                            st.session_state["p2_preset_rev"] = p_rev + 1
+                            st.session_state["p2_bl_rev"] = bl_rev + 1
+                            st.rerun()
+
+        # KHỐI 2: GÁN TẢI CHI TIẾT TỪNG Ô SÀN & BAN CÔNG NGAY PHÍA DƯỚI
+        render_zone_header(
+            "2. Gán Preset hoàn thiện & Tải trọng từng Ô sàn / Ban công theo tầng",
+            "mixed",
+            "Chọn Preset, Công năng hoặc Tĩnh tải bổ sung cho từng ô • Mọi thay đổi tự động đồng bộ sang Truyền tải, FEM & Thiết kế",
+        )
+
+        s_c1, s_c2, s_c3, s_c4 = st.columns([1.35, 1.35, 1.15, 0.85])
         with s_c1:
             sel_s_idx = st.selectbox(
-                "✍️ Chọn tầng cấu hình tải ô sàn:",
+                "✍️ Chọn tầng cấu hình:",
                 range(len(story_names)),
-                format_func=lambda i: f"Tầng {i + 1}: {story_names[i]}",
+                format_func=lambda i: f"Tầng {i + 1}: {story_names[i]} ({info.stories[i].usage})",
                 key=f"p2_bl_st_{ver}",
             )
         story = info.stories[sel_s_idx]
+
         with s_c2:
-            copy_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
-            src_cp = (
-                st.selectbox(
-                    "✍️ Chép cấu hình tải ô từ tầng:",
-                    copy_opts,
-                    format_func=lambda i: story_names[i],
-                    key=f"p2_bl_cp_src_{ver}_{sel_s_idx}",
+            bulk_p_col, bulk_btn_col = st.columns([1.35, 1.0])
+            with bulk_p_col:
+                bulk_preset = st.selectbox(
+                    "✍️ Áp nhanh Preset:",
+                    preset_opts,
+                    key=f"p2_bl_bulk_p_{ver}_{sel_s_idx}",
                 )
-                if copy_opts
-                else None
-            )
+            with bulk_btn_col:
+                st.write("")
+                if st.button("⚡ Áp cả tầng", use_container_width=True, key=f"p2_bl_bulk_btn_{ver}_{sel_s_idx}"):
+                    for ix in range(len(info.grid.x_spans_m)):
+                        for iy in range(len(info.grid.y_spans_m)):
+                            mode = info.get_bay_mode(story, ix, iy)
+                            sw_full = (
+                                info.is_stairwell_on_story(sel_s_idx)
+                                and bool(info.stairwell.full_bay)
+                                and info.stairwell.bay_ix == ix
+                                and info.stairwell.bay_iy == iy
+                            )
+                            if mode in ("Trống", "Cầu thang") or sw_full:
+                                continue
+                            bk = f"{ix}-{iy}"
+                            cur_c = copy.deepcopy(info.get_bay_load_config(story, bk))
+                            cur_c.finishing_preset = bulk_preset
+                            story.bay_loads[bk] = cur_c
+                    _invalidate_load_caches()
+                    st.session_state["p2_bl_rev"] = bl_rev + 1
+                    st.rerun()
+
         with s_c3:
+            copy_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
+            cp_sel_col, cp_btn_col = st.columns([1.3, 1.0])
+            with cp_sel_col:
+                src_cp = (
+                    st.selectbox(
+                        "✍️ Chép từ tầng:",
+                        copy_opts,
+                        format_func=lambda i: story_names[i],
+                        key=f"p2_bl_cp_src_{ver}_{sel_s_idx}",
+                    )
+                    if copy_opts
+                    else None
+                )
+            with cp_btn_col:
+                st.write("")
+                if src_cp is not None and st.button("📋 Chép", use_container_width=True, key=f"p2_bl_cp_btn_{ver}_{sel_s_idx}"):
+                    story.bay_loads = copy.deepcopy(info.stories[src_cp].bay_loads)
+                    _invalidate_load_caches()
+                    st.session_state["p2_bl_rev"] = bl_rev + 1
+                    st.rerun()
+
+        with s_c4:
             st.write("")
-            if src_cp is not None and st.button("📋 Chép tải ô", use_container_width=True, key=f"p2_bl_cp_btn_{ver}_{sel_s_idx}"):
-                story.bay_loads = copy.deepcopy(info.stories[src_cp].bay_loads)
+            if st.button("🔄 Đặt lại tầng", use_container_width=True, key=f"p2_bl_rst_btn_{ver}_{sel_s_idx}"):
+                story.bay_loads = {}
                 _invalidate_load_caches()
-                st.session_state["p2_bl_rev"] = st.session_state.get("p2_bl_rev", 0) + 1
+                st.session_state["p2_bl_rev"] = bl_rev + 1
                 st.rerun()
 
-        preset_opts = _available_preset_names(info)
         usage_opts = ["(Kế thừa tầng)"] + list(LIVE_LOAD_PRESETS.keys())
-        bl_rev = st.session_state.get("p2_bl_rev", 0)
-
         rows = []
         row_keys: List[str] = []
         dup_pw_bays: List[str] = []
+
         for ix, lx in enumerate(info.grid.x_spans_m):
             for iy, ly in enumerate(info.grid.y_spans_m):
                 mode = info.get_bay_mode(story, ix, iy)
@@ -295,17 +381,21 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 if cfg.partition_equiv_kN_m2 > 0.0 and bay_pws:
                     dup_pw_bays.append(bk)
                 pos_lbl = f"({info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]})×({info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]})"
+                gd_tot = round(sl["total_gd"] + pw_eq["equiv_gd_kN_m2"], 2)
+                qd_tot = round(sl["qd"], 2)
                 row_keys.append(bk)
                 rows.append(
                     {
                         "🤖 Mã ô": bk,
                         "🤖 Vị trí / Loại": f"{pos_lbl} • {mode} ({lx:.1f}×{ly:.1f}m)",
+                        "🤖 h (mm)": int(hs_mm),
                         "✍️ Preset hoàn thiện": cfg.finishing_preset if cfg.finishing_preset in preset_opts else "Mặc định",
                         "✍️ Công năng riêng": cfg.usage_code if cfg.usage_code in usage_opts else "(Kế thừa tầng)",
-                        "✍️ Ghi đè qk (-1=Tự tra)": float(cfg.qk_override_kN_m2),
-                        "✍️ Tĩnh tải thêm (kN/m²)": float(cfg.extra_dead_kN_m2),
-                        "✍️ Tường ngăn q.đổi (kN/m²)": float(cfg.partition_equiv_kN_m2),
-                        "🤖 Tổng tt (kN/m²)": round(sl["total_design_kN_m2"] + pw_eq["equiv_gd_kN_m2"], 2),
+                        "✍️ Ghi đè qk (-1=Tự)": float(cfg.qk_override_kN_m2),
+                        "✍️ Tĩnh tải thêm": float(cfg.extra_dead_kN_m2),
+                        "✍️ Tường ngăn q.đổi": float(cfg.partition_equiv_kN_m2),
+                        "🤖 gd / qd (kN/m²)": f"{gd_tot:.2f} / {qd_tot:.2f}",
+                        "🤖 Tổng tt (kN/m²)": round(gd_tot + qd_tot, 2),
                     }
                 )
 
@@ -324,12 +414,14 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             rows.append(
                 {
                     "🤖 Mã ô": bc_key,
-                    "🤖 Vị trí / Loại": f"{bc_name} (vươn {bc_len:.2f}m, h={bc_h}mm)",
+                    "🤖 Vị trí / Loại": f"{bc_name} (vươn {bc_len:.2f}m)",
+                    "🤖 h (mm)": int(bc_h),
                     "✍️ Preset hoàn thiện": cfg.finishing_preset if cfg.finishing_preset in preset_opts else "Mặc định",
                     "✍️ Công năng riêng": cfg.usage_code if cfg.usage_code in usage_opts else "(Kế thừa tầng)",
-                    "✍️ Ghi đè qk (-1=Tự tra)": float(cfg.qk_override_kN_m2),
-                    "✍️ Tĩnh tải thêm (kN/m²)": float(cfg.extra_dead_kN_m2),
-                    "✍️ Tường ngăn q.đổi (kN/m²)": float(cfg.partition_equiv_kN_m2),
+                    "✍️ Ghi đè qk (-1=Tự)": float(cfg.qk_override_kN_m2),
+                    "✍️ Tĩnh tải thêm": float(cfg.extra_dead_kN_m2),
+                    "✍️ Tường ngăn q.đổi": float(cfg.partition_equiv_kN_m2),
+                    "🤖 gd / qd (kN/m²)": f"{sl['total_gd']:.2f} / {sl['qd']:.2f}",
                     "🤖 Tổng tt (kN/m²)": sl["total_design_kN_m2"],
                 }
             )
@@ -341,13 +433,13 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 pd.DataFrame(rows),
                 use_container_width=True,
                 hide_index=True,
-                disabled=["🤖 Mã ô", "🤖 Vị trí / Loại", "🤖 Tổng tt (kN/m²)"],
+                disabled=["🤖 Mã ô", "🤖 Vị trí / Loại", "🤖 h (mm)", "🤖 gd / qd (kN/m²)", "🤖 Tổng tt (kN/m²)"],
                 column_config={
                     "✍️ Preset hoàn thiện": st.column_config.SelectboxColumn(options=preset_opts),
                     "✍️ Công năng riêng": st.column_config.SelectboxColumn(options=usage_opts),
-                    "✍️ Ghi đè qk (-1=Tự tra)": st.column_config.NumberColumn(min_value=-1.0, max_value=15.0, step=0.5),
-                    "✍️ Tĩnh tải thêm (kN/m²)": st.column_config.NumberColumn(min_value=0.0, max_value=15.0, step=0.2),
-                    "✍️ Tường ngăn q.đổi (kN/m²)": st.column_config.NumberColumn(min_value=0.0, max_value=8.0, step=0.2),
+                    "✍️ Ghi đè qk (-1=Tự)": st.column_config.NumberColumn(min_value=-1.0, max_value=15.0, step=0.5),
+                    "✍️ Tĩnh tải thêm": st.column_config.NumberColumn(min_value=0.0, max_value=15.0, step=0.2),
+                    "✍️ Tường ngăn q.đổi": st.column_config.NumberColumn(min_value=0.0, max_value=8.0, step=0.2),
                 },
                 key=f"p2_bl_ed_{ver}_{sel_s_idx}_{bl_rev}",
             )
@@ -358,9 +450,9 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 new_cfg = SlabLoadConfig(
                     finishing_preset=str(r["✍️ Preset hoàn thiện"]),
                     usage_code="" if raw_u == "(Kế thừa tầng)" else raw_u,
-                    qk_override_kN_m2=float(r["✍️ Ghi đè qk (-1=Tự tra)"]),
-                    extra_dead_kN_m2=max(0.0, float(r["✍️ Tĩnh tải thêm (kN/m²)"])),
-                    partition_equiv_kN_m2=max(0.0, float(r["✍️ Tường ngăn q.đổi (kN/m²)"])),
+                    qk_override_kN_m2=float(r["✍️ Ghi đè qk (-1=Tự)"]),
+                    extra_dead_kN_m2=max(0.0, float(r["✍️ Tĩnh tải thêm"])),
+                    partition_equiv_kN_m2=max(0.0, float(r["✍️ Tường ngăn q.đổi"])),
                 )
                 old_cfg = info.get_bay_load_config(story, bk)
                 if new_cfg != old_cfg:
@@ -368,42 +460,30 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     bl_changed = True
             if bl_changed:
                 _invalidate_load_caches()
+                st.rerun()
             if dup_pw_bays:
                 st.warning(
-                    f"⚠️ Ô sàn **{', '.join(dup_pw_bays)}** đang nhập đồng thời cả *Tường ngăn quy đổi (kN/m²)* ở đây "
-                    f"lẫn *Đoạn tường ngăn trên sàn* ở Tab 2.2 (hệ thống sẽ cộng gộp cả hai). Hãy giữ 1 cách nhập để tránh trùng tải."
+                    f"⚠️ Ô sàn **{', '.join(dup_pw_bays)}** đang nhập đồng thời cả *Tường ngăn q.đổi (kN/m²)* tại đây "
+                    f"lẫn *Đoạn tường ngăn trên sàn* ở Tab 2.2 (hệ thống cộng gộp cả hai). Nên giữ 1 cách nhập để tránh trùng tải."
                 )
 
-    # --- SUB-TAB 3: LAN CAN BAN CÔNG, TẢI ĐẶC BIỆT & GIẢM HOẠT TẢI ψ_n ---
+    # --- SUB-TAB 2: TẢI ĐẶC BIỆT & GIẢM HOẠT TẢI ψ_n (ĐÃ BỎ TẢI LAN CAN) ---
     else:
-        render_zone_header("1. Tải lan can đầu Ban công & Tùy chọn Giảm hoạt tải theo số tầng (TCVN 2737:2023)", "input")
-        g1, g2 = st.columns(2)
-        with g1:
-            new_rail = st.number_input(
-                "✍️ Tải đường tiêu chuẩn lan can / tường hoa đầu ban công (kN/m)",
-                min_value=0.0,
-                max_value=8.0,
-                value=float(info.balcony_railing_kN_m),
-                step=0.25,
-                help="Ví dụ: lan can kính/thép ~0.5–1.0 kN/m; tường gạch xây cao 1.0m dày 100mm ~2.3 kN/m.",
-                key=f"p2_bc_rail_info_{ver}",
-            )
-            if new_rail != info.balcony_railing_kN_m:
-                info.balcony_railing_kN_m = float(new_rail)
-                _invalidate_load_caches()
-        with g2:
-            st.write("")
-            new_red = st.checkbox(
-                "✍️ Áp dụng hệ số giảm hoạt tải theo số tầng ψ_n cho Cột & Móng (Điều 8.3.3 — TCVN 2737:2023)",
-                value=bool(info.use_live_load_reduction),
-                key=f"p2_use_psi_n_{ver}",
-            )
-            if new_red != info.use_live_load_reduction:
-                info.use_live_load_reduction = bool(new_red)
-                _invalidate_load_caches()
-            st.caption("Khi tắt (mặc định): lấy 100% hoạt tải thiên về an toàn (ψ_n = 1.0).")
+        render_zone_header(
+            "1. Giảm hoạt tải theo số tầng ψ_n (Điều 8.3.3 — TCVN 2737:2023)",
+            "input",
+            "Áp dụng đồng bộ khi tính lực dọc Cột & Nền móng; tắt mặc định để lấy 100% hoạt tải thiên về an toàn",
+        )
+        new_red = st.checkbox(
+            "✍️ Áp dụng hệ số giảm hoạt tải theo số tầng ψ_n cho Cột & Móng (TCVN 2737:2023)",
+            value=bool(info.use_live_load_reduction),
+            key=f"p2_use_psi_n_{ver}",
+        )
+        if new_red != info.use_live_load_reduction:
+            info.use_live_load_reduction = bool(new_red)
+            _invalidate_load_caches()
 
-        render_zone_header("2. Tải trọng đặc biệt trên ô sàn (Bồn nước mái, Bể cảnh, Thiết bị...)", "mixed")
+        render_zone_header("2. Tải trọng đặc biệt trên ô sàn (Bồn nước mái, Bể cảnh, Thiết bị nặng...)", "mixed")
         if info.special_loads:
             df_sp = pd.DataFrame(
                 [
@@ -421,7 +501,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             )
             st.dataframe(df_sp, use_container_width=True, hide_index=True)
         else:
-            st.info("Chưa có tải trọng đặc biệt nào. Thêm bồn nước mái hoặc thiết bị nặng ở biểu mẫu bên dưới.")
+            st.info("Chưa có tải trọng đặc biệt nào. Thêm bồn nước mái hoặc thiết bị nặng ở biểu mẫu bên dưới nếu cần.")
 
         bay_opts: List[str] = [
             f"{ix}-{iy}"
@@ -743,26 +823,6 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
             f"Tường ngăn trên sàn: **{len(story.slab_partition_walls)} đoạn** (tổng **{pw_tot['total_gd_kN']:.1f} kN** tt)"
         )
 
-    with st.expander("🧮 Công cụ tính nhanh tải tường phân bố đều (kN/m)", expanded=False):
-        w1, w2, w3, w4 = st.columns(4)
-        with w1:
-            w_thick = st.selectbox("✍️ Dày tường (mm)", [100, 200], index=0, key=f"p2_qw_th_{ver}")
-        with w2:
-            w_height = st.number_input("✍️ Chiều cao tường (m)", 0.5, 5.0, 3.0, 0.1, key=f"p2_qw_h_{ver}")
-        with w3:
-            w_brick = st.selectbox(
-                "✍️ Vật liệu tường",
-                WALL_BRICK_TYPES,
-                format_func=lambda k: WALL_MATERIAL_LABELS.get(k, k),
-                key=f"p2_qw_mat_{ver}",
-            )
-        with w4:
-            w_open = st.slider("✍️ Lỗ mở cửa (%)", 0, 50, 0, 5, key=f"p2_qw_op_{ver}") / 100.0
-        wall_res = calc_wall_line_load(w_height, w_thick, w_brick, opening_ratio=w_open)
-        k1, k2 = st.columns(2)
-        k1.metric("🤖 Tải tường tiêu chuẩn gk", f"{wall_res['gk_kN_m']:.2f} kN/m")
-        k2.metric("🤖 Tải tường tính toán gd", f"{wall_res['gd_kN_m']:.2f} kN/m")
-
 
 @_fragment
 def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) -> None:
@@ -1017,7 +1077,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         ]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
-    with st.expander("📝 Thuyết minh Chi tiết Quy trình Truyền Tải trọng & Giải thích ký hiệu", expanded=True):
+    with st.expander("📝 Thuyết minh Chi tiết Quy trình Truyền Tải trọng & Giải thích ký hiệu", expanded=False):
         st.markdown(build_load_transfer_memo(info, report))
 
 
@@ -1108,7 +1168,7 @@ def _render_importance_guide(selected_imp: str) -> None:
 
 @_fragment
 def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) -> None:
-    """Fragment Tab 2.4: Điều kiện gió, Cấp hậu quả (γn) & Tính toán Tải trọng Gió từng tầng."""
+    """Fragment Tab 2.3: Điều kiện gió, Cấp hậu quả (γn) & Tính toán Tải trọng Gió từng tầng."""
     render_zone_header(
         "Điều kiện gió, Cấp công trình (γn) & Tham số gió tĩnh (TCVN 2737:2023)",
         "mixed",
@@ -1213,6 +1273,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             )
             if new_gf != info.wind_gf:
                 info.wind_gf = float(new_gf)
+                _invalidate_load_caches()
         with wc_b:
             new_parapet = st.number_input(
                 "✍️ Chiều cao tường chắn mái (m)",
@@ -1282,8 +1343,9 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         fig.update_xaxes(title="Lực gió tính toán Fd (kN)")
         st.plotly_chart(fig, use_container_width=True, key=f"wind_bar_{ver}", config=_PLOTLY_CFG)
 
-    with st.expander("📝 Thuyết minh tính toán Tải trọng sàn & Gió (TCVN 2737:2023)", expanded=True):
+    with st.expander("📝 Thuyết minh tính toán Tải trọng sàn & Gió (TCVN 2737:2023)", expanded=False):
         st.markdown(build_load_calc_memo(info, layers, wind_rows, wind_dir))
+
 
 def render() -> None:
     info: ProjectInfo = st.session_state.project_info
@@ -1291,14 +1353,19 @@ def render() -> None:
     layers = _ensure_slab_layers()
     info.ensure_story_layouts()
 
+    # Đảm bảo dự án cũ mở lên cũng không còn dính tải lan can ẩn
+    if float(getattr(info, "balcony_railing_kN_m", 0.0) or 0.0) != 0.0:
+        info.balcony_railing_kN_m = 0.0
+        _invalidate_load_caches()
+
     st.header("2. Tải trọng & Sơ đồ Truyền tải (TCVN 2737:2023)")
     render_input_auto_legend()
 
     tab_labels = [
-        "🧱 Tĩnh tải, Hoạt tải & Tải đặc biệt",
-        "🧱 Tải trọng Tường (Dầm & Sàn)",
+        "📐 Tải Sàn, Preset & Tải đặc biệt",
+        "🧱 Tải Tường (Dầm & Sàn)",
+        "💨 Tải Gió (TCVN 2737:2023)",
         "🔀 Sơ đồ Truyền tải (Sàn → Móng)",
-        "💨 Tải trọng Gió từng tầng",
     ]
     active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p2_nav_{ver}")
 
@@ -1307,6 +1374,6 @@ def render() -> None:
     elif active_tab == tab_labels[1]:
         _render_walls_fragment(info, ver)
     elif active_tab == tab_labels[2]:
-        _render_load_transfer_fragment(info, ver, layers)
-    else:
         _render_wind_fragment(info, ver, layers)
+    else:
+        _render_load_transfer_fragment(info, ver, layers)

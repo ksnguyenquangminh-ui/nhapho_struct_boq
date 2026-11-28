@@ -175,7 +175,7 @@ def test_full_upgrade_load_transfer_and_fem_sync():
     assert rep.balance_err_std_kN <= 0.1
     assert rep.balance_err_des_kN <= 0.1
     assert rep.source_totals_des_kN.get("Tường ngăn trên sàn", 0.0) > 0.0
-    assert rep.source_totals_des_kN.get("Lan can & Tải đặc biệt", 0.0) > 0.0
+    assert rep.source_totals_des_kN.get("Tải trọng đặc biệt", 0.0) > 0.0
     assert len(rep.special_load_items) == 1
 
     # Dầm phụ DP1 có tường gạch AAC truyền vào tải tường

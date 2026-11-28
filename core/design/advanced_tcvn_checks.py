@@ -486,8 +486,10 @@ def check_column_biaxial_tcvn5574(
             return 4.0
         return round(max(1.0, 1.0 / (1.0 - N_d / N_cr_kN)), 3)
 
-    gov_is_y = "Phương Y" in str(col_rec.get("governing_dir", ""))
-    eta_x = max(_calc_eta_dir(Mx_raw, b_mm, h_mm), eta_rec if not gov_is_y else 1.0)
+    gov_dir_str = str(col_rec.get("governing_dir", ""))
+    gov_is_x = "Phương X" in gov_dir_str
+    gov_is_y = "Phương Y" in gov_dir_str
+    eta_x = max(_calc_eta_dir(Mx_raw, b_mm, h_mm), eta_rec if gov_is_x else 1.0)
     eta_y = max(_calc_eta_dir(My_raw, h_mm, b_mm), eta_rec if gov_is_y else 1.0)
 
     # Độ lệch tâm ngẫu nhiên độc lập 2 phương (TCVN 5574:2018 §8.1.2.4)

@@ -294,7 +294,7 @@ def _calc_beam_balcony_torsion_kNm(info: ProjectInfo, b_env: Any, layers: List[A
         qk_override_kN_m2=qk_ov,
     )
     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
-    rail_k = float(info.balcony_railing_kN_m) if railing_line_load_kN_m is None else float(railing_line_load_kN_m)
+    rail_k = 0.0 if railing_line_load_kN_m is None else max(0.0, float(railing_line_load_kN_m))
     rail_d = max(0.0, rail_k) * 1.1
     m_cant_m = (sl_bc["total_design_kN_m2"] * (bc_len ** 2) / 2.0 + rail_d * bc_len) * gamma_n
 
@@ -378,8 +378,7 @@ def _render_slab_design_tab() -> None:
         )
 
     st.caption(
-        f"🔄 Danh sách ô sàn, ban công, tường ngăn và tải lan can đầu ban công "
-        f"(**{float(info.balcony_railing_kN_m):.2f} kN/m**) được đồng bộ 100% từ **Bước 1 & Bước 2**. "
+        f"🔄 Danh sách ô sàn, ban công và tường ngăn được đồng bộ 100% từ **Bước 1 & Bước 2**. "
         f"Muốn thay đổi hình học ban công hoặc tải trọng, vui lòng hiệu chỉnh tại Bước 1–2 rồi bấm **🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4**."
     )
 
@@ -1010,6 +1009,60 @@ def _design_column_two_directions(c_env: Any, info: ProjectInfo, psi_val: float)
             d_uni["governing_dir"] = "Xiên 2P (X+Y)"
         d_uni["biaxial_checked"] = True
     d_uni["psi_length_factor"] = psi_val
+
+    # Hậu kiểm Bresler 2 phương đồng bộ 100% với bộ cảnh báo:
+    # Nếu tiết diện hiện tại chỉ thiếu thép nhẹ -> tự nâng 1-2 bậc đường kính (giữ μ <= 3.5%) thay vì ép tăng bê tông vô lý.
+    if "KHÔNG ĐẠT" not in str(d_uni.get("overall_status", "")):
+        from core.design.column_design import get_rebar_area_mm2
+
+        b_chk = int(d_uni.get("b_mm", 200) or 200)
+        h_chk = int(d_uni.get("h_mm", 300) or 300)
+        chk_rec = dict(d_uni)
+        chk_rec.setdefault("Mx_max_kNm", mx_max)
+        chk_rec.setdefault("My_max_kNm", my_max)
+        bx_now = check_column_biaxial_tcvn5574(chk_rec, info.materials.concrete_grade, info.materials.main_rebar_grade)
+
+        if not bool(bx_now.get("ok", True)):
+            valid_counts = [4, 6] if max(b_chk, h_chk) <= 350 else [4, 6, 8]
+            diams = [14, 16, 18, 20, 22, 25]
+            cur_as = float(d_uni.get("As_total_prov_mm2", 0.0) or 0.0)
+            cands = []
+            for nb in valid_counts:
+                for db in diams:
+                    ar = float(get_rebar_area_mm2(db, nb))
+                    mu_c = (ar / max(b_chk * h_chk, 1.0)) * 100.0
+                    if ar > cur_as + 1e-3 and mu_c <= 3.5 + 1e-6:
+                        cands.append((ar, nb, db, mu_c))
+            cands.sort(key=lambda x: (x[0], x[1]))
+
+            found_rebar = None
+            for ar, nb, db, mu_c in cands:
+                trial = dict(chk_rec)
+                trial["rebar_count"] = nb
+                trial["rebar_diam_mm"] = db
+                bx_tr = check_column_biaxial_tcvn5574(trial, info.materials.concrete_grade, info.materials.main_rebar_grade)
+                if bool(bx_tr.get("ok", False)):
+                    found_rebar = (ar, nb, db, mu_c, bx_tr)
+                    break
+
+            if found_rebar is not None:
+                ar, nb, db, mu_c, bx_tr = found_rebar
+                d_stir = 8 if db >= 18 else 6
+                s_mid = min(200, int(15 * db))
+                d_uni["rebar_count"] = nb
+                d_uni["rebar_diam_mm"] = db
+                d_uni["rebar_label"] = f"{nb}Ø{db}"
+                d_uni["As_total_prov_mm2"] = round(ar, 1)
+                d_uni["mu_total_pct"] = round(mu_c, 2)
+                d_uni["stirrup_label"] = f"Ø{d_stir}a100/{s_mid}"
+                d_uni["overall_status"] = "ĐẠT"
+                extra_n = f"Nâng thép đạt lệch tâm xiên 2P (D/C={bx_tr['dc_bresler']:.2f})"
+                d_uni["note"] = f"{d_uni.get('note', '')}; {extra_n}".strip("; ")
+            else:
+                d_uni["overall_status"] = "KHÔNG ĐẠT"
+                extra_n = f"Không đạt nén lệch tâm xiên 2P (D/C={bx_now['dc_bresler']:.2f} > 1.00 ở μ ≤ 3.5%) — cần tăng tiết diện cột"
+                d_uni["note"] = f"{d_uni.get('note', '')}; {extra_n}".strip("; ")
+
     return d_uni
 
 
@@ -1804,7 +1857,7 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
             sp.edge_condition = prev_edge_map[(sp.story_name, sp.id)]
     geom.slabs = expected_slabs
     partition_load = 0.0
-    bc_railing_load = max(0.0, float(info.balcony_railing_kN_m))
+    bc_railing_load = 0.0
 
     story_tag_map = {st_cfg.name: make_story_tag(idx) for idx, st_cfg in enumerate(info.stories)}
     computed_slabs: List[Dict[str, Any]] = []
