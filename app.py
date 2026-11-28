@@ -96,6 +96,16 @@ def main() -> None:
     )
 
     init_session_state()
+    st.markdown(
+        """<style id="nhapho-hide-code-toolbar">
+        [data-testid="stToolbarActions"],
+        .stAppDeployButton,
+        header a[href*="github.com"] {
+            display: none !important;
+        }
+        </style>""",
+        unsafe_allow_html=True,
+    )
     render_brand_and_theme_sidebar()
     selected_step = render_sidebar()
 
