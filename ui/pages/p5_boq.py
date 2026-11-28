@@ -22,9 +22,8 @@ from ui.ui_helpers import (
     render_zone_header,
 )
 from ui.components.bbs_cutting_view import (
-    render_bbs_detail_tab,
-    render_cutting_stock_tab,
     render_override_status_banner,
+    render_unified_rebar_tab,
 )
 
 _fragment = getattr(st, "fragment", lambda fn: fn)
@@ -82,9 +81,7 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
         "📊 Tổng hợp & Biểu đồ",
         "⛏️ Đào đắp, BT lót & Cọc",
         "🧱 Bê tông (m³)",
-        "🔩 Thống kê Cốt thép (kg)",
-        "📋 Số hiệu thép (BBS)",
-        "✂️ Cắt thép thi công (11.7m)",
+        "🔩 Cốt thép: Tổng hợp, BBS & Cắt 11.7m",
         "🪵 Ván khuôn (m²)",
         "💰 Khái toán & So sánh PA",
     ]
@@ -138,23 +135,9 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
         )
 
     elif active_tab == tab_labels[3]:
-        st.subheader("1. Bảng tổng hợp đặt hàng Cốt thép theo từng đường kính (Ø6 – Ø25)")
-        st.dataframe(pd.DataFrame(report.rebar_diameter_table), use_container_width=True, hide_index=True)
-
-        st.subheader("2. Chi tiết Cốt thép theo từng Cấu kiện & Tầng")
-        st.dataframe(_items_to_df(report.rebar_items), use_container_width=True, hide_index=True)
-        st.caption(
-            f"**Tổng cộng:** KL tịnh = **{kpi['total_rebar_net_kg']:,.1f} kg** | "
-            f"KL tổng (gồm hao hụt) = **{kpi['total_rebar_gross_kg']:,.1f} kg ({kpi['total_rebar_gross_kg'] / 1000:.2f} tấn)**"
-        )
+        render_unified_rebar_tab(info, st.session_state.results, report, ver)
 
     elif active_tab == tab_labels[4]:
-        render_bbs_detail_tab(info, st.session_state.results, ver)
-
-    elif active_tab == tab_labels[5]:
-        render_cutting_stock_tab(info, st.session_state.results, ver)
-
-    elif active_tab == tab_labels[6]:
         st.subheader("Chi tiết Ván khuôn từng Cấu kiện & Tầng (m²)")
         st.dataframe(_items_to_df(report.formwork_items), use_container_width=True, hide_index=True)
         st.caption(
