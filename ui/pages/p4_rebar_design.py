@@ -1,3 +1,4 @@
+from models.project_model import get_story_slab_level_name
 """Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
 
 import hashlib
@@ -152,6 +153,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
     pre_hs = int(info.preliminary.slab_h_mm)
 
     for s_idx, story in enumerate(info.stories):
+        slab_lvl_name = get_story_slab_level_name(info.stories, s_idx)
         main_cnt = 0
         roof_cnt = 0
         for ix, lx in enumerate(info.grid.x_spans_m):
@@ -189,7 +191,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                     slabs.append(
                         SlabPanel(
                             id=base_panel_id,
-                            story_name=story.name,
+                            story_name=slab_lvl_name,
                             lx_m=lx,
                             ly_m=ly,
                             thickness_mm=info.get_bay_thickness_mm(story, ix, iy),
@@ -197,7 +199,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                             edge_condition=edge,
                         )
                     )
-                    key_map[(story.name, base_panel_id)] = (s_idx, bay_key, rem_area)
+                    key_map[(slab_lvl_name, base_panel_id)] = (s_idx, bay_key, rem_area)
                 else:
                     area_scale = rem_area / max(lx * ly, 1e-6)
                     for sp_i, sp in enumerate(subpanels, start=1):
@@ -205,7 +207,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                         slabs.append(
                             SlabPanel(
                                 id=sub_id,
-                                story_name=story.name,
+                                story_name=slab_lvl_name,
                                 lx_m=round(float(sp["lx_m"]), 2),
                                 ly_m=round(float(sp["ly_m"]), 2),
                                 thickness_mm=info.get_bay_thickness_mm(story, ix, iy),
@@ -213,7 +215,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                                 edge_condition=edge,
                             )
                         )
-                        key_map[(story.name, sub_id)] = (s_idx, bay_key, max(float(sp["area_m2"]) * area_scale, 1e-6))
+                        key_map[(slab_lvl_name, sub_id)] = (s_idx, bay_key, max(float(sp["area_m2"]) * area_scale, 1e-6))
 
         if story.front_cantilever_m > 0:
             fc_h = int(getattr(story, "front_cantilever_h_mm", pre_hs))
@@ -223,7 +225,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
             slabs.append(
                 SlabPanel(
                     id="BC-Truoc",
-                    story_name=story.name,
+                    story_name=slab_lvl_name,
                     lx_m=fc_len,
                     ly_m=info.grid.total_width_m,
                     thickness_mm=fc_h,
@@ -231,7 +233,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                     edge_condition="cong_xon",
                 )
             )
-            key_map[(story.name, "BC-Truoc")] = (s_idx, "BC-FRONT", max(fc_len * info.grid.total_width_m, 1e-6))
+            key_map[(slab_lvl_name, "BC-Truoc")] = (s_idx, "BC-FRONT", max(fc_len * info.grid.total_width_m, 1e-6))
 
         if story.rear_cantilever_m > 0:
             rc_h = int(getattr(story, "rear_cantilever_h_mm", pre_hs))
@@ -241,7 +243,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
             slabs.append(
                 SlabPanel(
                     id="BC-Sau",
-                    story_name=story.name,
+                    story_name=slab_lvl_name,
                     lx_m=rc_len,
                     ly_m=info.grid.total_width_m,
                     thickness_mm=rc_h,
@@ -249,7 +251,7 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                     edge_condition="cong_xon",
                 )
             )
-            key_map[(story.name, "BC-Sau")] = (s_idx, "BC-REAR", max(rc_len * info.grid.total_width_m, 1e-6))
+            key_map[(slab_lvl_name, "BC-Sau")] = (s_idx, "BC-REAR", max(rc_len * info.grid.total_width_m, 1e-6))
 
     return slabs, key_map
 

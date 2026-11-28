@@ -943,6 +943,21 @@ def make_default_story_name(story_index: int) -> str:
     return f"Tầng {int(story_index) + 1}"
 
 
+def get_story_slab_level_name(stories: List[StoryConfig], story_index: int) -> str:
+    """
+    Tên mặt bằng Dầm – Sàn nằm tại ĐỈNH của đợt cột `story_index`:
+    - Đợt cột Tầng 1 (idx=0) -> Sàn Tầng 2 (+3.80)
+    - Đợt cột Tầng 2 (idx=1) -> Sàn Tầng 3 (+7.20)
+    - Đợt cột Tầng 3 (idx=2) -> Sàn Tầng 4 (+10.60)
+    - Đợt cột Tầng N (idx=N-1, trên cùng) -> Tầng Mái (+H)
+    """
+    if not stories or story_index < 0 or story_index >= len(stories):
+        return ""
+    if story_index == len(stories) - 1:
+        return "Tầng Mái"
+    return str(stories[story_index + 1].name).strip() or make_default_story_name(story_index + 1)
+
+
 def get_story_scope_note(stories: List[StoryConfig], story_index: int) -> str:
     """Ghi chú phạm vi chiều cao mỗi tầng (VD: Tầng 1 → Tầng 2, ..., Tầng 4 → Tầng Mái)."""
     if not stories or story_index < 0 or story_index >= len(stories):

@@ -1,4 +1,4 @@
-﻿"""Trình xem Mô hình Kết cấu 3D (BIM-lite Plotly Mesh3d) xoay 360° toàn bộ Cổ móng, Cột, Dầm, Đà kiềng, Sàn, Ban công, Cầu thang, Móng & Cos cao độ tầng."""
+"""Trình xem Mô hình Kết cấu 3D (BIM-lite Plotly Mesh3d) xoay 360° toàn bộ Cổ móng, Cột, Dầm, Đà kiềng, Sàn, Ban công, Cầu thang, Móng & Cos cao độ tầng."""
 
 from typing import List, Optional, Tuple
 
@@ -329,10 +329,10 @@ def plot_building_3d_model(
         zv = z_levels[s_idx + 1]
         scope_txt = get_story_scope_note(info.stories, s_idx)
         if s_idx == len(info.stories) - 1:
-            lbl_3d = f"Mái / Đỉnh {st_cfg.name} (+{zv:.2f}m)"
+            lbl_3d = f"Tầng Mái (+{zv:.2f}m)"
         else:
             nxt_name = info.stories[s_idx + 1].name
-            lbl_3d = f"Sàn {nxt_name} / Đỉnh {st_cfg.name} (+{zv:.2f}m)"
+            lbl_3d = f"{nxt_name} (+{zv:.2f}m)"
         hov_3d = f"{st_cfg.name} ({scope_txt}) | Chiều cao H = {st_cfg.height_m:.2f} m | Cao độ đỉnh: +{zv:.2f} m"
         levels_info.append((zv, lbl_3d, hov_3d))
 

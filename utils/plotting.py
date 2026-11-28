@@ -3964,9 +3964,9 @@ def plot_master_grid_elevation(
     for s_idx, st_cfg in enumerate(info.stories):
         zv = z_levels[s_idx + 1]
         if s_idx == len(info.stories) - 1:
-            lv_nm = f"Mái ({st_cfg.name})"
+            lv_nm = "Tầng Mái"
         else:
-            lv_nm = f"Sàn {info.stories[s_idx + 1].name}"
+            lv_nm = info.stories[s_idx + 1].name
         level_specs.append(
             (
                 zv,

@@ -47,6 +47,7 @@ from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loa
 from core.loads.dead_live_load import get_default_finishing_layers
 from models.project_model import (
     get_story_scope_note,
+    get_story_slab_level_name,
     make_default_story_name,
     BAY_MODES,
     BEAM_TYPES,
@@ -3353,7 +3354,6 @@ def render() -> None:
                     "✍️ Chiều cao (m)": cur_neck_h,
                     "🤖 Ghi chú phạm vi": f"Móng → {first_st_name}",
                     "✍️ Công năng chính": _NECK_USAGE_OPT,
-                    "✍️ Là tầng mái": False,
                 }
             ]
             for idx_s, s in enumerate(info.stories):
@@ -3363,7 +3363,6 @@ def render() -> None:
                         "✍️ Chiều cao (m)": float(s.height_m),
                         "🤖 Ghi chú phạm vi": get_story_scope_note(info.stories, idx_s),
                         "✍️ Công năng chính": s.usage,
-                        "✍️ Là tầng mái": bool(s.is_roof),
                     }
                 )
             df_stories = pd.DataFrame(story_rows_ui)
@@ -3431,7 +3430,7 @@ def render() -> None:
                         name=s_name,
                         height_m=h_story,
                         usage=usage_val,
-                        is_roof=bool(row["✍️ Là tầng mái"]) if pd.notna(row["✍️ Là tầng mái"]) else False,
+                        is_roof=(st_idx == len(old_stories) - 1),
                         front_cantilever_m=prev.front_cantilever_m if prev else 0.0,
                         rear_cantilever_m=prev.rear_cantilever_m if prev else 0.0,
                         front_cantilever_h_mm=prev.front_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
@@ -3455,17 +3454,39 @@ def render() -> None:
                     st.rerun()
 
             render_zone_header("Tổng hợp cao độ, diện tích sàn & số lượng dầm", "auto")
-            elev = 0.0
             summary_rows = []
-            for s in info.stories:
-                elev = round(elev + s.height_m, 2)
-                n_active_b = sum(1 for b in s.beams if b.active)
+            _neck_sum = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 2))
+            if _neck_sum > 1e-4:
                 summary_rows.append(
                     {
-                        "🤖 Tầng": s.name,
+                        "🤖 Tầng / Mặt bằng": "Cổ móng",
+                        "🤖 Cao độ (m)": f"-{_neck_sum:.2f} → ±0.00",
+                        "🤖 S sàn (m²)": "—",
+                        "🤖 Số dầm": "—",
+                    }
+                )
+            _first_nm = info.stories[0].name if info.stories else "Tầng 1"
+            _n_dk_x = len(info.grid.y_labels) * len(info.grid.x_spans_m)
+            _n_dk_y = len(info.grid.x_labels) * len(info.grid.y_spans_m)
+            summary_rows.append(
+                {
+                    "🤖 Tầng / Mặt bằng": f"{_first_nm} (Nền / Đà kiềng)",
+                    "🤖 Cao độ (m)": "±0.00",
+                    "🤖 S sàn (m²)": f"{info.grid.footprint_area_m2:.2f}",
+                    "🤖 Số dầm": f"{_n_dk_x + _n_dk_y} ĐK",
+                }
+            )
+            elev = 0.0
+            for idx_s, s in enumerate(info.stories):
+                elev = round(elev + s.height_m, 2)
+                n_active_b = sum(1 for b in s.beams if b.active)
+                lvl_nm = get_story_slab_level_name(info.stories, idx_s)
+                summary_rows.append(
+                    {
+                        "🤖 Tầng / Mặt bằng": lvl_nm,
                         "🤖 Cao độ (m)": f"+{elev:.2f}",
-                        "🤖 S sàn (m²)": info.get_story_area_m2(s),
-                        "🤖 Số dầm": n_active_b,
+                        "🤖 S sàn (m²)": f"{info.get_story_area_m2(s):.2f}",
+                        "🤖 Số dầm": str(n_active_b),
                     }
                 )
             st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
