@@ -97,8 +97,8 @@ def test_calc_notes_include_torsion_biaxial_and_gamma_n():
 
     cap = design_pile_cap("MC-A1", "A-1", 800.0, 960.0, 40.0, 250, 300, 250, 400.0, 1.5, "B25", "CB400-V", Mx_design_kNm=35.0, My_design_kNm=25.0).to_dict()
     cap_memo = build_foundation_calc_memo(info, cap)
-    assert "2 phương" in cap_memo and "P_{\min}" in cap_memo and "dạng thang" not in cap_memo
+    assert "2 phương" in cap_memo and r"P_{\min}" in cap_memo and "dạng thang" not in cap_memo
 
     iso = design_isolated_footing("M-A1", "A-1", 400.0, 480.0, 30.0, 200, 300, 150.0, 1.5, "B25", "CB400-V", Mx_design_kNm=30.0, My_design_kNm=25.0).to_dict()
     iso_memo = build_foundation_calc_memo(info, iso)
-    assert "2 phương" in iso_memo and "p_{\min}" in iso_memo
+    assert "2 phương" in iso_memo and r"p_{\min}" in iso_memo
