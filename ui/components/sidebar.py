@@ -401,116 +401,59 @@ def render_step_nav_top(selected_step: str) -> None:
     if flash_msg:
         st.success(flash_msg)
 
-    # 3. Hộp "Bắt đầu nhanh — Quy trình 6 bước" ở Bước 1 (mở sẵn khi mới vào ứng dụng)
+    # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước & Quy trình xử lý cấu kiện không đạt (mặc định cuộn đóng)
     if cur_idx == 0:
-        with st.expander("🧭 Hướng dẫn Bắt đầu nhanh — Quy trình thiết kế công trình 6 bước", expanded=False):
-            g1, g2, g3 = st.columns(3, gap="small")
-            with g1:
-                st.markdown(
-                    "**Chặng 1 • Dựng mô hình (Bước 1 → 2)**\n\n"
-                    "Nhập kích thước đất, lưới trục, số tầng, cầu thang, địa chất ở **Bước 1**; "
-                    "kiểm tra lớp sàn, tường xây và tải gió ở **Bước 2**."
-                )
-            with g2:
-                st.markdown(
-                    "**Chặng 2 • Giải lực & Chọn thép (Bước 3 → 4)**\n\n"
-                    "Bấm giải FEM toàn công trình ở **Bước 3** để kiểm chứng 6 lớp; "
-                    "sang **Bước 4** bấm nút chạy đồng bộ 1 chạm để tính Sàn – Dầm – Cột – Móng – Thang."
-                )
-            with g3:
-                st.markdown(
-                    "**Chặng 3 • Khối lượng & Hồ sơ (Bước 5 → 6)**\n\n"
-                    "Chạy bóc tách BOQ, BBS & cắt thép cây 11.7m ở **Bước 5**; "
-                    "vào **Bước 6** tải trọn bộ Excel BOQ, Thuyết minh Word và AutoCAD DXF."
-                )
-            qa1, qa2 = st.columns([1.4, 1.0], gap="small")
-            with qa1:
-                _demo_done = (
-                    statuses[STEPS[2]]["code"] == "done"
-                    and statuses[STEPS[3]]["code"] == "done"
-                    and statuses[STEPS[4]]["code"] == "done"
-                )
-                render_action_button_marker(_demo_done)
-                if st.button(
-                    "⚡ Chạy thử trọn bộ công trình mẫu ngay (Tự chạy Bước 1 → 6)",
-                    type="primary",
-                    use_container_width=True,
-                    key="wf_quick_demo_run_btn",
-                ):
-                    with st.spinner("Đang chạy trọn bộ FEM → Sàn/Dầm/Cột/Móng/Thang → BOQ & BBS 11.7m..."):
-                        stat = _run_quick_demo_pipeline()
-                    st.session_state["_workflow_flash_msg"] = (
-                        f"✅ Đã chạy xong trọn bộ 6 bước ({stat['n_slabs']} ô sàn · {stat['n_beams']} dầm · "
-                        f"{stat['n_cols']} cột · {stat['n_fnds']} móng · {stat['n_stairs']} cầu thang + BOQ/BBS 11.7m). "
-                        f"Bấm trực tiếp các bước 2 → 6 trên thanh trên cùng để xem kết quả!"
-                    )
-                    st.rerun()
-            with qa2:
-                st.button(
-                    "➡️ Bắt đầu nhập xong → Sang Bước 2",
-                    use_container_width=True,
-                    key="wf_quick_to_s2_btn",
-                    on_click=_set_nav_step,
-                    args=(STEPS[1],),
-                )
+        with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước & Xử lý cấu kiện không đạt)", expanded=False):
+            st.markdown(
+                """
+#### 1️⃣ Quy ước ký hiệu & Quản lý file dự án
+- **Ký hiệu màu sắc:** `✍️` **Người dùng nhập / chọn** • `🤖` **Hệ thống tự tính** • `📌` **Đối chiếu TCVN**.
+- **Trạng thái thanh quy trình:** `✅` Đã tính xong & đồng bộ • `🔵` Bước đang mở • `⚠️` Dữ liệu đầu vào vừa thay đổi, cần bấm chạy lại bước đó để cập nhật.
+- **Lưu & Mở dự án (`.json`):** Dùng mục **💾 Quản lý Dự án** ở thanh bên trái để tải file `.json` về máy cá nhân (trên Web hoàn toàn riêng tư) hoặc nạp lại file đã lưu để tiếp tục thiết kế.
 
-    # 4. Thẻ chỉ dẫn thứ tự làm việc trong bước hiện tại
-    guide = STEP_GUIDES.get(selected_step)
-    if guide:
-        st.caption(f"🎯 **Mục tiêu Bước {cur_idx + 1}:** {guide['goal']}  |  **Trình tự tab con:** {guide['subflow']}")
+---
 
-    # 5. Nhắc nhở & nút quay nhanh khi người dùng nhảy cóc bước tiên quyết
-    if cur_idx == 3 and statuses[STEPS[2]]["code"] != "done":
-        w1, w2 = st.columns([2.2, 1.0], gap="small")
-        with w1:
-            st.info(
-                "💡 **Bước 3 (Nội lực FEM)** chưa chạy hoặc dữ liệu vừa đổi. "
-                "Bạn có thể bấm **🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4** bên dưới (hệ thống tự giải lại FEM trước) "
-                "hoặc quay lại Bước 3 để kiểm tra biểu đồ nội lực chi tiết."
-            )
-        with w2:
-            st.write("")
-            st.button(
-                "⬅️ Về Bước 3 xem FEM",
-                use_container_width=True,
-                key="wf_jump_s4_to_s3",
-                on_click=_set_nav_step,
-                args=(STEPS[2],),
-            )
-    elif cur_idx == 4 and statuses[STEPS[3]]["code"] != "done":
-        w1, w2 = st.columns([2.2, 1.0], gap="small")
-        with w1:
-            st.warning(
-                f"⚠️ **Bước 4 (Thiết kế Cốt thép)** hiện đang ở trạng thái: **{statuses[STEPS[3]]['detail']}**. "
-                f"Nên hoàn tất Bước 4 trước để khối lượng cốt thép BOQ & cắt thép 11.7m khớp 100% thiết kế."
-            )
-        with w2:
-            st.write("")
-            st.button(
-                "⬅️ Về Bước 4 tính thép",
-                use_container_width=True,
-                key="wf_jump_s5_to_s4",
-                on_click=_set_nav_step,
-                args=(STEPS[3],),
-            )
-    elif cur_idx == 5 and (statuses[STEPS[2]]["code"] != "done" or statuses[STEPS[3]]["code"] != "done"):
-        w1, w2 = st.columns([2.2, 1.0], gap="small")
-        with w1:
-            st.warning(
-                "⚠️ Hồ sơ chưa đủ kết quả đồng bộ từ **Bước 3 (FEM)** và **Bước 4 (Thiết kế Cốt thép)**. "
-                "Quay về Bước 4 bấm nút chạy đồng bộ 1 chạm để hoàn thiện toàn bộ số liệu trước khi xuất."
-            )
-        with w2:
-            st.write("")
-            st.button(
-                "⬅️ Về Bước 4 đồng bộ",
-                use_container_width=True,
-                key="wf_jump_s6_to_s4",
-                on_click=_set_nav_step,
-                args=(STEPS[3],),
-            )
+#### 2️⃣ Hướng dẫn thao tác từng bước (Bước 1 → Bước 6)
+1. **Bước 1 — Thiết lập Công trình & Sơ bộ tiết diện:**
+   - Nhập **Số tầng cao (1–7)**, **Cấp công trình (TT 34/2026/TT-BXD)**, **Nhịp trục X (mặt tiền) & Y (chiều sâu)** cách nhau bằng dấu `;`.
+   - Khai báo bảng chiều cao: dòng **Cổ móng** là đoạn từ mặt đài/đế móng lên cốt nền `±0.00` *(đưa vào FEM Bước 3 & BOQ, không tính gió)*; các dòng **Tầng 1 → Tầng N** là chiều cao thông tầng từ sàn dưới đến sàn trên.
+   - Chuyển qua các tab con để chọn **Vật liệu (Bê tông, Thép)**, **Địa chất & Giải pháp móng** (Móng đơn / Móng băng / Móng cọc ép theo TCVN 10304:2025), **Cầu thang**, **Bố trí Dầm – Sàn – Cột từng tầng** và bấm **Áp dụng tiết diện sơ bộ**.
+2. **Bước 2 — Tải trọng & Sơ đồ Truyền tải 4 cấp:**
+   - Kiểm tra/chỉnh **Lớp hoàn thiện sàn** (Mặc định + Preset WC, Ban công, Mái) và gán cho từng ô sàn; thêm **Tải đặc biệt** (bồn nước mái, thiết bị nặng) hoặc bật **Giảm hoạt tải $\psi_n$** nếu cần.
+   - Khai báo **Tường xây trên dầm** và **Tường ngăn trên sàn** (Gạch ống, Gạch đặc, AAC, Vách nhẹ).
+   - Chọn **Vùng gió, Dạng địa hình, Cấp hậu quả ($\gamma_n$)** và **Che chắn gió hông nhà phố (Phương X)** theo TCVN 2737:2023.
+   - Đối chiếu **Tab Sơ đồ Truyền tải 4 cấp**: đảm bảo **Sai số bảo toàn $|\Delta| \approx 0$ kN**.
+3. **Bước 3 — Tổ hợp & Phân tích Nội lực FEM 2D:**
+   - Bấm nút **🚀 Chạy phân tích FEM toàn công trình** để giải đồng thời tất cả khung ngang X, khung dọc Y, dầm phụ DP, đốt cột **Cổ móng** và hệ **Đà kiềng**.
+   - Kiểm tra **Bảng Chuyển vị ngang đỉnh ($f \le H/500$) & Độ lệch tầng ($\Delta u_i \le h_i/300$)** dưới tải gió tiêu chuẩn ở cả 2 phương X–Y.
+   - Xem biểu đồ $M, Q, N$, bảng bao Dầm/Đà kiềng, bảng bao Cột/Cổ móng, Phản lực chân móng và **Tab Kiểm chứng FEM 6 lớp**.
+4. **Bước 4 — Thiết kế & Kiểm tra Cốt thép (TCVN 5574:2018):**
+   - Bấm nút **⚡ Chạy thiết kế đồng bộ toàn bộ 5 hạng mục (Sàn – Dầm – Cột – Móng – Cầu thang)** để hệ thống tính toán tự động theo đúng nội lực từ Bước 3.
+   - Kiểm tra các bảng hậu kiểm chuyên sâu: **Nứt & Võng dài hạn TTGH2 (SLS) dầm**, **Cảnh báo neo thép gối dầm vào cột biên mỏng (200mm)**, **Nén lệch tâm xiên 2 phương ($N - M_x - M_y$) cột** và **Chọc thủng đài móng**.
+5. **Bước 5 — Bóc tách Khối lượng (BOQ), Bảng Thống kê Thép (BBS) & Cắt thép 11.7m:**
+   - Cài đặt hệ số hao hụt, tiết diện đà kiềng, đơn giá (nếu cần) rồi bấm chạy để nhận trọn bộ **BOQ Bê tông – Ván khuôn – Cốt thép – Đào đắp**, **Bảng BBS từng thanh thép** và **Sơ đồ tối ưu cắt thép cây 11.7m** giảm tối đa đề-xê.
+6. **Bước 6 — Xuất Hồ sơ Thiết kế hoàn chỉnh:**
+   - Tải trực tiếp bộ hồ sơ đồng bộ: **Thuyết minh tính toán Word (`.docx`)**, **Bảng tính BOQ & BBS Excel (`.xlsx`)** và **Bản vẽ mặt bằng/mặt cắt AutoCAD (`.dxf`)**.
 
+---
 
+#### 3️⃣ Quy trình xử lý khi hệ thống báo cấu kiện KHÔNG ĐẠT (`❌` / `⚠️`)
+Khi có bất kỳ cấu kiện nào không đạt bền (TTGH1) hoặc không đạt võng/nứt (TTGH2), thực hiện đúng **vòng lặp khép kín 4 bước**:
+1. **Đọc chẩn đoán tại Bảng Cảnh báo đầu Bước 4:** Hệ thống tự gom toàn bộ Sàn, Dầm (kể cả lỗi võng/nứt SLS), Cột, Móng, Cầu thang không đạt kèm **nguyên nhân cụ thể** và **kích thước đề xuất**.
+2. **Chọn kích thước nâng cấp & Đồng bộ ngược về Bước 1:** Chấp nhận kích thước hệ thống đề xuất (hoặc chọn kích thước khác trong danh sách) rồi bấm nút **🔄 Áp dụng nâng kích thước & Đồng bộ về Bước 1**.
+3. **Giải lại nội lực Bước 3:** Quay lại **Bước 3** bấm chạy lại FEM *(vì khi đổi tiết diện, độ cứng và phân phối mô-men của khung sẽ thay đổi)*.
+4. **Chạy lại Bước 4 xác nhận 100% ĐẠT:** Sang **Bước 4** bấm chạy lại đồng bộ 1 chạm; lặp lại nếu vẫn còn cấu kiện báo đỏ, sau đó mới sang **Bước 5–6** xuất hồ sơ.
+
+| Tình huống cảnh báo thường gặp | Cách xử lý kỹ thuật khuyến nghị |
+| :--- | :--- |
+| **Bản sàn võng > L/250** | Tăng chiều dày sàn thêm `10–20 mm` hoặc thêm **dầm phụ DP** chia nhỏ ô sàn ở Bước 1. |
+| **Dầm không đạt uốn / cắt / võng-nứt SLS** | Tăng chiều cao dầm $h$ thêm `50–100 mm` (nếu thiếu cắt/xoắn thì tăng thêm bề rộng $b$ lên `250 mm`). |
+| **Cảnh báo neo thép gối dầm vào cột biên 200mm** | Hạ đường kính thanh thép gối xuống `≤ Ø16` (tăng số thanh), hoặc mở rộng mặt cột biên theo phương dầm lên `≥ 250 mm`. |
+| **Cột vượt nén $\nu > 0.65$ hoặc lệch tâm xiên** | Tăng tiết diện cột ở tầng tương ứng (ưu tiên tăng cạnh theo phương mô-men lớn) hoặc nâng mác bê tông (`B25 → B30`). |
+| **Chuyển vị ngang vượt $H/500$ hoặc $h_i/300$** | Tăng độ cứng khung (tăng tiết diện cột biên/dầm chính theo phương yếu) và kiểm tra lại điều kiện che chắn gió hông ở Bước 2. |
+| **Móng đơn / cọc không đạt sức chịu tải hoặc chọc thủng** | Mở rộng kích thước đế móng / tăng số lượng cọc / tăng chiều cao đài $H$, hoặc chuyển từ Móng đơn sang Móng băng / Móng cọc ép ở Bước 1. |
+"""
+            )
 def render_step_nav_bottom(selected_step: str) -> None:
     """Thanh điều hướng cuối mỗi trang kèm gợi ý bước kế tiếp & tự cuộn lên đầu trang khi chuyển bước/tab."""
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
