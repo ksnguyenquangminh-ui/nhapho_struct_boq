@@ -355,6 +355,15 @@ def _run_quick_demo_pipeline() -> Dict[str, Any]:
     return stat
 
 
+
+def _responsive_box(key: str):
+    """Tạo container gắn key gốc Streamlit để CSS responsive nhận diện nhanh không cần :has()."""
+    try:
+        return st.container(key=key)
+    except TypeError:
+        return st.container()
+
+
 def render_step_nav_top(selected_step: str) -> None:
     """Thanh tiến trình 6 bước có trạng thái đồng bộ + Hộp bắt đầu nhanh (Bước 1) + Chỉ dẫn quy trình."""
     visited = set(st.session_state.get("_visited_steps") or ())
@@ -366,7 +375,7 @@ def render_step_nav_top(selected_step: str) -> None:
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
 
     # 1. Thanh 6 bước ngang có biểu tượng trạng thái thực tế
-    cols = st.columns(len(STEPS), gap="small")
+    cols = _responsive_box("nhapho_topnav").columns(len(STEPS), gap="small")
     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
         is_active = step_full == selected_step
         st_info = statuses[step_full]
@@ -519,7 +528,7 @@ def render_step_nav_bottom(selected_step: str) -> None:
     if hint_txt:
         st.caption(f"📌 **Gợi ý chuyển bước:** {hint_txt}")
 
-    c_prev, c_mid, c_next = st.columns([1.3, 1.4, 1.3], gap="small")
+    c_prev, c_mid, c_next = _responsive_box("nhapho_botnav").columns([1.3, 1.4, 1.3], gap="small")
 
     with c_prev:
         if cur_idx == 0 and is_p1_input_tab:

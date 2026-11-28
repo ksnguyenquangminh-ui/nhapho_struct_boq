@@ -297,7 +297,7 @@ def build_brand_card_html(logo_uri: str) -> str:
 
 
 @lru_cache(maxsize=32)
-def build_theme_css(
+def _build_theme_css_base(
     theme_key: str = DEFAULT_THEME_KEY,
     font_size: str = "15px",
     compact: bool = False,
@@ -594,6 +594,102 @@ def build_theme_css(
     )
 
 
+
+
+
+def build_responsive_css() -> str:
+    """CSS tự động thích ứng theo kích thước màn hình (Laptop >1024px / Tablet <=1024px / Điện thoại <=768px) — không dùng :has()."""
+    return (
+        "/* === NHAPHO RESPONSIVE AUTO-ADAPTIVE LAYOUT === */"
+        # --- TABLET & MAN HINH VUA (<= 1024px) ---
+        "@media (max-width: 1024px){"
+        '.block-container,[data-testid="stMainBlockContainer"]{padding-left:1rem !important;padding-right:1rem !important;}'
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"]'
+        "{display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:6px !important;}"
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"] > div'
+        "{width:100% !important;min-width:0 !important;max-width:100% !important;flex:none !important;}"
+        "}"
+        # --- DIEN THOAI & MAN HINH HEP (<= 768px) ---
+        "@media (max-width: 768px){"
+        'html,body,[data-testid="stAppViewContainer"],section.stMain,.main{overflow-x:hidden !important;max-width:100vw !important;}'
+        '.block-container,[data-testid="stMainBlockContainer"]{'
+        "padding-top:2.6rem !important;padding-left:0.65rem !important;padding-right:0.65rem !important;"
+        "padding-bottom:2rem !important;max-width:100% !important;}"
+        'section[data-testid="stSidebar"]{max-width:86vw !important;}'
+        "h1{font-size:1.30rem !important;line-height:1.28 !important;}"
+        "h2{font-size:1.12rem !important;line-height:1.30 !important;}"
+        "h3{font-size:1.00rem !important;line-height:1.32 !important;}"
+        ".nhapho-zone-hdr{flex-direction:column !important;align-items:flex-start !important;gap:6px !important;padding:8px 10px !important;}"
+        ".nhapho-zone-title{font-size:0.90rem !important;}"
+        ".nhapho-zone-sub{font-size:0.76rem !important;}"
+        ".nhapho-legend{row-gap:4px !important;column-gap:8px !important;font-size:0.72rem !important;padding:6px 8px !important;}"
+        ".nhapho-sync-banner{flex-direction:column !important;align-items:flex-start !important;gap:6px !important;font-size:0.78rem !important;}"
+        ".nhapho-footer{flex-direction:column !important;align-items:flex-start !important;gap:8px !important;padding:10px !important;}"
+        ".nhapho-footer-logo{height:34px !important;}"
+        # Mac dinh cac khoi da cot xep doc full-width de khong bi bop hep
+        'div[data-testid="stHorizontalBlock"]{flex-direction:column !important;gap:0.55rem !important;}'
+        'div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],'
+        'div[data-testid="stHorizontalBlock"] > div[data-testid="column"]'
+        "{width:100% !important;min-width:100% !important;max-width:100% !important;flex:1 1 100% !important;}"
+        # Giu 2 nut song song trong Sidebar (Luu du an / Tao moi)
+        'section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"]'
+        "{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:6px !important;}"
+        'section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div'
+        "{width:100% !important;min-width:0 !important;max-width:100% !important;flex:none !important;}"
+        # Thanh tien trinh 6 buoc tren cung: luoi 3x2 gon gang
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"]'
+        "{display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:5px !important;}"
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"] > div'
+        "{width:100% !important;min-width:0 !important;max-width:100% !important;flex:none !important;}"
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"] button'
+        "{padding:5px 4px !important;min-height:36px !important;}"
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"] button p'
+        "{font-size:0.73rem !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;}"
+        # Thanh chuyen buoc cuoi trang: nhan buoc tren, 2 nut song song duoi
+        '.st-key-nhapho_botnav div[data-testid="stHorizontalBlock"]'
+        "{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:6px !important;}"
+        '.st-key-nhapho_botnav div[data-testid="stHorizontalBlock"] > div'
+        "{width:100% !important;min-width:0 !important;max-width:100% !important;flex:none !important;}"
+        '.st-key-nhapho_botnav div[data-testid="stHorizontalBlock"] > div:nth-child(2)'
+        "{grid-column:1 / -1 !important;order:-1 !important;}"
+        # The KPI gon gang, de doc tren dien thoai
+        '[data-testid="stMetric"]{padding:8px 10px !important;}'
+        '[data-testid="stMetricLabel"] p{font-size:0.76rem !important;line-height:1.25 !important;}'
+        '[data-testid="stMetricValue"]{font-size:1.10rem !important;line-height:1.25 !important;}'
+        '[data-testid="stMetricDelta"]{font-size:0.74rem !important;}'
+        # Day Tab Lazy: 1 hang vuot ngang muot
+        '[data-testid="stButtonGroup"],[data-baseweb="button-group"]{'
+        "display:flex !important;flex-wrap:nowrap !important;overflow-x:auto !important;"
+        "-webkit-overflow-scrolling:touch !important;max-width:100% !important;gap:4px !important;padding-bottom:3px !important;}"
+        '[data-testid="stButtonGroup"] button,[data-baseweb="button-group"] button{'
+        "flex:0 0 auto !important;white-space:nowrap !important;font-size:0.78rem !important;"
+        "padding:6px 10px !important;min-height:36px !important;}"
+        '[data-testid="stRadio"] > div[role="radiogroup"]{'
+        "flex-wrap:nowrap !important;overflow-x:auto !important;-webkit-overflow-scrolling:touch !important;max-width:100% !important;}"
+        # Chuan cam ung, chong tu phong to iOS Safari & cuon muot qua bieu do/bang
+        'input[type="text"],input[type="number"],textarea,[data-baseweb="select"] input{font-size:16px !important;}'
+        ".stButton > button,.stDownloadButton > button{min-height:40px !important;}"
+        ".js-plotly-plot,.js-plotly-plot .plot-container,.js-plotly-plot .svg-container{max-width:100% !important;}"
+        ".js-plotly-plot .nsewdrag,.js-plotly-plot .draglayer{touch-action:pan-y !important;}"
+        '[data-testid="stDataFrame"],[data-testid="stDataEditor"]{max-width:100% !important;overflow-x:auto !important;}'
+        "}"
+        # --- DIEN THOAI MAN HINH NHO (<= 420px) ---
+        "@media (max-width: 420px){"
+        '.st-key-nhapho_topnav div[data-testid="stHorizontalBlock"] button p{font-size:0.68rem !important;}'
+        "}"
+    )
+
+
+from functools import wraps as _nhapho_wraps
+
+
+@_nhapho_wraps(_build_theme_css_base)
+def build_theme_css(*args, **kwargs) -> str:
+    css = _build_theme_css_base(*args, **kwargs)
+    if "</style>" in css:
+        head, tail = css.rsplit("</style>", 1)
+        return head + build_responsive_css() + "</style>" + tail
+    return css + "<style>" + build_responsive_css() + "</style>"
 
 
 def inject_ux_styles() -> None:
