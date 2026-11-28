@@ -1140,7 +1140,7 @@ def _render_tab_prelim_fragment(info: ProjectInfo, ver: int, layers: List[Any]) 
     if flash_msg:
         st.success(flash_msg)
 
-    act_c1, act_c2, act_c3 = st.columns([2.3, 1.05, 1.05])
+    act_c1 = st.container()
     with act_c1:
         if is_synced:
             st.markdown('<span class="nhapho-apply-marker-synced"></span>', unsafe_allow_html=True)
@@ -1176,24 +1176,6 @@ def _render_tab_prelim_fragment(info: ProjectInfo, ver: int, layers: List[Any]) 
                 f"Dầm dọc {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | "
                 f"Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm})!"
             )
-            st.rerun()
-    with act_c2:
-        if st.button("🔄 Đặt tất cả theo Đề xuất", use_container_width=True, key=f"btn_pre_reset_{ver}"):
-            for el in all_detailed:
-                draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
-            st.session_state.prelim_custom_applied = False
-            st.session_state.prelim_reset_rev += 1
-            st.rerun()
-    with act_c3:
-        if st.button(
-            "📥 Nạp từ mô hình Tab 4",
-            use_container_width=True,
-            help="Lấy lại đúng kích thước đang lưu trong Tab 4 & dự án",
-            key=f"btn_pre_load_{ver}",
-        ):
-            for el in all_detailed:
-                draft[el.uid] = (int(el.cur_b_mm), int(el.cur_h_mm))
-            st.session_state.prelim_reset_rev += 1
             st.rerun()
 
     with st.expander("📝 Xem Thuyết minh Chọn Sơ bộ Tiết diện chi tiết & Giải thích ký hiệu", expanded=False):
@@ -3092,7 +3074,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     if flash_msg:
         st.success(flash_msg)
 
-    act_c1, act_c2, act_c3 = st.columns([2.3, 1.05, 1.05])
+    act_c1 = st.container()
     with act_c1:
         if is_synced:
             st.markdown('<span class="nhapho-apply-marker-synced"></span>', unsafe_allow_html=True)
@@ -3127,19 +3109,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 st.rerun(scope="app")
             except TypeError:
                 st.rerun()
-    with act_c2:
-        if st.button("🔄 Đặt tất cả theo Đề xuất", use_container_width=True, key=f"btn_pre_reset_{ver}"):
-            for el in all_detailed:
-                draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
-            st.session_state.prelim_custom_applied = False
-            st.session_state.prelim_reset_rev += 1
-            st.rerun()
-    with act_c3:
-        if st.button("📥 Nạp từ mô hình", use_container_width=True, key=f"btn_pre_load_{ver}"):
-            for el in all_detailed:
-                draft[el.uid] = (int(el.cur_b_mm), int(el.cur_h_mm))
-            st.session_state.prelim_reset_rev += 1
-            st.rerun()
 
     exp1, exp2 = st.columns(2, gap="small")
     with exp1:
