@@ -3236,7 +3236,12 @@ def render() -> None:
         _p1_tgt = next((t for t in _p1_opts if "thông số đầu vào" in str(t).lower()), _p1_opts[min(1, len(_p1_opts) - 1)])
         st.session_state[_p1_key] = _p1_tgt
         st.session_state[f"_last_{_p1_key}"] = _p1_tgt
+    elif st.session_state.pop("_p1_force_open_project_tab", False):
+        _p1_key = f"nhapho_p1_nav_v4_{ver}"
+        st.session_state[_p1_key] = tab_labels[0]
+        st.session_state[f"_last_{_p1_key}"] = tab_labels[0]
     active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p1_nav_v4_{ver}")
+    st.session_state["_p1_active_tab_idx"] = 0 if active_tab == tab_labels[0] else 1
 
     # --- TAB 1: THÔNG TIN DỰ ÁN (HỒ SƠ CHUNG + LƯỚI TRỤC & TẦNG + ĐỊA CHẤT CÔNG TRÌNH) ---
     if active_tab == tab_labels[0]:

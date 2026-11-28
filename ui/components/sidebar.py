@@ -65,10 +65,88 @@ STEP_GUIDES: Dict[str, Dict[str, str]] = {
 }
 
 
+def request_scroll_to_top() -> None:
+    """Đánh dấu cuộn khung hiển thị chính lên đầu trang ở lượt render kế tiếp."""
+    st.session_state["_need_scroll_top"] = True
+    st.session_state["_scroll_top_nonce"] = int(st.session_state.get("_scroll_top_nonce", 0)) + 1
+
+
+def render_scroll_to_top_if_needed() -> None:
+    """Đặt neo đầu trang và thực thi cuộn lên đỉnh khi người dùng vừa chuyển bước/tab."""
+    st.markdown('<div id="nhapho-page-top"></div>', unsafe_allow_html=True)
+    if not st.session_state.pop("_need_scroll_top", False):
+        return
+    nonce = int(st.session_state.get("_scroll_top_nonce", 0))
+    import streamlit.components.v1 as components
+
+    components.html(
+        f"""<!-- nhapho-scroll-top:{nonce} -->
+<script>
+(function() {{
+  var _nonce = {nonce};
+  function scrollTopNow() {{
+    try {{
+      var win = window.parent || window;
+      var doc = win.document || document;
+      var selectors = [
+        'section.stMain',
+        '[data-testid="stMain"]',
+        'section.main',
+        '[data-testid="stAppViewContainer"]',
+        '.stAppViewContainer',
+        '.main'
+      ];
+      for (var i = 0; i < selectors.length; i++) {{
+        var el = doc.querySelector(selectors[i]);
+        if (el) {{
+          el.scrollTop = 0;
+          if (typeof el.scrollTo === 'function') {{
+            el.scrollTo({{ top: 0, left: 0, behavior: 'instant' }});
+          }}
+        }}
+      }}
+      if (doc.documentElement) doc.documentElement.scrollTop = 0;
+      if (doc.body) doc.body.scrollTop = 0;
+      if (typeof win.scrollTo === 'function') {{
+        win.scrollTo({{ top: 0, left: 0, behavior: 'instant' }});
+      }}
+      var anchor = doc.getElementById('nhapho-page-top');
+      if (anchor && typeof anchor.scrollIntoView === 'function') {{
+        anchor.scrollIntoView({{ behavior: 'instant', block: 'start' }});
+      }}
+    }} catch (e) {{}}
+  }}
+  scrollTopNow();
+  if (typeof requestAnimationFrame === 'function') {{
+    requestAnimationFrame(scrollTopNow);
+  }}
+  setTimeout(scrollTopNow, 50);
+  setTimeout(scrollTopNow, 180);
+  setTimeout(scrollTopNow, 350);
+}})();
+</script>""",
+        height=0,
+        width=0,
+    )
+
+
 def _set_nav_step(target_step: str) -> None:
     """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar radio."""
     if target_step in STEPS:
         st.session_state["nav_step"] = target_step
+        request_scroll_to_top()
+
+
+def _open_p1_subtab(tab_idx: int) -> None:
+    """Callback chuyển giữa 2 tab chính của Bước 1 (0: Thông tin dự án, 1: Thông số đầu vào) và cuộn lên đầu trang."""
+    st.session_state["nav_step"] = STEPS[0]
+    if tab_idx == 1:
+        st.session_state["_p1_force_open_input_tab"] = True
+        st.session_state.pop("_p1_force_open_project_tab", None)
+    else:
+        st.session_state["_p1_force_open_project_tab"] = True
+        st.session_state.pop("_p1_force_open_input_tab", None)
+    request_scroll_to_top()
 
 
 def _compute_sigs_light(info: ProjectInfo, layers: List[Any] | None) -> Tuple[str, str]:
@@ -417,17 +495,35 @@ def render_step_nav_top(selected_step: str) -> None:
 
 
 def render_step_nav_bottom(selected_step: str) -> None:
-    """Thanh điều hướng cuối mỗi trang kèm gợi ý bước kế tiếp để dẫn mạch xuyên suốt Bước 1 → Bước 6."""
+    """Thanh điều hướng cuối mỗi trang kèm gợi ý bước kế tiếp & tự cuộn lên đầu trang khi chuyển bước/tab."""
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
     guide = STEP_GUIDES.get(selected_step, {})
+    is_p1_input_tab = (cur_idx == 0) and (int(st.session_state.get("_p1_active_tab_idx", 0)) == 1)
+
     st.divider()
-    if guide.get("next_hint"):
-        st.caption(f"📌 **Gợi ý chuyển bước:** {guide['next_hint']}")
+    if cur_idx == 0:
+        if is_p1_input_tab:
+            hint_txt = "Nhấn Xác nhận Áp dụng kích thước (nếu có thay đổi) rồi chuyển sang Bước 2 (Tải trọng)."
+        else:
+            hint_txt = guide.get("next_hint") or "Tiếp tục đến tab Thông số đầu vào để thiết kế mô hình kết cấu công trình."
+    else:
+        hint_txt = guide.get("next_hint", "")
+    if hint_txt:
+        st.caption(f"📌 **Gợi ý chuyển bước:** {hint_txt}")
 
     c_prev, c_mid, c_next = st.columns([1.3, 1.4, 1.3], gap="small")
 
     with c_prev:
-        if cur_idx > 0:
+        if cur_idx == 0 and is_p1_input_tab:
+            st.button(
+                "⬅️ Quay lại: Thông tin dự án",
+                key="bot_nav_prev_p1_proj",
+                use_container_width=True,
+                help="Quay lại tab Thông tin dự án (đầu trang)",
+                on_click=_open_p1_subtab,
+                args=(0,),
+            )
+        elif cur_idx > 0:
             prev_step = STEPS[cur_idx - 1]
             st.button(
                 f"⬅️ Quay lại: {STEP_SHORT_LABELS[cur_idx - 1]}",
@@ -441,20 +537,31 @@ def render_step_nav_bottom(selected_step: str) -> None:
             st.button("⬅️ Bước đầu tiên", key="bot_nav_prev_dis", use_container_width=True, disabled=True)
 
     with c_mid:
-        st.markdown(
-            f'<div class="nhapho-step-pill">Bước {cur_idx + 1}/{len(STEPS)} • {STEP_SHORT_LABELS[cur_idx]}</div>',
-            unsafe_allow_html=True,
-        )
+        if cur_idx == 0:
+            pill_lbl = "Bước 1/6 • ⚙️ Thông số đầu vào" if is_p1_input_tab else "Bước 1/6 • 📋 Thông tin dự án"
+        else:
+            pill_lbl = f"Bước {cur_idx + 1}/{len(STEPS)} • {STEP_SHORT_LABELS[cur_idx]}"
+        st.markdown(f'<div class="nhapho-step-pill">{pill_lbl}</div>', unsafe_allow_html=True)
 
     with c_next:
-        if cur_idx < len(STEPS) - 1:
+        if cur_idx == 0 and not is_p1_input_tab:
+            st.button(
+                "Tiếp tục: ⚙️ Thông số đầu vào ➡️",
+                key="bot_nav_next_p1_input",
+                type="primary",
+                use_container_width=True,
+                help="Chuyển sang tab Thông số đầu vào và cuộn lên đầu trang",
+                on_click=_open_p1_subtab,
+                args=(1,),
+            )
+        elif cur_idx < len(STEPS) - 1:
             next_step = STEPS[cur_idx + 1]
             st.button(
                 f"Tiếp tục: {STEP_SHORT_LABELS[cur_idx + 1]} ➡️",
                 key=f"bot_nav_next_{cur_idx}",
                 type="primary",
                 use_container_width=True,
-                help=f"Chuyển sang: {next_step}",
+                help=f"Chuyển sang: {next_step} (cuộn lên đầu trang)",
                 on_click=_set_nav_step,
                 args=(next_step,),
             )

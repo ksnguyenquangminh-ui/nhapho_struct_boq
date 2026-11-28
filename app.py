@@ -11,6 +11,7 @@ from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 from ui.components.sidebar import (
     STEPS,
+    render_scroll_to_top_if_needed,
     render_sidebar,
     render_step_nav_bottom,
     render_step_nav_top,
@@ -104,6 +105,7 @@ def main() -> None:
         clear_derived_caches(st.session_state)
         st.session_state._app_synced_project_ver = cur_ver
 
+    render_scroll_to_top_if_needed()
     render_step_nav_top(selected_step)
     page_mod = load_step_module(selected_step)
     page_mod.render()

@@ -716,6 +716,8 @@ def redirect_to_step1_input_tab(session_state: Any) -> None:
 
     session_state["nav_step"] = STEPS[0]
     session_state["_p1_force_open_input_tab"] = True
+    session_state["_need_scroll_top"] = True
+    session_state["_scroll_top_nonce"] = int(session_state.get("_scroll_top_nonce", 0)) + 1
 
 
 def render_step4_failure_advisor_panel(
