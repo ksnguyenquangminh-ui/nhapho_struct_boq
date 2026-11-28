@@ -1,3 +1,5 @@
+from core.design.advanced_tcvn_checks import check_beam_end_anchorage_tcvn5574
+from models.project_model import get_story_scope_note
 """Xuất Thuyết minh tính toán kết cấu đầy đủ đồng bộ 100% (Tab 1 -> Tab 5) ra Word (.docx)."""
 
 import io
@@ -359,7 +361,7 @@ def export_report_to_word_bytes(
         ("Định vị Cầu thang bộ", sw_desc),
         (
             "Địa chất & Giải pháp móng",
-            f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m) | "
+            f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m; Cổ móng = {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m) | "
             + (
                 f"Cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm}, P_tk = {info.soil.pile_capacity_kN:.0f} kN"
                 if info.soil.foundation_type == "Móng cọc ép"
@@ -374,11 +376,48 @@ def export_report_to_word_bytes(
         (
             "Tham số tải trọng & Gió",
             f"Vùng gió {info.wind_zone} (Địa hình {info.terrain_category}, Gf = {info.wind_gf:.2f}, chắn mái {info.parapet_height_m:.1f} m) | "
-            f"Giảm HT ψ_n: {'Bật' if info.use_live_load_reduction else 'Tắt'}",
+            f"Che chắn hông X: {getattr(info, 'wind_side_exposure', 'Độc lập (không che chắn)')}"
+            + (f" (nhà bên {float(getattr(info, 'wind_neighbor_height_m', 0.0) or 0.0):.1f} m)" if float(getattr(info, 'wind_neighbor_height_m', 0.0) or 0.0) > 1e-4 and getattr(info, 'wind_side_exposure', '') != 'Độc lập (không che chắn)' else "")
+            + f" | Giảm HT ψ_n: {'Bật' if info.use_live_load_reduction else 'Tắt'}",
         ),
         ("Ngày xuất hồ sơ", datetime.now().strftime("%d/%m/%Y %H:%M")),
     ]
     _add_styled_table(doc, ["Thông số", "Nội dung chi tiết"], meta_table_rows, font_size=10.2)
+
+    # Bảng Quy mô chiều cao tầng & Cổ móng (chuẩn Tầng 1..N)
+    _neck_h_doc = max(0.0, float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0))
+    _first_st = info.stories[0].name if info.stories else "Tầng 1"
+    _st_scale_rows = []
+    if _neck_h_doc > 1e-4:
+        _st_scale_rows.append(
+            [
+                "Cổ móng",
+                f"{_neck_h_doc:.2f}",
+                f"Móng → {_first_st}",
+                f"-{_neck_h_doc:.2f} → ±0.00",
+                "Ngầm (đưa vào FEM & BOQ; không tính gió)",
+            ]
+        )
+    _elev_acc = 0.0
+    for _si, _st in enumerate(info.stories):
+        _elev_acc = round(_elev_acc + float(_st.height_m), 2)
+        _st_scale_rows.append(
+            [
+                _st.name,
+                f"{_st.height_m:.2f}",
+                get_story_scope_note(info.stories, _si),
+                f"+{_elev_acc:.2f}",
+                f"{_st.usage}{' (Tầng mái)' if _st.is_roof else ''}",
+            ]
+        )
+    if _st_scale_rows:
+        _add_paragraph(doc, "Bảng 0.1. Quy mô chiều cao Cổ móng & các tầng công trình:", size_pt=10.5, bold=True, space_before=6)
+        _add_styled_table(
+            doc,
+            ["Tên tầng", "Chiều cao (m)", "Ghi chú phạm vi", "Cao độ đỉnh (m)", "Công năng / Ghi chú"],
+            _st_scale_rows,
+            font_size=9.0,
+        )
 
     # --- CHƯƠNG 1: TIÊU CHUẨN, VẬT LIỆU & CHỌN SƠ BỘ TIẾT DIỆN ---
     _add_chapter_heading(doc, "CHƯƠNG 1. CƠ SỞ TIÊU CHUẨN, VẬT LIỆU & CHỌN SƠ BỘ TIẾT DIỆN")
@@ -526,7 +565,17 @@ def export_report_to_word_bytes(
         )
 
     if wind_rows_x:
-        _add_paragraph(doc, f"Bảng 2.1b. Tải trọng gió theo phương ngang X (Gf = {wind_gf:.2f}, chắn mái {parapet_h:.1f} m):", size_pt=10.5, bold=True, space_before=4)
+        _w_exp = str(getattr(info, "wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)")
+        _w_nb = max(0.0, float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0))
+        _has_shield_x = (_w_exp != "Độc lập (không che chắn)") and (_w_nb > 1e-4)
+        _wx_hdr_note = f"; {_w_exp}, nhà bên cao {_w_nb:.1f} m" if _has_shield_x else "; Độc lập (không che chắn)"
+        _add_paragraph(
+            doc,
+            f"Bảng 2.1b. Tải trọng gió theo phương ngang X (Gf = {wind_gf:.2f}, chắn mái {parapet_h:.1f} m{_wx_hdr_note}):",
+            size_pt=10.5,
+            bold=True,
+            space_before=4,
+        )
         w_table_x = [
             [
                 r.story_name,
@@ -536,15 +585,23 @@ def export_report_to_word_bytes(
                 f"+{r.c_windward} / {r.c_leeward}",
                 f"{r.wd_total_kN_m2:.3f}",
                 f"{r.force_d_kN:.1f}",
+                *( [getattr(r, "shielded_note", "") or "Độc lập (100%)"] if _has_shield_x else [] ),
             ]
             for r in wind_rows_x
         ]
-        _add_styled_table(
-            doc,
-            ["Tầng", "Cao độ (m)", "ze (m)", "k(ze) / k(h)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"],
-            w_table_x,
-            font_size=9.0,
-        )
+        _wx_cols = ["Tầng", "Cao độ (m)", "ze (m)", "k(ze) / k(h)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"]
+        if _has_shield_x:
+            _wx_cols.append("Che chắn hông")
+        _add_styled_table(doc, _wx_cols, w_table_x, font_size=8.8 if _has_shield_x else 9.0)
+        if _has_shield_x:
+            _add_paragraph(
+                doc,
+                f"Lưu ý thẩm tra: Gió phương X áp dụng chế độ {_w_exp} với nhà kế bên cao {_w_nb:.1f} m "
+                "(phần vượt trên mái nhà bên vẫn chịu 100% áp lực gió; gió mặt tiền phương Y giữ nguyên 100%).",
+                size_pt=9.5,
+                italic=True,
+                space_after=4,
+            )
 
     _add_paragraph(
         doc,
@@ -674,7 +731,115 @@ def export_report_to_word_bytes(
                 f"(Δ = {building_analysis.lt_vs_fem_diff_pct:.2f}% → {sync_ok})",
             ),
         ]
+        _nk_cnt = int(cnt.get("n_neck_columns", 0) or 0)
+        _dk_cnt = int(cnt.get("n_tie_beams", 0) or 0)
+        _nk_h_ba = float(getattr(building_analysis, "foundation_neck_height_m", 0.0) or 0.0)
+        if _nk_cnt > 0 or _dk_cnt > 0:
+            bldg_rows.insert(
+                3,
+                (
+                    "Hệ Cổ móng & Đà kiềng (FEM ngầm)",
+                    f"{_nk_cnt} đốt Cổ móng (H_cổ = {_nk_h_ba:.2f} m) • {_dk_cnt} đoạn Đà kiềng tại cốt ±0.00",
+                ),
+            )
         _add_styled_table(doc, ["Chỉ tiêu tổng hợp toàn nhà", "Kết quả phân tích & đối chiếu TCVN"], bldg_rows, font_size=9.2)
+
+        # Bảng 3.0b: Kiểm tra Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (h_i/300)
+        _dr_x = list(getattr(building_analysis, "story_drift_x", []) or [])
+        _dr_y = list(getattr(building_analysis, "story_drift_y", []) or [])
+        if _dr_x or _dr_y:
+            _add_paragraph(
+                doc,
+                f"Bảng 3.0b. Kiểm tra Chuyển vị ngang đỉnh (H/500 = {drift_lim:.1f} mm) & Độ lệch tầng (hᵢ/300 — SLS-WIND, độ cứng đã nứt 0.5·Eb dầm / 0.7·Eb cột):",
+                size_pt=10.5,
+                bold=True,
+                space_before=5,
+            )
+            _dr_rows = []
+            _n_dr = max(len(_dr_x), len(_dr_y))
+            for _di in range(_n_dr):
+                dx = _dr_x[_di] if _di < len(_dr_x) else None
+                dy = _dr_y[_di] if _di < len(_dr_y) else None
+                ref_d = dx or dy
+                _ok_pair = (dx.ok if dx else True) and (dy.ok if dy else True)
+                _dr_rows.append(
+                    [
+                        ref_d.story_name,
+                        f"+{ref_d.elevation_m:.2f}",
+                        f"{dx.ux_top_mm:.2f}" if dx else "-",
+                        f"{dx.delta_ux_mm:.2f}" if dx else "-",
+                        f"{dy.ux_top_mm:.2f}" if dy else "-",
+                        f"{dy.delta_ux_mm:.2f}" if dy else "-",
+                        f"{ref_d.limit_mm:.2f}",
+                        "ĐẠT" if _ok_pair else "KHÔNG ĐẠT",
+                    ]
+                )
+            _add_styled_table(
+                doc,
+                ["Tầng", "Cao độ (m)", "uₓ X (mm)", "Δuᵢ X (mm)", "uₓ Y (mm)", "Δuᵢ Y (mm)", "[hᵢ/300] (mm)", "KL"],
+                _dr_rows,
+                font_size=8.6,
+            )
+
+        # Bảng 3.0c: Nội lực Bao Cổ móng (CM-...) & Hệ Đà kiềng (DK-...)
+        _nk_envs = list(getattr(building_analysis, "all_neck_column_envelopes", []) or [])
+        _dk_envs = list(getattr(building_analysis, "all_tie_beam_envelopes", []) or [])
+        if _nk_envs:
+            _add_paragraph(
+                doc,
+                f"Bảng 3.0c. Nội lực Bao đốt cột Cổ móng (CM-... — Móng → {info.stories[0].name if info.stories else 'Tầng 1'}):",
+                size_pt=10.5,
+                bold=True,
+                space_before=5,
+            )
+            _nk_rows = [
+                [
+                    c.member_id,
+                    c.axis_label,
+                    f"{c.b_mm}×{c.h_mm}",
+                    f"{c.height_m:.2f}",
+                    f"{c.N_max_kN:.1f}",
+                    f"{c.Mx_max_kNm:.2f}",
+                    f"{c.My_max_kNm:.2f}",
+                    f"{c.V_max_kN:.1f}",
+                    c.governing_combo,
+                ]
+                for c in _nk_envs
+            ]
+            _add_styled_table(
+                doc,
+                ["Ký hiệu", "Trục", "b×h", "H_cổ (m)", "N_max (kN)", "Mx (kNm)", "My (kNm)", "V_max (kN)", "Tổ hợp"],
+                _nk_rows,
+                font_size=8.4,
+            )
+        if _dk_envs:
+            _add_paragraph(
+                doc,
+                "Bảng 3.0d. Nội lực Bao Hệ Đà kiềng tại cốt ±0.00 (DK-...):",
+                size_pt=10.5,
+                bold=True,
+                space_before=5,
+            )
+            _dk_rows = [
+                [
+                    b.member_id,
+                    b.axis_label,
+                    f"{b.span_m:.2f}",
+                    f"{b.b_mm}×{b.h_mm}",
+                    f"{b.M_left_neg_kNm:.2f}",
+                    f"{b.M_mid_pos_kNm:.2f}",
+                    f"{b.M_right_neg_kNm:.2f}",
+                    f"{b.V_max_kN:.1f}",
+                    b.governing_combo,
+                ]
+                for b in _dk_envs
+            ]
+            _add_styled_table(
+                doc,
+                ["Ký hiệu", "Trục", "L (m)", "b×h", "M⁻ trái", "M⁺ nhịp", "M⁻ phải", "V_max (kN)", "Tổ hợp"],
+                _dk_rows,
+                font_size=8.4,
+            )
 
     audit_bundle = frame_bundle
     if audit_bundle is None and building_analysis is not None and getattr(building_analysis, "frame_bundles", None):
@@ -966,6 +1131,43 @@ def export_report_to_word_bytes(
             )
         except Exception:
             pass
+
+        _anch_list = check_beam_end_anchorage_tcvn5574(info, results.beam_results)
+        if _anch_list:
+            _anch_warn = [a for a in _anch_list if not a["ok"]]
+            _anch_show = _anch_warn if _anch_warn else _anch_list[:12]
+            _add_paragraph(
+                doc,
+                "Kiểm tra Neo thép gối dầm vào Cột biên (TCVN 5574:2018 §10.3.2): "
+                + (
+                    f"Cảnh báo {len(_anch_warn)}/{len(_anch_list)} đầu gối biên có mặt cột mỏng cần lưu ý neo."
+                    if _anch_warn
+                    else f"Toàn bộ {len(_anch_list)}/{len(_anch_list)} đầu gối biên đạt điều kiện neo (bẻ móc 90° theo quy định)."
+                ),
+                size_pt=10.2,
+                bold=True,
+                space_before=5,
+            )
+            _anch_rows = [
+                [
+                    a["beam_id"],
+                    a["end_label"],
+                    f"{a['col_axis']} ({a['col_section']})",
+                    f"{a['h_col_dir_mm']}",
+                    a["rebar_label"],
+                    f"{a['l_an_mm']}",
+                    f"{a['l_horiz_mm']} / {a['l_horiz_min_mm']}",
+                    f"{a['hook_leg_mm']}",
+                    a["status_label"].replace("✅ ", "").replace("⚠️ ", ""),
+                ]
+                for a in _anch_show
+            ]
+            _add_styled_table(
+                doc,
+                ["Dầm", "Đầu gối", "Cột biên", "Mặt cột (mm)", "Thép gối", "l_an (mm)", "Ngang có/YC", "Móc 90° (mm)", "Đánh giá"],
+                _anch_rows,
+                font_size=8.2,
+            )
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế dầm ở Bước 4.", size_pt=10.5, italic=True)
 

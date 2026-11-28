@@ -10,7 +10,7 @@ from openpyxl.utils import get_column_letter
 from config.rebar_catalog import REBAR_CATALOG
 from core.boq import BOQLineItem
 from core.boq.boq_aggregator import BOQReport
-from models.project_model import ProjectInfo
+from models.project_model import ProjectInfo, resolve_effective_building_grade
 
 _FONT_NAME = "Times New Roman"
 _THIN_SIDE = Side(border_style="thin", color="BFBFBF")
@@ -131,15 +131,38 @@ def export_boq_to_excel_bytes(info: ProjectInfo, report: BOQReport) -> bytes:
     _style_cell(ws1["A1"], bold=True, size=14, color="1F4E78", align="center", border=False)
     ws1.row_dimensions[1].height = 30
 
+    _neck_h_ex = max(0.0, float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0))
+    _w_exp_ex = str(getattr(info, "wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)")
+    _w_nb_ex = max(0.0, float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0))
+    _w_txt_ex = (
+        f"Vùng {info.wind_zone} (ĐH {info.terrain_category}) | {_w_exp_ex}"
+        + (f" ({_w_nb_ex:.1f}m)" if _w_exp_ex != "Độc lập (không che chắn)" and _w_nb_ex > 1e-4 else "")
+    )
     meta_rows = [
-        ("Địa điểm:", info.location, "Quy mô:", f"{info.num_stories} tầng (Cao {info.total_height_m} m)"),
+        (
+            "Địa điểm:",
+            info.location,
+            "Quy mô & Cấp CT:",
+            f"{info.num_stories} tầng (H = {info.total_height_m} m) | {resolve_effective_building_grade(info)}",
+        ),
         ("Chủ đầu tư:", info.client_name or "-", "Diện tích sàn XD:", f"{info.total_floor_area_m2} m²"),
-        ("Kỹ sư thiết kế:", info.engineer_name or "-", "Giải pháp móng:", info.soil.foundation_type),
+        (
+            "Kỹ sư thiết kế:",
+            info.engineer_name or "-",
+            "Móng & Cổ móng:",
+            f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m | Cổ móng = {_neck_h_ex:.2f} m)",
+        ),
         (
             "Vật liệu chính:",
             f"BT {info.materials.concrete_grade} | Thép {info.materials.main_rebar_grade} / {info.materials.slab_rebar_grade}",
+            "Gió & Che chắn X:",
+            _w_txt_ex,
+        ),
+        (
             "Tiêu chuẩn:",
-            "TCVN 5574:2018; TCVN 2737:2023; TCVN 10304:2025",
+            "TCVN 5574:2018; TCVN 2737:2023; TCVN 10304:2025; TT 34/2026",
+            "Hệ tầng chuẩn:",
+            " → ".join([s.name for s in info.stories]) if info.stories else "-",
         ),
     ]
     for idx, (k1, v1, k2, v2) in enumerate(meta_rows, start=3):
@@ -152,12 +175,15 @@ def export_boq_to_excel_bytes(info: ProjectInfo, report: BOQReport) -> bytes:
 
     # Bảng chỉ số định mức kinh tế - kỹ thuật
     kpi = report.kpi
-    ws1.cell(row=8, column=1, value="I. CHỈ SỐ TỔNG HỢP & ĐỊNH MỨC KINH TẾ - KỸ THUẬT")
-    _style_cell(ws1.cell(row=8, column=1), bold=True, size=12, color="1F4E78", border=False)
+    kpi_title_r = 3 + len(meta_rows) + 1
+    kpi_hdr_r = kpi_title_r + 1
+    kpi_data_r = kpi_hdr_r + 1
+    ws1.cell(row=kpi_title_r, column=1, value="I. CHỈ SỐ TỔNG HỢP & ĐỊNH MỨC KINH TẾ - KỸ THUẬT")
+    _style_cell(ws1.cell(row=kpi_title_r, column=1), bold=True, size=12, color="1F4E78", border=False)
 
     kpi_headers = ["Hạng mục chính", "Khối lượng tổng", "ĐVT", "Định mức / m² sàn", "Ghi chú"]
     for ci, h in enumerate(kpi_headers, start=1):
-        _style_cell(ws1.cell(row=9, column=ci, value=h), bold=True, color="FFFFFF", fill=_HEADER_FILL, align="center")
+        _style_cell(ws1.cell(row=kpi_hdr_r, column=ci, value=h), bold=True, color="FFFFFF", fill=_HEADER_FILL, align="center")
 
     kpi_rows: List[tuple[Any, ...]] = [
         ("Đào đất hố móng, đà kiềng & bể ngầm", kpi["total_excavation_m3"], "m³", "-", "Chưa gồm hệ số nở rời"),
@@ -178,14 +204,14 @@ def export_boq_to_excel_bytes(info: ProjectInfo, report: BOQReport) -> bytes:
         )
 
     for offset, row_vals in enumerate(kpi_rows):
-        r = 10 + offset
+        r = kpi_data_r + offset
         aligns = ["left", "right", "center", "center", "left"]
         fmts = [None, "#,##0.00", None, None, None]
         for ci, (val, al, nf) in enumerate(zip(row_vals, aligns, fmts), start=1):
             _style_cell(ws1.cell(row=r, column=ci, value=val), align=al, num_format=nf)
 
     # Bảng tổng hợp theo từng tầng
-    st_title_r = 10 + len(kpi_rows) + 2
+    st_title_r = kpi_data_r + len(kpi_rows) + 2
     ws1.cell(row=st_title_r, column=1, value="II. PHÂN BỔ KHỐI LƯỢNG CHÍNH THEO TẦNG / GIAI ĐOẠN")
     _style_cell(ws1.cell(row=st_title_r, column=1), bold=True, size=12, color="1F4E78", border=False)
 

@@ -206,8 +206,10 @@ def render_frame_moment_envelope_png(bundle: Any) -> Optional[bytes]:
     node_map = {n.id: n for n in bundle.nodes}
     sols = list(bundle.combo_solutions.values())
     max_x = max((n.x_m for n in bundle.nodes), default=4.5)
+    min_y = min((n.y_m for n in bundle.nodes), default=0.0)
     max_y = max((n.y_m for n in bundle.nodes), default=10.0)
-    ref_dim = max(max_x, max_y, 1.0)
+    span_y = max(max_y - min_y, 1.0)
+    ref_dim = max(max_x, span_y, 1.0)
 
     env_cache: Dict[str, Tuple[List[float], List[float], List[float]]] = {}
     all_abs: List[float] = []
@@ -230,15 +232,20 @@ def render_frame_moment_envelope_png(bundle: Any) -> Optional[bytes]:
 
     pad_m = ref_dim * 0.22
     ml, mr, mt, mb = 150, 150, 130, 110
-    sc = min((W - ml - mr) / (max_x + 2 * pad_m), (H - mt - mb) / (max_y + 1.5 * pad_m))
+    sc = min((W - ml - mr) / (max_x + 2 * pad_m), (H - mt - mb) / (span_y + 1.6 * pad_m))
     ox = ml + ((W - ml - mr) - (max_x + 2 * pad_m) * sc) / 2.0 + pad_m * sc
-    oy = H - mb - 0.5 * pad_m * sc
+    oy = H - mb - 0.55 * pad_m * sc + min_y * sc
 
     def pt(xm: float, ym: float) -> Tuple[float, float]:
         return ox + xm * sc, oy - ym * sc
 
     ttl = getattr(bundle, "frame_title", "Khung phẳng 2D")
     _draw_centered_text(draw, W / 2.0, 52, f"BIỂU ĐỒ BAO MÔ-MEN UỐN M (kN·m) — {ttl} ({len(sols)} TỔ HỢP TTGH1)", f_title, "#0F172A")
+    if min_y < -1e-3:
+        p0_g = pt(-0.35 * pad_m, 0.0)
+        p1_g = pt(max_x + 0.35 * pad_m, 0.0)
+        _draw_dashed_line(draw, p0_g, p1_g, fill="#64748B", width=2, dash=14, gap=8)
+        _draw_centered_text(draw, p1_g[0] - 120, p1_g[1] - 18, "Cốt ±0.00 (Đà kiềng)", f_val, "#475569")
 
     for m in bundle.members:
         ni, nj = node_map[m.node_i], node_map[m.node_j]

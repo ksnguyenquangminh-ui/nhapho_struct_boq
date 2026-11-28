@@ -652,7 +652,7 @@ def _draw_stair_section_dxf(msp, ox: float, oy: float, stair: dict) -> None:
     )
 
 
-def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict) -> None:
+def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict, neck_h_mm: float = 1000.0) -> None:
     """Vẽ Mặt bằng + Mặt cắt đứng Móng điển hình đúng kích thước thật (mm)."""
     L_mm = float(found["L_m"]) * 1000.0
     B_mm = float(found["B_m"]) * 1000.0
@@ -699,13 +699,25 @@ def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict
     _add_rect(msp, sx, sy, sx + L_mm, sy + H_mm, "CONCRETE")
     # Lớp bê tông lót 100mm
     _add_rect(msp, sx - 100.0, sy - 100.0, sx + L_mm + 100.0, sy, "DIM")
-    # Cổ cột
+    # Cổ móng / Cổ cột đồng bộ theo chiều cao Cổ móng khai báo ở Bước 1
+    draw_neck = max(550.0, min(2200.0, float(neck_h_mm or 1000.0)))
     scx = sx + L_mm / 2.0
-    _add_rect(msp, scx - 150.0, sy + H_mm, scx + 150.0, sy + H_mm + 700.0, "CONCRETE")
-    # Thép đáy móng (bẻ mỏ 2 đầu) & thép chờ cột
+    _add_rect(msp, scx - 150.0, sy + H_mm, scx + 150.0, sy + H_mm + draw_neck, "CONCRETE")
+    # Đường cao độ cốt ±0.00 (đỉnh Cổ móng / Đà kiềng)
+    y_gl = sy + H_mm + draw_neck
+    msp.add_line((sx - 180.0, y_gl), (sx + L_mm + 180.0, y_gl), dxfattribs={"layer": "DIM"})
+    _add_label(
+        msp,
+        f"COT +-0.00 (DA KIENG) | H_CO={int(round(float(neck_h_mm or 0.0)))}mm",
+        scx,
+        y_gl + 140.0,
+        height=95.0,
+        layer="TEXT",
+    )
+    # Thép đáy móng (bẻ mỏ 2 đầu) & thép chờ cổ cột vượt lên trên cốt ±0.00
     msp.add_lwpolyline([(sx + 70.0, sy + 240.0), (sx + 70.0, sy + 75.0), (sx + L_mm - 70.0, sy + 75.0), (sx + L_mm - 70.0, sy + 240.0)], dxfattribs={"layer": "REBAR"})
-    msp.add_lwpolyline([(scx - 110.0, sy + H_mm + 650.0), (scx - 110.0, sy + 120.0), (scx - 350.0, sy + 120.0)], dxfattribs={"layer": "REBAR"})
-    msp.add_lwpolyline([(scx + 110.0, sy + H_mm + 650.0), (scx + 110.0, sy + 120.0), (scx + 350.0, sy + 120.0)], dxfattribs={"layer": "REBAR"})
+    msp.add_lwpolyline([(scx - 110.0, y_gl + 320.0), (scx - 110.0, sy + 120.0), (scx - 350.0, sy + 120.0)], dxfattribs={"layer": "REBAR"})
+    msp.add_lwpolyline([(scx + 110.0, y_gl + 320.0), (scx + 110.0, sy + 120.0), (scx + 350.0, sy + 120.0)], dxfattribs={"layer": "REBAR"})
     if is_pile:
         d_mm = float(found.get("pile_section_mm", 250))
         msp.add_lwpolyline(
@@ -723,12 +735,13 @@ def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict
             msp,
             f"RO TREN: {found.get('top_rebar_x_label', 'D10a200')} | DAI HONG: {found.get('side_hoop_label', '2 LOP D10')}",
             scx,
-            sy + H_mm + 880.0,
+            y_gl + 430.0,
             height=95.0,
             layer="REBAR_EXTRA",
         )
 
     _add_dim_v(msp, sy, sy + H_mm, sx + L_mm + 280.0, sx + L_mm + 60.0, tick=60.0, txt_h=115.0)
+    _add_dim_v(msp, sy + H_mm, y_gl, sx + L_mm + 280.0, scx + 150.0, tick=60.0, txt_h=115.0)
 
     lbl = f"MONG DIEN HINH {found['foundation_id']} ({int(L_mm)}x{int(B_mm)}xH{int(H_mm)})"
     _add_label(msp, lbl, ox + L_mm / 2.0, oy - 680.0, height=140.0, layer="TITLE")
@@ -844,7 +857,7 @@ def _draw_title_block_dxf(
     grade = resolve_effective_building_grade(info)
     rows_tb = [
         ("CONG TY TNHH THIET KE VA THI CONG XAY DUNG NGUYEN GIA", "TITLE", 170.0),
-        (f"CONG TRINH: {info.project_name.upper()} ({info.num_stories} TANG - {grade})", "TITLE", 145.0),
+        (f"CONG TRINH: {info.project_name.upper()} ({info.num_stories} TANG, H={info.total_height_m:.2f}M, CO MONG={float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f}M - {grade})", "TITLE", 138.0),
         (f"DIA DIEM: {info.location} | CHU DAU TU: {info.client_name or '-'}", "TEXT", 125.0),
         (f"VAT LIEU: BT {info.materials.concrete_grade} | THEP CHINH {info.materials.main_rebar_grade} | SAN {info.materials.slab_rebar_grade} | DAI {info.materials.stirrup_rebar_grade}", "TEXT", 118.0),
         (f"KY SU THIET KE: {info.engineer_name or '-'} | BAN VE: KC-01 (TOAN BO KET CAU) | NGAY: {datetime.now().strftime('%d/%m/%Y')}", "TEXT", 118.0),
@@ -942,7 +955,7 @@ def export_sketches_to_dxf_bytes(info: ProjectInfo, results: ProjectResults, boq
     fnd_right_x = right_x + 6800.0
     if results.foundation_results:
         f_sample = max(results.foundation_results, key=lambda x: float(x.get("N_design_kN", 0.0)))
-        _draw_foundation_plan_and_section_dxf(msp, ox=right_x + 3600.0, oy=col_y - 100.0, found=f_sample)
+        _draw_foundation_plan_and_section_dxf(msp, ox=right_x + 3600.0, oy=col_y - 100.0, found=f_sample, neck_h_mm=float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 1.0) * 1000.0)
         fnd_right_x = right_x + 3600.0 + float(f_sample["L_m"]) * 2000.0 + 1600.0
 
     # 6. Mặt cắt dọc Cầu thang bộ 2 vế (nếu đã thiết kế)
