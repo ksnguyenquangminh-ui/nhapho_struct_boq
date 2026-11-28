@@ -266,11 +266,15 @@ def design_column_biaxial(
 ) -> ColumnDesignResult:
     """
     Kiểm tra nén lệch tâm xiên 2 phương đồng thời (N, Mx, My) theo phương pháp quy đổi mô-men tương đương
-    chuẩn TCVN 5574:2018 (Mx uốn trong mặt phẳng cạnh h_mm; My uốn trong mặt phẳng cạnh b_mm).
+    chuẩn TCVN 5574:2018 (Mục 8.1.2.6):
+    - Phương X (uốn trong mặt phẳng cạnh h_mm): M_eq,x = Mx + m0 * My * (h0_x / h0_y), giải trên tiết diện (b, h).
+    - Phương Y (uốn trong mặt phẳng cạnh b_mm): M_eq,y = My + m0 * Mx * (h0_y / h0_x), giải trên tiết diện hoán đổi (h, b).
     """
     conc = get_concrete(concrete_grade)
     cover = MIN_CONCRETE_COVER_MM["column"]
     a_mm = float(cover + 8 + 10)
+    h0_x = max(50.0, float(h_mm) - a_mm)
+    h0_y = max(50.0, float(b_mm) - a_mm)
 
     pairs_eq_x: List[Tuple[float, float]] = []
     pairs_eq_y: List[Tuple[float, float]] = []
@@ -281,52 +285,49 @@ def design_column_biaxial(
         n_pos = max(float(n_val), 1.0)
         mx = abs(float(mx_val))
         my = abs(float(my_val))
-        h0_x = max(50.0, float(h_mm) - a_mm)
-        h0_y = max(50.0, float(b_mm) - a_mm)
-        x1_ratio = (n_pos * 1000.0) / max(conc.Rb * b_mm * min(h0_x, h0_y), 1.0)
-        m0 = max(0.4, min(1.0, 1.0 - 0.6 * x1_ratio))
+        x1_ratio_x = (n_pos * 1000.0) / max(conc.Rb * b_mm * h0_x, 1.0)
+        x1_ratio_y = (n_pos * 1000.0) / max(conc.Rb * h_mm * h0_y, 1.0)
+        m0_x = max(0.4, min(1.0, 1.0 - 0.6 * x1_ratio_x))
+        m0_y = max(0.4, min(1.0, 1.0 - 0.6 * x1_ratio_y))
 
-        if (mx / max(h_mm, 1.0)) >= (my / max(b_mm, 1.0)):
-            m_eq = mx + m0 * my * (float(h_mm) / max(float(b_mm), 1.0))
-            pairs_eq_x.append((n_pos, round(m_eq, 2)))
-            score = m_eq / max(h_mm, 1.0)
-        else:
-            m_eq = my + m0 * mx * (float(b_mm) / max(float(h_mm), 1.0))
-            pairs_eq_y.append((n_pos, round(m_eq, 2)))
-            score = m_eq / max(b_mm, 1.0)
+        m_eq_x = mx + m0_x * my * (h0_x / max(h0_y, 1.0))
+        m_eq_y = my + m0_y * mx * (h0_y / max(h0_x, 1.0))
+        pairs_eq_x.append((n_pos, round(m_eq_x, 2)))
+        pairs_eq_y.append((n_pos, round(m_eq_y, 2)))
+
+        score = max(m_eq_x / max(h0_x, 1.0), m_eq_y / max(h0_y, 1.0))
         if score > max_m_score:
             max_m_score = score
             best_triplet = (round(n_pos, 1), round(mx, 1), round(my, 1))
 
-    cands: List[ColumnDesignResult] = []
-    if pairs_eq_x:
-        cands.append(
-            design_column(
-                col_id, story_name, height_m, b_mm, h_mm, pairs_eq_x,
-                concrete_grade, main_rebar_grade, psi_length_factor,
-            )
-        )
-    if pairs_eq_y:
-        ry = design_column(
-            col_id, story_name, height_m, h_mm, b_mm, pairs_eq_y,
-            concrete_grade, main_rebar_grade, psi_length_factor,
-        )
-        ry.b_mm = b_mm
-        ry.h_mm = h_mm
-        cands.append(ry)
-
-    if not cands:
+    if not pairs_eq_x:
         return design_column(
             col_id, story_name, height_m, b_mm, h_mm, [(1.0, 0.0)],
             concrete_grade, main_rebar_grade, psi_length_factor,
         )
 
+    rx_res = design_column(
+        col_id, story_name, height_m, b_mm, h_mm, pairs_eq_x,
+        concrete_grade, main_rebar_grade, psi_length_factor,
+    )
+    # Phương Y uốn quanh trục yếu -> chiều cao tiết diện chịu uốn là b_mm, bề rộng là h_mm
+    ry_res = design_column(
+        col_id, story_name, height_m, h_mm, b_mm, pairs_eq_y,
+        concrete_grade, main_rebar_grade, psi_length_factor,
+    )
+    ry_res.b_mm = b_mm
+    ry_res.h_mm = h_mm
+
     def _rank(r: ColumnDesignResult) -> Tuple[int, float]:
         fail = 1 if "KHÔNG ĐẠT" in r.overall_status else 0
         return (fail, r.As_total_req_mm2)
 
-    gov = max(cands, key=_rank)
+    gov = max([rx_res, ry_res], key=_rank)
     if best_triplet[1] > 1e-3 and best_triplet[2] > 1e-3:
-        biax_txt = f"Lệch tâm xiên 2P (Mx={best_triplet[1]}, My={best_triplet[2]} kNm -> M_eq={gov.M_design_kNm} kNm)"
+        gov_dir = "phương X (cạnh h)" if gov is rx_res else "phương Y (cạnh b)"
+        biax_txt = (
+            f"Lệch tâm xiên 2P (Mx={best_triplet[1]}, My={best_triplet[2]} kNm -> "
+            f"M_eq={gov.M_design_kNm} kNm theo {gov_dir})"
+        )
         gov.note = f"{gov.note}; {biax_txt}".strip("; ")
     return gov

@@ -978,8 +978,10 @@ def _design_column_two_directions(c_env: Any, info: ProjectInfo, psi_val: float)
     n_min_env = float(getattr(c_env, "N_min_kN", 0.0) or 0.0)
     m_c_nmin = abs(float(getattr(c_env, "M_corr_Nmin_kNm", 0.0) or 0.0))
     if n_min_env < n_max - 1e-3 and (mx_max > 1e-3 or my_max > 1e-3 or m_c_nmin > 1e-3):
-        triplets.append((max(1.0, n_min_env), max(m_c_nmin, 0.7 * mx_max), 0.7 * my_max))
-        triplets.append((max(1.0, n_min_env), 0.7 * mx_max, max(m_c_nmin, 0.7 * my_max)))
+        mx_at_nmin = min(mx_max, max(m_c_nmin, 0.7 * mx_max)) if mx_max > 1e-3 else 0.0
+        my_at_nmin = min(my_max, max(m_c_nmin, 0.7 * my_max)) if my_max > 1e-3 else 0.0
+        triplets.append((max(1.0, n_min_env), mx_at_nmin, 0.7 * my_max))
+        triplets.append((max(1.0, n_min_env), 0.7 * mx_max, my_at_nmin))
 
     if triplets and any(mx > 1e-3 and my > 1e-3 for _, mx, my in triplets):
         b_mm = int(d_uni.get("b_mm", 200))
