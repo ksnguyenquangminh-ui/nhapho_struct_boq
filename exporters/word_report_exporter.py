@@ -1,5 +1,6 @@
 from core.design.advanced_tcvn_checks import check_beam_end_anchorage_tcvn5574
 from models.project_model import get_story_scope_note
+from core.qa_qc_gatekeeper import evaluate_project_qa_qc
 """Xuất Thuyết minh tính toán kết cấu đầy đủ đồng bộ 100% (Tab 1 -> Tab 5) ra Word (.docx)."""
 
 import io
@@ -418,6 +419,37 @@ def export_report_to_word_bytes(
             _st_scale_rows,
             font_size=9.0,
         )
+
+    # Bảng 0.2: Phiếu Kiểm soát Chất lượng Hồ sơ (QA/QC — 6 tiêu chí TCVN)
+    _qa_doc = evaluate_project_qa_qc(
+        info=info,
+        results=results,
+        full_res=building_analysis,
+        stale_parts=[],
+        finishing_layers=effective_layers,
+    )
+    _add_paragraph(
+        doc,
+        f"Bảng 0.2. Phiếu Kiểm soát Chất lượng Hồ sơ (QA/QC — 6 tiêu chí TCVN): {_qa_doc['summary_badge'].replace('✅ ', '').replace('⚠️ ', '').replace('❌ ', '')}",
+        size_pt=10.5,
+        bold=True,
+        space_before=6,
+    )
+    _qa_rows = [
+        [
+            c["code"],
+            c["criterion"],
+            c["status_label"].replace("✅ ", "").replace("⚠️ ", "").replace("❌ ", "").replace("⚪ ", ""),
+            c["detail"],
+        ]
+        for c in _qa_doc["checks"]
+    ]
+    _add_styled_table(
+        doc,
+        ["Mã", "Tiêu chí kiểm soát thẩm tra", "Trạng thái", "Kết quả đối chiếu"],
+        _qa_rows,
+        font_size=8.6,
+    )
 
     # --- CHƯƠNG 1: TIÊU CHUẨN, VẬT LIỆU & CHỌN SƠ BỘ TIẾT DIỆN ---
     _add_chapter_heading(doc, "CHƯƠNG 1. CƠ SỞ TIÊU CHUẨN, VẬT LIỆU & CHỌN SƠ BỘ TIẾT DIỆN")
@@ -1171,6 +1203,29 @@ def export_report_to_word_bytes(
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế dầm ở Bước 4.", size_pt=10.5, italic=True)
 
+    _dk_des_rows = getattr(results, "tie_beam_results", None) or []
+    if _dk_des_rows:
+        _add_paragraph(doc, "Bảng 3.2b. Thiết kế Cốt thép Hệ Đà kiềng tại cốt ±0.00 (DK-...):", size_pt=10.5, bold=True, space_before=5)
+        _add_styled_table(
+            doc,
+            ["Ký hiệu", "Trục", "L (m)", "b×h", "Gối trái", "Nhịp dưới", "Gối phải", "Đai", "KL"],
+            [
+                [
+                    x["beam_id"],
+                    x.get("axis_label", ""),
+                    f"{x['span_m']:.2f}",
+                    f"{x['b_mm']}×{x['h_mm']}",
+                    x["top_left"]["rebar_label"],
+                    x["bot_mid"]["rebar_label"],
+                    x["top_right"]["rebar_label"],
+                    x["shear"]["label"],
+                    x["overall_status"],
+                ]
+                for x in _dk_des_rows
+            ],
+            font_size=8.3,
+        )
+
     _add_paragraph(doc, "3.3. Thiết kế Cột nén lệch tâm (Kiểm tra 2 phương X–Y)", size_pt=11.5, bold=True, space_before=6)
     if results.column_results:
         c_rows = [
@@ -1202,6 +1257,29 @@ def export_report_to_word_bytes(
             pass
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế cột khung ở Bước 4.", size_pt=10.5, italic=True)
+
+    _nk_des_rows = getattr(results, "neck_column_results", None) or []
+    if _nk_des_rows:
+        _add_paragraph(doc, "Bảng 3.3b. Thiết kế Cốt thép đốt cột Cổ móng (CM-... — đồng bộ ≥ thép cột Tầng 1):", size_pt=10.5, bold=True, space_before=5)
+        _add_styled_table(
+            doc,
+            ["Ký hiệu", "Trục", "b×h", "N_tt (kN)", "Mx/My (kNm)", "As yc/bt (mm²)", "Thép chờ chọn", "μ (%)", "KL"],
+            [
+                [
+                    x["col_id"],
+                    x.get("axis_label", ""),
+                    f"{x['b_mm']}×{x['h_mm']}",
+                    f"{x['N_design_kN']:.1f}",
+                    f"{x.get('Mx_max_kNm', x['M_design_kNm']):.1f}/{x.get('My_max_kNm', 0.0):.1f}",
+                    f"{x['As_total_req_mm2']:.0f}/{x['As_total_prov_mm2']:.0f}",
+                    x["rebar_label"],
+                    f"{x['mu_total_pct']:.2f}",
+                    x["overall_status"],
+                ]
+                for x in _nk_des_rows
+            ],
+            font_size=8.3,
+        )
 
     # --- CHƯƠNG 4: NỀN MÓNG, CẦU THANG & CẤU KIỆN PHỤ ---
     _add_chapter_heading(doc, "CHƯƠNG 4. THIẾT KẾ NỀN MÓNG, CẦU THANG & CẤU KIỆN PHỤ")

@@ -1,0 +1,307 @@
+"""Bộ kiểm soát chất lượng hồ sơ trước khi xuất (QA/QC Gatekeeper — 6 tiêu chí TCVN)."""
+
+from typing import Any, Dict, List, Optional, Sequence
+
+from core.analysis.verification import verify_global_equilibrium_all_combos
+from core.design.advanced_tcvn_checks import (
+    check_beam_end_anchorage_tcvn5574,
+    check_beam_sls_tcvn5574,
+    check_column_biaxial_tcvn5574,
+)
+from core.loads.dead_live_load import get_default_finishing_layers
+from core.analysis.load_transfer import build_full_load_transfer_report
+from models.project_model import ProjectInfo
+from models.result_model import ProjectResults
+
+
+def _is_fail_text(val: Any) -> bool:
+    txt = str(val or "").upper()
+    return ("KHÔNG ĐẠT" in txt) or ("KHONG DAT" in txt) or ("VƯỢT" in txt)
+
+
+def evaluate_project_qa_qc(
+    info: ProjectInfo,
+    results: ProjectResults,
+    full_res: Any = None,
+    stale_parts: Optional[Sequence[str]] = None,
+    finishing_layers: Optional[List[Any]] = None,
+) -> Dict[str, Any]:
+    """Đánh giá đồng bộ 6 tiêu chí thẩm tra chất lượng hồ sơ từ Bước 1 đến Bước 5."""
+    layers = finishing_layers if finishing_layers is not None else get_default_finishing_layers()
+    stale_list = list(stale_parts or [])
+    checks: List[Dict[str, Any]] = []
+
+    # 1. Bảo toàn truyền tải trọng 4 cấp (Tab 2)
+    try:
+        lt_rep = build_full_load_transfer_report(info, finishing_layers=layers)
+        bal_ok = bool(lt_rep.balance_ok)
+        checks.append(
+            {
+                "code": "QC-01",
+                "criterion": "Bảo toàn truyền tải trọng 4 cấp (Sàn → Dầm → Cột → Móng)",
+                "status": "PASS" if bal_ok else "FAIL",
+                "status_label": "✅ ĐẠT" if bal_ok else "❌ KHÔNG ĐẠT",
+                "detail": (
+                    f"Tổng nguồn tải = {lt_rep.total_source_des_kN:,.1f} kN | "
+                    f"Sai số bảo toàn |Δ| = {lt_rep.balance_err_des_kN:.3f} kN"
+                ),
+                "action_hint": "Đạt yêu cầu bảo toàn tải trọng." if bal_ok else "Kiểm tra lại bố trí ô sàn/dầm ở Bước 1–2.",
+            }
+        )
+    except Exception as exc:
+        checks.append(
+            {
+                "code": "QC-01",
+                "criterion": "Bảo toàn truyền tải trọng 4 cấp (Sàn → Dầm → Cột → Móng)",
+                "status": "FAIL",
+                "status_label": "❌ LỖI",
+                "detail": f"Không tính được báo cáo truyền tải: {exc}",
+                "action_hint": "Kiểm tra dữ liệu hình học & tải trọng ở Bước 1–2.",
+            }
+        )
+
+    # 2. Cân bằng tĩnh học mô hình FEM 2D (Bước 3)
+    if full_res is None or not getattr(full_res, "frame_bundles", None):
+        checks.append(
+            {
+                "code": "QC-02",
+                "criterion": "Cân bằng tĩnh học FEM 2D & đối chiếu Tab 2 ↔ Bước 3",
+                "status": "PENDING",
+                "status_label": "⚪ CHƯA CHẠY",
+                "detail": "Chưa có kết quả phân tích FEM toàn công trình ở Bước 3.",
+                "action_hint": "Vào Bước 3 bấm chạy phân tích FEM toàn công trình.",
+            }
+        )
+    else:
+        first_bundle = next(iter(full_res.frame_bundles.values()))
+        eq_list = verify_global_equilibrium_all_combos(first_bundle)
+        eq_ok = bool(eq_list) and all(c.ok for c in eq_list)
+        max_ef = max((max(abs(c.err_Fx_kN), abs(c.err_Fy_kN)) for c in eq_list), default=0.0)
+        diff_pct = float(getattr(full_res, "lt_vs_fem_diff_pct", 0.0) or 0.0)
+        sync_ok = diff_pct <= 1.5
+        st_qc2 = "PASS" if (eq_ok and sync_ok) else ("WARN" if eq_ok else "FAIL")
+        lbl_qc2 = "✅ ĐẠT" if st_qc2 == "PASS" else ("⚠️ LƯU Ý" if st_qc2 == "WARN" else "❌ KHÔNG ĐẠT")
+        checks.append(
+            {
+                "code": "QC-02",
+                "criterion": "Cân bằng tĩnh học FEM 2D & đối chiếu Tab 2 ↔ Bước 3",
+                "status": st_qc2,
+                "status_label": lbl_qc2,
+                "detail": (
+                    f"Sai số cân bằng ΣF ≤ {max_ef:.3f} kN ({len(eq_list)} tổ hợp) | "
+                    f"Chênh lệch Tab 2 ↔ FEM = {diff_pct:.2f}%"
+                ),
+                "action_hint": (
+                    "Mô hình FEM cân bằng và đồng bộ."
+                    if st_qc2 == "PASS"
+                    else "Kiểm tra Tab Kiểm chứng FEM 6 lớp ở Bước 3."
+                ),
+            }
+        )
+
+    # 3. Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (h_i/300) cả 2 phương X–Y
+    if full_res is None:
+        checks.append(
+            {
+                "code": "QC-03",
+                "criterion": "Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (hᵢ/300)",
+                "status": "PENDING",
+                "status_label": "⚪ CHƯA CHẠY",
+                "detail": "Chưa có kết quả chuyển vị ngang SLS-WIND ở Bước 3.",
+                "action_hint": "Vào Bước 3 bấm chạy phân tích FEM toàn công trình.",
+            }
+        )
+    else:
+        lim = float(getattr(full_res, "drift_limit_mm", 0.0) or 0.0)
+        dx = float(getattr(full_res, "max_drift_x_mm", 0.0) or 0.0)
+        dy = float(getattr(full_res, "max_drift_y_mm", 0.0) or 0.0)
+        dx_ok = bool(getattr(full_res, "drift_x_ok", dx <= lim + 1e-4))
+        dy_ok = bool(getattr(full_res, "drift_y_ok", dy <= lim + 1e-4))
+        dr_ok = dx_ok and dy_ok
+        checks.append(
+            {
+                "code": "QC-03",
+                "criterion": "Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (hᵢ/300)",
+                "status": "PASS" if dr_ok else "FAIL",
+                "status_label": "✅ ĐẠT" if dr_ok else "❌ VƯỢT GIỚI HẠN",
+                "detail": f"Δ_X = {dx:.2f} mm, Δ_Y = {dy:.2f} mm / [H/500] = {lim:.2f} mm (kiểm tra cả hᵢ/300)",
+                "action_hint": (
+                    "Độ cứng ngang đạt TCVN 2737:2023."
+                    if dr_ok
+                    else "Tăng tiết diện cột/dầm khung theo phương yếu ở Bước 1 rồi giải lại FEM."
+                ),
+            }
+        )
+
+    # 4. Đạt bền TTGH1 (ULS) & Võng/Nứt TTGH2 (SLS) toàn bộ cấu kiện (Bước 4)
+    has_step4 = bool(
+        results.slab_results and results.beam_results and results.column_results and results.foundation_results
+    )
+    if not has_step4:
+        checks.append(
+            {
+                "code": "QC-04",
+                "criterion": "Khả năng chịu tải (ULS) & Võng/Nứt (SLS) toàn bộ cấu kiện",
+                "status": "PENDING",
+                "status_label": "⚪ CHƯA ĐỦ",
+                "detail": (
+                    f"Sàn: {len(results.slab_results)} • Dầm: {len(results.beam_results)} • "
+                    f"Cột: {len(results.column_results)} • Móng: {len(results.foundation_results)}"
+                ),
+                "action_hint": "Vào Bước 4 bấm nút Chạy đồng bộ toàn bộ Thiết kế.",
+            }
+        )
+    else:
+        failed_ids: List[str] = []
+        for s in results.slab_results:
+            f_est = float(s.get("est_deflection_mm", 0.0) or 0.0)
+            f_all = float(s.get("allow_deflection_mm", 999.0) or 999.0)
+            if _is_fail_text(s.get("overall_status")) or f_est > f_all + 1e-4:
+                failed_ids.append(f"Sàn {s.get('full_panel_id') or s.get('panel_id')}")
+
+        for b in results.beam_results:
+            sls_b = check_beam_sls_tcvn5574(b, info.materials.concrete_grade, info.materials.main_rebar_grade)
+            if _is_fail_text(b.get("overall_status")) or not bool(sls_b.get("overall_ok", True)):
+                failed_ids.append(f"Dầm {b.get('beam_id')}")
+
+        for dk in getattr(results, "tie_beam_results", None) or []:
+            if _is_fail_text(dk.get("overall_status")):
+                failed_ids.append(f"Đà kiềng {dk.get('beam_id')}")
+
+        for c in results.column_results:
+            bx = check_column_biaxial_tcvn5574(c, info.materials.concrete_grade, info.materials.main_rebar_grade)
+            if _is_fail_text(c.get("overall_status")) or not bool(bx.get("ok", True)):
+                failed_ids.append(f"Cột {c.get('col_id')}")
+
+        for nk in getattr(results, "neck_column_results", None) or []:
+            bx_nk = check_column_biaxial_tcvn5574(nk, info.materials.concrete_grade, info.materials.main_rebar_grade)
+            if _is_fail_text(nk.get("overall_status")) or not bool(bx_nk.get("ok", True)):
+                failed_ids.append(f"Cổ móng {nk.get('col_id')}")
+
+        for f in results.foundation_results:
+            if _is_fail_text(f.get("overall_status")):
+                failed_ids.append(f"Móng {f.get('foundation_id')}")
+
+        for st_r in results.stair_results or []:
+            if _is_fail_text(st_r.get("overall_status")):
+                failed_ids.append(f"Thang {st_r.get('stair_id', 'CT')}")
+
+        tot_el = (
+            len(results.slab_results)
+            + len(results.beam_results)
+            + len(getattr(results, "tie_beam_results", None) or [])
+            + len(results.column_results)
+            + len(getattr(results, "neck_column_results", None) or [])
+            + len(results.foundation_results)
+            + len(results.stair_results or [])
+        )
+        if not failed_ids:
+            checks.append(
+                {
+                    "code": "QC-04",
+                    "criterion": "Khả năng chịu tải (ULS) & Võng/Nứt (SLS) toàn bộ cấu kiện",
+                    "status": "PASS",
+                    "status_label": "✅ ĐẠT 100%",
+                    "detail": f"Toàn bộ {tot_el}/{tot_el} cấu kiện (gồm cả Cổ móng & Đà kiềng) đạt ULS & SLS.",
+                    "action_hint": "Đủ điều kiện triển khai bản vẽ & bóc khối lượng.",
+                }
+            )
+        else:
+            sample_txt = ", ".join(failed_ids[:5]) + (f" (+{len(failed_ids) - 5} mục)" if len(failed_ids) > 5 else "")
+            checks.append(
+                {
+                    "code": "QC-04",
+                    "criterion": "Khả năng chịu tải (ULS) & Võng/Nứt (SLS) toàn bộ cấu kiện",
+                    "status": "FAIL",
+                    "status_label": f"❌ {len(failed_ids)} KHÔNG ĐẠT",
+                    "detail": f"Còn {len(failed_ids)}/{tot_el} cấu kiện chưa đạt: {sample_txt}",
+                    "action_hint": "Mở Bảng đề xuất nâng kích thước ở đầu Bước 4 để đồng bộ về Bước 1 và chạy lại.",
+                }
+            )
+
+    # 5. Điều kiện neo thép gối dầm vào Cột biên mỏng (TCVN 5574:2018 §10.3.2)
+    if not results.beam_results:
+        checks.append(
+            {
+                "code": "QC-05",
+                "criterion": "Điều kiện neo thép gối dầm vào Cột biên (TCVN 5574:2018 §10.3.2)",
+                "status": "PENDING",
+                "status_label": "⚪ CHƯA CHẠY",
+                "detail": "Chưa có kết quả thiết kế thép dầm ở Bước 4.",
+                "action_hint": "Chạy thiết kế Bước 4 để tự động hậu kiểm neo gối biên.",
+            }
+        )
+    else:
+        anch_all = check_beam_end_anchorage_tcvn5574(info, results.beam_results)
+        anch_warn = [a for a in anch_all if not a["ok"]]
+        if not anch_warn:
+            checks.append(
+                {
+                    "code": "QC-05",
+                    "criterion": "Điều kiện neo thép gối dầm vào Cột biên (TCVN 5574:2018 §10.3.2)",
+                    "status": "PASS",
+                    "status_label": "✅ ĐẠT",
+                    "detail": f"{len(anch_all)}/{len(anch_all)} đầu gối biên đủ chiều dài neo (bẻ móc 90° theo quy định).",
+                    "action_hint": "Thể hiện đúng đoạn móc đứng 90° trên bản vẽ thi công.",
+                }
+            )
+        else:
+            sample_a = ", ".join(f"{a['beam_id']}→{a['col_axis']}" for a in anch_warn[:3])
+            checks.append(
+                {
+                    "code": "QC-05",
+                    "criterion": "Điều kiện neo thép gối dầm vào Cột biên (TCVN 5574:2018 §10.3.2)",
+                    "status": "WARN",
+                    "status_label": f"⚠️ {len(anch_warn)} CẦN LƯU Ý",
+                    "detail": f"{len(anch_warn)}/{len(anch_all)} đầu gối vào cột mỏng chật neo ({sample_a}).",
+                    "action_hint": "Hạ đường kính thép gối ≤ Ø16 (tăng số thanh) hoặc tăng mặt cột biên lên ≥ 250 mm.",
+                }
+            )
+
+    # 6. Đồng bộ chữ ký dữ liệu Bước 1 -> Bước 5
+    if not stale_list:
+        checks.append(
+            {
+                "code": "QC-06",
+                "criterion": "Đồng bộ dữ liệu xuyên suốt Bước 1 → Bước 5 (không xuất bản cũ)",
+                "status": "PASS",
+                "status_label": "✅ ĐỒNG BỘ",
+                "detail": "Mọi kết quả Nội lực, Cốt thép, BOQ & BBS khớp 100% với cấu hình hiện tại.",
+                "action_hint": "Sẵn sàng tải bộ hồ sơ Word, Excel BOQ, BBS & AutoCAD DXF.",
+            }
+        )
+    else:
+        checks.append(
+            {
+                "code": "QC-06",
+                "criterion": "Đồng bộ dữ liệu xuyên suốt Bước 1 → Bước 5 (không xuất bản cũ)",
+                "status": "FAIL",
+                "status_label": "❌ LỆCH ĐỒNG BỘ",
+                "detail": f"Các mục chưa cập nhật sau lần sửa gần nhất: {', '.join(stale_list)}",
+                "action_hint": "Chạy lại Bước 3–4 trước khi xuất hồ sơ chính thức.",
+            }
+        )
+
+    pass_cnt = sum(1 for c in checks if c["status"] == "PASS")
+    warn_cnt = sum(1 for c in checks if c["status"] == "WARN")
+    fail_cnt = sum(1 for c in checks if c["status"] == "FAIL")
+    pend_cnt = sum(1 for c in checks if c["status"] == "PENDING")
+    ready = (fail_cnt == 0) and (pend_cnt == 0)
+
+    if ready and warn_cnt == 0:
+        badge = f"✅ HỒ SƠ ĐẠT CHUẨN THẨM TRA ({pass_cnt}/6 tiêu chí ĐẠT)"
+    elif ready:
+        badge = f"⚠️ HỒ SƠ SẴN SÀNG XUẤT ({pass_cnt}/6 ĐẠT · {warn_cnt} lưu ý cấu tạo neo)"
+    else:
+        badge = f"❌ CHƯA SẴN SÀNG XUẤT CHÍNH THỨC ({fail_cnt} không đạt · {pend_cnt} chưa chạy)"
+
+    return {
+        "checks": checks,
+        "pass_count": pass_cnt,
+        "warn_count": warn_cnt,
+        "fail_count": fail_cnt,
+        "pending_count": pend_cnt,
+        "total_count": len(checks),
+        "ready_for_submission": ready,
+        "summary_badge": badge,
+    }

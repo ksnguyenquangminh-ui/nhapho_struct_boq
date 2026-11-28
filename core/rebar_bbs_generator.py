@@ -285,6 +285,13 @@ def generate_project_bbs_items(
 
             # Thép chờ cổ cột cắm vào đế móng / đài cọc
             c_cnt, c_d, c_src = ground_col_map.get(ax_id, (4, 16, src))
+            for _nk_r in getattr(results, "neck_column_results", None) or []:
+                if str(_nk_r.get("axis_label", "")) == str(ax_id):
+                    _nk_cnt = int(_nk_r.get("rebar_count", 0) or 0)
+                    _nk_d = int(_nk_r.get("rebar_diam_mm", 0) or 0)
+                    if _nk_cnt * (_nk_d ** 2) >= c_cnt * (c_d ** 2) and _nk_cnt >= 4 and _nk_d >= 12:
+                        c_cnt, c_d, c_src = _nk_cnt, _nk_d, "🤖 Thiết kế Bước 4"
+                    break
             df_mm = int(round(float(info.soil.foundation_depth_m or 1.5) * 1000))
             neck_cfg_m = getattr(info.soil, "foundation_neck_height_m", None)
             if neck_cfg_m is not None:
@@ -317,17 +324,50 @@ def generate_project_bbs_items(
     n_y_lines = len(info.grid.x_labels)
     dk_hook = max(200, tie_beam_h_mm - 80)
 
+    def _resolve_dk_rebar_for_dir(dir_code: str) -> tuple[int, int, str]:
+        dk_res_list = getattr(results, "tie_beam_results", None) or []
+        if not dk_res_list:
+            return 4, tie_beam_d_mm, "🤖 Mặc định"
+        matched = [
+            x for x in dk_res_list
+            if (dir_code == "X" and (str(x.get("beam_id", "")).upper().startswith("DK-X") or str(x.get("axis_label", "")) in info.grid.y_labels))
+            or (dir_code == "Y" and (str(x.get("beam_id", "")).upper().startswith("DK-Y") or str(x.get("axis_label", "")) in info.grid.x_labels))
+        ]
+        pool = matched or dk_res_list
+        best_cnt, best_d = 4, tie_beam_d_mm
+        for item in pool:
+            tl = item.get("top_left") or {}
+            bm = item.get("bot_mid") or {}
+            tr = item.get("top_right") or {}
+            top_c = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
+            bot_c = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
+            tot_c = max(4, top_c + bot_c)
+            d_max = max(
+                int(tl.get("main_diam_mm", 0) or 0),
+                int(tl.get("add_diam_mm", 0) or 0),
+                int(bm.get("main_diam_mm", 0) or 0),
+                int(bm.get("add_diam_mm", 0) or 0),
+                int(tr.get("main_diam_mm", 0) or 0),
+                int(tr.get("add_diam_mm", 0) or 0),
+            )
+            if d_max >= 12 and tot_c * (d_max ** 2) > best_cnt * (best_d ** 2):
+                best_cnt, best_d = tot_c, d_max
+        return best_cnt, best_d, "🤖 Thiết kế Bước 4"
+
+    dk_cnt_x, dk_d_x, dk_src_x = _resolve_dk_rebar_for_dir("X")
+    dk_cnt_y, dk_d_y, dk_src_y = _resolve_dk_rebar_for_dir("Y")
+
     if w_tot_mm > 0 and n_x_lines > 0:
         _add(
             "Đà kiềng",
             f"Đà kiềng phương X ({tie_beam_b_mm}×{tie_beam_h_mm})",
-            f"Thép dọc trên/dưới (4Ø{tie_beam_d_mm})",
-            tie_beam_d_mm,
+            f"Thép dọc trên/dưới ({dk_cnt_x}Ø{dk_d_x})",
+            dk_d_x,
             "U_HOOK_2",
             {"a": w_tot_mm + 200, "b": dk_hook, "c": dk_hook},
-            4,
+            dk_cnt_x,
             n_x_lines,
-            "🤖 Mặc định",
+            dk_src_x,
             g_main,
         )
         _add(
@@ -339,20 +379,20 @@ def generate_project_bbs_items(
             {"a": max(100, tie_beam_b_mm - 50), "b": max(150, tie_beam_h_mm - 50)},
             int(math.ceil(w_tot_mm / 150.0)) + 1,
             n_x_lines,
-            "🤖 Mặc định",
+            dk_src_x,
             g_stir,
         )
     if l_tot_mm > 0 and n_y_lines > 0 and info.soil.foundation_type != "Móng băng":
         _add(
             "Đà kiềng",
             f"Đà kiềng phương Y ({tie_beam_b_mm}×{tie_beam_h_mm})",
-            f"Thép dọc trên/dưới (4Ø{tie_beam_d_mm})",
-            tie_beam_d_mm,
+            f"Thép dọc trên/dưới ({dk_cnt_y}Ø{dk_d_y})",
+            dk_d_y,
             "U_HOOK_2",
             {"a": l_tot_mm + 200, "b": dk_hook, "c": dk_hook},
-            4,
+            dk_cnt_y,
             n_y_lines,
-            "🤖 Mặc định",
+            dk_src_y,
             g_main,
         )
         _add(

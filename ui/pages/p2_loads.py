@@ -81,7 +81,7 @@ def _invalidate_load_caches() -> None:
 
     res = st.session_state.get("results")
     if res is not None:
-        for attr in ("slab_results", "beam_results", "column_results", "foundation_results", "stair_results"):
+        for attr in ("slab_results", "beam_results", "column_results", "foundation_results", "stair_results", "neck_column_results", "tie_beam_results"):
             val = getattr(res, attr, None)
             if isinstance(val, list):
                 val.clear()

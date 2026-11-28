@@ -618,6 +618,34 @@ def _render_beam_design_tab() -> None:
                 )
                 st.dataframe(df_anch, use_container_width=True, hide_index=True)
 
+        # Hiển thị kết quả thiết kế Cốt thép Hệ Đà kiềng (DK-... tại cốt ±0.00)
+        _dk_list = getattr(results, "tie_beam_results", None) or []
+        if _dk_list:
+            _dk_fail = sum(1 for x in _dk_list if "KHÔNG ĐẠT" in str(x.get("overall_status", "")).upper())
+            _dk_title = (
+                f"🧱 Thiết kế Cốt thép Hệ Đà kiềng tại cốt ±0.00 ({len(_dk_list)} đoạn DK) — "
+                + (f"❌ {_dk_fail} KHÔNG ĐẠT" if _dk_fail else "✅ 100% ĐẠT")
+            )
+            with st.expander(_dk_title, expanded=bool(_dk_fail)):
+                df_dk = pd.DataFrame(
+                    [
+                        {
+                            "🤖 Ký hiệu": x["beam_id"],
+                            "🤖 Trục": x.get("axis_label", ""),
+                            "🤖 L (m)": x["span_m"],
+                            "🤖 b×h (mm)": f"{x['b_mm']}×{x['h_mm']}",
+                            "🤖 Thép gối trái": x["top_left"]["rebar_label"],
+                            "🤖 Thép nhịp dưới": x["bot_mid"]["rebar_label"],
+                            "🤖 Thép gối phải": x["top_right"]["rebar_label"],
+                            "🤖 Cốt đai": x["shear"]["label"],
+                            "🤖 Kết luận": x["overall_status"],
+                        }
+                        for x in _dk_list
+                    ]
+                )
+                st.dataframe(df_dk, use_container_width=True, hide_index=True)
+                st.caption("📌 Kết quả thép Đà kiềng tự động đồng bộ sang Bảng thống kê thép BBS (Bước 5) và Thuyết minh Word (Bước 6).")
+
         beam_lines_now = group_beam_lines(info, results.beam_results)
         n_cont_l = sum(1 for ln in beam_lines_now if ln["is_continuous"])
         n_sgl_l = sum(1 for ln in beam_lines_now if not ln["is_continuous"])
@@ -1221,6 +1249,35 @@ def _render_column_design_tab() -> None:
         for r in results.column_results:
             col_warns.extend(validate_column_detailing(r, info.materials.concrete_grade))
         render_design_status_cards(results.column_results, "đoạn cột", col_warns)
+
+        # Hiển thị kết quả thiết kế Cốt thép đốt cột Cổ móng (CM-... — Móng → Tầng 1)
+        _nk_list = getattr(results, "neck_column_results", None) or []
+        if _nk_list:
+            _nk_fail = sum(1 for x in _nk_list if "KHÔNG ĐẠT" in str(x.get("overall_status", "")).upper())
+            _nk_title = (
+                f"🧱 Thiết kế Cốt thép Cổ móng — Móng → {info.stories[0].name if info.stories else 'Tầng 1'} ({len(_nk_list)} cổ cột) — "
+                + (f"❌ {_nk_fail} KHÔNG ĐẠT" if _nk_fail else "✅ 100% ĐẠT")
+            )
+            with st.expander(_nk_title, expanded=bool(_nk_fail)):
+                df_nk = pd.DataFrame(
+                    [
+                        {
+                            "🤖 Ký hiệu": x["col_id"],
+                            "🤖 Trục": x.get("axis_label", ""),
+                            "🤖 b×h (mm)": f"{x['b_mm']}×{x['h_mm']}",
+                            "🤖 N_tt (kN)": x["N_design_kN"],
+                            "🤖 Mx / My (kNm)": f"{x.get('Mx_max_kNm', x['M_design_kNm'])} / {x.get('My_max_kNm', 0.0)}",
+                            "🤖 As yc / bt (mm²)": f"{x['As_total_req_mm2']:.0f} / {x['As_total_prov_mm2']:.0f}",
+                            "🤖 Thép chờ chọn": x["rebar_label"],
+                            "🤖 μ (%)": x["mu_total_pct"],
+                            "🤖 Đồng bộ cấu tạo": x.get("sync_note", ""),
+                            "🤖 Kết luận": x["overall_status"],
+                        }
+                        for x in _nk_list
+                    ]
+                )
+                st.dataframe(df_nk, use_container_width=True, hide_index=True)
+                st.caption("📌 Thép chờ Cổ móng được tự động khống chế ≥ thép cột Tầng 1 cùng trục và truyền thẳng sang BBS (Bước 5).")
 
         avail_col_stories = list(dict.fromkeys(r["story_name"] for r in results.column_results))
         sel_col_stories = st.multiselect(
@@ -1857,6 +1914,74 @@ def _compute_structural_sig_p4(info: ProjectInfo, layers: List[Any]) -> str:
     return hashlib.md5(raw).hexdigest()
 
 
+def design_neck_columns_and_tie_beams(
+    info: ProjectInfo,
+    full_res: Any,
+    ground_column_results: List[Dict[str, Any]],
+    psi_val: float = 0.8,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Thiết kế cốt thép tự động cho 2 cấu kiện ngầm từ nội lực bao FEM Bước 3:
+    1. Cổ móng (CM-...): nén lệch tâm xiên 2 phương & tự động khống chế thép chờ ≥ thép cột Tầng 1 cùng trục.
+    2. Hệ Đà kiềng (DK-... tại cốt ±0.00): tính uốn + cắt theo TCVN 5574:2018.
+    """
+    import math as _m
+
+    first_st_name = info.stories[0].name if info.stories else "Tầng 1"
+    t1_col_by_axis: Dict[str, Dict[str, Any]] = {}
+    for cr in ground_column_results or []:
+        if cr.get("story_name") == first_st_name and cr.get("axis_label"):
+            t1_col_by_axis[str(cr["axis_label"])] = cr
+
+    neck_results: List[Dict[str, Any]] = []
+    for nk_env in getattr(full_res, "all_neck_column_envelopes", None) or []:
+        rec = _design_column_two_directions(nk_env, info, psi_val)
+        ax_l = str(rec.get("axis_label", "") or "")
+        t1_ref = t1_col_by_axis.get(ax_l)
+        if t1_ref is not None:
+            as_nk = float(rec.get("As_total_prov_mm2", 0.0) or 0.0)
+            as_t1 = float(t1_ref.get("As_total_prov_mm2", 0.0) or 0.0)
+            d_nk = int(rec.get("rebar_diam_mm", 16) or 16)
+            d_t1 = int(t1_ref.get("rebar_diam_mm", 16) or 16)
+            c_nk = int(rec.get("rebar_count", 4) or 4)
+            c_t1 = int(t1_ref.get("rebar_count", 4) or 4)
+            if as_t1 > as_nk + 1e-3 or (d_t1 > d_nk and c_t1 >= c_nk):
+                rec["rebar_count"] = c_t1
+                rec["rebar_diam_mm"] = d_t1
+                rec["rebar_label"] = str(t1_ref.get("rebar_label", f"{c_t1}Ø{d_t1}"))
+                rec["As_total_prov_mm2"] = round(as_t1, 1)
+                area_c = max(float(rec.get("b_mm", 200)) * float(rec.get("h_mm", 300)), 1.0)
+                rec["mu_total_pct"] = round(100.0 * as_t1 / area_c, 2)
+                rec["sync_note"] = f"Đồng bộ ≥ cột {first_st_name} ({rec['rebar_label']})"
+            else:
+                rec["sync_note"] = f"Theo nội lực Cổ móng (≥ cột {first_st_name})"
+        else:
+            rec["sync_note"] = "Theo nội lực Cổ móng"
+        neck_results.append(rec)
+
+    tie_results: List[Dict[str, Any]] = []
+    for dk_env in getattr(full_res, "all_tie_beam_envelopes", None) or []:
+        d_dk = design_beam(
+            beam_id=dk_env.member_id,
+            story_name="Cổ móng (±0.00)",
+            span_m=dk_env.span_m,
+            b_mm=dk_env.b_mm,
+            h_mm=dk_env.h_mm,
+            M_left_neg_kNm=dk_env.M_left_neg_kNm,
+            M_mid_pos_kNm=dk_env.M_mid_pos_kNm,
+            M_right_neg_kNm=dk_env.M_right_neg_kNm,
+            V_max_kN=dk_env.V_max_kN,
+            concrete_grade=info.materials.concrete_grade,
+            main_rebar_grade=info.materials.main_rebar_grade,
+            stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
+        ).to_dict()
+        d_dk["beam_type"] = "Đà kiềng"
+        d_dk["axis_label"] = getattr(dk_env, "axis_label", "")
+        tie_results.append(d_dk)
+
+    return neck_results, tie_results
+
+
 def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: ProjectResults, ver: int) -> Dict[str, Any]:
     """Chạy đồng bộ 1 chạm toàn bộ chuỗi: (FEM Bước 3 nếu cũ) -> Sàn -> Dầm -> Cột -> Móng -> Cầu thang."""
     from core.analysis.building_analysis import analyze_full_building
@@ -1996,6 +2121,11 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     results.column_results = [_design_column_two_directions(c_env, info, psi_val) for c_env in full_res.all_column_envelopes]
     reapply_saved_overrides(info, results, "column")
     st.session_state.p4_col_sync_sig = cur_sig
+
+    # 4b. Thiết kế tự động Cổ móng (CM-...) & Hệ Đà kiềng (DK-... tại cốt ±0.00)
+    nk_res, dk_res = design_neck_columns_and_tie_beams(info, full_res, results.column_results, psi_val=psi_val)
+    results.neck_column_results = nk_res
+    results.tie_beam_results = dk_res
 
     # 5. Toàn bộ Móng (đồng bộ cổ cột T1, chiều dài cọc, γ_tb & phản lực Tab 2 + FEM)
     base_loads = compute_all_column_base_loads(info=info, finishing_layers=layers)

@@ -9,9 +9,11 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any, List
 
+import pandas as pd
 import streamlit as st
 
 from core.boq import BOQSettings
+from core.qa_qc_gatekeeper import evaluate_project_qa_qc
 from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
 from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
 from core.loads.dead_live_load import get_default_finishing_layers
@@ -173,6 +175,41 @@ def render() -> None:
     for col, (label, count, unit) in zip(cols, checks):
         status_icon = "✅" if count > 0 else "⚪"
         col.metric(f"{status_icon} {label}", f"{count} {unit}")
+
+    _n_nk = len(getattr(results, "neck_column_results", None) or [])
+    _n_dk = len(getattr(results, "tie_beam_results", None) or [])
+    if _n_nk or _n_dk:
+        st.caption(f"🧱 Đã thiết kế đồng bộ kết cấu ngầm Bước 4: **{_n_nk} đốt Cổ móng (CM)** · **{_n_dk} đoạn Đà kiềng (DK)**.")
+
+    # Bảng Kiểm soát Chất lượng Hồ sơ trước khi xuất (QA/QC Gatekeeper — 6 tiêu chí TCVN)
+    qa_rep = evaluate_project_qa_qc(
+        info=info,
+        results=results,
+        full_res=st.session_state.get("building_analysis"),
+        stale_parts=stale_parts,
+        finishing_layers=layers,
+    )
+    st.subheader("🛡️ Kiểm soát chất lượng hồ sơ trước khi xuất (QA/QC — 6 tiêu chí TCVN)")
+    if qa_rep["ready_for_submission"] and qa_rep["warn_count"] == 0:
+        st.success(qa_rep["summary_badge"])
+    elif qa_rep["ready_for_submission"]:
+        st.warning(qa_rep["summary_badge"])
+    else:
+        st.error(qa_rep["summary_badge"])
+
+    df_qa = pd.DataFrame(
+        [
+            {
+                "🤖 Mã": c["code"],
+                "🤖 Tiêu chí thẩm tra": c["criterion"],
+                "🤖 Trạng thái": c["status_label"],
+                "🤖 Kết quả kiểm định": c["detail"],
+                "🤖 Khuyến nghị": c["action_hint"],
+            }
+            for c in qa_rep["checks"]
+        ]
+    )
+    st.dataframe(df_qa, use_container_width=True, hide_index=True)
 
     st.divider()
     stamp = datetime.now().strftime("%Y%m%d")
