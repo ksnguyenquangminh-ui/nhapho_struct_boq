@@ -11,7 +11,15 @@ from models.geometry_model import BuildingGeometry
 from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.result_model import ProjectResults
 from ui.ui_helpers import render_action_button_marker
-from utils.project_io import list_saved_projects, load_project, save_project
+from utils.project_io import (
+    get_suggested_project_filename,
+    is_cloud_runtime,
+    list_saved_projects,
+    load_project,
+    load_project_from_bytes,
+    save_project,
+    serialize_project_bytes,
+)
 
 STEPS = [
     "1. Thông tin Dự án & Đầu vào",
@@ -606,41 +614,127 @@ def render_sidebar() -> str:
         st.markdown('<div class="nhapho-sb-sep-lg"></div>', unsafe_allow_html=True)
         st.markdown('<div class="nhapho-sb-sec">💾 Quản lý Dự án</div>', unsafe_allow_html=True)
 
+        cloud_mode = is_cloud_runtime()
+        proj_bytes = serialize_project_bytes(
+            st.session_state.project_info,
+            st.session_state.geometry,
+            st.session_state.results,
+        )
+        dl_fname = get_suggested_project_filename(st.session_state.project_info)
+        up_rev = int(st.session_state.get("_sb_up_rev", 0))
+
+        def _apply_loaded_project(loaded_info: ProjectInfo, geom: BuildingGeometry, res: ProjectResults, label: str) -> None:
+            st.session_state.project_info = loaded_info
+            st.session_state.geometry = geom
+            st.session_state.results = res
+            st.session_state.project_version = int(st.session_state.get("project_version", 0)) + 1
+            st.session_state.pop("_visited_steps", None)
+            st.session_state.pop("_workflow_flash_msg", None)
+            st.session_state["_sb_io_flash"] = f"Đã mở dự án: {label}"
+            request_scroll_to_top()
+
+        _sb_flash = st.session_state.pop("_sb_io_flash", None)
+        if _sb_flash:
+            st.success(_sb_flash)
+
         col1, col2 = st.columns(2, gap="small")
-        with col1:
-            if st.button("Lưu dự án", use_container_width=True, type="primary"):
-                saved_path = save_project(
-                    st.session_state.project_info,
-                    st.session_state.geometry,
-                    st.session_state.results,
+        if cloud_mode:
+            with col1:
+                st.download_button(
+                    "⬇️ Lưu (.json)",
+                    data=proj_bytes,
+                    file_name=dl_fname,
+                    mime="application/json",
+                    use_container_width=True,
+                    type="primary",
+                    help="Tải file dự án (.json) trực tiếp về máy của bạn — riêng tư, không lưu chung trên máy chủ.",
+                    key="sb_cloud_dl_json",
                 )
-                st.success(f"Đã lưu: {saved_path.name}")
+            with col2:
+                if st.button("🆕 Tạo mới", use_container_width=True, key="sb_new_proj_cloud"):
+                    _apply_loaded_project(ProjectInfo(), BuildingGeometry(), ProjectResults(), "Dự án mới mặc định")
+                    st.rerun()
 
-        with col2:
-            if st.button("Tạo mới", use_container_width=True):
-                st.session_state.project_info = ProjectInfo()
-                st.session_state.geometry = BuildingGeometry()
-                st.session_state.results = ProjectResults()
-                st.session_state.project_version += 1
-                st.session_state.pop("_visited_steps", None)
-                st.session_state.pop("_workflow_flash_msg", None)
-                st.rerun()
+            up_file = st.file_uploader(
+                "📂 Mở dự án từ máy (.json):",
+                type=["json"],
+                key=f"sb_cloud_up_json_{up_rev}",
+                help="Chọn file .json đã tải xuống trước đó để tiếp tục thiết kế.",
+            )
+            if up_file is not None:
+                if st.button("📥 Nạp file vừa chọn", use_container_width=True, type="primary", key=f"sb_cloud_load_btn_{up_rev}"):
+                    try:
+                        loaded_info, geom, res = load_project_from_bytes(up_file.getvalue())
+                        st.session_state["_sb_up_rev"] = up_rev + 1
+                        _apply_loaded_project(loaded_info, geom, res, up_file.name)
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Không đọc được file dự án: {exc}")
 
-        saved_files = list_saved_projects()
-        if saved_files:
-            file_map = {f.name: f for f in saved_files}
-            chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()))
-            if st.button("Tải dự án", use_container_width=True):
-                loaded_info, geom, res = load_project(file_map[chosen_name])
-                st.session_state.project_info = loaded_info
-                st.session_state.geometry = geom
-                st.session_state.results = res
-                st.session_state.project_version += 1
-                st.session_state.pop("_visited_steps", None)
-                st.success(f"Đã mở: {chosen_name}")
-                st.rerun()
+            saved_files = list_saved_projects()
+            if saved_files:
+                file_map = {f.name: f for f in saved_files}
+                chosen_name = st.selectbox("📋 Dự án mẫu (chỉ đọc):", list(file_map.keys()), key="sb_tpl_sel")
+                if st.button("Mở dự án mẫu", use_container_width=True, key="sb_tpl_load_btn"):
+                    try:
+                        loaded_info, geom, res = load_project(file_map[chosen_name])
+                        _apply_loaded_project(loaded_info, geom, res, chosen_name)
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Lỗi mở dự án mẫu: {exc}")
+
+            st.caption("🔒 **Chế độ Web riêng tư:** File dự án lưu/mở trực tiếp trên máy bạn, không chia sẻ chung với người dùng khác.")
         else:
-            st.caption("Chưa có file dự án nào trong data/projects/.")
+            with col1:
+                if st.button("Lưu dự án", use_container_width=True, type="primary"):
+                    saved_path = save_project(
+                        st.session_state.project_info,
+                        st.session_state.geometry,
+                        st.session_state.results,
+                    )
+                    st.success(f"Đã lưu: {saved_path.name}")
+
+            with col2:
+                if st.button("Tạo mới", use_container_width=True):
+                    _apply_loaded_project(ProjectInfo(), BuildingGeometry(), ProjectResults(), "Dự án mới mặc định")
+                    st.rerun()
+
+            saved_files = list_saved_projects()
+            if saved_files:
+                file_map = {f.name: f for f in saved_files}
+                chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()))
+                if st.button("Tải dự án", use_container_width=True):
+                    try:
+                        loaded_info, geom, res = load_project(file_map[chosen_name])
+                        _apply_loaded_project(loaded_info, geom, res, chosen_name)
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Lỗi mở dự án: {exc}")
+            else:
+                st.caption("Chưa có file dự án nào trong data/projects/.")
+
+            with st.expander("📤 Xuất / Nhập file .json di động", expanded=False):
+                st.download_button(
+                    "⬇️ Tải file .json về máy",
+                    data=proj_bytes,
+                    file_name=dl_fname,
+                    mime="application/json",
+                    use_container_width=True,
+                    key="sb_local_dl_json",
+                )
+                up_local = st.file_uploader(
+                    "📂 Nhập file .json từ ngoài:",
+                    type=["json"],
+                    key=f"sb_local_up_json_{up_rev}",
+                )
+                if up_local is not None and st.button("📥 Nạp file .json", use_container_width=True, key=f"sb_local_load_btn_{up_rev}"):
+                    try:
+                        loaded_info, geom, res = load_project_from_bytes(up_local.getvalue())
+                        st.session_state["_sb_up_rev"] = up_rev + 1
+                        _apply_loaded_project(loaded_info, geom, res, up_local.name)
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Không đọc được file dự án: {exc}")
 
         _eff_g = resolve_effective_building_grade(info)
         st.caption(

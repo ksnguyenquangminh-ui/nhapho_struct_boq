@@ -1,0 +1,53 @@
+﻿name: CI — Syntax, Import & Pytest
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Compile check all Python packages
+        run: python -m compileall -q app.py config core exporters models ui utils
+
+      - name: Smoke test 10 main modules (prevent Cloud ImportError)
+        run: |
+          python -c "
+          import importlib, logging
+          logging.getLogger('streamlit').setLevel(logging.ERROR)
+          mods = [
+              'app',
+              'ui.components.sidebar',
+              'ui.components.step4_failure_advisor',
+              'ui.components.bbs_cutting_view',
+              'ui.pages.p1_project_setup',
+              'ui.pages.p2_loads',
+              'ui.pages.p3_analysis',
+              'ui.pages.p4_rebar_design',
+              'ui.pages.p5_boq',
+              'ui.pages.p6_export',
+          ]
+          for m in mods:
+              importlib.import_module(m)
+          print('ALL_MODULES_IMPORTED_OK:', len(mods))
+          "
+
+      - name: Run full regression test suite (pytest)
+        run: pytest -q

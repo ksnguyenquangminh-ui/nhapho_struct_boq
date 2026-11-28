@@ -703,48 +703,63 @@ class ProjectInfo:
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
+    @staticmethod
+    def _safe_dc(dc_cls: Any, raw: Any) -> Any:
+        """Khởi tạo dataclass an toàn: tự lọc bỏ các khóa cũ/lạ để tương thích ngược & tiến giữa các phiên bản JSON."""
+        import dataclasses as _dc
+
+        if not isinstance(raw, dict) or not raw:
+            return dc_cls()
+        allowed = {f.name for f in _dc.fields(dc_cls)}
+        clean = {k: v for k, v in raw.items() if k in allowed}
+        return dc_cls(**clean)
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
-        materials = MaterialSelection(**data.get("materials", {}))
-        grid = GridSystem(**data.get("grid", {}))
-        soil = SoilConfig(**data.get("soil", {}))
+        if not isinstance(data, dict):
+            data = {}
+        materials = cls._safe_dc(MaterialSelection, data.get("materials", {}))
+        grid = cls._safe_dc(GridSystem, data.get("grid", {}))
+        soil = cls._safe_dc(SoilConfig, data.get("soil", {}))
         walls_raw = data.get("walls", [])
-        walls = [WallSegment(**w) for w in walls_raw] if walls_raw else []
+        walls = [cls._safe_dc(WallSegment, w) for w in walls_raw if isinstance(w, dict)] if isinstance(walls_raw, list) else []
         prelim_raw = data.get("preliminary", {})
-        preliminary = PreliminarySizingConfig(**prelim_raw) if prelim_raw else PreliminarySizingConfig()
+        preliminary = cls._safe_dc(PreliminarySizingConfig, prelim_raw)
         fnd_prelim = {
             str(k): [int(v[0]), int(v[1])]
-            for k, v in data.get("foundation_prelim_dims", {}).items()
+            for k, v in (data.get("foundation_prelim_dims") or {}).items()
             if isinstance(v, (list, tuple)) and len(v) >= 2
         }
         sw_raw = data.get("stairwell", {})
-        stairwell = StairwellConfig(**sw_raw) if isinstance(sw_raw, dict) and sw_raw else StairwellConfig()
+        stairwell = cls._safe_dc(StairwellConfig, sw_raw)
         fin_presets = data.get("finishing_presets", {})
         if not isinstance(fin_presets, dict):
             fin_presets = {}
         special_loads = [
-            SpecialLoadItem(**sp)
-            for sp in data.get("special_loads", [])
+            cls._safe_dc(SpecialLoadItem, sp)
+            for sp in (data.get("special_loads") or [])
             if isinstance(sp, dict)
         ]
 
         stories: List[StoryConfig] = []
-        for s in data.get("stories", []):
-            s_walls = [WallSegment(**w) for w in s.get("walls", [])]
-            s_beams = [StoryBeam(**b) for b in s.get("beams", [])]
+        for s in (data.get("stories") or []):
+            if not isinstance(s, dict):
+                continue
+            s_walls = [cls._safe_dc(WallSegment, w) for w in (s.get("walls") or []) if isinstance(w, dict)]
+            s_beams = [cls._safe_dc(StoryBeam, b) for b in (s.get("beams") or []) if isinstance(b, dict)]
             s_cols = {
                 str(k): [int(v[0]), int(v[1])]
-                for k, v in s.get("column_sections", {}).items()
+                for k, v in (s.get("column_sections") or {}).items()
                 if isinstance(v, (list, tuple)) and len(v) >= 2
             }
             s_bay_loads = {
-                str(k): SlabLoadConfig(**v)
-                for k, v in s.get("bay_loads", {}).items()
+                str(k): cls._safe_dc(SlabLoadConfig, v)
+                for k, v in (s.get("bay_loads") or {}).items()
                 if isinstance(v, dict)
             }
             s_part_walls = [
-                SlabPartitionWall(**pw)
-                for pw in s.get("slab_partition_walls", [])
+                cls._safe_dc(SlabPartitionWall, pw)
+                for pw in (s.get("slab_partition_walls") or [])
                 if isinstance(pw, dict)
             ]
             stories.append(
