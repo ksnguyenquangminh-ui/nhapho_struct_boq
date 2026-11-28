@@ -3854,3 +3854,244 @@ def _label_center_avoiding_stairwell(
     if best == rem_t:
         return cx, 0.5 * (sy1 + y1)
     return cx, 0.5 * (y0 + sy0)
+
+def plot_master_grid_elevation(
+    info: ProjectInfo,
+    direction: str = "Y",
+    height: int = 460,
+    dark_bg: bool = False,
+) -> go.Figure:
+    """Vẽ thuần Hệ lưới trục & Cao độ mặt đứng chuẩn CAD (không vẽ khối kết cấu) cho phương X hoặc Y."""
+    dir_code = "X" if str(direction).upper() == "X" else "Y"
+    if dir_code == "X":
+        h_coords = list(info.grid.x_coords_m)
+        h_labels = list(info.grid.x_labels)
+        h_spans = list(info.grid.x_spans_m)
+        dir_title = "Phương X (Mặt tiền)"
+    else:
+        h_coords = list(info.grid.y_coords_m)
+        h_labels = list(info.grid.y_labels)
+        h_spans = list(info.grid.y_spans_m)
+        dir_title = "Phương Y (Chiều sâu)"
+
+    max_h = max(h_coords[-1], 1.0) if h_coords else 4.5
+    neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 3))
+
+    z_levels: List[float] = [0.0]
+    for st_cfg in info.stories:
+        z_levels.append(round(z_levels[-1] + float(st_cfg.height_m), 3))
+    max_z = z_levels[-1]
+    min_z = -neck_h_m if neck_h_m > 1e-4 else 0.0
+    total_z = max(max_z - min_z, 1.0)
+
+    span_ref = max(max_h, total_z, 3.0)
+    pad = span_ref * 0.16
+
+    if dark_bg:
+        axis_line_c = "rgba(239, 68, 68, 0.58)"
+        bubble_c = "#F87171"
+        lvl_line_c = "rgba(56, 189, 248, 0.65)"
+        datum_line_c = "#FACC15"
+        neck_line_c = "rgba(251, 113, 133, 0.72)"
+        dim_c = "#94A3B8"
+        band_lbl_c = "rgba(148, 163, 184, 0.85)"
+        cos_txt_c = "#E2E8F0"
+    else:
+        axis_line_c = "rgba(220, 38, 38, 0.52)"
+        bubble_c = "#B91C1C"
+        lvl_line_c = "rgba(2, 132, 199, 0.62)"
+        datum_line_c = "#B45309"
+        neck_line_c = "rgba(225, 29, 72, 0.68)"
+        dim_c = "#334155"
+        band_lbl_c = "#64748B"
+        cos_txt_c = "#0F172A"
+
+    fig = go.Figure()
+
+    # 1. Đường trục đứng nét chấm gạch AutoCAD & vòng tròn ký hiệu trục phía trên
+    gx: List[float | None] = []
+    gy: List[float | None] = []
+    bx: List[float | None] = []
+    by: List[float | None] = []
+    r_bub = min(0.38, max(0.22, span_ref * 0.034))
+    z_bub_top = max_z + pad * 0.90
+    z_axis_bot = min_z - pad * 0.42
+
+    for x_val, lbl in zip(h_coords, h_labels):
+        gx.extend([x_val, x_val, None])
+        gy.extend([z_axis_bot, z_bub_top - r_bub, None])
+        _append_cad_axis_bubble(bx, by, fig, x_val, z_bub_top, r_bub, lbl, bubble_c)
+
+    fig.add_trace(
+        go.Scatter(
+            x=gx,
+            y=gy,
+            mode="lines",
+            line=dict(color=axis_line_c, width=1.15, dash="dashdot"),
+            showlegend=False,
+            hoverinfo="skip",
+        )
+    )
+    bub_path = _lines_to_svg_path(bx, by)
+    if bub_path:
+        fig.add_shape(type="path", path=bub_path, line=dict(color=bubble_c, width=1.25))
+
+    # 2. Danh sách các mức cao độ ngang (Cổ móng, ±0.00 và đỉnh Tầng 1..N)
+    first_st_name = info.stories[0].name if info.stories else "Tầng 1"
+    level_specs: List[Tuple[float, str, str, str, float, str]] = []
+    # Tuple: (z_m, cos_txt, short_name, line_color, line_width, hover_text)
+    if neck_h_m > 1e-4:
+        level_specs.append(
+            (
+                -neck_h_m,
+                f"-{neck_h_m:.2f}",
+                "Đáy Cổ móng",
+                neck_line_c,
+                1.25,
+                f"Đáy Cổ móng / Mặt móng | Cao độ: -{neck_h_m:.2f} m | H_cổ = {neck_h_m:.2f} m",
+            )
+        )
+    level_specs.append(
+        (
+            0.0,
+            "±0.00",
+            f"Nền {first_st_name} (ĐK)",
+            datum_line_c,
+            1.65,
+            f"Cốt nền ±0.00 m | Đỉnh Cổ móng & Đà kiềng | Sàn nền {first_st_name}",
+        )
+    )
+    for s_idx, st_cfg in enumerate(info.stories):
+        zv = z_levels[s_idx + 1]
+        if s_idx == len(info.stories) - 1:
+            lv_nm = f"Mái ({st_cfg.name})"
+        else:
+            lv_nm = f"Sàn {info.stories[s_idx + 1].name}"
+        level_specs.append(
+            (
+                zv,
+                f"+{zv:.2f}",
+                lv_nm,
+                lvl_line_c,
+                1.2,
+                f"{st_cfg.name} | Chiều cao H = {st_cfg.height_m:.2f} m | Cao độ đỉnh: +{zv:.2f} m",
+            )
+        )
+
+    x_lvl_left = -pad * 0.72
+    x_lvl_right = max_h + pad * 0.42
+    tri_h = min(0.30, max(0.15, span_ref * 0.022))
+    tri_w = tri_h * 0.75
+    x_tri = x_lvl_left + tri_w * 0.4
+
+    tri_x: List[float | None] = []
+    tri_y: List[float | None] = []
+    hov_x: List[float] = []
+    hov_y: List[float] = []
+    hov_t: List[str] = []
+
+    for zv, cos_txt, lv_nm, l_col, l_w, h_txt in level_specs:
+        dash_style = "solid" if abs(zv) < 1e-4 else "dash"
+        fig.add_shape(
+            type="line",
+            x0=x_lvl_left,
+            y0=zv,
+            x1=x_lvl_right,
+            y1=zv,
+            line=dict(color=l_col, width=l_w, dash=dash_style),
+        )
+        # Ký hiệu tam giác cos cao độ chuẩn bản vẽ xây dựng
+        tri_x.extend([x_tri, x_tri - tri_w, x_tri + tri_w, x_tri, None])
+        tri_y.extend([zv, zv + tri_h, zv + tri_h, zv, None])
+
+        txt_col = datum_line_c if abs(zv) < 1e-4 else (neck_line_c if zv < -1e-4 else cos_txt_c)
+        fig.add_annotation(
+            x=x_lvl_left - tri_w * 0.45,
+            y=zv,
+            text=f"<b>{cos_txt}</b>  {lv_nm}",
+            showarrow=False,
+            xanchor="right",
+            yanchor="middle",
+            font=dict(family="Consolas, Arial, sans-serif", size=9.3, color=txt_col),
+        )
+        hov_x.append(0.5 * max_h)
+        hov_y.append(zv)
+        hov_t.append(h_txt)
+
+    tri_path = _lines_to_svg_path(tri_x, tri_y)
+    if tri_path:
+        fig.add_shape(type="path", path=tri_path, line=dict(color=datum_line_c, width=1.15))
+
+    # Nhãn tên từng tầng nằm nhẹ ở tâm khoảng tầng để dễ đối chiếu trực quan
+    if neck_h_m > 1e-4:
+        fig.add_annotation(
+            x=0.5 * max_h,
+            y=-0.5 * neck_h_m,
+            text=f"Cổ móng (H = {int(round(neck_h_m * 1000))})",
+            showarrow=False,
+            font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=neck_line_c),
+        )
+    for s_idx, st_cfg in enumerate(info.stories):
+        z_mid = 0.5 * (z_levels[s_idx] + z_levels[s_idx + 1])
+        fig.add_annotation(
+            x=0.5 * max_h,
+            y=z_mid,
+            text=f"{st_cfg.name} (H = {int(round(float(st_cfg.height_m) * 1000))})",
+            showarrow=False,
+            font=dict(family="Consolas, Arial, sans-serif", size=9.2, color=band_lbl_c),
+        )
+
+    fig.add_trace(
+        go.Scatter(
+            x=hov_x,
+            y=hov_y,
+            mode="markers",
+            marker=dict(size=7, color="rgba(0,0,0,0)"),
+            showlegend=False,
+            hovertext=hov_t,
+            hoverinfo="text",
+        )
+    )
+
+    # 3. Chuỗi kích thước AutoCAD (mm): nhịp ngang phía dưới & chiều cao tầng 2 lớp phía bên phải
+    dim_x: List[float | None] = []
+    dim_y: List[float | None] = []
+    tick = pad * 0.085
+
+    y_dim1 = min_z - pad * 0.54
+    y_dim2 = min_z - pad * 0.96
+    for i in range(len(h_spans)):
+        _append_cad_dim_h(dim_x, dim_y, fig, h_coords[i], h_coords[i + 1], y_dim1, min_z - 0.08, tick, dim_c, font_size=9.5)
+    if len(h_spans) > 1:
+        _append_cad_dim_h(dim_x, dim_y, fig, 0.0, max_h, y_dim2, y_dim1, tick, dim_c, font_size=9.5)
+
+    x_dim1 = max_h + pad * 0.56
+    x_dim2 = max_h + pad * 0.98
+    all_z_dim = ([-neck_h_m] if neck_h_m > 1e-4 else []) + z_levels
+    for j in range(len(all_z_dim) - 1):
+        _append_cad_dim_v(dim_x, dim_y, fig, all_z_dim[j], all_z_dim[j + 1], x_dim1, max_h + 0.08, tick, dim_c, font_size=9.2)
+    if len(z_levels) > 2:
+        _append_cad_dim_v(dim_x, dim_y, fig, 0.0, max_z, x_dim2, x_dim1, tick, dim_c, font_size=9.5)
+
+    dim_path = _lines_to_svg_path(dim_x, dim_y)
+    if dim_path:
+        fig.add_shape(type="path", path=dim_path, line=dict(color=dim_c, width=0.95))
+
+    neck_lbl = f" • Cổ móng {int(round(neck_h_m * 1000))} mm" if neck_h_m > 1e-4 else ""
+    title_str = (
+        f"Lưới Cao độ Mặt đứng — {dir_title} "
+        f"({info.num_stories} tầng, H = {int(round(max_z * 1000))} mm{neck_lbl})"
+    )
+    apply_high_contrast_theme(
+        fig,
+        title_str,
+        height=height,
+        dark_bg=dark_bg,
+        uirevision=f"master-grid-elev-{dir_code}-{int(dark_bg)}",
+    )
+    left_pad = max(pad * 2.55, span_ref * 0.44)
+    right_pad = max(pad * 1.48, span_ref * 0.25)
+    fig.update_xaxes(range=[-left_pad, max_h + right_pad], visible=False, scaleanchor="y", scaleratio=1)
+    fig.update_yaxes(range=[min_z - pad * 1.32, max_z + pad * 1.38], visible=False)
+    return fig
+

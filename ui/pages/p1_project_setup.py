@@ -72,7 +72,7 @@ from ui.ui_helpers import (
     render_zone_header,
 )
 from utils.calc_notes import build_column_k_factor_memo, build_preliminary_glossary_memo
-from utils.plotting import plot_master_grid_plan, plot_story_framing_plan
+from utils.plotting import plot_master_grid_elevation, plot_master_grid_plan, plot_story_framing_plan
 
 _fragment = getattr(st, "fragment", lambda fn: fn)
 _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
@@ -3403,6 +3403,7 @@ def render() -> None:
             new_stories: List[StoryConfig] = []
             neck_changed = False
             names_changed = False
+            heights_changed = False
 
             for row_i, (_, row) in enumerate(edited_df.iterrows()):
                 if row_i == 0:
@@ -3421,6 +3422,8 @@ def render() -> None:
                     names_changed = True
                 raw_h = float(row["✍️ Chiều cao (m)"]) if pd.notna(row["✍️ Chiều cao (m)"]) else (prev.height_m if prev else 3.4)
                 h_story = max(2.2, min(6.0, round(raw_h, 2)))
+                if prev is not None and abs(h_story - float(prev.height_m)) > 1e-4:
+                    heights_changed = True
                 raw_u = str(row["✍️ Công năng chính"]) if pd.notna(row["✍️ Công năng chính"]) else "A1_PHONG_O"
                 usage_val = raw_u if raw_u in usage_keys else (prev.usage if prev else "A1_PHONG_O")
                 new_stories.append(
@@ -3447,7 +3450,7 @@ def render() -> None:
                 n_changed = len(new_stories) != len(old_stories)
                 info.stories = new_stories
                 info.ensure_story_layouts()
-                if n_changed or neck_changed or names_changed:
+                if n_changed or neck_changed or names_changed or heights_changed:
                     _invalidate_prelim_cache()
                     st.rerun()
 
@@ -3468,22 +3471,56 @@ def render() -> None:
             st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
 
         with right_col:
-            render_zone_header("Bản vẽ Hệ lưới trục chuẩn & Định vị cột toàn nhà", "auto")
-            bg_opts = ["⬛ Nền Đen (AutoCAD)", "⬜ Nền Trắng"]
-            bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
-            chosen_bg = st.radio(
-                "🎨 Nền bản vẽ:",
-                bg_opts,
-                index=bg_idx,
-                horizontal=True,
-                key=f"plan_bg_t3_{ver}",
-            )
-            st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+            render_zone_header("Bản vẽ Hệ lưới trục chuẩn & Cao độ mặt đứng", "auto")
+            c_view, c_bg = st.columns([1.25, 1.0], gap="small")
+            with c_view:
+                grid_view_mode = st.radio(
+                    "🗺️ Chế độ xem hệ lưới:",
+                    ["📐 Lưới mặt bằng", "📏 Lưới cao độ mặt đứng"],
+                    index=0,
+                    horizontal=True,
+                    key=f"master_grid_mode_{ver}",
+                )
+            with c_bg:
+                bg_opts = ["⬛ Nền Đen (AutoCAD)", "⬜ Nền Trắng"]
+                bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
+                chosen_bg = st.radio(
+                    "🎨 Nền bản vẽ:",
+                    bg_opts,
+                    index=bg_idx,
+                    horizontal=True,
+                    key=f"plan_bg_t3_{ver}",
+                )
+                st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+
+            if grid_view_mode.startswith("📏"):
+                elev_dir_lbl = st.radio(
+                    "🧭 Phương nhìn mặt đứng:",
+                    ["Trục Y — Chiều sâu (A, B, ...)", "Trục X — Mặt tiền (1, 2, ...)"],
+                    index=0,
+                    horizontal=True,
+                    key=f"master_grid_elev_dir_{ver}",
+                )
+                elev_dir = "X" if "Trục X" in elev_dir_lbl else "Y"
+                fig_grid = plot_master_grid_elevation(
+                    info,
+                    direction=elev_dir,
+                    height=460,
+                    dark_bg=bool(st.session_state.plan_dark_bg),
+                )
+                chart_key = f"master_grid_chart_{ver}_elev_{elev_dir}"
+            else:
+                fig_grid = plot_master_grid_plan(
+                    info,
+                    height=460,
+                    dark_bg=bool(st.session_state.plan_dark_bg),
+                )
+                chart_key = f"master_grid_chart_{ver}_plan"
 
             st.plotly_chart(
-                plot_master_grid_plan(info, height=460, dark_bg=bool(st.session_state.plan_dark_bg)),
+                fig_grid,
                 use_container_width=True,
-                key=f"master_grid_chart_{ver}",
+                key=chart_key,
                 config=_PLOTLY_CFG,
             )
 
