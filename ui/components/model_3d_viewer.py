@@ -1,11 +1,12 @@
-﻿"""Trình xem Mô hình Kết cấu 3D (BIM-lite Plotly Mesh3d) xoay 360° toàn bộ Cổ móng, Cột, Dầm, Đà kiềng, Sàn nền T1 → Tầng Mái, Ban công, Cầu thang, Móng, Cos cao độ & Click xem thông tin cấu kiện."""
+﻿"""Trình xem Mô hình Kết cấu 3D (BIM-lite Plotly Mesh3d) xoay 360° toàn bộ Cổ móng, Cột, Dầm, Đà kiềng, Sàn nền T1 → Tầng Mái, Ban công, Cầu thang, Móng, Cos cao độ & Click trực tiếp xem thông tin cấu kiện."""
 
+import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 from models.project_model import (
     ProjectInfo,
@@ -77,6 +78,7 @@ def _make_mesh_trace(
     color: str,
     opacity: float,
     name: str,
+    group: str = "",
 ) -> Optional[go.Mesh3d]:
     if not ii:
         return None
@@ -92,6 +94,7 @@ def _make_mesh_trace(
         flatshading=True,
         lighting=dict(ambient=0.58, diffuse=0.75, specular=0.2, roughness=0.65),
         name=name,
+        meta={"group": group},
         hoverinfo="name",
     )
 
@@ -99,6 +102,7 @@ def _make_mesh_trace(
 def _register_element(
     catalog: List[Dict[str, Any]],
     uid: str,
+    group: str,
     name: str,
     category: str,
     dimensions: str,
@@ -112,6 +116,7 @@ def _register_element(
     catalog.append(
         {
             "uid": uid,
+            "group": group,
             "name": name,
             "category": category,
             "dimensions": dimensions,
@@ -135,7 +140,6 @@ def find_clicked_3d_element(
     if not catalog or not isinstance(selection_point, dict):
         return None
 
-    # 1. Ưu tiên đọc trực tiếp customdata (khi click vào điểm tâm cấu kiện)
     cd = selection_point.get("customdata")
     if isinstance(cd, (list, tuple)) and cd:
         cd = cd[0]
@@ -148,7 +152,6 @@ def find_clicked_3d_element(
             if el["uid"] == cd:
                 return el
 
-    # 2. Nếu click trực tiếp lên bề mặt / đỉnh khối Mesh3d -> dò theo tọa độ 3D (x, y, z)
     px = selection_point.get("x")
     py = selection_point.get("y")
     pz = selection_point.get("z")
@@ -156,10 +159,14 @@ def find_clicked_3d_element(
         return None
     px, py, pz = float(px), float(py), float(pz)
 
-    # Ưu tiên các cấu kiện có bounding box chứa điểm vừa click (dung sai 8 cm)
-    tol = 0.08
+    grp = selection_point.get("group")
+    pool = [el for el in catalog if el.get("group") == grp] if grp else catalog
+    if not pool:
+        pool = catalog
+
+    tol = 0.12
     inside: List[Tuple[float, Dict[str, Any]]] = []
-    for el in catalog:
+    for el in pool:
         x0, y0, z0, x1, y1, z1 = el["bbox"]
         if (x0 - tol <= px <= x1 + tol) and (y0 - tol <= py <= y1 + tol) and (z0 - tol <= pz <= z1 + tol):
             dist = math.sqrt((px - el["cx"]) ** 2 + (py - el["cy"]) ** 2 + (pz - el["cz"]) ** 2)
@@ -168,10 +175,9 @@ def find_clicked_3d_element(
         inside.sort(key=lambda t: t[0])
         return inside[0][1]
 
-    # Dự phòng: cấu kiện có khoảng cách đến bounding box nhỏ nhất
     best_el: Optional[Dict[str, Any]] = None
     best_d = float("inf")
-    for el in catalog:
+    for el in pool:
         x0, y0, z0, x1, y1, z1 = el["bbox"]
         dx = max(x0 - px, 0.0, px - x1)
         dy = max(y0 - py, 0.0, py - y1)
@@ -180,7 +186,8 @@ def find_clicked_3d_element(
         if d < best_d:
             best_d = d
             best_el = el
-    return best_el if best_d <= 1.25 else None
+    max_d = 4.0 if grp == "fnd" else 1.5
+    return best_el if best_d <= max_d else None
 
 
 def build_building_3d_model_with_catalog(
@@ -192,7 +199,7 @@ def build_building_3d_model_with_catalog(
     show_stairs: bool = True,
     show_level_markers: bool = True,
     dark_bg: bool = True,
-    height: int = 600,
+    height: int = 540,
     selected_uid: Optional[str] = None,
 ) -> Tuple[go.Figure, List[Dict[str, Any]]]:
     """Dựng mô hình kết cấu 3D (BIM-lite) kèm danh mục chi tiết từng cấu kiện hỗ trợ click chọn."""
@@ -201,7 +208,6 @@ def build_building_3d_model_with_catalog(
     ys = info.grid.y_coords_m
     max_x, max_y = xs[-1], ys[-1]
 
-    # Chiều cao Cổ móng & Cao độ sàn từng tầng đồng bộ 100% với Bảng Bước 1 và FEM Bước 3
     neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 3))
     z_levels: List[float] = [0.0]
     for st_cfg in info.stories:
@@ -256,6 +262,7 @@ def build_building_3d_model_with_catalog(
                     _register_element(
                         catalog,
                         uid=f"COL-{ax}-S{s_idx + 1}",
+                        group="col",
                         name=f"Cột C{ax}-T{s_idx + 1}",
                         category="Cột BTCT (Phần thân)",
                         dimensions=f"b×h = {cb}×{ch} mm • Chiều cao H = {st_cfg.height_m:.2f} m",
@@ -279,6 +286,7 @@ def build_building_3d_model_with_catalog(
                 _register_element(
                     catalog,
                     uid=f"NECK-{ax}",
+                    group="neck",
                     name=f"Cổ móng CM-{ax}",
                     category="Cổ móng / Cổ cột (Kết cấu ngầm)",
                     dimensions=f"b×h = {cb}×{ch} mm • Chiều cao H_cổ = {neck_h_m:.2f} m",
@@ -312,6 +320,7 @@ def build_building_3d_model_with_catalog(
                 _register_element(
                     catalog,
                     uid=f"BM-S{s_idx + 1}-{b_idx}-{bm.beam_id}",
+                    group="beam",
                     name=f"{bm.label or bm.beam_id} ({slab_lvl})",
                     category=f"Hệ Dầm ({bm.beam_type})",
                     dimensions=f"b×h = {bm.b_mm}×{bm.h_mm} mm • Nhịp L = {span_l:.2f} m",
@@ -322,7 +331,6 @@ def build_building_3d_model_with_catalog(
                     bbox=bb,
                 )
 
-        # Hệ Đà kiềng bám đúng đỉnh tại cốt ±0.00 nối toàn bộ lưới trục
         dk_h = min(0.40, neck_h_m) if neck_h_m >= 0.25 else 0.40
         dk_b_mm, dk_h_mm = 200, int(round(dk_h * 1000))
         for y, yl in zip(ys, info.grid.y_labels):
@@ -331,6 +339,7 @@ def build_building_3d_model_with_catalog(
             _register_element(
                 catalog,
                 uid=f"DK-X-{yl}",
+                group="beam",
                 name=f"Đà kiềng DK-X (Trục {yl})",
                 category="Hệ Đà kiềng (Giằng móng ±0.00)",
                 dimensions=f"b×h = {dk_b_mm}×{dk_h_mm} mm • Tổng dài L = {max_x:.2f} m",
@@ -346,6 +355,7 @@ def build_building_3d_model_with_catalog(
             _register_element(
                 catalog,
                 uid=f"DK-Y-{xl}",
+                group="beam",
                 name=f"Đà kiềng DK-Y (Trục {xl})",
                 category="Hệ Đà kiềng (Giằng móng ±0.00)",
                 dimensions=f"b×h = {dk_b_mm}×{dk_h_mm} mm • Tổng dài L = {max_y:.2f} m",
@@ -358,7 +368,6 @@ def build_building_3d_model_with_catalog(
 
     # 3. BẢN SÀN NỀN TẦNG 1 (±0.00) + BẢN SÀN TẦNG 2 → TẦNG MÁI & BAN CÔNG
     if show_slabs:
-        # 3a. Bản sàn nền Tầng 1 tại cốt ±0.00 (dày tiêu chuẩn 100mm lọt trong lưới đà kiềng)
         h_s1 = 0.10
         for ix in range(len(info.grid.x_spans_m)):
             for iy in range(len(info.grid.y_spans_m)):
@@ -370,6 +379,7 @@ def build_building_3d_model_with_catalog(
                 _register_element(
                     catalog,
                     uid=f"SLAB-T1-{ix}-{iy}",
+                    group="slab1",
                     name=f"Sàn nền {first_st_name} — Ô ({ix},{iy})",
                     category="Bản sàn nền Tầng 1 (Cốt ±0.00)",
                     dimensions=f"Lx×Ly = {bx1 - bx0:.2f}×{by1 - by0:.2f} m • Dày h = {int(round(h_s1 * 1000))} mm • S = {(bx1 - bx0) * (by1 - by0):.2f} m²",
@@ -380,7 +390,6 @@ def build_building_3d_model_with_catalog(
                     bbox=bb,
                 )
 
-        # 3b. Bản sàn các tầng trên (Tầng 2, Tầng 3, ..., Tầng Mái) & Ban công
         for s_idx, st_cfg in enumerate(info.stories):
             z_top = z_levels[s_idx + 1]
             slab_lvl = get_story_slab_level_name(info.stories, s_idx)
@@ -417,6 +426,7 @@ def build_building_3d_model_with_catalog(
                         _register_element(
                             catalog,
                             uid=f"SLAB-S{s_idx + 1}-{ix}-{iy}",
+                            group="slab",
                             name=f"Sàn Ô ({ix},{iy}) — {slab_lvl}",
                             category="Bản sàn BTCT" + (" (Sàn Mái)" if slab_lvl == "Tầng Mái" else ""),
                             dimensions=f"Lx×Ly = {bx1 - bx0:.2f}×{by1 - by0:.2f} m • Dày h = {hs_mm} mm • S = {(bx1 - bx0) * (by1 - by0):.2f} m²",
@@ -435,6 +445,7 @@ def build_building_3d_model_with_catalog(
                 _register_element(
                     catalog,
                     uid=f"BC-F-S{s_idx + 1}",
+                    group="balcony",
                     name=f"Ban công Trước — {slab_lvl}",
                     category="Ban công / Ô văng công-xôn",
                     dimensions=f"Rộng × Vươn = {max_x:.2f}×{fc:.2f} m • Dày h = {int(st_cfg.front_cantilever_h_mm)} mm",
@@ -452,6 +463,7 @@ def build_building_3d_model_with_catalog(
                 _register_element(
                     catalog,
                     uid=f"BC-R-S{s_idx + 1}",
+                    group="balcony",
                     name=f"Ban công Sau — {slab_lvl}",
                     category="Ban công / Ô văng công-xôn",
                     dimensions=f"Rộng × Vươn = {max_x:.2f}×{rc:.2f} m • Dày h = {int(st_cfg.rear_cantilever_h_mm)} mm",
@@ -462,7 +474,7 @@ def build_building_3d_model_with_catalog(
                     bbox=bb,
                 )
 
-    # 4. BẢN CẦU THANG BỘ 2 VẾ (mô phỏng bậc/chiếu nghỉ theo tầng có cầu thang)
+    # 4. BẢN CẦU THANG BỘ 2 VẾ
     if show_stairs and info.stairwell.enabled:
         sw = info.stairwell
         for s_idx in range(len(info.stories)):
@@ -505,6 +517,7 @@ def build_building_3d_model_with_catalog(
             _register_element(
                 catalog,
                 uid=f"STAIR-S{s_idx + 1}",
+                group="stair",
                 name=f"Cầu thang bộ ({scope_txt})",
                 category="Cầu thang bộ BTCT",
                 dimensions=f"Ô thang {lx_s:.2f}×{ly_s:.2f} m • Bản dày {sw.waist_mm} mm • {sw.num_steps} bậc",
@@ -515,7 +528,7 @@ def build_building_3d_model_with_catalog(
                 bbox=(sx0, sy0, z0, sx1, sy1, z1),
             )
 
-    # 5. HỆ MÓNG & CỌC ÉP (nằm ngay dưới chân Cổ móng tại cao độ z_top_f = -H_cổ)
+    # 5. HỆ MÓNG & CỌC ÉP
     if show_foundations:
         if ftype == "Móng băng":
             for x, xl in zip(xs, info.grid.x_labels):
@@ -524,6 +537,7 @@ def build_building_3d_model_with_catalog(
                 _register_element(
                     catalog,
                     uid=f"FND-MB-{xl}",
+                    group="fnd",
                     name=f"Móng băng MB-Trục {xl}",
                     category=f"Hệ Móng ({ftype})",
                     dimensions=f"B = 1.30 m • H = {f_h:.2f} m • Dài = {max_y + 1.0:.2f} m",
@@ -549,6 +563,7 @@ def build_building_3d_model_with_catalog(
                     _register_element(
                         catalog,
                         uid=f"FND-{ax}",
+                        group="fnd",
                         name=f"Móng M-{ax}",
                         category=f"Hệ Móng ({ftype})",
                         dimensions=f"L×B×H ≈ {fl:.2f}×{fb:.2f}×{f_h:.2f} m (mô hình 3D sơ bộ)",
@@ -566,21 +581,20 @@ def build_building_3d_model_with_catalog(
 
     fig = go.Figure()
     traces = [
-        _make_mesh_trace(*c_buf, "#22D3EE" if dark_bg else "#0284C7", 0.95, "Cột BTCT (Phần thân)"),
-        _make_mesh_trace(*nk_buf, "#FB7185" if dark_bg else "#E11D48", 0.96, f"Cổ móng / Cổ cột (H={neck_h_m:.2f}m)"),
-        _make_mesh_trace(*b_buf, "#FACC15" if dark_bg else "#D97706", 0.90, "Hệ Dầm & Đà kiềng"),
-        _make_mesh_trace(*s1_buf, "#14B8A6" if dark_bg else "#5EEAD4", 0.45, f"Bản sàn nền {first_st_name} (±0.00)"),
-        _make_mesh_trace(*s_buf, "#3B82F6" if dark_bg else "#93C5FD", 0.42, "Bản sàn BTCT (Tầng 2 → Tầng Mái)"),
-        _make_mesh_trace(*bc_buf, "#F59E0B", 0.55, "Ban công công-xôn"),
-        _make_mesh_trace(*st_buf, "#C084FC" if dark_bg else "#9333EA", 0.85, "Cầu thang bộ"),
-        _make_mesh_trace(*f_buf, "#10B981" if dark_bg else "#059669", 0.88, f"Hệ Móng ({ftype})"),
-        _make_mesh_trace(*p_buf, "#94A3B8" if dark_bg else "#475569", 0.90, "Thân cọc ép BTCT"),
+        _make_mesh_trace(*c_buf, "#22D3EE" if dark_bg else "#0284C7", 0.95, "Cột BTCT (Phần thân)", group="col"),
+        _make_mesh_trace(*nk_buf, "#FB7185" if dark_bg else "#E11D48", 0.96, f"Cổ móng / Cổ cột (H={neck_h_m:.2f}m)", group="neck"),
+        _make_mesh_trace(*b_buf, "#FACC15" if dark_bg else "#D97706", 0.90, "Hệ Dầm & Đà kiềng", group="beam"),
+        _make_mesh_trace(*s1_buf, "#14B8A6" if dark_bg else "#5EEAD4", 0.45, f"Bản sàn nền {first_st_name} (±0.00)", group="slab1"),
+        _make_mesh_trace(*s_buf, "#3B82F6" if dark_bg else "#93C5FD", 0.42, "Bản sàn BTCT (Tầng 2 → Tầng Mái)", group="slab"),
+        _make_mesh_trace(*bc_buf, "#F59E0B", 0.55, "Ban công công-xôn", group="balcony"),
+        _make_mesh_trace(*st_buf, "#C084FC" if dark_bg else "#9333EA", 0.85, "Cầu thang bộ", group="stair"),
+        _make_mesh_trace(*f_buf, "#10B981" if dark_bg else "#059669", 0.88, f"Hệ Móng ({ftype})", group="fnd"),
+        _make_mesh_trace(*p_buf, "#94A3B8" if dark_bg else "#475569", 0.90, "Thân cọc ép BTCT", group="fnd"),
     ]
     for tr in traces:
         if tr is not None:
             fig.add_trace(tr)
 
-    # Khung dây mảnh tạo sắc nét biên cạnh khối
     if ex:
         fig.add_trace(
             go.Scatter3d(
@@ -591,10 +605,10 @@ def build_building_3d_model_with_catalog(
                 line=dict(color="rgba(226, 232, 240, 0.32)" if dark_bg else "rgba(15, 23, 42, 0.35)", width=1.2),
                 showlegend=False,
                 hoverinfo="skip",
+                meta={"group": "wire"},
             )
         )
 
-    # Highlight khối cấu kiện đang được chọn (nếu người dùng vừa click)
     if selected_uid:
         sel_el = next((el for el in catalog if el["uid"] == selected_uid), None)
         if sel_el is not None:
@@ -613,11 +627,10 @@ def build_building_3d_model_with_catalog(
                 hx_b, hy_b, hz_b, hi_b, hj_b, hk_b, hex_b, hey_b, hez_b,
                 x0 - pad_hl, y0 - pad_hl, z0 - pad_hl, x1 + pad_hl, y1 + pad_hl, z1 + pad_hl,
             )
-            hl_tr = _make_mesh_trace(hx_b, hy_b, hz_b, hi_b, hj_b, hk_b, "#F43F5E", 0.62, f"🔍 Đang chọn: {sel_el['name']}")
+            hl_tr = _make_mesh_trace(hx_b, hy_b, hz_b, hi_b, hj_b, hk_b, "#F43F5E", 0.65, f"🔍 Đang chọn: {sel_el['name']}", group="highlight")
             if hl_tr is not None:
                 fig.add_trace(hl_tr)
 
-    # Lớp điểm tương tác tâm cấu kiện (Click trực tiếp để bật bảng thông tin chi tiết)
     if catalog:
         fig.add_trace(
             go.Scatter3d(
@@ -626,14 +639,15 @@ def build_building_3d_model_with_catalog(
                 z=[el["cz"] for el in catalog],
                 mode="markers",
                 marker=dict(
-                    size=[8 if el["uid"] == selected_uid else 4.2 for el in catalog],
-                    color=["#F43F5E" if el["uid"] == selected_uid else ("rgba(248,250,252,0.72)" if dark_bg else "rgba(15,23,42,0.58)") for el in catalog],
+                    size=[8 if el["uid"] == selected_uid else 4.5 for el in catalog],
+                    color=["#F43F5E" if el["uid"] == selected_uid else ("rgba(248,250,252,0.78)" if dark_bg else "rgba(15,23,42,0.62)") for el in catalog],
                     line=dict(color="#0F172A" if dark_bg else "#FFFFFF", width=0.8),
                 ),
                 text=[f"{el['name']} — {el['category']}<br>{el['dimensions']}<br>{el['level']}" for el in catalog],
                 customdata=list(range(len(catalog))),
-                hovertemplate="<b>%{text}</b><br><i>🖱️ Click để xem bảng thông tin chi tiết</i><extra></extra>",
+                hovertemplate="<b>%{text}</b><br><i>🖱️ Click để mở bảng thông tin chi tiết</i><extra></extra>",
                 name="🎯 Điểm chọn cấu kiện (Click)",
+                meta={"group": "picker"},
             )
         )
 
@@ -692,6 +706,7 @@ def build_building_3d_model_with_catalog(
                 line=dict(color=lvl_line_c, width=2.2, dash="dash"),
                 showlegend=False,
                 hoverinfo="skip",
+                meta={"group": "levels"},
             )
         )
         fig.add_trace(
@@ -707,6 +722,7 @@ def build_building_3d_model_with_catalog(
                 customdata=[hov for _, _, hov in levels_info],
                 hovertemplate="%{customdata}<extra></extra>",
                 name="Cos cao độ & Tên tầng",
+                meta={"group": "levels"},
             )
         )
 
@@ -724,6 +740,7 @@ def build_building_3d_model_with_catalog(
                 textfont=dict(size=10, color="#94A3B8" if dark_bg else "#475569"),
                 showlegend=False,
                 hoverinfo="skip",
+                meta={"group": "levels"},
             )
         )
 
@@ -739,8 +756,7 @@ def build_building_3d_model_with_catalog(
         ),
         paper_bgcolor=bg_c,
         height=height,
-        margin=dict(l=0, r=0, t=44, b=8),
-        clickmode="event+select",
+        margin=dict(l=0, r=0, t=42, b=6),
         legend=dict(orientation="h", yanchor="bottom", y=0.01, xanchor="center", x=0.5, font=dict(size=10.0, color=txt_c)),
         scene=dict(
             bgcolor=bg_c,
@@ -788,6 +804,269 @@ def plot_building_3d_model(
     return fig
 
 
+def build_interactive_3d_html(
+    fig: go.Figure,
+    catalog: List[Dict[str, Any]],
+    dark_bg: bool = True,
+    chart_height: int = 530,
+) -> str:
+    """Tạo gói HTML/JS tương tác bắt trực tiếp sự kiện plotly_click trên khối 3D (không mất góc xoay)."""
+    fig_json = fig.to_json().replace("</", "<\\/")
+    cat_json = json.dumps(catalog, ensure_ascii=False).replace("</", "<\\/")
+
+    bg = "#0B1120" if dark_bg else "#FFFFFF"
+    card_bg = "#111C33" if dark_bg else "#F8FAFC"
+    border = "#1E293B" if dark_bg else "#CBD5E1"
+    fg = "#F1F5F9" if dark_bg else "#0F172A"
+    muted = "#94A3B8" if dark_bg else "#475569"
+    accent = "#38BDF8" if dark_bg else "#0284C7"
+    hl_bg = "rgba(244, 63, 94, 0.14)" if dark_bg else "rgba(225, 29, 72, 0.08)"
+
+    tpl = """<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js';document.head.appendChild(s);"></script>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 0; background: __BG__; color: __FG__; }
+  .wrap { border: 1px solid __BORDER__; border-radius: 10px; overflow: hidden; background: __BG__; }
+  .top-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 8px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__; font-size: 13px;
+  }
+  .badge { font-weight: 600; color: __ACCENT__; flex: 1 1 280px; }
+  .badge.active { color: #FB7185; }
+  .ctrl { display: flex; align-items: center; gap: 8px; flex: 1 1 280px; justify-content: flex-end; }
+  select {
+    background: __BG__; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
+    padding: 5px 8px; font-size: 12.5px; max-width: 340px; width: 100%;
+  }
+  button {
+    background: __BG__; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
+    padding: 5px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover { border-color: __ACCENT__; color: __ACCENT__; }
+  #plot3d { width: 100%; height: __CH__px; }
+  .info-panel {
+    padding: 12px 14px; background: __CARD_BG__; border-top: 1px solid __BORDER__;
+  }
+  .info-empty { color: __MUTED__; font-size: 13px; padding: 4px 2px; }
+  .info-title {
+    font-size: 14px; font-weight: 700; margin: 0 0 8px 0; padding: 6px 10px;
+    border-radius: 6px; background: __HL_BG__; border-left: 4px solid #F43F5E;
+  }
+  table.prop-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.prop-tbl th, table.prop-tbl td {
+    text-align: left; padding: 6px 10px; border-bottom: 1px solid __BORDER__; vertical-align: top;
+  }
+  table.prop-tbl th { width: 210px; color: __MUTED__; font-weight: 600; }
+  table.prop-tbl tr:last-child th, table.prop-tbl tr:last-child td { border-bottom: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-bar">
+    <div id="liveBadge" class="badge">🖱️ Click trực tiếp vào bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết</div>
+    <div class="ctrl">
+      <select id="elSelect"><option value="">— Chọn nhanh cấu kiện (tổng __N_CAT__ cấu kiện) —</option></select>
+      <button id="btnClear" type="button">🧹 Bỏ chọn</button>
+    </div>
+  </div>
+  <div id="plot3d"></div>
+  <div id="infoPanel" class="info-panel">
+    <div class="info-empty">💡 Hãy bấm chuột trực tiếp lên khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> trên mô hình 3D (hoặc chọn ở danh sách góc trên phải) — cấu kiện sẽ phát sáng đỏ và bảng thông số hiện ngay tại đây mà không làm mất góc xoay.</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const FIG = __FIG_JSON__;
+  const CATALOG = __CAT_JSON__;
+  const BY_UID = {};
+  CATALOG.forEach((el, idx) => { BY_UID[el.uid] = el; });
+
+  const sel = document.getElementById('elSelect');
+  CATALOG.forEach(el => {
+    const opt = document.createElement('option');
+    opt.value = el.uid;
+    opt.textContent = '[' + el.category + '] ' + el.name;
+    sel.appendChild(opt);
+  });
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function makeBoxMesh(bbox) {
+    const pad = 0.03;
+    const x0 = bbox[0] - pad, y0 = bbox[1] - pad, z0 = bbox[2] - pad;
+    const x1 = bbox[3] + pad, y1 = bbox[4] + pad, z1 = bbox[5] + pad;
+    return {
+      x: [x0, x1, x1, x0, x0, x1, x1, x0],
+      y: [y0, y0, y1, y1, y0, y0, y1, y1],
+      z: [z0, z0, z0, z0, z1, z1, z1, z1],
+      i: [0, 0, 4, 4, 0, 0, 2, 2, 0, 0, 1, 1],
+      j: [1, 2, 6, 7, 4, 5, 6, 7, 3, 7, 5, 6],
+      k: [2, 3, 5, 6, 5, 1, 7, 3, 7, 4, 6, 2]
+    };
+  }
+
+  function matchByPoint(pt, grp) {
+    const pool = grp ? CATALOG.filter(e => e.group === grp) : CATALOG;
+    const list = pool.length ? pool : CATALOG;
+    const px = Number(pt.x), py = Number(pt.y), pz = Number(pt.z);
+    if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) return null;
+
+    const tol = 0.12;
+    const inside = [];
+    for (const el of list) {
+      const [x0, y0, z0, x1, y1, z1] = el.bbox;
+      if (px >= x0 - tol && px <= x1 + tol && py >= y0 - tol && py <= y1 + tol && pz >= z0 - tol && pz <= z1 + tol) {
+        const d = Math.hypot(px - el.cx, py - el.cy, pz - el.cz);
+        inside.push({ d, el });
+      }
+    }
+    if (inside.length) {
+      inside.sort((a, b) => a.d - b.d);
+      return inside[0].el;
+    }
+    let best = null, bestD = Infinity;
+    for (const el of list) {
+      const [x0, y0, z0, x1, y1, z1] = el.bbox;
+      const dx = Math.max(x0 - px, 0, px - x1);
+      const dy = Math.max(y0 - py, 0, py - y1);
+      const dz = Math.max(z0 - pz, 0, pz - z1);
+      const d = Math.hypot(dx, dy, dz);
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    const maxD = (grp === 'fnd') ? 4.0 : 1.5;
+    return (best && bestD <= maxD) ? best : null;
+  }
+
+  let gd = null;
+  let hlIdx = -1;
+
+  function renderInfo(el) {
+    const badge = document.getElementById('liveBadge');
+    const panel = document.getElementById('infoPanel');
+    if (!el) {
+      sel.value = '';
+      badge.className = 'badge';
+      badge.textContent = '🖱️ Click trực tiếp vào bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết';
+      panel.innerHTML = '<div class="info-empty">💡 Hãy bấm chuột trực tiếp lên khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> trên mô hình 3D để xem bảng thông số chi tiết.</div>';
+      if (gd && hlIdx >= 0 && window.Plotly) {
+        Plotly.restyle(gd, { x: [[]], y: [[]], z: [[]], i: [[]], j: [[]], k: [[]], showlegend: false }, [hlIdx]);
+      }
+      return;
+    }
+
+    sel.value = el.uid;
+    badge.className = 'badge active';
+    badge.textContent = '🔍 Đang chọn: ' + el.name + '  |  ' + el.category + '  |  ' + el.dimensions;
+    panel.innerHTML =
+      '<div class="info-title">📋 Thông tin chi tiết cấu kiện: ' + esc(el.name) + '</div>' +
+      '<table class="prop-tbl">' +
+      '<tr><th>Tên / Ký hiệu cấu kiện</th><td><b>' + esc(el.name) + '</b></td></tr>' +
+      '<tr><th>Loại cấu kiện</th><td>' + esc(el.category) + '</td></tr>' +
+      '<tr><th>Kích thước hình học</th><td><b>' + esc(el.dimensions) + '</b></td></tr>' +
+      '<tr><th>Vị trí lưới trục / Ô sàn</th><td>' + esc(el.location) + '</td></tr>' +
+      '<tr><th>Tầng / Mặt bằng &amp; Cao độ</th><td>' + esc(el.level) + '</td></tr>' +
+      '<tr><th>Vật liệu thiết kế</th><td>' + esc(el.material) + '</td></tr>' +
+      '<tr><th>Ghi chú kỹ thuật</th><td>' + esc(el.note) + '</td></tr>' +
+      '</table>';
+
+    if (gd && hlIdx >= 0 && window.Plotly) {
+      const m = makeBoxMesh(el.bbox);
+      Plotly.restyle(gd, {
+        x: [m.x], y: [m.y], z: [m.z], i: [m.i], j: [m.j], k: [m.k],
+        name: '🔍 ' + el.name, showlegend: true
+      }, [hlIdx]);
+    }
+  }
+
+  sel.addEventListener('change', function() {
+    renderInfo(BY_UID[sel.value] || null);
+  });
+  document.getElementById('btnClear').addEventListener('click', function() {
+    renderInfo(null);
+  });
+
+  function initPlot() {
+    if (!window.Plotly) {
+      setTimeout(initPlot, 120);
+      return;
+    }
+    gd = document.getElementById('plot3d');
+    const data = (FIG.data || []).slice();
+    data.push({
+      type: 'mesh3d',
+      x: [], y: [], z: [], i: [], j: [], k: [],
+      color: '#F43F5E',
+      opacity: 0.68,
+      flatshading: true,
+      name: '🔍 Đang chọn',
+      showlegend: false,
+      hoverinfo: 'skip',
+      meta: { group: 'highlight' }
+    });
+    hlIdx = data.length - 1;
+
+    const layout = Object.assign({}, FIG.layout || {}, { height: __CH__, autosize: true });
+    Plotly.newPlot(gd, data, layout, { displaylogo: false, responsive: true }).then(function() {
+      gd.on('plotly_click', function(evt) {
+        if (!evt || !evt.points || !evt.points.length) return;
+        let chosen = null;
+        for (const pt of evt.points) {
+          const grp = pt.data && pt.data.meta ? pt.data.meta.group : null;
+          if (grp === 'picker') {
+            const idx = Array.isArray(pt.customdata) ? pt.customdata[0] : pt.customdata;
+            if (typeof idx === 'number' && idx >= 0 && idx < CATALOG.length) {
+              chosen = CATALOG[idx];
+              break;
+            }
+          }
+        }
+        if (!chosen) {
+          for (const pt of evt.points) {
+            const grp = pt.data && pt.data.meta ? pt.data.meta.group : null;
+            if (!grp || grp === 'highlight' || grp === 'levels' || grp === 'wire') continue;
+            chosen = matchByPoint(pt, grp);
+            if (chosen) break;
+          }
+        }
+        if (!chosen && evt.points[0]) {
+          chosen = matchByPoint(evt.points[0], null);
+        }
+        if (chosen) {
+          renderInfo(chosen);
+        }
+      });
+    });
+  }
+  initPlot();
+})();
+</script>
+</body>
+</html>
+"""
+    return (
+        tpl.replace("__BG__", bg)
+        .replace("__CARD_BG__", card_bg)
+        .replace("__BORDER__", border)
+        .replace("__FG__", fg)
+        .replace("__MUTED__", muted)
+        .replace("__ACCENT__", accent)
+        .replace("__HL_BG__", hl_bg)
+        .replace("__CH__", str(int(chart_height)))
+        .replace("__N_CAT__", str(len(catalog)))
+        .replace("__FIG_JSON__", fig_json)
+        .replace("__CAT_JSON__", cat_json)
+    )
+
+
 def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> None:
     """Hộp thu gọn hiển thị Mô hình Kết cấu 3D tương tác & Click trực tiếp cấu kiện xem bảng thông tin."""
     with st.expander("🧊 Xem Mô hình Kết cấu 3D Toàn công trình (BIM-lite — xoay 360° & Click soi cấu kiện)", expanded=False):
@@ -800,9 +1079,7 @@ def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> No
             sh_fn = c5.checkbox("Móng", value=True, key=f"3d_fn_{key_prefix}")
             sh_lv = c6.checkbox("Cos cao độ", value=True, key=f"3d_lv_{key_prefix}")
 
-            sel_state_key = f"3d_selected_uid_{key_prefix}"
-            cur_sel_uid: Optional[str] = st.session_state.get(sel_state_key)
-
+            dark_bg = bool(st.session_state.get("plan_dark_bg", True))
             fig_3d, catalog = build_building_3d_model_with_catalog(
                 info,
                 show_slabs=sh_sl,
@@ -811,87 +1088,8 @@ def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> No
                 show_foundations=sh_fn,
                 show_stairs=sh_st,
                 show_level_markers=sh_lv,
-                dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
-                height=600,
-                selected_uid=cur_sel_uid,
+                dark_bg=dark_bg,
+                height=530,
             )
-
-            st.caption("🖱️ **Mẹo thao tác:** Kéo để xoay 360°, lăn chuột để phóng to/thu nhỏ, **Click trực tiếp vào chấm tâm hoặc khối cấu kiện trên mô hình 3D** để mở bảng thông tin chi tiết bên dưới.")
-
-            try:
-                ev = st.plotly_chart(
-                    fig_3d,
-                    use_container_width=True,
-                    key=f"chart_3d_{key_prefix}",
-                    on_select="rerun",
-                    selection_mode="points",
-                    config={"displaylogo": False},
-                )
-            except TypeError:
-                ev = None
-                st.plotly_chart(
-                    fig_3d,
-                    use_container_width=True,
-                    key=f"chart_3d_{key_prefix}",
-                    config={"displaylogo": False},
-                )
-
-            # Xử lý sự kiện click trực tiếp từ biểu đồ 3D
-            pts = None
-            if ev is not None:
-                sel_obj = getattr(ev, "selection", None)
-                if sel_obj is None and isinstance(ev, dict):
-                    sel_obj = ev.get("selection")
-                if sel_obj is not None:
-                    pts = getattr(sel_obj, "points", None)
-                    if pts is None and isinstance(sel_obj, dict):
-                        pts = sel_obj.get("points")
-
-            if pts:
-                picked = find_clicked_3d_element(catalog, pts[0])
-                if picked is not None and picked["uid"] != cur_sel_uid:
-                    st.session_state[sel_state_key] = picked["uid"]
-                    cur_sel_uid = picked["uid"]
-
-            # Bảng thông tin chi tiết cấu kiện vừa click (kèm bộ lọc tra nhanh đồng bộ)
-            if catalog:
-                cat_map = {el["uid"]: el for el in catalog}
-                if cur_sel_uid not in cat_map:
-                    cur_sel_uid = None
-
-                q1, q2 = st.columns([3.2, 1.0], gap="small")
-                opts_uid = [""] + [el["uid"] for el in catalog]
-                idx_opt = opts_uid.index(cur_sel_uid) if cur_sel_uid in opts_uid else 0
-                with q1:
-                    chosen_uid = st.selectbox(
-                        "🔍 Cấu kiện đang chọn (click trực tiếp trên 3D hoặc chọn nhanh tại đây):",
-                        opts_uid,
-                        index=idx_opt,
-                        format_func=lambda u: "— Hãy click trực tiếp vào một cấu kiện trên mô hình 3D —" if not u else f"[{cat_map[u]['category']}] {cat_map[u]['name']} ({cat_map[u]['level']})",
-                        key=f"3d_pick_sb_{key_prefix}_{cur_sel_uid or 'none'}",
-                    )
-                with q2:
-                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if st.button("🧹 Bỏ chọn", use_container_width=True, key=f"3d_clr_{key_prefix}", disabled=not bool(cur_sel_uid)):
-                        st.session_state[sel_state_key] = None
-                        st.rerun()
-
-                if chosen_uid != (cur_sel_uid or ""):
-                    st.session_state[sel_state_key] = chosen_uid or None
-                    st.rerun()
-
-                active_el = cat_map.get(cur_sel_uid) if cur_sel_uid else None
-                if active_el is not None:
-                    st.markdown(f"#### 📋 Thông tin chi tiết cấu kiện đang chọn: `{active_el['name']}`")
-                    df_info = pd.DataFrame(
-                        [
-                            {"Thuộc tính": "Tên / Ký hiệu cấu kiện", "Thông số chi tiết": active_el["name"]},
-                            {"Thuộc tính": "Loại cấu kiện", "Thông số chi tiết": active_el["category"]},
-                            {"Thuộc tính": "Kích thước hình học", "Thông số chi tiết": active_el["dimensions"]},
-                            {"Thuộc tính": "Vị trí lưới trục / Ô sàn", "Thông số chi tiết": active_el["location"]},
-                            {"Thuộc tính": "Tầng / Mặt bằng & Cao độ", "Thông số chi tiết": active_el["level"]},
-                            {"Thuộc tính": "Vật liệu thiết kế", "Thông số chi tiết": active_el["material"]},
-                            {"Thuộc tính": "Ghi chú kỹ thuật", "Thông số chi tiết": active_el["note"]},
-                        ]
-                    )
-                    st.dataframe(df_info, use_container_width=True, hide_index=True)
+            html_3d = build_interactive_3d_html(fig_3d, catalog, dark_bg=dark_bg, chart_height=530)
+            components.html(html_3d, height=840, scrolling=True)

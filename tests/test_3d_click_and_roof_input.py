@@ -3,6 +3,7 @@
 from models.project_model import ProjectInfo, get_story_slab_level_name
 from ui.components.model_3d_viewer import (
     build_building_3d_model_with_catalog,
+    build_interactive_3d_html,
     find_clicked_3d_element,
 )
 from ui.components.sidebar import STEP_GUIDES, STEPS
@@ -49,3 +50,14 @@ def test_3d_has_ground_slab_t1_and_click_lookup_works_for_all_types():
 def test_step1_guide_explicitly_mentions_5_stories_plus_roof():
     g0 = STEP_GUIDES[STEPS[0]]["goal"]
     assert "Tầng 1, Tầng 2, Tầng 3, Tầng 4, Tầng 5 + Tầng Mái" in g0
+
+
+def test_interactive_3d_html_contains_plotly_click_and_element_catalog():
+    info = ProjectInfo()
+    info.ensure_story_layouts(force_reset=True)
+    fig, catalog = build_building_3d_model_with_catalog(info)
+    html = build_interactive_3d_html(fig, catalog, dark_bg=True, chart_height=530)
+    assert "plotly_click" in html
+    assert "Thông tin chi tiết cấu kiện" in html
+    assert "Sàn nền Tầng 1" in html
+    assert "Tầng Mái" in html
