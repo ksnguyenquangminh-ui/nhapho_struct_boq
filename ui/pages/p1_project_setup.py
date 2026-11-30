@@ -2232,8 +2232,6 @@ def _render_foundation_workspace(
         plotly_cfg=_PLOTLY_CFG,
         render_foundation_inputs_cb=_render_foundation_table_inside_part1,
     )
-    with st.expander("🛠️ Tùy chỉnh nâng cao tọa độ / độ lệch tâm móng đơn lẻ (nếu cần)", expanded=False):
-        render_foundation_plan_editor(info, ver)
     return bool(_fnd_changed_box[0])
 
 
@@ -2596,10 +2594,19 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         edit_col, plot_col = st.columns([1.22, 1.12], gap="medium")
 
         with edit_col:
-            render_zone_header(
-                f"Thiết lập & Chọn Sơ bộ Tiết diện — Dầm–Sàn {slab_lvl_lbl} & Cột {story.name} (tích ✨ Soi để phát sáng trên mặt bằng)",
-                "mixed",
-                "Gộp chung bố trí hình học & chọn kích thước sơ bộ TCVN — thay đổi phản ánh tức thì sang bản vẽ AutoCAD",
+            from ui.components.p1_prelim_guides import render_subtab_header_with_guide
+
+            _sub_hdr_titles = {
+                "col": f"Thiết lập & Chọn Sơ bộ Tiết diện Cột — Đợt cột {story.name} (tích ✨ Soi để phát sáng)",
+                "beam": f"Thiết lập & Chọn Sơ bộ Tiết diện Dầm — {slab_lvl_lbl} (tích ✨ Soi để phát sáng)",
+                "slab": f"Thiết lập & Chọn Sơ bộ Bề dày Sàn — {slab_lvl_lbl} (tích ✨ Soi để phát sáng)",
+                "stair": f"Thiết lập Ô Cầu thang — {slab_lvl_lbl}",
+                "overview_3d": "Tổng hợp Sơ bộ Tiết diện Toàn công trình",
+            }
+            render_subtab_header_with_guide(
+                title=_sub_hdr_titles.get(active_sub_id, f"Thiết lập & Chọn Sơ bộ Tiết diện — {slab_lvl_lbl}"),
+                guide_kind=active_sub_id,
+                ver=ver,
             )
 
             # --- SUB 1: DẦM ---
@@ -2612,6 +2619,29 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 extra_h = [int(b.h_mm) for b in story.beams] + [el.rec_h_mm for el in story_beam_els] + [draft[el.uid][1] for el in story_beam_els]
                 b_opts = _build_str_options([150, 180, 200, 220, 250, 300, 350, 400], extra_b)
                 h_opts = _build_str_options([200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800], extra_h)
+
+                with st.expander("⚡ Gán nhanh tiết diện Dầm tầng này", expanded=False):
+                    gb1, gb2, gb3, gb4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
+                    def_b = str(sug.main_beam_b_mm) if str(sug.main_beam_b_mm) in b_opts else b_opts[0]
+                    def_h = str(sug.main_beam_h_mm) if str(sug.main_beam_h_mm) in h_opts else h_opts[0]
+                    with gb1:
+                        qb_b = st.selectbox("b (mm)", b_opts, index=b_opts.index(def_b), key=f"qb_b_{ver}_{sel_s_idx}")
+                    with gb2:
+                        qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}")
+                    with gb3:
+                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if st.button("⚡ Gán dầm tầng này", use_container_width=True, key=f"qb_ap_{ver}_{sel_s_idx}"):
+                            for el in story_beam_els:
+                                draft[el.uid] = (int(qb_b), int(qb_h))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+                    with gb4:
+                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if st.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qb_rs_{ver}_{sel_s_idx}"):
+                            for el in story_beam_els:
+                                draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
 
                 rows_bm = []
                 for b in story.beams:
@@ -2678,31 +2708,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 if struct_changed:
                     _invalidate_prelim_cache()
 
-                with st.expander("⚡ Gán nhanh tiết diện Dầm tầng này / ➕ Thêm Dầm phụ", expanded=False):
-                    gb1, gb2, gb3, gb4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
-                    def_b = str(sug.main_beam_b_mm) if str(sug.main_beam_b_mm) in b_opts else b_opts[0]
-                    def_h = str(sug.main_beam_h_mm) if str(sug.main_beam_h_mm) in h_opts else h_opts[0]
-                    with gb1:
-                        qb_b = st.selectbox("b (mm)", b_opts, index=b_opts.index(def_b), key=f"qb_b_{ver}_{sel_s_idx}")
-                    with gb2:
-                        qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}")
-                    with gb3:
-                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if st.button("⚡ Gán dầm tầng này", use_container_width=True, key=f"qb_ap_{ver}_{sel_s_idx}"):
-                            for el in story_beam_els:
-                                draft[el.uid] = (int(qb_b), int(qb_h))
-                            st.session_state.prelim_reset_rev += 1
-                            st.rerun()
-                    with gb4:
-                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if st.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qb_rs_{ver}_{sel_s_idx}"):
-                            for el in story_beam_els:
-                                draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
-                            st.session_state.prelim_reset_rev += 1
-                            st.rerun()
-
-                    st.divider()
-                    st.markdown("**➕ Thêm / Xóa Dầm phụ trên tầng này**")
+                with st.expander("➕ Thêm / Xóa Dầm phụ trên tầng này", expanded=False):
                     sb1, sb2 = st.columns(2, gap="small")
                     with sb1:
                         sel_bay_i = st.selectbox("✍️ Ô sàn đặt dầm phụ:", range(len(bay_choices)), format_func=lambda i: bay_choices[i][2], key=f"sb_bay_{ver}_{sel_s_idx}")
@@ -2757,6 +2763,23 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     [80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250],
                     [el.rec_h_mm for el in story_slab_els] + [draft[el.uid][1] for el in story_slab_els],
                 )
+
+                with st.expander("⚡ Gán nhanh chiều dày cho tất cả ô sàn tầng này", expanded=False):
+                    qs1, qs2, qs3 = st.columns([1.0, 1.3, 1.3], gap="small")
+                    def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
+                    qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}")
+                    qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    if qs2.button("⚡ Gán sàn tầng này", use_container_width=True, key=f"qs_ap_{ver}_{sel_s_idx}"):
+                        for el in story_slab_els:
+                            draft[el.uid] = (0, int(qs_h))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
+                    qs3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    if qs3.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qs_rs_{ver}_{sel_s_idx}"):
+                        for el in story_slab_els:
+                            draft[el.uid] = (0, int(el.rec_h_mm))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
 
                 st.markdown(f"**1. Ban công / Ô văng — {slab_lvl_lbl}**")
                 bc1, bc2 = st.columns(2, gap="small")
@@ -2865,22 +2888,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     _invalidate_prelim_cache()
                     st.rerun()
 
-                with st.expander("⚡ Gán nhanh chiều dày cho tất cả ô sàn tầng này", expanded=False):
-                    qs1, qs2, qs3 = st.columns([1.0, 1.3, 1.3], gap="small")
-                    def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
-                    qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}")
-                    qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if qs2.button("⚡ Gán sàn tầng này", use_container_width=True, key=f"qs_ap_{ver}_{sel_s_idx}"):
-                        for el in story_slab_els:
-                            draft[el.uid] = (0, int(qs_h))
-                        st.session_state.prelim_reset_rev += 1
-                        st.rerun()
-                    qs3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if qs3.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qs_rs_{ver}_{sel_s_idx}"):
-                        for el in story_slab_els:
-                            draft[el.uid] = (0, int(el.rec_h_mm))
-                        st.session_state.prelim_reset_rev += 1
-                        st.rerun()
 
             # --- SUB 3: CỘT ---
             elif active_sub == sub_opts[2]:
@@ -2914,6 +2921,25 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         )
 
                 if col_rows:
+                    with st.expander(f"⚡ Gán nhanh tiết diện cho {len(col_el_list)} cột của {story.name}", expanded=False):
+                        qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
+                        def_cb = str(sug.col_b_mm) if str(sug.col_b_mm) in cb_opts else cb_opts[0]
+                        def_ch = str(sug.col_h_mm) if str(sug.col_h_mm) in ch_opts else ch_opts[0]
+                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{sel_s_idx}")
+                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{sel_s_idx}")
+                        qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if qc3.button("⚡ Gán cột tầng này", use_container_width=True, key=f"qc_ap_{ver}_{sel_s_idx}"):
+                            for _, el_c in col_el_list:
+                                draft[el_c.uid] = (int(qc_b), int(qc_h))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+                        qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if qc4.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qc_rs_{ver}_{sel_s_idx}"):
+                            for _, el_c in col_el_list:
+                                draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+
                     edited_cols = st.data_editor(
                         pd.DataFrame(col_rows),
                         use_container_width=True,
@@ -2938,25 +2964,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             draft[el_c.uid] = (nb, nh)
                             any_draft_changed = True
                     st.session_state[hl_col_key] = new_hl_cols
-
-                    with st.expander(f"⚡ Gán nhanh tiết diện cho {len(col_el_list)} cột của {story.name}", expanded=False):
-                        qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
-                        def_cb = str(sug.col_b_mm) if str(sug.col_b_mm) in cb_opts else cb_opts[0]
-                        def_ch = str(sug.col_h_mm) if str(sug.col_h_mm) in ch_opts else ch_opts[0]
-                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{sel_s_idx}")
-                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{sel_s_idx}")
-                        qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if qc3.button("⚡ Gán cột tầng này", use_container_width=True, key=f"qc_ap_{ver}_{sel_s_idx}"):
-                            for _, el_c in col_el_list:
-                                draft[el_c.uid] = (int(qc_b), int(qc_h))
-                            st.session_state.prelim_reset_rev += 1
-                            st.rerun()
-                        qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if qc4.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qc_rs_{ver}_{sel_s_idx}"):
-                            for _, el_c in col_el_list:
-                                draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
-                            st.session_state.prelim_reset_rev += 1
-                            st.rerun()
 
             # --- SUB 4: CẦU THANG (ĐA DẠNG 5 LOẠI & ĐỒNG BỘ 2 CHIỀU VỚI BƯỚC 4) ---
             elif active_sub == sub_opts[3]:

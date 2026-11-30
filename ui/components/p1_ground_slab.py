@@ -125,6 +125,26 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
         key=f"gslab_sys_{ver}",
     )
 
+    with st.expander("⚡ Gán nhanh bề dày cho tất cả ô Sàn Tầng 1", expanded=False):
+        q1, q2 = st.columns([1.1, 1.3], gap="small")
+        with q1:
+            q_h = int(
+                st.selectbox(
+                    "Bề dày h (mm):",
+                    [80, 100, 110, 120, 130, 140, 150, 160, 180, 200],
+                    index=1,
+                    key=f"gslab_qh_{ver}",
+                )
+            )
+        with q2:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", use_container_width=True):
+                cfg["default_h_mm"] = q_h
+                for kb in list(cfg["bay_thickness_mm"].keys()):
+                    cfg["bay_thickness_mm"][kb] = q_h
+                st.session_state[rev_key] = g_rev + 1
+                st.rerun()
+
     st.markdown("**2. Ô Sàn mặt bằng — Sàn Tầng 1 (chọn trạng thái & bề dày h)**")
     rows = []
     bay_keys: List[str] = []
@@ -172,25 +192,6 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             cfg["bay_modes"][kb] = str(row["Trạng thái"] or "Sàn chính")
             cfg["bay_thickness_mm"][kb] = int(row["Dày h (mm)"] or 100)
 
-    with st.expander("⚡ Gán nhanh bề dày cho tất cả ô Sàn Tầng 1", expanded=False):
-        q1, q2 = st.columns([1.1, 1.3], gap="small")
-        with q1:
-            q_h = int(
-                st.selectbox(
-                    "Bề dày h (mm):",
-                    [80, 100, 110, 120, 130, 140, 150, 160, 180, 200],
-                    index=1,
-                    key=f"gslab_qh_{ver}",
-                )
-            )
-        with q2:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", use_container_width=True):
-                cfg["default_h_mm"] = q_h
-                for kb in bay_keys:
-                    cfg["bay_thickness_mm"][kb] = q_h
-                st.session_state[rev_key] = g_rev + 1
-                st.rerun()
 
 
 def plot_ground_slab_plan_2d(info: ProjectInfo, height: int = 580) -> go.Figure:
