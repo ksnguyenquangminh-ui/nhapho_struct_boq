@@ -94,6 +94,16 @@ def parse_stirrup_label(label: str, default_d: int = 8, default_s1: int = 100, d
     return default_d, default_s1, default_s2
 
 
+def parse_bars_label(label: str, default_n: int = 2, default_d: int = 16) -> Tuple[int, int, int, int]:
+    """Tach (n1, d1, n2, d2) tu nhan kieu '2Ø16 + 2Ø16' hoac '4Ø18'."""
+    matches = re.findall(r"(\d+)\s*[ØøΦφϕdD]\s*(\d+)", str(label or ""))
+    if len(matches) >= 2:
+        return int(matches[0][0]), int(matches[0][1]), int(matches[1][0]), int(matches[1][1])
+    if len(matches) == 1:
+        return int(matches[0][0]), int(matches[0][1]), 0, 0
+    return int(default_n), int(default_d), 0, 0
+
+
 def format_beam_bars_label(main_cnt: int, main_d: int, add_cnt: int = 0, add_d: int = 0) -> str:
     base = f"{int(main_cnt)}Ø{int(main_d)}"
     if int(add_cnt) > 0 and int(add_d) > 0:

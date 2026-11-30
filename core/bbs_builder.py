@@ -1,4 +1,4 @@
-﻿"""
+"""
 Sinh Bảng thống kê chi tiết Cốt thép theo từng Số hiệu (SH1, SH2...) đồng bộ toàn công trình:
 - Ưu tiên lấy đúng cốt thép người dùng tự chọn ở Bước 4; cấu kiện nào chưa chọn thì lấy theo mặc định hệ thống.
 - Xuất file Excel riêng gồm 3 sheet: Thống kê Số hiệu (BBS), Tổng hợp đặt hàng & Detail Cắt thép 11.7m.
@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Tuple
 
 import pandas as pd
 
-from core.design.rebar_verifier import parse_bars_label, parse_mesh_label, parse_stirrup_label
+from core.design.rebar_user_check import parse_bars_label, parse_mesh_label, parse_stirrup_label
 from core.rebar_bbs_cutting import (
     RebarMarkItem,
     build_bbs_table_rows,
