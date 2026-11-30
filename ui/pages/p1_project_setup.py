@@ -2157,25 +2157,29 @@ def _render_foundation_workspace(
                 with st.container(border=True):
                     _render_tcvn10304_pile_guide(soil.pile_section_mm, soil.quick_pile_capacity_kN)
 
-    # Cấu hình Hệ Giằng móng / Đà kiềng (Cốt ±0.00) đồng bộ cho Móng cọc ép, Móng đơn & Móng băng
+    # Cấu hình Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) đồng bộ cho Móng cọc ép, Móng đơn & Móng băng
     with st.container(border=True):
-        st.markdown("**🧱 Cấu hình Hệ Giằng móng / Đà kiềng tại Tầng 1 (Cốt ±0.00 — đồng bộ FEM, Thép, BOQ/BBS & 3D)**")
+        from models.project_model import TIE_BEAM_PLACEMENT_OPTIONS, get_tie_beam_role_meta
+
+        st.markdown("**🧱 Cấu hình Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) — đồng bộ FEM, Tự giải thép Bước 4, BOQ/BBS & 3D**")
+        cur_place = str(getattr(soil, "tie_beam_placement", TIE_BEAM_PLACEMENT_OPTIONS[0]) or TIE_BEAM_PLACEMENT_OPTIONS[0])
+        if cur_place not in TIE_BEAM_PLACEMENT_OPTIONS:
+            cur_place = TIE_BEAM_PLACEMENT_OPTIONS[0]
         old_dk_cfg = (
             bool(getattr(soil, "tie_beam_enabled", True)),
+            cur_place,
             int(getattr(soil, "tie_beam_b_mm", 200) or 200),
             int(getattr(soil, "tie_beam_h_mm", 350) or 350),
             float(getattr(soil, "foundation_neck_height_m", 1.0) or 0.0),
             float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
-            int(getattr(soil, "tie_beam_rebar_diam_mm", 16) or 16),
-            int(getattr(soil, "tie_beam_rebar_count", 4) or 4),
         )
-        dk_c1, dk_c2, dk_c3, dk_c4, dk_c5 = st.columns([0.95, 0.9, 0.9, 1.05, 1.2], gap="small")
+        dk_c1, dk_c2, dk_c3, dk_c4, dk_c5 = st.columns([0.95, 1.45, 0.78, 0.78, 1.04], gap="small")
         with dk_c1:
             soil.tie_beam_enabled = st.checkbox(
                 "✍️ Bố trí giằng móng",
                 value=bool(getattr(soil, "tie_beam_enabled", True)),
                 key=f"soil_dk_en_{ver}",
-                help="Giằng liên kết đầu đài cọc / chân cột Tầng 1 ở cốt ±0.00, chịu tường tầng trệt & giảm lệch tâm móng.",
+                help="Bật hệ giằng liên kết các đài cọc / móng và/hoặc đà kiềng đỡ tường tầng 1.",
             )
             soil.foundation_neck_height_m = float(
                 st.number_input(
@@ -2188,6 +2192,21 @@ def _render_foundation_workspace(
                     help="Khoảng cách từ mặt trên đài cọc/móng lên cốt ±0.00 Tầng 1.",
                 )
             )
+        with dk_c2:
+            soil.tie_beam_placement = str(
+                st.selectbox(
+                    "✍️ Loại & Cao trình hệ giằng",
+                    TIE_BEAM_PLACEMENT_OPTIONS,
+                    index=TIE_BEAM_PLACEMENT_OPTIONS.index(cur_place),
+                    disabled=not soil.tie_beam_enabled,
+                    key=f"soil_dk_place_{ver}",
+                    help=(
+                        "• Giằng móng (GM): nằm ngay cốt đỉnh đài/móng (-H_cổ), nối cứng các đài cọc, khử lệch tâm móng biên & chống dịch chuyển ngang.\n"
+                        "• Đà kiềng (ĐK): nằm tại cốt nền Tầng 1 (±0.00) trên đỉnh cổ cột, chuyên đỡ tường xây tầng trệt.\n"
+                        "• Cả hai: bố trí đủ Giằng móng nối đài ở -H_cổ và Đà kiềng đỡ tường ở ±0.00."
+                    ),
+                )
+            )
         dk_b_opts = [150, 200, 220, 250, 300, 350]
         dk_h_opts = [250, 300, 350, 400, 450, 500, 600]
         cur_dk_b = int(getattr(soil, "tie_beam_b_mm", 200) or 200)
@@ -2196,27 +2215,27 @@ def _render_foundation_workspace(
             dk_b_opts = sorted(dk_b_opts + [cur_dk_b])
         if cur_dk_h not in dk_h_opts:
             dk_h_opts = sorted(dk_h_opts + [cur_dk_h])
-        with dk_c2:
+        with dk_c3:
             soil.tie_beam_b_mm = int(
                 st.selectbox(
-                    "✍️ Rộng giằng b (mm)",
+                    "✍️ Rộng b (mm)",
                     dk_b_opts,
                     index=dk_b_opts.index(cur_dk_b),
                     disabled=not soil.tie_beam_enabled,
                     key=f"soil_dk_b_{ver}",
                 )
             )
-        with dk_c3:
+        with dk_c4:
             soil.tie_beam_h_mm = int(
                 st.selectbox(
-                    "✍️ Cao giằng h (mm)",
+                    "✍️ Cao h (mm)",
                     dk_h_opts,
                     index=dk_h_opts.index(cur_dk_h),
                     disabled=not soil.tie_beam_enabled,
                     key=f"soil_dk_h_{ver}",
                 )
             )
-        with dk_c4:
+        with dk_c5:
             soil.tie_beam_wall_load_kN_m = float(
                 st.number_input(
                     "✍️ Tải tường lên giằng (kN/m)",
@@ -2226,55 +2245,31 @@ def _render_foundation_workspace(
                     0.5,
                     disabled=not soil.tie_beam_enabled,
                     key=f"soil_dk_wl_{ver}",
-                    help="Tải tường xây tầng 1 đè trực tiếp lên giằng móng (TC, ví dụ tường 100 cao 3.5m ≈ 7 kN/m; để 0 nếu chỉ tính TLBT giằng).",
+                    help="Tải tường xây tầng 1 đè trực tiếp lên giằng/đà kiềng (TC, ví dụ tường 100 cao 3.5m ≈ 7 kN/m; để 0 nếu chỉ tính TLBT giằng).",
                 )
             )
-        with dk_c5:
-            dk_d_opts = [14, 16, 18, 20, 22]
-            cur_dk_d = int(getattr(soil, "tie_beam_rebar_diam_mm", 16) or 16)
-            if cur_dk_d not in dk_d_opts:
-                dk_d_opts = sorted(dk_d_opts + [cur_dk_d])
-            dc_a, dc_b = st.columns(2, gap="small")
-            with dc_a:
-                cur_cnt = int(getattr(soil, "tie_beam_rebar_count", 4) or 4)
-                soil.tie_beam_rebar_count = int(
-                    st.selectbox(
-                        "✍️ Số thanh",
-                        [4, 6, 8],
-                        index=[4, 6, 8].index(cur_cnt) if cur_cnt in (4, 6, 8) else 0,
-                        disabled=not soil.tie_beam_enabled,
-                        key=f"soil_dk_cnt_{ver}",
-                    )
-                )
-            with dc_b:
-                soil.tie_beam_rebar_diam_mm = int(
-                    st.selectbox(
-                        "✍️ Đường kính",
-                        dk_d_opts,
-                        index=dk_d_opts.index(cur_dk_d),
-                        format_func=lambda d: f"Ø{d}",
-                        disabled=not soil.tie_beam_enabled,
-                        key=f"soil_dk_diam_{ver}",
-                    )
-                )
+        _tb_meta = get_tie_beam_role_meta(info)
+        st.caption(
+            f"🤖 **{_tb_meta['display_name']} ({soil.tie_beam_b_mm}×{soil.tie_beam_h_mm} mm)** — {_tb_meta['level_desc']}. "
+            "Cốt thép không nhập tay ở Bước 1 mà được **tự động tính từ nội lực FEM khung 2D + lực giằng đài cọc ở Bước 3–4 (TCVN 5574:2018)**."
+        )
         if isinstance(getattr(soil, "foundation_layout", None), dict):
             soil.foundation_layout["show_tie_beams"] = bool(soil.tie_beam_enabled)
             soil.foundation_layout["tie_beam_b_mm"] = int(soil.tie_beam_b_mm)
             soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
+            soil.foundation_layout["tie_beam_label"] = _tb_meta["plan_label"]
+            soil.foundation_layout["tie_beam_placement"] = _tb_meta["placement"]
         _boq_s = st.session_state.get("boq_settings")
         if _boq_s is not None:
             _boq_s.tie_beam_b_mm = int(soil.tie_beam_b_mm)
             _boq_s.tie_beam_h_mm = int(soil.tie_beam_h_mm)
-            _boq_s.tie_beam_rebar_count = int(soil.tie_beam_rebar_count)
-            _boq_s.tie_beam_rebar_diam_mm = int(soil.tie_beam_rebar_diam_mm)
         new_dk_cfg = (
             bool(soil.tie_beam_enabled),
+            str(soil.tie_beam_placement),
             int(soil.tie_beam_b_mm),
             int(soil.tie_beam_h_mm),
             float(soil.foundation_neck_height_m),
             float(soil.tie_beam_wall_load_kN_m),
-            int(soil.tie_beam_rebar_diam_mm),
-            int(soil.tie_beam_rebar_count),
         )
         if new_dk_cfg != old_dk_cfg:
             _invalidate_prelim_cache()
@@ -2564,27 +2559,39 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             with c_c:
                 soil.foundation_neck_height_m = float(st.number_input("✍️ Cao cổ móng (m)", 0.0, 3.0, float(getattr(soil, "foundation_neck_height_m", 1.0) or 0.0), 0.1, key=f"p1_t1_neck_h_{ver}"))
 
-            c_d, c_e, c_f = st.columns(3, gap="small")
+            from models.project_model import TIE_BEAM_PLACEMENT_OPTIONS, get_tie_beam_role_meta
+
+            cur_p_t1 = str(getattr(soil, "tie_beam_placement", TIE_BEAM_PLACEMENT_OPTIONS[0]) or TIE_BEAM_PLACEMENT_OPTIONS[0])
+            if cur_p_t1 not in TIE_BEAM_PLACEMENT_OPTIONS:
+                cur_p_t1 = TIE_BEAM_PLACEMENT_OPTIONS[0]
+            c_d, c_e = st.columns([1.0, 1.4], gap="small")
             with c_d:
                 soil.tie_beam_wall_load_kN_m = float(st.number_input("✍️ Tải tường lên giằng (kN/m)", 0.0, 35.0, float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0), 0.5, disabled=not soil.tie_beam_enabled, key=f"p1_t1_dk_wl_{ver}"))
             with c_e:
-                cur_c_t1 = int(getattr(soil, "tie_beam_rebar_count", 4) or 4)
-                soil.tie_beam_rebar_count = int(st.selectbox("✍️ Số thanh dọc", [4, 6, 8], index=[4, 6, 8].index(cur_c_t1) if cur_c_t1 in (4, 6, 8) else 0, disabled=not soil.tie_beam_enabled, key=f"p1_t1_dk_cnt_{ver}"))
-            with c_f:
-                dk_d_o = sorted({14, 16, 18, 20, 22, int(getattr(soil, "tie_beam_rebar_diam_mm", 16) or 16)})
-                soil.tie_beam_rebar_diam_mm = int(st.selectbox("✍️ Đường kính", dk_d_o, index=dk_d_o.index(int(getattr(soil, "tie_beam_rebar_diam_mm", 16) or 16)), format_func=lambda d: f"Ø{d}", disabled=not soil.tie_beam_enabled, key=f"p1_t1_dk_d_{ver}"))
+                soil.tie_beam_placement = str(
+                    st.selectbox(
+                        "✍️ Loại & Cao trình hệ giằng",
+                        TIE_BEAM_PLACEMENT_OPTIONS,
+                        index=TIE_BEAM_PLACEMENT_OPTIONS.index(cur_p_t1),
+                        disabled=not soil.tie_beam_enabled,
+                        key=f"p1_t1_dk_place_{ver}",
+                    )
+                )
 
+            _tb_meta_t1 = get_tie_beam_role_meta(info)
             if isinstance(getattr(soil, "foundation_layout", None), dict):
                 soil.foundation_layout["show_tie_beams"] = bool(soil.tie_beam_enabled)
                 soil.foundation_layout["tie_beam_b_mm"] = int(soil.tie_beam_b_mm)
                 soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
+                soil.foundation_layout["tie_beam_label"] = _tb_meta_t1["plan_label"]
+                soil.foundation_layout["tie_beam_placement"] = _tb_meta_t1["placement"]
 
             tot_dk_x = len(info.grid.y_labels) * info.grid.total_width_m
             tot_dk_y = len(info.grid.x_labels) * info.grid.total_length_m
             st.info(
-                f"📌 **Tầng 1 (Cốt ±0.00):** Đà kiềng / Giằng móng **{soil.tie_beam_b_mm}×{soil.tie_beam_h_mm} mm** "
+                f"📌 **{_tb_meta_t1['display_name']} ({soil.tie_beam_b_mm}×{soil.tie_beam_h_mm} mm)** — {_tb_meta_t1['level_desc']} "
                 f"| Tổng dài phương X: **{tot_dk_x:.1f} m** • phương Y: **{tot_dk_y:.1f} m** "
-                f"| Thép sơ bộ: **{soil.tie_beam_rebar_count}Ø{soil.tie_beam_rebar_diam_mm}** (tính toán nội lực FEM & thép chi tiết tại Bước 3–4)."
+                "| 🤖 Cốt thép được tự động giải từ nội lực FEM & lực giằng đài cọc tại Bước 3–4."
             )
         with dk_r:
             render_zone_header("Bản vẽ Mặt bằng Tầng 1 — Hệ Đà kiềng / Giằng móng CAD (±0.00)", "auto")

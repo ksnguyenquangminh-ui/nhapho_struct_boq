@@ -282,8 +282,9 @@ class SoilConfig:
     quick_pile_capacity_kN: float = 400.0
     soil_layers: List[Dict[str, Any]] = field(default_factory=list)
     foundation_layout: Dict[str, Any] = field(default_factory=dict)
-    # Thông số Hệ Giằng móng / Đà kiềng tại cốt ±0.00 (đồng bộ Tab 1 -> Tab 6)
+    # Thông số Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) đồng bộ Tab 1 -> Tab 6
     tie_beam_enabled: bool = True
+    tie_beam_placement: str = "Giằng móng (đỉnh đài/móng)"
     tie_beam_b_mm: int = 200
     tie_beam_h_mm: int = 350
     tie_beam_wall_load_kN_m: float = 0.0
@@ -998,3 +999,54 @@ def get_effective_tie_beam_dims(info: "ProjectInfo") -> Tuple[int, int]:
             if lb >= 150 and lh >= 200 and (lb != 200 or lh != 400):
                 b_mm, h_mm = lb, lh
     return max(150, b_mm), max(200, h_mm)
+
+
+TIE_BEAM_PLACEMENT_OPTIONS: List[str] = [
+    "Giằng móng (đỉnh đài/móng)",
+    "Đà kiềng (cốt ±0.00)",
+    "Cả hai (Giằng móng đỉnh đài + Đà kiềng ±0.00)",
+]
+
+
+def get_tie_beam_role_meta(info: "ProjectInfo") -> Dict[str, Any]:
+    """Phân tách rõ vai trò & cao độ Giằng móng (đỉnh đài/móng) vs Đà kiềng (cốt ±0.00)."""
+    soil = getattr(info, "soil", None)
+    enabled = bool(getattr(soil, "tie_beam_enabled", True)) if soil is not None else True
+    neck_h = max(0.0, float(getattr(soil, "foundation_neck_height_m", 1.0) or 0.0)) if soil is not None else 0.0
+    raw_place = str(getattr(soil, "tie_beam_placement", "") or "").strip() if soil is not None else ""
+    if raw_place not in TIE_BEAM_PLACEMENT_OPTIONS:
+        raw_place = TIE_BEAM_PLACEMENT_OPTIONS[0]
+
+    has_gm = enabled and (raw_place.startswith("Giằng móng") or raw_place.startswith("Cả hai"))
+    has_dk = enabled and (raw_place.startswith("Đà kiềng") or raw_place.startswith("Cả hai"))
+    if enabled and neck_h <= 1e-4:
+        # Khi không có cổ móng (đỉnh đài nằm ngay sát cốt ±0.00), giằng móng kiêm đà kiềng
+        has_gm = True
+        has_dk = False
+
+    if has_gm and has_dk:
+        short_code = "GM+ĐK"
+        display_name = "Giằng móng + Đà kiềng"
+        plan_label = "Giằng móng"
+        level_desc = f"Giằng móng đỉnh đài (-{neck_h:.2f}m) + Đà kiềng (±0.00m)"
+    elif has_gm:
+        short_code = "GM"
+        display_name = "Giằng móng"
+        plan_label = "Giằng móng"
+        level_desc = f"Cốt đỉnh đài/móng (-{neck_h:.2f}m)" if neck_h > 1e-4 else "Cốt đỉnh đài/móng (±0.00m)"
+    else:
+        short_code = "ĐK"
+        display_name = "Đà kiềng"
+        plan_label = "Đà kiềng"
+        level_desc = "Cốt nền Tầng 1 (±0.00m)"
+
+    return {
+        "enabled": enabled,
+        "placement": raw_place,
+        "has_foundation_tie": has_gm,
+        "has_ground_tie": has_dk,
+        "short_code": short_code,
+        "display_name": display_name,
+        "plan_label": plan_label,
+        "level_desc": level_desc,
+    }

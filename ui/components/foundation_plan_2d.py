@@ -878,7 +878,7 @@ def plot_foundation_plan_2d(
                 y=[None],
                 mode="lines",
                 line=dict(color=tie_line, width=2, dash="dash"),
-                name=f"Đà kiềng {int(layout.get('tie_beam_b_mm', 200))}×{int(layout.get('tie_beam_h_mm', 400))}",
+                name=f"{str(layout.get('tie_beam_label') or ('Giằng móng' if str(getattr(info.soil, 'tie_beam_placement', 'Giằng móng (đỉnh đài/móng)')).startswith(('Giằng móng', 'Cả hai')) else 'Đà kiềng'))} {int(layout.get('tie_beam_b_mm', 200))}×{int(layout.get('tie_beam_h_mm', 400))}",
             )
         )
     if show_boundary:

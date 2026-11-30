@@ -1718,32 +1718,37 @@ def _render_foundation_subtab() -> None:
             st.markdown(build_foundation_calc_memo(info, results.foundation_results[sel_fi]))
         render_foundation_settlement_and_strap_panel(info, st.session_state.results, results.foundation_results[sel_fi], st.session_state.get("project_version", 0))
 
-    # --- THIẾT KẾ CỐT THÉP HỆ GIẰNG MÓNG / ĐÀ KIỀNG (TẦNG 1 — CỐT ±0.00) ---
+    # --- THIẾT KẾ CỐT THÉP HỆ GIẰNG MÓNG / ĐÀ KIỀNG (TỰ ĐỘNG TỪ NỘI LỰC FEM + LỰC GIẰNG ĐÀI) ---
+    from models.project_model import get_tie_beam_role_meta
+
+    _tb_meta_p4 = get_tie_beam_role_meta(info)
     _dk_fnd_list = getattr(results, "tie_beam_results", None) or []
     st.divider()
     render_zone_header(
-        f"🧱 Thiết kế Cốt thép Hệ Giằng móng / Đà kiềng (Tầng 1 — Cốt ±0.00 | {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm)",
+        f"🧱 Thiết kế Cốt thép {_tb_meta_p4['display_name']} ({_tb_meta_p4['level_desc']} | {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm)",
         "auto",
-        "Tính toán trực tiếp từ nội lực FEM khung phẳng Tầng 1 (uốn, cắt, cấu tạo TCVN 5574:2018) — đồng bộ 100% sang BOQ, BBS 11.7m, 3D & Hồ sơ Word/DXF.",
+        "Giải cốt thép hoàn toàn tự động từ nội lực FEM khung 2D (uốn, cắt) kết hợp lực kéo giằng đài cọc N_tie = max(|V_chân|, 0.10·N_max) theo TCVN 5574:2018 — đồng bộ sang BOQ, BBS 11.7m, 3D & Word/DXF.",
     )
     if _dk_fnd_list:
         _dk_f_fail = sum(1 for x in _dk_fnd_list if "KHÔNG ĐẠT" in str(x.get("overall_status", "")).upper())
         dk_m1, dk_m2, dk_m3, dk_m4 = st.columns(4, gap="small")
-        dk_m1.metric("🤖 Số đoạn giằng móng", f"{len(_dk_fnd_list)} đoạn", f"Tiết diện {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm")
+        dk_m1.metric(f"🤖 Số đoạn {_tb_meta_p4['display_name']}", f"{len(_dk_fnd_list)} đoạn", f"Tiết diện {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm")
         dk_m2.metric("🤖 Trạng thái kiểm tra", "✅ 100% ĐẠT" if _dk_f_fail == 0 else f"❌ {_dk_f_fail} KHÔNG ĐẠT", "TCVN 5574:2018")
         _max_m_dk = max((max(float(x.get("M_left_neg_kNm", 0.0)), float(x.get("M_mid_pos_kNm", 0.0)), float(x.get("M_right_neg_kNm", 0.0))) for x in _dk_fnd_list), default=0.0)
-        _max_v_dk = max((float(x.get("V_max_kN", 0.0)) for x in _dk_fnd_list), default=0.0)
-        dk_m3.metric("🤖 Mô-men max giằng", f"{_max_m_dk:.1f} kNm", "Nội lực FEM cốt ±0.00")
-        dk_m4.metric("🤖 Lực cắt max giằng", f"{_max_v_dk:.1f} kN", f"Cao cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m")
+        _max_n_dk = max((float(x.get("N_tie_kN", 0.0) or 0.0) for x in _dk_fnd_list), default=0.0)
+        dk_m3.metric("🤖 Mô-men max", f"{_max_m_dk:.1f} kNm", _tb_meta_p4["level_desc"])
+        dk_m4.metric("🤖 Lực kéo giằng max", f"{_max_n_dk:.1f} kN", f"Cao cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m")
 
         df_dk_fnd = pd.DataFrame(
             [
                 {
                     "🤖 Ký hiệu": x["beam_id"],
+                    "🤖 Loại": x.get("beam_type", _tb_meta_p4["display_name"]),
                     "🤖 Trục": x.get("axis_label", ""),
                     "🤖 Nhịp L (m)": x["span_m"],
                     "🤖 b×h (mm)": f"{x['b_mm']}×{x['h_mm']}",
                     "🤖 M⁻ gối / M⁺ nhịp (kNm)": f"{max(float(x.get('M_left_neg_kNm', 0)), float(x.get('M_right_neg_kNm', 0))):.1f} / {float(x.get('M_mid_pos_kNm', 0)):.1f}",
+                    "🤖 N_giằng (kN)": f"{float(x.get('N_tie_kN', 0.0) or 0.0):.1f}",
                     "🤖 Thép gối trái": x["top_left"]["rebar_label"],
                     "🤖 Thép nhịp dưới": x["bot_mid"]["rebar_label"],
                     "🤖 Thép gối phải": x["top_right"]["rebar_label"],
@@ -2107,17 +2112,45 @@ def design_neck_columns_and_tie_beams(
             rec["sync_note"] = "Theo nội lực Cổ móng"
         neck_results.append(rec)
 
+    from config.materials import get_rebar
+    from models.project_model import get_tie_beam_role_meta
+
+    tb_meta = get_tie_beam_role_meta(info)
+    rb_mat = get_rebar(info.materials.main_rebar_grade)
+    Rs_tie = max(210.0, float(getattr(rb_mat, "Rs_MPa", getattr(rb_mat, "Rs", 350.0))))
+
+    # Tra phản lực chân cột FEM để tính lực giằng dọc trục đài cọc N_tie = max(|V_chân|, 0.10*N_max)
+    sup_envs = list(getattr(full_res, "all_support_envelopes", None) or [])
+    max_sup_N = max((float(getattr(s, "N_max_kN", 0.0) or 0.0) for s in sup_envs), default=0.0)
+    max_sup_V = max((abs(float(getattr(s, "V_max_kN", 0.0) or 0.0)) for s in sup_envs), default=0.0)
+    max_sup_M = max((abs(float(getattr(s, "M_max_kNm", 0.0) or 0.0)) for s in sup_envs), default=0.0)
+
     tie_results: List[Dict[str, Any]] = []
+    best_cnt_sol, best_d_sol = 4, 16
     for dk_env in getattr(full_res, "all_tie_beam_envelopes", None) or []:
+        ax_txt = str(getattr(dk_env, "axis_label", "") or "")
+        ax_tok = ax_txt.replace("Trục", "").strip()
+        rel_sups = [s for s in sup_envs if ax_tok and ax_tok in str(getattr(s, "axis_label", "")).split("-")]
+        n_ref = max((float(getattr(s, "N_max_kN", 0.0) or 0.0) for s in rel_sups), default=max_sup_N)
+        v_ref = max((abs(float(getattr(s, "V_max_kN", 0.0) or 0.0)) for s in rel_sups), default=max_sup_V)
+        m_ref = max((abs(float(getattr(s, "M_max_kNm", 0.0) or 0.0)) for s in rel_sups), default=max_sup_M)
+
+        n_tie_kN = round(max(v_ref, 0.10 * n_ref), 1) if tb_meta["has_foundation_tie"] else round(v_ref, 1)
+        m_extra_end = round(0.35 * m_ref, 2) if tb_meta["has_foundation_tie"] else 0.0
+
+        m_left_des = max(float(dk_env.M_left_neg_kNm or 0.0), m_extra_end)
+        m_right_des = max(float(dk_env.M_right_neg_kNm or 0.0), m_extra_end)
+        m_mid_des = float(dk_env.M_mid_pos_kNm or 0.0)
+
         d_dk = design_beam(
             beam_id=dk_env.member_id,
-            story_name="Cổ móng (±0.00)",
+            story_name=tb_meta["level_desc"],
             span_m=dk_env.span_m,
             b_mm=dk_env.b_mm,
             h_mm=dk_env.h_mm,
-            M_left_neg_kNm=dk_env.M_left_neg_kNm,
-            M_mid_pos_kNm=dk_env.M_mid_pos_kNm,
-            M_right_neg_kNm=dk_env.M_right_neg_kNm,
+            M_left_neg_kNm=m_left_des,
+            M_mid_pos_kNm=m_mid_des,
+            M_right_neg_kNm=m_right_des,
             V_max_kN=dk_env.V_max_kN,
             concrete_grade=info.materials.concrete_grade,
             main_rebar_grade=info.materials.main_rebar_grade,
@@ -2125,9 +2158,60 @@ def design_neck_columns_and_tie_beams(
             M_left_pos_kNm=getattr(dk_env, "M_left_pos_kNm", 0.0),
             M_right_pos_kNm=getattr(dk_env, "M_right_pos_kNm", 0.0),
         ).to_dict()
-        d_dk["beam_type"] = "Đà kiềng"
-        d_dk["axis_label"] = getattr(dk_env, "axis_label", "")
+
+        as_tie_req = round((n_tie_kN * 1000.0) / Rs_tie, 1) if n_tie_kN > 0 else 0.0
+        if as_tie_req > 0.0:
+            top_prov = min(
+                float((d_dk.get("top_left") or {}).get("As_prov_mm2", 0.0) or 0.0),
+                float((d_dk.get("top_right") or {}).get("As_prov_mm2", 0.0) or 0.0),
+            )
+            bot_prov = float((d_dk.get("bot_mid") or {}).get("As_prov_mm2", 0.0) or 0.0)
+            if (top_prov + bot_prov) < as_tie_req:
+                need_each = as_tie_req / 2.0
+                cand_bars = [(2, 16), (2, 18), (3, 16), (2, 20), (3, 18), (3, 20), (4, 18), (4, 20), (4, 22)]
+                chosen_n, chosen_d = 4, 22
+                for cn, cd in cand_bars:
+                    if cn * _m.pi * (cd ** 2) / 4.0 >= need_each:
+                        chosen_n, chosen_d = cn, cd
+                        break
+                new_as = round(chosen_n * _m.pi * (chosen_d ** 2) / 4.0, 1)
+                new_lbl = f"{chosen_n}Ø{chosen_d}"
+                for sec_k in ("top_left", "bot_mid", "top_right"):
+                    sec = d_dk.get(sec_k)
+                    if isinstance(sec, dict) and float(sec.get("As_prov_mm2", 0.0) or 0.0) < new_as:
+                        sec["main_count"] = chosen_n
+                        sec["main_diam_mm"] = chosen_d
+                        sec["add_count"] = 0
+                        sec["add_diam_mm"] = 0
+                        sec["As_prov_mm2"] = new_as
+                        sec["rebar_label"] = new_lbl
+
+        d_dk["beam_type"] = tb_meta["display_name"]
+        d_dk["tie_role_code"] = tb_meta["short_code"]
+        d_dk["tie_placement"] = tb_meta["placement"]
+        d_dk["axis_label"] = ax_txt
+        d_dk["N_tie_kN"] = n_tie_kN
+        d_dk["As_tie_req_mm2"] = as_tie_req
+        d_dk["design_basis"] = (
+            "FEM khung 2D + mô-men/lực giằng đài cọc (0.10·N_max)"
+            if tb_meta["has_foundation_tie"]
+            else "FEM khung phẳng 2D (tải tường + uốn khung cốt ±0.00)"
+        )
         tie_results.append(d_dk)
+
+        tl = d_dk.get("top_left") or {}
+        bm = d_dk.get("bot_mid") or {}
+        tr = d_dk.get("top_right") or {}
+        c_top = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
+        c_bot = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
+        c_tot = max(4, c_top + c_bot)
+        d_max = max(int(tl.get("main_diam_mm", 14) or 14), int(bm.get("main_diam_mm", 14) or 14), int(tr.get("main_diam_mm", 14) or 14))
+        if c_tot * (d_max ** 2) > best_cnt_sol * (best_d_sol ** 2):
+            best_cnt_sol, best_d_sol = c_tot, d_max
+
+    if tie_results and getattr(info, "soil", None) is not None:
+        info.soil.tie_beam_rebar_count = int(best_cnt_sol)
+        info.soil.tie_beam_rebar_diam_mm = int(best_d_sol)
 
     return neck_results, tie_results
 

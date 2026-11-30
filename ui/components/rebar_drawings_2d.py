@@ -1794,12 +1794,46 @@ def plot_foundation_detail_2d(
     neck_h = min(1.15, max(0.45, real_neck_h if real_neck_h > 0.05 else max(0.45, df - H)))
     s_shapes.append(dict(type="rect", x0=-cw_s / 2.0, y0=H, x1=cw_s / 2.0, y1=H + neck_h, line=dict(color=p["conc_line"], width=1.6), fillcolor=p["conc_fill"], layer="below"))
 
-    # Đầu Giằng móng / Đà kiềng tại cốt ±0.000 giao vào đỉnh Cổ cột (nếu bật giằng móng)
-    dk_enabled_f = bool(getattr(info.soil, "tie_beam_enabled", True))
+    # Đầu Giằng móng (tại đỉnh đài móng) và/hoặc Đà kiềng (tại cốt ±0.000) theo cấu hình
+    from models.project_model import get_tie_beam_role_meta
+
+    tb_meta_f = get_tie_beam_role_meta(info)
     dk_b_f, dk_h_f = get_effective_tie_beam_dims(info)
-    if dk_enabled_f:
+    dk_cnt_f = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+    dk_d_f = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+    y_gl = H + neck_h
+
+    if tb_meta_f["has_foundation_tie"]:
+        gm_h_vis = min(H * 0.85, max(0.24, dk_h_f / 1000.0))
+        y_gm_top = H
+        y_gm_bot = max(0.06, H - gm_h_vis)
+        for dx0, dx1 in ((sx0 - 0.22, sx0), (sx1, sx1 + 0.22)):
+            s_shapes.append(
+                dict(
+                    type="rect",
+                    x0=dx0,
+                    y0=y_gm_bot,
+                    x1=dx1,
+                    y1=y_gm_top,
+                    line=dict(color="#f97316", width=1.6),
+                    fillcolor="rgba(249, 115, 22, 0.18)",
+                    layer="below",
+                )
+            )
+        fig_sec.add_trace(
+            go.Scatter(
+                x=[sx0 - 0.20, sx1 + 0.20, None, sx0 - 0.20, sx1 + 0.20],
+                y=[y_gm_top - 0.04, y_gm_top - 0.04, None, y_gm_bot + 0.04, y_gm_bot + 0.04],
+                mode="lines",
+                line=dict(color="#f97316", width=2.4),
+                name=f"Giằng móng {dk_b_f}×{dk_h_f} ({dk_cnt_f}Ø{dk_d_f})",
+                hoverinfo="skip",
+            )
+        )
+        _append_cad_level_mark(s_shapes, s_annots, sx0 - 0.20, y_gm_top, f"-{real_neck_h:.2f}m (GM)", "#f97316", size=0.07)
+
+    if tb_meta_f["has_ground_tie"]:
         dk_h_vis = min(neck_h * 0.78, max(0.24, dk_h_f / 1000.0))
-        y_gl = H + neck_h
         y_dk_bot = y_gl - dk_h_vis
         for dx0, dx1 in ((sx0 - 0.12, -cw_s / 2.0), (cw_s / 2.0, sx1 + 0.12)):
             s_shapes.append(
@@ -1814,20 +1848,17 @@ def plot_foundation_detail_2d(
                     layer="below",
                 )
             )
-        # Thép dọc trên & dưới của Giằng móng neo xuyên vào cổ cột
-        dk_cnt_f = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
-        dk_d_f = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
         fig_sec.add_trace(
             go.Scatter(
                 x=[sx0 - 0.10, sx1 + 0.10, None, sx0 - 0.10, sx1 + 0.10],
                 y=[y_gl - 0.04, y_gl - 0.04, None, y_dk_bot + 0.04, y_dk_bot + 0.04],
                 mode="lines",
-                line=dict(color="#f97316", width=2.4),
-                name=f"Giằng móng {dk_b_f}×{dk_h_f} ({dk_cnt_f}Ø{dk_d_f})",
+                line=dict(color="#eab308", width=2.2),
+                name=f"Đà kiềng {dk_b_f}×{dk_h_f} ({dk_cnt_f}Ø{dk_d_f})",
                 hoverinfo="skip",
             )
         )
-        _append_cad_level_mark(s_shapes, s_annots, sx0 - 0.15, y_gl, "±0.000 (ĐK)", p["txt"], size=0.075)
+    _append_cad_level_mark(s_shapes, s_annots, sx0 - 0.15, y_gl, "±0.000 (T1)", p["txt"], size=0.075)
     _append_cad_level_mark(s_shapes, s_annots, sx0 - 0.15, 0.0, f"-{df:.2f0}" if False else f"-{df:.2f}m", p["dim"], size=0.07)
     _append_cad_dim_v(s_shapes, s_annots, 0.0, H, sx1 + 0.24, sx1 + 0.04, f"H={int(round(H * 1000))}", p["txt"], tick=0.045, font_size=9.0)
     _append_cad_dim_v(s_shapes, s_annots, H, H + neck_h, sx1 + 0.24, cw_s / 2.0 + 0.05, f"H_cổ={int(round((real_neck_h if real_neck_h > 0 else neck_h) * 1000))}", p["dim"], tick=0.045, font_size=8.8)

@@ -33,7 +33,7 @@ def test_3d_has_ground_slab_t1_and_click_lookup_works_for_all_types():
     assert any("Sàn Mái" in c for c in cats)
     assert any("Cột BTCT" in c for c in cats)
     assert any("Cổ móng" in c for c in cats)
-    assert any("Đà kiềng" in c for c in cats)
+    assert any(("Giằng móng" in c) or ("Đà kiềng" in c) for c in cats)
     assert any("Hệ Móng" in c for c in cats)
 
     # 3. Click bằng customdata (trên điểm tâm cấu kiện) trả về đúng cấu kiện
