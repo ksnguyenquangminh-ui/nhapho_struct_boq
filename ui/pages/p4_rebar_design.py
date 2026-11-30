@@ -1,3 +1,9 @@
+from ui.components.model_3d_viewer import render_building_3d_expander
+from core.design.section_upsizer import (
+    apply_section_upsize_plan,
+    suggest_failed_beams_upsize_plan,
+    suggest_failed_columns_upsize_plan,
+)
 from models.project_model import get_story_slab_level_name
 """Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
 
@@ -694,6 +700,49 @@ def _render_beam_design_tab() -> None:
         ]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
+        _bm_upsize = suggest_failed_beams_upsize_plan(st.session_state.project_info, results.beam_results)
+        if _bm_upsize.has_changes:
+            with st.container(border=True):
+                st.warning(f"🛠️ **Phát hiện Dầm không đạt khả năng chịu lực:** {_bm_upsize.summary}")
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Dầm": c.display_id,
+                                "🤖 Tầng": c.story_name,
+                                "🤖 Cũ (mm)": f"{c.old_b_mm}×{c.old_h_mm}",
+                                "🤖 Đề xuất (mm)": f"{c.new_b_mm}×{c.new_h_mm}",
+                                "🤖 Nguyên nhân": c.reason,
+                            }
+                            for c in _bm_upsize.changes
+                        ]
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                if st.button(
+                    "⚡ Áp dụng tăng tiết diện Dầm không đạt & Đồng bộ FEM ngay",
+                    type="primary",
+                    key=f"p4_btn_upsize_beams_{ver}",
+                ):
+                    from core.analysis.building_analysis import analyze_full_building
+                    _upd_b = apply_section_upsize_plan(st.session_state.project_info, _bm_upsize)
+                    _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
+                    st.session_state.building_analysis = analyze_full_building(
+                        info=st.session_state.project_info,
+                        finishing_layers=st.session_state.get("slab_layers"),
+                        include_wind=_iw,
+                        use_wall_layout=_uw,
+                    )
+                    st.session_state.pop("_p3_solved_sig", None)
+                    st.session_state.pop("prelim_applied_snapshot", None)
+                    st.session_state["p4_beam_sync_sig"] = "__STALE_AFTER_UPSIZE__"
+                    st.session_state["p4_col_sync_sig"] = "__STALE_AFTER_UPSIZE__"
+                    st.session_state.pop("boq_sync_sig", None)
+                    st.session_state.pop("_p6_dl_done", None)
+                    st.toast(f"Đã tăng tiết diện {_upd_b['beams_updated']} đoạn dầm & giải lại FEM — hãy nhấn chạy lại Thiết kế Dầm!", icon="✅")
+                    st.rerun()
+
         if not shown_beams:
             return
 
@@ -1310,6 +1359,49 @@ def _render_column_design_tab() -> None:
             for r in shown_cols
         ]
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+        _col_upsize = suggest_failed_columns_upsize_plan(st.session_state.project_info, results.column_results)
+        if _col_upsize.has_changes:
+            with st.container(border=True):
+                st.warning(f"🛠️ **Phát hiện Cột vượt hàm lượng thép / không đạt:** {_col_upsize.summary}")
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Cột": c.display_id,
+                                "🤖 Tầng": c.story_name,
+                                "🤖 Cũ (mm)": f"{c.old_b_mm}×{c.old_h_mm}",
+                                "🤖 Đề xuất (mm)": f"{c.new_b_mm}×{c.new_h_mm}",
+                                "🤖 Lý do": c.reason,
+                            }
+                            for c in _col_upsize.changes
+                        ]
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                if st.button(
+                    "⚡ Áp dụng tăng tiết diện Cột không đạt & Đồng bộ FEM ngay",
+                    type="primary",
+                    key=f"p4_btn_upsize_cols_{ver}",
+                ):
+                    from core.analysis.building_analysis import analyze_full_building
+                    _upd_c = apply_section_upsize_plan(st.session_state.project_info, _col_upsize)
+                    _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
+                    st.session_state.building_analysis = analyze_full_building(
+                        info=st.session_state.project_info,
+                        finishing_layers=st.session_state.get("slab_layers"),
+                        include_wind=_iw,
+                        use_wall_layout=_uw,
+                    )
+                    st.session_state.pop("_p3_solved_sig", None)
+                    st.session_state.pop("prelim_applied_snapshot", None)
+                    st.session_state["p4_col_sync_sig"] = "__STALE_AFTER_UPSIZE__"
+                    st.session_state["p4_beam_sync_sig"] = "__STALE_AFTER_UPSIZE__"
+                    st.session_state.pop("boq_sync_sig", None)
+                    st.session_state.pop("_p6_dl_done", None)
+                    st.toast(f"Đã tăng tiết diện {_upd_c['columns_updated']} đoạn cột & giải lại FEM — hãy nhấn chạy lại Thiết kế Cột!", icon="✅")
+                    st.rerun()
 
         if not shown_cols:
             return
@@ -1976,6 +2068,8 @@ def design_neck_columns_and_tie_beams(
             concrete_grade=info.materials.concrete_grade,
             main_rebar_grade=info.materials.main_rebar_grade,
             stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
+            M_left_pos_kNm=getattr(dk_env, "M_left_pos_kNm", 0.0),
+            M_right_pos_kNm=getattr(dk_env, "M_right_pos_kNm", 0.0),
         ).to_dict()
         d_dk["beam_type"] = "Đà kiềng"
         d_dk["axis_label"] = getattr(dk_env, "axis_label", "")
@@ -2109,6 +2203,8 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
             stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
             T_max_kNm=_t_kNm,
             torsion_note_context=_t_ctx,
+            M_left_pos_kNm=getattr(b_env, "M_left_pos_kNm", 0.0),
+            M_right_pos_kNm=getattr(b_env, "M_right_pos_kNm", 0.0),
         ).to_dict()
         d_bm["beam_type"] = getattr(b_env, "beam_type", "Dầm chính")
         d_bm["axis_label"] = getattr(b_env, "axis_label", "")
@@ -2412,6 +2508,15 @@ def render() -> None:
         )
 
     render_step4_failure_advisor_panel(info, results, failed_items, res_sig_p4, ver)
+
+    if done_cnt > 0:
+        render_building_3d_expander(
+            info,
+            key_prefix=f"p4_status3d_{ver}",
+            results=results,
+            default_color_mode="status",
+            expanded=False,
+        )
 
     tab_labels = [
         "📐 Bản sàn BTCT",

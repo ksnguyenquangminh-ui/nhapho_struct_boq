@@ -1,3 +1,4 @@
+from core.design.section_upsizer import apply_urban_wind_preset
 """Trang 2: Khai báo tải trọng (Sàn, Preset, Tải đặc biệt, Tường, Gió) & Sơ đồ Truyền tải 4 cấp (TCVN 2737:2023)."""
 
 import copy
@@ -1288,6 +1289,24 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             if new_parapet != info.parapet_height_m:
                 info.parapet_height_m = float(new_parapet)
                 _invalidate_load_caches()
+
+        st.caption("⚡ **Chọn nhanh bối cảnh đô thị (1-click đồng bộ Tải Gió phương X & chiều cao nhà bên):**")
+        wp1, wp2, wp3 = st.columns(3)
+        with wp1:
+            if st.button("🏘️ Nhà phố liền kề 2 bên", use_container_width=True, key=f"p2_wind_pre_t2_{ver}"):
+                apply_urban_wind_preset(info, "terraced_2")
+                _invalidate_load_caches()
+                st.rerun()
+        with wp2:
+            if st.button("🏙️ Nhà góc (1 mặt thoáng)", use_container_width=True, key=f"p2_wind_pre_c1_{ver}"):
+                apply_urban_wind_preset(info, "corner_1")
+                _invalidate_load_caches()
+                st.rerun()
+        with wp3:
+            if st.button("🏡 Nhà độc lập (100% gió)", use_container_width=True, key=f"p2_wind_pre_ind_{ver}"):
+                apply_urban_wind_preset(info, "independent")
+                _invalidate_load_caches()
+                st.rerun()
 
         ws_a, ws_b = st.columns([1.4, 1.0])
         cur_exp = getattr(info, "wind_side_exposure", WIND_SIDE_EXPOSURE_OPTIONS[0])

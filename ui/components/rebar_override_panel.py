@@ -1,10 +1,17 @@
-﻿"""Giao diện cho phép người dùng tự chọn cốt thép, chạy bài toán kiểm tra lại TCVN 5574:2018 & khôi phục mặc định."""
+"""Giao diện cho phép người dùng tự chọn cốt thép, chạy bài toán kiểm tra lại TCVN 5574:2018 & khôi phục mặc định."""
 
 import re
 from typing import Any, Dict, List
 
 import pandas as pd
 import streamlit as st
+
+def _invalidate_downstream_after_rebar_edit() -> None:
+    """Báo cho Tab 5 (BOQ/BBS) & Tab 6 (Xuất hồ sơ) cập nhật lại sau khi chỉnh tay cốt thép Bước 4."""
+    st.session_state.pop("boq_sync_sig", None)
+    st.session_state.pop("boq_bbs_sync_info", None)
+    st.session_state.pop("_p6_dl_done", None)
+
 
 from core.design.rebar_user_check import (
     SLAB_BAR_DIAMS,
@@ -201,6 +208,7 @@ def render_slab_override_panel(info: ProjectInfo, results: ProjectResults, sel_i
                 bucket = _get_override_bucket(results, "slab")
                 bucket[slab_key] = {k: [v[0], v[1]] for k, v in chosen_zones.items()}
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with b2:
             if st.button(f"📋 Áp dụng cho tất cả ô sàn {r['story_name']}", use_container_width=True, key=f"ov_s_story_{uid}_{ver}"):
@@ -211,12 +219,14 @@ def render_slab_override_panel(info: ProjectInfo, results: ProjectResults, sel_i
                         ik = f"{item.get('story_name', '')}::{item.get('panel_id', '')}"
                         bucket[ik] = {k: [v[0], v[1]] for k, v in chosen_zones.items()}
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with b3:
             if st.button("🔄 Khôi phục mặc định", use_container_width=True, disabled=not is_custom, key=f"ov_s_reset_{uid}_{ver}"):
                 restore_auto_default(r)
                 _get_override_bucket(results, "slab").pop(slab_key, None)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
 
         _render_check_report(r)
@@ -336,6 +346,7 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
                     "n_legs": int(leg_sel),
                 }
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
 
         if is_cont_line and bb_line is not None:
@@ -408,6 +419,7 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
                             "n_legs": leg_u,
                         }
                     st.session_state[rev_k] = rev + 1
+                    _invalidate_downstream_after_rebar_edit()
                     st.rerun()
 
         with bb2:
@@ -415,6 +427,7 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
                 restore_auto_default(sel_b)
                 _get_override_bucket(results, "beam").pop(bid, None)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
 
         _render_check_report(sel_b)
@@ -489,6 +502,7 @@ def render_column_override_panel(info: ProjectInfo, results: ProjectResults, sel
                 )
                 _get_override_bucket(results, "column")[cid] = cfg_payload
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with cb2:
             if st.button(f"📋 Áp dụng cho cột cùng tầng & tiết diện ({sel_c['b_mm']}×{sel_c['h_mm']})", use_container_width=True, key=f"ov_c_batch_{uid}_{ver}"):
@@ -507,12 +521,14 @@ def render_column_override_panel(info: ProjectInfo, results: ProjectResults, sel
                         )
                         bucket[item["col_id"]] = dict(cfg_payload)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with cb3:
             if st.button("🔄 Khôi phục mặc định", use_container_width=True, disabled=not is_custom, key=f"ov_c_reset_{uid}_{ver}"):
                 restore_auto_default(sel_c)
                 _get_override_bucket(results, "column").pop(cid, None)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
 
         _render_check_report(sel_c)
@@ -589,6 +605,7 @@ def render_foundation_override_panel(info: ProjectInfo, results: ProjectResults,
                 )
                 _get_override_bucket(results, "foundation")[fid] = cfg_payload
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with fb2:
             if st.button("📋 Áp dụng cho toàn bộ móng cùng loại", use_container_width=True, key=f"ov_f_all_{uid}_{ver}"):
@@ -607,12 +624,14 @@ def render_foundation_override_panel(info: ProjectInfo, results: ProjectResults,
                         )
                         bucket[item["foundation_id"]] = dict(cfg_payload)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with fb3:
             if st.button("🔄 Khôi phục mặc định", use_container_width=True, disabled=not is_custom, key=f"ov_f_reset_{uid}_{ver}"):
                 restore_auto_default(r)
                 _get_override_bucket(results, "foundation").pop(fid, None)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
 
         _render_check_report(r)
@@ -687,12 +706,14 @@ def render_stair_override_panel(info: ProjectInfo, results: ProjectResults, r: D
                     "dist_s": int(ds_sel),
                 }
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with sb2:
             if st.button("🔄 Khôi phục mặc định", use_container_width=True, disabled=not is_custom, key=f"ov_st_reset_{ver}"):
                 restore_auto_default(r)
                 _get_override_bucket(results, "stair").pop("THANG-1", None)
                 st.session_state[rev_k] = rev + 1
+                _invalidate_downstream_after_rebar_edit()
                 st.rerun()
 
         _render_check_report(r)

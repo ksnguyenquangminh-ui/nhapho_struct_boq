@@ -117,16 +117,26 @@ def sync_boq_report_with_bbs(
     report.kpi["rebar_kg_per_m2"] = round(new_gross_kg / floor_area, 1)
     report.kpi["rebar_kg_per_m3_conc"] = round(new_gross_kg / conc_gross, 1)
 
-    # Cập nhật tỷ lệ khối lượng thép theo tầng trong story_summary_table nếu cần đối chiếu tổng
-    if report.story_summary_table:
-        old_sum_story_rebar = sum(float(r.get("Cốt thép (kg)", 0.0) or 0.0) for r in report.story_summary_table)
-        if old_sum_story_rebar > 1e-3:
-            scale_r = new_gross_kg / old_sum_story_rebar
-            for r in report.story_summary_table:
-                new_r_kg = round(float(r.get("Cốt thép (kg)", 0.0) or 0.0) * scale_r, 1)
-                c_m3 = float(r.get("Bê tông (m³)", 0.0) or 0.0)
-                r["Cốt thép (kg)"] = new_r_kg
-                r["Hàm lượng thép (kg/m³ BT)"] = round(new_r_kg / c_m3, 1) if c_m3 > 1e-3 else 0.0
+    # Bù sai số làm tròn 0.1 kg vào hạng mục lớn nhất để sum(rebar_items) khớp tuyệt đối new_gross_kg
+    if report.rebar_items:
+        _cur_g_sum = round(sum(float(it.gross_qty or 0.0) for it in report.rebar_items), 1)
+        _diff_g = round(new_gross_kg - _cur_g_sum, 1)
+        if abs(_diff_g) >= 0.1:
+            _biggest = max(report.rebar_items, key=lambda x: float(x.gross_qty or 0.0))
+            _biggest.gross_qty = round(max(0.0, float(_biggest.gross_qty or 0.0) + _diff_g), 1)
+            _biggest.waste_pct = round(((_biggest.gross_qty / max(_biggest.net_qty, 1e-6)) - 1.0) * 100.0, 2)
+
+    # Tổng hợp lại cột Cốt thép theo tầng trực tiếp từ report.rebar_items (khớp 100% theo từng tầng)
+    if report.story_summary_table and report.rebar_items:
+        _rebar_by_lvl: Dict[str, float] = {}
+        for _it in report.rebar_items:
+            _rebar_by_lvl[_it.story_name] = round(_rebar_by_lvl.get(_it.story_name, 0.0) + float(_it.gross_qty or 0.0), 1)
+        for r in report.story_summary_table:
+            lvl_k = str(r.get("Hạng mục / Tầng", ""))
+            new_r_kg = round(_rebar_by_lvl.get(lvl_k, 0.0), 1)
+            c_m3 = float(r.get("Bê tông (m³)", 0.0) or 0.0)
+            r["Cốt thép (kg)"] = new_r_kg
+            r["Hàm lượng thép (kg/m³ BT)"] = round(new_r_kg / c_m3, 1) if c_m3 > 1e-3 else 0.0
 
     # Đồng bộ vào results.boq_summary để lưu kèm file JSON dự án
     results.boq_summary.total_rebar_kg = round(new_gross_kg, 1)

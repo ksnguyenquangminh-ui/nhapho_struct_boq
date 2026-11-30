@@ -1,3 +1,8 @@
+from core.design.section_upsizer import (
+    apply_section_upsize_plan,
+    apply_urban_wind_preset,
+    suggest_drift_upsize_plan,
+)
 """Trang 3: Tổ hợp Tải trọng, Sơ đồ Tải tác dụng lên khung & Phân tích Nội lực Toàn công trình (Kiểm chứng FEM 6 lớp)."""
 
 import hashlib
@@ -430,6 +435,94 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "📌 Giải trên sơ đồ khung giảm độ cứng do nứt bê tông (**0.5·EᵦI** cho dầm, **0.7·EᵦI** cho cột) "
                 "dưới tải trọng gió tiêu chuẩn **SLS-WIND** (TCVN 2737:2023 Phụ lục G & TCVN 5574:2018)."
             )
+            if not _drift_all_ok:
+                _dr_plan = suggest_drift_upsize_plan(info, full_res)
+                with st.container(border=True):
+                    st.markdown(f"**🛠️ Trợ lý khắc phục Chuyển vị ngang vượt giới hạn:** {_dr_plan.summary}")
+                    _btn_cols = st.columns([1.2, 1.0]) if (not getattr(full_res, "drift_x_ok", True) and getattr(info, "wind_side_exposure", "") == "Độc lập (không che chắn)") else st.columns([1.0])
+                    with _btn_cols[0]:
+                        if _dr_plan.has_changes and st.button(
+                            "⚡ Áp dụng tăng tiết diện đề xuất & Giải lại FEM ngay",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"p3_btn_auto_upsize_drift_{ver}",
+                        ):
+                            _upd = apply_section_upsize_plan(info, _dr_plan)
+                            _layers_now = st.session_state.get("slab_layers")
+                            _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
+                            _new_full = analyze_full_building(
+                                info=info,
+                                finishing_layers=_layers_now,
+                                include_wind=_iw,
+                                use_wall_layout=_uw,
+                            )
+                            st.session_state.building_analysis = _new_full
+                            st.session_state.pop("_p3_solved_sig", None)
+                            st.session_state.pop("_p3_eq_cache_id", None)
+                            st.session_state.pop("prelim_applied_snapshot", None)
+                            for _sk in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+                                if st.session_state.get(_sk) is not None:
+                                    st.session_state[_sk] = "__STALE_AFTER_UPSIZE__"
+                            st.session_state.pop("boq_sync_sig", None)
+                            st.session_state.pop("_p6_dl_done", None)
+                            if _new_full.frame_bundles:
+                                st.session_state.frame_bundle = next(iter(_new_full.frame_bundles.values()))
+                            st.session_state["_p3_flash_msg"] = (
+                                f"Đã tăng tiết diện **{_upd['columns_updated']} đoạn cột & {_upd['beams_updated']} đoạn dầm** "
+                                f"và giải lại FEM: Chuyển vị đỉnh mới **X = {_new_full.max_drift_x_mm:.1f} mm / Y = {_new_full.max_drift_y_mm:.1f} mm** "
+                                f"(giới hạn {_new_full.drift_limit_mm:.1f} mm)."
+                            )
+                            st.rerun()
+                    if len(_btn_cols) > 1:
+                        with _btn_cols[1]:
+                            if st.button(
+                                "🏘️ Bật Nhà phố liền kề 2 bên & Giải lại FEM",
+                                use_container_width=True,
+                                key=f"p3_btn_terraced_wind_{ver}",
+                            ):
+                                _w_msg = apply_urban_wind_preset(info, "terraced_2")
+                                _layers_now = st.session_state.get("slab_layers")
+                                _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
+                                _new_full = analyze_full_building(
+                                    info=info,
+                                    finishing_layers=_layers_now,
+                                    include_wind=_iw,
+                                    use_wall_layout=_uw,
+                                )
+                                st.session_state.building_analysis = _new_full
+                                st.session_state.pop("_p3_solved_sig", None)
+                                st.session_state.pop("_p3_eq_cache_id", None)
+                                for _sk in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+                                    if st.session_state.get(_sk) is not None:
+                                        st.session_state[_sk] = "__STALE_AFTER_WIND__"
+                                st.session_state.pop("boq_sync_sig", None)
+                                st.session_state.pop("_p6_dl_done", None)
+                                if _new_full.frame_bundles:
+                                    st.session_state.frame_bundle = next(iter(_new_full.frame_bundles.values()))
+                                st.session_state["_p3_flash_msg"] = (
+                                    f"{_w_msg} Chuyển vị đỉnh mới **X = {_new_full.max_drift_x_mm:.1f} mm** "
+                                    f"(giới hạn {_new_full.drift_limit_mm:.1f} mm)."
+                                )
+                                st.rerun()
+                    if _dr_plan.has_changes:
+                        with st.expander(f"📋 Xem chi tiết {len(_dr_plan.changes)} cấu kiện dự kiến tăng tiết diện", expanded=False):
+                            st.dataframe(
+                                pd.DataFrame(
+                                    [
+                                        {
+                                            "🤖 Loại": c.element_kind,
+                                            "🤖 Tầng": c.story_name,
+                                            "🤖 Ký hiệu": c.display_id,
+                                            "🤖 Cũ (mm)": f"{c.old_b_mm}×{c.old_h_mm}",
+                                            "🤖 Đề xuất (mm)": f"{c.new_b_mm}×{c.new_h_mm}",
+                                            "🤖 Lý do": c.reason,
+                                        }
+                                        for c in _dr_plan.changes
+                                    ]
+                                ),
+                                use_container_width=True,
+                                hide_index=True,
+                            )
             dc1, dc2 = st.columns(2)
             for _col, _dir_lbl, _d_list, _f_top, _ok_dir in (
                 (dc1, "Phương X (Gió hông / Khung ngang)", _dx_list, full_res.max_drift_x_mm, getattr(full_res, "drift_x_ok", True)),
@@ -1085,6 +1178,12 @@ def render() -> None:
             st.session_state._p3_solved_sig = cur_sig
             st.session_state._p3_solved_opts = (bool(include_wind), bool(use_wall_layout))
             st.session_state.pop("_p3_eq_cache_id", None)
+            # Đánh dấu các bước phụ thuộc nội lực FEM (Bước 4 Dầm/Cột/Móng & Bước 5–6 BOQ/Xuất hồ sơ) cần cập nhật lại
+            for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+                if st.session_state.get(_stale_k) is not None:
+                    st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
+            st.session_state.pop("boq_sync_sig", None)
+            st.session_state.pop("_p6_dl_done", None)
 
             pv_dir = st.session_state.get(f"p3_preview_dir_{ver}", "X")
             pv_ax = st.session_state.get(f"p3_preview_axis_{ver}", "")

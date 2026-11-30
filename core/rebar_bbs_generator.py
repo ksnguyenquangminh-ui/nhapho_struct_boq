@@ -315,6 +315,109 @@ def generate_project_bbs_items(
                 g_main,
             )
 
+    # Dự phòng Móng & Thép chờ Cổ cột khi đã thiết kế phần thân nhưng chưa chạy Móng Bước 4
+    # (đảm bảo BBS không bị thiếu ~1.3 tấn so với BOQ phần móng và đồng bộ đúng chiều cao cổ móng)
+    if (not results.foundation_results) and (results.column_results or results.beam_results or results.slab_results):
+        _neck_h_mm = int(round(max(0.0, float(info.soil.foundation_neck_height_m or 0.0)) * 1000))
+        _n_fnd_ax = max(1, len(info.grid.x_labels) * len(info.grid.y_labels))
+        _ftype_def = str(info.soil.foundation_type or "Móng đơn")
+        _f_L_mm = 1600 if _ftype_def == "Móng cọc ép" else 1400
+        _f_B_mm = 1600 if _ftype_def == "Móng cọc ép" else 1200
+        _f_H_mm = 700 if _ftype_def == "Móng cọc ép" else 500
+        _f_hook = max(150, min(300, _f_H_mm - 120))
+        _f_src = "🤖 Dự phòng theo BOQ"
+
+        # 1a. Lưới thép đáy (và lưới trên nếu Móng cọc ép)
+        _nx_fb = int(math.ceil(max(200, _f_B_mm - 100) / 150)) + 1
+        _ny_fb = int(math.ceil(max(200, _f_L_mm - 100) / 150)) + 1
+        _add(
+            "Móng",
+            f"{_ftype_def} mặc định ({_n_fnd_ax} vị trí)",
+            "Thép đáy phương X (Ø12a150 — dự phòng)",
+            12,
+            "U_HOOK_2",
+            {"a": _f_L_mm - 100, "b": _f_hook, "c": _f_hook},
+            _nx_fb,
+            _n_fnd_ax,
+            _f_src,
+            g_main,
+        )
+        _add(
+            "Móng",
+            f"{_ftype_def} mặc định ({_n_fnd_ax} vị trí)",
+            "Thép đáy phương Y (Ø12a150 — dự phòng)",
+            12,
+            "U_HOOK_2",
+            {"a": _f_B_mm - 100, "b": _f_hook, "c": _f_hook},
+            _ny_fb,
+            _n_fnd_ax,
+            _f_src,
+            g_main,
+        )
+        if _ftype_def == "Móng cọc ép":
+            _nx_top_fb = int(math.ceil(max(200, _f_B_mm - 100) / 200)) + 1
+            _ny_top_fb = int(math.ceil(max(200, _f_L_mm - 100) / 200)) + 1
+            _add(
+                "Móng",
+                f"{_ftype_def} mặc định ({_n_fnd_ax} vị trí)",
+                "Rọ thép lớp trên phương X (Ø10a200 — dự phòng)",
+                10,
+                "U_HOOK_2",
+                {"a": _f_L_mm - 100, "b": 200, "c": 200},
+                _nx_top_fb,
+                _n_fnd_ax,
+                _f_src,
+                g_slab,
+            )
+            _add(
+                "Móng",
+                f"{_ftype_def} mặc định ({_n_fnd_ax} vị trí)",
+                "Rọ thép lớp trên phương Y (Ø10a200 — dự phòng)",
+                10,
+                "U_HOOK_2",
+                {"a": _f_B_mm - 100, "b": 200, "c": 200},
+                _ny_top_fb,
+                _n_fnd_ax,
+                _f_src,
+                g_slab,
+            )
+
+        # 1b. Thép chờ & Đai Cổ cột theo đúng thiết kế cột tầng trệt (ground_col_map)
+        _ground_cols = [c for c in results.column_results if c.get("story_name") == ground_story]
+        for _gc in _ground_cols:
+            _ax_g = str(_gc.get("axis_label", "") or _gc.get("col_id", "C1"))
+            _n_c = max(4, int(_gc.get("rebar_count", 4) or 4))
+            _d_c = max(14, int(_gc.get("rebar_diam_mm", 16) or 16))
+            _bc = int(_gc.get("b_mm", 200) or 200)
+            _hc = int(_gc.get("h_mm", 300) or 300)
+            _c_src = str(_gc.get("rebar_source", _f_src))
+            _v_len = max(600, _f_H_mm - 100 + _neck_h_mm + 40 * _d_c)
+            _add(
+                "Móng",
+                f"Cổ cột {_ax_g} ({_bc}×{_hc})",
+                f"Thép chờ cổ cột ({_n_c}Ø{_d_c}, cổ {_neck_h_mm}mm + nối 40d)",
+                _d_c,
+                "L_BEND",
+                {"a": _v_len, "b": 300},
+                _n_c,
+                1,
+                _c_src,
+                g_main,
+            )
+            _n_st_nk = max(4, int(math.ceil((_neck_h_mm + 400) / 100)) + 1)
+            _add(
+                "Móng",
+                f"Cổ cột {_ax_g} ({_bc}×{_hc})",
+                "Thép đai cổ cột (Ø8a100)",
+                8,
+                "STIRRUP_135",
+                {"a": max(100, _bc - 60), "b": max(100, _hc - 60)},
+                _n_st_nk,
+                1,
+                _c_src,
+                g_stir,
+            )
+
     # ==========================================================================
     # 2. HỆ ĐÀ KIỀNG / GIẰNG MÓNG (ĐỒNG BỘ LƯỚI TRỤC)
     # ==========================================================================

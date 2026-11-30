@@ -71,6 +71,8 @@ class BeamDesignResult:
     shear: BeamShearDesign
     overall_status: str
     torsion: BeamTorsionDesign = field(default_factory=BeamTorsionDesign)
+    M_left_pos_kNm: float = 0.0
+    M_right_pos_kNm: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -590,6 +592,8 @@ def design_beam(
     stirrup_rebar_grade: str,
     T_max_kNm: float = 0.0,
     torsion_note_context: str = "",
+    M_left_pos_kNm: float = 0.0,
+    M_right_pos_kNm: float = 0.0,
 ) -> BeamDesignResult:
     """Thiết kế trọn bộ cốt thép dọc (gối trái, nhịp, gối phải), cốt thép đai & kiểm tra xoắn cho 1 dầm."""
     conc = get_concrete(concrete_grade)
@@ -603,6 +607,65 @@ def design_beam(
     bot_mid = _design_beam_section_flexure(
         "Nhịp", M_mid_pos_kNm, b_mm, h_mm, conc.Rb, r_main.Rs, alpha_r, is_top=False
     )
+    # Kiểm tra mô-men dương tại gối do gió đảo dấu: thép chạy suốt lớp dưới neo vào cột phải đủ chịu M+ gối
+    m_sup_pos = max(0.0, float(M_left_pos_kNm or 0.0), float(M_right_pos_kNm or 0.0))
+    if m_sup_pos > 1e-3:
+        bot_sup = _design_beam_section_flexure(
+            "Gối (dương do gió)", m_sup_pos, b_mm, h_mm, conc.Rb, r_main.Rs, alpha_r, is_top=False
+        )
+        as_main_only = bot_mid.main_count * get_rebar_area_mm2(bot_mid.main_diam_mm)
+        if (not bot_sup.ok) or (as_main_only < bot_sup.As_req_mm2 - 1e-6) or (bot_sup.As_req_mm2 > bot_mid.As_req_mm2):
+            need_as_bot = max(bot_mid.As_req_mm2, bot_sup.As_req_mm2)
+            # Ưu tiên phương án thép chạy suốt neo vào cột (add_count=0) chịu đủ mô-men dương đầu gối
+            best_full = None
+            for d_cand in BEAM_COL_DIAMETERS:
+                if d_cand < 14:
+                    continue
+                area_1 = get_rebar_area_mm2(d_cand)
+                for n_cand in (2, 3, 4, 5, 6):
+                    as_c = round(n_cand * area_1, 1)
+                    if as_c >= need_as_bot - 1e-6:
+                        in_l1_c = _fits_single_layer(n_cand, d_cand, 0, 0, b_mm, is_top=False)
+                        if (not in_l1_c) and n_cand < 4:
+                            continue
+                        best_full = (n_cand, d_cand, as_c, in_l1_c)
+                        break
+                if best_full is not None:
+                    break
+
+            bot_mid.moment_kNm = round(max(float(M_mid_pos_kNm), m_sup_pos), 2)
+            bot_mid.alpha_m = round(max(bot_mid.alpha_m, bot_sup.alpha_m), 4)
+            bot_mid.As_calc_mm2 = round(max(bot_mid.As_calc_mm2, bot_sup.As_calc_mm2), 1)
+            bot_mid.As_req_mm2 = round(need_as_bot, 1)
+            if not bot_sup.ok:
+                bot_mid.ok = False
+                bot_mid.rebar_label = bot_sup.rebar_label
+                bot_mid.main_count = bot_sup.main_count
+                bot_mid.main_diam_mm = bot_sup.main_diam_mm
+                bot_mid.add_count = bot_sup.add_count
+                bot_mid.add_diam_mm = bot_sup.add_diam_mm
+                bot_mid.As_prov_mm2 = bot_sup.As_prov_mm2
+                bot_mid.mu_pct = bot_sup.mu_pct
+                bot_mid.add_in_layer1 = bot_sup.add_in_layer1
+                sup_note = f"Gió đảo dấu gối (M+gối={m_sup_pos:.1f} > M+nhịp={M_mid_pos_kNm:.1f} kN·m): {bot_sup.note or 'vượt giới hạn tiết diện'}"
+            elif best_full is not None:
+                n_f, d_f, as_f, in_l1_f = best_full
+                h0_u = float(h_mm - (MIN_CONCRETE_COVER_MM["beam"] + 18)) - (0.0 if in_l1_f else 22.0)
+                mu_f = round(as_f / (b_mm * h0_u) * 100.0, 2)
+                bot_mid.main_count = n_f
+                bot_mid.main_diam_mm = d_f
+                bot_mid.add_count = 0
+                bot_mid.add_diam_mm = 0
+                bot_mid.As_prov_mm2 = as_f
+                bot_mid.rebar_label = f"{n_f}Ø{d_f}"
+                bot_mid.add_in_layer1 = in_l1_f
+                bot_mid.mu_pct = mu_f
+                bot_mid.ok = (as_f >= need_as_bot - 1e-6) and (mu_f <= 2.5)
+                sup_note = f"M+nhịp={M_mid_pos_kNm:.1f} & M+gối(gió)={m_sup_pos:.1f} kN·m → chạy suốt {n_f}Ø{d_f} neo vào cột"
+            else:
+                bot_mid.ok = False
+                sup_note = f"M+gối(gió)={m_sup_pos:.1f} kN·m quá lớn, không đủ bề rộng bố trí thép dưới chạy suốt"
+            bot_mid.note = f"{bot_mid.note}; {sup_note}".strip("; ")
     top_right = _design_beam_section_flexure(
         "Gối phải", M_right_neg_kNm, b_mm, h_mm, conc.Rb, r_main.Rs, alpha_r, is_top=True
     )
@@ -657,4 +720,6 @@ def design_beam(
         shear=shear,
         overall_status="ĐẠT" if all_ok else "KHÔNG ĐẠT",
         torsion=torsion,
+        M_left_pos_kNm=round(float(M_left_pos_kNm or 0.0), 2),
+        M_right_pos_kNm=round(float(M_right_pos_kNm or 0.0), 2),
     )

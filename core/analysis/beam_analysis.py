@@ -70,6 +70,8 @@ class BeamEnvelope:
     axis_label: str = ""
     base_label: str = ""
     active: bool = True
+    M_left_pos_kNm: float = 0.0
+    M_right_pos_kNm: float = 0.0
 
 
 @dataclass
@@ -1443,17 +1445,28 @@ def analyze_townhouse_frame(
     tie_beam_envelopes: List[BeamEnvelope] = []
     for m in [x for x in members if x.member_type == "beam"]:
         m_left_neg, m_right_neg, m_mid_pos, v_max = 0.0, 0.0, 0.0, 0.0
+        m_left_pos, m_right_pos = 0.0, 0.0
         gov = "ULS-1"
         for code, sol in combo_solutions.items():
             mf = sol.member_forces[m.id]
             l_neg = max(0.0, -mf.M_i_kNm)
             r_neg = max(0.0, -mf.M_j_kNm)
-            mid_p = max(0.0, mf.M_max_pos_kNm)
-            if max(l_neg, r_neg, mid_p) > max(m_left_neg, m_right_neg, m_mid_pos):
+            l_pos = max(0.0, mf.M_i_kNm)
+            r_pos = max(0.0, mf.M_j_kNm)
+            # Tách thuần mô-men dương vùng giữa nhịp (0.15L..0.85L), không để mô-men dương đầu gối do gió đảo dấu đội giá trị nhịp
+            if mf.x_pts and mf.M_pts and len(mf.x_pts) == len(mf.M_pts) and mf.length_m > 1e-6:
+                x_lo, x_hi = 0.15 * mf.length_m, 0.85 * mf.length_m
+                interior_m = [mv for xv, mv in zip(mf.x_pts, mf.M_pts) if x_lo - 1e-6 <= xv <= x_hi + 1e-6]
+                mid_p = max(0.0, max(interior_m)) if interior_m else max(0.0, mf.M_max_pos_kNm)
+            else:
+                mid_p = max(0.0, mf.M_max_pos_kNm)
+            if max(l_neg, r_neg, mid_p, l_pos, r_pos) > max(m_left_neg, m_right_neg, m_mid_pos, m_left_pos, m_right_pos):
                 gov = code
             m_left_neg = max(m_left_neg, l_neg)
             m_right_neg = max(m_right_neg, r_neg)
             m_mid_pos = max(m_mid_pos, mid_p)
+            m_left_pos = max(m_left_pos, l_pos)
+            m_right_pos = max(m_right_pos, r_pos)
             v_max = max(v_max, mf.V_max_abs_kN)
         meta = beam_meta[m.id]
         target_b_list = tie_beam_envelopes if m.story_name == "Cổ móng" else beam_envelopes
@@ -1473,6 +1486,8 @@ def analyze_townhouse_frame(
                 axis_label=meta["axis_label"],
                 base_label=meta["base_label"],
                 active=meta["active"],
+                M_left_pos_kNm=round(m_left_pos, 2),
+                M_right_pos_kNm=round(m_right_pos, 2),
             )
         )
 

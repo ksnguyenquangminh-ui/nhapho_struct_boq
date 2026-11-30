@@ -1,4 +1,4 @@
-﻿"""Trình xem Mô hình Kết cấu 3D (BIM-lite Three.js WebGL 60 FPS) — xoay 360°, Cos cao độ & Click trực tiếp cấu kiện xem thông tin."""
+"""Trình xem Mô hình Kết cấu 3D (BIM-lite Three.js WebGL 60 FPS) — xoay 360°, Cos cao độ & Click trực tiếp cấu kiện xem thông tin."""
 
 import json
 import math
@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 import streamlit.components.v1 as components
 
+from core.design.status_map_3d import enrich_3d_catalog_with_design_results
 from models.project_model import (
     ProjectInfo,
     get_story_scope_note,
@@ -1015,6 +1016,26 @@ def build_interactive_3d_html(
   }
   table.prop-tbl th { width: 205px; color: __MUTED__; font-weight: 600; }
   table.prop-tbl tr:last-child th, table.prop-tbl tr:last-child td { border-bottom: none; }
+  .mode-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 14px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__;
+    font-size: 12.2px;
+  }
+  .mode-btns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .mode-btn {
+    padding: 4px 10px; border-radius: 6px; border: 1px solid __BORDER__;
+    background: transparent; color: __FG__; cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  .mode-btn.active {
+    background: __ACCENT__; color: #ffffff; border-color: __ACCENT__;
+  }
+  .status-legend { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: __MUTED__; }
+  .st-pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .st-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11.8px; }
+  .st-PASS { background: rgba(22,163,74,0.22); color: #4ADE80; border: 1px solid #16A34A; }
+  .st-WARN { background: rgba(245,158,11,0.22); color: #FBBF24; border: 1px solid #F59E0B; }
+  .st-FAIL { background: rgba(239,68,68,0.25); color: #F87171; border: 1px solid #EF4444; }
+  .st-NONE { background: rgba(100,116,139,0.20); color: __MUTED__; border: 1px solid __BORDER__; }
 </style>
 </head>
 <body>
@@ -1040,6 +1061,13 @@ def build_interactive_3d_html(
     <label><input type="checkbox" data-layer="fnd" checked /><span class="dot" style="background:#10B981"></span>Móng &amp; Cọc</label>
     <label><input type="checkbox" data-layer="levels" checked /><span class="dot" style="background:#38BDF8"></span>Cos cao độ</label>
     <label><input type="checkbox" id="chkEdges" checked />Viền cạnh CAD</label>
+  </div>
+  <div id="modeBar" class="mode-bar">
+    <div class="mode-btns">
+      <button type="button" id="btnModeType" class="mode-btn active">🎨 Màu theo cấu kiện</button>
+      <button type="button" id="btnModeStatus" class="mode-btn">🚦 Bản đồ Kiểm tra Đạt / Không đạt</button>
+    </div>
+    <div id="statusLegend" class="status-legend"></div>
   </div>
   <div class="top-bar">
     <div id="liveBadge" class="badge">🖱️ Click trực tiếp lên bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết</div>
@@ -1107,6 +1135,11 @@ def build_interactive_3d_html(
       '<tr><th>Vị trí lưới trục / Ô sàn</th><td>' + esc(el.location) + '</td></tr>' +
       '<tr><th>Tầng / Mặt bằng &amp; Cao độ</th><td>' + esc(el.level) + '</td></tr>' +
       '<tr><th>Vật liệu thiết kế</th><td>' + esc(el.material) + '</td></tr>' +
+      (el.check_status && el.check_status !== 'NONE'
+        ? '<tr><th>Trạng thái kiểm tra TCVN</th><td><span class="st-tag st-' + esc(el.check_status) + '">' + esc(el.status_label || el.check_status) + '</span></td></tr>' +
+          '<tr><th>Cốt thép bố trí (Bước 4)</th><td><b>' + esc(el.rebar_summary || '—') + '</b></td></tr>' +
+          '<tr><th>Chỉ số chịu lực / Hàm lượng</th><td>' + esc(el.check_metric || '—') + '</td></tr>'
+        : '') +
       '<tr><th>Ghi chú kỹ thuật</th><td>' + esc(el.note) + '</td></tr>' +
       '</table>';
     highlightFn(el);
@@ -1186,6 +1219,39 @@ def build_interactive_3d_html(
       });
     });
 
+    // Bộ vật liệu Bản đồ Kiểm tra (Đạt / Sát ngưỡng / Không đạt / Chưa thiết kế)
+    const statusPalette = {
+      PASS: { color: 0x16A34A, emissive: 0x052E16 },
+      WARN: { color: 0xF59E0B, emissive: 0x451A03 },
+      FAIL: { color: 0xEF4444, emissive: 0x7F1D1D },
+      NONE: { color: 0x64748B, emissive: 0x000000 }
+    };
+    const statusMats = {};
+    Object.keys(statusPalette).forEach(st => {
+      const sp = statusPalette[st];
+      statusMats[st + '_solid'] = new THREE.MeshLambertMaterial({
+        color: sp.color,
+        emissive: sp.emissive,
+        transparent: (st === 'NONE'),
+        opacity: (st === 'NONE') ? 0.38 : 0.96,
+        depthWrite: (st !== 'NONE'),
+        side: THREE.DoubleSide
+      });
+      statusMats[st + '_slab'] = new THREE.MeshLambertMaterial({
+        color: sp.color,
+        emissive: (st === 'FAIL') ? sp.emissive : 0x000000,
+        transparent: true,
+        opacity: (st === 'FAIL') ? 0.72 : ((st === 'WARN') ? 0.56 : 0.34),
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+    });
+    let currentColorMode = (SCENE_META.default_color_mode === 'status' && SCENE_META.status_stats && SCENE_META.status_stats.has_design) ? 'status' : 'type';
+    function getMeshDisplayMat(m) {
+      if (currentColorMode !== 'status') return m.userData.baseMat || getMeshDisplayMat(m) || mats.col;
+      return m.userData.statusMat || statusMats.NONE_solid;
+    }
+
     const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
     const unitEdgeGeo = new THREE.EdgesGeometry(unitBoxGeo);
     const edgeMat = new THREE.LineBasicMaterial({
@@ -1203,7 +1269,7 @@ def build_interactive_3d_html(
       const mesh = new THREE.Mesh(unitBoxGeo, mat);
       mesh.position.set(0.5 * (bb[0] + bb[3]), 0.5 * (bb[2] + bb[5]), -0.5 * (bb[1] + bb[4]));
       mesh.scale.set(dx, dz, dy);
-      mesh.userData = { uid: uid, group: groupKey };
+      const _elInfo = BY_UID[uid] || {}; const _stC = _elInfo.check_status || 'NONE'; const _isSlabG = (groupKey === 'slab' || groupKey === 'slab1' || groupKey === 'balcony'); const _stM = statusMats[_stC + (_isSlabG ? '_slab' : '_solid')] || statusMats.NONE_solid; mesh.userData = { uid: uid, group: groupKey, baseMat: mat, statusMat: _stM };
       parentGrp.add(mesh);
       pickableMeshes.push(mesh);
       if (addEdge) {
@@ -1226,7 +1292,7 @@ def build_interactive_3d_html(
       geo.setIndex(rampIndices);
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData = { uid: uid, group: groupKey };
+      const _elInfo = BY_UID[uid] || {}; const _stC = _elInfo.check_status || 'NONE'; const _isSlabG = (groupKey === 'slab' || groupKey === 'slab1' || groupKey === 'balcony'); const _stM = statusMats[_stC + (_isSlabG ? '_slab' : '_solid')] || statusMats.NONE_solid; mesh.userData = { uid: uid, group: groupKey, baseMat: mat, statusMat: _stM };
       parentGrp.add(mesh);
       pickableMeshes.push(mesh);
     }
@@ -1425,6 +1491,38 @@ def build_interactive_3d_html(
       requestRender();
     });
 
+    const btnModeType = document.getElementById('btnModeType');
+    const btnModeStatus = document.getElementById('btnModeStatus');
+    const statusLegend = document.getElementById('statusLegend');
+    const stStats = SCENE_META.status_stats || { pass: 0, warn: 0, fail: 0, none: 0, has_design: false };
+    if (stStats.has_design) {
+      statusLegend.innerHTML =
+        '<span class="st-pill"><span class="dot" style="background:#16A34A"></span>Đạt: <b>' + stStats.pass + '</b></span>' +
+        '<span class="st-pill"><span class="dot" style="background:#F59E0B"></span>Sát ngưỡng: <b>' + stStats.warn + '</b></span>' +
+        '<span class="st-pill"><span class="dot" style="background:#EF4444"></span>Không đạt: <b>' + stStats.fail + '</b></span>' +
+        '<span class="st-pill"><span class="dot" style="background:#64748B"></span>Khác: <b>' + stStats.none + '</b></span>';
+    } else {
+      statusLegend.innerHTML = '<span>Chạy Thiết kế Bước 4 để bật Bản đồ màu Đạt / Không đạt trực tiếp trên 3D.</span>';
+      btnModeStatus.disabled = true;
+      btnModeStatus.style.opacity = '0.5';
+      btnModeStatus.style.cursor = 'not-allowed';
+    }
+
+    function applyColorMode(mode) {
+      currentColorMode = (mode === 'status' && stStats.has_design) ? 'status' : 'type';
+      btnModeType.classList.toggle('active', currentColorMode === 'type');
+      btnModeStatus.classList.toggle('active', currentColorMode === 'status');
+      pickableMeshes.forEach(m => {
+        m.material = getMeshDisplayMat(m);
+      });
+      requestRender();
+    }
+    btnModeType.addEventListener('click', () => applyColorMode('type'));
+    btnModeStatus.addEventListener('click', () => applyColorMode('status'));
+    if (currentColorMode === 'status') {
+      applyColorMode('status');
+    }
+
     // Xử lý kéo xoay / kéo pan / zoom / click Raycaster
     const raycaster = new THREE.Raycaster();
     const mouseNdc = new THREE.Vector2();
@@ -1527,10 +1625,27 @@ def build_interactive_3d_html(
     )
 
 
-def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> None:
-    """Hộp thu gọn hiển thị Mô hình Kết cấu 3D Three.js WebGL siêu mượt & Click trực tiếp cấu kiện xem thông tin."""
-    with st.expander("🧊 Xem Mô hình Kết cấu 3D Toàn công trình (BIM-lite — xoay 360° & Click soi cấu kiện)", expanded=False):
-        if st.toggle("👁️ Dựng mô hình khối 3D (Cổ móng, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, Cầu thang & Móng)", value=False, key=f"tgl_3d_{key_prefix}"):
+def render_building_3d_expander(
+    info: ProjectInfo,
+    key_prefix: str = "p1",
+    results: Any = None,
+    default_color_mode: str = "type",
+    expanded: bool = False,
+) -> None:
+    """Hộp thu gọn hiển thị Mô hình Kết cấu 3D Three.js WebGL siêu mượt + Bản đồ Kiểm tra Đạt / Không đạt."""
+    res_obj = results if results is not None else st.session_state.get("results")
+    title_txt = (
+        "🚦 Bản đồ 3D Kiểm tra Đạt / Sát ngưỡng / Không đạt (Three.js — Click cấu kiện xem thép Bước 4)"
+        if default_color_mode == "status"
+        else "🧊 Xem Mô hình Kết cấu 3D Toàn công trình (BIM-lite — xoay 360° & Click soi cấu kiện)"
+    )
+    tgl_txt = (
+        "👁️ Hiển thị Bản đồ màu 3D Đạt / Sát ngưỡng / Không đạt toàn công trình"
+        if default_color_mode == "status"
+        else "👁️ Dựng mô hình khối 3D (Cổ móng, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, Cầu thang & Móng)"
+    )
+    with st.expander(title_txt, expanded=expanded):
+        if st.toggle(tgl_txt, value=(default_color_mode == "status" and expanded), key=f"tgl_3d_{key_prefix}"):
             dark_bg = bool(st.session_state.get("plan_dark_bg", True))
             fig_3d, catalog, scene_payload = _build_scene_core(
                 info,
@@ -1545,6 +1660,9 @@ def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> No
                 dark_bg=dark_bg,
                 height=520,
             )
+            st_stats = enrich_3d_catalog_with_design_results(info, catalog, res_obj)
+            scene_payload["status_stats"] = st_stats
+            scene_payload["default_color_mode"] = default_color_mode
             html_3d = build_interactive_3d_html(
                 fig_3d,
                 catalog,
@@ -1552,4 +1670,4 @@ def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> No
                 chart_height=520,
                 scene_payload=scene_payload,
             )
-            components.html(html_3d, height=850, scrolling=True)
+            components.html(html_3d, height=890, scrolling=True)

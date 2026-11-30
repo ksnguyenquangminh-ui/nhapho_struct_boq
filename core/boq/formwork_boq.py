@@ -187,7 +187,7 @@ def calc_formwork_boq(
         items.append(
             BOQLineItem(
                 category="Ván khuôn",
-                story_name=st_name,
+                story_name=slab_lvl_name,
                 element_name="Ván khuôn Đáy sàn & Ban công (đã trừ đáy dầm & cột)",
                 unit="m²",
                 net_qty=ns,
