@@ -56,6 +56,8 @@ _DERIVED_CACHE_KEYS = (
     "p4_fnd_sync_sig",
     "_p6_export_cache_sig",
     "_p6_export_cache_bundle",
+    "ng_workflow_state",
+    "_p1_project_info_confirmed_sig",
 )
 
 

@@ -11,6 +11,13 @@ from models.geometry_model import BuildingGeometry
 from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.result_model import ProjectResults
 from ui.ui_helpers import render_action_button_marker
+from core.workflow_state import (
+    is_step1_all_applied,
+    is_step1_project_info_confirmed,
+    sync_step2_to_6_gates_from_statuses,
+    unlock_all_nodes_for_loaded_project,
+)
+from ui.workflow_ui import inject_workflow_css
 from utils.project_io import (
     get_suggested_project_filename,
     is_cloud_runtime,
@@ -22,7 +29,7 @@ from utils.project_io import (
 )
 
 STEPS = [
-    "1. Thông tin Dự án & Đầu vào",
+    "1. Thông Số",
     "2. Tải trọng",
     "3. Tổ hợp & Phân tích Nội lực",
     "4. Thiết kế Cốt thép",
@@ -31,7 +38,7 @@ STEPS = [
 ]
 
 STEP_SHORT_LABELS = [
-    "1. Dự án & ĐV",
+    "1. Thông Số",
     "2. Tải trọng",
     "3. Nội lực",
     "4. Cốt thép",
@@ -374,19 +381,29 @@ def render_step_nav_top(selected_step: str) -> None:
     done_steps = sum(1 for st_item in statuses.values() if st_item["code"] == "done")
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
 
-    # 1. Thanh 6 bước ngang có biểu tượng trạng thái thực tế
+    inject_workflow_css()
+    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
+
+    # 1. Thanh 6 bước ngang có khóa tuần tự (không cho nhảy cóc)
     cols = _responsive_box("nhapho_topnav").columns(len(STEPS), gap="small")
     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
         is_active = step_full == selected_step
+        is_unlocked = unlocked_map.get(step_full, idx == 0)
         st_info = statuses[step_full]
-        icon = "🔵" if is_active and st_info["code"] != "stale" else st_info["icon"]
+        if not is_unlocked:
+            icon = "🔒"
+            help_txt = f"{step_full} — Bị khóa: vui lòng hoàn tất & xác nhận bước trước đó."
+        else:
+            icon = "🔵" if is_active and st_info["code"] != "stale" else st_info["icon"]
+            help_txt = f"{step_full} — {st_info['detail']}"
         with cols[idx]:
             st.button(
                 f"{icon} {step_short}",
                 key=f"top_nav_step_{idx}",
                 type="primary" if is_active else "secondary",
+                disabled=not is_unlocked,
                 use_container_width=True,
-                help=f"{step_full} — {st_info['detail']}",
+                help=help_txt,
                 on_click=_set_nav_step,
                 args=(step_full,),
             )
@@ -503,33 +520,57 @@ def render_step_nav_bottom(selected_step: str) -> None:
             pill_lbl = f"Bước {cur_idx + 1}/{len(STEPS)} • {STEP_SHORT_LABELS[cur_idx]}"
         st.markdown(f'<div class="nhapho-step-pill">{pill_lbl}</div>', unsafe_allow_html=True)
 
+    inject_workflow_css()
+    _bot_statuses = get_workflow_step_statuses(st.session_state)
+    _bot_unlocked = sync_step2_to_6_gates_from_statuses(_bot_statuses, STEPS)
+
     with c_next:
         if cur_idx == 0 and not is_p1_input_tab:
+            _can_open_in = is_step1_project_info_confirmed()
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _can_open_in else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
             st.button(
-                "Tiếp tục: ⚙️ Thông số đầu vào ➡️",
+                "Tiếp tục: ⚙️ Thông số đầu vào ➡️" if _can_open_in else "🔒 Tiếp tục: Thông số đầu vào",
                 key="bot_nav_next_p1_input",
-                type="primary",
+                disabled=not _can_open_in,
                 use_container_width=True,
-                help="Chuyển sang tab Thông số đầu vào và cuộn lên đầu trang",
+                help=(
+                    "Chuyển sang tab Thông số đầu vào và cuộn lên đầu trang"
+                    if _can_open_in
+                    else "Hãy nhấn nút 'Xác định thông tin dự án' (chuyển xanh) trước khi tiếp tục."
+                ),
                 on_click=_open_p1_subtab,
                 args=(1,),
             )
         elif cur_idx < len(STEPS) - 1:
             next_step = STEPS[cur_idx + 1]
+            _can_next = _bot_unlocked.get(next_step, False)
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _can_next else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
             st.button(
-                f"Tiếp tục: {STEP_SHORT_LABELS[cur_idx + 1]} ➡️",
+                f"Tiếp tục: {STEP_SHORT_LABELS[cur_idx + 1]} ➡️"
+                if _can_next
+                else f"🔒 Tiếp tục: {STEP_SHORT_LABELS[cur_idx + 1]}",
                 key=f"bot_nav_next_{cur_idx}",
-                type="primary",
+                disabled=not _can_next,
                 use_container_width=True,
-                help=f"Chuyển sang: {next_step} (cuộn lên đầu trang)",
+                help=(
+                    f"Chuyển sang: {next_step} (cuộn lên đầu trang)"
+                    if _can_next
+                    else "Hãy hoàn tất & nhấn nút Xác nhận ở bước hiện tại để mở khóa bước tiếp theo."
+                ),
                 on_click=_set_nav_step,
                 args=(next_step,),
             )
         else:
+            st.markdown('<span class="ng-btn-green" style="display:none"></span>', unsafe_allow_html=True)
             st.button(
                 "🔄 Quay về Bước 1 (Chỉnh PA)",
                 key="bot_nav_back_s1",
-                type="primary",
                 use_container_width=True,
                 help="Quay lại Bước 1 để điều chỉnh phương án hoặc tạo dự án mới",
                 on_click=_set_nav_step,
@@ -545,6 +586,11 @@ def render_sidebar() -> str:
 
     statuses = get_workflow_step_statuses(st.session_state)
 
+    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
+    # Bảo vệ: nếu bước hiện tại vừa bị khóa lại do sửa thông số ở bước trước -> đưa về Bước 1
+    if not unlocked_map.get(str(st.session_state["nav_step"]), False):
+        st.session_state["nav_step"] = STEPS[0]
+
     with st.sidebar:
         st.markdown('<div class="nhapho-sb-sep"></div>', unsafe_allow_html=True)
         st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình thiết kế (Bước 1 → 6)</div>', unsafe_allow_html=True)
@@ -552,13 +598,20 @@ def render_sidebar() -> str:
         for sb_idx, step_full in enumerate(STEPS):
             st_item = statuses[step_full]
             is_cur = step_full == selected_step
-            sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
+            is_unlocked = unlocked_map.get(step_full, sb_idx == 0)
+            if not is_unlocked:
+                sb_icon = "🔒"
+                sb_help = "Bị khóa — hãy hoàn tất & xác nhận bước trước đó."
+            else:
+                sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
+                sb_help = st_item["detail"]
             st.button(
                 f"{sb_icon} {step_full}",
                 key=f"sb_nav_step_{sb_idx}",
                 type="primary" if is_cur else "secondary",
+                disabled=not is_unlocked,
                 use_container_width=True,
-                help=st_item["detail"],
+                help=sb_help,
                 on_click=_set_nav_step,
                 args=(step_full,),
             )
@@ -581,6 +634,7 @@ def render_sidebar() -> str:
             st.session_state.results = res
             st.session_state.project_version = int(st.session_state.get("project_version", 0)) + 1
             st.session_state.pop("_visited_steps", None)
+            unlock_all_nodes_for_loaded_project(has_results=bool(getattr(res, "beam_results", None)))
             st.session_state.pop("_workflow_flash_msg", None)
             st.session_state["_sb_io_flash"] = f"Đã mở dự án: {label}"
             request_scroll_to_top()

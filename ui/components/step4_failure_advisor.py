@@ -746,11 +746,21 @@ def sync_upgrades_to_step1_draft(
 def redirect_to_step1_input_tab(session_state: Any) -> None:
     """Chuyển hướng ứng dụng về Bước 1 và mở trực tiếp tab Thông số đầu vào để người dùng xác nhận áp dụng kích thước."""
     from ui.components.sidebar import STEPS
+    from core.workflow_state import ORDERED_NODES, get_workflow_state
 
     session_state["nav_step"] = STEPS[0]
     session_state["_p1_force_open_input_tab"] = True
     session_state["_need_scroll_top"] = True
     session_state["_scroll_top_nonce"] = int(session_state.get("_scroll_top_nonce", 0)) + 1
+
+    # Xóa xác nhận từ 'Sơ bộ toàn nhà' trở đi để buộc xác nhận áp dụng lại sau khi chỉnh tiết diện
+    wf = get_workflow_state(session_state)
+    wf["active_step"] = "step1"
+    wf["active_p1_top_tab"] = "inputs"
+    idx_ov = ORDERED_NODES.index("step1_overview_3d")
+    for nid in ORDERED_NODES[idx_ov:]:
+        wf["committed_hashes"].pop(nid, None)
+        wf["dirty_flags"][nid] = False
 
 
 def render_step4_failure_advisor_panel(

@@ -2157,136 +2157,9 @@ def _render_foundation_workspace(
                 with st.container(border=True):
                     _render_tcvn10304_pile_guide(soil.pile_section_mm, soil.quick_pile_capacity_kN)
 
-    # Cấu hình Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) đồng bộ cho Móng cọc ép, Móng đơn & Móng băng
-    with st.container(border=True):
-        from models.project_model import TIE_BEAM_DIRECTION_OPTIONS, TIE_BEAM_PLACEMENT_OPTIONS, get_tie_beam_role_meta
-
-        st.markdown("**🧱 Cấu hình Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) — đồng bộ FEM, Tự giải thép Bước 4, BOQ/BBS & 3D**")
-        cur_place = str(getattr(soil, "tie_beam_placement", TIE_BEAM_PLACEMENT_OPTIONS[0]) or TIE_BEAM_PLACEMENT_OPTIONS[0])
-        if cur_place not in TIE_BEAM_PLACEMENT_OPTIONS:
-            cur_place = TIE_BEAM_PLACEMENT_OPTIONS[0]
-        old_dk_cfg = (
-            bool(getattr(soil, "tie_beam_enabled", True)),
-            cur_place,
-            int(getattr(soil, "tie_beam_b_mm", 200) or 200),
-            int(getattr(soil, "tie_beam_h_mm", 350) or 350),
-            float(getattr(soil, "foundation_neck_height_m", 1.0) or 0.0),
-            float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
-        )
-        dk_c1, dk_c2, dk_c3, dk_c4, dk_c5 = st.columns([0.95, 1.45, 0.78, 0.78, 1.04], gap="small")
-        with dk_c1:
-            soil.tie_beam_enabled = st.checkbox(
-                "✍️ Bố trí giằng móng",
-                value=bool(getattr(soil, "tie_beam_enabled", True)),
-                key=f"soil_dk_en_{ver}",
-                help="Bật hệ giằng liên kết các đài cọc / móng và/hoặc đà kiềng đỡ tường tầng 1.",
-            )
-            soil.foundation_neck_height_m = float(
-                st.number_input(
-                    "✍️ Cao cổ móng (m)",
-                    0.0,
-                    3.0,
-                    float(getattr(soil, "foundation_neck_height_m", 1.0) or 0.0),
-                    0.1,
-                    key=f"soil_neck_h_fnd_{ver}",
-                    help="Khoảng cách từ mặt trên đài cọc/móng lên cốt ±0.00 Tầng 1.",
-                )
-            )
-        cur_dir_tb = str(getattr(soil, "tie_beam_directions", TIE_BEAM_DIRECTION_OPTIONS[0]) or TIE_BEAM_DIRECTION_OPTIONS[0])
-        if cur_dir_tb not in TIE_BEAM_DIRECTION_OPTIONS:
-            cur_dir_tb = TIE_BEAM_DIRECTION_OPTIONS[0]
-        with dk_c2:
-            soil.tie_beam_placement = str(
-                st.selectbox(
-                    "✍️ Loại & Cao trình hệ giằng",
-                    TIE_BEAM_PLACEMENT_OPTIONS,
-                    index=TIE_BEAM_PLACEMENT_OPTIONS.index(cur_place),
-                    disabled=not soil.tie_beam_enabled,
-                    key=f"soil_dk_place_{ver}",
-                    help=(
-                        "• Giằng móng (GM): nằm ngay cốt đỉnh đài/móng (-H_cổ), nối cứng các đài cọc, khử lệch tâm móng biên & chống dịch chuyển ngang.\n"
-                        "• Đà kiềng (ĐK): nằm tại cốt nền Tầng 1 (±0.00) trên đỉnh cổ cột, chuyên đỡ tường xây tầng trệt.\n"
-                        "• Cả hai: bố trí đủ Giằng móng nối đài ở -H_cổ và Đà kiềng đỡ tường ở ±0.00."
-                    ),
-                )
-            )
-            soil.tie_beam_directions = str(
-                st.selectbox(
-                    "✍️ Phương bố trí giằng",
-                    TIE_BEAM_DIRECTION_OPTIONS,
-                    index=TIE_BEAM_DIRECTION_OPTIONS.index(cur_dir_tb),
-                    disabled=not soil.tie_beam_enabled,
-                    key=f"soil_dk_dir_{ver}",
-                    help="Chọn bố trí giằng 2 phương (X & Y), chỉ phương ngang X, hoặc chỉ phương dọc Y theo thiết kế thực tế.",
-                )
-            )
-        dk_b_opts = [150, 200, 220, 250, 300, 350]
-        dk_h_opts = [250, 300, 350, 400, 450, 500, 600]
-        cur_dk_b = int(getattr(soil, "tie_beam_b_mm", 200) or 200)
-        cur_dk_h = int(getattr(soil, "tie_beam_h_mm", 350) or 350)
-        if cur_dk_b not in dk_b_opts:
-            dk_b_opts = sorted(dk_b_opts + [cur_dk_b])
-        if cur_dk_h not in dk_h_opts:
-            dk_h_opts = sorted(dk_h_opts + [cur_dk_h])
-        with dk_c3:
-            soil.tie_beam_b_mm = int(
-                st.selectbox(
-                    "✍️ Rộng b (mm)",
-                    dk_b_opts,
-                    index=dk_b_opts.index(cur_dk_b),
-                    disabled=not soil.tie_beam_enabled,
-                    key=f"soil_dk_b_{ver}",
-                )
-            )
-        with dk_c4:
-            soil.tie_beam_h_mm = int(
-                st.selectbox(
-                    "✍️ Cao h (mm)",
-                    dk_h_opts,
-                    index=dk_h_opts.index(cur_dk_h),
-                    disabled=not soil.tie_beam_enabled,
-                    key=f"soil_dk_h_{ver}",
-                )
-            )
-        with dk_c5:
-            soil.tie_beam_wall_load_kN_m = float(
-                st.number_input(
-                    "✍️ Tải tường lên giằng (kN/m)",
-                    0.0,
-                    35.0,
-                    float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
-                    0.5,
-                    disabled=not soil.tie_beam_enabled,
-                    key=f"soil_dk_wl_{ver}",
-                    help="Tải tường xây tầng 1 đè trực tiếp lên giằng/đà kiềng (TC, ví dụ tường 100 cao 3.5m ≈ 7 kN/m; để 0 nếu chỉ tính TLBT giằng).",
-                )
-            )
-        _tb_meta = get_tie_beam_role_meta(info)
-        st.caption(
-            f"🤖 **{_tb_meta['display_name']} ({soil.tie_beam_b_mm}×{soil.tie_beam_h_mm} mm)** — {_tb_meta['level_desc']}. "
-            "Cốt thép không nhập tay ở Bước 1 mà được **tự động tính từ nội lực FEM khung 2D + lực giằng đài cọc ở Bước 3–4 (TCVN 5574:2018)**."
-        )
-        if isinstance(getattr(soil, "foundation_layout", None), dict):
-            soil.foundation_layout["show_tie_beams"] = bool(soil.tie_beam_enabled)
-            soil.foundation_layout["tie_beam_b_mm"] = int(soil.tie_beam_b_mm)
-            soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
-            soil.foundation_layout["tie_beam_label"] = _tb_meta["plan_label"]
-            soil.foundation_layout["tie_beam_placement"] = _tb_meta["placement"]
-            soil.foundation_layout["tie_beam_directions"] = _tb_meta["directions"]
-        _boq_s = st.session_state.get("boq_settings")
-        if _boq_s is not None:
-            _boq_s.tie_beam_b_mm = int(soil.tie_beam_b_mm)
-            _boq_s.tie_beam_h_mm = int(soil.tie_beam_h_mm)
-        new_dk_cfg = (
-            bool(soil.tie_beam_enabled),
-            str(soil.tie_beam_placement),
-            int(soil.tie_beam_b_mm),
-            int(soil.tie_beam_h_mm),
-            float(soil.foundation_neck_height_m),
-            float(soil.tie_beam_wall_load_kN_m),
-        )
-        if new_dk_cfg != old_dk_cfg:
-            _invalidate_prelim_cache()
+    # Hệ Giằng móng theo từng cặp móng & Đà kiềng (cốt ±0.00 / -H_cổ) được cấu hình chi tiết ở khu vực bên dưới
+    _tb_before = (bool(getattr(soil, "tie_beam_enabled", True)), int(getattr(soil, "tie_beam_b_mm", 200) or 200), int(getattr(soil, "tie_beam_h_mm", 350) or 350))
+    _tb_after = _tb_before
 
     # Nếu đổi loại móng / Df / P_tk -> làm mới sơ bộ ngay lập tức và GIỮ NGUYÊN TAB MÓNG
     if (
@@ -2340,7 +2213,18 @@ def _render_foundation_workspace(
     )
 
     # Bản vẽ Mặt bằng Móng 2D tương tác
-    render_foundation_plan_editor(info, ver)
+    st.divider()
+    from ui.components.p1_substructure_tab import render_substructure_tie_plinth_editor
+
+    render_substructure_tie_plinth_editor(
+        info=info,
+        ver=ver,
+        fnd_els=fnd_els,
+        draft=draft,
+        plotly_cfg=_PLOTLY_CFG,
+    )
+    with st.expander("🛠️ Tùy chỉnh nâng cao tọa độ / độ lệch tâm móng đơn lẻ (nếu cần)", expanded=False):
+        render_foundation_plan_editor(info, ver)
     return fnd_changed
 
 
@@ -2372,104 +2256,202 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     with st.expander(mat_hdr, expanded=False):
         _render_materials_section(info, ver)
 
-    # 2. THANH ĐIỀU KHIỂN CHUNG: CHỌN MẶT BẰNG (GỒM TẦNG 1 ĐÀ KIỀNG ±0.00 & TẦNG 2..MÁI) + CHÉP TẦNG + HỆ SỐ k
+    # 2. THANH 6 SUB-TAB TUẦN TỰ (CÓ KHÓA NHẢY CÓC): CỘT -> DẦM -> SÀN -> CẦU THANG -> PHẦN NGẦM -> SƠ BỘ TOÀN NHÀ
+    from core.workflow_state import (
+        STEP1_INPUT_SUBTABS,
+        commit_node,
+        evaluate_node_status,
+        get_workflow_state,
+        is_node_confirmed,
+        is_p1_subtab_unlocked,
+    )
+    from ui.components.p1_layered_adapter import build_layered_plan_for_subtab, build_subtab_payload
+    from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar, render_design_feedback_banner
+
+    inject_workflow_css()
+    render_design_feedback_banner()
+
+    _wf_sub = get_workflow_state()
+    _forced_sub = st.session_state.pop("_p1_force_input_subtab", None)
+    if _forced_sub is not None:
+        _sub_alias = {
+            "column": "col",
+            "col": "col",
+            "beam": "beam",
+            "slab": "slab",
+            "stair": "stair",
+            "foundation": "substructure",
+            "substructure": "substructure",
+            "all": "overview_3d",
+            "overview_3d": "overview_3d",
+        }
+        _tgt_sub = _sub_alias.get(str(_forced_sub), "col")
+        if is_p1_subtab_unlocked(_tgt_sub):
+            _wf_sub["active_p1_subtab"] = _tgt_sub
+
+    # Đảm bảo không bao giờ đứng ở sub-tab đang bị khóa
+    if not is_p1_subtab_unlocked(_wf_sub.get("active_p1_subtab", "col")):
+        _wf_sub["active_p1_subtab"] = "col"
+
+    _sub_icons = {
+        "col": "🏛️ Cột",
+        "beam": "➖ Dầm",
+        "slab": "🟦 Sàn",
+        "stair": "🪜 Cầu thang",
+        "substructure": "⚓ Phần ngầm",
+        "overview_3d": "📋 Sơ bộ toàn nhà",
+    }
+    _sub_cols = st.columns(len(STEP1_INPUT_SUBTABS), gap="small")
+    for _si, (_scol, (_sid, _)) in enumerate(zip(_sub_cols, STEP1_INPUT_SUBTABS), start=1):
+        _s_unl = is_p1_subtab_unlocked(_sid)
+        _s_done = is_node_confirmed(f"step1_{_sid}")
+        _s_act = _wf_sub["active_p1_subtab"] == _sid
+        with _scol:
+            if _s_act:
+                _s_cls, _s_pref = "ng-tab-active", f"{_si}. "
+            elif _s_done:
+                _s_cls, _s_pref = "ng-tab-done", "✓ "
+            elif not _s_unl:
+                _s_cls, _s_pref = "ng-tab-locked", "🔒 "
+            else:
+                _s_cls, _s_pref = "ng-tab-done", f"{_si}. "
+            st.markdown(f'<span class="{_s_cls}" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(
+                f"{_s_pref}{_sub_icons[_sid]}",
+                key=f"p1_seq_sub_{_sid}_{ver}",
+                disabled=not _s_unl,
+                use_container_width=True,
+                help=(
+                    f"Mở mục {_sub_icons[_sid]}"
+                    if _s_unl
+                    else "Bị khóa — Hãy nhấn nút Xác nhận ở mục trước đó trước khi đi tiếp."
+                ),
+            ):
+                _wf_sub["active_p1_subtab"] = _sid
+                st.rerun()
+
+    active_sub_id = str(_wf_sub["active_p1_subtab"])
+
+    # Giữ tương thích với các điều kiện so sánh cũ bên dưới
     story_names = [s.name for s in info.stories]
-    level_sel_opts = [-1] + list(range(len(story_names)))
     _forced_st = st.session_state.pop("_p1_force_story_idx", None)
-    if _forced_st is not None and -1 <= int(_forced_st) < len(story_names):
-        st.session_state[f"tab4_sel_story_{ver}"] = int(_forced_st)
-    elif f"tab4_sel_story_{ver}" not in st.session_state:
-        st.session_state[f"tab4_sel_story_{ver}"] = 0
-    elif st.session_state[f"tab4_sel_story_{ver}"] not in level_sel_opts:
-        st.session_state[f"tab4_sel_story_{ver}"] = 0
 
-    def _fmt_level_sel(i: int) -> str:
-        if i == -1:
-            dk_b_i = int(getattr(info.soil, "tie_beam_b_mm", 200) or 200)
-            dk_h_i = int(getattr(info.soil, "tie_beam_h_mm", 350) or 350)
-            return f"Tầng 1 (Cốt ±0.00) — Hệ Đà kiềng / Giằng móng ({dk_b_i}×{dk_h_i})"
-        return f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} • Cột {story_names[i]} (H={info.stories[i].height_m}m)"
+    # Bộ chọn tầng / đợt cột RIÊNG cho từng tab (Cột, Dầm, Sàn, Cầu thang) — BỎ bộ chọn chung & BỎ Tầng 1 Đà kiềng khỏi Dầm
+    _per_tab_story_key = f"p1_story_sel_{active_sub_id}_{ver}"
+    if _forced_st is not None and 0 <= int(_forced_st) < len(story_names):
+        st.session_state[_per_tab_story_key] = int(_forced_st)
+    elif _per_tab_story_key not in st.session_state or not (0 <= int(st.session_state[_per_tab_story_key]) < len(story_names)):
+        st.session_state[_per_tab_story_key] = 0
 
-    top1, top2, top3, top4, top5 = st.columns([1.35, 1.10, 0.80, 1.35, 0.45], gap="small")
-    with top1:
-        raw_sel_idx = st.selectbox(
-            "✍️ Mặt bằng Kết cấu & Đợt cột đang thiết kế:",
-            level_sel_opts,
-            format_func=_fmt_level_sel,
-            key=f"tab4_sel_story_{ver}",
-        )
-    is_ground_dk_level = int(raw_sel_idx) == -1
-    sel_s_idx = 0 if is_ground_dk_level else int(raw_sel_idx)
-    story = info.stories[sel_s_idx]
-    slab_lvl_lbl = "Tầng 1 (Đà kiềng ±0.00)" if is_ground_dk_level else get_story_slab_level_name(info.stories, sel_s_idx)
+    k_ecc = float(st.session_state.get("prelim_k_ecc", 1.25))
 
-    with top2:
-        copy_src_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
-        src_idx = (
-            st.selectbox(
-                "✍️ Chép Dầm–Sàn từ mặt bằng:",
-                copy_src_opts,
-                format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
-                key=f"copy_src_{ver}_{sel_s_idx}",
+    if active_sub_id in ("col", "beam", "slab", "stair"):
+        _sel_bar = st.columns([1.45, 1.05, 0.75, 1.35, 0.45] if active_sub_id == "col" else [1.65, 1.25, 0.85], gap="small")
+        with _sel_bar[0]:
+            if active_sub_id == "col":
+                _sel_lbl = "✍️ Chọn đợt cột thiết kế:"
+                _fmt_fn = lambda i: f"Đợt cột {story_names[i]} (H={info.stories[i].height_m}m)"
+            elif active_sub_id == "beam":
+                _sel_lbl = "✍️ Chọn tầng thiết kế Dầm (Tầng 2 → Tầng Mái):"
+                _fmt_fn = lambda i: f"Hệ Dầm — {get_story_slab_level_name(info.stories, i)} ({story_names[i]})"
+            elif active_sub_id == "slab":
+                _sel_lbl = "✍️ Chọn tầng thiết kế Sàn (Tầng 2 → Tầng Mái):"
+                _fmt_fn = lambda i: f"Ô Sàn — {get_story_slab_level_name(info.stories, i)} ({story_names[i]})"
+            else:
+                _sel_lbl = "✍️ Chọn tầng xem mặt bằng Cầu thang:"
+                _fmt_fn = lambda i: f"{get_story_slab_level_name(info.stories, i)} ({story_names[i]})"
+
+            sel_s_idx = int(
+                st.selectbox(
+                    _sel_lbl,
+                    list(range(len(story_names))),
+                    format_func=_fmt_fn,
+                    key=_per_tab_story_key,
+                )
             )
-            if copy_src_opts
-            else None
-        )
-    with top3:
-        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        bc_a, bc_b = st.columns(2, gap="small")
-        with bc_a:
-            if src_idx is not None and st.button("📋", help="Chép mặt bằng từ tầng đã chọn sang tầng này", use_container_width=True, key=f"btn_copy_{ver}_{sel_s_idx}"):
-                src_s = info.stories[src_idx]
-                story.bay_modes = copy.deepcopy(src_s.bay_modes)
-                story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
-                story.bay_loads = copy.deepcopy(src_s.bay_loads)
-                story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
-                story.column_sections = copy.deepcopy(src_s.column_sections)
-                story.beams = copy.deepcopy(src_s.beams)
-                story.walls = copy.deepcopy(src_s.walls)
-                story.front_cantilever_m = src_s.front_cantilever_m
-                story.rear_cantilever_m = src_s.rear_cantilever_m
-                story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
-                story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
-                info.ensure_story_layouts()
-                _invalidate_prelim_cache()
-                st.session_state.layout_rev = lrev + 1
-                st.session_state.tab4_flash = f"Đã chép mặt bằng từ {src_s.name} sang {story.name}."
-                st.rerun()
-        with bc_b:
-            if st.button("🔄", help="Khôi phục Dầm–Sàn mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_st_{ver}_{sel_s_idx}"):
-                preset = "roof" if story.is_roof else "typical"
-                story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
-                story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
-                story.beams = generate_default_story_beams(info.grid, info.preliminary)
-                story.walls = generate_default_walls(info.grid, preset=preset)
-                info.ensure_story_layouts()
-                _invalidate_prelim_cache()
-                st.session_state.layout_rev = lrev + 1
-                st.rerun()
-    with top4:
-        k_ecc = st.slider(
-            "✍️ Hệ số k sơ bộ cột (giữa 1.15 • biên 1.25 • góc 1.4)",
-            1.10,
-            1.65,
-            float(st.session_state.get("prelim_k_ecc", 1.25)),
-            0.05,
-            key=f"prelim_k_slider_{ver}",
-        )
-        st.session_state.prelim_k_ecc = k_ecc
-    with top5:
-        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        _pop = getattr(st, "popover", None)
-        if _pop is not None:
-            with _pop("📖", help="Thuyết minh chọn hệ số lệch tâm sơ bộ cột k (TCVN 5574 & 9386)", use_container_width=True):
-                _render_k_factor_guide_body(k_ecc)
-        elif st.button("📖", key=f"btn_k_hd_{ver}", use_container_width=True):
-            st.session_state[f"sh_k_hd_{ver}"] = not st.session_state.get(f"sh_k_hd_{ver}", False)
+        story = info.stories[sel_s_idx]
+        slab_lvl_lbl = get_story_slab_level_name(info.stories, sel_s_idx)
 
-    if getattr(st, "popover", None) is None and st.session_state.get(f"sh_k_hd_{ver}", False):
-        with st.container(border=True):
-            _render_k_factor_guide_body(k_ecc)
+        with _sel_bar[1]:
+            copy_src_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
+            src_idx = (
+                st.selectbox(
+                    "✍️ Chép thông số từ tầng:",
+                    copy_src_opts,
+                    format_func=lambda i: f"{get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
+                    key=f"copy_src_{active_sub_id}_{ver}_{sel_s_idx}",
+                )
+                if copy_src_opts
+                else None
+            )
+        with _sel_bar[2]:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            bc_a, bc_b = st.columns(2, gap="small")
+            with bc_a:
+                if src_idx is not None and st.button("📋", help="Chép cấu kiện từ tầng đã chọn sang tầng này", use_container_width=True, key=f"btn_copy_{active_sub_id}_{ver}_{sel_s_idx}"):
+                    src_s = info.stories[src_idx]
+                    if active_sub_id == "col":
+                        story.column_sections = copy.deepcopy(src_s.column_sections)
+                    elif active_sub_id == "beam":
+                        story.beams = copy.deepcopy(src_s.beams)
+                    elif active_sub_id == "slab":
+                        story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                        story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
+                        story.bay_loads = copy.deepcopy(src_s.bay_loads)
+                        story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
+                        story.front_cantilever_m = src_s.front_cantilever_m
+                        story.rear_cantilever_m = src_s.rear_cantilever_m
+                        story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
+                        story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
+                    else:
+                        story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                        story.beams = copy.deepcopy(src_s.beams)
+                    info.ensure_story_layouts()
+                    _invalidate_prelim_cache()
+                    st.session_state.layout_rev = lrev + 1
+                    st.session_state.tab4_flash = f"Đã chép thông số từ {src_s.name} sang {story.name}."
+                    st.rerun()
+            with bc_b:
+                if st.button("🔄", help="Khôi phục mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_{active_sub_id}_{ver}_{sel_s_idx}"):
+                    preset = "roof" if story.is_roof else "typical"
+                    if active_sub_id == "beam":
+                        story.beams = generate_default_story_beams(info.grid, info.preliminary)
+                    elif active_sub_id == "slab":
+                        story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
+                        story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                    else:
+                        story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
+                        story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                        story.beams = generate_default_story_beams(info.grid, info.preliminary)
+                        story.walls = generate_default_walls(info.grid, preset=preset)
+                    info.ensure_story_layouts()
+                    _invalidate_prelim_cache()
+                    st.session_state.layout_rev = lrev + 1
+                    st.rerun()
+
+        if active_sub_id == "col":
+            with _sel_bar[3]:
+                k_ecc = st.slider(
+                    "✍️ Hệ số k sơ bộ cột (giữa 1.15 • biên 1.25 • góc 1.4)",
+                    1.10,
+                    1.65,
+                    float(st.session_state.get("prelim_k_ecc", 1.25)),
+                    0.05,
+                    key=f"prelim_k_slider_{ver}",
+                )
+                st.session_state.prelim_k_ecc = k_ecc
+            with _sel_bar[4]:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                _pop = getattr(st, "popover", None)
+                if _pop is not None:
+                    with _pop("📖", help="Thuyết minh chọn hệ số lệch tâm sơ bộ cột k (TCVN 5574 & 9386)", use_container_width=True):
+                        _render_k_factor_guide_body(k_ecc)
+    else:
+        sel_s_idx = 0
+        story = info.stories[0]
+        slab_lvl_lbl = get_story_slab_level_name(info.stories, 0)
+
+    is_ground_dk_level = False
 
     t4_msg = st.session_state.pop("tab4_flash", None)
     if t4_msg:
@@ -2521,103 +2503,17 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     story_beam_els = [el for el in beam_els if _el_matches_story(el, sel_s_idx, story)]
     story_col_els = [el for el in col_els if _el_matches_story(el, sel_s_idx, story)]
 
-
-    # 4. THANH CHỌN NHÓM CẤU KIỆN (BAO GỒM CẢ MÓNG & BẢN VẼ MÓNG 2D)
-    sub_opts = [
-        f"➖ Dầm ({len(story.beams)})",
-        "🟦 Sàn & Ban công",
-        f"🏛️ Cột ({len(story_col_els)})",
-        "🪜 Cầu thang",
-        f"⚓ Móng & Bản vẽ Móng ({len(fnd_els)})",
-        "📋 Sơ bộ toàn nhà",
-    ]
-    _forced_sub = st.session_state.pop("_p1_force_input_subtab", None)
-    if _forced_sub is not None:
-        _sub_idx_map = {"beam": 0, "slab": 1, "column": 2, "stair": 3, "foundation": 4, "all": 5}
-        _s_i = _sub_idx_map.get(str(_forced_sub), 5)
-        _sub_k = f"nhapho_t1_in_subnav_v2_{ver}"
-        st.session_state[_sub_k] = sub_opts[_s_i]
-        st.session_state[f"_last_{_sub_k}"] = sub_opts[_s_i]
-    active_sub = render_lazy_tab_bar(sub_opts, key=f"nhapho_t1_in_subnav_v2_{ver}")
+    # Ánh xạ tương thích để khối editor bên dưới chạy đúng từng nhánh
+    sub_opts = ["beam", "slab", "col", "stair", "substructure", "overview_3d"]
+    active_sub = active_sub_id
 
     any_draft_changed = False
     plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
     show_beam_lbl = bool(st.session_state.get(f"sh_bl_{ver}", True))
 
-    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: PHẦN MÓNG & BẢN VẼ MẶT BẰNG MÓNG 2D ---
-    if active_sub == sub_opts[4]:
+    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB PHẦN NGẦM (MÓNG — GIẰNG MÓNG THEO CẶP — ĐÀ KIỀNG CAD TCVN) ---
+    if active_sub == "substructure":
         any_draft_changed = _render_foundation_workspace(info, ver, fnd_els, draft, prev_rev)
-
-    # --- CHẾ ĐỘ MẶT BẰNG TẦNG 1 (CỐT ±0.00): HỆ ĐÀ KIỀNG / GIẰNG MÓNG ---
-    elif is_ground_dk_level and active_sub in (sub_opts[0], sub_opts[1]):
-        dk_l, dk_r = st.columns([1.15, 1.2], gap="medium")
-        with dk_l:
-            render_zone_header(
-                "Mặt bằng Tầng 1 (Cốt ±0.00) — Thiết lập Hệ Đà kiềng / Giằng móng",
-                "mixed",
-                "Tầng 1 dùng hệ Đà kiềng / Giằng móng liên kết chân cột trên đầu Cổ móng (không có dầm–sàn treo tầng trên).",
-            )
-            soil = info.soil
-            soil.tie_beam_enabled = st.checkbox(
-                "✍️ Bố trí hệ Đà kiềng / Giằng móng tại Cốt ±0.00",
-                value=bool(getattr(soil, "tie_beam_enabled", True)),
-                key=f"p1_t1_dk_en_{ver}",
-            )
-            c_a, c_b, c_c = st.columns(3, gap="small")
-            dk_b_o = sorted({150, 200, 220, 250, 300, 350, int(getattr(soil, "tie_beam_b_mm", 200) or 200)})
-            dk_h_o = sorted({250, 300, 350, 400, 450, 500, 600, int(getattr(soil, "tie_beam_h_mm", 350) or 350)})
-            with c_a:
-                soil.tie_beam_b_mm = int(st.selectbox("✍️ Rộng b (mm)", dk_b_o, index=dk_b_o.index(int(getattr(soil, "tie_beam_b_mm", 200) or 200)), disabled=not soil.tie_beam_enabled, key=f"p1_t1_dk_b_{ver}"))
-            with c_b:
-                soil.tie_beam_h_mm = int(st.selectbox("✍️ Cao h (mm)", dk_h_o, index=dk_h_o.index(int(getattr(soil, "tie_beam_h_mm", 350) or 350)), disabled=not soil.tie_beam_enabled, key=f"p1_t1_dk_h_{ver}"))
-            with c_c:
-                soil.foundation_neck_height_m = float(st.number_input("✍️ Cao cổ móng (m)", 0.0, 3.0, float(getattr(soil, "foundation_neck_height_m", 1.0) or 0.0), 0.1, key=f"p1_t1_neck_h_{ver}"))
-
-            from models.project_model import TIE_BEAM_PLACEMENT_OPTIONS, get_tie_beam_role_meta
-
-            cur_p_t1 = str(getattr(soil, "tie_beam_placement", TIE_BEAM_PLACEMENT_OPTIONS[0]) or TIE_BEAM_PLACEMENT_OPTIONS[0])
-            if cur_p_t1 not in TIE_BEAM_PLACEMENT_OPTIONS:
-                cur_p_t1 = TIE_BEAM_PLACEMENT_OPTIONS[0]
-            c_d, c_e = st.columns([1.0, 1.4], gap="small")
-            with c_d:
-                soil.tie_beam_wall_load_kN_m = float(st.number_input("✍️ Tải tường lên giằng (kN/m)", 0.0, 35.0, float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0), 0.5, disabled=not soil.tie_beam_enabled, key=f"p1_t1_dk_wl_{ver}"))
-            with c_e:
-                soil.tie_beam_placement = str(
-                    st.selectbox(
-                        "✍️ Loại & Cao trình hệ giằng",
-                        TIE_BEAM_PLACEMENT_OPTIONS,
-                        index=TIE_BEAM_PLACEMENT_OPTIONS.index(cur_p_t1),
-                        disabled=not soil.tie_beam_enabled,
-                        key=f"p1_t1_dk_place_{ver}",
-                    )
-                )
-
-            _tb_meta_t1 = get_tie_beam_role_meta(info)
-            if isinstance(getattr(soil, "foundation_layout", None), dict):
-                soil.foundation_layout["show_tie_beams"] = bool(soil.tie_beam_enabled)
-                soil.foundation_layout["tie_beam_b_mm"] = int(soil.tie_beam_b_mm)
-                soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
-                soil.foundation_layout["tie_beam_label"] = _tb_meta_t1["plan_label"]
-                soil.foundation_layout["tie_beam_placement"] = _tb_meta_t1["placement"]
-
-            tot_dk_x = len(info.grid.y_labels) * info.grid.total_width_m
-            tot_dk_y = len(info.grid.x_labels) * info.grid.total_length_m
-            st.info(
-                f"📌 **{_tb_meta_t1['display_name']} ({soil.tie_beam_b_mm}×{soil.tie_beam_h_mm} mm)** — {_tb_meta_t1['level_desc']} "
-                f"| Tổng dài phương X: **{tot_dk_x:.1f} m** • phương Y: **{tot_dk_y:.1f} m** "
-                "| 🤖 Cốt thép được tự động giải từ nội lực FEM & lực giằng đài cọc tại Bước 3–4."
-            )
-        with dk_r:
-            render_zone_header("Bản vẽ Mặt bằng Tầng 1 — Hệ Đà kiềng / Giằng móng CAD (±0.00)", "auto")
-            bg_dk = bool(st.session_state.get("plan_dark_bg", True))
-            fig_dk = plot_ground_tie_beam_plan(
-                info,
-                height=540,
-                dark_bg=bg_dk,
-                show_beam_labels=True,
-                show_col_labels=True,
-            )
-            st.plotly_chart(fig_dk, use_container_width=True, key=f"ground_dk_chart_{ver}", config=_PLOTLY_CFG)
 
     # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
     else:
@@ -3205,80 +3101,86 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 pv_cant_h[side] = draft[el_ct.uid][1]
 
         with plot_col:
-            render_zone_header("Bản vẽ Mặt bằng 2D chuẩn AutoCAD (click khung → lăn chuột zoom)", "auto")
-            hl_b_now = st.session_state[hl_b_key]
-            hl_s_now = st.session_state[hl_s_key]
-            hl_c_now = st.session_state[hl_c_key]
-            hl_col_now = st.session_state[hl_col_key]
-            hl_sw_now = bool(st.session_state.get(hl_sw_key, False))
-            tot_hl = len(hl_b_now) + len(hl_s_now) + len(hl_c_now) + len(hl_col_now) + (1 if hl_sw_now else 0)
-
-            p_ctrl1, p_ctrl2 = st.columns([1.45, 0.95], gap="small")
-            with p_ctrl1:
-                bg_opts = ["⬛ Nền Đen (AutoCAD)", "⬜ Nền Trắng"]
-                bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
-                chosen_bg = st.radio("🎨 Nền bản vẽ:", bg_opts, index=bg_idx, horizontal=True, key=f"plan_bg_t4_{ver}")
-                st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
-            with p_ctrl2:
-                st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
-                if tot_hl > 0 and st.button(f"✖ Bỏ soi ({tot_hl})", use_container_width=True, key=f"clr_hl_{ver}_{sel_s_idx}"):
-                    st.session_state[hl_b_key] = set()
-                    st.session_state[hl_s_key] = set()
-                    st.session_state[hl_c_key] = set()
-                    st.session_state[hl_col_key] = set()
-                    st.session_state[hl_sw_key] = False
-                    st.session_state.layout_rev = lrev + 1
-                    st.rerun()
-
-            opt_l1, opt_l2 = st.columns(2, gap="small")
-            with opt_l1:
-                show_beam_lbl = st.checkbox("Hiện nhãn dầm (b×h)", value=True, key=f"sh_bl_{ver}")
-            with opt_l2:
-                show_col_lbl = st.checkbox("Hiện nhãn cột (b×h)", value=False, key=f"sh_cl_{ver}")
-
-            plan_dark_bg = bool(st.session_state.plan_dark_bg)
-            fig_framing = plot_story_framing_plan(
-                info,
-                story_index=sel_s_idx,
-                show_walls=False,
-                show_beam_labels=show_beam_lbl,
-                height=560,
-                dark_bg=plan_dark_bg,
-                highlight_beam_ids=hl_b_now,
-                highlight_bay_keys=hl_s_now,
-                highlight_wall_ids=None,
-                highlight_cantilevers=hl_c_now,
-                highlight_col_axes=hl_col_now,
-                highlight_stairwell=hl_sw_now,
-                show_col_labels=show_col_lbl,
-                preview_beam_dims=pv_beam_dims,
-                preview_col_dims=pv_col_dims,
-                preview_bay_h=pv_bay_h,
-                preview_cant_h=pv_cant_h,
-            )
-            st.plotly_chart(fig_framing, use_container_width=True, key=f"framing_chart_{ver}_{sel_s_idx}", config=_PLOTLY_CFG)
-
-            if tot_hl > 0:
-                st.caption(
-                    f"✨ Đang soi: **{len(hl_b_now)}** dầm (vàng) • **{len(hl_s_now) + len(hl_c_now)}** sàn/BC (xanh ngọc) • "
-                    f"**{len(hl_col_now)}** cột/trục (đỏ hồng)" + (" • **1** cầu thang (tím)" if hl_sw_now else "")
+            if active_sub_id == "overview_3d":
+                render_zone_header("Mô hình Kết cấu 3D Toàn công trình (xoay 360° & kiểm tra trực quan)", "auto")
+                st.session_state.setdefault(f"tgl_3d_p1_inp_{ver}", True)
+                render_building_3d_expander(info, key_prefix=f"p1_inp_{ver}", expanded=True)
+            else:
+                _plan_titles = {
+                    "col": f"Bản vẽ Định vị Cột — Đợt cột {story.name} (Chỉ lưới trục & kích thước cột)",
+                    "beam": f"Bản vẽ Hệ Dầm — {slab_lvl_lbl} (Chỉ nét dầm, tên & kích thước dầm)",
+                    "slab": f"Bản vẽ Ô Sàn — {slab_lvl_lbl} (Chỉ ô sàn, tên & bề dày sàn)",
+                    "stair": f"Bản vẽ Định vị Cầu thang — {slab_lvl_lbl} (Khung dầm/sàn nền mờ, chỉ thông số thang)",
+                }
+                render_zone_header(_plan_titles.get(active_sub_id, "Bản vẽ Mặt bằng 2D tách lớp"), "auto")
+                fig_layered = build_layered_plan_for_subtab(
+                    info=info,
+                    story_index=sel_s_idx,
+                    subtab_id=active_sub_id,
+                    floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
+                    pv_beam_dims=pv_beam_dims,
+                    pv_col_dims=pv_col_dims,
+                    pv_bay_h=pv_bay_h,
+                    pv_cant_h=pv_cant_h,
+                    height=580,
                 )
-
-            tot_beam_len = sum(b.length_m for b in story.beams if b.active)
-            n_sec = sum(1 for b in story.beams if b.active and b.is_secondary)
-            st.info(
-                f"🤖 **Dầm–Sàn {slab_lvl_lbl} (Cột {story.name}):** S sàn = **{info.get_story_area_m2(story)} m²** | "
-                f"Tổng dài dầm = **{tot_beam_len:.1f} m** ({n_sec} dầm phụ)"
-            )
+                st.plotly_chart(
+                    fig_layered,
+                    use_container_width=True,
+                    key=f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}",
+                    config=_PLOTLY_CFG,
+                )
+                if active_sub_id == "beam":
+                    tot_beam_len = sum(b.length_m for b in story.beams if b.active)
+                    n_sec = sum(1 for b in story.beams if b.active and b.is_secondary)
+                    st.info(
+                        f"🤖 **Hệ Dầm {slab_lvl_lbl}:** Tổng chiều dài dầm = **{tot_beam_len:.1f} m** "
+                        f"({len([b for b in story.beams if b.active])} đoạn dầm, gồm {n_sec} dầm phụ). "
+                        "*(Giằng móng & Đà kiềng tầng 1 được thiết lập riêng tại tab **Phần ngầm**).*"
+                    )
+                elif active_sub_id == "slab":
+                    st.info(f"🤖 **Ô Sàn {slab_lvl_lbl}:** Diện tích sàn thực = **{info.get_story_area_m2(story)} m²**.")
+                elif active_sub_id == "col":
+                    st.info(f"🤖 **Đợt cột {story.name}:** Chiều cao tầng H = **{story.height_m} m** • Số trục cột = **{len(info.grid.x_labels) * len(info.grid.y_labels)} cột**.")
 
     if any_draft_changed:
         st.rerun()
 
-    # 4b. MÔ HÌNH KẾT CẤU 3D TOÀN CÔNG TRÌNH (BIM-LITE — CLICK TRỰC TIẾP CẤU KIỆN XEM THÔNG TIN)
-    st.divider()
-    render_building_3d_expander(info, key_prefix=f"p1_inp_{ver}")
+    # 4b & 5. THANH XÁC NHẬN ĐỒNG BỘ TỪNG SUB-TAB (1 -> 5) HOẶC NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN TẠI SƠ BỘ TOÀN NHÀ (6)
+    _cur_sub_payload = build_subtab_payload(active_sub_id, info, draft, all_detailed, k_ecc)
 
-    # 5. ĐỐI CHIẾU TCVN & XÁC NHẬN ÁP DỤNG ĐỒNG BỘ TOÀN BỘ CẤU KIỆN (TAB 1 → TAB 6)
+    if active_sub_id != "overview_3d":
+        _sub_confirm_meta = {
+            "col": ("Xác nhận thông số Cột (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 2. Dầm", "◀ Quay lại: Thông tin dự án"),
+            "beam": ("Xác nhận thông số Dầm (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 3. Sàn", "◀ Quay lại: 1. Cột"),
+            "slab": ("Xác nhận thông số Sàn (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 4. Cầu thang", "◀ Quay lại: 2. Dầm"),
+            "stair": ("Xác nhận thông số Cầu thang (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 5. Phần ngầm", "◀ Quay lại: 3. Sàn"),
+            "substructure": ("Xác nhận thông số Phần ngầm (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 6. Sơ bộ toàn nhà", "◀ Quay lại: 4. Cầu thang"),
+        }
+        _c_lbl, _n_lbl, _p_lbl = _sub_confirm_meta[active_sub_id]
+
+        def _on_subtab_confirmed() -> None:
+            # Đồng bộ thông số hiện tại vào ProjectInfo & bộ đệm Sơ bộ toàn nhà
+            info.ensure_story_layouts(force_reset=False)
+            _invalidate_prelim_cache()
+            st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
+
+        def _on_subtab_invalidated(_inv_list: list) -> None:
+            # Nếu tab con thay đổi sau khi đã áp dụng toàn nhà -> buộc áp dụng lại ở Sơ bộ toàn nhà
+            st.session_state.prelim_applied_snapshot = None
+
+        render_confirm_and_nav_bar(
+            node_id=f"step1_{active_sub_id}",
+            current_payload=_cur_sub_payload,
+            confirm_label=_c_lbl,
+            next_label=_n_lbl,
+            prev_label=_p_lbl,
+            on_confirm=_on_subtab_confirmed,
+            on_invalidate_downstream=_on_subtab_invalidated,
+        )
+        return
+
+    # --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ): ĐỐI CHIẾU TCVN & NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN (MỞ KHÓA BƯỚC 2) ---
     st.divider()
     warn_ids: List[str] = []
     for el in all_detailed:
@@ -3305,9 +3207,20 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     applied_snapshot = st.session_state.get("prelim_applied_snapshot")
     is_synced, n_pending = compute_prelim_sync_state(all_detailed, draft, applied_snapshot)
+    ov_status = evaluate_node_status("step1_overview_3d", _cur_sub_payload)
+    is_fully_applied = bool(is_synced and ov_status == "confirmed")
+
+    if ov_status == "dirty":
+        st.markdown(
+            '<div class="ng-dirty-banner">'
+            '⚠️ <b>Cấu kiện toàn nhà vừa có thay đổi!</b> Vui lòng nhấn lại nút '
+            '<b>"Nhấn để áp dụng toàn bộ cấu kiện"</b> bên dưới để đồng bộ lại toàn bộ dự án trước khi sang Bước 2.'
+            '</div>',
+            unsafe_allow_html=True,
+        )
 
     render_apply_sync_banner(
-        is_synced=is_synced,
+        is_synced=is_fully_applied,
         total_count=len(all_detailed),
         n_pending=n_pending,
         has_ever_applied=applied_snapshot is not None,
@@ -3317,23 +3230,26 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     if flash_msg:
         st.success(flash_msg)
 
-    act_c1 = st.container()
-    with act_c1:
-        if is_synced:
-            st.markdown('<span class="nhapho-apply-marker-synced"></span>', unsafe_allow_html=True)
-            apply_btn_label = f"🟢 Đã áp dụng đồng bộ {len(all_detailed)} cấu kiện (Tab 1 → Tab 6)"
-            apply_btn_key = "nhapho_prelim_apply_synced"
-        else:
-            st.markdown('<span class="nhapho-apply-marker-pending"></span>', unsafe_allow_html=True)
-            apply_btn_label = (
-                f"🔴 Chưa áp dụng — Nhấn để Áp dụng TOÀN BỘ {len(all_detailed)} cấu kiện"
-                if applied_snapshot is None
-                else f"🔴 Có {n_pending} thay đổi chưa lưu — Nhấn để Xác nhận Áp dụng lại"
-            )
-            apply_btn_key = "nhapho_prelim_apply_pending"
+    _ov_c1, _ov_c2 = st.columns([0.9, 2.4], gap="small")
+    with _ov_c1:
+        if st.button("◀ Quay lại: 5. Phần ngầm", key=f"ov_back_sub_{ver}", use_container_width=True):
+            _wf_sub["active_p1_subtab"] = "substructure"
+            st.rerun()
+    with _ov_c2:
+        st.markdown(
+            f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
+            unsafe_allow_html=True,
+        )
+        apply_btn_label = (
+            f"✓ Đã áp dụng đồng bộ toàn bộ {len(all_detailed)} cấu kiện (Sẵn sàng sang Bước 2: Tải trọng)"
+            if is_fully_applied
+            else f"🔴 Nhấn để áp dụng toàn bộ {len(all_detailed)} cấu kiện vào dự án"
+        )
+        if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
+            from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
 
-        if st.button(apply_btn_label, use_container_width=True, key=apply_btn_key):
             updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
+            save_substructure_config(info, get_or_sync_substructure_config(info))
             _invalidate_prelim_cache()
             invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
             st.session_state.preliminary_report = prelim_report
@@ -3342,11 +3258,16 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 el.uid: (int(draft[el.uid][0]), int(draft[el.uid][1])) for el in all_detailed
             }
             st.session_state.layout_rev = st.session_state.get("layout_rev", 0) + 1
+
+            # Xác nhận hoàn tất Bước 1 -> mở khóa & chuyển xanh nút 'Tiếp tục: 2. Tải trọng'
+            _post_payload = build_subtab_payload("overview_3d", info, draft, all_detailed, k_ecc)
+            commit_node("step1_overview_3d", _post_payload, invalidate_downstream=True)
+
             st.session_state.prelim_flash_msg = (
                 f"✅ Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
                 f"(Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
                 f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
-                f"Toàn bộ **Bước 2 (Tải trọng) → Bước 6** đã được đánh dấu cập nhật — hãy rà soát Tải trọng & bấm chạy lại các nút đỏ!"
+                "Nút **Tiếp tục: 2. Tải trọng** đã mở khóa và chuyển xanh!"
             )
             try:
                 st.rerun(scope="app")
@@ -3424,6 +3345,53 @@ def _render_project_standards_block(info: ProjectInfo) -> None:
 
 
 
+def _build_p1_project_info_payload(info: ProjectInfo) -> Dict[str, Any]:
+    """Tạo chữ ký dữ liệu chuẩn cho toàn bộ thông số trong Tab 1.1 (Thông tin dự án)."""
+    soil = getattr(info, "soil", None)
+    return {
+        "project_name": str(getattr(info, "project_name", "")),
+        "location": str(getattr(info, "location", "")),
+        "client_name": str(getattr(info, "client_name", "")),
+        "engineer_name": str(getattr(info, "engineer_name", "")),
+        "building_grade": str(getattr(info, "building_grade", "")),
+        "x_spans_m": [float(x) for x in getattr(info.grid, "x_spans_m", [])],
+        "y_spans_m": [float(y) for y in getattr(info.grid, "y_spans_m", [])],
+        "x_labels": list(getattr(info.grid, "x_labels", [])),
+        "y_labels": list(getattr(info.grid, "y_labels", [])),
+        "stories": [
+            {
+                "name": str(s.name),
+                "height_m": float(s.height_m),
+                "is_roof": bool(getattr(s, "is_roof", False)),
+            }
+            for s in getattr(info, "stories", [])
+        ],
+        "soil_meta": {
+            "foundation_neck_height_m": float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0),
+            "foundation_type": str(getattr(soil, "foundation_type", "")),
+            "df_m": float(getattr(soil, "df_m", 0.0) or 0.0),
+            "R_tc_kPa": float(getattr(soil, "R_tc_kPa", 0.0) or 0.0),
+            "soil_preset": str(getattr(soil, "soil_preset", "")),
+            "geotech_layers": str(getattr(soil, "geotech_layers", "")),
+        }
+        if soil is not None
+        else {},
+    }
+
+
+def _sync_project_info_to_all_steps(info: ProjectInfo) -> None:
+    """Đẩy toàn bộ thông số từ Tab 1.1 (Thông tin dự án) đồng bộ cho 5 bước còn lại."""
+    from models.substructure_model import get_or_sync_substructure_config
+
+    info.ensure_story_layouts(force_reset=False)
+    get_or_sync_substructure_config(info)
+    _invalidate_prelim_cache()
+    invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+    st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
+    # Cập nhật luôn trạng thái sơ bộ để buộc kiểm tra lại khi thông số dự án thay đổi
+    st.session_state.prelim_applied_snapshot = None
+
+
 def render() -> None:
     info: ProjectInfo = st.session_state.project_info
     ver: int = st.session_state.project_version
@@ -3435,24 +3403,72 @@ def render() -> None:
     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
     info.ensure_story_layouts()
 
-    st.header("1. Thông tin Dự án & Thông số Đầu vào (AutoCAD)")
+    from core.workflow_state import (
+        commit_node,
+        evaluate_node_status,
+        get_workflow_state,
+        is_step1_project_info_confirmed,
+    )
+    from ui.workflow_ui import inject_workflow_css
+
+    inject_workflow_css()
+    st.header("1. Thông Số")
     render_input_auto_legend()
 
     tab_labels = [
         "📋 Thông tin dự án",
         "⚙️ Thông số đầu vào",
     ]
-    if st.session_state.pop("_p1_force_open_input_tab", False):
-        _p1_opts = list(tab_labels)
-        _p1_key = f"nhapho_p1_nav_v4_{ver}"
-        _p1_tgt = next((t for t in _p1_opts if "thông số đầu vào" in str(t).lower()), _p1_opts[min(1, len(_p1_opts) - 1)])
-        st.session_state[_p1_key] = _p1_tgt
-        st.session_state[f"_last_{_p1_key}"] = _p1_tgt
+    _wf_p1 = get_workflow_state()
+    _p1_proj_confirmed = is_step1_project_info_confirmed()
+
+    if st.session_state.pop("_p1_force_open_input_tab", False) and _p1_proj_confirmed:
+        _wf_p1["active_p1_top_tab"] = "inputs"
     elif st.session_state.pop("_p1_force_open_project_tab", False):
-        _p1_key = f"nhapho_p1_nav_v4_{ver}"
-        st.session_state[_p1_key] = tab_labels[0]
-        st.session_state[f"_last_{_p1_key}"] = tab_labels[0]
-    active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p1_nav_v4_{ver}")
+        _wf_p1["active_p1_top_tab"] = "project_info"
+
+    # Bảo vệ: nếu thông tin dự án chưa xác nhận (hoặc vừa bị sửa), luôn giữ ở Tab 1.1
+    if not _p1_proj_confirmed:
+        _wf_p1["active_p1_top_tab"] = "project_info"
+
+    _tc1, _tc2 = st.columns(2, gap="small")
+    with _tc1:
+        _is_t0 = _wf_p1["active_p1_top_tab"] == "project_info"
+        st.markdown(
+            f'<span class="{"ng-tab-active" if _is_t0 else "ng-tab-done"}" style="display:none"></span>',
+            unsafe_allow_html=True,
+        )
+        if st.button(
+            ("▶ " if _is_t0 else "✓ ") + tab_labels[0],
+            key=f"p1_top_btn_proj_{ver}",
+            use_container_width=True,
+        ):
+            _wf_p1["active_p1_top_tab"] = "project_info"
+            st.rerun()
+    with _tc2:
+        _is_t1 = _wf_p1["active_p1_top_tab"] == "inputs"
+        if not _p1_proj_confirmed:
+            _cls_t1, _lbl_t1 = "ng-tab-locked", "🔒 " + tab_labels[1]
+        elif _is_t1:
+            _cls_t1, _lbl_t1 = "ng-tab-active", "▶ " + tab_labels[1]
+        else:
+            _cls_t1, _lbl_t1 = "ng-tab-done", tab_labels[1]
+        st.markdown(f'<span class="{_cls_t1}" style="display:none"></span>', unsafe_allow_html=True)
+        if st.button(
+            _lbl_t1,
+            key=f"p1_top_btn_inp_{ver}",
+            disabled=not _p1_proj_confirmed,
+            use_container_width=True,
+            help=(
+                "Chuyển sang thiết lập Thông số đầu vào"
+                if _p1_proj_confirmed
+                else "Bị khóa — Hãy nhấn nút 'Xác định thông tin dự án' ở cuối trang trước."
+            ),
+        ):
+            _wf_p1["active_p1_top_tab"] = "inputs"
+            st.rerun()
+
+    active_tab = tab_labels[0] if _wf_p1["active_p1_top_tab"] == "project_info" else tab_labels[1]
     st.session_state["_p1_active_tab_idx"] = 0 if active_tab == tab_labels[0] else 1
 
     # --- TAB 1: THÔNG TIN DỰ ÁN (HỒ SƠ CHUNG + LƯỚI TRỤC & TẦNG + ĐỊA CHẤT CÔNG TRÌNH) ---
@@ -3778,6 +3794,56 @@ def render() -> None:
         # Chuyển phần Địa chất công trình vào ngay bên dưới Tab Thông tin dự án
         st.divider()
         _render_geotech_section(info, ver)
+
+        # --- NÚT XÁC ĐỊNH THÔNG TIN DỰ ÁN (ĐỎ -> XANH, CẢNH BÁO KHI THAY ĐỔI & ĐỒNG BỘ 5 BƯỚC SAU) ---
+        st.divider()
+        _p1_payload = _build_p1_project_info_payload(info)
+        _p1_status = evaluate_node_status("step1_project_info", _p1_payload)
+
+        if _p1_status == "dirty":
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                '⚠️ <b>Thông tin dự án vừa thay đổi!</b> Vui lòng nhấn lại nút '
+                '<b>"Xác định thông tin dự án"</b> bên dưới để đồng bộ toàn bộ thông số mới sang 5 bước còn lại.'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+        elif _p1_status == "unconfirmed":
+            st.info(
+                "📌 Hãy rà soát các thông tin dự án, lưới trục, số tầng, cổ cột và địa chất ở trên, "
+                "sau đó nhấn nút **'Xác định thông tin dự án'** (màu đỏ → xanh) để mở khóa **Thông số đầu vào**."
+            )
+
+        _p1_flash = st.session_state.pop("_p1_proj_confirm_flash", None)
+        if _p1_flash:
+            st.success(_p1_flash)
+
+        _is_p1_green = _p1_status == "confirmed"
+        st.markdown(
+            f'<span class="{"ng-btn-green" if _is_p1_green else "ng-btn-red"}" style="display:none"></span>',
+            unsafe_allow_html=True,
+        )
+        _confirm_proj_lbl = (
+            "✓ Đã xác định thông tin dự án (Đã đồng bộ sang 5 bước còn lại)"
+            if _is_p1_green
+            else (
+                "🔴 Thông số đã thay đổi — Nhấn lại để Xác định thông tin dự án"
+                if _p1_status == "dirty"
+                else "🔴 Xác định thông tin dự án"
+            )
+        )
+        if st.button(_confirm_proj_lbl, key=f"p1_btn_confirm_project_info_{ver}", use_container_width=True):
+            commit_node(
+                node_id="step1_project_info",
+                current_payload=_p1_payload,
+                on_sync=lambda: _sync_project_info_to_all_steps(info),
+                invalidate_downstream=True,
+            )
+            st.session_state["_p1_proj_confirm_flash"] = (
+                "✅ Đã xác định & đồng bộ toàn bộ Thông tin dự án (lưới trục, phân tầng, cổ cột, địa chất) "
+                "cho 5 bước còn lại. Nút 'Tiếp tục: Thông số đầu vào' đã mở khóa!"
+            )
+            st.rerun()
 
     # --- TAB 2: THÔNG SỐ ĐẦU VÀO (VẬT LIỆU + DẦM/SÀN/CỘT/CẦU THANG + MÓNG & BẢN VẼ MÓNG 2D) ---
     else:
