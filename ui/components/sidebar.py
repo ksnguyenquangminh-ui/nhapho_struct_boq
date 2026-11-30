@@ -41,8 +41,8 @@ STEP_SHORT_LABELS = [
 
 STEP_GUIDES: Dict[str, Dict[str, str]] = {
     STEPS[0]: {
-        "goal": "Khai báo tên công trình, lưới trục X–Y, số tầng, mặt bằng dầm–sàn, cầu thang, vật liệu và địa chất.",
-        "subflow": "Thông số chung & Lưới trục → Phân tầng & Cầu thang → Mặt bằng Dầm–Sàn → Địa chất → Sơ bộ tiết diện",
+        "goal": "Khai báo tên công trình, lưới trục X–Y, số tầng (VD: chọn 5 tầng = Tầng 1, Tầng 2, Tầng 3, Tầng 4, Tầng 5 + Tầng Mái), mặt bằng dầm–sàn (gồm Tầng Mái), cầu thang, vật liệu và địa chất.",
+        "subflow": "Thông số chung & Lưới trục → Phân tầng (Tầng 1..N + Tầng Mái) → Dầm–Sàn (tới Tầng Mái) & Cột → Mô hình 3D soi cấu kiện → Áp dụng đồng bộ",
         "next_hint": "Tiếp tục đến tab Thông số đầu vào để thiết kế mô hình kết cấu công trình.",
     },
     STEPS[1]: {

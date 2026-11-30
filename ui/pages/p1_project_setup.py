@@ -2248,20 +2248,21 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     top1, top2, top3, top4, top5 = st.columns([1.25, 1.15, 0.85, 1.35, 0.45], gap="small")
     with top1:
         sel_s_idx = st.selectbox(
-            "✍️ Tầng đang thiết kế & soi mặt bằng:",
+            "✍️ Mặt bằng Dầm–Sàn & Đợt cột đang thiết kế:",
             range(len(story_names)),
-            format_func=lambda i: f"Tầng {i + 1}: {story_names[i]} (H={info.stories[i].height_m}m)",
+            format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} • Cột {story_names[i]} (H={info.stories[i].height_m}m)",
             key=f"tab4_sel_story_{ver}",
         )
     story = info.stories[sel_s_idx]
+    slab_lvl_lbl = get_story_slab_level_name(info.stories, sel_s_idx)
 
     with top2:
         copy_src_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
         src_idx = (
             st.selectbox(
-                "✍️ Chép Dầm–Sàn từ tầng:",
+                "✍️ Chép Dầm–Sàn từ mặt bằng:",
                 copy_src_opts,
-                format_func=lambda i: story_names[i],
+                format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
                 key=f"copy_src_{ver}_{sel_s_idx}",
             )
             if copy_src_opts
@@ -2426,7 +2427,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
         with edit_col:
             render_zone_header(
-                f"Thiết lập & Chọn Sơ bộ Tiết diện — {story.name} (tích ✨ Soi để phát sáng trên mặt bằng)",
+                f"Thiết lập & Chọn Sơ bộ Tiết diện — Dầm–Sàn {slab_lvl_lbl} & Cột {story.name} (tích ✨ Soi để phát sáng trên mặt bằng)",
                 "mixed",
                 "Gộp chung bố trí hình học & chọn kích thước sơ bộ TCVN — thay đổi phản ánh tức thì sang bản vẽ AutoCAD",
             )
@@ -2585,7 +2586,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     [el.rec_h_mm for el in story_slab_els] + [draft[el.uid][1] for el in story_slab_els],
                 )
 
-                st.markdown(f"**1. Ban công / Ô văng — {story.name}**")
+                st.markdown(f"**1. Ban công / Ô văng — {slab_lvl_lbl}**")
                 bc1, bc2 = st.columns(2, gap="small")
                 for col_bc, side, lbl_bc, attr_m, attr_h in (
                     (bc1, "front", "BC mặt tiền (trục A)", "front_cantilever_m", "front_cantilever_h_mm"),
@@ -2621,7 +2622,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             cur_hl_cants.discard(side)
                 st.session_state[hl_c_key] = cur_hl_cants
 
-                st.markdown(f"**2. Ô Sàn tầng — {story.name} (chọn trạng thái & dày sơ bộ h)**")
+                st.markdown(f"**2. Ô Sàn mặt bằng — {slab_lvl_lbl} (chọn trạng thái & dày sơ bộ h)**")
                 cur_hl_bays = st.session_state[hl_s_key]
                 bay_rows = []
                 bay_el_map: Dict[str, DetailedPreliminaryElement | None] = {}
@@ -3055,6 +3056,10 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     if any_draft_changed:
         st.rerun()
 
+    # 4b. MÔ HÌNH KẾT CẤU 3D TOÀN CÔNG TRÌNH (BIM-LITE — CLICK TRỰC TIẾP CẤU KIỆN XEM THÔNG TIN)
+    st.divider()
+    render_building_3d_expander(info, key_prefix=f"p1_inp_{ver}")
+
     # 5. ĐỐI CHIẾU TCVN & XÁC NHẬN ÁP DỤNG ĐỒNG BỘ TOÀN BỘ CẤU KIỆN (TAB 1 → TAB 6)
     st.divider()
     warn_ids: List[str] = []
@@ -3395,7 +3400,8 @@ def render() -> None:
             st.caption(
                 "📌 **Quy ước chiều cao:** **Cổ móng** là đoạn cổ cột từ mặt đài/đế móng lên cốt nền ±0.00 "
                 "(đưa vào mô hình nội lực FEM Bước 3 & BOQ Bước 5; không tính tải gió và không cộng vào chiều cao đón gió H). "
-                "Các dòng **Tầng 1 → Tầng N** là chiều cao thông tầng từ mặt sàn dưới đến mặt sàn trên."
+                "Các dòng **Tầng 1 → Tầng N** là chiều cao thông tầng từ mặt sàn dưới đến mặt sàn trên. "
+                "Ví dụ: chọn **5 tầng** hệ thống sẽ hiểu gồm **Tầng 1, Tầng 2, Tầng 3, Tầng 4, Tầng 5 + Tầng Mái** (tự động tạo Dầm–Sàn Tầng Mái ở đỉnh, không cần đánh dấu)."
             )
 
             old_stories = info.stories
@@ -3550,7 +3556,6 @@ def render() -> None:
             k2.metric("🤖 Tổng diện tích sàn thực", f"{info.total_floor_area_m2} m²")
             k3.metric("🤖 Tổng chiều cao nhà", f"{info.total_height_m} m")
 
-        render_building_3d_expander(info, key_prefix=f"p1_{ver}")
 
         # Chuyển phần Địa chất công trình vào ngay bên dưới Tab Thông tin dự án
         st.divider()
