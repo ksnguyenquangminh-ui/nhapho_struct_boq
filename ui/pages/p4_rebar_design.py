@@ -508,7 +508,7 @@ def _render_slab_design_tab() -> None:
                     "✍️ Chọn tầng vẽ mặt bằng thép sàn:",
                     range(len(info.stories)),
                     index=min(1, len(info.stories) - 1),
-                    format_func=lambda i: info.stories[i].name,
+                    format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
                     key=f"p4_slab_plan_st_{ver}",
                 )
             with sp_c2:
@@ -1717,6 +1717,60 @@ def _render_foundation_subtab() -> None:
         with st.expander("📝 Thuyết minh tính toán chi tiết Móng", expanded=True):
             st.markdown(build_foundation_calc_memo(info, results.foundation_results[sel_fi]))
         render_foundation_settlement_and_strap_panel(info, st.session_state.results, results.foundation_results[sel_fi], st.session_state.get("project_version", 0))
+
+    # --- THIẾT KẾ CỐT THÉP HỆ GIẰNG MÓNG / ĐÀ KIỀNG (TẦNG 1 — CỐT ±0.00) ---
+    _dk_fnd_list = getattr(results, "tie_beam_results", None) or []
+    st.divider()
+    render_zone_header(
+        f"🧱 Thiết kế Cốt thép Hệ Giằng móng / Đà kiềng (Tầng 1 — Cốt ±0.00 | {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm)",
+        "auto",
+        "Tính toán trực tiếp từ nội lực FEM khung phẳng Tầng 1 (uốn, cắt, cấu tạo TCVN 5574:2018) — đồng bộ 100% sang BOQ, BBS 11.7m, 3D & Hồ sơ Word/DXF.",
+    )
+    if _dk_fnd_list:
+        _dk_f_fail = sum(1 for x in _dk_fnd_list if "KHÔNG ĐẠT" in str(x.get("overall_status", "")).upper())
+        dk_m1, dk_m2, dk_m3, dk_m4 = st.columns(4, gap="small")
+        dk_m1.metric("🤖 Số đoạn giằng móng", f"{len(_dk_fnd_list)} đoạn", f"Tiết diện {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm")
+        dk_m2.metric("🤖 Trạng thái kiểm tra", "✅ 100% ĐẠT" if _dk_f_fail == 0 else f"❌ {_dk_f_fail} KHÔNG ĐẠT", "TCVN 5574:2018")
+        _max_m_dk = max((max(float(x.get("M_left_neg_kNm", 0.0)), float(x.get("M_mid_pos_kNm", 0.0)), float(x.get("M_right_neg_kNm", 0.0))) for x in _dk_fnd_list), default=0.0)
+        _max_v_dk = max((float(x.get("V_max_kN", 0.0)) for x in _dk_fnd_list), default=0.0)
+        dk_m3.metric("🤖 Mô-men max giằng", f"{_max_m_dk:.1f} kNm", "Nội lực FEM cốt ±0.00")
+        dk_m4.metric("🤖 Lực cắt max giằng", f"{_max_v_dk:.1f} kN", f"Cao cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m")
+
+        df_dk_fnd = pd.DataFrame(
+            [
+                {
+                    "🤖 Ký hiệu": x["beam_id"],
+                    "🤖 Trục": x.get("axis_label", ""),
+                    "🤖 Nhịp L (m)": x["span_m"],
+                    "🤖 b×h (mm)": f"{x['b_mm']}×{x['h_mm']}",
+                    "🤖 M⁻ gối / M⁺ nhịp (kNm)": f"{max(float(x.get('M_left_neg_kNm', 0)), float(x.get('M_right_neg_kNm', 0))):.1f} / {float(x.get('M_mid_pos_kNm', 0)):.1f}",
+                    "🤖 Thép gối trái": x["top_left"]["rebar_label"],
+                    "🤖 Thép nhịp dưới": x["bot_mid"]["rebar_label"],
+                    "🤖 Thép gối phải": x["top_right"]["rebar_label"],
+                    "🤖 Cốt đai": x["shear"]["label"],
+                    "🤖 Kết luận": x["overall_status"],
+                }
+                for x in _dk_fnd_list
+            ]
+        )
+        st.dataframe(df_dk_fnd, use_container_width=True, hide_index=True)
+
+        sel_dk_i = st.selectbox(
+            "✍️ Chọn đoạn Giằng móng / Đà kiềng để xem bản vẽ cốt thép chi tiết 2D:",
+            range(len(_dk_fnd_list)),
+            format_func=lambda i: f"{_dk_fnd_list[i]['beam_id']} — {_dk_fnd_list[i].get('axis_label', '')} (L={_dk_fnd_list[i]['span_m']}m, {_dk_fnd_list[i]['b_mm']}×{_dk_fnd_list[i]['h_mm']})",
+            key=f"p4_fnd_dk_sel_{ver}",
+        )
+        sel_dk = _dk_fnd_list[sel_dk_i]
+        fig_dk_el = plot_beam_longitudinal_2d(
+            sel_dk,
+            dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+        )
+        st.plotly_chart(fig_dk_el, use_container_width=True, key=f"p4_fnd_dk_draw_{ver}_{sel_dk_i}", config=_PLOTLY_CFG)
+    else:
+        st.info(
+            "ℹ️ Chưa có kết quả thiết kế Giằng móng / Đà kiềng (kiểm tra đã bật **Bố trí giằng móng** và **Cao cổ móng > 0** ở Bước 1, sau đó bấm **🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4**)."
+        )
 
 
 def _compute_stairwell_sync_sig(sw: Any) -> str:

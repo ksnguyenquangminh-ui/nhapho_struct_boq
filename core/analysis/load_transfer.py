@@ -1669,7 +1669,12 @@ def build_full_load_transfer_report(
     tot_neck_dk_std = 0.0
     tot_neck_dk_des = 0.0
     if neck_h_m > 1e-4 and info.stories:
-        dk_sw_std = (200.0 / 1000.0) * (350.0 / 1000.0) * 25.0  # 1.75 kN/m (khớp BOQSettings 200×350)
+        from models.project_model import get_effective_tie_beam_dims
+        dk_enabled = bool(getattr(info.soil, "tie_beam_enabled", True))
+        dk_b_mm, dk_h_mm = get_effective_tie_beam_dims(info)
+        dk_wall_std = max(0.0, float(getattr(info.soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0)) if dk_enabled else 0.0
+        dk_sw_std = ((dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0) if dk_enabled else 0.0
+        dk_line_std = dk_sw_std + dk_wall_std
         x_sp = info.grid.x_spans_m
         y_sp = info.grid.y_spans_m
         st0 = info.stories[0]
@@ -1680,7 +1685,7 @@ def build_full_load_transfer_report(
                 ax = make_column_axis_id(xl, yl)
                 cb0, ch0 = info.get_column_section_mm(st0, ax)
                 cm_std = (cb0 / 1000.0) * (ch0 / 1000.0) * 25.0 * neck_h_m
-                dk_std = dk_sw_std * (lx_half + ly_half)
+                dk_std = dk_line_std * (lx_half + ly_half)
                 ax_nk_std = cm_std + dk_std
                 ax_nk_des = ax_nk_std * 1.1 * gamma_n
                 neck_dead_std_by_axis[ax] = round(ax_nk_std, 4)

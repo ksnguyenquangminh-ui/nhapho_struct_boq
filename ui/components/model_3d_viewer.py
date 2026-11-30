@@ -418,11 +418,14 @@ def _build_scene_core(
                     bbox=bb,
                 )
 
-        dk_h = min(0.40, neck_h_m) if neck_h_m >= 0.25 else 0.40
-        dk_b_mm, dk_h_mm = 200, int(round(dk_h * 1000))
-        for y, yl in zip(ys, info.grid.y_labels):
+        from models.project_model import get_effective_tie_beam_dims
+        dk_enabled_3d = bool(getattr(info.soil, "tie_beam_enabled", True))
+        dk_b_mm, dk_h_mm = get_effective_tie_beam_dims(info)
+        dk_h = dk_h_mm / 1000.0
+        dk_half_b = (dk_b_mm / 1000.0) / 2.0
+        for y, yl in (zip(ys, info.grid.y_labels) if dk_enabled_3d else []):
             uid = f"DK-X-{yl}"
-            bb = (0.0, y - 0.10, -dk_h, max_x, y + 0.10, 0.0)
+            bb = (0.0, y - dk_half_b, -dk_h, max_x, y + dk_half_b, 0.0)
             _append_box(b_buf, ex, ey, ez, *bb, uid=uid)
             _register_element(
                 catalog,
@@ -437,9 +440,9 @@ def _build_scene_core(
                 note="Hệ giằng liên kết chân cột / đỉnh Cổ móng, đỡ tường & sàn nền Tầng 1.",
                 bbox=bb,
             )
-        for x, xl in zip(xs, info.grid.x_labels):
+        for x, xl in (zip(xs, info.grid.x_labels) if dk_enabled_3d else []):
             uid = f"DK-Y-{xl}"
-            bb = (x - 0.10, 0.0, -dk_h, x + 0.10, max_y, 0.0)
+            bb = (x - dk_half_b, 0.0, -dk_h, x + dk_half_b, max_y, 0.0)
             _append_box(b_buf, ex, ey, ez, *bb, uid=uid)
             _register_element(
                 catalog,

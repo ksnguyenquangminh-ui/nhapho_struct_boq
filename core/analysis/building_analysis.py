@@ -491,6 +491,9 @@ def analyze_full_building(
                 if cur_r.N_lt_des_kN <= 0.0 and r.N_lt_des_kN > 0.0:
                     cur_r.N_lt_des_kN = r.N_lt_des_kN
 
+    from models.project_model import get_effective_tie_beam_dims
+    _dk_b_eff, _dk_h_eff = get_effective_tie_beam_dims(info)
+
     # 1. Giải toàn bộ Khung ngang phương X (trục A, B, C...) -> Toàn bộ Dầm chính (DC-...)
     for iy, y_lbl in enumerate(info.grid.y_labels):
         cfg_x = FrameBuildConfig(
@@ -504,6 +507,8 @@ def analyze_full_building(
             include_wind=include_wind,
             use_wall_layout=use_wall_layout,
             use_story_sections=True,
+            tie_beam_b_mm=_dk_b_eff,
+            tie_beam_h_mm=_dk_h_eff,
         )
         b_x = analyze_townhouse_frame(info, cfg_x, finishing_layers=finishing_layers, lt_report=lt_report)
         frame_bundles[f"Khung ngang X — Trục {y_lbl}"] = b_x
@@ -525,6 +530,8 @@ def analyze_full_building(
             include_wind=include_wind,
             use_wall_layout=use_wall_layout,
             use_story_sections=True,
+            tie_beam_b_mm=_dk_b_eff,
+            tie_beam_h_mm=_dk_h_eff,
         )
         b_y = analyze_townhouse_frame(info, cfg_y, finishing_layers=finishing_layers, lt_report=lt_report)
         frame_bundles[f"Khung dọc Y — Trục {x_lbl}"] = b_y

@@ -22,7 +22,7 @@ from core.design.continuous_beam_design import group_beam_lines
 from core.design.rebar_user_check import parse_stirrup_label
 from core.rebar_bbs_cutting import optimize_rebar_cutting
 from core.rebar_bbs_generator import generate_project_bbs_items
-from models.project_model import ProjectInfo, make_column_axis_id, resolve_effective_building_grade
+from models.project_model import ProjectInfo, get_effective_tie_beam_dims, get_story_slab_level_name, make_column_axis_id, make_slab_panel_id, resolve_effective_building_grade
 from models.result_model import ProjectResults
 
 
@@ -36,26 +36,54 @@ def _cad_text(text: str) -> str:
 
 
 def _setup_layers(doc) -> None:
+    """Thiết lập hệ layer & bề rộng nét (lineweight — đơn vị 1/100 mm) chuẩn bản vẽ thi công TCVN."""
     layers = [
-        ("GRID", 8, "CENTER"),          # Xám, nét tâm trục
-        ("CONCRETE", 7, "CONTINUOUS"),  # Trắng/Đen, nét bao bê tông & dầm lưới
-        ("SEC_BEAM", 4, "DASHED"),      # Xanh lơ, dầm phụ DP
-        ("STAIR", 6, "CONTINUOUS"),     # Tím hồng, ô cầu thang bộ & bậc thang
-        ("REBAR", 1, "CONTINUOUS"),     # Đỏ, cốt thép chịu lực
-        ("REBAR_EXTRA", 30, "CONTINUOUS"),  # Cam, cốt thép tăng cường
-        ("STIRRUP", 5, "CONTINUOUS"),   # Xanh dương, cốt thép đai
-        ("DIM", 9, "CONTINUOUS"),       # Xám sáng, đường kích thước 45°
-        ("TEXT", 3, "CONTINUOUS"),      # Xanh lá, ghi chú kỹ thuật
-        ("TITLE", 2, "CONTINUOUS"),     # Vàng, tiêu đề bản vẽ
-        ("TITLEBLOCK", 7, "CONTINUOUS"),  # Khung tên & khung bản vẽ
+        ("GRID", 8, "CENTER", 13),            # Xám, nét tâm trục 0.13mm
+        ("CONCRETE", 7, "CONTINUOUS", 35),    # Nét bao bê tông & dầm lưới 0.35mm
+        ("TIE_BEAM", 40, "CONTINUOUS", 35),   # Cam vàng, hệ Giằng móng / Đà kiềng Tầng 1
+        ("SEC_BEAM", 4, "DASHED", 25),        # Xanh lơ, dầm phụ DP 0.25mm
+        ("STAIR", 6, "CONTINUOUS", 25),       # Tím hồng, ô cầu thang bộ & bậc thang
+        ("REBAR", 1, "CONTINUOUS", 50),       # Đỏ, cốt thép chịu lực 0.50mm
+        ("REBAR_EXTRA", 30, "CONTINUOUS", 40),# Cam, cốt thép tăng cường / mũ gối 0.40mm
+        ("SLAB_REBAR", 140, "CONTINUOUS", 35),# Xanh dương nhạt, thép sàn lớp dưới
+        ("STIRRUP", 5, "CONTINUOUS", 25),     # Xanh dương, cốt thép đai 0.25mm
+        ("HATCH", 252, "CONTINUOUS", 9),      # Nét gạch mặt cắt / BT lót 0.09mm
+        ("CALLOUT", 2, "CONTINUOUS", 18),     # Vòng tròn số hiệu thanh thép & cao độ
+        ("DIM", 9, "CONTINUOUS", 13),         # Đường kích thước 45° 0.13mm
+        ("TEXT", 3, "CONTINUOUS", 18),        # Xanh lá, ghi chú kỹ thuật
+        ("TITLE", 2, "CONTINUOUS", 25),       # Vàng, tiêu đề bản vẽ
+        ("TITLEBLOCK", 7, "CONTINUOUS", 35),  # Khung tên & khung bản vẽ
     ]
     if "CENTER" not in doc.linetypes:
         doc.linetypes.add("CENTER", pattern=[1.25, 0.75, -0.125, 0.125, -0.125])
     if "DASHED" not in doc.linetypes:
         doc.linetypes.add("DASHED", pattern=[0.75, 0.5, -0.25])
-    for name, color, ltype in layers:
+    for name, color, ltype, lw in layers:
         if name not in doc.layers:
-            doc.layers.add(name, color=color, linetype=ltype if ltype in doc.linetypes else "CONTINUOUS")
+            doc.layers.add(
+                name,
+                color=color,
+                linetype=ltype if ltype in doc.linetypes else "CONTINUOUS",
+                lineweight=lw,
+            )
+
+
+def _add_bar_callout_dxf(msp, x_pt: float, y_pt: float, x_tag: float, y_tag: float, mark_no: str, note: str, r: float = 95.0) -> None:
+    """Vẽ ký hiệu số hiệu thanh thép chuẩn CAD: đường dẫn + vòng tròn số hiệu + ghi chú."""
+    msp.add_line((x_pt, y_pt), (x_tag, y_tag), dxfattribs={"layer": "CALLOUT"})
+    msp.add_circle((x_tag, y_tag), r, dxfattribs={"layer": "CALLOUT"})
+    _add_label(msp, str(mark_no), x_tag, y_tag, height=r * 1.05, layer="CALLOUT")
+    if note:
+        align = TextEntityAlignment.MIDDLE_LEFT if x_tag >= x_pt else TextEntityAlignment.MIDDLE_RIGHT
+        off = r * 1.35 if x_tag >= x_pt else -r * 1.35
+        _add_label(msp, note, x_tag + off, y_tag, height=95.0, layer="TEXT", align=align)
+
+
+def _add_level_symbol_dxf(msp, x: float, y: float, elev_str: str, size: float = 160.0) -> None:
+    """Vẽ ký hiệu cao độ tam giác chuẩn TCVN (VD: +-0.000, -1.500)."""
+    msp.add_lwpolyline([(x, y), (x - size * 0.65, y + size), (x + size * 0.65, y + size), (x, y)], dxfattribs={"layer": "CALLOUT"})
+    msp.add_line((x - size * 0.65, y + size), (x + size * 5.2, y + size), dxfattribs={"layer": "CALLOUT"})
+    _add_label(msp, elev_str, x + size * 0.85, y + size * 1.55, height=105.0, layer="CALLOUT", align=TextEntityAlignment.MIDDLE_LEFT)
 
 
 def _add_rect(msp, x0: float, y0: float, x1: float, y1: float, layer: str) -> None:
@@ -524,7 +552,20 @@ def _draw_beam_section_dxf(
     place_zone(top_n, top_d, top_add_n, top_add_d, True)
     place_zone(bot_n, bot_d, bot_add_n, bot_add_d, False)
 
-    _add_label(msp, title, ox + bw / 2.0, oy - 220.0, height=130.0, layer="TITLE")
+    # Móc đai 135° chuẩn kháng chấn & thép giá hông khi h >= 700mm (TCVN 5574:2018)
+    hk_d = 35.0 * scale
+    msp.add_line((ox + bw - s_off, oy + bh - s_off), (ox + bw - s_off - hk_d, oy + bh - s_off - hk_d), dxfattribs={"layer": "STIRRUP"})
+    if h_mm >= 700:
+        xm_s = (cover + d_st + 6.0) * scale
+        msp.add_circle((ox + xm_s, oy + bh * 0.5), 6.0 * scale, dxfattribs={"layer": "REBAR_EXTRA"})
+        msp.add_circle((ox + bw - xm_s, oy + bh * 0.5), 6.0 * scale, dxfattribs={"layer": "REBAR_EXTRA"})
+
+    # Đường kích thước b x h chuẩn CAD gạch chéo 45° (hiển thị đúng giá trị thật mm)
+    _add_dim_h(msp, ox, ox + bw, oy - 140.0, oy - 20.0, tick=32.0, txt_h=85.0)
+    _add_dim_v(msp, oy, oy + bh, ox - 160.0, ox - 20.0, tick=32.0, txt_h=85.0)
+    _add_bar_callout_dxf(msp, ox + bw - s_off, oy + bh * 0.5, ox + bw + 260.0, oy + bh * 0.5, "5", f"Dai {stirrup_label}", r=65.0)
+
+    _add_label(msp, title, ox + bw / 2.0, oy - 340.0, height=125.0, layer="TITLE")
     _add_label(msp, f"{b_mm}x{h_mm} | Dai {stirrup_label}", ox + bw / 2.0, oy - 420.0, height=100.0)
     top_str = f"Tren: {top_n}D{top_d}" + (f"+{top_add_n}D{top_add_d}" if top_add_n > 0 else "")
     bot_str = f"Duoi: {bot_n}D{bot_d}" + (f"+{bot_add_n}D{bot_add_d}" if bot_add_n > 0 else "")
@@ -575,10 +616,24 @@ def _draw_column_elevation_and_section_dxf(
             yv = m_off + i * (b_mm - 2.0 * m_off) / (n_b_mid + 1)
             coords.extend([(m_off, yv), (h_mm - m_off, yv)])
 
+    # Móc đai 135° & đai nhánh phụ cho thanh trung gian (TCVN 5574:2018 §10.3.4)
+    hk_c = 34.0 * scale
+    msp.add_line((ox + cw - s_off, oy + ch - s_off), (ox + cw - s_off - hk_c, oy + ch - s_off - hk_c), dxfattribs={"layer": "STIRRUP"})
+    if n_h_mid > 0:
+        for i in range(1, n_h_mid + 1):
+            xv = m_off + i * (h_mm - 2.0 * m_off) / (n_h_mid + 1)
+            msp.add_line((ox + xv * scale, oy + m_off * scale), (ox + xv * scale, oy + (b_mm - m_off) * scale), dxfattribs={"layer": "STIRRUP"})
+    if n_b_mid > 0:
+        for i in range(1, n_b_mid + 1):
+            yv = m_off + i * (b_mm - 2.0 * m_off) / (n_b_mid + 1)
+            msp.add_line((ox + m_off * scale, oy + yv * scale), (ox + (h_mm - m_off) * scale, oy + yv * scale), dxfattribs={"layer": "STIRRUP"})
+
     for cx, cy in coords:
         msp.add_circle((ox + cx * scale, oy + cy * scale), (d_bar / 2.0) * scale, dxfattribs={"layer": "REBAR"})
 
-    _add_label(msp, f"MAT CAT COT {cid}", ox + cw / 2.0, oy - 220.0, height=130.0, layer="TITLE")
+    _add_dim_h(msp, ox, ox + cw, oy - 140.0, oy - 20.0, tick=32.0, txt_h=85.0)
+    _add_dim_v(msp, oy, oy + ch, ox - 160.0, ox - 20.0, tick=32.0, txt_h=85.0)
+    _add_label(msp, f"MAT CAT COT {cid}", ox + cw / 2.0, oy - 320.0, height=125.0, layer="TITLE")
     _add_label(msp, f"{b_mm}x{h_mm} | {n_bars}D{d_bar} | Dai {stirrup_label}", ox + cw / 2.0, oy - 420.0, height=95.0)
 
     # 2. Mặt cắt dọc cột (tỷ lệ thu gọn cao = 2400mm để xếp gọn cùng cụm)
@@ -652,7 +707,16 @@ def _draw_stair_section_dxf(msp, ox: float, oy: float, stair: dict) -> None:
     )
 
 
-def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict, neck_h_mm: float = 1000.0) -> None:
+def _draw_foundation_plan_and_section_dxf(
+    msp,
+    ox: float,
+    oy: float,
+    found: dict,
+    neck_h_mm: float = 1000.0,
+    tie_beam_b_mm: int = 200,
+    tie_beam_h_mm: int = 350,
+    tie_beam_enabled: bool = True,
+) -> None:
     """Vẽ Mặt bằng + Mặt cắt đứng Móng điển hình đúng kích thước thật (mm)."""
     L_mm = float(found["L_m"]) * 1000.0
     B_mm = float(found["B_m"]) * 1000.0
@@ -703,17 +767,26 @@ def _draw_foundation_plan_and_section_dxf(msp, ox: float, oy: float, found: dict
     draw_neck = max(550.0, min(2200.0, float(neck_h_mm or 1000.0)))
     scx = sx + L_mm / 2.0
     _add_rect(msp, scx - 150.0, sy + H_mm, scx + 150.0, sy + H_mm + draw_neck, "CONCRETE")
-    # Đường cao độ cốt ±0.00 (đỉnh Cổ móng / Đà kiềng)
+    _add_label(msp, f"H_CO={int(round(float(neck_h_mm or 1000.0)))}mm", scx + 210.0, sy + H_mm + draw_neck * 0.5, height=110.0, layer="DIM")
+    # Đường cao độ cốt ±0.000 & đầu Giằng móng / Đà kiềng giao cổ cột
     y_gl = sy + H_mm + draw_neck
-    msp.add_line((sx - 180.0, y_gl), (sx + L_mm + 180.0, y_gl), dxfattribs={"layer": "DIM"})
-    _add_label(
-        msp,
-        f"COT +-0.00 (DA KIENG) | H_CO={int(round(float(neck_h_mm or 0.0)))}mm",
-        scx,
-        y_gl + 140.0,
-        height=95.0,
-        layer="TEXT",
-    )
+    msp.add_line((sx - 260.0, y_gl), (sx + L_mm + 260.0, y_gl), dxfattribs={"layer": "DIM"})
+    _add_level_symbol_dxf(msp, sx - 160.0, y_gl, "+-0.000 (TANG 1)", size=130.0)
+    _add_level_symbol_dxf(msp, sx - 160.0, sy, f"-{int(round(H_mm + float(neck_h_mm or 0.0))) / 1000.0:.3f}", size=120.0)
+    if tie_beam_enabled:
+        dk_h_d = min(draw_neck * 0.85, max(250.0, float(tie_beam_h_mm or 350)))
+        _add_rect(msp, sx - 200.0, y_gl - dk_h_d, scx - 150.0, y_gl, "TIE_BEAM")
+        _add_rect(msp, scx + 150.0, y_gl - dk_h_d, sx + L_mm + 200.0, y_gl, "TIE_BEAM")
+        msp.add_line((sx - 180.0, y_gl - 45.0), (sx + L_mm + 180.0, y_gl - 45.0), dxfattribs={"layer": "REBAR_EXTRA"})
+        msp.add_line((sx - 180.0, y_gl - dk_h_d + 45.0), (sx + L_mm + 180.0, y_gl - dk_h_d + 45.0), dxfattribs={"layer": "REBAR_EXTRA"})
+        _add_label(
+            msp,
+            f"GIANG MONG / DA KIENG {tie_beam_b_mm}x{tie_beam_h_mm} (COT +-0.000)",
+            scx,
+            y_gl + 170.0,
+            height=95.0,
+            layer="TIE_BEAM",
+        )
     # Thép đáy móng (bẻ mỏ 2 đầu) & thép chờ cổ cột vượt lên trên cốt ±0.00
     msp.add_lwpolyline([(sx + 70.0, sy + 240.0), (sx + 70.0, sy + 75.0), (sx + L_mm - 70.0, sy + 75.0), (sx + L_mm - 70.0, sy + 240.0)], dxfattribs={"layer": "REBAR"})
     msp.add_lwpolyline([(scx - 110.0, y_gl + 320.0), (scx - 110.0, sy + 120.0), (scx - 350.0, sy + 120.0)], dxfattribs={"layer": "REBAR"})
@@ -834,6 +907,158 @@ def _draw_bbs_summary_table_dxf(
     return cur_y - row_h
 
 
+def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo, results: ProjectResults) -> Tuple[float, float]:
+    """Vẽ Mặt bằng Kết cấu Tầng 1 — Hệ Giằng móng / Đà kiềng (Cốt ±0.000) chuẩn CAD."""
+    x_coords = [ox + round(v * 1000.0, 1) for v in info.grid.x_coords_m]
+    y_coords = [oy + round(v * 1000.0, 1) for v in info.grid.y_coords_m]
+    max_x, max_y = x_coords[-1], y_coords[-1]
+    dk_b, dk_h = get_effective_tie_beam_dims(info)
+    dk_en = bool(getattr(info.soil, "tie_beam_enabled", True))
+    ext = 900.0
+
+    for x, lbl in zip(x_coords, info.grid.x_labels):
+        msp.add_line((x, oy - ext), (x, max_y + ext), dxfattribs={"layer": "GRID"})
+        msp.add_circle((x, max_y + ext + 220.0), 220.0, dxfattribs={"layer": "GRID"})
+        _add_label(msp, lbl, x, max_y + ext + 220.0, height=180.0, layer="TITLE")
+    for y, lbl in zip(y_coords, info.grid.y_labels):
+        msp.add_line((ox - ext, y), (max_x + ext, y), dxfattribs={"layer": "GRID"})
+        msp.add_circle((ox - ext - 220.0, y), 220.0, dxfattribs={"layer": "GRID"})
+        _add_label(msp, lbl, ox - ext - 220.0, y, height=180.0, layer="TITLE")
+
+    if dk_en:
+        hw = max(90.0, dk_b / 2.0)
+        for iy, y in enumerate(y_coords):
+            msp.add_line((ox, y - hw), (max_x, y - hw), dxfattribs={"layer": "TIE_BEAM"})
+            msp.add_line((ox, y + hw), (max_x, y + hw), dxfattribs={"layer": "TIE_BEAM"})
+            _add_label(msp, f"DK-{info.grid.y_labels[iy]} ({dk_b}x{dk_h})", 0.5 * (ox + max_x), y + hw + 180.0, height=110.0, layer="TIE_BEAM")
+        for ix, x in enumerate(x_coords):
+            msp.add_line((x - hw, oy), (x - hw, max_y), dxfattribs={"layer": "TIE_BEAM"})
+            msp.add_line((x + hw, oy), (x + hw, max_y), dxfattribs={"layer": "TIE_BEAM"})
+
+    t1 = info.stories[0] if info.stories else None
+    for x, xl in zip(x_coords, info.grid.x_labels):
+        for y, yl in zip(y_coords, info.grid.y_labels):
+            cb, ch = info.get_column_section_mm(t1, make_column_axis_id(xl, yl)) if t1 else (200, 300)
+            _add_rect(msp, x - ch / 2.0, y - cb / 2.0, x + ch / 2.0, y + cb / 2.0, "REBAR")
+
+    for i in range(len(info.grid.x_spans_m)):
+        _add_dim_h(msp, x_coords[i], x_coords[i + 1], oy - 550.0, oy - 120.0, tick=65.0, txt_h=120.0)
+    for j in range(len(info.grid.y_spans_m)):
+        _add_dim_v(msp, y_coords[j], y_coords[j + 1], max_x + 550.0, max_x + 120.0, tick=65.0, txt_h=120.0)
+
+    dk_cnt = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+    dk_d = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+    if getattr(results, "tie_beam_results", None):
+        sample_dk = results.tie_beam_results[0]
+        dk_rebar_note = f"GOI: {sample_dk['top_left']['rebar_label']} | NHIP: {sample_dk['bot_mid']['rebar_label']} | DAI: {sample_dk['shear']['label']}"
+    else:
+        dk_rebar_note = f"THEP DOC: {dk_cnt}D{dk_d} | DAI D8a150"
+
+    _add_label(msp, f"1B. MAT BANG TANG 1 - HE GIANG MONG / DA KIENG +-0.000 ({dk_b}x{dk_h})", 0.5 * (ox + max_x), oy - 1150.0, height=180.0, layer="TITLE")
+    _add_label(msp, dk_rebar_note, 0.5 * (ox + max_x), oy - 1450.0, height=115.0, layer="TEXT")
+    return max_x + ext + 1200.0, oy - 1700.0
+
+
+def _draw_slab_rebar_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo, results: ProjectResults) -> Tuple[float, float]:
+    """Vẽ Mặt bằng bố trí cốt thép Sàn điển hình (Tầng 2) với thép lớp dưới & mũ gối L/4."""
+    x_coords = [ox + round(v * 1000.0, 1) for v in info.grid.x_coords_m]
+    y_coords = [oy + round(v * 1000.0, 1) for v in info.grid.y_coords_m]
+    max_x, max_y = x_coords[-1], y_coords[-1]
+    s_idx = 0
+    story = info.stories[s_idx] if info.stories else None
+    slab_lvl = get_story_slab_level_name(info.stories, s_idx) if info.stories else "TANG 2"
+
+    res_map: Dict[str, Dict[str, Any]] = {}
+    for r in results.slab_results or []:
+        if r.get("story_name") == slab_lvl:
+            res_map[str(r.get("panel_id", ""))] = r
+    if not res_map and story is not None:
+        for r in results.slab_results or []:
+            if r.get("story_name") == story.name:
+                res_map[str(r.get("panel_id", ""))] = r
+
+    ext = 900.0
+    for x, lbl in zip(x_coords, info.grid.x_labels):
+        msp.add_line((x, oy - ext), (x, max_y + ext), dxfattribs={"layer": "GRID"})
+        msp.add_circle((x, max_y + ext + 220.0), 220.0, dxfattribs={"layer": "GRID"})
+        _add_label(msp, lbl, x, max_y + ext + 220.0, height=180.0, layer="TITLE")
+    for y, lbl in zip(y_coords, info.grid.y_labels):
+        msp.add_line((ox - ext, y), (max_x + ext, y), dxfattribs={"layer": "GRID"})
+        msp.add_circle((ox - ext - 220.0, y), 220.0, dxfattribs={"layer": "GRID"})
+        _add_label(msp, lbl, ox - ext - 220.0, y, height=180.0, layer="TITLE")
+
+    main_c, roof_c = 0, 0
+    for ix, lx_m in enumerate(info.grid.x_spans_m):
+        for iy, ly_m in enumerate(info.grid.y_spans_m):
+            x0, x1 = x_coords[ix], x_coords[ix + 1]
+            y0, y1 = y_coords[iy], y_coords[iy + 1]
+            _add_rect(msp, x0, y0, x1, y1, "CONCRETE")
+            mode = info.get_bay_mode(story, ix, iy) if story else "Sàn chính"
+            if mode in ("Trống", "Cầu thang"):
+                msp.add_line((x0, y0), (x1, y1), dxfattribs={"layer": "STAIR"})
+                msp.add_line((x0, y1), (x1, y0), dxfattribs={"layer": "STAIR"})
+                _add_label(msp, mode.upper(), 0.5 * (x0 + x1), 0.5 * (y0 + y1), height=130.0, layer="STAIR")
+                continue
+            if mode == "Sân thượng":
+                roof_c += 1
+                pid = make_slab_panel_id(mode, roof_c)
+            else:
+                main_c += 1
+                pid = make_slab_panel_id(mode, main_c)
+            rec = res_map.get(pid)
+            bx_lbl = rec["bot_short"]["label"] if rec else "D10a150"
+            by_lbl = rec["bot_long"]["label"] if rec else "D10a200"
+            tx_lbl = rec["top_short"]["label"] if rec else "D10a150"
+            h_s = int(rec.get("h_mm", info.preliminary.slab_h_mm)) if rec else int(info.preliminary.slab_h_mm)
+
+            cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+            lx_mm, ly_mm = x1 - x0, y1 - y0
+            # Thanh lớp dưới phương X & Y (với mỏ 135° / vạch đầu)
+            msp.add_line((x0 + 180.0, cy - 160.0), (x1 - 180.0, cy - 160.0), dxfattribs={"layer": "SLAB_REBAR"})
+            msp.add_line((cx - 160.0, y0 + 180.0), (cx - 160.0, y1 - 180.0), dxfattribs={"layer": "SLAB_REBAR"})
+            # Mũ gối lớp trên L/4 (2 biên X & 2 biên Y)
+            cap_x, cap_y = lx_mm * 0.25, ly_mm * 0.25
+            msp.add_lwpolyline([(x0, cy + 200.0), (x0 + cap_x, cy + 200.0), (x0 + cap_x, cy + 120.0)], dxfattribs={"layer": "REBAR_EXTRA"})
+            msp.add_lwpolyline([(x1, cy + 200.0), (x1 - cap_x, cy + 200.0), (x1 - cap_x, cy + 120.0)], dxfattribs={"layer": "REBAR_EXTRA"})
+            msp.add_lwpolyline([(cx + 220.0, y0), (cx + 220.0, y0 + cap_y), (cx + 140.0, y0 + cap_y)], dxfattribs={"layer": "REBAR_EXTRA"})
+            msp.add_lwpolyline([(cx + 220.0, y1), (cx + 220.0, y1 - cap_y), (cx + 140.0, y1 - cap_y)], dxfattribs={"layer": "REBAR_EXTRA"})
+
+            _add_label(msp, f"{pid} (h={h_s})", cx, cy + 40.0, height=120.0, layer="TITLE")
+            _add_label(msp, f"Duoi: {bx_lbl} / {by_lbl}", cx, cy - 280.0, height=95.0, layer="SLAB_REBAR")
+            _add_label(msp, f"Mu L/4: {tx_lbl}", cx, cy + 320.0, height=90.0, layer="REBAR_EXTRA")
+
+    for i in range(len(info.grid.x_spans_m)):
+        _add_dim_h(msp, x_coords[i], x_coords[i + 1], oy - 550.0, oy - 120.0, tick=65.0, txt_h=120.0)
+    for j in range(len(info.grid.y_spans_m)):
+        _add_dim_v(msp, y_coords[j], y_coords[j + 1], max_x + 550.0, max_x + 120.0, tick=65.0, txt_h=120.0)
+
+    _add_label(msp, f"1C. MAT BANG BO TRI COT THEP SAN DIEN HINH ({slab_lvl})", 0.5 * (ox + max_x), oy - 1150.0, height=180.0, layer="TITLE")
+    _add_label(msp, "LOP BAO VE a0=20mm | MU GOI CAT L/4 | THEP PHAN BO MU D8a200 | NOI CHONG >= 40d", 0.5 * (ox + max_x), oy - 1450.0, height=105.0, layer="TEXT")
+    return max_x + ext + 1200.0, oy - 1700.0
+
+
+def _draw_general_notes_dxf(msp, ox: float, oy: float, info: ProjectInfo) -> float:
+    """Vẽ bảng Ghi chú Kỹ thuật Thi công BTCT chuẩn TCVN 5574:2018 & TCVN 4453:1995."""
+    notes = [
+        "GHI CHU KY THUAT THI CONG KET CAU BTCT (TCVN 5574:2018 & TCVN 4453:1995):",
+        f"1. VAT LIEU: Be tong ket cau {info.materials.concrete_grade}, BT lot {info.materials.lean_concrete_grade} day 100mm; Thep chu {info.materials.main_rebar_grade}, San {info.materials.slab_rebar_grade}, Dai {info.materials.stirrup_rebar_grade}.",
+        "2. LOP BE TONG BAO VE a0: San/Thang >= 20mm; Dam >= 25mm; Cot >= 30mm; Mong/Giang mong >= 40-50mm (70mm neu khong co BT lot).",
+        "3. NOI CHONG & NEO THEP: Chieu dai noi chong >= 40d (vung keo) / 30d (vung nen); khong noi qua 50% so thanh tai 1 mat cat.",
+        "4. VI TRI NOI THEP DAM: Thep tren noi o giua nhip (L/2); thep duoi noi o vung goi (<= L/4). Cot noi ngoai vung khop deo H/6.",
+        "5. COT DAI: Be moc 135 do (dai >= 10d va >= 75mm), tang cuong dai day a100 tai vung goi L/4 dam, H/6 dau cot va trong nut khung.",
+        "6. DON VI KICH THUOC TREN BAN VE LA MILIMET (mm), CAO DO LA MET (m). KIEM TRA DOI CHIEU BAN VE KIEN TRUC TRUOC KHI THI CONG.",
+    ]
+    w_box = 7800.0
+    rh = 240.0
+    h_box = rh * len(notes) + 220.0
+    _add_rect(msp, ox, oy - h_box, ox + w_box, oy, "TITLEBLOCK")
+    for idx, line in enumerate(notes):
+        lay = "TITLE" if idx == 0 else "TEXT"
+        h_t = 125.0 if idx == 0 else 95.0
+        _add_label(msp, line, ox + 160.0, oy - 160.0 - idx * rh, height=h_t, layer=lay, align=TextEntityAlignment.MIDDLE_LEFT)
+    return oy - h_box
+
+
 def _draw_title_block_dxf(
     msp,
     x_min: float,
@@ -951,11 +1176,28 @@ def export_sketches_to_dxf_bytes(info: ProjectInfo, results: ProjectResults, boq
     col_y = sec_y - 3400.0
     _draw_column_elevation_and_section_dxf(msp, ox=right_x, oy=col_y, col=col_sample)
 
-    # 5. Mặt bằng + Mặt cắt đứng Móng điển hình (nếu đã thiết kế)
+    # 1B & 1C. Mặt bằng Tầng 1 (Giằng móng / Đà kiềng ±0.000) & Mặt bằng Thép Sàn điển hình đặt dưới Mặt bằng Lưới trục
+    dk_b_eff, dk_h_eff = get_effective_tie_beam_dims(info)
+    dk_en_eff = bool(getattr(info.soil, "tie_beam_enabled", True))
+    plan_span_y = max(4000.0, info.grid.total_length_m * 1000.0)
+    dk_plan_y = y_min_plan - plan_span_y - 2400.0
+    dk_right_x, dk_bot_y = _draw_ground_tie_beam_plan_dxf(msp, ox=0.0, oy=dk_plan_y, info=info, results=results)
+    slab_right_x, slab_bot_y = _draw_slab_rebar_plan_dxf(msp, ox=dk_right_x + 1600.0, oy=dk_plan_y, info=info, results=results)
+
+    # 5. Mặt bằng + Mặt cắt đứng Móng điển hình (gồm cả đầu Giằng móng / Đà kiềng tại cốt ±0.000)
     fnd_right_x = right_x + 6800.0
     if results.foundation_results:
         f_sample = max(results.foundation_results, key=lambda x: float(x.get("N_design_kN", 0.0)))
-        _draw_foundation_plan_and_section_dxf(msp, ox=right_x + 3600.0, oy=col_y - 100.0, found=f_sample, neck_h_mm=float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 1.0) * 1000.0)
+        _draw_foundation_plan_and_section_dxf(
+            msp,
+            ox=right_x + 3600.0,
+            oy=col_y - 100.0,
+            found=f_sample,
+            neck_h_mm=float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 1.0) * 1000.0,
+            tie_beam_b_mm=dk_b_eff,
+            tie_beam_h_mm=dk_h_eff,
+            tie_beam_enabled=dk_en_eff,
+        )
         fnd_right_x = right_x + 3600.0 + float(f_sample["L_m"]) * 2000.0 + 1600.0
 
     # 6. Mặt cắt dọc Cầu thang bộ 2 vế (nếu đã thiết kế)
@@ -964,13 +1206,17 @@ def export_sketches_to_dxf_bytes(info: ProjectInfo, results: ProjectResults, boq
         _draw_stair_section_dxf(msp, ox=right_x, oy=stair_y, stair=results.stair_results[0])
 
     # 7. Bảng Tổng hợp Cốt thép BBS & Cắt thép 11.7m
-    bbs_x = max(right_x + 6500.0, elev_right_x - 6600.0)
+    bbs_x = max(right_x + 6500.0, elev_right_x - 6600.0, slab_right_x + 1200.0)
     bbs_bot_y = _draw_bbs_summary_table_dxf(msp, ox=bbs_x, oy=sec_y + 1100.0, info=info, results=results, boq_settings=boq_settings)
+
+    # 7B. Ghi chú kỹ thuật thi công chung (TCVN 5574:2018 & TCVN 4453:1995)
+    notes_y = min(stair_y - 1200.0, bbs_bot_y - 600.0)
+    notes_bot_y = _draw_general_notes_dxf(msp, ox=bbs_x, oy=notes_y, info=info)
 
     # 8. Khung bản vẽ tổng thể & Khung tên chuẩn công ty
     frame_x_min = -2900.0
-    frame_x_max = max(elev_right_x + 1600.0, fnd_right_x + 1200.0, bbs_x + 7600.0)
-    frame_y_min = min(y_min_plan - 1200.0, stair_y - 2800.0, bbs_bot_y - 2800.0)
+    frame_x_max = max(elev_right_x + 1600.0, fnd_right_x + 1200.0, bbs_x + 8200.0, slab_right_x + 1600.0)
+    frame_y_min = min(y_min_plan - 1200.0, dk_bot_y - 1200.0, slab_bot_y - 1200.0, stair_y - 2800.0, notes_bot_y - 2600.0)
     frame_y_max = max(y_max_plan + 1000.0, elev_y + 2600.0)
     _draw_title_block_dxf(msp, frame_x_min, frame_y_min, frame_x_max, frame_y_max, info)
 

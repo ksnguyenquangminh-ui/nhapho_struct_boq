@@ -439,6 +439,47 @@ def _compute_beam_zone_coords(
     return main_pts, add_pts, False
 
 
+def _add_sec_cad_dim_h(fig: go.Figure, x0: float, x1: float, y_dim: float, y_ref: float, label: str, tick: float = 9.0) -> None:
+    """Vẽ đường kích thước ngang chuẩn CAD (2 đường gióng + gạch chéo 45°) trên mặt cắt mm."""
+    ext = tick * 1.2 if y_dim >= y_ref else -tick * 1.2
+    for sx0, sy0, sx1, sy1 in (
+        (x0, y_ref, x0, y_dim + ext),
+        (x1, y_ref, x1, y_dim + ext),
+        (x0 - tick, y_dim, x1 + tick, y_dim),
+        (x0 - tick * 0.7, y_dim - tick * 0.7, x0 + tick * 0.7, y_dim + tick * 0.7),
+        (x1 - tick * 0.7, y_dim - tick * 0.7, x1 + tick * 0.7, y_dim + tick * 0.7),
+    ):
+        fig.add_shape(type="line", x0=sx0, y0=sy0, x1=sx1, y1=sy1, line=dict(color="#475569", width=1.1))
+    fig.add_annotation(
+        x=0.5 * (x0 + x1),
+        y=y_dim + (16.0 if y_dim >= y_ref else -16.0),
+        text=f"<b>{label}</b>",
+        showarrow=False,
+        font=dict(size=10.5, color="#0F172A"),
+    )
+
+
+def _add_sec_cad_dim_v(fig: go.Figure, y0: float, y1: float, x_dim: float, x_ref: float, label: str, tick: float = 9.0) -> None:
+    """Vẽ đường kích thước đứng chuẩn CAD (2 đường gióng + gạch chéo 45°) trên mặt cắt mm."""
+    ext = tick * 1.2 if x_dim >= x_ref else -tick * 1.2
+    for sx0, sy0, sx1, sy1 in (
+        (x_ref, y0, x_dim + ext, y0),
+        (x_ref, y1, x_dim + ext, y1),
+        (x_dim, y0 - tick, x_dim, y1 + tick),
+        (x_dim - tick * 0.7, y0 - tick * 0.7, x_dim + tick * 0.7, y0 + tick * 0.7),
+        (x_dim - tick * 0.7, y1 - tick * 0.7, x_dim + tick * 0.7, y1 + tick * 0.7),
+    ):
+        fig.add_shape(type="line", x0=sx0, y0=sy0, x1=sx1, y1=sy1, line=dict(color="#475569", width=1.1))
+    fig.add_annotation(
+        x=x_dim + (18.0 if x_dim >= x_ref else -18.0),
+        y=0.5 * (y0 + y1),
+        text=f"<b>{label}</b>",
+        textangle=-90,
+        showarrow=False,
+        font=dict(size=10.5, color="#0F172A"),
+    )
+
+
 def plot_beam_section(
     beam_id: str,
     b_mm: int,
@@ -454,21 +495,22 @@ def plot_beam_section(
     stirrup_label: str = "Ø8a150/200",
     section_title: str = "Mặt cắt Gối",
 ) -> go.Figure:
-    """Vẽ mặt cắt ngang bố trí cốt thép dầm BTCT chuẩn TCVN 5574:2018 (đúng tỷ lệ mm)."""
+    """Vẽ mặt cắt ngang bố trí cốt thép dầm BTCT chuẩn bản vẽ thi công CAD — TCVN 5574:2018 (đúng tỷ lệ mm)."""
     cover = MIN_CONCRETE_COVER_MM["beam"]
     d_stir = 8
     fig = go.Figure()
 
-    # Tiết diện bê tông & thép đai
+    # 1. Tiết diện bê tông + nét cắt bản sàn hai bên (quy chuẩn bản vẽ dầm sàn)
     fig.add_shape(
         type="rect",
         x0=0,
         y0=0,
         x1=b_mm,
         y1=h_mm,
-        fillcolor="rgba(203, 213, 225, 0.55)",
-        line=dict(color="#0F172A", width=2.5),
+        fillcolor="rgba(203, 213, 225, 0.50)",
+        line=dict(color="#0F172A", width=2.4),
     )
+    # 2. Cốt đai kín + móc 135° chuẩn kháng chấn TCVN 5574:2018
     s_off = cover + d_stir / 2.0
     fig.add_shape(
         type="rect",
@@ -477,6 +519,23 @@ def plot_beam_section(
         x1=b_mm - s_off,
         y1=h_mm - s_off,
         line=dict(color="#1D4ED8", width=2.0),
+    )
+    hk = min(38.0, max(22.0, 0.12 * min(b_mm, h_mm)))
+    fig.add_shape(
+        type="line",
+        x0=b_mm - s_off,
+        y0=h_mm - s_off,
+        x1=b_mm - s_off - hk * 0.85,
+        y1=h_mm - s_off - hk * 0.85,
+        line=dict(color="#1D4ED8", width=1.8),
+    )
+    fig.add_shape(
+        type="line",
+        x0=b_mm - s_off - 4.0,
+        y0=h_mm - s_off - 4.0,
+        x1=b_mm - s_off - hk * 0.45,
+        y1=h_mm - s_off - hk * 1.05,
+        line=dict(color="#1D4ED8", width=1.5),
     )
 
     # Đảm bảo thép cấu tạo góc trên/dưới tối thiểu 2 thanh nếu truyền 0
@@ -503,32 +562,70 @@ def plot_beam_section(
             )
         )
 
-    top_lbl = f"Thép trên (chủ): {t_mn}Ø{t_md}" if top_main_n > 0 else f"Thép trên (CT): {t_mn}Ø{t_md}"
+    top_lbl = f"① Trên chủ: {t_mn}Ø{t_md}" if top_main_n > 0 else f"① Trên CT: {t_mn}Ø{t_md}"
     _plot_pts(top_m_pts, t_md, "#DC2626", top_lbl)
     if top_a_pts:
-        tag = "hàng 1" if top_l1 else "hàng 2"
-        _plot_pts(top_a_pts, top_add_d, "#EA580C", f"Thép trên (TC - {tag}): {top_add_n}Ø{top_add_d}")
+        tag = "H1" if top_l1 else "H2"
+        _plot_pts(top_a_pts, top_add_d, "#EA580C", f"③ Trên TC ({tag}): {top_add_n}Ø{top_add_d}")
 
-    bot_lbl = f"Thép dưới (chủ): {b_mn}Ø{b_md}" if bot_main_n > 0 else f"Thép dưới (CT): {b_mn}Ø{b_md}"
+    bot_lbl = f"② Dưới chủ: {b_mn}Ø{b_md}" if bot_main_n > 0 else f"② Dưới CT: {b_mn}Ø{b_md}"
     _plot_pts(bot_m_pts, b_md, "#16A34A", bot_lbl)
     if bot_a_pts:
-        tag = "hàng 1" if bot_l1 else "hàng 2"
-        _plot_pts(bot_a_pts, bot_add_d, "#0284C7", f"Thép dưới (TC - {tag}): {bot_add_n}Ø{bot_add_d}")
+        tag = "H1" if bot_l1 else "H2"
+        _plot_pts(bot_a_pts, bot_add_d, "#0284C7", f"④ Dưới TC ({tag}): {bot_add_n}Ø{bot_add_d}")
 
-    fig.add_annotation(x=b_mm / 2.0, y=-34, text=f"<b>b = {b_mm} mm</b>", showarrow=False, font=dict(color="#0F172A"))
-    fig.add_annotation(x=-46, y=h_mm / 2.0, text=f"<b>h = {h_mm} mm</b>", textangle=-90, showarrow=False, font=dict(color="#0F172A"))
+    # Thép giá hông chống co ngót khi h >= 700mm (TCVN 5574:2018 §10.3.3)
+    if h_mm >= 700:
+        xm_side = cover + d_stir + 6.0
+        side_pts = [(xm_side, h_mm * 0.5), (b_mm - xm_side, h_mm * 0.5)]
+        _plot_pts(side_pts, 12, "#7C3AED", "⑥ Thép giá hông: 2Ø12")
+
+    # Đường kích thước CAD gạch chéo 45° (mm) + gọi thanh thép chuẩn thi công
+    _add_sec_cad_dim_h(fig, 0.0, float(b_mm), -34.0, -4.0, f"{b_mm}")
+    _add_sec_cad_dim_v(fig, 0.0, float(h_mm), -36.0, -4.0, f"{h_mm}")
+
+    top_txt = f"① {t_mn}Ø{t_md}" + (f" + ③ {top_add_n}Ø{top_add_d}" if top_a_pts else "")
+    bot_txt = f"② {b_mn}Ø{b_md}" + (f" + ④ {bot_add_n}Ø{bot_add_d}" if bot_a_pts else "")
     fig.add_annotation(
-        x=b_mm / 2.0,
-        y=h_mm + 28,
-        text=f"<b>Đai: {stirrup_label} | a₀ = {cover}mm</b>",
-        showarrow=False,
-        font=dict(size=11, color="#1D4ED8"),
+        x=b_mm + 16.0,
+        y=h_mm - 26.0,
+        text=f"<b>{top_txt}</b>",
+        xanchor="left",
+        showarrow=True,
+        ax=18,
+        ay=0,
+        arrowcolor="#DC2626",
+        font=dict(size=10.2, color="#DC2626"),
+    )
+    fig.add_annotation(
+        x=b_mm + 16.0,
+        y=h_mm * 0.5,
+        text=f"<b>⑤ Đai {stirrup_label}</b><br>a₀ = {cover}mm • Móc 135°",
+        xanchor="left",
+        showarrow=True,
+        ax=16,
+        ay=0,
+        arrowcolor="#1D4ED8",
+        font=dict(size=9.8, color="#1D4ED8"),
+    )
+    fig.add_annotation(
+        x=b_mm + 16.0,
+        y=28.0,
+        text=f"<b>{bot_txt}</b>",
+        xanchor="left",
+        showarrow=True,
+        ax=18,
+        ay=0,
+        arrowcolor="#15803D",
+        font=dict(size=10.2, color="#15803D"),
     )
 
-    pad = 80
-    apply_high_contrast_theme(fig, f"{beam_id} — {section_title} ({b_mm}×{h_mm})", height=400)
-    fig.update_xaxes(range=[-pad, b_mm + pad], visible=False, scaleanchor="y", scaleratio=1)
-    fig.update_yaxes(range=[-pad * 0.85, h_mm + pad * 0.85], visible=False)
+    pad_l = 88
+    pad_r = max(165, int(b_mm * 0.85))
+    pad_y = 78
+    apply_high_contrast_theme(fig, f"{beam_id} — {section_title} ({b_mm}×{h_mm} mm)", height=400)
+    fig.update_xaxes(range=[-pad_l, b_mm + pad_r], visible=False, scaleanchor="y", scaleratio=1)
+    fig.update_yaxes(range=[-pad_y, h_mm + pad_y * 0.72], visible=False)
     return fig
 
 
@@ -540,7 +637,7 @@ def plot_column_section(
     rebar_diam_mm: int,
     stirrup_label: str = "Ø8a100/200",
 ) -> go.Figure:
-    """Vẽ mặt cắt ngang bố trí cốt thép đối xứng của cột BTCT."""
+    """Vẽ mặt cắt ngang bố trí cốt thép đối xứng của cột BTCT chuẩn bản vẽ CAD — TCVN 5574:2018."""
     cover = MIN_CONCRETE_COVER_MM["column"]
     d_stir = 8
     fig = go.Figure()
@@ -551,8 +648,8 @@ def plot_column_section(
         y0=0,
         x1=h_mm,
         y1=b_mm,
-        fillcolor="rgba(203, 213, 225, 0.55)",
-        line=dict(color="#0F172A", width=2.5),
+        fillcolor="rgba(203, 213, 225, 0.50)",
+        line=dict(color="#0F172A", width=2.4),
     )
 
     s_off = cover + d_stir / 2.0
@@ -564,18 +661,57 @@ def plot_column_section(
         y1=b_mm - s_off,
         line=dict(color="#1D4ED8", width=2.0),
     )
+    # Móc đai 135° ở góc phải trên
+    hk = min(36.0, max(20.0, 0.12 * min(b_mm, h_mm)))
+    fig.add_shape(
+        type="line",
+        x0=h_mm - s_off,
+        y0=b_mm - s_off,
+        x1=h_mm - s_off - hk * 0.85,
+        y1=b_mm - s_off - hk * 0.85,
+        line=dict(color="#1D4ED8", width=1.8),
+    )
 
     m_off = cover + d_stir + max(rebar_diam_mm, 14) / 2.0
-    if rebar_count == 4:
-        coords = [(m_off, m_off), (h_mm - m_off, m_off), (m_off, b_mm - m_off), (h_mm - m_off, b_mm - m_off)]
-    elif rebar_count == 6:
-        coords = [
-            (m_off, m_off), (h_mm / 2.0, m_off), (h_mm - m_off, m_off),
-            (m_off, b_mm - m_off), (h_mm / 2.0, b_mm - m_off), (h_mm - m_off, b_mm - m_off),
-        ]
-    else:
-        xs_4 = list(np.linspace(m_off, h_mm - m_off, 4))
-        coords = [(x, m_off) for x in xs_4] + [(x, b_mm - m_off) for x in xs_4]
+    coords: List[Tuple[float, float]] = [
+        (m_off, m_off),
+        (h_mm - m_off, m_off),
+        (m_off, b_mm - m_off),
+        (h_mm - m_off, b_mm - m_off),
+    ]
+    rem = max(0, int(rebar_count) - 4)
+    n_h_mid, n_b_mid = 0, 0
+    while rem >= 2:
+        if n_h_mid <= n_b_mid + (1 if h_mm >= 1.2 * b_mm else 0):
+            n_h_mid += 1
+        else:
+            n_b_mid += 1
+        rem -= 2
+    if n_h_mid > 0:
+        for i in range(1, n_h_mid + 1):
+            xv = m_off + i * (h_mm - 2.0 * m_off) / (n_h_mid + 1)
+            coords.extend([(xv, m_off), (xv, b_mm - m_off)])
+            # Đai nhánh phụ (crosstie / đai C) giữ thanh trung gian theo TCVN 5574:2018 §10.3.4
+            fig.add_shape(
+                type="line",
+                x0=xv,
+                y0=m_off,
+                x1=xv,
+                y1=b_mm - m_off,
+                line=dict(color="#0284C7", width=1.6, dash="dash"),
+            )
+    if n_b_mid > 0:
+        for i in range(1, n_b_mid + 1):
+            yv = m_off + i * (b_mm - 2.0 * m_off) / (n_b_mid + 1)
+            coords.extend([(m_off, yv), (h_mm - m_off, yv)])
+            fig.add_shape(
+                type="line",
+                x0=m_off,
+                y0=yv,
+                x1=h_mm - m_off,
+                y1=yv,
+                line=dict(color="#0284C7", width=1.6, dash="dash"),
+            )
 
     fig.add_trace(
         go.Scatter(
@@ -583,24 +719,52 @@ def plot_column_section(
             y=[c[1] for c in coords],
             mode="markers",
             marker=dict(size=max(11, rebar_diam_mm * 0.72), color="#DC2626", line=dict(color="#0F172A", width=1.2)),
-            name=f"Thép dọc: {rebar_count}Ø{rebar_diam_mm}",
+            name=f"① Thép dọc: {rebar_count}Ø{rebar_diam_mm}",
         )
     )
+    if n_h_mid > 0 or n_b_mid > 0:
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="lines",
+                line=dict(color="#0284C7", width=1.8, dash="dash"),
+                name="③ Đai C / Nhánh phụ (§10.3.4)",
+            )
+        )
 
-    fig.add_annotation(x=h_mm / 2.0, y=-32, text=f"<b>h = {h_mm} mm (phương uốn)</b>", showarrow=False, font=dict(color="#0F172A"))
-    fig.add_annotation(x=-44, y=b_mm / 2.0, text=f"<b>b = {b_mm} mm</b>", textangle=-90, showarrow=False, font=dict(color="#0F172A"))
+    _add_sec_cad_dim_h(fig, 0.0, float(h_mm), -34.0, -4.0, f"h = {h_mm}")
+    _add_sec_cad_dim_v(fig, 0.0, float(b_mm), -36.0, -4.0, f"b = {b_mm}")
+
     fig.add_annotation(
-        x=h_mm / 2.0,
-        y=b_mm + 26,
-        text=f"<b>Đai: {stirrup_label} | a₀ = {cover}mm</b>",
-        showarrow=False,
-        font=dict(size=11, color="#1D4ED8"),
+        x=h_mm + 18.0,
+        y=b_mm - 24.0,
+        text=f"<b>① {rebar_count}Ø{rebar_diam_mm}</b>",
+        xanchor="left",
+        showarrow=True,
+        ax=18,
+        ay=0,
+        arrowcolor="#DC2626",
+        font=dict(size=10.5, color="#DC2626"),
+    )
+    fig.add_annotation(
+        x=h_mm + 18.0,
+        y=b_mm * 0.42,
+        text=f"<b>② Đai {stirrup_label}</b><br>a₀ = {cover}mm • Móc 135°",
+        xanchor="left",
+        showarrow=True,
+        ax=18,
+        ay=0,
+        arrowcolor="#1D4ED8",
+        font=dict(size=9.8, color="#1D4ED8"),
     )
 
-    pad = 80
-    apply_high_contrast_theme(fig, f"Cột {col_id} ({b_mm}×{h_mm}) — {rebar_count}Ø{rebar_diam_mm}", height=380)
-    fig.update_xaxes(range=[-pad, h_mm + pad], visible=False, scaleanchor="y", scaleratio=1)
-    fig.update_yaxes(range=[-pad * 0.85, b_mm + pad * 0.85], visible=False)
+    pad_l = 88
+    pad_r = max(175, int(h_mm * 0.65))
+    pad_y = 76
+    apply_high_contrast_theme(fig, f"Mặt cắt Cột {col_id} ({b_mm}×{h_mm} mm) — {rebar_count}Ø{rebar_diam_mm}", height=380)
+    fig.update_xaxes(range=[-pad_l, h_mm + pad_r], visible=False, scaleanchor="y", scaleratio=1)
+    fig.update_yaxes(range=[-pad_y, b_mm + pad_y * 0.65], visible=False)
     return fig
 # --- BỔ SUNG ĐỢT 2A VÀO CUỐI FILE utils/plotting.py ---
 
@@ -1279,8 +1443,11 @@ def plot_story_plan(
             font=dict(size=11, color="#0F172A"),
         )
 
+    from models.project_model import get_story_slab_level_name
     st_area = info.get_story_area_m2(story)
-    title_str = f"Mặt bằng {story.name} (Cao {story.height_m}m | Diện tích sàn: {st_area} m²)"
+    _safe_si = max(0, min(int(story_index), len(info.stories) - 1))
+    slab_lvl = get_story_slab_level_name(info.stories, _safe_si)
+    title_str = f"Mặt bằng Dầm–Sàn {slab_lvl} • Cột {story.name} (Cao {story.height_m}m | S={st_area} m²)"
     apply_high_contrast_theme(fig, title_str, height=height)
     fig.update_xaxes(range=[-pad * 1.35, max_x + pad * 1.55], visible=False, scaleanchor="y", scaleratio=1)
     fig.update_yaxes(range=[y_min_all - pad * 1.25, y_max_all + pad * 1.25], visible=False)
@@ -2071,11 +2238,13 @@ def plot_story_framing_plan(
             )
         )
 
+    from models.project_model import get_story_slab_level_name
     active_beams = sum(1 for b in story.beams if b.active)
     sec_beams = sum(1 for b in story.beams if b.active and b.is_secondary)
+    slab_lvl = get_story_slab_level_name(info.stories, st_idx)
     title_str = (
-        f"MB Kết cấu CAD — {story.name} (S={info.get_story_area_m2(story)} m² | "
-        f"{active_beams} dầm, {sec_beams} DP)"
+        f"MB Kết cấu CAD — Dầm–Sàn {slab_lvl} • Cột {story.name} "
+        f"(S={info.get_story_area_m2(story)} m² | {active_beams} dầm, {sec_beams} DP)"
     )
     apply_high_contrast_theme(fig, title_str, height=height, dark_bg=dark_bg, uirevision=f"framing-s{st_idx}-{int(dark_bg)}")
     fig.update_xaxes(range=[-pad * 1.38, max_x + pad * 1.45], visible=False, scaleanchor="y", scaleratio=1)
@@ -3030,9 +3199,11 @@ def plot_load_transfer_plan(
                 )
             )
 
+        from models.project_model import get_story_slab_level_name
+        slab_lvl = get_story_slab_level_name(info.stories, st_idx)
         mode_title = "Mặt bằng truyền tải 2D (1P / 2P 45° / Công xôn — Chuẩn TCVN)"
         st_tag_lbl = "TTGH1 (Tính toán)" if is_des else "TTGH2 (Tiêu chuẩn)"
-        title_str = f"{story.name} — {mode_title} [{st_tag_lbl}]"
+        title_str = f"Dầm–Sàn {slab_lvl} ({story.name}) — {mode_title} [{st_tag_lbl}]"
         apply_high_contrast_theme(
             fig,
             title_str,
@@ -3194,8 +3365,10 @@ def plot_load_transfer_plan(
             font=dict(size=10.5, color=dim_txt),
         )
 
+    from models.project_model import get_story_slab_level_name
+    slab_lvl = get_story_slab_level_name(info.stories, st_idx)
     st_tag_lbl = "TTGH1 (Tính toán)" if is_des else "TTGH2 (Tiêu chuẩn)"
-    title_str = f"{story.name} — Diện truyền tải & Lực dọc cộng dồn về Cột (kN) [{st_tag_lbl}]"
+    title_str = f"Dầm–Sàn {slab_lvl} ({story.name}) — Diện truyền tải & Lực dọc cộng dồn về Cột (kN) [{st_tag_lbl}]"
     apply_high_contrast_theme(
         fig,
         title_str,
@@ -4095,3 +4268,174 @@ def plot_master_grid_elevation(
     fig.update_yaxes(range=[min_z - pad * 1.32, max_z + pad * 1.38], visible=False)
     return fig
 
+
+def plot_ground_tie_beam_plan(
+    info: ProjectInfo,
+    height: int = 560,
+    dark_bg: bool = True,
+    show_beam_labels: bool = True,
+    show_col_labels: bool = False,
+) -> go.Figure:
+    """Vẽ Mặt bằng Kết cấu Tầng 1 — Hệ Đà kiềng / Giằng móng (Cốt ±0.00) chuẩn CAD."""
+    from models.project_model import get_effective_tie_beam_dims, make_column_axis_id
+
+    x_coords = info.grid.x_coords_m
+    y_coords = info.grid.y_coords_m
+    x_labels = info.grid.x_labels
+    y_labels = info.grid.y_labels
+    max_x, max_y = x_coords[-1], y_coords[-1]
+    pad = max(1.3, 0.20 * max(max_x, max_y))
+
+    dk_b, dk_h = get_effective_tie_beam_dims(info)
+    dk_w_m = max(0.16, dk_b / 1000.0)
+    dk_enabled = bool(getattr(info.soil, "tie_beam_enabled", True))
+    neck_h = float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0)
+    t1_story = info.stories[0] if info.stories else None
+
+    if dark_bg:
+        grid_c = "rgba(148,163,184,0.45)"
+        dk_x_c = "#F59E0B"
+        dk_y_c = "#10B981"
+        col_c = "#38BDF8"
+        slab_fill = "rgba(30, 58, 138, 0.22)"
+        txt_c = "#F8FAFC"
+        lbl_bg = "rgba(15,23,42,0.88)"
+        dim_c = "#94A3B8"
+        bub_c = "#EF4444"
+    else:
+        grid_c = "rgba(100,116,139,0.55)"
+        dk_x_c = "#B45309"
+        dk_y_c = "#047857"
+        col_c = "#0284C7"
+        slab_fill = "rgba(219, 234, 254, 0.45)"
+        txt_c = "#0F172A"
+        lbl_bg = "rgba(255,255,255,0.92)"
+        dim_c = "#475569"
+        bub_c = "#DC2626"
+
+    fig = go.Figure()
+
+    # Nền bê tông Tầng 1 (±0.00)
+    fig.add_shape(
+        type="rect",
+        x0=0.0, y0=0.0, x1=max_x, y1=max_y,
+        fillcolor=slab_fill,
+        line=dict(color=grid_c, width=1, dash="dot"),
+        layer="below",
+    )
+
+    # Lưới trục & ký hiệu đầu trục
+    for xc, xl in zip(x_coords, x_labels):
+        fig.add_shape(type="line", x0=xc, y0=-pad * 0.45, x1=xc, y1=max_y + pad * 0.65, line=dict(color=grid_c, width=1, dash="dashdot"))
+        fig.add_annotation(
+            x=xc, y=max_y + pad * 0.82, text=f"<b>{xl}</b>", showarrow=False,
+            font=dict(size=11, color=bub_c), bgcolor=lbl_bg, bordercolor=bub_c, borderwidth=1.5, borderpad=3,
+        )
+    for yc, yl in zip(y_coords, y_labels):
+        fig.add_shape(type="line", x0=-pad * 0.65, y0=yc, x1=max_x + pad * 0.45, y1=yc, line=dict(color=grid_c, width=1, dash="dashdot"))
+        fig.add_annotation(
+            x=-pad * 0.82, y=yc, text=f"<b>{yl}</b>", showarrow=False,
+            font=dict(size=11, color=bub_c), bgcolor=lbl_bg, bordercolor=bub_c, borderwidth=1.5, borderpad=3,
+        )
+
+    # Hệ Đà kiềng / Giằng móng phương X (DK-X) & phương Y (DK-Y)
+    n_dk_x, n_dk_y = 0, 0
+    if dk_enabled:
+        half_w = dk_w_m / 2.0
+        for iy, yc in enumerate(y_coords):
+            yl = y_labels[iy]
+            for ix in range(len(info.grid.x_spans_m)):
+                x0, x1 = x_coords[ix], x_coords[ix + 1]
+                n_dk_x += 1
+                fig.add_shape(
+                    type="rect",
+                    x0=x0, y0=yc - half_w, x1=x1, y1=yc + half_w,
+                    fillcolor="rgba(245,158,11,0.22)",
+                    line=dict(color=dk_x_c, width=2.0),
+                )
+                if show_beam_labels:
+                    fig.add_annotation(
+                        x=0.5 * (x0 + x1), y=yc + half_w + 0.22,
+                        text=f"DK-{yl}({x_labels[ix]}-{x_labels[ix+1]}) ({dk_b}×{dk_h})",
+                        showarrow=False, font=dict(size=9.5, color=dk_x_c),
+                        bgcolor=lbl_bg, borderpad=1.5,
+                    )
+
+        is_strip = info.soil.foundation_type == "Móng băng"
+        for ix, xc in enumerate(x_coords):
+            xl = x_labels[ix]
+            for iy in range(len(info.grid.y_spans_m)):
+                y0, y1 = y_coords[iy], y_coords[iy + 1]
+                n_dk_y += 1
+                fig.add_shape(
+                    type="rect",
+                    x0=xc - half_w, y0=y0, x1=xc + half_w, y1=y1,
+                    fillcolor="rgba(16,185,129,0.20)",
+                    line=dict(color=dk_y_c, width=1.8, dash="dash" if is_strip else "solid"),
+                )
+                if show_beam_labels:
+                    off_x = -(half_w + 0.24) if ix == 0 else (half_w + 0.24)
+                    fig.add_annotation(
+                        x=xc + off_x, y=0.5 * (y0 + y1),
+                        text=f"DK-{xl}({y_labels[iy]}-{y_labels[iy+1]}) ({dk_b}×{dk_h})",
+                        showarrow=False, textangle=-90,
+                        font=dict(size=9.0, color=dk_y_c),
+                        bgcolor=lbl_bg, borderpad=1.5,
+                    )
+
+    # Nhãn nền Tầng 1 giữa các ô
+    for ix, lx in enumerate(info.grid.x_spans_m):
+        for iy, ly in enumerate(info.grid.y_spans_m):
+            fig.add_annotation(
+                x=0.5 * (x_coords[ix] + x_coords[ix + 1]),
+                y=0.5 * (y_coords[iy] + y_coords[iy + 1]),
+                text="<b>Nền Tầng 1</b><br>Cốt ±0.00",
+                showarrow=False,
+                font=dict(size=9.5, color=dim_c),
+            )
+
+    # Cột / Cổ móng tại các giao trục
+    for xc, xl in zip(x_coords, x_labels):
+        for yc, yl in zip(y_coords, y_labels):
+            ax = make_column_axis_id(xl, yl)
+            cb, ch = info.get_column_section_mm(t1_story, ax) if t1_story is not None else (200, 300)
+            hx = max(0.11, (ch / 1000.0) / 2.0)
+            hy = max(0.11, (cb / 1000.0) / 2.0)
+            fig.add_shape(
+                type="rect",
+                x0=xc - hx, y0=yc - hy, x1=xc + hx, y1=yc + hy,
+                fillcolor=col_c, line=dict(color=txt_c, width=1.2),
+            )
+            if show_col_labels:
+                fig.add_annotation(
+                    x=xc, y=yc - hy - 0.22,
+                    text=f"C-{ax} ({cb}×{ch})",
+                    showarrow=False, font=dict(size=8.8, color=col_c),
+                    bgcolor=lbl_bg, borderpad=1.2,
+                )
+
+    # Kích thước nhịp (mm)
+    dim_y_pos = -pad * 0.60
+    for ix, lx in enumerate(info.grid.x_spans_m):
+        fig.add_annotation(
+            x=0.5 * (x_coords[ix] + x_coords[ix + 1]), y=dim_y_pos,
+            text=f"{int(round(lx * 1000))}", showarrow=False,
+            font=dict(size=10, color=dim_c),
+        )
+    dim_x_pos = max_x + pad * 0.58
+    for iy, ly in enumerate(info.grid.y_spans_m):
+        fig.add_annotation(
+            x=dim_x_pos, y=0.5 * (y_coords[iy] + y_coords[iy + 1]),
+            text=f"{int(round(ly * 1000))}", showarrow=False, textangle=-90,
+            font=dict(size=10, color=dim_c),
+        )
+
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", line=dict(color=dk_x_c, width=3), name=f"Giằng móng / ĐK phương X ({dk_b}×{dk_h})"))
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", line=dict(color=dk_y_c, width=3), name=f"Giằng móng / ĐK phương Y ({dk_b}×{dk_h})"))
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="square", size=10, color=col_c), name=f"Cổ cột Tầng 1 (H_cổ={neck_h:.2f}m)"))
+
+    title_str = f"MB Kết cấu CAD — Tầng 1: Hệ Đà kiềng / Giằng móng (Cốt ±0.00 | {dk_b}×{dk_h} mm • {n_dk_x + n_dk_y} đoạn DK)"
+    apply_high_contrast_theme(fig, title_str, height=height, dark_bg=dark_bg, uirevision=f"ground-dk-{int(dark_bg)}")
+    fig.update_xaxes(range=[-pad * 1.30, max_x + pad * 1.35], visible=False, scaleanchor="y", scaleratio=1)
+    fig.update_yaxes(range=[-pad * 1.15, max_y + pad * 1.25], visible=False)
+    return fig

@@ -15,7 +15,7 @@ import plotly.graph_objects as go
 
 from core.design.foundation_design import ensure_pile_cap_cage_fields
 from core.design.rebar_user_check import parse_mesh_label, parse_stirrup_label
-from models.project_model import ProjectInfo, make_slab_panel_id
+from models.project_model import ProjectInfo, get_effective_tie_beam_dims, get_story_slab_level_name, make_slab_panel_id
 
 
 def _palette(dark_bg: bool) -> Dict[str, str]:
@@ -63,6 +63,110 @@ def _extract_col_neck(label: str, default_b: int = 250, default_h: int = 250) ->
     if m:
         return int(m.group(1)), int(m.group(2))
     return default_b, default_h
+
+
+def _append_cad_dim_h(
+    shapes: List[Dict[str, Any]],
+    annots: List[Dict[str, Any]],
+    x0: float,
+    x1: float,
+    y_dim: float,
+    y_ref: float,
+    text: str,
+    color: str,
+    tick: float = 0.055,
+    font_size: float = 9.2,
+) -> None:
+    """Thêm đường kích thước ngang chuẩn CAD (2 đường gióng + gạch chéo 45° + số mm)."""
+    if abs(x1 - x0) <= 1e-4:
+        return
+    ext = tick * 1.15 if y_dim >= y_ref else -tick * 1.15
+    for sx0, sy0, sx1, sy1 in (
+        (x0, y_ref, x0, y_dim + ext),
+        (x1, y_ref, x1, y_dim + ext),
+        (x0 - tick, y_dim, x1 + tick, y_dim),
+        (x0 - tick * 0.65, y_dim - tick * 0.65, x0 + tick * 0.65, y_dim + tick * 0.65),
+        (x1 - tick * 0.65, y_dim - tick * 0.65, x1 + tick * 0.65, y_dim + tick * 0.65),
+    ):
+        shapes.append(dict(type="line", x0=sx0, y0=sy0, x1=sx1, y1=sy1, line=dict(color=color, width=1.05)))
+    annots.append(
+        dict(
+            x=0.5 * (x0 + x1),
+            y=y_dim + (tick * 1.25 if y_dim >= y_ref else -tick * 1.35),
+            text=f"<b>{text}</b>",
+            showarrow=False,
+            font=dict(size=font_size, color=color),
+        )
+    )
+
+
+def _append_cad_dim_v(
+    shapes: List[Dict[str, Any]],
+    annots: List[Dict[str, Any]],
+    y0: float,
+    y1: float,
+    x_dim: float,
+    x_ref: float,
+    text: str,
+    color: str,
+    tick: float = 0.055,
+    font_size: float = 9.2,
+) -> None:
+    """Thêm đường kích thước đứng chuẩn CAD (2 đường gióng + gạch chéo 45° + số mm)."""
+    if abs(y1 - y0) <= 1e-4:
+        return
+    ext = tick * 1.15 if x_dim >= x_ref else -tick * 1.15
+    for sx0, sy0, sx1, sy1 in (
+        (x_ref, y0, x_dim + ext, y0),
+        (x_ref, y1, x_dim + ext, y1),
+        (x_dim, y0 - tick, x_dim, y1 + tick),
+        (x_dim - tick * 0.65, y0 - tick * 0.65, x_dim + tick * 0.65, y0 + tick * 0.65),
+        (x_dim - tick * 0.65, y1 - tick * 0.65, x_dim + tick * 0.65, y1 + tick * 0.65),
+    ):
+        shapes.append(dict(type="line", x0=sx0, y0=sy0, x1=sx1, y1=sy1, line=dict(color=color, width=1.05)))
+    annots.append(
+        dict(
+            x=x_dim + (tick * 1.55 if x_dim >= x_ref else -tick * 1.55),
+            y=0.5 * (y0 + y1),
+            text=f"<b>{text}</b>",
+            textangle=-90,
+            showarrow=False,
+            font=dict(size=font_size, color=color),
+        )
+    )
+
+
+def _append_cad_level_mark(
+    shapes: List[Dict[str, Any]],
+    annots: List[Dict[str, Any]],
+    x: float,
+    y: float,
+    elev_text: str,
+    color: str,
+    size: float = 0.09,
+) -> None:
+    """Ký hiệu cao độ tam giác chuẩn bản vẽ TCVN (VD: ±0.000, -1.500)."""
+    shapes.append(
+        dict(
+            type="path",
+            path=f"M {x},{y} L {x - size * 0.7},{y + size} L {x + size * 0.7},{y + size} Z",
+            line=dict(color=color, width=1.2),
+            fillcolor=color,
+        )
+    )
+    shapes.append(
+        dict(type="line", x0=x - size * 0.7, y0=y + size, x1=x + size * 3.8, y1=y + size, line=dict(color=color, width=1.1))
+    )
+    annots.append(
+        dict(
+            x=x + size * 0.9,
+            y=y + size * 1.55,
+            text=f"<b>{elev_text}</b>",
+            xanchor="left",
+            showarrow=False,
+            font=dict(size=8.8, color=color),
+        )
+    )
 
 
 # ==============================================================================
@@ -314,28 +418,39 @@ def plot_beam_longitudinal_2d(beam_rec: Dict[str, Any], dark_bg: bool = False) -
             dict(x=cx, y=H * 1.08, text=f"<b>{tag}</b>", showarrow=False, font=dict(size=9.5, color=p["dim"]))
         )
 
-    # 10. Đường kích thước phân vùng đai L/4 - L/2 - L/4 & tổng nhịp L
+    # 10. Đường kích thước CAD gạch chéo 45° phân vùng đai L/4 - L/2 - L/4 & tổng nhịp L (mm)
     y_d1 = -H * 0.36
-    y_d2 = -H * 0.50
+    y_d2 = -H * 0.54
+    tk_b = max(0.04, min(0.07, L * 0.014))
     for x0, x1, txt in (
-        (0.0, l4, f"L/4={l4:.2f}m • Ø{sd}a{s_sup}"),
-        (l4, L - l4, f"L/2={L / 2.0:.2f}m • Ø{sd}a{s_mid}"),
-        (L - l4, L, f"L/4={l4:.2f}m • Ø{sd}a{s_sup}"),
+        (0.0, l4, f"{int(round(l4 * 1000))} (⑤ Ø{sd}a{s_sup})"),
+        (l4, L - l4, f"{int(round((L - 2 * l4) * 1000))} (⑤ Ø{sd}a{s_mid})"),
+        (L - l4, L, f"{int(round(l4 * 1000))} (⑤ Ø{sd}a{s_sup})"),
     ):
-        shapes.append(dict(type="line", x0=x0, y0=y_d1, x1=x1, y1=y_d1, line=dict(color=p["stirrup"], width=1.2)))
-        annots.append(
-            dict(x=0.5 * (x0 + x1), y=y_d1 + 0.04, text=txt, showarrow=False, font=dict(size=9.5, color=p["stirrup"]))
-        )
-    shapes.append(dict(type="line", x0=0.0, y0=y_d2, x1=L, y1=y_d2, line=dict(color=p["dim"], width=1.2)))
-    annots.append(
-        dict(
-            x=L * 0.5,
-            y=y_d2 + 0.04,
-            text=f"Nhịp thông thủy L = {L:.2f} m | Tiết diện dầm {b_mm}×{h_mm} mm ({beam_rec.get('rebar_source', '🤖 Mặc định')})",
-            showarrow=False,
-            font=dict(size=10, color=p["txt"]),
-        )
+        _append_cad_dim_h(shapes, annots, x0, x1, y_d1, -0.02, txt, p["stirrup"], tick=tk_b, font_size=9.0)
+    _append_cad_dim_h(
+        shapes,
+        annots,
+        0.0,
+        L,
+        y_d2,
+        y_d1,
+        f"L = {int(round(L * 1000))} mm | ① Trên {t_mc}Ø{t_md} • ② Dưới {b_mc}Ø{b_md} | {b_mm}×{h_mm} mm",
+        p["txt"],
+        tick=tk_b,
+        font_size=9.4,
     )
+    if h_mm >= 700:
+        fig.add_trace(
+            go.Scatter(
+                x=[0.02, L - 0.02],
+                y=[H * 0.5, H * 0.5],
+                mode="lines",
+                line=dict(color="#a855f7", width=1.8, dash="dash"),
+                name="⑥ Thép giá hông 2Ø12 (§10.3.3)",
+                hoverinfo="skip",
+            )
+        )
 
     fig.update_layout(
         dragmode="pan",
@@ -899,16 +1014,24 @@ def plot_column_elevation_2d(
             )
         )
 
-    # Chú thích vùng đai dày - thưa & kích thước chiều cao tầng H
+    # Đường kích thước CAD đứng H (mm) + phân vùng đai dày H/6 - thưa - H/6 + ký hiệu cao độ
+    _append_cad_dim_v(shapes, annots, 0.0, z_dense, -w_vis * 0.85, -w_vis * 0.52, f"{int(round(z_dense * 1000))}", p["stirrup"], tick=0.05, font_size=8.8)
+    _append_cad_dim_v(shapes, annots, z_dense, H - beam_h - z_dense, -w_vis * 0.85, -w_vis * 0.52, f"{int(round((H - beam_h - 2 * z_dense) * 1000))}", p["dim"], tick=0.05, font_size=8.8)
+    _append_cad_dim_v(shapes, annots, H - beam_h - z_dense, H - beam_h, -w_vis * 0.85, -w_vis * 0.52, f"{int(round(z_dense * 1000))}", p["stirrup"], tick=0.05, font_size=8.8)
+    _append_cad_dim_v(shapes, annots, 0.0, H, -w_vis * 1.48, -w_vis * 0.90, f"H = {int(round(H * 1000))}", p["txt"], tick=0.055, font_size=9.4)
+    _append_cad_level_mark(shapes, annots, w_vis * 0.72, 0.0, "Sàn dưới", p["dim"], size=0.09)
+    _append_cad_level_mark(shapes, annots, w_vis * 0.72, H, f"+{H:.2f}m", p["dim"], size=0.09)
+
+    # Chú thích vùng đai dày - thưa & số hiệu cốt thép TCVN
     annots.extend(
         [
             dict(
                 x=-w_vis * 0.65,
                 y=z_dense * 0.5,
-                text=f"Đai dày Ø{sd}a{s_sup}<br>(H/6={z_dense:.2f}m)",
+                text=f"② Đai dày Ø{sd}a{s_sup}<br>(H/6={int(round(z_dense*1000))})",
                 showarrow=False,
                 xanchor="right",
-                font=dict(size=9.5, color=p["stirrup"]),
+                font=dict(size=9.2, color=p["stirrup"]),
             ),
             dict(
                 x=-w_vis * 0.65,
@@ -980,11 +1103,16 @@ def plot_slab_rebar_plan_2d(
         y_coords.append(round(y_coords[-1] + float(s), 3))
     w_tot, l_tot = x_coords[-1], y_coords[-1]
 
-    # Ánh xạ kết quả Bước 4 của tầng đang chọn theo panel_id
+    # Ánh xạ kết quả Bước 4 theo đúng cao trình Dầm–Sàn (Tầng 2..Tầng Mái), tương thích ngược dữ liệu cũ
+    slab_lvl_name = get_story_slab_level_name(info.stories, s_idx)
     res_map: Dict[str, Dict[str, Any]] = {}
     for r in slab_results:
-        if r.get("story_name") == story.name:
+        if r.get("story_name") == slab_lvl_name:
             res_map[str(r.get("panel_id", ""))] = r
+    if not res_map:
+        for r in slab_results:
+            if r.get("story_name") == story.name:
+                res_map[str(r.get("panel_id", ""))] = r
 
     show_bot = layer_mode in ("Tổng hợp (2 lớp)", "Lớp dưới (Nhịp)")
     show_top = layer_mode in ("Tổng hợp (2 lớp)", "Lớp trên (Mũ gối)")
@@ -1127,11 +1255,30 @@ def plot_slab_rebar_plan_2d(
         for yc in y_coords:
             shapes.append(dict(type="rect", x0=xc - hw, y0=yc - hw, x1=xc + hw, y1=yc + hw, line=dict(color=p["conc_line"], width=1.0), fillcolor=p["conc_line"]))
 
-    y_min_v = -max(1.2, float(story.front_cantilever_m or 0.0) + 0.8)
-    y_max_v = l_tot + max(1.3, float(story.rear_cantilever_m or 0.0) + 1.0)
+    # Chuỗi đường kích thước CAD gạch chéo 45° theo nhịp X & Y (đơn vị mm)
+    y_fc_off = float(story.front_cantilever_m or 0.0)
+    y_dim_x = -(y_fc_off + 0.58)
+    for ix_d in range(len(x_spans)):
+        _append_cad_dim_h(shapes, annots, x_coords[ix_d], x_coords[ix_d + 1], y_dim_x, -y_fc_off - 0.12, f"{int(round(x_spans[ix_d] * 1000))}", p["dim"], tick=0.07, font_size=9.2)
+    x_dim_y = w_tot + 0.58
+    for iy_d in range(len(y_spans)):
+        _append_cad_dim_v(shapes, annots, y_coords[iy_d], y_coords[iy_d + 1], x_dim_y, w_tot + 0.12, f"{int(round(y_spans[iy_d] * 1000))}", p["dim"], tick=0.07, font_size=9.2)
+
+    annots.append(
+        dict(
+            x=0.5 * w_tot,
+            y=y_dim_x - 0.35,
+            text="Ghi chú TCVN 5574:2018: Lớp bảo vệ sàn a₀ = 20mm • Mũ gối cắt L/4, bẻ chân 90° • Thép phân bố mũ Ø8a200 • Nối chồng ≥ 40d",
+            showarrow=False,
+            font=dict(size=8.8, color=p["dim"]),
+        )
+    )
+
+    y_min_v = -max(1.45, y_fc_off + 1.15)
+    y_max_v = l_tot + max(1.3, float(story.rear_cantilever_m or 0.0) + 1.05)
     fig.update_layout(
         dragmode="pan",
-        title=dict(text=f"Mặt bằng bố trí cốt thép Sàn — {story.name} ({layer_mode})", font=dict(size=13.5, color=p["txt"])),
+        title=dict(text=f"Mặt bằng bố trí cốt thép Sàn — {slab_lvl_name} (Đỉnh {story.name}) [{layer_mode}]", font=dict(size=13.5, color=p["txt"])),
         shapes=shapes,
         annotations=annots,
         paper_bgcolor=p["bg"],
@@ -1442,12 +1589,21 @@ def plot_stair_section_2d(info: ProjectInfo, stair_rec: Dict[str, Any], dark_bg:
         ),
     ]
 
+    st_shapes: List[Dict[str, Any]] = []
+    y_st_dim = -max(wt_vert, dcn_h) - 0.25
+    _append_cad_dim_h(st_shapes, annots, 0.0, l_land_low, y_st_dim, -waist_m, f"{int(round(l_land_low * 1000))}", p["dim"], tick=0.045, font_size=8.8)
+    _append_cad_dim_h(st_shapes, annots, l_land_low, l_land_low + run_x, y_st_dim, -wt_vert, f"{n_flight}×{int(tread_m*1000)}={int(round(run_x * 1000))}", p["txt"], tick=0.045, font_size=8.8)
+    _append_cad_dim_h(st_shapes, annots, l_land_low + run_x, x_end, y_st_dim, rise_y - dcn_h, f"{int(round(l_land_top * 1000))}", p["dim"], tick=0.045, font_size=8.8)
+    _append_cad_level_mark(st_shapes, annots, 0.08, 0.0, "±0.000", p["dim"], size=0.075)
+    _append_cad_level_mark(st_shapes, annots, x_end - l_land_top * 0.65, rise_y, f"+{rise_y:.3f}", p["dim"], size=0.075)
+
     fig.update_layout(
         dragmode="pan",
         title=dict(
-            text=f"Mặt cắt dọc: {sname} ({n_flight} bậc/vế • {int(rise_m*1000)}×{int(tread_m*1000)}mm)",
+            text=f"Mặt cắt dọc: {sname} ({n_flight} bậc/vế • {int(rise_m*1000)}×{int(tread_m*1000)}mm | a₀=20mm)",
             font=dict(size=12.5, color=p["txt"]),
         ),
+        shapes=st_shapes,
         annotations=annots,
         paper_bgcolor=p["bg"],
         plot_bgcolor=p["bg"],
@@ -1577,12 +1733,9 @@ def plot_foundation_detail_2d(
             )
         )
 
-    p_annots.extend(
-        [
-            dict(x=0.0, y=y0 - 0.18, text=f"<b>L = {L:.2f} m</b> | Đáy X: {rx_lbl}", showarrow=False, font=dict(size=10, color=p["main_bar"])),
-            dict(x=x1 + 0.14, y=0.0, text=f"<b>B = {B:.2f} m</b><br>Đáy Y: {ry_lbl}", showarrow=False, xanchor="left", font=dict(size=10, color=p["extra_bar"])),
-        ]
-    )
+    # Đường kích thước CAD gạch chéo 45° cho L & B trên mặt bằng móng (mm)
+    _append_cad_dim_h(p_shapes, p_annots, x0, x1, y0 - 0.22, y0 - 0.04, f"L = {int(round(L * 1000))} (① {rx_lbl})", p["main_bar"], tick=0.05, font_size=9.2)
+    _append_cad_dim_v(p_shapes, p_annots, y0, y1, x1 + 0.22, x1 + 0.04, f"B = {int(round(B * 1000))} (② {ry_lbl})", p["extra_bar"], tick=0.05, font_size=9.2)
 
     fig_plan.update_layout(
         dragmode="pan",
@@ -1636,8 +1789,48 @@ def plot_foundation_detail_2d(
             )
         )
 
-    # Cổ cột phía trên móng
+    # Cổ cột phía trên móng (đồng bộ chiều cao cổ móng thật & đầu Giằng móng / Đà kiềng tại cốt ±0.000)
+    real_neck_h = float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0)
+    neck_h = min(1.15, max(0.45, real_neck_h if real_neck_h > 0.05 else max(0.45, df - H)))
     s_shapes.append(dict(type="rect", x0=-cw_s / 2.0, y0=H, x1=cw_s / 2.0, y1=H + neck_h, line=dict(color=p["conc_line"], width=1.6), fillcolor=p["conc_fill"], layer="below"))
+
+    # Đầu Giằng móng / Đà kiềng tại cốt ±0.000 giao vào đỉnh Cổ cột (nếu bật giằng móng)
+    dk_enabled_f = bool(getattr(info.soil, "tie_beam_enabled", True))
+    dk_b_f, dk_h_f = get_effective_tie_beam_dims(info)
+    if dk_enabled_f:
+        dk_h_vis = min(neck_h * 0.78, max(0.24, dk_h_f / 1000.0))
+        y_gl = H + neck_h
+        y_dk_bot = y_gl - dk_h_vis
+        for dx0, dx1 in ((sx0 - 0.12, -cw_s / 2.0), (cw_s / 2.0, sx1 + 0.12)):
+            s_shapes.append(
+                dict(
+                    type="rect",
+                    x0=dx0,
+                    y0=y_dk_bot,
+                    x1=dx1,
+                    y1=y_gl,
+                    line=dict(color=p["conc_line"], width=1.5),
+                    fillcolor=p["conc_fill"],
+                    layer="below",
+                )
+            )
+        # Thép dọc trên & dưới của Giằng móng neo xuyên vào cổ cột
+        dk_cnt_f = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+        dk_d_f = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+        fig_sec.add_trace(
+            go.Scatter(
+                x=[sx0 - 0.10, sx1 + 0.10, None, sx0 - 0.10, sx1 + 0.10],
+                y=[y_gl - 0.04, y_gl - 0.04, None, y_dk_bot + 0.04, y_dk_bot + 0.04],
+                mode="lines",
+                line=dict(color="#f97316", width=2.4),
+                name=f"Giằng móng {dk_b_f}×{dk_h_f} ({dk_cnt_f}Ø{dk_d_f})",
+                hoverinfo="skip",
+            )
+        )
+        _append_cad_level_mark(s_shapes, s_annots, sx0 - 0.15, y_gl, "±0.000 (ĐK)", p["txt"], size=0.075)
+    _append_cad_level_mark(s_shapes, s_annots, sx0 - 0.15, 0.0, f"-{df:.2f0}" if False else f"-{df:.2f}m", p["dim"], size=0.07)
+    _append_cad_dim_v(s_shapes, s_annots, 0.0, H, sx1 + 0.24, sx1 + 0.04, f"H={int(round(H * 1000))}", p["txt"], tick=0.045, font_size=9.0)
+    _append_cad_dim_v(s_shapes, s_annots, H, H + neck_h, sx1 + 0.24, cw_s / 2.0 + 0.05, f"H_cổ={int(round((real_neck_h if real_neck_h > 0 else neck_h) * 1000))}", p["dim"], tick=0.045, font_size=8.8)
 
     # 3. Thép đáy vỉ móng (uốn mỏ U 2 đầu) & chấm thép phương vuông góc
     y_rb = 0.08 if ftype != "Móng cọc ép" else 0.12

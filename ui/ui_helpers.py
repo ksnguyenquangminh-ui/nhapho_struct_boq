@@ -711,16 +711,43 @@ def inject_ux_styles() -> None:
     )
 
 
+def _normalize_tab_label_prefix(lbl: str) -> str:
+    """Bỏ hậu tố số lượng dạng ' (12)' để giữ đúng tab đang mở khi số lượng cấu kiện thay đổi."""
+    s = str(lbl or "").strip()
+    if s.endswith(")") and "(" in s:
+        head, tail = s.rsplit("(", 1)
+        if tail[:-1].strip().isdigit():
+            return head.strip()
+    return s
+
+
 def render_lazy_tab_bar(options: List[str], key: str, default_index: int = 0) -> str:
-    """Thanh điều hướng Tab dạng Lazy dùng component gốc của Streamlit (nhanh, không dùng CSS :has)."""
+    """Thanh điều hướng Tab dạng Lazy dùng component gốc của Streamlit (nhanh, giữ đúng tab khi đổi số đếm (N))."""
     fallback = options[min(default_index, len(options) - 1)]
     last_key = f"_last_{key}"
-    if last_key not in st.session_state or st.session_state[last_key] not in options:
+    last_idx_key = f"_last_idx_{key}"
+
+    def _resolve_saved(prev_val: object) -> str:
+        if prev_val in options:
+            return str(prev_val)
+        if prev_val is not None:
+            prev_pref = _normalize_tab_label_prefix(str(prev_val))
+            for opt in options:
+                if _normalize_tab_label_prefix(opt) == prev_pref:
+                    return opt
+        prev_idx = st.session_state.get(last_idx_key)
+        if isinstance(prev_idx, int) and 0 <= prev_idx < len(options):
+            return options[prev_idx]
+        return fallback
+
+    if last_key not in st.session_state:
         st.session_state[last_key] = fallback
+    else:
+        st.session_state[last_key] = _resolve_saved(st.session_state[last_key])
 
     if hasattr(st, "segmented_control"):
         if key not in st.session_state or st.session_state[key] not in options:
-            st.session_state[key] = st.session_state[last_key]
+            st.session_state[key] = _resolve_saved(st.session_state.get(key, st.session_state[last_key]))
         val = st.segmented_control(
             label="Chọn mục",
             options=options,
@@ -731,21 +758,24 @@ def render_lazy_tab_bar(options: List[str], key: str, default_index: int = 0) ->
         if val is None:
             return str(st.session_state[last_key])
         st.session_state[last_key] = str(val)
+        st.session_state[last_idx_key] = options.index(str(val)) if str(val) in options else 0
         return str(val)
 
     if key in st.session_state and st.session_state[key] not in options:
-        st.session_state[key] = fallback
+        st.session_state[key] = _resolve_saved(st.session_state.get(key, st.session_state[last_key]))
+    def_idx = options.index(st.session_state[last_key]) if st.session_state[last_key] in options else min(default_index, len(options) - 1)
     chosen = str(
         st.radio(
             label="Chọn mục",
             options=options,
-            index=min(default_index, len(options) - 1),
+            index=def_idx,
             horizontal=True,
             label_visibility="collapsed",
             key=key,
         )
     )
     st.session_state[last_key] = chosen
+    st.session_state[last_idx_key] = options.index(chosen) if chosen in options else 0
     return chosen
 
 

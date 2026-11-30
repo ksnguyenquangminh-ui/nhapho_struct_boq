@@ -158,7 +158,9 @@ def _get_preview_frame_bundle(
     if st.session_state.get("_p3_pv_bundle_key") == cache_key and st.session_state.get("_p3_pv_bundle") is not None:
         return st.session_state["_p3_pv_bundle"]
 
+    from models.project_model import get_effective_tie_beam_dims
     pre = info.preliminary
+    _dk_b_pv, _dk_h_pv = get_effective_tie_beam_dims(info)
     cfg = FrameBuildConfig(
         direction=dir_u,
         axis_index=int(axis_index),
@@ -170,6 +172,8 @@ def _get_preview_frame_bundle(
         include_wind=bool(include_wind),
         use_wall_layout=bool(use_wall_layout),
         use_story_sections=True,
+        tie_beam_b_mm=_dk_b_pv,
+        tie_beam_h_mm=_dk_h_pv,
     )
     bundle_pv = analyze_townhouse_frame(info, cfg, finishing_layers=layers)
     st.session_state["_p3_pv_bundle_key"] = cache_key
@@ -240,11 +244,12 @@ def _render_p3_preview_fragment(
         )
         pv_axis_idx = perp_labels.index(pv_axis_lbl)
     with pv3:
+        from models.project_model import get_story_slab_level_name
         st_plan_idx = st.selectbox(
-            "✍️ Mặt bằng tầng đối chiếu:",
+            "✍️ Mặt bằng Dầm–Sàn đối chiếu:",
             range(len(info.stories)),
-            index=min(1, len(info.stories) - 1),
-            format_func=lambda i: info.stories[i].name,
+            index=0,
+            format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
             key=f"p3_plan_story_sel_{ver}",
         )
     sample_ax = (

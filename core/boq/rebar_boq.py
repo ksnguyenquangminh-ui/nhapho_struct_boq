@@ -203,11 +203,28 @@ def calc_rebar_boq(
     )
 
     tie_info = get_tie_beam_lengths(info, t1_cols)
-    L_dk = tie_info["center_len_m"]
+    L_dk = tie_info["center_len_m"] if bool(getattr(info.soil, "tie_beam_enabled", True)) else 0.0
     if L_dk > 0:
         b_dk: Dict[int, float] = {}
-        d_dk = settings.tie_beam_rebar_diam_mm
-        add_bar(d_dk, settings.tie_beam_rebar_count * L_dk * _lap_multiplier(d_dk, True), b_dk)
+        dk_res_list = getattr(results, "tie_beam_results", None) or []
+        d_dk = int(settings.tie_beam_rebar_diam_mm)
+        cnt_dk = int(settings.tie_beam_rebar_count)
+        dk_src_tag = "mặc định"
+        if dk_res_list:
+            best_c, best_d = cnt_dk, d_dk
+            for dk_it in dk_res_list:
+                tl = dk_it.get("top_left") or {}
+                bm = dk_it.get("bot_mid") or {}
+                tr = dk_it.get("top_right") or {}
+                top_c = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
+                bot_c = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
+                tot_c = max(4, top_c + bot_c)
+                d_max = max(int(tl.get("main_diam_mm", 0) or 0), int(bm.get("main_diam_mm", 0) or 0), int(tr.get("main_diam_mm", 0) or 0))
+                if d_max >= 12 and tot_c * (d_max ** 2) > best_c * (best_d ** 2):
+                    best_c, best_d = tot_c, d_max
+            cnt_dk, d_dk = best_c, best_d
+            dk_src_tag = "Bước 4 FEM"
+        add_bar(d_dk, cnt_dk * L_dk * _lap_multiplier(d_dk, True), b_dk)
         n_st_dk = math.ceil(L_dk / 0.15)
         add_bar(
             8,
@@ -216,9 +233,9 @@ def calc_rebar_boq(
         )
         commit_element_row(
             "Phần Móng",
-            f"Cốt thép Đà kiềng ({settings.tie_beam_rebar_count}Ø{d_dk} + đai Ø8a150)",
+            f"Cốt thép Giằng móng / Đà kiềng ({cnt_dk}Ø{d_dk} + đai Ø8a150)",
             b_dk,
-            f"Tổng chiều dài L={L_dk:.1f}m ({tie_info['mode_note']}; có nối chồng 40d)",
+            f"Tổng chiều dài L={L_dk:.1f}m ({tie_info['mode_note']}; nguồn {dk_src_tag}; có nối chồng 40d)",
         )
 
     # --- 3. CỐT THÉP PHẦN THÂN THEO TỪNG TẦNG (CỘT GIẬT CẤP + DẦM DC/DD/DP + BẢN SÀN & BAN CÔNG) ---

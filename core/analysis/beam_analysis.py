@@ -439,10 +439,14 @@ def analyze_townhouse_frame(
     # 0. ĐỐT CỘT CỔ MÓNG (Móng -> Tầng 1) & HỆ ĐÀ KIỀNG TẠI CỐT ±0.00
     # -------------------------------------------------------------------------
     if has_neck and info.stories:
+        from models.project_model import get_effective_tie_beam_dims
         st0_cfg = info.stories[0]
-        dk_b_mm = int(getattr(cfg, "tie_beam_b_mm", 200) or 200)
-        dk_h_mm = int(getattr(cfg, "tie_beam_h_mm", 350) or 350)
-        dk_sw_std = (dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0
+        dk_enabled = bool(getattr(info.soil, "tie_beam_enabled", True))
+        soil_dk_b, soil_dk_h = get_effective_tie_beam_dims(info)
+        dk_b_mm = soil_dk_b if (int(getattr(cfg, "tie_beam_b_mm", 200) or 200) == 200 and soil_dk_b != 200) else int(getattr(cfg, "tie_beam_b_mm", soil_dk_b) or soil_dk_b)
+        dk_h_mm = soil_dk_h if (int(getattr(cfg, "tie_beam_h_mm", 350) or 350) == 350 and soil_dk_h != 350) else int(getattr(cfg, "tie_beam_h_mm", soil_dk_h) or soil_dk_h)
+        dk_wall_std = max(0.0, float(getattr(info.soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0)) if dk_enabled else 0.0
+        dk_sw_std = ((dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0 + dk_wall_std) if dk_enabled else 0.0
         dk_sw_des = dk_sw_std * 1.1
 
         for c_idx in range(len(x_coords)):
@@ -491,7 +495,7 @@ def analyze_townhouse_frame(
             fxs, fys, mzs = nodal_TT_std[n_g]
             nodal_TT_std[n_g] = (fxs, fys - node_nk_std, mzs)
 
-        for b_idx in range(len(spans)):
+        for b_idx in (range(len(spans)) if dk_enabled else []):
             n_l = node_grid[(0, b_idx)]
             n_r = node_grid[(0, b_idx + 1)]
             dk_base = f"DK-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"

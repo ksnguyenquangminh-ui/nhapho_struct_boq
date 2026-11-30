@@ -181,10 +181,29 @@ def render() -> None:
             f"theo thông số chi tiết từ Bước 1. Nên chạy đủ Bước 3–4 để khối lượng khớp tuyệt đối với bản vẽ thép."
         )
 
-    saved_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
-    dk_b_opts = [150, 200, 220, 250, 300]
-    dk_h_opts = [250, 300, 350, 400, 500]
-    dk_d_opts = [14, 16, 18, 20]
+    saved_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings(
+        tie_beam_b_mm=int(getattr(info.soil, "tie_beam_b_mm", 200) or 200),
+        tie_beam_h_mm=int(getattr(info.soil, "tie_beam_h_mm", 350) or 350),
+        tie_beam_rebar_count=int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4),
+        tie_beam_rebar_diam_mm=int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16),
+    )
+    _s_dk_b = int(getattr(info.soil, "tie_beam_b_mm", saved_cfg.tie_beam_b_mm) or saved_cfg.tie_beam_b_mm)
+    _s_dk_h = int(getattr(info.soil, "tie_beam_h_mm", saved_cfg.tie_beam_h_mm) or saved_cfg.tie_beam_h_mm)
+    _s_dk_d = int(getattr(info.soil, "tie_beam_rebar_diam_mm", saved_cfg.tie_beam_rebar_diam_mm) or saved_cfg.tie_beam_rebar_diam_mm)
+    _s_dk_cnt = int(getattr(info.soil, "tie_beam_rebar_count", saved_cfg.tie_beam_rebar_count) or saved_cfg.tie_beam_rebar_count)
+    if st.session_state.get("_p5_last_soil_dk") != (_s_dk_b, _s_dk_h, _s_dk_d, _s_dk_cnt):
+        saved_cfg.tie_beam_b_mm = _s_dk_b
+        saved_cfg.tie_beam_h_mm = _s_dk_h
+        saved_cfg.tie_beam_rebar_diam_mm = _s_dk_d
+        saved_cfg.tie_beam_rebar_count = _s_dk_cnt
+        st.session_state["_p5_last_soil_dk"] = (_s_dk_b, _s_dk_h, _s_dk_d, _s_dk_cnt)
+        st.session_state[f"p5_dk_b_{ver}"] = _s_dk_b
+        st.session_state[f"p5_dk_h_{ver}"] = _s_dk_h
+        st.session_state[f"p5_dk_d_{ver}"] = _s_dk_d
+
+    dk_b_opts = sorted({150, 200, 220, 250, 300, 350, int(saved_cfg.tie_beam_b_mm)})
+    dk_h_opts = sorted({250, 300, 350, 400, 450, 500, 600, int(saved_cfg.tie_beam_h_mm)})
+    dk_d_opts = sorted({14, 16, 18, 20, 22, int(saved_cfg.tie_beam_rebar_diam_mm)})
 
     with st.expander("⚙️ Hiệu chỉnh Hệ số hao hụt & Thông số Đà kiềng / Đào đất", expanded=True):
         c1, c2, c3, c4 = st.columns(4)
@@ -259,6 +278,7 @@ def render() -> None:
             excavation_slope_k=float(exc_slope),
             tie_beam_b_mm=int(dk_b),
             tie_beam_h_mm=int(dk_h),
+            tie_beam_rebar_count=int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4),
             tie_beam_rebar_diam_mm=int(dk_d),
         )
         sync_bbs_rebar = st.checkbox(

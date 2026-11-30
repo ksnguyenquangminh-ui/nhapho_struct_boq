@@ -1,4 +1,4 @@
-﻿"""Mặt bằng Móng 2D tương tác cho Móng đơn, Móng băng & Móng cọc ép (nhapho_struct_boq)."""
+"""Mặt bằng Móng 2D tương tác cho Móng đơn, Móng băng & Móng cọc ép (nhapho_struct_boq)."""
 
 import copy
 import math
@@ -240,9 +240,9 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
         "strip_direction": strip_direction,
         "pile_spacing_d": spacing_d,
         "pile_edge_clear_m": edge_clear,
-        "show_tie_beams": True,
-        "tie_beam_b_mm": 200,
-        "tie_beam_h_mm": 400,
+        "show_tie_beams": bool(getattr(info.soil, "tie_beam_enabled", True)),
+        "tie_beam_b_mm": int(getattr(info.soil, "tie_beam_b_mm", 200) or 200),
+        "tie_beam_h_mm": int(getattr(info.soil, "tie_beam_h_mm", 350) or 350),
         "show_boundary": True,
         "boundary_offset_m": 0.15,
         "items": items,
@@ -1064,10 +1064,12 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
             g1, g2, g3 = st.columns([1.0, 1.0, 1.1], gap="small")
             with g1:
                 layout["show_tie_beams"] = st.checkbox(
-                    "Vẽ đà kiềng",
-                    value=bool(layout.get("show_tie_beams", True)),
+                    "Vẽ giằng móng / đà kiềng",
+                    value=bool(getattr(info.soil, "tie_beam_enabled", layout.get("show_tie_beams", True))),
                     key=f"fnd_show_tie_{ver}",
                 )
+                layout["tie_beam_b_mm"] = int(getattr(info.soil, "tie_beam_b_mm", layout.get("tie_beam_b_mm", 200)) or 200)
+                layout["tie_beam_h_mm"] = int(getattr(info.soil, "tie_beam_h_mm", layout.get("tie_beam_h_mm", 350)) or 350)
             with g2:
                 layout["show_boundary"] = st.checkbox(
                     "Vẽ ranh đất",

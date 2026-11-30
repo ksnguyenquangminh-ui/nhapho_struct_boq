@@ -282,6 +282,14 @@ class SoilConfig:
     quick_pile_capacity_kN: float = 400.0
     soil_layers: List[Dict[str, Any]] = field(default_factory=list)
     foundation_layout: Dict[str, Any] = field(default_factory=dict)
+    # Thông số Hệ Giằng móng / Đà kiềng tại cốt ±0.00 (đồng bộ Tab 1 -> Tab 6)
+    tie_beam_enabled: bool = True
+    tie_beam_b_mm: int = 200
+    tie_beam_h_mm: int = 350
+    tie_beam_wall_load_kN_m: float = 0.0
+    tie_beam_rebar_diam_mm: int = 16
+    tie_beam_rebar_count: int = 4
+    tie_beam_stirrup_spacing_mm: int = 150
 
 
 def generate_default_bay_modes(grid: GridSystem, is_roof: bool = False) -> Dict[str, str]:
@@ -973,3 +981,20 @@ WIND_SIDE_EXPOSURE_OPTIONS = [
     "Liền kề 1 bên",
     "Liền kề 2 bên",
 ]
+
+
+def get_effective_tie_beam_dims(info: "ProjectInfo") -> Tuple[int, int]:
+    """Lấy tiết diện Giằng móng / Đà kiềng hiệu lực (b_mm, h_mm) đồng bộ từ SoilConfig & foundation_layout."""
+    soil = getattr(info, "soil", None)
+    if soil is None:
+        return 200, 350
+    b_mm = int(getattr(soil, "tie_beam_b_mm", 200) or 200)
+    h_mm = int(getattr(soil, "tie_beam_h_mm", 350) or 350)
+    lay = getattr(soil, "foundation_layout", None)
+    if isinstance(lay, dict):
+        if b_mm == 200 and h_mm == 350:
+            lb = int(lay.get("tie_beam_b_mm", 0) or 0)
+            lh = int(lay.get("tie_beam_h_mm", 0) or 0)
+            if lb >= 150 and lh >= 200 and (lb != 200 or lh != 400):
+                b_mm, h_mm = lb, lh
+    return max(150, b_mm), max(200, h_mm)
