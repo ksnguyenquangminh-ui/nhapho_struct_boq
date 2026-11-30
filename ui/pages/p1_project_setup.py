@@ -3115,10 +3115,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
             # --- SUB 6: SƠ BỘ TOÀN NHÀ (TẤT CẢ CÁC TẦNG) ---
             else:
-                from models.substructure_model import get_or_sync_substructure_config, resolve_substructure_beams
+                from models.substructure_model import (
+                    get_or_sync_substructure_config,
+                    resolve_substructure_beams,
+                    sync_foundation_depth_with_neck,
+                )
 
+                _neck_h_ov = sync_foundation_depth_with_neck(info)
                 _sub_cfg = get_or_sync_substructure_config(info)
-                _resolved_sub = resolve_substructure_beams(_sub_cfg, neck_column_height_m=float(getattr(info.soil, 'column_neck_height_m', 0.0) or 0.0))
+                _resolved_sub = resolve_substructure_beams(_sub_cfg, neck_column_height_m=_neck_h_ov)
                 _n_gm = len(_resolved_sub.active_tie_beams)
                 _n_dk = len(_resolved_sub.active_plinth_beams)
                 all_cat_opts = [

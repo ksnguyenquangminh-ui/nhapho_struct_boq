@@ -317,6 +317,7 @@ def _build_scene_core(
     nk_buf = _new_buf()
     b_buf = _new_buf()
     tie_buf = _new_buf()
+    plinth_buf = _new_buf()
     s1_buf = _new_buf()
     s_buf = _new_buf()
     bc_buf = _new_buf()
@@ -419,89 +420,77 @@ def _build_scene_core(
                     bbox=bb,
                 )
 
-        from models.project_model import get_effective_tie_beam_dims, get_tie_beam_role_meta
+        from models.substructure_model import (
+            get_or_sync_substructure_config,
+            resolve_substructure_beams,
+            sync_foundation_depth_with_neck,
+        )
 
-        tb_meta_3d = get_tie_beam_role_meta(info)
-        dk_b_mm, dk_h_mm = get_effective_tie_beam_dims(info)
-        dk_h = dk_h_mm / 1000.0
-        dk_half_b = (dk_b_mm / 1000.0) / 2.0
+        neck_h_m = sync_foundation_depth_with_neck(info)
+        _sub_cfg_3d = get_or_sync_substructure_config(info)
+        _resolved_sub_3d = resolve_substructure_beams(_sub_cfg_3d, neck_column_height_m=neck_h_m)
 
-        # 2a. Hệ GIẰNG MÓNG (GM) nằm tại cốt đỉnh đài cọc / đỉnh móng (-H_cổ), nối trực tiếp giữa các đài
-        if tb_meta_3d["has_foundation_tie"]:
-            gm_z_top = round(z_top_f, 3)
-            gm_z_bot = round(gm_z_top - dk_h, 3)
-            for y, yl in zip(ys, info.grid.y_labels):
-                uid = f"GM-X-{yl}"
-                bb = (0.0, y - dk_half_b, gm_z_bot, max_x, y + dk_half_b, gm_z_top)
-                _append_box(tie_buf, ex, ey, ez, *bb, uid=uid)
-                _register_element(
-                    catalog,
-                    uid=uid,
-                    group="tie",
-                    name=f"Giằng móng GM-X (Trục {yl})",
-                    category="Hệ Giằng móng (Cốt đỉnh đài/móng)",
-                    dimensions=f"b×h = {dk_b_mm}×{dk_h_mm} mm • Tổng dài L = {max_x:.2f} m",
-                    location=f"Dọc trục {yl} (phương X, y = {y:.2f} m)",
-                    level=f"Đỉnh đài/móng • Cos {gm_z_bot:.2f} → {gm_z_top:.2f} m",
-                    material=mat_fnd,
-                    note="Giằng móng nối trực tiếp các đài cọc / móng, khử lệch tâm móng biên và chống chuyển vị ngang.",
-                    bbox=bb,
-                )
-            for x, xl in zip(xs, info.grid.x_labels):
-                uid = f"GM-Y-{xl}"
-                bb = (x - dk_half_b, 0.0, gm_z_bot, x + dk_half_b, max_y, gm_z_top)
-                _append_box(tie_buf, ex, ey, ez, *bb, uid=uid)
-                _register_element(
-                    catalog,
-                    uid=uid,
-                    group="tie",
-                    name=f"Giằng móng GM-Y (Trục {xl})",
-                    category="Hệ Giằng móng (Cốt đỉnh đài/móng)",
-                    dimensions=f"b×h = {dk_b_mm}×{dk_h_mm} mm • Tổng dài L = {max_y:.2f} m",
-                    location=f"Dọc trục {xl} (phương Y, x = {x:.2f} m)",
-                    level=f"Đỉnh đài/móng • Cos {gm_z_bot:.2f} → {gm_z_top:.2f} m",
-                    material=mat_fnd,
-                    note="Giằng móng dọc chiều sâu nhà, liên kết cứng toàn bộ hệ đài cọc / móng.",
-                    bbox=bb,
-                )
+        # 2a. Hệ GIẰNG MÓNG (GM) đọc chính xác từng đoạn & phương từ Tab 5 (Phần ngầm) tại cốt -H_cổ
+        for _tb in _resolved_sub_3d.active_tie_beams:
+            _tb_b = max(0.10, float(_tb.b_mm) / 1000.0)
+            _tb_h = max(0.15, float(_tb.h_mm) / 1000.0)
+            _half_b = _tb_b / 2.0
+            _z_top = round(float(_resolved_sub_3d.z_tie_m), 3)
+            _z_bot = round(_z_top - _tb_h, 3)
+            _x1, _y1 = float(_tb.x1_m), float(_tb.y1_m)
+            _x2, _y2 = float(_tb.x2_m), float(_tb.y2_m)
+            if str(_tb.axis_dir).upper() == "X" or abs(_x2 - _x1) >= abs(_y2 - _y1):
+                _ym = 0.5 * (_y1 + _y2)
+                bb = (min(_x1, _x2), _ym - _half_b, _z_bot, max(_x1, _x2), _ym + _half_b, _z_top)
+            else:
+                _xm = 0.5 * (_x1 + _x2)
+                bb = (_xm - _half_b, min(_y1, _y2), _z_bot, _xm + _half_b, max(_y1, _y2), _z_top)
+            uid = f"GM-{_tb.pair_id}"
+            _append_box(tie_buf, ex, ey, ez, *bb, uid=uid)
+            _register_element(
+                catalog,
+                uid=uid,
+                group="tie",
+                name=f"Giằng móng {_tb.name} ({_tb.node_start}–{_tb.node_end})",
+                category="Hệ Giằng móng (Cốt đỉnh đài/móng)",
+                dimensions=f"b×h = {int(_tb.b_mm)}×{int(_tb.h_mm)} mm • Nhịp L = {float(_tb.length_m):.2f} m",
+                location=f"Trục {_tb.axis_line} (phương {_tb.axis_dir}) • Nhịp {_tb.node_start}–{_tb.node_end}",
+                level=f"Đỉnh đài/móng • Cos {_z_bot:+.2f} → {_z_top:+.2f} m",
+                material=mat_fnd,
+                note="Giằng móng đồng bộ trực tiếp từ Tab 5 (Phần ngầm), nối trực tiếp giữa các đài/móng.",
+                bbox=bb,
+            )
 
-        # 2b. Hệ ĐÀ KIỀNG (ĐK) nằm tại cốt nền Tầng 1 (±0.00) trên đỉnh cổ cột
-        if tb_meta_3d["has_ground_tie"]:
-            for y, yl in zip(ys, info.grid.y_labels):
-                uid = f"DK-X-{yl}"
-                bb = (0.0, y - dk_half_b, -dk_h, max_x, y + dk_half_b, 0.0)
-                _append_box(tie_buf, ex, ey, ez, *bb, uid=uid)
-                _register_element(
-                    catalog,
-                    uid=uid,
-                    group="tie",
-                    name=f"Đà kiềng DK-X (Trục {yl})",
-                    category="Hệ Đà kiềng (Cốt nền ±0.00)",
-                    dimensions=f"b×h = {dk_b_mm}×{dk_h_mm} mm • Tổng dài L = {max_x:.2f} m",
-                    location=f"Dọc trục {yl} (phương X, y = {y:.2f} m)",
-                    level=f"{first_st_name} (Cốt ±0.00) • Cos -{dk_h:.2f} → ±0.00 m",
-                    material=mat_frame,
-                    note="Đà kiềng tại cốt ±0.00 nối đỉnh cổ cột, đỡ tường xây và sàn nền Tầng 1.",
-                    bbox=bb,
-                )
-            for x, xl in zip(xs, info.grid.x_labels):
-                uid = f"DK-Y-{xl}"
-                bb = (x - dk_half_b, 0.0, -dk_h, x + dk_half_b, max_y, 0.0)
-                _append_box(tie_buf, ex, ey, ez, *bb, uid=uid)
-                _register_element(
-                    catalog,
-                    uid=uid,
-                    group="tie",
-                    name=f"Đà kiềng DK-Y (Trục {xl})",
-                    category="Hệ Đà kiềng (Cốt nền ±0.00)",
-                    dimensions=f"b×h = {dk_b_mm}×{dk_h_mm} mm • Tổng dài L = {max_y:.2f} m",
-                    location=f"Dọc trục {xl} (phương Y, x = {x:.2f} m)",
-                    level=f"{first_st_name} (Cốt ±0.00) • Cos -{dk_h:.2f} → ±0.00 m",
-                    material=mat_frame,
-                    note="Đà kiềng dọc chiều sâu nhà tại cốt ±0.00, đỡ tường tầng trệt.",
-                    bbox=bb,
-                )
-
+        # 2b. Hệ ĐÀ KIỀNG (ĐK) đọc chính xác từng đoạn đã khử trùng từ Tab 5 (Phần ngầm) tại cốt ±0.00
+        for _pb in _resolved_sub_3d.active_plinth_beams:
+            _pb_b = max(0.10, float(_pb.b_mm) / 1000.0)
+            _pb_h = max(0.15, float(_pb.h_mm) / 1000.0)
+            _half_b = _pb_b / 2.0
+            _z_top = round(float(_resolved_sub_3d.z_plinth_m), 3)
+            _z_bot = round(_z_top - _pb_h, 3)
+            _x1, _y1 = float(_pb.x1_m), float(_pb.y1_m)
+            _x2, _y2 = float(_pb.x2_m), float(_pb.y2_m)
+            if str(_pb.axis_dir).upper() == "X" or abs(_x2 - _x1) >= abs(_y2 - _y1):
+                _ym = 0.5 * (_y1 + _y2)
+                bb = (min(_x1, _x2), _ym - _half_b, _z_bot, max(_x1, _x2), _ym + _half_b, _z_top)
+            else:
+                _xm = 0.5 * (_x1 + _x2)
+                bb = (_xm - _half_b, min(_y1, _y2), _z_bot, _xm + _half_b, max(_y1, _y2), _z_top)
+            uid = f"DK-{_pb.segment_id}"
+            _append_box(plinth_buf, ex, ey, ez, *bb, uid=uid)
+            _register_element(
+                catalog,
+                uid=uid,
+                group="plinth",
+                name=f"Đà kiềng {_pb.name} ({_pb.node_start}–{_pb.node_end})",
+                category="Hệ Đà kiềng (Cốt nền ±0.00)",
+                dimensions=f"b×h = {int(_pb.b_mm)}×{int(_pb.h_mm)} mm • Nhịp L = {float(_pb.length_m):.2f} m",
+                location=f"Trục {_pb.axis_line} (phương {_pb.axis_dir}) • Nhịp {_pb.node_start}–{_pb.node_end}",
+                level=f"{first_st_name} (Cốt ±0.00) • Cos {_z_bot:+.2f} → {_z_top:+.2f} m",
+                material=mat_frame,
+                note="Đà kiềng tại cốt ±0.00 nối đỉnh cổ cột, đỡ tường xây và sàn Tầng 1 (đồng bộ từ Tab 5).",
+                bbox=bb,
+            )
     # 3. BẢN SÀN NỀN TẦNG 1 (±0.00) + BẢN SÀN TẦNG 2 → TẦNG MÁI & BAN CÔNG
     if show_slabs:
         h_s1 = 0.10
@@ -1111,7 +1100,8 @@ def build_interactive_3d_html(
     <label><input type="checkbox" data-layer="col" checked /><span class="dot" style="background:#22D3EE"></span>Cột</label>
     <label><input type="checkbox" data-layer="neck" checked /><span class="dot" style="background:#FB7185"></span>Cổ móng</label>
     <label><input type="checkbox" data-layer="beam" checked /><span class="dot" style="background:#FACC15"></span>Dầm thân</label>
-    <label><input type="checkbox" data-layer="tie" checked /><span class="dot" style="background:#F97316"></span>Giằng móng / ĐK</label>
+    <label><input type="checkbox" data-layer="tie" checked /><span class="dot" style="background:#F97316"></span>Giằng móng</label>
+    <label><input type="checkbox" data-layer="plinth" checked /><span class="dot" style="background:#A3E635"></span>Đà kiềng</label>
     <label><input type="checkbox" data-layer="slab1" checked /><span class="dot" style="background:#14B8A6"></span>Sàn nền T1</label>
     <label><input type="checkbox" data-layer="slab" checked /><span class="dot" style="background:#3B82F6"></span>Sàn T2–Mái</label>
     <label><input type="checkbox" data-layer="balcony" checked /><span class="dot" style="background:#F59E0B"></span>Ban công</label>
@@ -1245,6 +1235,7 @@ def build_interactive_3d_html(
       neck: new THREE.Group(),
       beam: new THREE.Group(),
       tie: new THREE.Group(),
+      plinth: new THREE.Group(),
       slab1: new THREE.Group(),
       slab: new THREE.Group(),
       balcony: new THREE.Group(),
@@ -1259,6 +1250,7 @@ def build_interactive_3d_html(
       neck:    { color: DARK_BG ? 0xFB7185 : 0xE11D48, opacity: 1.0, transparent: false },
       beam:    { color: DARK_BG ? 0xFACC15 : 0xD97706, opacity: 1.0, transparent: false },
       tie:     { color: DARK_BG ? 0xF97316 : 0xEA580C, opacity: 1.0, transparent: false },
+      plinth:  { color: DARK_BG ? 0xA3E635 : 0x65A30D, opacity: 1.0, transparent: false },
       slab1:   { color: DARK_BG ? 0x14B8A6 : 0x2DD4BF, opacity: 0.48, transparent: true },
       slab:    { color: DARK_BG ? 0x3B82F6 : 0x60A5FA, opacity: 0.42, transparent: true },
       balcony: { color: 0xF59E0B, opacity: 0.62, transparent: true },
