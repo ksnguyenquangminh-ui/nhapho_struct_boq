@@ -1170,9 +1170,15 @@ def analyze_townhouse_frame(
         fxr, fyr, mzr = nodal_WIND_R[n_right_edge]
         nodal_WIND_R[n_right_edge] = (fxr - f_wind_frame, fyr, mzr)
 
-    # Giải toàn bộ tổ hợp TTGH1: ULS-1 -> các tổ hợp chất hoạt tải bất lợi (ULS-1a..1g*) -> ULS-2..7
+    # Giải toàn bộ tổ hợp TTGH1: ULS-1 -> các tổ hợp chất hoạt tải bất lợi (ULS-1a..1g*) -> ULS-2..7 (chỉ khi include_wind=True)
     base_combos = [
-        c for c in get_standard_combinations(gamma_n, include_live_patterns=False) if c.limit_state == "TTGH1"
+        c
+        for c in get_standard_combinations(
+            gamma_n,
+            include_live_patterns=False,
+            include_wind=bool(cfg.include_wind),
+        )
+        if c.limit_state == "TTGH1"
     ]
     combo_solutions: Dict[str, FrameSolution] = {}
     combo_applied_loads: Dict[str, Dict[str, Any]] = {}
@@ -1432,11 +1438,15 @@ def analyze_townhouse_frame(
             )
         )
 
-    # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn
-    sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
-    sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
-    sol_sls3_l = solve_frame_2d(nodes, members, sls3_l_nodal, udl_TT_std, "SLS-3L", member_point_loads=pt_TT_std)
-    sol_sls3_r = solve_frame_2d(nodes, members, sls3_r_nodal, udl_TT_std, "SLS-3R", member_point_loads=pt_TT_std)
+    # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn (chỉ khi kể đến tải gió)
+    if cfg.include_wind:
+        sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+        sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+        sol_sls3_l = solve_frame_2d(nodes, members, sls3_l_nodal, udl_TT_std, "SLS-3L", member_point_loads=pt_TT_std)
+        sol_sls3_r = solve_frame_2d(nodes, members, sls3_r_nodal, udl_TT_std, "SLS-3R", member_point_loads=pt_TT_std)
+    else:
+        sol_sls3_l = None
+        sol_sls3_r = None
 
     ref_sol = combo_solutions.get("ULS-1") or next(iter(combo_solutions.values()))
 
@@ -1573,9 +1583,12 @@ def analyze_townhouse_frame(
             h_max = max(h_max, abs(rx))
 
         rx_s, ry_s, mz_s1 = sol_sls_grav.reactions[base_nid]
-        mz_s3l = sol_sls3_l.reactions[base_nid][2]
-        mz_s3r = sol_sls3_r.reactions[base_nid][2]
-        mz_s = max(abs(mz_s1), abs(mz_s3l), abs(mz_s3r))
+        if sol_sls3_l is not None and sol_sls3_r is not None:
+            mz_s3l = sol_sls3_l.reactions[base_nid][2]
+            mz_s3r = sol_sls3_r.reactions[base_nid][2]
+            mz_s = max(abs(mz_s1), abs(mz_s3l), abs(mz_s3r))
+        else:
+            mz_s = abs(mz_s1)
         c_lt_t1 = lt_col_map.get((0, ax_lbl))
 
         support_envelopes.append(
@@ -1648,20 +1661,26 @@ def analyze_townhouse_frame(
             "is_wind": False,
         },
         **pattern_live_cases,
-        "GIO_TRAI": {
-            "label": "Gió Trái → Phải (GIO_TRAI)",
-            "udls": {},
-            "nodal": dict(nodal_WIND_L),
-            "cantilevers": [],
-            "is_wind": True,
-        },
-        "GIO_PHAI": {
-            "label": "Gió Phải → Trái (GIO_PHAI)",
-            "udls": {},
-            "nodal": dict(nodal_WIND_R),
-            "cantilevers": [],
-            "is_wind": True,
-        },
+        **(
+            {
+                "GIO_TRAI": {
+                    "label": "Gió Trái → Phải (GIO_TRAI)",
+                    "udls": {},
+                    "nodal": dict(nodal_WIND_L),
+                    "cantilevers": [],
+                    "is_wind": True,
+                },
+                "GIO_PHAI": {
+                    "label": "Gió Phải → Trái (GIO_PHAI)",
+                    "udls": {},
+                    "nodal": dict(nodal_WIND_R),
+                    "cantilevers": [],
+                    "is_wind": True,
+                },
+            }
+            if cfg.include_wind
+            else {}
+        ),
         "ULS-1": {
             "label": f"Tổ hợp ULS-1 (TT + HT, γn={gamma_n})",
             "udls": dict(uls1_app.get("udls", {})),

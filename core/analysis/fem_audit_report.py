@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lõi sinh Hồ sơ Thuyết minh & Kiểm chứng Phân tích Nội lực chuẩn Thẩm tra (Full FEM Audit Trail):
 - Bảng minh bạch 100% đầu vào (Nút, Điều kiện biên, Tải nút, Phần tử, Độ cứng A/I/EA/EI, Lực ngàm FEF).
 - Bảng đầy đủ đầu ra giải hệ [K]{U}={F} (Chuyển vị nút ux, uy, θz; Phản lực gối Rx, Ry, Mz; Nội lực thanh).
@@ -597,7 +597,10 @@ def build_comprehensive_analysis_memo(
         combo_lines.append(f"   - `{code}`: " + (" + ".join(terms) if terms else "Không tải"))
     if getattr(bundle, "sls_gravity_solution", None) is not None:
         combo_lines.append("   - `SLS-1` (TTGH2 trọng lực): 1.00·TT_tc + 1.00·HT_tc (kiểm tra áp lực đất nền TCVN 9362).")
-    combo_lines.append("   - `SLS-WIND` (TTGH2 gió): 1.00·GIO_TRAI_tc (kiểm tra chuyển vị đỉnh H/500 theo Phụ lục G — TCVN 2737:2023).")
+    if getattr(bundle.config, "include_wind", True):
+        combo_lines.append("   - `SLS-WIND` (TTGH2 gió): 1.00·GIO_TRAI_tc (kiểm tra chuyển vị đỉnh H/500 theo Phụ lục G — TCVN 2737:2023).")
+    else:
+        combo_lines.append("   - *Ghi chú:* Đã tắt tải trọng Gió — các tổ hợp gió (`ULS-2..7`, `SLS-3`, `SLS-WIND`) được loại bỏ khỏi phân tích.")
 
     # 3 bài toán thay số tính tay trực tiếp
     use_combo = _pick_default_combo(bundle, combo_code)

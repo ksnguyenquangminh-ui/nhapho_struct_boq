@@ -336,12 +336,17 @@ def _render_p3_preview_fragment(
 
     # BẢNG TỔ HỢP TẢI TRỌNG ÁP DỤNG (ĐẶT NGAY BÊN DƯỚI 3 SƠ ĐỒ)
     gamma_n = IMPORTANCE_FACTORS.get(info.importance_class, 1.0)
+    _comb_sub = (
+        f"Hệ số tầm quan trọng γn = {gamma_n} • Gió Gf = {info.wind_gf:.2f} • Tường chắn mái = {info.parapet_height_m:.1f}m"
+        if include_wind
+        else f"Hệ số tầm quan trọng γn = {gamma_n} • Đã tắt tải trọng Gió (tự động loại bỏ ULS-2..7 & SLS-3 khỏi tổ hợp)"
+    )
     render_zone_header(
         "🔗 Bảng Tổ hợp Tải trọng áp dụng cho phân tích khung (TCVN 2737:2023)",
         "auto",
-        f"Hệ số tầm quan trọng γn = {gamma_n} • Gió Gf = {info.wind_gf:.2f} • Tường chắn mái = {info.parapet_height_m:.1f}m",
+        _comb_sub,
     )
-    combs = get_standard_combinations(gamma_n)
+    combs = get_standard_combinations(gamma_n, include_wind=bool(include_wind))
     df_comb = pd.DataFrame(
         [
             {
@@ -399,6 +404,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
     all_6_ok = bench_all_ok and all_eq_ok and all_jt_ok and all_sh_ok and sync_lt_ok
 
     cnt = full_res.summary_counts
+    _has_wind = any(bool(getattr(fb.config, "include_wind", True)) for fb in full_res.frame_bundles.values())
     drift_ok = max(full_res.max_drift_x_mm, full_res.max_drift_y_mm) <= full_res.drift_limit_mm
 
     render_zone_header("Tổng hợp Kết quả Phân tích & Kiểm chứng FEM 6 lớp Toàn nhà", "auto")
@@ -413,11 +419,18 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         f"Δ = {full_res.lt_vs_fem_diff_pct:.2f}%",
         f"Tab 2: {full_res.total_lt_base_N_des_kN:,.1f} kN | {cnt['n_main_beams']}DC·{cnt['n_long_beams']}DD·{cnt['n_sec_beams']}DP",
     )
-    k3.metric(
-        "🤖 Chuyển vị đỉnh gió X / Y",
-        f"{full_res.max_drift_x_mm:.1f} / {full_res.max_drift_y_mm:.1f} mm",
-        f"GH H/500 = {full_res.drift_limit_mm:.1f} mm ({'ĐẠT' if drift_ok else 'VƯỢT'})",
-    )
+    if _has_wind:
+        k3.metric(
+            "🤖 Chuyển vị đỉnh gió X / Y",
+            f"{full_res.max_drift_x_mm:.1f} / {full_res.max_drift_y_mm:.1f} mm",
+            f"GH H/500 = {full_res.drift_limit_mm:.1f} mm ({'ĐẠT' if drift_ok else 'VƯỢT'})",
+        )
+    else:
+        k3.metric(
+            "🤖 Tải trọng Gió trong tổ hợp",
+            "Đã tắt Gió",
+            "Đã loại bỏ ULS-2..7 & SLS-WIND",
+        )
     max_n_base = max((r.N_max_kN for r in full_res.all_support_envelopes), default=0.0)
     k4.metric("🤖 Lực nén chân cột max", f"{max_n_base:.1f} kN", f"~{max_n_base / 10:.1f} tấn ({cnt['n_columns']} đoạn cột)")
 
@@ -425,7 +438,12 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
     _dx_list = getattr(full_res, "story_drift_x", []) or []
     _dy_list = getattr(full_res, "story_drift_y", []) or []
     _drift_all_ok = bool(getattr(full_res, "drift_x_ok", True)) and bool(getattr(full_res, "drift_y_ok", True))
-    if _dx_list or _dy_list:
+    if not _has_wind:
+        st.info(
+            "ℹ️ **Đã tắt tải trọng Gió:** Toàn bộ tổ hợp có gió (`ULS-2..7`, `SLS-3`, `SLS-WIND`) "
+            "đã được tự động loại bỏ khỏi phân tích FEM và các bảng tổng hợp nội lực."
+        )
+    elif _dx_list or _dy_list:
         _exp_title = (
             f"📐 Kiểm tra Chuyển vị ngang đỉnh (H/500 = {full_res.drift_limit_mm:.1f} mm) & Độ lệch tầng (hᵢ/300) — "
             + ("✅ ĐẠT CẢ 2 PHƯƠNG X–Y" if _drift_all_ok else "⚠️ CẢNH BÁO VƯỢT GIỚI HẠN")
@@ -1156,10 +1174,43 @@ def render() -> None:
 
         _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)
 
+        # Tự động giải lại FEM ngay khi người dùng bật/tắt tùy chọn Tải Gió hoặc Đồng bộ tải tường
+        # trên mô hình đã giải, để bảng tổng hợp nội lực lập tức loại bỏ/bổ sung tổ hợp gió.
+        _cur_opts = (bool(include_wind), bool(use_wall_layout))
+        if (
+            st.session_state.get("building_analysis") is not None
+            and st.session_state.get("_p3_solved_sig") == cur_sig
+            and st.session_state.get("_p3_solved_opts") != _cur_opts
+        ):
+            _auto_res = analyze_full_building(
+                info=info,
+                finishing_layers=layers,
+                include_wind=bool(include_wind),
+                use_wall_layout=bool(use_wall_layout),
+            )
+            st.session_state.building_analysis = _auto_res
+            st.session_state._p3_solved_sig = cur_sig
+            st.session_state._p3_solved_opts = _cur_opts
+            st.session_state.pop("_p3_eq_cache_id", None)
+            for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+                if st.session_state.get(_stale_k) is not None:
+                    st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
+            st.session_state.pop("boq_sync_sig", None)
+            st.session_state.pop("_p6_dl_done", None)
+            _prev_fk = st.session_state.get(f"p3_active_frame_key_{ver}")
+            if _prev_fk in _auto_res.frame_bundles:
+                st.session_state.frame_bundle = _auto_res.frame_bundles[_prev_fk]
+            elif _auto_res.frame_bundles:
+                st.session_state.frame_bundle = next(iter(_auto_res.frame_bundles.values()))
+            st.session_state["_p3_flash_msg"] = (
+                "🔄 Đã tự động cập nhật tổ hợp & giải lại nội lực toàn công trình "
+                + ("(CÓ kể đến tải trọng Gió)." if include_wind else "(ĐÃ LOẠI BỎ tải trọng Gió khỏi toàn bộ tổ hợp & bảng tổng hợp nội lực).")
+            )
+
         p3_is_done = (
             st.session_state.get("building_analysis") is not None
             and st.session_state.get("_p3_solved_sig") == cur_sig
-            and st.session_state.get("_p3_solved_opts") == (bool(include_wind), bool(use_wall_layout))
+            and st.session_state.get("_p3_solved_opts") == _cur_opts
         )
         render_action_button_marker(p3_is_done)
         if st.button(
