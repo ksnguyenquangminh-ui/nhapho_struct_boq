@@ -479,7 +479,7 @@ def save_substructure_config(info: Any, cfg: SubstructureBeamConfig) -> Resolved
     ResolvedSubstructure đã tự động gán cao độ & khử trùng khi cổ cột = 0.
     """
     soil = getattr(info, "soil", None)
-    neck_h = float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0) if soil is not None else 0.0
+    neck_h = sync_foundation_depth_with_neck(info)
     resolved = resolve_substructure_beams(cfg, neck_column_height_m=neck_h, level1_z_m=0.0)
 
     if soil is not None:
@@ -502,3 +502,27 @@ def save_substructure_config(info: Any, cfg: SubstructureBeamConfig) -> Resolved
         soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
 
     return resolved
+
+
+def sync_foundation_depth_with_neck(info: Any) -> float:
+    """
+    Đồng bộ Chiều sâu chôn móng (Df) = Chiều dài cổ cột (foundation_neck_height_m)
+    lấy từ Tab 1 (Thông tin dự án). Trả về giá trị Df = H_cổ (m).
+    """
+    soil = getattr(info, "soil", None)
+    if soil is None:
+        return 0.0
+
+    neck_h = max(0.0, float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0))
+    # Đồng bộ tất cả tên trường chiều sâu chôn móng có thể tồn tại trên SoilConfig
+    for attr in ("df_m", "Df_m", "embedment_depth_m", "foundation_depth_m", "burial_depth_m"):
+        if hasattr(soil, attr):
+            setattr(soil, attr, round(neck_h, 4))
+
+    lay = getattr(soil, "foundation_layout", None)
+    if not isinstance(lay, dict):
+        soil.foundation_layout = {}
+        lay = soil.foundation_layout
+    lay["df_m"] = round(neck_h, 4)
+    lay["neck_column_height_m"] = round(neck_h, 4)
+    return round(neck_h, 4)

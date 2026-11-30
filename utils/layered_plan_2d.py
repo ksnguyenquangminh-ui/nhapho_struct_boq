@@ -387,6 +387,325 @@ def _apply_cad_layout(
     return fig
 
 
+
+def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
+    """
+    Vẽ chi tiết mặt bằng CAD cho Ô Cầu thang theo đúng kiểu thang & mọi thông số nhập:
+    - 1 vế thẳng | 2 vế chữ U | 2 vế chữ L (90°) | 3 vế chữ U | Bậc quạt / Xoắn.
+    - Xoay tức thì theo Phương vế thang (Dọc Y / Ngang X).
+    - Phản ánh trực tiếp: Rộng 1 vế, Chiếu nghỉ, Số bậc từng vế, Mặt bậc, Bản thang, DCN & chế độ Soi.
+    """
+    sx0, sy0 = float(stair.get("x0_m", 0.0)), float(stair.get("y0_m", 0.0))
+    sx1, sy1 = float(stair.get("x1_m", 2.5)), float(stair.get("y1_m", 2.2))
+    raw_code = str(stair.get("stair_type_code", "2_ve_chu_U") or "2_ve_chu_U")
+    code = raw_code.lower()
+    span_dir = str(stair.get("span_direction", "Y") or "Y").upper()
+    is_hl = bool(stair.get("highlight", False))
+
+    hs_mm = int(stair.get("thickness_mm", 130) or 130)
+    n_steps = max(4, int(stair.get("num_steps", 21) or 21))
+    tread_mm = float(stair.get("tread_mm", 260.0) or 260.0)
+    flight_w = float(stair.get("flight_width_m", float(stair.get("flight_width_mm", 1100)) / 1000.0) or 1.1)
+    landing_w = float(stair.get("landing_width_m", 1.1) or 1.1)
+    dcn_h_mm = int(stair.get("landing_beam_h_mm", 300) or 300)
+    f1_steps = max(2, int(stair.get("flight1_steps", max(2, n_steps // 2)) or max(2, n_steps // 2)))
+    mid_steps = max(1, int(stair.get("middle_flight_steps", 3) or 3))
+
+    # Hệ tọa độ cục bộ (u: dọc theo phương vế chính [0..L], v: vuông góc [0..W])
+    if span_dir == "X":
+        L = max(0.6, sx1 - sx0)
+        W = max(0.6, sy1 - sy0)
+        def to_xy(u: float, v: float) -> Tuple[float, float]:
+            return (sx0 + u, sy0 + v)
+    else:
+        L = max(0.6, sy1 - sy0)
+        W = max(0.6, sx1 - sx0)
+        def to_xy(u: float, v: float) -> Tuple[float, float]:
+            return (sx0 + v, sy0 + u)
+
+    line_col = "#F783AC" if is_hl else CAD_STAIR_LINE
+    fill_col = "rgba(247, 131, 172, 0.24)" if is_hl else CAD_STAIR_FILL
+    tread_col = "rgba(255, 190, 210, 0.85)" if is_hl else "rgba(255, 135, 135, 0.78)"
+    arrow_col = "#FFE066"
+    dcn_col = "#74C0FC"
+
+    def add_uv_poly(uv_pts: List[Tuple[float, float]], fcol: str, lcol: str = line_col, lw_px: float = 1.6, dash: str = "solid", tag: str = "stair") -> None:
+        xs_p = [to_xy(u, v)[0] for u, v in uv_pts] + [to_xy(uv_pts[0][0], uv_pts[0][1])[0]]
+        ys_p = [to_xy(u, v)[1] for u, v in uv_pts] + [to_xy(uv_pts[0][0], uv_pts[0][1])[1]]
+        fig.add_trace(
+            go.Scatter(
+                x=xs_p,
+                y=ys_p,
+                mode="lines",
+                fill="toself",
+                fillcolor=fcol,
+                line=dict(color=lcol, width=lw_px, dash=dash),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": tag},
+            )
+        )
+
+    def add_uv_segments(segs: List[Tuple[Tuple[float, float], Tuple[float, float]]], col: str, lw_px: float = 1.1, dash: str = "solid", tag: str = "stair_treads") -> None:
+        if not segs:
+            return
+        xs_s, ys_s = [], []
+        for (u1, v1), (u2, v2) in segs:
+            x1, y1 = to_xy(u1, v1)
+            x2, y2 = to_xy(u2, v2)
+            xs_s.extend([x1, x2, None])
+            ys_s.extend([y1, y2, None])
+        fig.add_trace(
+            go.Scatter(
+                x=xs_s,
+                y=ys_s,
+                mode="lines",
+                line=dict(color=col, width=lw_px, dash=dash),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": tag},
+            )
+        )
+
+    def add_uv_arrow_path(uv_path: List[Tuple[float, float]]) -> None:
+        if len(uv_path) < 2:
+            return
+        pts = [to_xy(u, v) for u, v in uv_path]
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in pts],
+                y=[p[1] for p in pts],
+                mode="lines",
+                line=dict(color=arrow_col, width=2.0),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": "stair_arrow"},
+            )
+        )
+        # Vẽ đầu mũi tên tại điểm cuối
+        x1, y1 = pts[-2]
+        x2, y2 = pts[-1]
+        dx, dy = x2 - x1, y2 - y1
+        dl = math.hypot(dx, dy)
+        if dl > 1e-6:
+            ux, uy = dx / dl, dy / dl
+            head = min(0.22, max(0.10, dl * 0.22))
+            ang = math.radians(28)
+            lx = x2 - head * (ux * math.cos(ang) - uy * math.sin(ang))
+            ly = y2 - head * (ux * math.sin(ang) + uy * math.cos(ang))
+            rx = x2 - head * (ux * math.cos(-ang) - uy * math.sin(-ang))
+            ry = y2 - head * (ux * math.sin(-ang) + uy * math.cos(-ang))
+            fig.add_trace(
+                go.Scatter(
+                    x=[lx, x2, rx],
+                    y=[ly, y2, ry],
+                    mode="lines",
+                    line=dict(color=arrow_col, width=2.2),
+                    hoverinfo="skip",
+                    showlegend=False,
+                    meta={"layer": "stair_arrow"},
+                )
+            )
+
+    # Khung bao ô lỗ thang tổng
+    _add_rect(
+        fig,
+        sx0,
+        sy0,
+        sx1,
+        sy1,
+        line_color=line_col,
+        fill_color="rgba(255, 107, 107, 0.05)",
+        line_width=2.6 if is_hl else 1.8,
+        dash="solid",
+        layer_tag="stair",
+    )
+
+    tread_segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+    dcn_segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
+
+    # --- KIỂU 1: THANG XOẮN / TRỤ TRÒN ---
+    if "xoan" in code or "spiral" in code:
+        type_vi = "Thang xoắn"
+        cu, cv = L / 2.0, W / 2.0
+        r_out = min(L, W) * 0.45
+        r_in = max(0.12, r_out * 0.22)
+        angs = [2 * math.pi * k / 48.0 for k in range(48)]
+        add_uv_poly([(cu + r_out * math.cos(a), cv + r_out * math.sin(a)) for a in angs], fill_col, line_col, 1.8)
+        add_uv_poly([(cu + r_in * math.cos(a), cv + r_in * math.sin(a)) for a in angs], CAD_BG, line_col, 1.4)
+        for k in range(n_steps):
+            a = 2 * math.pi * k / float(n_steps)
+            tread_segs.append(((cu + r_in * math.cos(a), cv + r_in * math.sin(a)), (cu + r_out * math.cos(a), cv + r_out * math.sin(a))))
+        r_mid = (r_in + r_out) / 2.0
+        arc_pts = [(cu + r_mid * math.cos(a), cv + r_mid * math.sin(a)) for a in [math.radians(d) for d in range(20, 310, 15)]]
+        add_uv_arrow_path(arc_pts)
+
+    # --- KIỂU 2: THANG 1 VẾ THẲNG ---
+    elif "1_ve" in code or ("thang" in code and "2_ve" not in code and "3_ve" not in code):
+        type_vi = "Thang 1 vế thẳng"
+        fw1 = min(max(flight_w, 0.65), W)
+        v0 = (W - fw1) / 2.0
+        v1 = v0 + fw1
+        lw1 = min(max(landing_w, 0.0), L * 0.30) if ("chieu_nghi" in code or L > n_steps * (tread_mm / 1000.0) + 0.4) else 0.0
+        u_run = max(0.4, L - lw1)
+        add_uv_poly([(0.0, v0), (u_run, v0), (u_run, v1), (0.0, v1)], fill_col, line_col, 1.8)
+        if lw1 > 0.15:
+            add_uv_poly([(u_run, v0), (L, v0), (L, v1), (u_run, v1)], "rgba(116, 192, 252, 0.16)", line_col, 1.5)
+            dcn_segs.append(((u_run, v0), (u_run, v1)))
+        n_lines = max(2, min(n_steps, 32))
+        for k in range(1, n_lines):
+            uk = u_run * (k / float(n_lines))
+            tread_segs.append(((uk, v0), (uk, v1)))
+        add_uv_arrow_path([(u_run * 0.08, (v0 + v1) / 2.0), (u_run * 0.92, (v0 + v1) / 2.0)])
+
+    # --- KIỂU 3: THANG 2 VẾ CHỮ L (VUÔNG GÓC 90°) ---
+    elif "chu_l" in code or "_l" in code or "90" in code:
+        type_vi = "Thang 2 vế chữ L (90°)"
+        fw1 = min(max(flight_w, 0.65), W * 0.55)
+        lw_u = min(max(landing_w, fw1), L * 0.48)
+        lw_v = min(max(landing_w, fw1), W * 0.55)
+        fw2 = min(fw1, lw_u)
+        u_split = max(0.35, L - lw_u)
+
+        # Vế 1 (chạy dọc u bên trái)
+        add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw1), (0.0, fw1)], fill_col, line_col, 1.8)
+        # Chiếu nghỉ góc vuông
+        add_uv_poly([(u_split, 0.0), (L, 0.0), (L, lw_v), (u_split, lw_v)], "rgba(116, 192, 252, 0.18)", line_col, 1.6)
+        # Vế 2 (rẽ vuông góc 90° chạy theo v)
+        if W - lw_v > 0.15:
+            add_uv_poly([(L - fw2, lw_v), (L, lw_v), (L, W), (L - fw2, W)], fill_col, line_col, 1.8)
+
+        # Dầm chiếu nghỉ DCN tại 2 mép trong chiếu nghỉ
+        dcn_segs.append(((u_split, 0.0), (u_split, lw_v)))
+        dcn_segs.append(((u_split, lw_v), (L, lw_v)))
+
+        n1 = max(2, min(f1_steps, n_steps - 2))
+        n2 = max(2, n_steps - n1)
+        for k in range(1, n1):
+            uk = u_split * (k / float(n1))
+            tread_segs.append(((uk, 0.0), (uk, fw1)))
+        if W - lw_v > 0.15:
+            for k in range(1, n2):
+                vk = lw_v + (W - lw_v) * (k / float(n2))
+                tread_segs.append(((L - fw2, vk), (L, vk)))
+
+        add_uv_arrow_path([
+            (u_split * 0.10, fw1 * 0.5),
+            (u_split + lw_u * 0.5, fw1 * 0.5),
+            (L - fw2 * 0.5, lw_v + (W - lw_v) * 0.88),
+        ])
+
+    # --- KIỂU 4: THANG 3 VẾ CHỮ U ---
+    elif "3_ve" in code:
+        type_vi = "Thang 3 vế chữ U"
+        fw_eff = min(max(flight_w, 0.55), W * 0.36)
+        lw_eff = min(max(landing_w, fw_eff), L * 0.42)
+        u_split = max(0.35, L - lw_eff)
+
+        # Vế 1 (trái), Vế 3 (phải), Vế giữa (nối 2 chiếu nghỉ góc)
+        add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw_eff), (0.0, fw_eff)], fill_col, line_col, 1.7)
+        add_uv_poly([(u_split, 0.0), (L, 0.0), (L, fw_eff), (u_split, fw_eff)], "rgba(116, 192, 252, 0.18)", line_col, 1.5)
+        add_uv_poly([(u_split, fw_eff), (L, fw_eff), (L, W - fw_eff), (u_split, W - fw_eff)], fill_col, line_col, 1.7)
+        add_uv_poly([(u_split, W - fw_eff), (L, W - fw_eff), (L, W), (u_split, W)], "rgba(116, 192, 252, 0.18)", line_col, 1.5)
+        add_uv_poly([(0.0, W - fw_eff), (u_split, W - fw_eff), (u_split, W), (0.0, W)], fill_col, line_col, 1.7)
+
+        dcn_segs.append(((u_split, 0.0), (u_split, W)))
+
+        n_mid = max(2, min(mid_steps, max(2, n_steps - 4)))
+        n_side1 = max(2, min(f1_steps, (n_steps - n_mid) // 2 + 1))
+        n_side3 = max(2, n_steps - n_mid - n_side1)
+
+        for k in range(1, n_side1):
+            uk = u_split * (k / float(n_side1))
+            tread_segs.append(((uk, 0.0), (uk, fw_eff)))
+        for k in range(1, n_mid + 1):
+            vk = fw_eff + (W - 2.0 * fw_eff) * (k / float(n_mid + 1))
+            tread_segs.append(((u_split, vk), (L, vk)))
+        for k in range(1, n_side3):
+            uk = u_split * (k / float(n_side3))
+            tread_segs.append(((uk, W - fw_eff), (uk, W)))
+
+        add_uv_arrow_path([
+            (u_split * 0.10, fw_eff * 0.5),
+            (u_split + lw_eff * 0.5, fw_eff * 0.5),
+            (u_split + lw_eff * 0.5, W - fw_eff * 0.5),
+            (u_split * 0.10, W - fw_eff * 0.5),
+        ])
+
+    # --- KIỂU 5: THANG 2 VẾ CHỮ U (TIÊU CHUẨN HOẶC CHIẾU NGHỈ BẬC QUẠT / CHÉO) ---
+    else:
+        is_winder = any(k in code for k in ("quat", "cheo", "winder"))
+        type_vi = "Thang 2 vế bậc quạt" if is_winder else "Thang 2 vế chữ U"
+        fw_eff = min(max(flight_w, 0.60), W * 0.49)
+        lw_eff = min(max(landing_w, 0.70), L * 0.45)
+        u_split = max(0.35, L - lw_eff)
+
+        # Vế 1 (trái), Vế 2 (phải), Bản chiếu nghỉ (trên)
+        add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw_eff), (0.0, fw_eff)], fill_col, line_col, 1.7)
+        add_uv_poly([(0.0, W - fw_eff), (u_split, W - fw_eff), (u_split, W), (0.0, W)], fill_col, line_col, 1.7)
+        add_uv_poly([(u_split, 0.0), (L, 0.0), (L, W), (u_split, W)], "rgba(116, 192, 252, 0.18)", line_col, 1.6)
+
+        dcn_segs.append(((u_split, 0.0), (u_split, W)))
+
+        n1 = max(2, min(f1_steps, n_steps - 2))
+        n2 = max(2, n_steps - n1)
+        for k in range(1, n1):
+            uk = u_split * (k / float(n1))
+            tread_segs.append(((uk, 0.0), (uk, fw_eff)))
+        for k in range(1, n2):
+            uk = u_split * (k / float(n2))
+            tread_segs.append(((uk, W - fw_eff), (uk, W)))
+
+        if is_winder:
+            # Các bậc nan quạt tỏa từ tâm chiếu nghỉ ra biên ngoài
+            p_hub = (u_split, W / 2.0)
+            tread_segs.extend([
+                (p_hub, (L, 0.0)),
+                (p_hub, (L, W * 0.30)),
+                (p_hub, (L, W * 0.50)),
+                (p_hub, (L, W * 0.70)),
+                (p_hub, (L, W)),
+            ])
+
+        add_uv_arrow_path([
+            (u_split * 0.10, fw_eff * 0.5),
+            (u_split + lw_eff * 0.5, fw_eff * 0.5),
+            (u_split + lw_eff * 0.5, W - fw_eff * 0.5),
+            (u_split * 0.10, W - fw_eff * 0.5),
+        ])
+
+    add_uv_segments(tread_segs, tread_col, lw_px=1.05, dash="solid", tag="stair_treads")
+    add_uv_segments(dcn_segs, dcn_col, lw_px=1.6, dash="dash", tag="stair_dcn")
+
+    # Nhãn thông số cầu thang đặt gọn bên cạnh ô thang để KHÔNG che khuất nét bậc & mũi tên
+    dir_lbl = "Ngang X" if span_dir == "X" else "Dọc Y"
+    lbl_lines = [
+        f"<b>{type_vi}</b> ({dir_lbl})",
+        f"{n_steps} bậc | b={int(round(tread_mm))} | B_vế={int(round(flight_w * 1000))}",
+        f"CN={int(round(landing_w * 1000))} | h_bản={hs_mm} | DCN={dcn_h_mm}",
+    ]
+    fig.add_annotation(
+        x=sx1 + 0.15,
+        y=(sy0 + sy1) / 2.0,
+        xanchor="left",
+        yanchor="middle",
+        align="left",
+        text="<br>".join(lbl_lines),
+        showarrow=True,
+        arrowhead=2,
+        arrowsize=0.8,
+        arrowwidth=1.2,
+        arrowcolor=line_col,
+        ax=22,
+        ay=0,
+        font=dict(size=9.5, color="#FFE3E3", family="Consolas, monospace"),
+        bgcolor="rgba(11,15,20,0.92)",
+        bordercolor=line_col,
+        borderwidth=1.2,
+        borderpad=4,
+    )
+
+
 def plot_layered_story_plan(
     view_mode: str,
     x_spans: Sequence[float],
@@ -600,68 +919,7 @@ def plot_layered_story_plan(
         )
 
     if stair:
-        sx0, sy0 = float(stair.get("x0_m", 0.0)), float(stair.get("y0_m", 0.0))
-        sx1, sy1 = float(stair.get("x1_m", 2.5)), float(stair.get("y1_m", 2.2))
-        st_name = str(stair.get("name", "CẦU THANG"))
-        hs_mm = int(stair.get("thickness_mm", 120))
-        n_steps = int(stair.get("num_steps", 21))
-        flight_w_mm = int(stair.get("flight_width_mm", 1000))
-
-        _add_rect(
-            fig,
-            sx0,
-            sy0,
-            sx1,
-            sy1,
-            line_color=CAD_STAIR_LINE,
-            fill_color=CAD_STAIR_FILL,
-            line_width=2.0,
-            hover=f"{st_name}: {n_steps} bậc, h={hs_mm}mm",
-            layer_tag="stair",
-        )
-
-        # Vẽ nét bậc thang tượng trưng theo phương dài hơn
-        tread_x, tread_y = [], []
-        n_draw = max(4, min(10, n_steps // 2))
-        if (sx1 - sx0) >= (sy1 - sy0):
-            mid_y = (sy0 + sy1) / 2.0
-            tread_x.extend([sx0, sx1, None])
-            tread_y.extend([mid_y, mid_y, None])
-            for k in range(1, n_draw):
-                xk = sx0 + (sx1 - sx0) * (k / n_draw)
-                tread_x.extend([xk, xk, None])
-                tread_y.extend([sy0, sy1, None])
-        else:
-            mid_x = (sx0 + sx1) / 2.0
-            tread_x.extend([mid_x, mid_x, None])
-            tread_y.extend([sy0, sy1, None])
-            for k in range(1, n_draw):
-                yk = sy0 + (sy1 - sy0) * (k / n_draw)
-                tread_x.extend([sx0, sx1, None])
-                tread_y.extend([yk, yk, None])
-
-        fig.add_trace(
-            go.Scatter(
-                x=tread_x,
-                y=tread_y,
-                mode="lines",
-                line=dict(color="rgba(255, 135, 135, 0.70)", width=1.1),
-                hoverinfo="skip",
-                showlegend=False,
-                meta={"layer": "stair_treads"},
-            )
-        )
-
-        fig.add_annotation(
-            x=(sx0 + sx1) / 2.0,
-            y=(sy0 + sy1) / 2.0,
-            text=f"<b>{st_name}</b><br>{n_steps} bậc | B={flight_w_mm}<br>h_bản={hs_mm} mm",
-            showarrow=False,
-            font=dict(size=10, color="#FFE3E3", family="Consolas, monospace"),
-            bgcolor="rgba(11,15,20,0.88)",
-            bordercolor=CAD_STAIR_LINE,
-            borderwidth=1,
-        )
+        _draw_stair_cad_plan(fig, stair)
 
     return _apply_cad_layout(
         fig,
@@ -680,6 +938,9 @@ def plot_substructure_cad_tcvn(
     y_labels: Optional[Sequence[str]] = None,
     title: str = "MẶT BẰNG PHẦN NGẦM (MÓNG — GIẰNG MÓNG — ĐÀ KIỀNG)",
     height: int = 600,
+    show_foundations: bool = True,
+    show_tie_beams: bool = True,
+    show_plinth_beams: bool = True,
 ) -> go.Figure:
     """
     Bản vẽ Phần ngầm phong cách AutoCAD theo TCVN:
@@ -699,7 +960,7 @@ def plot_substructure_cad_tcvn(
     bounds = _add_cad_grid_and_dims(fig, x_coords, y_coords, xl, yl, faint=False, show_dims=True)
 
     # 1. VẼ MÓNG / ĐÀI CỌC + CỔ CỘT
-    foundations = foundations or []
+    foundations = (foundations or []) if show_foundations else []
     footing_legend_added = False
     for f in foundations:
         cx, cy = float(f["x_m"]), float(f["y_m"])
@@ -810,7 +1071,7 @@ def plot_substructure_cad_tcvn(
 
     # 2. VẼ GIẰNG MÓNG (nét liền cyan tại cao độ z_tie_m)
     tie_legend_added = False
-    for t in resolved.active_tie_beams:
+    for t in (resolved.active_tie_beams if show_tie_beams else []):
         _add_beam_double_line(
             fig,
             t.x1_m,
@@ -844,7 +1105,7 @@ def plot_substructure_cad_tcvn(
 
     # 3. VẼ ĐÀ KIỀNG (nét đứt cam tại cao độ z_plinth_m — đã tự khử trùng khi h_co_cot == 0)
     plinth_legend_added = False
-    for p in resolved.active_plinth_beams:
+    for p in (resolved.active_plinth_beams if show_plinth_beams else []):
         # Nếu cùng vị trí giằng móng (khi h_co_cot > 0), offset nhẹ nét vẽ 40mm để thấy rõ cả 2 lớp trên mặt bằng
         off = 0.04 if not resolved.same_elevation else 0.0
         ox = off if p.axis_dir == "Y" else 0.0
@@ -909,3 +1170,460 @@ def plot_substructure_cad_tcvn(
     )
 
     return _apply_cad_layout(fig, title, bounds, height=height, show_legend=True)
+
+
+def _add_elev_triangle_marker(
+    fig: go.Figure,
+    x_pos: float,
+    z_pos: float,
+    label: str,
+    color: str = "#DEE2E6",
+    align_left: bool = True,
+) -> None:
+    """Vẽ ký hiệu mốc cao độ tam giác chuẩn TCVN trên Mặt đứng 2D."""
+    tri_h = 0.16
+    tri_w = 0.14
+    flag_len = 0.55 if align_left else -0.55
+    fig.add_trace(
+        go.Scatter(
+            x=[x_pos, x_pos - tri_w, x_pos + tri_w, x_pos],
+            y=[z_pos, z_pos + tri_h, z_pos + tri_h, z_pos],
+            mode="lines",
+            fill="toself",
+            fillcolor=color,
+            line=dict(color=color, width=1.2),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": "elev_marker"},
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[x_pos, x_pos + flag_len],
+            y=[z_pos + tri_h, z_pos + tri_h],
+            mode="lines",
+            line=dict(color=color, width=1.1),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": "elev_marker"},
+        )
+    )
+    fig.add_annotation(
+        x=x_pos + (0.06 if align_left else -0.06),
+        y=z_pos + tri_h + 0.04,
+        xanchor="left" if align_left else "right",
+        yanchor="bottom",
+        text=f"<b>{label}</b>",
+        showarrow=False,
+        font=dict(size=9.5, color=color, family="Consolas, monospace"),
+    )
+
+
+def plot_substructure_elevation_2d(
+    x_spans: Sequence[float],
+    y_spans: Sequence[float],
+    resolved: ResolvedSubstructure,
+    foundations: Optional[List[Dict[str, Any]]] = None,
+    cut_direction: str = "X",
+    cut_axis_label: Optional[str] = None,
+    x_labels: Optional[Sequence[str]] = None,
+    y_labels: Optional[Sequence[str]] = None,
+    show_foundations: bool = True,
+    show_tie_beams: bool = True,
+    show_plinth_beams: bool = True,
+    height: int = 580,
+) -> go.Figure:
+    """
+    Vẽ Mặt đứng 2D Phần ngầm chuẩn AutoCAD / TCVN thể hiện rõ cao độ:
+    - Cốt Tầng 1 (±0.000) & Đà kiềng (nét đứt/tô cam)
+    - Chiều sâu chôn móng Df = Chiều dài cổ cột (H_cổ)
+    - Cốt đỉnh móng (-H_cổ) & Giằng móng (nét liền cyan)
+    - Đài móng / Móng đơn vát / Cọc ép bên dưới & Cổ cột
+    Hỗ trợ ẩn/hiện đồng bộ 3 thành phần (Móng, Giằng móng, Đà kiềng).
+    """
+    x_coords = _cum_coords(x_spans)
+    y_coords = _cum_coords(y_spans)
+    xl = list(x_labels) if x_labels and len(x_labels) == len(x_coords) else default_x_labels(len(x_coords))
+    yl = list(y_labels) if y_labels and len(y_labels) == len(y_coords) else default_y_labels(len(y_coords))
+
+    cut_dir = "Y" if str(cut_direction).upper() == "Y" else "X"
+    if cut_dir == "X":
+        axis_label = cut_axis_label if (cut_axis_label in yl) else yl[0]
+        axis_idx = yl.index(axis_label)
+        fixed_coord = y_coords[axis_idx]
+        s_coords = x_coords
+        s_labels = xl
+    else:
+        axis_label = cut_axis_label if (cut_axis_label in xl) else xl[0]
+        axis_idx = xl.index(axis_label)
+        fixed_coord = x_coords[axis_idx]
+        s_coords = y_coords
+        s_labels = yl
+
+    s_min, s_max = min(s_coords), max(s_coords)
+    span_total = max(s_max - s_min, 3.0)
+
+    z_lvl1 = float(resolved.z_plinth_m)          # ±0.000
+    neck_h = float(resolved.neck_column_height_m) # = Df
+    z_top_fnd = float(resolved.z_tie_m)          # -H_cổ = -Df
+    col_stub_top = z_lvl1 + 0.85
+
+    # Lọc móng nằm trên trục cắt
+    fnd_on_cut: List[Dict[str, Any]] = []
+    for f in foundations or []:
+        coord_chk = float(f["y_m"]) if cut_dir == "X" else float(f["x_m"])
+        if abs(coord_chk - fixed_coord) <= 1e-3:
+            fnd_on_cut.append(f)
+
+    max_hm = 0.55
+    has_pile = False
+    for f in fnd_on_cut:
+        ft = str(f.get("type", "single")).lower()
+        hm_v = float(f.get("hm_m", 0.70 if ft == "pile" else 0.50) or (0.70 if ft == "pile" else 0.50))
+        max_hm = max(max_hm, hm_v)
+        if ft == "pile":
+            has_pile = True
+
+    z_bot_fnd_ref = z_top_fnd - max_hm
+    z_lowest = z_bot_fnd_ref - (1.45 if has_pile else 0.35)
+
+    fig = go.Figure()
+
+    # 1. ĐƯỜNG TRỤC ĐỨNG + BONG BÓNG TRỤC + DIM NHỊP PHÍA TRÊN
+    z_grid_top = col_stub_top + 0.55
+    z_dim_top = z_grid_top + 0.35
+    z_bubble = z_dim_top + 0.45
+    gx, gy = [], []
+    for sv in s_coords:
+        gx.extend([sv, sv, None])
+        gy.extend([z_lowest - 0.15, z_bubble - 0.20, None])
+    fig.add_trace(
+        go.Scatter(
+            x=gx,
+            y=gy,
+            mode="lines",
+            line=dict(color=CAD_GRID, width=1.0, dash="dashdot"),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": "grid"},
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=s_coords,
+            y=[z_bubble] * len(s_coords),
+            mode="markers+text",
+            text=s_labels,
+            textposition="middle center",
+            textfont=dict(color="#E7F5FF", size=11, family="Consolas, monospace"),
+            marker=dict(size=24, color=CAD_AXIS_BUBBLE_BG, line=dict(color=CAD_AXIS_BUBBLE_LINE, width=1.4)),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": "grid_bubble"},
+        )
+    )
+    # Dim nhịp trục ngang
+    tick = 0.08
+    dx_l, dy_l = [s_min, s_max, None], [z_dim_top, z_dim_top, None]
+    for sv in s_coords:
+        dx_l.extend([sv - tick, sv + tick, None])
+        dy_l.extend([z_dim_top - tick, z_dim_top + tick, None])
+    fig.add_trace(
+        go.Scatter(
+            x=dx_l,
+            y=dy_l,
+            mode="lines",
+            line=dict(color=CAD_DIM, width=1.0),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": "dim"},
+        )
+    )
+    for i in range(len(s_coords) - 1):
+        sp_mm = int(round((s_coords[i + 1] - s_coords[i]) * 1000))
+        fig.add_annotation(
+            x=(s_coords[i] + s_coords[i + 1]) / 2.0,
+            y=z_dim_top + 0.12,
+            text=f"{sp_mm}",
+            showarrow=False,
+            font=dict(size=10, color=CAD_DIM, family="Consolas, monospace"),
+        )
+
+    # 2. ĐƯỜNG MỨC CAO ĐỘ NỀN TẦNG 1 (±0.000) & CỐT ĐỈNH MÓNG (-Df = -H_cổ)
+    left_ext = s_min - max(1.6, span_total * 0.18)
+    right_ext = s_max + max(1.8, span_total * 0.20)
+    fig.add_trace(
+        go.Scatter(
+            x=[left_ext, right_ext],
+            y=[z_lvl1, z_lvl1],
+            mode="lines",
+            line=dict(color="rgba(255, 169, 77, 0.55)", width=1.2, dash="longdash"),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": "level_line"},
+        )
+    )
+    if neck_h > 1e-6:
+        fig.add_trace(
+            go.Scatter(
+                x=[left_ext, right_ext],
+                y=[z_top_fnd, z_top_fnd],
+                mode="lines",
+                line=dict(color="rgba(56, 217, 169, 0.50)", width=1.1, dash="dot"),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": "level_line"},
+            )
+        )
+
+    # 3. CHÂN CỘT TẦNG 1 (NỀN ĐỊNH VỊ MỜ PHÍA TRÊN ±0.000)
+    for f in fnd_on_cut:
+        sc = float(f["x_m"]) if cut_dir == "X" else float(f["y_m"])
+        cw = float(f.get("col_b_m", 0.25) if cut_dir == "X" else f.get("col_h_m", 0.30))
+        _add_rect(
+            fig,
+            sc - cw / 2.0,
+            z_lvl1,
+            sc + cw / 2.0,
+            col_stub_top,
+            line_color="rgba(165, 216, 255, 0.45)",
+            fill_color="rgba(77, 171, 247, 0.12)",
+            line_width=1.1,
+            dash="dash",
+            layer_tag="col_stub",
+        )
+
+    # 4. VẼ MÓNG / ĐÀI CỌC + CỔ CỘT (KHI show_foundations=True)
+    if show_foundations:
+        fnd_leg = False
+        for f in fnd_on_cut:
+            sc = float(f["x_m"]) if cut_dir == "X" else float(f["y_m"])
+            ecc = float(f.get("ecc_x_m", 0.0) if cut_dir == "X" else f.get("ecc_y_m", 0.0))
+            fs = sc + ecc
+            fw = float(f.get("bx_m", 1.4) if cut_dir == "X" else f.get("by_m", 1.4))
+            cw = float(f.get("col_b_m", 0.25) if cut_dir == "X" else f.get("col_h_m", 0.30))
+            ft = str(f.get("type", "single")).lower()
+            hm = float(f.get("hm_m", 0.70 if ft == "pile" else 0.50) or (0.70 if ft == "pile" else 0.50))
+            fname = str(f.get("name", "M1"))
+
+            # Cổ cột từ đỉnh móng (-H_cổ) lên cốt ±0.000
+            if neck_h > 1e-6:
+                _add_rect(
+                    fig,
+                    sc - cw / 2.0,
+                    z_top_fnd,
+                    sc + cw / 2.0,
+                    z_lvl1,
+                    line_color="#A5D8FF",
+                    fill_color="rgba(77, 171, 247, 0.45)",
+                    line_width=1.6,
+                    hover=f"Cổ cột {fname}: H_cổ = Df = {neck_h:.2f} m",
+                    layer_tag="neck_column",
+                )
+
+            # Thân Móng / Đài cọc
+            z_bot = z_top_fnd - hm
+            if ft == "pile":
+                _add_rect(
+                    fig,
+                    fs - fw / 2.0,
+                    z_bot,
+                    fs + fw / 2.0,
+                    z_top_fnd,
+                    line_color=CAD_FOOTING_LINE,
+                    fill_color="rgba(248, 249, 250, 0.14)",
+                    line_width=2.0,
+                    name="Móng / Đài cọc",
+                    hover=f"{fname}: B={int(round(fw*1000))}×H={int(round(hm*1000))} mm | Df={neck_h:.2f} m",
+                    layer_tag="foundation",
+                    showlegend=not fnd_leg,
+                    legendgroup="foundation",
+                )
+                fnd_leg = True
+                # Vẽ 2 thân cọc ép bên dưới đài
+                p_w = 0.25
+                for off_p in (-fw * 0.28, fw * 0.28):
+                    _add_rect(
+                        fig,
+                        fs + off_p - p_w / 2.0,
+                        z_bot - 1.20,
+                        fs + off_p + p_w / 2.0,
+                        z_bot,
+                        line_color=CAD_PILE_LINE,
+                        fill_color="rgba(116, 192, 252, 0.18)",
+                        line_width=1.4,
+                        layer_tag="pile",
+                    )
+            else:
+                # Móng đơn dạng vát chuẩn TCVN
+                h_step = min(0.25, hm * 0.48)
+                px = [
+                    fs - fw / 2.0,
+                    fs + fw / 2.0,
+                    fs + fw / 2.0,
+                    sc + cw / 2.0 + 0.08,
+                    sc - cw / 2.0 - 0.08,
+                    fs - fw / 2.0,
+                    fs - fw / 2.0,
+                ]
+                pz = [
+                    z_bot,
+                    z_bot,
+                    z_bot + h_step,
+                    z_top_fnd,
+                    z_top_fnd,
+                    z_bot + h_step,
+                    z_bot,
+                ]
+                fig.add_trace(
+                    go.Scatter(
+                        x=px,
+                        y=pz,
+                        mode="lines",
+                        fill="toself",
+                        fillcolor="rgba(248, 249, 250, 0.12)",
+                        line=dict(color=CAD_FOOTING_LINE, width=2.0),
+                        name="Móng / Đài cọc",
+                        hoverinfo="text",
+                        text=f"{fname}: B={int(round(fw*1000))}×H={int(round(hm*1000))} mm | Df={neck_h:.2f} m",
+                        showlegend=not fnd_leg,
+                        legendgroup="foundation",
+                        meta={"layer": "foundation"},
+                    )
+                )
+                fnd_leg = True
+
+            fig.add_annotation(
+                x=fs,
+                y=z_bot - 0.12,
+                yanchor="top",
+                text=f"<b>{fname}</b> ({int(round(fw*1000))}×H{int(round(hm*1000))})",
+                showarrow=False,
+                font=dict(size=9.5, color="#F1F3F5", family="Consolas, monospace"),
+                bgcolor="rgba(11,15,20,0.80)",
+            )
+
+    # 5. VẼ GIẰNG MÓNG TRÊN MẶT ĐỨNG (Đỉnh tại z_tie = -H_cổ)
+    if show_tie_beams:
+        tie_leg = False
+        for t in resolved.active_tie_beams:
+            if t.axis_dir != cut_dir or str(t.axis_line) != str(axis_label):
+                continue
+            s1 = float(t.x1_m if cut_dir == "X" else t.y1_m)
+            s2 = float(t.x2_m if cut_dir == "X" else t.y2_m)
+            h_m = float(t.h_mm) / 1000.0
+            _add_rect(
+                fig,
+                min(s1, s2),
+                z_top_fnd - h_m,
+                max(s1, s2),
+                z_top_fnd,
+                line_color=CAD_TIE_LINE,
+                fill_color="rgba(56, 217, 169, 0.28)",
+                line_width=2.0,
+                dash="solid",
+                name=f"Giằng móng ({_fmt_elev(z_top_fnd)})",
+                hover=f"{t.name}: {t.b_mm}×{t.h_mm} mm | Đỉnh {_fmt_elev(z_top_fnd)} m",
+                layer_tag="tie_beam",
+                showlegend=not tie_leg,
+                legendgroup="tie_beam",
+            )
+            tie_leg = True
+            fig.add_annotation(
+                x=(s1 + s2) / 2.0,
+                y=z_top_fnd - h_m / 2.0,
+                text=f"<b>{t.name}</b> ({t.b_mm}×{t.h_mm})",
+                showarrow=False,
+                font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
+                bgcolor="rgba(11,15,20,0.85)",
+            )
+
+    # 6. VẼ ĐÀ KIỀNG TRÊN MẶT ĐỨNG (Đỉnh tại z_plinth = ±0.000)
+    if show_plinth_beams:
+        dk_leg = False
+        for p in resolved.active_plinth_beams:
+            if p.axis_dir != cut_dir or str(p.axis_line) != str(axis_label):
+                continue
+            s1 = float(p.x1_m if cut_dir == "X" else p.y1_m)
+            s2 = float(p.x2_m if cut_dir == "X" else p.y2_m)
+            h_m = float(p.h_mm) / 1000.0
+            _add_rect(
+                fig,
+                min(s1, s2),
+                z_lvl1 - h_m,
+                max(s1, s2),
+                z_lvl1,
+                line_color=CAD_PLINTH_LINE,
+                fill_color="rgba(255, 169, 77, 0.25)",
+                line_width=1.9,
+                dash="dash",
+                name=f"Đà kiềng ({_fmt_elev(z_lvl1)})",
+                hover=f"{p.name}: {p.b_mm}×{p.h_mm} mm | Đỉnh {_fmt_elev(z_lvl1)} m",
+                layer_tag="plinth_beam",
+                showlegend=not dk_leg,
+                legendgroup="plinth_beam",
+            )
+            dk_leg = True
+            fig.add_annotation(
+                x=(s1 + s2) / 2.0,
+                y=z_lvl1 - h_m / 2.0,
+                text=f"<b>{p.name}</b> ({p.b_mm}×{p.h_mm})",
+                showarrow=False,
+                font=dict(size=9.5, color="#FFE8CC", family="Consolas, monospace"),
+                bgcolor="rgba(11,15,20,0.85)",
+            )
+
+    # 7. MỐC CAO ĐỘ TAM GIÁC TCVN (BÊN PHẢI) & DIM CHIỀU SÂU CHÔN MÓNG Df = H_cổ (BÊN TRÁI)
+    x_mark = s_max + max(0.75, span_total * 0.08)
+    _add_elev_triangle_marker(fig, x_mark, z_lvl1, f"{_fmt_elev(z_lvl1)} (Tầng 1 / ĐK)", "#FFA94D", align_left=True)
+    if neck_h > 1e-6:
+        _add_elev_triangle_marker(fig, x_mark, z_top_fnd, f"{_fmt_elev(z_top_fnd)} (Đỉnh Móng / GM)", "#38D9A9", align_left=True)
+    if show_foundations:
+        _add_elev_triangle_marker(fig, x_mark, z_bot_fnd_ref, f"{_fmt_elev(z_bot_fnd_ref)} (Đáy Móng)", "#CED4DA", align_left=True)
+
+    # Dim đứng bên trái: Df = H_cổ và Hm
+    x_dim_v = s_min - max(0.95, span_total * 0.11)
+    vx_d, vy_d = [], []
+    if neck_h > 1e-6:
+        vx_d.extend([x_dim_v, x_dim_v, None, x_dim_v - tick, x_dim_v + tick, None, x_dim_v - tick, x_dim_v + tick, None])
+        vy_d.extend([z_top_fnd, z_lvl1, None, z_lvl1 - tick, z_lvl1 + tick, None, z_top_fnd - tick, z_top_fnd + tick, None])
+        fig.add_annotation(
+            x=x_dim_v - 0.18,
+            y=(z_lvl1 + z_top_fnd) / 2.0,
+            text=f"Df=H_cổ={int(round(neck_h * 1000))}",
+            textangle=-90,
+            showarrow=False,
+            font=dict(size=9.5, color="#74C0FC", family="Consolas, monospace"),
+        )
+    if show_foundations:
+        vx_d.extend([x_dim_v, x_dim_v, None, x_dim_v - tick, x_dim_v + tick, None])
+        vy_d.extend([z_bot_fnd_ref, z_top_fnd, None, z_bot_fnd_ref - tick, z_bot_fnd_ref + tick, None])
+        fig.add_annotation(
+            x=x_dim_v - 0.18,
+            y=(z_top_fnd + z_bot_fnd_ref) / 2.0,
+            text=f"Hm={int(round(max_hm * 1000))}",
+            textangle=-90,
+            showarrow=False,
+            font=dict(size=9.5, color=CAD_DIM, family="Consolas, monospace"),
+        )
+    if vx_d:
+        fig.add_trace(
+            go.Scatter(
+                x=vx_d,
+                y=vy_d,
+                mode="lines",
+                line=dict(color=CAD_DIM, width=1.1),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": "dim"},
+            )
+        )
+
+    title_elev = f"MẶT ĐỨNG PHẦN NGẦM — TRỤC {axis_label} (PHƯƠNG {cut_dir}) | Df = H_cổ = {neck_h:.2f} m"
+    bounds = (
+        left_ext - 0.4,
+        right_ext + max(1.6, span_total * 0.18),
+        z_lowest - 0.45,
+        z_bubble + 0.55,
+    )
+    return _apply_cad_layout(fig, title_elev, bounds, height=height, show_legend=True)

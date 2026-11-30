@@ -1,21 +1,20 @@
-﻿"""
+"""
 ui/components/p1_substructure_tab.py
-Giao diện chuyên dụng cho Sub-tab 5: 'Phần ngầm' (Móng — Giằng móng theo cặp — Đà kiềng).
+Giao diện chuyên dụng cho Sub-tab 5: 'Phần ngầm' theo đúng thứ tự:
+  1. Móng & Giằng móng chung (Chiều sâu chôn móng Df = Chiều dài cổ cột đồng bộ từ Tab 1)
+  2. Đà kiềng (Cốt Tầng 1: ±0.000 m)
 
-Tính năng chính:
-1. Lựa chọn nhanh phương giằng móng (Không / Phương X / Phương Y / Cả 2 phương)
-   sau đó cho phép bật/tắt & chỉnh kích thước cho TỪNG CẶP MÓNG riêng lẻ.
-2. Khai báo hệ Đà kiềng tương tự bảng thiết lập Dầm (bật/tắt từng đoạn, tên, b x h, gán nhanh).
-3. Tự động ghi nhận cao độ từ Tab 1 (Thông tin dự án):
-   - Đà kiềng  = Cao độ Tầng 1 (±0.000 m)
-   - Giằng móng = Cao độ dưới cổ cột (-H_cổ m)
-   - Nếu cổ cột = 0: Đà kiềng & Giằng móng chung cao độ -> tự động loại đà kiềng tại vị trí đã có giằng móng.
-4. Bản vẽ Phần ngầm chuẩn AutoCAD theo TCVN (chỉ vẽ Hệ trục, Dim mm, Móng, Giằng móng, Đà kiềng).
+Bản vẽ chung bên phải thể hiện đồng thời Móng - Giằng móng - Đà kiềng:
+- Có 3 checkbox bật/tắt độc lập từng thành phần hiển thị.
+- Có tùy chọn chuyển qua lại giữa Mặt bằng 2D và Mặt đứng 2D (theo trục cắt) để nhìn rõ cao độ.
+- Tự động đồng bộ tức thì khi thay đổi bất kỳ kích thước nào ở Móng, Giằng móng hoặc Đà kiềng.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+import hashlib
+import json
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
@@ -26,8 +25,12 @@ from models.substructure_model import (
     apply_tie_direction_preset,
     get_or_sync_substructure_config,
     save_substructure_config,
+    sync_foundation_depth_with_neck,
 )
-from utils.layered_plan_2d import plot_substructure_cad_tcvn
+from utils.layered_plan_2d import (
+    plot_substructure_cad_tcvn,
+    plot_substructure_elevation_2d,
+)
 
 
 def _extract_foundations_for_cad(
@@ -36,8 +39,8 @@ def _extract_foundations_for_cad(
     draft: Optional[Dict[str, Tuple[int, int]]] = None,
 ) -> List[Dict[str, Any]]:
     """
-    Trích xuất danh sách móng (tọa độ, kích thước B x L, độ lệch tâm, loại móng)
-    từ foundation_layout hoặc sơ bộ móng để vẽ bản vẽ Phần ngầm CAD chính xác.
+    Trích xuất danh sách móng (tọa độ, kích thước B×L, chiều cao đài Hm, độ lệch tâm, loại móng)
+    từ foundation_layout và sơ bộ draft để bản vẽ 2D (Mặt bằng & Mặt đứng) luôn đồng bộ tức thì.
     """
     soil = getattr(info, "soil", None)
     grid = getattr(info, "grid", None)
@@ -59,7 +62,6 @@ def _extract_foundations_for_cad(
     ftype_raw = str(getattr(soil, "foundation_type", "Móng đơn") or "Móng đơn").lower()
     cad_ftype = "pile" if "cọc" in ftype_raw else ("strip" if "băng" in ftype_raw else "single")
 
-    # Đọc thông số móng đã lưu trong foundation_layout (nếu có)
     lay = getattr(soil, "foundation_layout", None) if soil is not None else None
     lay_nodes: Dict[str, Dict[str, Any]] = {}
     if isinstance(lay, dict):
@@ -69,15 +71,15 @@ def _extract_foundations_for_cad(
                 if ax_key:
                     lay_nodes[ax_key] = item
 
-    # Đọc kích thước sơ bộ từ draft (nếu có)
-    draft_dims: Dict[str, Tuple[float, float]] = {}
+    # Đọc kích thước sơ bộ từ draft (ưu tiên đồng bộ ngay khi kỹ sư chỉnh bảng sơ bộ móng)
+    draft_dims: Dict[str, Tuple[float, float, float]] = {}
     if fnd_els and draft:
         for el in fnd_els:
             if el.uid in draft:
                 b_val, h_val = draft[el.uid]
-                # Nếu là móng cọc (b_val có thể là số cọc), quy đổi đài cọc đại diện
                 if cad_ftype == "pile" and b_val <= 20:
                     n_piles = max(1, int(b_val))
+                    hm_m = max(0.5, float(h_val) / 1000.0) if h_val >= 300 else 0.70
                     if n_piles <= 1:
                         bx_m, by_m = 0.9, 0.9
                     elif n_piles == 2:
@@ -89,9 +91,9 @@ def _extract_foundations_for_cad(
                 else:
                     bx_m = max(0.8, float(b_val) / 1000.0)
                     by_m = max(0.8, float(h_val) / 1000.0)
-                draft_dims[str(el.element_id)] = (bx_m, by_m)
+                    hm_m = 0.50
+                draft_dims[str(el.element_id)] = (bx_m, by_m, hm_m)
 
-    # Kích thước cột tầng 1 cho cổ cột
     col_b_m = float(getattr(getattr(info, "preliminary", None), "col_b_mm", 200) or 200) / 1000.0
     col_h_m = float(getattr(getattr(info, "preliminary", None), "col_h_mm", 300) or 300) / 1000.0
 
@@ -106,14 +108,18 @@ def _extract_foundations_for_cad(
 
             node_cfg = lay_nodes.get(axis_1) or lay_nodes.get(axis_2) or lay_nodes.get(axis_3) or {}
 
-            bx_m = float(node_cfg.get("B_m") or node_cfg.get("bx_m") or 0.0)
-            by_m = float(node_cfg.get("L_m") or node_cfg.get("by_m") or 0.0)
+            bx_m, by_m, hm_m = 0.0, 0.0, 0.0
+            # Ưu tiên draft mới nhất nếu người dùng vừa đổi trong bảng sơ bộ Móng
+            for k_try, dims in draft_dims.items():
+                if axis_1 in k_try or axis_2 in k_try or axis_3 in k_try:
+                    bx_m, by_m, hm_m = dims
+                    break
 
             if bx_m <= 0.1 or by_m <= 0.1:
-                for k_try, dims in draft_dims.items():
-                    if axis_1 in k_try or axis_2 in k_try or axis_3 in k_try:
-                        bx_m, by_m = dims
-                        break
+                bx_m = float(node_cfg.get("B_m") or node_cfg.get("bx_m") or 0.0)
+                by_m = float(node_cfg.get("L_m") or node_cfg.get("by_m") or 0.0)
+            if hm_m <= 0.1:
+                hm_m = float(node_cfg.get("H_m") or node_cfg.get("hm_m") or (0.70 if cad_ftype == "pile" else 0.50))
             if bx_m <= 0.1 or by_m <= 0.1:
                 bx_m, by_m = (1.6, 1.6) if cad_ftype == "pile" else (1.4, 1.4)
 
@@ -126,6 +132,7 @@ def _extract_foundations_for_cad(
                     "y_m": y_coords[iy],
                     "bx_m": round(bx_m, 3),
                     "by_m": round(by_m, 3),
+                    "hm_m": round(hm_m, 3),
                     "ecc_x_m": float(node_cfg.get("ecc_x_m", 0.0) or 0.0),
                     "ecc_y_m": float(node_cfg.get("ecc_y_m", 0.0) or 0.0),
                     "type": cad_ftype,
@@ -143,41 +150,56 @@ def render_substructure_tie_plinth_editor(
     fnd_els: Optional[List[Any]] = None,
     draft: Optional[Dict[str, Tuple[int, int]]] = None,
     plotly_cfg: Optional[Dict[str, Any]] = None,
+    render_foundation_inputs_cb: Optional[Callable[[], bool]] = None,
 ) -> Tuple[SubstructureBeamConfig, ResolvedSubstructure]:
     """
-    Hiển thị khối chỉnh sửa Giằng móng theo từng cặp móng + Đà kiềng (tương tự Dầm)
-    và Bản vẽ Phần ngầm chuẩn AutoCAD theo TCVN (2 cột trực quan).
+    Giao diện Phần ngầm 2 cột đồng bộ tức thì:
+    - Cột trái:
+        1️⃣ Móng & Giằng móng (Chiều sâu chôn móng Df = Chiều dài cổ cột đồng bộ từ Tab 1)
+        2️⃣ Đà kiềng (Cốt Tầng 1: ±0.000 m)
+    - Cột phải:
+        Bản vẽ chung Móng — Giằng móng — Đà kiềng (chọn Mặt bằng 2D / Mặt đứng 2D + checkbox bật/tắt 3 thành phần).
     """
+    neck_h = sync_foundation_depth_with_neck(info)
     cfg = get_or_sync_substructure_config(info)
     soil = getattr(info, "soil", None)
     grid = getattr(info, "grid", None)
-    neck_h = float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0) if soil is not None else 0.0
 
-    # Thông tin cao độ tự động lấy từ Tab 1 (Thông tin dự án)
     z_plinth_str = "±0.000 m"
     z_tie_str = "±0.000 m" if abs(neck_h) <= 1e-6 else f"-{neck_h:.3f} m"
 
-    st.markdown("### 🧱 Hệ Giằng móng (theo từng cặp móng) & Hệ Đà kiềng")
+    # Thông báo đồng bộ cao độ & chiều sâu chôn móng Df = H_cổ từ Tab 1
     if abs(neck_h) <= 1e-6:
         st.warning(
-            f"📌 **Tự động đồng bộ cao độ từ Tab 1:** Chiều cao cổ cột = **0.00 m** → "
-            f"**Giằng móng** và **Đà kiềng** nằm **cùng cao độ ({z_plinth_str})**. "
-            "Hệ thống tự động **loại bỏ Đà kiềng** tại các nhịp đã bố trí Giằng móng trên cả bản vẽ CAD, 3D, FEM và BOQ."
+            f"📌 **Đồng bộ từ Tab 1 (Thông tin dự án):** Chiều sâu chôn móng **Df = Chiều dài cổ cột = 0.00 m** → "
+            f"**Giằng móng** và **Đà kiềng** nằm cùng cao độ (**{z_plinth_str}**). "
+            "Hệ thống tự động **loại bỏ Đà kiềng** tại các nhịp đã bố trí Giằng móng."
         )
     else:
         st.info(
-            f"📌 **Tự động đồng bộ cao độ từ Tab 1:** "
-            f"**Đà kiềng** tại cao độ Tầng 1 (**{z_plinth_str}**) • "
-            f"**Giằng móng** tại cao độ dưới cổ cột (**{z_tie_str}**, H_cổ = {neck_h:.2f} m)."
+            f"📌 **Đồng bộ từ Tab 1 (Thông tin dự án):** Chiều sâu chôn móng **Df = Chiều dài cổ cột = {neck_h:.2f} m** • "
+            f"**Đà kiềng:** cốt Tầng 1 (**{z_plinth_str}**) • **Giằng móng & Đỉnh móng:** cốt **{z_tie_str}**."
         )
 
-    left_col, right_col = st.columns([1.15, 1.20], gap="medium")
+    left_col, right_col = st.columns([1.15, 1.25], gap="medium")
+    tbl_rev = int(st.session_state.get(f"sub_tbl_rev_{ver}", 0))
 
     with left_col:
-        # ------------------------------------------------------------------
-        # PHẦN A: GIẰNG MÓNG (XÁC NHẬN PHƯƠNG BAN ĐẦU + CHỈNH TỪNG CẶP MÓNG)
-        # ------------------------------------------------------------------
-        st.markdown("#### 1️⃣ Giằng móng — Xác nhận phương & Chọn từng cặp móng")
+        # ==================================================================
+        # PHẦN 1: MÓNG & GIẰNG MÓNG CHUNG
+        # ==================================================================
+        st.markdown("#### 1️⃣ Móng & Giằng móng")
+
+        # Hiển thị thông số chiều sâu chôn móng khóa đồng bộ theo cổ cột Tab 1
+        st.caption(
+            f"🔒 **Chiều sâu chôn móng Df = {neck_h:.2f} m** *(tự động bằng Chiều dài cổ cột khai báo ở Tab 1 — Thông tin dự án)*."
+        )
+
+        # Nếu caller truyền callback vẽ phần thiết lập/bảng kích thước Móng -> đặt chung ngay trong Phần 1
+        if render_foundation_inputs_cb is not None:
+            render_foundation_inputs_cb()
+
+        st.markdown("**🔗 Giằng móng — Xác nhận phương & Chọn từng cặp móng**")
         dir_keys = list(TIE_DIRECTION_MODES.keys())
         cur_dir_idx = dir_keys.index(cfg.tie_direction_mode) if cfg.tie_direction_mode in dir_keys else 3
 
@@ -196,7 +218,7 @@ def render_substructure_tie_plinth_editor(
                 "⚡ Áp phương cho các cặp",
                 key=f"sub_apply_tie_dir_{ver}",
                 use_container_width=True,
-                help="Bật/tắt nhanh toàn bộ cặp giằng móng theo phương vừa chọn, sau đó có thể tinh chỉnh từng cặp bên dưới.",
+                help="Bật/tắt nhanh toàn bộ cặp giằng móng theo phương vừa chọn, sau đó tinh chỉnh từng cặp bên dưới.",
             ):
                 apply_tie_direction_preset(
                     cfg,
@@ -207,10 +229,9 @@ def render_substructure_tie_plinth_editor(
                     y_labels=grid.y_labels,
                 )
                 save_substructure_config(info, cfg)
-                st.session_state[f"sub_tbl_rev_{ver}"] = int(st.session_state.get(f"sub_tbl_rev_{ver}", 0)) + 1
+                st.session_state[f"sub_tbl_rev_{ver}"] = tbl_rev + 1
                 st.rerun()
 
-        # Gán nhanh tiết diện giằng móng
         qb1, qb2, qb3 = st.columns([1.0, 1.0, 1.15], gap="small")
         with qb1:
             quick_tie_b = int(
@@ -239,10 +260,8 @@ def render_substructure_tie_plinth_editor(
                     p.b_mm = quick_tie_b
                     p.h_mm = quick_tie_h
                 save_substructure_config(info, cfg)
-                st.session_state[f"sub_tbl_rev_{ver}"] = int(st.session_state.get(f"sub_tbl_rev_{ver}", 0)) + 1
+                st.session_state[f"sub_tbl_rev_{ver}"] = tbl_rev + 1
                 st.rerun()
-
-        tbl_rev = int(st.session_state.get(f"sub_tbl_rev_{ver}", 0))
 
         tie_rows = [
             {
@@ -282,10 +301,10 @@ def render_substructure_tie_plinth_editor(
 
         st.divider()
 
-        # ------------------------------------------------------------------
-        # PHẦN B: ĐÀ KIỀNG (THIẾT LẬP TƯƠNG TỰ HỆ DẦM TẦNG)
-        # ------------------------------------------------------------------
-        st.markdown("#### 2️⃣ Đà kiềng (Tầng 1 — thiết lập tương tự Dầm)")
+        # ==================================================================
+        # PHẦN 2: ĐÀ KIỀNG (BỎ CHỮ 'THIẾT LẬP TƯƠNG TỰ DẦM' TRÊN TIÊU ĐỀ)
+        # ==================================================================
+        st.markdown("#### 2️⃣ Đà kiềng (Cốt Tầng 1: ±0.000 m)")
         qp1, qp2, qp3, qp4 = st.columns([0.95, 0.95, 1.05, 0.95], gap="small")
         with qp1:
             quick_dk_b = int(
@@ -326,7 +345,6 @@ def render_substructure_tie_plinth_editor(
                 st.session_state[f"sub_tbl_rev_{ver}"] = tbl_rev + 1
                 st.rerun()
 
-        # Tải tường xây tầng 1 đè lên đà kiềng
         if soil is not None:
             soil.tie_beam_wall_load_kN_m = float(
                 st.number_input(
@@ -339,7 +357,6 @@ def render_substructure_tie_plinth_editor(
                 )
             )
 
-        # Kiểm tra trước nhịp nào đang có giằng móng để hiển thị trạng thái khử trùng rõ ràng
         active_tie_edges = {p.edge_key for p in cfg.tie_pairs if p.enabled}
         same_elev = abs(neck_h) <= 1e-6
 
@@ -355,7 +372,7 @@ def render_substructure_tie_plinth_editor(
                     "L (m)": round(float(b.length_m), 2),
                     "b (mm)": int(b.b_mm),
                     "h (mm)": int(b.h_mm),
-                    "Ghi chú cao độ": "Tự loại (trùng GM)" if is_suppressed else ("Cốt ±0.000" if b.enabled else "—"),
+                    "Trạng thái": "Tự loại (trùng GM)" if is_suppressed else ("Cốt ±0.000" if b.enabled else "—"),
                 }
             )
         dk_df = pd.DataFrame(dk_rows)
@@ -373,7 +390,7 @@ def render_substructure_tie_plinth_editor(
                 "L (m)": st.column_config.NumberColumn("L (m)", disabled=True, format="%.2f", width="small"),
                 "b (mm)": st.column_config.NumberColumn("b (mm)", min_value=150, max_value=500, step=10, width="small"),
                 "h (mm)": st.column_config.NumberColumn("h (mm)", min_value=200, max_value=800, step=50, width="small"),
-                "Ghi chú cao độ": st.column_config.TextColumn("Trạng thái", disabled=True, width="medium"),
+                "Trạng thái": st.column_config.TextColumn("Cao độ / Trạng thái", disabled=True, width="medium"),
             },
         )
         for idx, row in edited_dk_df.iterrows():
@@ -383,27 +400,97 @@ def render_substructure_tie_plinth_editor(
                 cfg.plinth_beams[idx].b_mm = int(row["b (mm)"] or 200)
                 cfg.plinth_beams[idx].h_mm = int(row["h (mm)"] or 350)
 
-    # Lưu & giải khử trùng trước khi vẽ bản vẽ CAD bên phải
+    # Lưu đồng bộ toàn bộ thay đổi trước khi dựng bản vẽ bên phải
     resolved = save_substructure_config(info, cfg)
     summary = resolved.boq_summary()
+    foundations_cad = _extract_foundations_for_cad(info, fnd_els=fnd_els, draft=draft)
 
     with right_col:
-        st.markdown("#### 📐 Bản vẽ Phần ngầm chuẩn AutoCAD (TCVN)")
-        foundations_cad = _extract_foundations_for_cad(info, fnd_els=fnd_els, draft=draft)
-        fig_cad = plot_substructure_cad_tcvn(
-            x_spans=grid.x_spans_m,
-            y_spans=grid.y_spans_m,
-            resolved=resolved,
-            foundations=foundations_cad,
-            x_labels=grid.x_labels,
-            y_labels=grid.y_labels,
-            title="MẶT BẰNG PHẦN NGẦM — MÓNG • GIẰNG MÓNG • ĐÀ KIỀNG (TCVN)",
-            height=640,
+        st.markdown("#### 📐 Bản vẽ Phần ngầm (Móng — Giằng móng — Đà kiềng)")
+
+        # Bộ điều khiển góc nhìn (Mặt bằng 2D / Mặt đứng 2D)
+        view_mode = st.radio(
+            "✍️ Chế độ bản vẽ 2D:",
+            ["📐 Mặt bằng 2D (AutoCAD TCVN)", "🏗️ Mặt đứng 2D (Cao độ)"],
+            horizontal=True,
+            key=f"sub_cad_view_mode_{ver}",
         )
+        is_elev_mode = "Mặt đứng" in view_mode
+
+        # 3 Checkbox chọn thành phần hiển thị trên bản vẽ chung
+        t1, t2, t3 = st.columns(3, gap="small")
+        with t1:
+            show_fnd = st.checkbox("☑️ Hiện Móng", value=True, key=f"sub_show_fnd_{ver}")
+        with t2:
+            show_tie = st.checkbox("☑️ Hiện Giằng móng", value=True, key=f"sub_show_tie_{ver}")
+        with t3:
+            show_dk = st.checkbox("☑️ Hiện Đà kiềng", value=True, key=f"sub_show_dk_{ver}")
+
+        cut_dir = "X"
+        cut_axis = grid.y_labels[0] if grid.y_labels else "A"
+        if is_elev_mode:
+            ec1, ec2 = st.columns(2, gap="small")
+            with ec1:
+                cut_dir_lbl = st.selectbox(
+                    "✍️ Phương mặt cắt đứng:",
+                    ["Cắt dọc Phương X (theo trục A, B...)", "Cắt dọc Phương Y (theo trục 1, 2...)"],
+                    key=f"sub_elev_dir_{ver}",
+                )
+                cut_dir = "X" if "Phương X" in cut_dir_lbl else "Y"
+            with ec2:
+                axis_opts = list(grid.y_labels) if cut_dir == "X" else list(grid.x_labels)
+                cut_axis = st.selectbox(
+                    "✍️ Chọn trục cắt:",
+                    axis_opts,
+                    key=f"sub_elev_axis_{ver}_{cut_dir}",
+                )
+
+        # Tạo chữ ký MD5 đầy đủ của Móng + Giằng móng + Đà kiềng + Df + Layer để đồng bộ tức thì 100%
+        sig_payload = {
+            "mode": view_mode,
+            "show": [show_fnd, show_tie, show_dk],
+            "cut": [cut_dir, cut_axis],
+            "neck_h": neck_h,
+            "fnds": foundations_cad,
+            "ties": [t.to_dict() for t in resolved.active_tie_beams],
+            "plinths": [p.to_dict() for p in resolved.active_plinth_beams],
+        }
+        cad_sig = hashlib.md5(json.dumps(sig_payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
+
+        if is_elev_mode:
+            fig_cad = plot_substructure_elevation_2d(
+                x_spans=grid.x_spans_m,
+                y_spans=grid.y_spans_m,
+                resolved=resolved,
+                foundations=foundations_cad,
+                cut_direction=cut_dir,
+                cut_axis_label=cut_axis,
+                x_labels=grid.x_labels,
+                y_labels=grid.y_labels,
+                show_foundations=show_fnd,
+                show_tie_beams=show_tie,
+                show_plinth_beams=show_dk,
+                height=620,
+            )
+        else:
+            fig_cad = plot_substructure_cad_tcvn(
+                x_spans=grid.x_spans_m,
+                y_spans=grid.y_spans_m,
+                resolved=resolved,
+                foundations=foundations_cad,
+                x_labels=grid.x_labels,
+                y_labels=grid.y_labels,
+                title="MẶT BẰNG PHẦN NGẦM — MÓNG • GIẰNG MÓNG • ĐÀ KIỀNG (TCVN)",
+                height=620,
+                show_foundations=show_fnd,
+                show_tie_beams=show_tie,
+                show_plinth_beams=show_dk,
+            )
+
         st.plotly_chart(
             fig_cad,
             use_container_width=True,
-            key=f"substructure_cad_tcvn_{ver}_{tbl_rev}",
+            key=f"substructure_cad_{ver}_{cad_sig}",
             config=plotly_cfg or {"scrollZoom": True, "displaylogo": False},
         )
 
@@ -411,9 +498,9 @@ def render_substructure_tie_plinth_editor(
         m1.metric("Giằng móng hiệu lực", f"{summary['tie_count']} đoạn", f"ΣL = {summary['tie_length_total_m']} m")
         m2.metric("Đà kiềng hiệu lực", f"{summary['plinth_count']} đoạn", f"ΣL = {summary['plinth_length_total_m']} m")
         m3.metric(
-            "BT Giằng + ĐK",
-            f"{summary['tie_concrete_m3'] + summary['plinth_concrete_m3']:.2f} m³",
-            f"Loại trùng: {summary['suppressed_plinth_count']} ĐK" if resolved.same_elevation else f"Cổ cột: {neck_h:.2f} m",
+            "Chiều sâu Df = H_cổ",
+            f"{neck_h:.2f} m",
+            f"Loại trùng: {summary['suppressed_plinth_count']} ĐK" if resolved.same_elevation else f"Đỉnh GM: {z_tie_str}",
         )
 
     return cfg, resolved

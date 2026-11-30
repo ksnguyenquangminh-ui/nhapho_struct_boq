@@ -32,6 +32,7 @@ def build_layered_plan_for_subtab(
     pv_col_dims: Optional[Dict[str, Tuple[int, int]]] = None,
     pv_bay_h: Optional[Dict[str, int]] = None,
     pv_cant_h: Optional[Dict[str, int]] = None,
+    highlight_stairwell: bool = False,
     height: int = 560,
 ) -> go.Figure:
     """Chuyển đổi dữ liệu của tầng hiện hành sang bản vẽ 2D tách lớp đúng cho từng sub-tab."""
@@ -175,19 +176,31 @@ def build_layered_plan_for_subtab(
             elif anc == "Trên":
                 sx0, sx1 = bx0, bx0 + w_m
                 sy0, sy1 = by1 - l_m, by1
+            elif anc == "Dưới":
+                sx0, sx1 = bx0, bx0 + w_m
+                sy0, sy1 = by0, by0 + l_m
             else:
                 sx0, sx1 = bx0, bx0 + w_m
                 sy0, sy1 = by0, by0 + l_m
 
         stair_dict = {
             "name": f"CẦU THANG ({getattr(sw, 'stair_type_code', '2_ve_chu_U')})",
+            "stair_type_code": str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U"),
+            "span_direction": str(getattr(sw, "span_direction", "Y") or "Y"),
             "x0_m": sx0,
             "y0_m": sy0,
             "x1_m": sx1,
             "y1_m": sy1,
             "thickness_mm": int(getattr(sw, "waist_mm", 130) or 130),
             "num_steps": int(getattr(sw, "num_steps", 21) or 21),
+            "tread_mm": float(getattr(sw, "tread_mm", 260.0) or 260.0),
+            "flight_width_m": float(getattr(sw, "flight_width_m", 1.1) or 1.1),
             "flight_width_mm": int(round(float(getattr(sw, "flight_width_m", 1.1) or 1.1) * 1000)),
+            "landing_width_m": float(getattr(sw, "landing_width_m", 1.1) or 1.1),
+            "landing_beam_h_mm": int(getattr(sw, "landing_beam_h_mm", 300) or 300),
+            "flight1_steps": int(getattr(sw, "flight1_steps", 12) or 12),
+            "middle_flight_steps": int(getattr(sw, "middle_flight_steps", 3) or 3),
+            "highlight": bool(highlight_stairwell),
         }
 
     return plot_layered_story_plan(

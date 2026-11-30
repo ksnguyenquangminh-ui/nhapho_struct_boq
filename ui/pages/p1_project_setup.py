@@ -2017,6 +2017,8 @@ def _render_foundation_workspace(
 
     old_ft = str(soil.foundation_type)
     old_df = float(soil.foundation_depth_m)
+    from models.substructure_model import sync_foundation_depth_with_neck
+    soil.foundation_depth_m = sync_foundation_depth_with_neck(info)
     old_ptk = float(soil.pile_capacity_kN)
     old_r0 = float(soil.soil_bearing_R0_kPa)
 
@@ -2041,13 +2043,15 @@ def _render_foundation_workspace(
             key=f"soil_ftype_{ver}",
         )
     with c2:
-        soil.foundation_depth_m = st.number_input(
-            "✍️ Chiều sâu chôn móng Df (m)",
-            min_value=0.8,
-            max_value=4.0,
+        st.number_input(
+            "🤖 Chiều sâu chôn móng Df = Chiều dài cổ cột (m)",
+            min_value=0.0,
+            max_value=10.0,
             value=float(soil.foundation_depth_m),
             step=0.1,
-            key=f"soil_df_{ver}",
+            disabled=True,
+            help="Tự động đồng bộ bằng Chiều dài cổ cột khai báo ở Tab 1 (Thông tin dự án).",
+            key=f"fnd_df_synced_neck_{ver}_{float(soil.foundation_depth_m):.2f}",
         )
 
     is_pile = soil.foundation_type == "Móng cọc ép"
@@ -2202,8 +2206,14 @@ def _render_foundation_workspace(
         sc4.metric("🤖 Cường độ tính đổi R_net", f"{net_r:.1f} kPa", "R − 20·Df (TCVN 9362)")
 
     # Bảng chọn Sơ bộ kích thước Móng
-    st.markdown(f"**📋 Bảng Sơ bộ Kích thước {soil.foundation_type} ({len(fnd_els)} móng/trục)**")
-    fnd_changed = _render_prelim_category_tab(
+    st.divider()
+    from ui.components.p1_substructure_tab import render_substructure_tie_plinth_editor
+
+    _fnd_changed_box = [False]
+
+    def _render_foundation_table_inside_part1() -> bool:
+        st.markdown(f"**📋 Bảng Sơ bộ Kích thước {soil.foundation_type} ({len(fnd_els)} móng/trục)**")
+        _chg = _render_prelim_category_tab(
         "fnd",
         fnd_els,
         draft,
@@ -2211,10 +2221,8 @@ def _render_foundation_workspace(
         prev_rev,
         foundation_type=soil.foundation_type,
     )
-
-    # Bản vẽ Mặt bằng Móng 2D tương tác
-    st.divider()
-    from ui.components.p1_substructure_tab import render_substructure_tie_plinth_editor
+        _fnd_changed_box[0] = bool(_chg)
+        return bool(_chg)
 
     render_substructure_tie_plinth_editor(
         info=info,
@@ -2222,10 +2230,11 @@ def _render_foundation_workspace(
         fnd_els=fnd_els,
         draft=draft,
         plotly_cfg=_PLOTLY_CFG,
+        render_foundation_inputs_cb=_render_foundation_table_inside_part1,
     )
     with st.expander("🛠️ Tùy chỉnh nâng cao tọa độ / độ lệch tâm móng đơn lẻ (nếu cần)", expanded=False):
         render_foundation_plan_editor(info, ver)
-    return fnd_changed
+    return bool(_fnd_changed_box[0])
 
 
 def _render_tab_soil_foundation(info: ProjectInfo, ver: int) -> None:
@@ -3166,6 +3175,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     fig_layered = plot_ground_slab_plan_2d(info, height=580)
                     _plan_chart_key = f"layered_plan_slab_g1_{ver}"
                 else:
+                    _hl_sw_flag = bool(st.session_state.get(hl_sw_key, False))
                     fig_layered = build_layered_plan_for_subtab(
                         info=info,
                         story_index=sel_s_idx,
@@ -3175,9 +3185,20 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         pv_col_dims=pv_col_dims,
                         pv_bay_h=pv_bay_h,
                         pv_cant_h=pv_cant_h,
+                        highlight_stairwell=_hl_sw_flag,
                         height=580,
                     )
-                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
+                    if active_sub_id == "stair":
+                        _sw_k = info.stairwell
+                        _sw_sig = (
+                            f"{_sw_k.enabled}_{_sw_k.stair_type_code}_{_sw_k.span_direction}_"
+                            f"{_sw_k.bay_ix}_{_sw_k.bay_iy}_{_sw_k.full_bay}_{_sw_k.num_steps}_"
+                            f"{_sw_k.tread_mm}_{_sw_k.waist_mm}_{_sw_k.flight_width_m}_"
+                            f"{_sw_k.landing_width_m}_{_sw_k.landing_beam_h_mm}_{_hl_sw_flag}"
+                        )
+                        _plan_chart_key = f"layered_plan_stair_{ver}_{sel_s_idx}_{hashlib.md5(_sw_sig.encode()).hexdigest()[:8]}"
+                    else:
+                        _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
                 st.plotly_chart(
                     fig_layered,
                     use_container_width=True,
