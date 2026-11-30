@@ -970,6 +970,8 @@ def build_interactive_3d_html(
     dark_bg: bool = True,
     chart_height: int = 520,
     scene_payload: Optional[Dict[str, Any]] = None,
+    show_status_mode: bool = True,
+    controls_bottom: bool = False,
 ) -> str:
     """Trình xem Three.js WebGL 60 FPS — Raycaster click tức thì, xoay mượt không lag, bật/tắt lớp & góc nhìn client-side."""
     if scene_payload is None:
@@ -1014,7 +1016,14 @@ def build_interactive_3d_html(
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { margin: 0; padding: 0; background: __BG__; color: __FG__; }
-  .wrap { border: 1px solid __BORDER__; border-radius: 10px; overflow: hidden; background: __BG__; }
+  .wrap { display: flex; flex-direction: column; border: 1px solid __BORDER__; border-radius: 10px; overflow: hidden; background: __BG__; }
+  .wrap.hide-status #modeBar { display: none !important; }
+  .wrap.controls-bottom #stageWrap { order: 1; }
+  .wrap.controls-bottom .hdr { order: 2; border-top: 1px solid __BORDER__; border-bottom: 1px solid __BORDER__; }
+  .wrap.controls-bottom .layers { order: 3; }
+  .wrap.controls-bottom #modeBar { order: 4; }
+  .wrap.controls-bottom .top-bar { order: 5; }
+  .wrap.controls-bottom #infoPanel { order: 6; }
   .hdr {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
     padding: 8px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__;
@@ -1087,7 +1096,7 @@ def build_interactive_3d_html(
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap __WRAP_CLS__">
   <div class="hdr">
     <div id="sceneTitle" class="ttl"></div>
     <div class="views">
@@ -1660,6 +1669,13 @@ def build_interactive_3d_html(
 </body>
 </html>
 """
+    wrap_cls_parts = []
+    if not show_status_mode:
+        wrap_cls_parts.append("hide-status")
+    if controls_bottom:
+        wrap_cls_parts.append("controls-bottom")
+    wrap_cls = " ".join(wrap_cls_parts)
+
     return (
         tpl.replace("__BG__", bg)
         .replace("__CARD_BG__", card_bg)
@@ -1673,6 +1689,7 @@ def build_interactive_3d_html(
         .replace("__N_CAT__", str(len(catalog)))
         .replace("__SCENE_JSON__", scene_json)
         .replace("__CAT_JSON__", cat_json)
+        .replace("__WRAP_CLS__", wrap_cls)
     )
 
 
@@ -1722,3 +1739,44 @@ def render_building_3d_expander(
                 scene_payload=scene_payload,
             )
             components.html(html_3d, height=890, scrolling=True)
+
+
+def render_building_3d_inline(
+    info: ProjectInfo,
+    key_prefix: str = "p1_ov",
+    results: Any = None,
+    default_color_mode: str = "type",
+    show_status_mode: bool = False,
+    controls_bottom: bool = True,
+    chart_height: int = 520,
+    iframe_height: int = 790,
+) -> None:
+    """Nhúng trực tiếp Mô hình 3D Three.js (không expander/toggle), thanh công cụ dưới bản vẽ & ẩn Bản đồ Đạt/Không đạt ở Bước 1."""
+    res_obj = results if results is not None else st.session_state.get("results")
+    dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+    fig_3d, catalog, scene_payload = _build_scene_core(
+        info,
+        show_slabs=True,
+        show_beams=True,
+        show_columns=True,
+        show_foundations=True,
+        show_stairs=True,
+        show_level_markers=True,
+        show_wireframe=False,
+        show_pickers=False,
+        dark_bg=dark_bg,
+        height=chart_height,
+    )
+    st_stats = enrich_3d_catalog_with_design_results(info, catalog, res_obj)
+    scene_payload["status_stats"] = st_stats
+    scene_payload["default_color_mode"] = default_color_mode if show_status_mode else "type"
+    html_3d = build_interactive_3d_html(
+        fig_3d,
+        catalog,
+        dark_bg=dark_bg,
+        chart_height=chart_height,
+        scene_payload=scene_payload,
+        show_status_mode=show_status_mode,
+        controls_bottom=controls_bottom,
+    )
+    components.html(html_3d, height=iframe_height, scrolling=True)

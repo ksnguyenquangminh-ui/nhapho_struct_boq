@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Tuple
 import pandas as pd
 import streamlit as st
 from ui.components.foundation_plan_2d import render_foundation_plan_editor
-from ui.components.model_3d_viewer import render_building_3d_expander
+from ui.components.model_3d_viewer import render_building_3d_expander, render_building_3d_inline
 from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
 from core.geotech_soil import (
     TCVN9362_SOIL_PRESETS,
@@ -154,6 +154,7 @@ def _render_prelim_category_tab(
     ver: int,
     prev_rev: int,
     foundation_type: str = "Móng cọc ép",
+    show_batch_assign: bool = True,
 ) -> bool:
     """Hiển thị bảng liệt kê đầy đủ cấu kiện theo nhóm (Sàn / Dầm / Cột / Móng)."""
     if not elements:
@@ -242,79 +243,80 @@ def _render_prelim_category_tab(
             )
             eval_mode = "spread"
 
-    with st.expander(f"⚡ Gán nhanh kích thước cho {len(filtered)} cấu kiện đang hiển thị", expanded=False):
-        if b_col_label is None:
-            bc1, bc2, bc3 = st.columns([1.2, 1.4, 1.4])
-            with bc1:
+    if show_batch_assign:
+        with st.expander(f"⚡ Gán nhanh kích thước cho {len(filtered)} cấu kiện đang hiển thị", expanded=False):
+            if b_col_label is None:
+                bc1, bc2, bc3 = st.columns([1.2, 1.4, 1.4])
+                with bc1:
+                    def_h = str(max(el.rec_h_mm for el in filtered))
+                    batch_h = st.selectbox(
+                        h_col_label,
+                        h_opts,
+                        index=h_opts.index(def_h) if def_h in h_opts else 0,
+                        key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}",
+                    )
+                with bc2:
+                    st.write("")
+                    if st.button(
+                        f"⚡ Gán cho {len(filtered)} ô đang lọc",
+                        use_container_width=True,
+                        key=f"btn_batch_apply_{cat_key}_{ver}",
+                    ):
+                        for el in filtered:
+                            draft[el.uid] = (0, int(batch_h))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
+                with bc3:
+                    st.write("")
+                    if st.button(
+                        "🔄 Đưa nhóm lọc về Đề xuất",
+                        use_container_width=True,
+                        key=f"btn_batch_rec_{cat_key}_{ver}",
+                    ):
+                        for el in filtered:
+                            draft[el.uid] = (0, int(el.rec_h_mm))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
+            else:
+                bc1, bc2, bc3, bc4 = st.columns([1.0, 1.0, 1.3, 1.3])
+                def_b = str(max(el.rec_b_mm for el in filtered))
                 def_h = str(max(el.rec_h_mm for el in filtered))
-                batch_h = st.selectbox(
-                    h_col_label,
-                    h_opts,
-                    index=h_opts.index(def_h) if def_h in h_opts else 0,
-                    key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}",
-                )
-            with bc2:
-                st.write("")
-                if st.button(
-                    f"⚡ Gán cho {len(filtered)} ô đang lọc",
-                    use_container_width=True,
-                    key=f"btn_batch_apply_{cat_key}_{ver}",
-                ):
-                    for el in filtered:
-                        draft[el.uid] = (0, int(batch_h))
-                    st.session_state.prelim_reset_rev += 1
-                    st.rerun()
-            with bc3:
-                st.write("")
-                if st.button(
-                    "🔄 Đưa nhóm lọc về Đề xuất",
-                    use_container_width=True,
-                    key=f"btn_batch_rec_{cat_key}_{ver}",
-                ):
-                    for el in filtered:
-                        draft[el.uid] = (0, int(el.rec_h_mm))
-                    st.session_state.prelim_reset_rev += 1
-                    st.rerun()
-        else:
-            bc1, bc2, bc3, bc4 = st.columns([1.0, 1.0, 1.3, 1.3])
-            def_b = str(max(el.rec_b_mm for el in filtered))
-            def_h = str(max(el.rec_h_mm for el in filtered))
-            with bc1:
-                batch_b = st.selectbox(
-                    b_col_label,
-                    b_opts,
-                    index=b_opts.index(def_b) if def_b in b_opts else 0,
-                    key=f"batch_b_{cat_key}_{ver}_{flt_story}_{flt_sub}",
-                )
-            with bc2:
-                batch_h = st.selectbox(
-                    h_col_label,
-                    h_opts,
-                    index=h_opts.index(def_h) if def_h in h_opts else 0,
-                    key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}",
-                )
-            with bc3:
-                st.write("")
-                if st.button(
-                    f"⚡ Gán cho {len(filtered)} cấu kiện lọc",
-                    use_container_width=True,
-                    key=f"btn_batch_apply_{cat_key}_{ver}",
-                ):
-                    for el in filtered:
-                        draft[el.uid] = (int(batch_b), int(batch_h))
-                    st.session_state.prelim_reset_rev += 1
-                    st.rerun()
-            with bc4:
-                st.write("")
-                if st.button(
-                    "🔄 Đưa nhóm lọc về Đề xuất",
-                    use_container_width=True,
-                    key=f"btn_batch_rec_{cat_key}_{ver}",
-                ):
-                    for el in filtered:
-                        draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
-                    st.session_state.prelim_reset_rev += 1
-                    st.rerun()
+                with bc1:
+                    batch_b = st.selectbox(
+                        b_col_label,
+                        b_opts,
+                        index=b_opts.index(def_b) if def_b in b_opts else 0,
+                        key=f"batch_b_{cat_key}_{ver}_{flt_story}_{flt_sub}",
+                    )
+                with bc2:
+                    batch_h = st.selectbox(
+                        h_col_label,
+                        h_opts,
+                        index=h_opts.index(def_h) if def_h in h_opts else 0,
+                        key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}",
+                    )
+                with bc3:
+                    st.write("")
+                    if st.button(
+                        f"⚡ Gán cho {len(filtered)} cấu kiện lọc",
+                        use_container_width=True,
+                        key=f"btn_batch_apply_{cat_key}_{ver}",
+                    ):
+                        for el in filtered:
+                            draft[el.uid] = (int(batch_b), int(batch_h))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
+                with bc4:
+                    st.write("")
+                    if st.button(
+                        "🔄 Đưa nhóm lọc về Đề xuất",
+                        use_container_width=True,
+                        key=f"btn_batch_rec_{cat_key}_{ver}",
+                    ):
+                        for el in filtered:
+                            draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
 
     rows = []
     for el in filtered:
@@ -3113,21 +3115,74 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
             # --- SUB 6: SƠ BỘ TOÀN NHÀ (TẤT CẢ CÁC TẦNG) ---
             else:
+                from models.substructure_model import get_or_sync_substructure_config, resolve_substructure_beams
+
+                _sub_cfg = get_or_sync_substructure_config(info)
+                _resolved_sub = resolve_substructure_beams(_sub_cfg, neck_column_height_m=float(getattr(info.soil, 'column_neck_height_m', 0.0) or 0.0))
+                _n_gm = len(_resolved_sub.active_tie_beams)
+                _n_dk = len(_resolved_sub.active_plinth_beams)
                 all_cat_opts = [
                     f"➖ Tất cả Dầm ({len(beam_els)})",
                     f"🟦 Tất cả Sàn ({len(slab_els)})",
                     f"🏛️ Tất cả Cột ({len(col_els)})",
-                    f"⛏️ Tất cả Móng ({len(fnd_els)})",
+                    f"⛏️ Tất cả Móng & GM & ĐK ({len(fnd_els)} + {_n_gm + _n_dk})",
                 ]
                 chosen_all_cat = render_lazy_tab_bar(all_cat_opts, key=f"nhapho_uni_allcat_{ver}")
                 if chosen_all_cat == all_cat_opts[0]:
-                    any_draft_changed = _render_prelim_category_tab("beam", beam_els, draft, ver, prev_rev)
+                    any_draft_changed = _render_prelim_category_tab("beam", beam_els, draft, ver, prev_rev, show_batch_assign=False)
                 elif chosen_all_cat == all_cat_opts[1]:
-                    any_draft_changed = _render_prelim_category_tab("slab", slab_els, draft, ver, prev_rev)
+                    any_draft_changed = _render_prelim_category_tab("slab", slab_els, draft, ver, prev_rev, show_batch_assign=False)
                 elif chosen_all_cat == all_cat_opts[2]:
-                    any_draft_changed = _render_prelim_category_tab("col", col_els, draft, ver, prev_rev)
+                    any_draft_changed = _render_prelim_category_tab("col", col_els, draft, ver, prev_rev, show_batch_assign=False)
                 else:
-                    any_draft_changed = _render_prelim_category_tab("fnd", fnd_els, draft, ver, prev_rev, foundation_type=info.soil.foundation_type)
+                    any_draft_changed = _render_prelim_category_tab(
+                        "fnd",
+                        fnd_els,
+                        draft,
+                        ver,
+                        prev_rev,
+                        foundation_type=info.soil.foundation_type,
+                        show_batch_assign=False,
+                    )
+                    st.markdown("**🔩 Giằng móng (GM) & Đà kiềng (ĐK) đồng bộ từ Tab 5. Phần ngầm**")
+                    _sub_rows = []
+                    for _tb in _resolved_sub.active_tie_beams:
+                        _sub_rows.append(
+                            {
+                                "Tên": _tb.name,
+                                "Loại": "Giằng móng",
+                                "Nhịp / Trục": f"{_tb.node_start}–{_tb.node_end} (Trục {_tb.axis_line}, phương {_tb.axis_dir})",
+                                "Dài L (m)": round(float(_tb.length_m), 2),
+                                "Tiết diện (mm)": f"{int(_tb.b_mm)}×{int(_tb.h_mm)}",
+                                "Cao độ Z (m)": f"{float(_resolved_sub.z_tie_m):+.2f}",
+                            }
+                        )
+                    for _pb in _resolved_sub.active_plinth_beams:
+                        _sub_rows.append(
+                            {
+                                "Tên": _pb.name,
+                                "Loại": "Đà kiềng",
+                                "Nhịp / Trục": f"{_pb.node_start}–{_pb.node_end} (Trục {_pb.axis_line}, phương {_pb.axis_dir})",
+                                "Dài L (m)": round(float(_pb.length_m), 2),
+                                "Tiết diện (mm)": f"{int(_pb.b_mm)}×{int(_pb.h_mm)}",
+                                "Cao độ Z (m)": f"{float(_resolved_sub.z_plinth_m):+.2f}",
+                            }
+                        )
+                    if _sub_rows:
+                        st.dataframe(pd.DataFrame(_sub_rows), use_container_width=True, hide_index=True)
+                        _sup_cnt = len(_resolved_sub.suppressed_plinth_beams)
+                        _sup_note = (
+                            f" • Đã tự khử trùng {_sup_cnt} đoạn ĐK do H_cổ = 0."
+                            if _sup_cnt > 0
+                            else ""
+                        )
+                        st.caption(
+                            f"🤖 Tổng: **{_n_gm}** đoạn Giằng móng (Z = {_resolved_sub.z_tie_m:+.2f}m) "
+                            f"+ **{_n_dk}** đoạn Đà kiềng (Z = {_resolved_sub.z_plinth_m:+.2f}m){_sup_note} "
+                            "*(Chỉnh tiết diện GM & ĐK tại Tab **5. Phần ngầm**).*"
+                        )
+                    else:
+                        st.caption("ℹ️ Chưa kích hoạt đoạn Giằng móng hoặc Đà kiềng nào trong Tab 5. Phần ngầm.")
 
         # Bản đồ xem trước kích thước (draft) trên bản vẽ AutoCAD
         pv_beam_dims: Dict[str, Tuple[int, int]] = {}
@@ -3168,8 +3223,14 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         with plot_col:
             if active_sub_id == "overview_3d":
                 render_zone_header("Mô hình Kết cấu 3D Toàn công trình (xoay 360° & kiểm tra trực quan)", "auto")
-                st.session_state.setdefault(f"tgl_3d_p1_inp_{ver}", True)
-                render_building_3d_expander(info, key_prefix=f"p1_inp_{ver}", expanded=True)
+                render_building_3d_inline(
+                    info,
+                    key_prefix=f"p1_inp_{ver}",
+                    show_status_mode=False,
+                    controls_bottom=True,
+                    chart_height=520,
+                    iframe_height=790,
+                )
             else:
                 _plan_titles = {
                     "col": f"Bản vẽ Định vị Cột — Đợt cột {story.name} (Chỉ lưới trục & kích thước cột)",
@@ -3270,98 +3331,99 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         return
 
     # --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ): ĐỐI CHIẾU TCVN & NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN (MỞ KHÓA BƯỚC 2) ---
-    st.divider()
-    warn_ids: List[str] = []
-    for el in all_detailed:
-        ch_b, ch_h = draft[el.uid]
-        if el.category == "Sàn & Ban công":
-            st_str = evaluate_size_status(0, ch_h, 0, el.rec_h_mm, mode="slab")
-        elif el.category == "Móng":
-            f_mode = "pile" if info.soil.foundation_type == "Móng cọc ép" else "spread"
-            st_str = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode=f_mode)
-        else:
-            st_str = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode="section")
-        if st_str.startswith("⚠️"):
-            warn_ids.append(el.element_id)
+    with edit_col:
+        st.divider()
+        warn_ids: List[str] = []
+        for el in all_detailed:
+            ch_b, ch_h = draft[el.uid]
+            if el.category == "Sàn & Ban công":
+                st_str = evaluate_size_status(0, ch_h, 0, el.rec_h_mm, mode="slab")
+            elif el.category == "Móng":
+                f_mode = "pile" if info.soil.foundation_type == "Móng cọc ép" else "spread"
+                st_str = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode=f_mode)
+            else:
+                st_str = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode="section")
+            if st_str.startswith("⚠️"):
+                warn_ids.append(el.element_id)
 
-    if warn_ids:
-        preview_warns = ", ".join(warn_ids[:10])
-        suffix = f" và {len(warn_ids) - 10} cấu kiện khác" if len(warn_ids) > 10 else ""
-        st.warning(
-            f"⚠️ Có **{len(warn_ids)} / {len(all_detailed)}** cấu kiện đang chọn **nhỏ hơn đề xuất sơ bộ TCVN**: "
-            f"{preview_warns}{suffix}. Cần kiểm tra kỹ độ võng và hàm lượng thép ở Bước 4."
-        )
-    else:
-        st.success(f"✅ Toàn bộ **{len(all_detailed)} / {len(all_detailed)}** cấu kiện đang chọn đều đạt hoặc lớn hơn kích thước sơ bộ đề xuất theo TCVN.")
-
-    applied_snapshot = st.session_state.get("prelim_applied_snapshot")
-    is_synced, n_pending = compute_prelim_sync_state(all_detailed, draft, applied_snapshot)
-    ov_status = evaluate_node_status("step1_overview_3d", _cur_sub_payload)
-    is_fully_applied = bool(is_synced and ov_status == "confirmed")
-
-    if ov_status == "dirty":
-        st.markdown(
-            '<div class="ng-dirty-banner">'
-            '⚠️ <b>Cấu kiện toàn nhà vừa có thay đổi!</b> Vui lòng nhấn lại nút '
-            '<b>"Nhấn để áp dụng toàn bộ cấu kiện"</b> bên dưới để đồng bộ lại toàn bộ dự án trước khi sang Bước 2.'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-
-    render_apply_sync_banner(
-        is_synced=is_fully_applied,
-        total_count=len(all_detailed),
-        n_pending=n_pending,
-        has_ever_applied=applied_snapshot is not None,
-    )
-
-    flash_msg = st.session_state.pop("prelim_flash_msg", None)
-    if flash_msg:
-        st.success(flash_msg)
-
-    _ov_c1, _ov_c2 = st.columns([0.9, 2.4], gap="small")
-    with _ov_c1:
-        if st.button("◀ Quay lại: 5. Phần ngầm", key=f"ov_back_sub_{ver}", use_container_width=True):
-            _wf_sub["active_p1_subtab"] = "substructure"
-            st.rerun()
-    with _ov_c2:
-        st.markdown(
-            f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
-            unsafe_allow_html=True,
-        )
-        apply_btn_label = (
-            f"✓ Đã áp dụng đồng bộ toàn bộ {len(all_detailed)} cấu kiện (Sẵn sàng sang Bước 2: Tải trọng)"
-            if is_fully_applied
-            else f"🔴 Nhấn để áp dụng toàn bộ {len(all_detailed)} cấu kiện vào dự án"
-        )
-        if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
-            from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
-
-            updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
-            save_substructure_config(info, get_or_sync_substructure_config(info))
-            _invalidate_prelim_cache()
-            invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
-            st.session_state.preliminary_report = prelim_report
-            st.session_state.prelim_custom_applied = True
-            st.session_state.prelim_applied_snapshot = {
-                el.uid: (int(draft[el.uid][0]), int(draft[el.uid][1])) for el in all_detailed
-            }
-            st.session_state.layout_rev = st.session_state.get("layout_rev", 0) + 1
-
-            # Xác nhận hoàn tất Bước 1 -> mở khóa & chuyển xanh nút 'Tiếp tục: 2. Tải trọng'
-            _post_payload = build_subtab_payload("overview_3d", info, draft, all_detailed, k_ecc)
-            commit_node("step1_overview_3d", _post_payload, invalidate_downstream=True)
-
-            st.session_state.prelim_flash_msg = (
-                f"✅ Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
-                f"(Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
-                f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
-                "Nút **Tiếp tục: 2. Tải trọng** đã mở khóa và chuyển xanh!"
+        if warn_ids:
+            preview_warns = ", ".join(warn_ids[:10])
+            suffix = f" và {len(warn_ids) - 10} cấu kiện khác" if len(warn_ids) > 10 else ""
+            st.warning(
+                f"⚠️ Có **{len(warn_ids)} / {len(all_detailed)}** cấu kiện đang chọn **nhỏ hơn đề xuất sơ bộ TCVN**: "
+                f"{preview_warns}{suffix}. Cần kiểm tra kỹ độ võng và hàm lượng thép ở Bước 4."
             )
-            try:
-                st.rerun(scope="app")
-            except TypeError:
+        else:
+            st.success(f"✅ Toàn bộ **{len(all_detailed)} / {len(all_detailed)}** cấu kiện đang chọn đều đạt hoặc lớn hơn kích thước sơ bộ đề xuất theo TCVN.")
+
+        applied_snapshot = st.session_state.get("prelim_applied_snapshot")
+        is_synced, n_pending = compute_prelim_sync_state(all_detailed, draft, applied_snapshot)
+        ov_status = evaluate_node_status("step1_overview_3d", _cur_sub_payload)
+        is_fully_applied = bool(is_synced and ov_status == "confirmed")
+
+        if ov_status == "dirty":
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                '⚠️ <b>Cấu kiện toàn nhà vừa có thay đổi!</b> Vui lòng nhấn lại nút '
+                '<b>"Nhấn để áp dụng toàn bộ cấu kiện"</b> bên dưới để đồng bộ lại toàn bộ dự án trước khi sang Bước 2.'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+        render_apply_sync_banner(
+            is_synced=is_fully_applied,
+            total_count=len(all_detailed),
+            n_pending=n_pending,
+            has_ever_applied=applied_snapshot is not None,
+        )
+
+        flash_msg = st.session_state.pop("prelim_flash_msg", None)
+        if flash_msg:
+            st.success(flash_msg)
+
+        _ov_c1, _ov_c2 = st.columns([0.9, 2.4], gap="small")
+        with _ov_c1:
+            if st.button("◀ Quay lại: 5. Phần ngầm", key=f"ov_back_sub_{ver}", use_container_width=True):
+                _wf_sub["active_p1_subtab"] = "substructure"
                 st.rerun()
+        with _ov_c2:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            apply_btn_label = (
+                f"✓ Đã áp dụng đồng bộ toàn bộ {len(all_detailed)} cấu kiện (Sẵn sàng sang Bước 2: Tải trọng)"
+                if is_fully_applied
+                else f"🔴 Nhấn để áp dụng toàn bộ {len(all_detailed)} cấu kiện vào dự án"
+            )
+            if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
+                from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
+
+                updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
+                save_substructure_config(info, get_or_sync_substructure_config(info))
+                _invalidate_prelim_cache()
+                invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+                st.session_state.preliminary_report = prelim_report
+                st.session_state.prelim_custom_applied = True
+                st.session_state.prelim_applied_snapshot = {
+                    el.uid: (int(draft[el.uid][0]), int(draft[el.uid][1])) for el in all_detailed
+                }
+                st.session_state.layout_rev = st.session_state.get("layout_rev", 0) + 1
+
+                # Xác nhận hoàn tất Bước 1 -> mở khóa & chuyển xanh nút 'Tiếp tục: 2. Tải trọng'
+                _post_payload = build_subtab_payload("overview_3d", info, draft, all_detailed, k_ecc)
+                commit_node("step1_overview_3d", _post_payload, invalidate_downstream=True)
+
+                st.session_state.prelim_flash_msg = (
+                    f"✅ Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
+                    f"(Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
+                    f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
+                    "Nút **Tiếp tục: 2. Tải trọng** đã mở khóa và chuyển xanh!"
+                )
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
 
     exp1, exp2 = st.columns(2, gap="small")
     with exp1:
