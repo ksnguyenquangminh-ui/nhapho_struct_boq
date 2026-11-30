@@ -15,7 +15,7 @@ from core.boq import (
     get_effective_neck_height_m,
     get_tie_beam_lengths,
 )
-from models.project_model import ProjectInfo
+from models.project_model import ProjectInfo, get_story_slab_level_name
 from models.result_model import ProjectResults
 
 
@@ -104,6 +104,7 @@ def calc_formwork_boq(
     # --- 3. VÁN KHUÔN PHẦN THÂN THEO TẦNG (CỘT GIẬT CẤP + DẦM DC/DD/DP + ĐÁY SÀN & BAN CÔNG) ---
     for s_idx, story in enumerate(info.stories):
         st_name = story.name
+        slab_lvl_name = get_story_slab_level_name(info.stories, s_idx)
         cols_st = get_story_columns_detailed(info, story, s_idx, results, settings)
         beams_st = get_story_beams_detailed(info, story, s_idx, results, settings)
         slabs_st, slab_from_des = get_story_slabs_detailed(info, story, results)
@@ -152,7 +153,7 @@ def calc_formwork_boq(
         items.append(
             BOQLineItem(
                 category="Ván khuôn",
-                story_name=st_name,
+                story_name=slab_lvl_name,
                 element_name=f"Ván khuôn Dầm ({n_dc} DC + {n_dd} DD + {n_dp} DP)",
                 unit="m²",
                 net_qty=nb,

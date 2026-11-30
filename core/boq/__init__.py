@@ -1,3 +1,4 @@
+from models.project_model import get_story_slab_level_name
 """Cấu trúc dữ liệu dùng chung và bộ trích xuất cấu kiện chi tiết đồng bộ 100% (Tab 1 -> Tab 4) cho BOQ."""
 
 from dataclasses import asdict, dataclass
@@ -14,6 +15,28 @@ from models.project_model import (
     make_foundation_id,
 )
 from models.result_model import ProjectResults
+
+def _resolve_designed_slab_results_for_story(
+    info: ProjectInfo,
+    story_idx: int,
+    story_name: str,
+    results: ProjectResults,
+) -> List[Dict[str, Any]]:
+    """Khớp kết quả thiết kế sàn Bước 4 theo chuẩn mặt bằng (Tầng 2..Tầng Mái), tương thích ngược file cũ."""
+    if not results.slab_results:
+        return []
+    slab_lvl = (
+        get_story_slab_level_name(info.stories, story_idx)
+        if 0 <= story_idx < len(info.stories)
+        else story_name
+    )
+    uses_roof_lvl = any(s.get("story_name") == "Tầng Mái" for s in results.slab_results)
+    target_name = slab_lvl if (uses_roof_lvl and slab_lvl) else story_name
+    matched = [s for s in results.slab_results if s.get("story_name") == target_name]
+    if not matched and target_name != story_name:
+        matched = [s for s in results.slab_results if s.get("story_name") == story_name]
+    return matched
+
 
 
 @dataclass
@@ -160,7 +183,8 @@ def get_story_slab_thickness_mm(
     info: ProjectInfo | None = None,
 ) -> int:
     """Lấy chiều dày sàn trung bình của 1 tầng (ưu tiên kết quả Bước 4, sau đó chiều dày từng ô Tab 1)."""
-    panels = [s for s in results.slab_results if s.get("story_name") == story_name]
+    _st_idx = next((i for i, _st in enumerate(info.stories) if _st.name == story_name), -1)
+    panels = _resolve_designed_slab_results_for_story(info, _st_idx, story_name, results)
     if panels:
         return int(round(sum(p["thickness_mm"] for p in panels) / len(panels)))
     if info is not None:
@@ -374,7 +398,8 @@ def get_story_slabs_detailed(
     - Nếu chưa chạy Bước 4: đọc chính xác các ô đang bật (bỏ qua ô Trống) + ban công trước/sau & chiều dày riêng từ Tab 1.
     """
     ensure_layouts_preserving_walls(info)
-    designed = [s for s in results.slab_results if s.get("story_name") == story.name]
+    _st_idx_d = next((i for i, st_c in enumerate(info.stories) if st_c is story or st_c.name == story.name), -1)
+    designed = _resolve_designed_slab_results_for_story(info, _st_idx_d, story.name, results)
     if designed:
         return designed, True
 

@@ -162,7 +162,7 @@ def export_boq_to_excel_bytes(info: ProjectInfo, report: BOQReport) -> bytes:
             "Tiêu chuẩn:",
             "TCVN 5574:2018; TCVN 2737:2023; TCVN 10304:2025; TT 34/2026",
             "Hệ tầng chuẩn:",
-            " → ".join([s.name for s in info.stories]) if info.stories else "-",
+            " → ".join([s.name for s in info.stories] + ["Tầng Mái"]) if info.stories else "-",
         ),
     ]
     for idx, (k1, v1, k2, v2) in enumerate(meta_rows, start=3):

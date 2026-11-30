@@ -18,7 +18,7 @@ from core.boq import (
     get_effective_neck_height_m,
     get_tie_beam_lengths,
 )
-from models.project_model import ProjectInfo
+from models.project_model import ProjectInfo, get_story_slab_level_name
 from models.result_model import ProjectResults
 
 
@@ -224,6 +224,7 @@ def calc_rebar_boq(
     # --- 3. CỐT THÉP PHẦN THÂN THEO TỪNG TẦNG (CỘT GIẬT CẤP + DẦM DC/DD/DP + BẢN SÀN & BAN CÔNG) ---
     for s_idx, story in enumerate(info.stories):
         st_name = story.name
+        slab_lvl_name = get_story_slab_level_name(info.stories, s_idx)
         cols_st = get_story_columns_detailed(info, story, s_idx, results, settings)
         beams_st = get_story_beams_detailed(info, story, s_idx, results, settings)
         slabs_st, slab_from_des = get_story_slabs_detailed(info, story, results)
@@ -307,7 +308,7 @@ def calc_rebar_boq(
                     add_bar(d_sd, float(n_sd) * (float(br_t.get("span_m", 4.0) or 4.0) + 0.60), b_beam)
 
         commit_element_row(
-            st_name,
+            slab_lvl_name,
             f"Cốt thép Dầm sàn ({n_dc} DC + {n_dd} DD + {n_dp} DP, L={L_beam_tot:.1f}m)",
             b_beam,
             "Cộng từng đoạn dầm đang bật (thép chủ + tăng cường gối 0.55L + nhịp 0.70L + neo 35d & đai)",
@@ -355,7 +356,7 @@ def calc_rebar_boq(
         else:
             slab_note = "Tầng không có ô sàn bật (100% ô Trống)"
 
-        commit_element_row(st_name, "Cốt thép Bản sàn & Ban công BTCT", b_slab, slab_note)
+        commit_element_row(slab_lvl_name, "Cốt thép Bản sàn & Ban công BTCT", b_slab, slab_note)
 
     # --- 4. CỐT THÉP CẦU THANG & CẤU KIỆN PHỤ (đọc đúng kết quả thiết kế Bước 4) ---
     sw_cfg = getattr(info, "stairwell", None)

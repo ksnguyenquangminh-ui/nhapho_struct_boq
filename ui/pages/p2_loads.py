@@ -32,6 +32,7 @@ from core.loads.dead_live_load import (
 )
 from core.loads.wind_load import calc_wind_loads_by_story
 from models.project_model import (
+    get_story_slab_level_name,
     WALL_BRICK_TYPES,
     WIND_SIDE_EXPOSURE_OPTIONS,
     ProjectInfo,
@@ -289,7 +290,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             sel_s_idx = st.selectbox(
                 "✍️ Chọn tầng cấu hình:",
                 range(len(story_names)),
-                format_func=lambda i: f"Tầng {i + 1}: {story_names[i]} ({info.stories[i].usage})",
+                format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]} • {info.stories[i].usage})",
                 key=f"p2_bl_st_{ver}",
             )
         story = info.stories[sel_s_idx]
@@ -330,9 +331,9 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             with cp_sel_col:
                 src_cp = (
                     st.selectbox(
-                        "✍️ Chép từ tầng:",
+                        "✍️ Chép từ mặt bằng sàn:",
                         copy_opts,
-                        format_func=lambda i: story_names[i],
+                        format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
                         key=f"p2_bl_cp_src_{ver}_{sel_s_idx}",
                     )
                     if copy_opts
@@ -490,7 +491,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 [
                     {
                         "🤖 ID": sp.load_id,
-                        "🤖 Tầng": info.stories[sp.story_index].name if 0 <= sp.story_index < len(info.stories) else f"T{sp.story_index + 1}",
+                        "🤖 Mặt bằng sàn": get_story_slab_level_name(info.stories, sp.story_index) if 0 <= sp.story_index < len(info.stories) else f"T{sp.story_index + 1}",
                         "🤖 Mã ô": sp.bay_key,
                         "🤖 Tên tải đặc biệt": sp.name,
                         "🤖 Tĩnh tải gk (kN)": sp.gk_kN,
@@ -515,10 +516,10 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             sp_name = st.text_input("✍️ Tên tải đặc biệt", value="Bồn nước Inox 2000L", key=f"p2_sp_name_{ver}")
         with sp2:
             sp_st_idx = st.selectbox(
-                "✍️ Tầng tác dụng",
+                "✍️ Mặt bằng sàn tác dụng",
                 range(len(info.stories)),
                 index=len(info.stories) - 1,
-                format_func=lambda i: info.stories[i].name,
+                format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
                 key=f"p2_sp_st_{ver}",
             )
         with sp3:
@@ -566,9 +567,9 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
     top1, top2, top3 = st.columns([1.4, 1.3, 1.1])
     with top1:
         sel_s_idx = st.selectbox(
-            "✍️ Chọn tầng khai báo tường:",
+            "✍️ Chọn mặt bằng Dầm–Sàn khai báo tường:",
             range(len(story_names)),
-            format_func=lambda i: f"Tầng {i + 1}: {story_names[i]} (H={info.stories[i].height_m}m)",
+            format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
             key=f"p2_w_sel_st_{ver}",
         )
     story = info.stories[sel_s_idx]
@@ -577,9 +578,9 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         cp_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
         src_cp = (
             st.selectbox(
-                "✍️ Sao chép tường từ tầng:",
+                "✍️ Sao chép tường từ mặt bằng:",
                 cp_opts,
-                format_func=lambda i: story_names[i],
+                format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
                 key=f"p2_w_cp_src_{ver}_{sel_s_idx}",
             )
             if cp_opts
@@ -702,7 +703,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
             )
 
         else:
-            st.markdown(f"**Danh sách tường ngăn xây trực tiếp trên bản sàn — {story.name}**")
+            st.markdown(f"**Danh sách tường ngăn xây trực tiếp trên bản sàn — {get_story_slab_level_name(info.stories, sel_s_idx)}**")
             if story.slab_partition_walls:
                 pw_rows = []
                 for pw in story.slab_partition_walls:
@@ -820,7 +821,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         len_100 = sum(w.length_m for w in story.walls if w.thickness_mm == 100)
         pw_tot = calc_slab_partition_wall_equiv_load(story.slab_partition_walls, max(info.get_story_area_m2(story), 1.0))
         st.info(
-            f"🤖 **{story.name}:** Tường trên dầm 200mm: **{len_200:.1f} m** | 100mm: **{len_100:.1f} m**\n\n"
+            f"🤖 **Dầm–Sàn {get_story_slab_level_name(info.stories, sel_s_idx)}:** Tường trên dầm 200mm: **{len_200:.1f} m** | 100mm: **{len_100:.1f} m**\n\n"
             f"Tường ngăn trên sàn: **{len(story.slab_partition_walls)} đoạn** (tổng **{pw_tot['total_gd_kN']:.1f} kN** tt)"
         )
 
@@ -904,9 +905,9 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         pc1, pc2 = st.columns([1.6, 1.0])
         with pc1:
             sel_s_idx = st.selectbox(
-                "✍️ Chọn tầng xem mặt bằng truyền tải:",
+                "✍️ Chọn mặt bằng xem sơ đồ truyền tải:",
                 range(len(story_names)),
-                format_func=lambda i: f"Tầng {i + 1}: {story_names[i]} (H={info.stories[i].height_m}m)",
+                format_func=lambda i: f"Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
                 key=f"lt_sel_story_{ver}",
             )
         with pc2:
@@ -992,7 +993,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         rows = [
             {
                 "🤖 Ký hiệu": s.panel_id,
-                "🤖 Tầng": s.story_tag,
+                "🤖 Mặt bằng sàn": (get_story_slab_level_name(info.stories, s.story_index) if hasattr(s, "story_index") and 0 <= s.story_index < len(info.stories) else s.story_tag),
                 "🤖 Loại": s.sub_type,
                 "🤖 Preset": s.finishing_preset,
                 "🤖 Diện tích (m²)": s.area_m2,
@@ -1347,7 +1348,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         df_wind = pd.DataFrame(
             [
                 {
-                    "🤖 Tầng": r.story_name,
+                    "🤖 Mặt bằng đón gió": f"{get_story_slab_level_name(info.stories, w_i)} (Đỉnh {r.story_name})" if w_i < len(info.stories) else r.story_name,
                     "🤖 Cao độ z (m)": r.elevation_m,
                     "🤖 Độ cao t.đương ze (m)": r.ze_m,
                     "🤖 k(ze) / k(h)": f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
@@ -1362,7 +1363,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                         else {}
                     ),
                 }
-                for r in wind_rows
+                for w_i, r in enumerate(wind_rows)
             ]
         )
         st.dataframe(df_wind, use_container_width=True, hide_index=True)
@@ -1371,7 +1372,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         fig = go.Figure(
             go.Bar(
                 x=[r.force_d_kN for r in wind_rows],
-                y=[f"{r.story_name} (+{r.elevation_m}m)" for r in wind_rows],
+                y=[f"{get_story_slab_level_name(info.stories, w_i) if w_i < len(info.stories) else r.story_name} (+{r.elevation_m}m)" for w_i, r in enumerate(wind_rows)],
                 orientation="h",
                 text=[f"{r.force_d_kN:.1f} kN" for r in wind_rows],
                 textposition="outside",

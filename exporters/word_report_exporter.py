@@ -408,7 +408,17 @@ def export_report_to_word_bytes(
                 f"{_st.height_m:.2f}",
                 get_story_scope_note(info.stories, _si),
                 f"+{_elev_acc:.2f}",
-                f"{_st.usage}{' (Tầng mái)' if _st.is_roof else ''}",
+                f"{_st.usage}",
+            ]
+        )
+    if info.stories:
+        _st_scale_rows.append(
+            [
+                "Tầng Mái",
+                "—",
+                "Đỉnh công trình (Dầm–Sàn mái)",
+                f"+{_elev_acc:.2f}",
+                f"{info.stories[-1].usage} (Dầm & Sàn Tầng Mái)",
             ]
         )
     if _st_scale_rows:

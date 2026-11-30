@@ -43,7 +43,7 @@ def _extract_n_diam(text: str, default_n: int = 3, default_d: int = 16) -> Tuple
 
 
 def _is_top_story(info: ProjectInfo, story_name: str) -> bool:
-    return bool(info.stories) and info.stories[-1].name == story_name
+    return bool(info.stories) and (story_name == "Tầng Mái" or info.stories[-1].name == story_name)
 
 
 def _story_height_mm(info: ProjectInfo, story_name: str) -> int:

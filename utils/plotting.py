@@ -8,7 +8,7 @@ from plotly.subplots import make_subplots
 
 from config.boq_norms import MIN_CONCRETE_COVER_MM
 from core.analysis.frame_solver import FrameMember, FrameNode, FrameSolution
-from models.project_model import ProjectInfo
+from models.project_model import ProjectInfo, get_story_slab_level_name
 
 
 def apply_high_contrast_theme(

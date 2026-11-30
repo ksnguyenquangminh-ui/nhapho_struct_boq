@@ -72,7 +72,10 @@ def aggregate_project_boq(
         )
 
     # 3. Tổng hợp theo từng tầng / giai đoạn thi công
-    ordered_levels = ["Phần Móng"] + [s.name for s in info.stories] + ["Cầu thang & Phụ"]
+    ordered_levels = ["Phần Móng"] + [s.name for s in info.stories] + ["Tầng Mái", "Cầu thang & Phụ"]
+    for _it in (*concrete_items, *rebar_items, *formwork_items):
+        if _it.story_name and _it.story_name not in ordered_levels:
+            ordered_levels.append(_it.story_name)
     story_table: List[Dict[str, Any]] = []
     for lvl in ordered_levels:
         c_lvl = round(sum(x.gross_qty for x in concrete_items if x.story_name == lvl), 2)
