@@ -61,3 +61,23 @@ def test_interactive_3d_html_contains_plotly_click_and_element_catalog():
     assert "Thông tin chi tiết cấu kiện" in html
     assert "Sàn nền Tầng 1" in html
     assert "Tầng Mái" in html
+
+
+def test_3d_performance_defaults_and_o1_box_uid_mapping():
+    info = ProjectInfo()
+    info.ensure_story_layouts(force_reset=True)
+    fig, catalog = build_building_3d_model_with_catalog(info)
+
+    # Mặc định tắt khung dây nặng & điểm tâm thừa; các khối đặc dùng opacity=1.0
+    groups = [getattr(t, "meta", {}).get("group") for t in fig.data if getattr(t, "meta", None)]
+    assert "wire" not in groups
+    assert "picker" not in groups
+
+    col_tr = next(t for t in fig.data if "Cột BTCT" in str(t.name))
+    assert col_tr.opacity == 1.0
+    box_uids = col_tr.meta["boxUids"]
+    assert len(box_uids) * 8 == len(col_tr.x)
+
+    # Kiểm chứng tra O(1) theo chỉ số đỉnh i trên Mesh3d
+    picked = find_clicked_3d_element(catalog, {"boxUids": box_uids, "i": 10})
+    assert picked is not None and picked["uid"] == box_uids[1]
