@@ -437,10 +437,24 @@ def analyze_townhouse_frame(
 
     # -------------------------------------------------------------------------
     # 0. ĐỐT CỘT CỔ MÓNG (Móng -> Tầng 1) & HỆ ĐÀ KIỀNG TẠI CỐT ±0.00
+    #    (Đồng bộ trực tiếp substructure_v2, tường T1 & sàn T1 chịu lực nếu có)
     # -------------------------------------------------------------------------
     if has_neck and info.stories:
         from models.project_model import get_effective_tie_beam_dims
+        from ui.components.p2_ground_loads import (
+            _default_t1_wall_height_m,
+            _nearest_grid_axis_id,
+            compute_substructure_nodal_loads,
+            get_ground_slab_bay_load_cfg,
+            get_or_sync_ground_wall_configs,
+            resolve_substructure_for_project,
+        )
+        from ui.components.p1_ground_slab import get_or_sync_ground_slab
+
         st0_cfg = info.stories[0]
+        soil_lay_fem = getattr(info.soil, "foundation_layout", None) or {}
+        has_v2_sub = isinstance(soil_lay_fem.get("substructure_v2"), dict)
+
         dk_enabled = bool(getattr(info.soil, "tie_beam_enabled", True))
         soil_dk_b, soil_dk_h = get_effective_tie_beam_dims(info)
         dk_b_mm = soil_dk_b if (int(getattr(cfg, "tie_beam_b_mm", 200) or 200) == 200 and soil_dk_b != 200) else int(getattr(cfg, "tie_beam_b_mm", soil_dk_b) or soil_dk_b)
@@ -449,6 +463,7 @@ def analyze_townhouse_frame(
         dk_sw_std = ((dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0 + dk_wall_std) if dk_enabled else 0.0
         dk_sw_des = dk_sw_std * 1.1
 
+        # 0a. Dựng đốt cột Cổ móng tại tất cả trục khung
         for c_idx in range(len(x_coords)):
             n_m = node_grid[(-1, c_idx)]
             n_g = node_grid[(0, c_idx)]
@@ -484,47 +499,223 @@ def analyze_townhouse_frame(
             udl_HT_odd[cm_id] = 0.0
             udl_HT_even[cm_id] = 0.0
 
-            # Trọng lượng bản thân Cổ móng + phần Đà kiềng phương vuông góc đặt tại nút cốt ±0.00
-            cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
-            perp_dk_std = dk_sw_std * trib_width_m
-            node_nk_std = cm_self_std + perp_dk_std
-            node_nk_des = node_nk_std * 1.1
+        # 0b. Dựng hệ Đà kiềng & tải Phần ngầm / T1
+        if has_v2_sub:
+            _res_sub = resolve_substructure_for_project(info)
+            _sub_nodal = compute_substructure_nodal_loads(info, finishing_layers=finishing_layers, gamma_n=1.0)
+            _gw_cfgs = get_or_sync_ground_wall_configs(info) if cfg.use_wall_layout else {}
 
-            fx, fy, mz = nodal_TT[n_g]
-            nodal_TT[n_g] = (fx, fy - node_nk_des, mz)
-            fxs, fys, mzs = nodal_TT_std[n_g]
-            nodal_TT_std[n_g] = (fxs, fys - node_nk_std, mzs)
+            _plinth_by_edge: Dict[Tuple[str, str], Any] = {}
+            for _pb in _res_sub.active_plinth_beams:
+                _ax1 = _nearest_grid_axis_id(info, _pb.x1_m, _pb.y1_m)
+                _ax2 = _nearest_grid_axis_id(info, _pb.x2_m, _pb.y2_m)
+                _plinth_by_edge[tuple(sorted((_ax1, _ax2)))] = _pb
 
-        for b_idx in (range(len(spans)) if dk_enabled else []):
-            n_l = node_grid[(0, b_idx)]
-            n_r = node_grid[(0, b_idx + 1)]
-            dk_base = f"DK-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
-            dk_id = dk_base
-            members.append(
-                FrameMember(
-                    id=dk_id,
-                    node_i=n_l,
-                    node_j=n_r,
-                    member_type="beam",
-                    story_name="Cổ móng",
-                    b_mm=dk_b_mm,
-                    h_mm=dk_h_mm,
-                    E_MPa=conc.Eb,
+            # Chuẩn bị tải Sàn Tầng 1 chịu lực (nếu bật) phân bổ 50/50 theo 2 cặp cạnh X-Y
+            _gslab_edge_loads: Dict[Tuple[str, str], List[float]] = {}
+            if _sub_nodal["slab1_structural"]:
+                from core.loads.dead_live_load import (
+                    calc_slab_loads as _calc_slab_loads_g,
+                    get_default_finishing_layers as _get_default_fl_g,
+                    resolve_finishing_layers_for_preset as _resolve_fl_g,
                 )
-            )
-            beam_meta[dk_id] = {
-                "beam_type": "Đà kiềng",
-                "axis_label": f"Trục {frame_axis_label}",
-                "base_label": dk_base,
-                "active": True,
-            }
-            udl_TT[dk_id] = dk_sw_des
-            udl_HT[dk_id] = 0.0
-            udl_TT_std[dk_id] = dk_sw_std
-            udl_HT_std[dk_id] = 0.0
-            udl_HT_odd[dk_id] = 0.0
-            udl_HT_even[dk_id] = 0.0
+                _ly_g = finishing_layers if finishing_layers is not None else _get_default_fl_g()
+                _gcfg = get_or_sync_ground_slab(info)
+                _bm_g = _gcfg.get("bay_modes") or {}
+                _bh_g = _gcfg.get("bay_thickness_mm") or {}
+                for _ix, _lx in enumerate(info.grid.x_spans_m):
+                    for _iy, _ly in enumerate(info.grid.y_spans_m):
+                        _bk = f"{_ix}-{_iy}"
+                        if str(_bm_g.get(_bk, "Sàn chính")) == "Trống":
+                            continue
+                        _hs_mm = int(_bh_g.get(_bk, _gcfg.get("default_h_mm", 100)) or 100)
+                        _bl_c = get_ground_slab_bay_load_cfg(info, _bk)
+                        _p_ly = _resolve_fl_g(_bl_c["finishing_preset"], info.finishing_presets, _ly_g)
+                        _eff_u = _bl_c["usage_code"] if _bl_c["usage_code"] else st0_cfg.usage
+                        _qk_ov = _bl_c["qk_override_kN_m2"] if _bl_c["qk_override_kN_m2"] >= 0 else None
+                        _sl1 = _calc_slab_loads_g(_hs_mm, _eff_u, _p_ly, _bl_c["partition_equiv_kN_m2"], _bl_c["extra_dead_kN_m2"], _qk_ov)
+                        _area = float(_lx) * float(_ly)
+                        _c00 = make_column_axis_id(info.grid.x_labels[_ix], info.grid.y_labels[_iy])
+                        _c10 = make_column_axis_id(info.grid.x_labels[_ix + 1], info.grid.y_labels[_iy])
+                        _c01 = make_column_axis_id(info.grid.x_labels[_ix], info.grid.y_labels[_iy + 1])
+                        _c11 = make_column_axis_id(info.grid.x_labels[_ix + 1], info.grid.y_labels[_iy + 1])
+                        for _ea, _eb, _elen in (
+                            (_c00, _c10, float(_lx)),
+                            (_c01, _c11, float(_lx)),
+                            (_c00, _c01, float(_ly)),
+                            (_c10, _c11, float(_ly)),
+                        ):
+                            _ek = tuple(sorted((_ea, _eb)))
+                            _acc = _gslab_edge_loads.setdefault(_ek, [0.0, 0.0, 0.0, 0.0])
+                            if _elen > 1e-6:
+                                _acc[0] += 0.25 * float(_sl1["total_gk"]) * _area / _elen
+                                _acc[1] += 0.25 * float(_sl1["total_gd"]) * _area / _elen
+                                _acc[2] += 0.25 * float(_sl1["qk"]) * _area / _elen
+                                _acc[3] += 0.25 * float(_sl1["qd"]) * _area / _elen
 
+            _inplane_dead_std: Dict[str, float] = {}
+            _inplane_dead_des: Dict[str, float] = {}
+            _inplane_live_std: Dict[str, float] = {}
+            _inplane_live_des: Dict[str, float] = {}
+
+            for b_idx in range(len(spans)):
+                _xl_l, _yl_l = _col_xy_labels(b_idx)
+                _xl_r, _yl_r = _col_xy_labels(b_idx + 1)
+                _ax_l = make_column_axis_id(_xl_l, _yl_l)
+                _ax_r = make_column_axis_id(_xl_r, _yl_r)
+                _edge_k = tuple(sorted((_ax_l, _ax_r)))
+                _pb = _plinth_by_edge.get(_edge_k)
+                if _pb is None:
+                    continue
+
+                n_l = node_grid[(0, b_idx)]
+                n_r = node_grid[(0, b_idx + 1)]
+                dk_base = f"DK-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
+                dk_id = dk_base
+                _seg_b = int(_pb.b_mm)
+                _seg_h = int(_pb.h_mm)
+                _seg_len = float(spans[b_idx])
+
+                _seg_sw_std = (_seg_b / 1000.0) * (_seg_h / 1000.0) * 25.0
+                _seg_sw_des = _seg_sw_std * 1.1
+
+                _w_std_m, _w_des_m = 0.0, 0.0
+                if cfg.use_wall_layout and _sub_nodal["has_v2_walls"]:
+                    _wc = _gw_cfgs.get(f"DK:{_pb.segment_id}", {})
+                    _th_w = int(_wc.get("thickness_mm", 0) or 0)
+                    if _th_w > 0:
+                        _seg_meta = {
+                            "axis_dir": str(_pb.axis_dir).upper(),
+                            "axis_line": str(_pb.axis_line),
+                        }
+                        _ch_w = float(_wc.get("custom_height_m", 0.0) or 0.0)
+                        _eff_hw = _ch_w if _ch_w > 0.05 else _default_t1_wall_height_m(info, _seg_meta)
+                        _wl1 = calc_wall_line_load(
+                            _eff_hw,
+                            _th_w,
+                            brick_type=str(_wc.get("brick_type", "tuong_gach_ong_xay_vua")),
+                            opening_ratio=float(_wc.get("opening_ratio", 0.0) or 0.0),
+                        )
+                        _w_std_m = float(_wl1["gk_kN_m"])
+                        _w_des_m = float(_wl1["gd_kN_m"])
+                elif dk_wall_std > 1e-6:
+                    _w_std_m = dk_wall_std
+                    _w_des_m = dk_wall_std * 1.1
+
+                _s1_g_std, _s1_g_des, _s1_q_std, _s1_q_des = _gslab_edge_loads.get(_edge_k, [0.0, 0.0, 0.0, 0.0])
+                _q_tt_std = _seg_sw_std + _w_std_m + _s1_g_std
+                _q_tt_des = _seg_sw_des + _w_des_m + _s1_g_des
+
+                members.append(
+                    FrameMember(
+                        id=dk_id,
+                        node_i=n_l,
+                        node_j=n_r,
+                        member_type="beam",
+                        story_name="Cổ móng",
+                        b_mm=_seg_b,
+                        h_mm=_seg_h,
+                        E_MPa=conc.Eb,
+                    )
+                )
+                beam_meta[dk_id] = {
+                    "beam_type": "Đà kiềng",
+                    "axis_label": f"Trục {frame_axis_label}",
+                    "base_label": dk_base,
+                    "active": True,
+                }
+                udl_TT[dk_id] = _q_tt_des
+                udl_HT[dk_id] = _s1_q_des
+                udl_TT_std[dk_id] = _q_tt_std
+                udl_HT_std[dk_id] = _s1_q_std
+                udl_HT_odd[dk_id] = _s1_q_des if (b_idx % 2 == 0) else 0.0
+                udl_HT_even[dk_id] = _s1_q_des if (b_idx % 2 == 1) else 0.0
+
+                for _ax_end in (_ax_l, _ax_r):
+                    _inplane_dead_std[_ax_end] = _inplane_dead_std.get(_ax_end, 0.0) + 0.5 * _q_tt_std * _seg_len
+                    _inplane_dead_des[_ax_end] = _inplane_dead_des.get(_ax_end, 0.0) + 0.5 * _q_tt_des * _seg_len
+                    _inplane_live_std[_ax_end] = _inplane_live_std.get(_ax_end, 0.0) + 0.5 * _s1_q_std * _seg_len
+                    _inplane_live_des[_ax_end] = _inplane_live_des.get(_ax_end, 0.0) + 0.5 * _s1_q_des * _seg_len
+
+            # Bù chính xác phần Cổ móng + Giằng móng + ĐK/Tường T1/Sàn T1 phương vuông góc vào nút n_g
+            for c_idx in range(len(x_coords)):
+                n_g = node_grid[(0, c_idx)]
+                xl, yl = _col_xy_labels(c_idx)
+                col_axis_lbl = make_column_axis_id(xl, yl)
+
+                _tot_d_std = (
+                    float(_sub_nodal["neck_sw_std"].get(col_axis_lbl, 0.0))
+                    + (float(_sub_nodal["t1_wall_std"].get(col_axis_lbl, 0.0)) if cfg.use_wall_layout else 0.0)
+                    + float(_sub_nodal["slab1_dead_std"].get(col_axis_lbl, 0.0))
+                )
+                _tot_d_des = (
+                    float(_sub_nodal["neck_sw_des"].get(col_axis_lbl, 0.0))
+                    + (float(_sub_nodal["t1_wall_des"].get(col_axis_lbl, 0.0)) if cfg.use_wall_layout else 0.0)
+                    + float(_sub_nodal["slab1_dead_des"].get(col_axis_lbl, 0.0))
+                )
+                _tot_l_std = float(_sub_nodal["slab1_live_std"].get(col_axis_lbl, 0.0))
+                _tot_l_des = float(_sub_nodal["slab1_live_des"].get(col_axis_lbl, 0.0))
+
+                _rem_d_std = max(0.0, _tot_d_std - _inplane_dead_std.get(col_axis_lbl, 0.0))
+                _rem_d_des = max(0.0, _tot_d_des - _inplane_dead_des.get(col_axis_lbl, 0.0))
+                _rem_l_std = max(0.0, _tot_l_std - _inplane_live_std.get(col_axis_lbl, 0.0))
+                _rem_l_des = max(0.0, _tot_l_des - _inplane_live_des.get(col_axis_lbl, 0.0))
+
+                fx, fy, mz = nodal_TT[n_g]
+                nodal_TT[n_g] = (fx, fy - _rem_d_des, mz)
+                fxs, fys, mzs = nodal_TT_std[n_g]
+                nodal_TT_std[n_g] = (fxs, fys - _rem_d_std, mzs)
+                if _rem_l_des > 1e-9 or _rem_l_std > 1e-9:
+                    fhx, fhy, mhz = nodal_HT[n_g]
+                    nodal_HT[n_g] = (fhx, fhy - _rem_l_des, mhz)
+                    fhxs, fhys, mhzs = nodal_HT_std[n_g]
+                    nodal_HT_std[n_g] = (fhxs, fhys - _rem_l_std, mhzs)
+        else:
+            # Nhánh tương thích ngược khi dự án cũ chưa khởi tạo substructure_v2
+            for c_idx in range(len(x_coords)):
+                n_g = node_grid[(0, c_idx)]
+                xl, yl = _col_xy_labels(c_idx)
+                col_axis_lbl = make_column_axis_id(xl, yl)
+                cb_c, ch_c = col_canon_sec[f"CM-{col_axis_lbl}"]
+                cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
+                perp_dk_std = dk_sw_std * trib_width_m
+                node_nk_std = cm_self_std + perp_dk_std
+                node_nk_des = node_nk_std * 1.1
+
+                fx, fy, mz = nodal_TT[n_g]
+                nodal_TT[n_g] = (fx, fy - node_nk_des, mz)
+                fxs, fys, mzs = nodal_TT_std[n_g]
+                nodal_TT_std[n_g] = (fxs, fys - node_nk_std, mzs)
+
+            for b_idx in (range(len(spans)) if dk_enabled else []):
+                n_l = node_grid[(0, b_idx)]
+                n_r = node_grid[(0, b_idx + 1)]
+                dk_base = f"DK-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
+                dk_id = dk_base
+                members.append(
+                    FrameMember(
+                        id=dk_id,
+                        node_i=n_l,
+                        node_j=n_r,
+                        member_type="beam",
+                        story_name="Cổ móng",
+                        b_mm=dk_b_mm,
+                        h_mm=dk_h_mm,
+                        E_MPa=conc.Eb,
+                    )
+                )
+                beam_meta[dk_id] = {
+                    "beam_type": "Đà kiềng",
+                    "axis_label": f"Trục {frame_axis_label}",
+                    "base_label": dk_base,
+                    "active": True,
+                }
+                udl_TT[dk_id] = dk_sw_des
+                udl_HT[dk_id] = 0.0
+                udl_TT_std[dk_id] = dk_sw_std
+                udl_HT_std[dk_id] = 0.0
+                udl_HT_odd[dk_id] = 0.0
+                udl_HT_even[dk_id] = 0.0
     for s_idx, story in enumerate(info.stories):
         top_level = s_idx + 1
         st_walls = info.get_story_walls(story) if cfg.use_wall_layout else []

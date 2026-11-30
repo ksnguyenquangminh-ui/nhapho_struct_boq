@@ -28,6 +28,9 @@ from core.analysis.verification import (
 from core.loads.dead_live_load import get_default_finishing_layers
 from core.loads.load_combinations import get_standard_combinations
 from models.project_model import ProjectInfo, make_column_axis_id
+from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
+from ui.components.p2_ground_loads import resolve_substructure_for_project
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 from ui.ui_helpers import (
     render_action_button_marker,
     render_input_auto_legend,
@@ -1188,6 +1191,7 @@ def render() -> None:
     col_summary = _summarize_column_sections_by_story(info)
     cur_sig = _compute_structural_model_sig(info, layers)
 
+    inject_workflow_css()
     st.header("3. Tổ hợp & Phân tích Nội lực Toàn công trình (Khung X, Khung Y & Dầm phụ)")
     render_input_auto_legend()
     sw_tag = (
@@ -1196,11 +1200,13 @@ def render() -> None:
         else ""
     )
     psi_tag = " | Giảm HT ψ_n: Bật" if info.use_live_load_reduction else ""
+    _sub_p3 = resolve_substructure_for_project(info)
+    _sub_tag = f" | Phần ngầm: H_cổ={_sub_p3.neck_column_height_m:.2f}m ({len(_sub_p3.active_tie_beams)} GM + {len(_sub_p3.active_plinth_beams)} ĐK)"
     st.caption(
         f"Công trình: **{info.project_name}** | Bê tông **{info.materials.concrete_grade}** | "
         f"{info.num_stories} tầng (H = {info.total_height_m} m) | "
         f"Gió Gf = **{info.wind_gf:.2f}**, chắn mái **{info.parapet_height_m:.1f}m** | "
-        f"Cột theo tầng: **{col_summary}**{sw_tag}{psi_tag}"
+        f"Cột theo tầng: **{col_summary}**{sw_tag}{psi_tag}{_sub_tag}"
     )
 
     with st.expander("⚙️ Cấu hình Giải, Sơ đồ Mặt bằng – Khung – Tải trọng & Bảng Tổ hợp", expanded=True):
@@ -1308,13 +1314,95 @@ def render() -> None:
 
     full_res: FullBuildingAnalysis | None = st.session_state.get("building_analysis")
     if full_res is None:
-        st.info("Nhấn nút **Chạy giải Toàn bộ Công trình** ở trên để tính đồng bộ tất cả Dầm chính, Dầm dọc, Dầm phụ, Cột và chạy kiểm chứng FEM 6 lớp.")
-        return
+        st.info("Nhấn nút **Chạy giải Toàn bộ Công trình** ở trên (hoặc nút Xác nhận bên dưới) để tính đồng bộ tất cả Dầm chính, Dầm dọc, Dầm phụ, Đà kiềng, Cột và chạy kiểm chứng FEM 6 lớp.")
+    else:
+        if st.session_state.get("_p3_solved_sig") and st.session_state.get("_p3_solved_sig") != cur_sig:
+            st.warning(
+                "⚠️ Mô hình hình học, tiết diện/cầu thang ở **Bước 1** hoặc tải trọng sàn/tường/gió ở **Bước 2** vừa thay đổi sau lần giải trước. "
+                "Hãy nhấn lại nút **🚀 Chạy giải Toàn bộ Công trình** để cập nhật nội lực mới."
+            )
+        _render_p3_results_fragment(info, full_res, ver)
 
-    if st.session_state.get("_p3_solved_sig") and st.session_state.get("_p3_solved_sig") != cur_sig:
-        st.warning(
-            "⚠️ Mô hình hình học, tiết diện/cầu thang ở **Bước 1** hoặc tải trọng sàn/tường/gió ở **Bước 2** vừa thay đổi sau lần giải trước. "
-            "Hãy nhấn lại nút **🚀 Chạy giải Toàn bộ Công trình** để cập nhật nội lực mới."
+    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 3 -> Mở khóa Bước 4 (4. Thiết Kế Thép & Móng)
+    _p3_wf_payload = {
+        "model_sig": cur_sig,
+        "include_wind": bool(include_wind),
+        "use_wall_layout": bool(use_wall_layout),
+    }
+    _p3_ready_to_confirm = (
+        st.session_state.get("building_analysis") is not None
+        and st.session_state.get("_p3_solved_sig") == cur_sig
+        and st.session_state.get("_p3_solved_opts") == _cur_opts
+    )
+
+    def _invalidate_step4_to_6_caches(_inv_list: list | None = None) -> None:
+        for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+            if st.session_state.get(_stale_k) is not None:
+                st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
+        st.session_state.pop("boq_sync_sig", None)
+        st.session_state.pop("_p6_dl_done", None)
+
+    if _p3_ready_to_confirm:
+        render_confirm_and_nav_bar(
+            node_id="step3",
+            current_payload=_p3_wf_payload,
+            confirm_label="Xác nhận Kết quả Phân tích FEM & Đồng bộ sang Bước 4",
+            next_label="Tiếp tục: 4. Thiết Kế Thép & Móng",
+            prev_label="◀ Quay lại: 2. Tải Trọng",
+            dirty_warning_text=(
+                "⚠️ <b>Nội lực hoặc thông số đầu vào vừa thay đổi!</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Kết quả Phân tích FEM & Đồng bộ sang Bước 4»</b> "
+                "để đồng bộ trước khi sang Bước 4."
+            ),
+            on_confirm=None,
+            on_invalidate_downstream=_invalidate_step4_to_6_caches,
         )
-
-    _render_p3_results_fragment(info, full_res, ver)
+    else:
+        _st3_status = evaluate_node_status("step3", _p3_wf_payload)
+        st.markdown("---")
+        if _st3_status == "dirty" or st.session_state.get("building_analysis") is not None:
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                "⚠️ <b>Mô hình hoặc tải trọng vừa thay đổi sau lần giải FEM trước!</b> "
+                "Vui lòng nhấn nút <b>«Chạy giải FEM & Xác nhận đồng bộ sang Bước 4»</b> bên dưới để cập nhật nội lực mới."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        _c3_prev, _c3_conf, _c3_next = st.columns([1.1, 1.8, 1.5])
+        with _c3_prev:
+            if st.button("◀ Quay lại: 2. Tải Trọng", key="nav_prev_step3_unsolved", use_container_width=True):
+                navigate_to_node("step2")
+                st.rerun()
+        with _c3_conf:
+            st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(
+                "● Chạy giải FEM & Xác nhận đồng bộ sang Bước 4",
+                key="confirm_solve_btn_step3",
+                use_container_width=True,
+            ):
+                _solved_res = analyze_full_building(
+                    info=info,
+                    finishing_layers=layers,
+                    include_wind=bool(include_wind),
+                    use_wall_layout=bool(use_wall_layout),
+                )
+                st.session_state.building_analysis = _solved_res
+                st.session_state._p3_solved_sig = cur_sig
+                st.session_state._p3_solved_opts = _cur_opts
+                st.session_state.pop("_p3_eq_cache_id", None)
+                _invalidate_step4_to_6_caches()
+                if _solved_res.frame_bundles:
+                    st.session_state.frame_bundle = next(iter(_solved_res.frame_bundles.values()))
+                commit_node("step3", _p3_wf_payload, invalidate_downstream=True)
+                st.session_state["_p3_flash_msg"] = (
+                    "✅ Đã giải xong FEM toàn công trình và xác nhận đồng bộ — Bước **4. Thiết Kế Thép & Móng** đã mở khóa!"
+                )
+                st.rerun()
+        with _c3_next:
+            st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
+            st.button(
+                "🔒 Tiếp tục: 4. Thiết Kế Thép & Móng",
+                key="nav_next_step3_locked",
+                disabled=True,
+                use_container_width=True,
+            )

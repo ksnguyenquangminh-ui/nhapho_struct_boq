@@ -1661,44 +1661,63 @@ def build_full_load_transfer_report(
     column_story_items = sorted(col_items_rev, key=lambda c: (c.story_index, c.axis_id))
 
     # -------------------------------------------------------------------------
-    # BỔ SUNG TRỌNG LƯỢNG BẢN THÂN CỔ MÓNG & HỆ ĐÀ KIỀNG (200×350) TẠI CỐT ±0.00
+    # BỔ SUNG PHẦN NGẦM & TẦNG 1: CỔ MÓNG, GIẰNG MÓNG, ĐÀ KIỀNG (substructure_v2),
+    # TƯỜNG TẦNG 1 TRÊN ĐÀ KIỀNG & SÀN TẦNG 1 CHỊU LỰC (NẾU BẬT)
     # -------------------------------------------------------------------------
-    neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+    from ui.components.p2_ground_loads import compute_substructure_nodal_loads
+
+    sub_loads = compute_substructure_nodal_loads(info, finishing_layers=finishing_layers, gamma_n=gamma_n)
+    neck_h_m = float(sub_loads["neck_h_m"])
     neck_dead_std_by_axis: Dict[str, float] = {}
     neck_dead_des_by_axis: Dict[str, float] = {}
     tot_neck_dk_std = 0.0
     tot_neck_dk_des = 0.0
-    if neck_h_m > 1e-4 and info.stories:
-        from models.project_model import get_effective_tie_beam_dims
-        dk_enabled = bool(getattr(info.soil, "tie_beam_enabled", True))
-        dk_b_mm, dk_h_mm = get_effective_tie_beam_dims(info)
-        dk_wall_std = max(0.0, float(getattr(info.soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0)) if dk_enabled else 0.0
-        dk_sw_std = ((dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0) if dk_enabled else 0.0
-        dk_line_std = dk_sw_std + dk_wall_std
-        x_sp = info.grid.x_spans_m
-        y_sp = info.grid.y_spans_m
-        st0 = info.stories[0]
-        for ix, xl in enumerate(x_labels):
-            lx_half = 0.5 * ((x_sp[ix - 1] if ix > 0 else 0.0) + (x_sp[ix] if ix < len(x_sp) else 0.0))
-            for iy, yl in enumerate(y_labels):
-                ly_half = 0.5 * ((y_sp[iy - 1] if iy > 0 else 0.0) + (y_sp[iy] if iy < len(y_sp) else 0.0))
-                ax = make_column_axis_id(xl, yl)
-                cb0, ch0 = info.get_column_section_mm(st0, ax)
-                cm_std = (cb0 / 1000.0) * (ch0 / 1000.0) * 25.0 * neck_h_m
-                dk_std = dk_line_std * (lx_half + ly_half)
-                ax_nk_std = cm_std + dk_std
-                ax_nk_des = ax_nk_std * 1.1 * gamma_n
-                neck_dead_std_by_axis[ax] = round(ax_nk_std, 4)
-                neck_dead_des_by_axis[ax] = round(ax_nk_des, 4)
-                tot_neck_dk_std += ax_nk_std
-                tot_neck_dk_des += ax_nk_des
-                if ax in base_eff_col:
-                    base_eff_col[ax]["dead_std"] += ax_nk_std
-                    base_eff_col[ax]["dead_des"] += ax_nk_des
-                _add_flow(flow_std, "BT cổ móng & đà kiềng", axis_pos_type[ax], ax_nk_std)
-                _add_flow(flow_des, "BT cổ móng & đà kiềng", axis_pos_type[ax], ax_nk_des)
-        src_std["BT cổ móng & đà kiềng"] = tot_neck_dk_std
-        src_des["BT cổ móng & đà kiềng"] = tot_neck_dk_des
+
+    for xl in x_labels:
+        for yl in y_labels:
+            ax = make_column_axis_id(xl, yl)
+            sw_s = float(sub_loads["neck_sw_std"].get(ax, 0.0))
+            sw_d = float(sub_loads["neck_sw_des"].get(ax, 0.0))
+            w1_s = float(sub_loads["t1_wall_std"].get(ax, 0.0))
+            w1_d = float(sub_loads["t1_wall_des"].get(ax, 0.0))
+            s1g_s = float(sub_loads["slab1_dead_std"].get(ax, 0.0))
+            s1g_d = float(sub_loads["slab1_dead_des"].get(ax, 0.0))
+            s1q_s = float(sub_loads["slab1_live_std"].get(ax, 0.0))
+            s1q_d = float(sub_loads["slab1_live_des"].get(ax, 0.0))
+
+            ax_dead_s = sw_s + w1_s + s1g_s
+            ax_dead_d = sw_d + w1_d + s1g_d
+            if ax_dead_s > 1e-9 or ax_dead_d > 1e-9:
+                neck_dead_std_by_axis[ax] = round(ax_dead_s, 4)
+                neck_dead_des_by_axis[ax] = round(ax_dead_d, 4)
+            tot_neck_dk_std += ax_dead_s + s1q_s
+            tot_neck_dk_des += ax_dead_d + s1q_d
+
+            if ax in base_eff_col:
+                base_eff_col[ax]["dead_std"] += ax_dead_s
+                base_eff_col[ax]["dead_des"] += ax_dead_d
+                base_eff_col[ax]["live_std"] += s1q_s
+                base_eff_col[ax]["live_des"] += s1q_d
+
+            if sw_s > 1e-9 or sw_d > 1e-9:
+                _add_flow(flow_std, "BT cổ móng, GM & đà kiềng", axis_pos_type[ax], sw_s)
+                _add_flow(flow_des, "BT cổ móng, GM & đà kiềng", axis_pos_type[ax], sw_d)
+            if w1_s > 1e-9 or w1_d > 1e-9:
+                _add_flow(flow_std, "Tường Tầng 1 (trên ĐK/GM)", axis_pos_type[ax], w1_s)
+                _add_flow(flow_des, "Tường Tầng 1 (trên ĐK/GM)", axis_pos_type[ax], w1_d)
+            if (s1g_s + s1q_s) > 1e-9 or (s1g_d + s1q_d) > 1e-9:
+                _add_flow(flow_std, "Sàn Tầng 1 (chịu lực trên ĐK)", axis_pos_type[ax], s1g_s + s1q_s)
+                _add_flow(flow_des, "Sàn Tầng 1 (chịu lực trên ĐK)", axis_pos_type[ax], s1g_d + s1q_d)
+
+    if sub_loads["tot_neck_sw_std"] > 1e-9:
+        src_std["BT cổ móng, GM & đà kiềng"] = sub_loads["tot_neck_sw_std"]
+        src_des["BT cổ móng, GM & đà kiềng"] = sub_loads["tot_neck_sw_des"]
+    if sub_loads["tot_t1_wall_std"] > 1e-9:
+        src_std["Tường Tầng 1 (trên ĐK/GM)"] = sub_loads["tot_t1_wall_std"]
+        src_des["Tường Tầng 1 (trên ĐK/GM)"] = sub_loads["tot_t1_wall_des"]
+    if (sub_loads["tot_slab1_dead_std"] + sub_loads["tot_slab1_live_std"]) > 1e-9:
+        src_std["Sàn Tầng 1 (chịu lực trên ĐK)"] = sub_loads["tot_slab1_dead_std"] + sub_loads["tot_slab1_live_std"]
+        src_des["Sàn Tầng 1 (chịu lực trên ĐK)"] = sub_loads["tot_slab1_dead_des"] + sub_loads["tot_slab1_live_des"]
 
     # -------------------------------------------------------------------------
     # CẤP 4: TRUYỀN XUỐNG MÓNG & KIỂM CHỨNG CÂN BẰNG 100%

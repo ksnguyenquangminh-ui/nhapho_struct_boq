@@ -43,6 +43,14 @@ from models.project_model import (
     generate_default_walls,
     get_wall_height_on_story_beam_m,
 )
+from models.project_model import resolve_effective_building_grade
+from ui.components.p2_ground_loads import (
+    build_step2_payload,
+    compute_substructure_nodal_loads,
+    render_ground_slab_loads_editor,
+    render_ground_walls_editor,
+)
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 from ui.ui_helpers import (
     render_input_auto_legend,
     render_lazy_tab_bar,
@@ -286,15 +294,34 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             "Chọn Preset, Công năng hoặc Tĩnh tải bổ sung cho từng ô • Mọi thay đổi tự động đồng bộ sang Truyền tải, FEM & Thiết kế",
         )
 
+        slab_lvl_opts = [-1] + list(range(len(story_names)))
         s_c1, s_c2, s_c3, s_c4 = st.columns([1.35, 1.35, 1.15, 0.85])
         with s_c1:
             sel_s_idx = st.selectbox(
                 "✍️ Chọn tầng cấu hình:",
-                range(len(story_names)),
-                format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]} • {info.stories[i].usage})",
+                slab_lvl_opts,
+                format_func=lambda i: (
+                    "Sàn Tầng 1 (Cốt ±0.000 — Đồng bộ Phần ngầm)"
+                    if i == -1
+                    else f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]} • {info.stories[i].usage})"
+                ),
                 key=f"p2_bl_st_{ver}",
             )
+
+        if sel_s_idx == -1:
+            render_ground_slab_loads_editor(info, ver, layers, preset_opts, on_change=_invalidate_load_caches)
+            return
+
         story = info.stories[sel_s_idx]
+        if info.is_stairwell_on_story(sel_s_idx):
+            from models.project_model import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
+            _sw_ld = calc_stairwell_plan_loads(info, sel_s_idx)
+            _sw_type_lbl = STAIR_TYPE_OPTIONS.get(getattr(info.stairwell, "stair_type_code", "2_ve_chu_U"), "Cầu thang bộ")
+            st.info(
+                f"🪜 **Ô Cầu thang ({_sw_type_lbl}, phương {info.stairwell.span_direction}) — Khóa chống trùng tải từ Bước 1:** "
+                f"Tĩnh tải quy đổi **{_sw_ld['gd_eq_kN_m2']:.2f} kN/m²** | Hoạt tải quy đổi **{_sw_ld['qd_eq_kN_m2']:.2f} kN/m²** "
+                f"| Tổng lực ô thang **{_sw_ld['P_des_kN']:.1f} kN** tt. *(Tự động trừ lỗ mở, không cộng đè tải sàn thường).*"
+            )
 
         with s_c2:
             bulk_p_col, bulk_btn_col = st.columns([1.35, 1.0])
@@ -565,14 +592,22 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
     )
 
     story_names = [s.name for s in info.stories]
+    wall_lvl_opts = [-1] + list(range(len(story_names)))
     top1, top2, top3 = st.columns([1.4, 1.3, 1.1])
     with top1:
         sel_s_idx = st.selectbox(
             "✍️ Chọn mặt bằng Dầm–Sàn khai báo tường:",
-            range(len(story_names)),
-            format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
+            wall_lvl_opts,
+            format_func=lambda i: (
+                "Tầng 1 — Đà kiềng / Giằng móng (Cốt ±0.000)"
+                if i == -1
+                else f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)"
+            ),
             key=f"p2_w_sel_st_{ver}",
         )
+    if sel_s_idx == -1:
+        render_ground_walls_editor(info, ver, on_change=_invalidate_load_caches, plotly_cfg=_PLOTLY_CFG)
+        return
     story = info.stories[sel_s_idx]
 
     with top2:
@@ -895,6 +930,17 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         "✅ Bảo toàn 100%" if report.balance_ok else "⚠️ Kiểm tra lại",
     )
 
+    _sub_sum = compute_substructure_nodal_loads(info, finishing_layers=layers, gamma_n=report.gamma_n)
+    _s1_tot = (_sub_sum["tot_slab1_dead_des"] + _sub_sum["tot_slab1_live_des"]) if is_des else (_sub_sum["tot_slab1_dead_std"] + _sub_sum["tot_slab1_live_std"])
+    _w1_tot = _sub_sum["tot_t1_wall_des"] if is_des else _sub_sum["tot_t1_wall_std"]
+    _nk_tot = _sub_sum["tot_neck_sw_des"] if is_des else _sub_sum["tot_neck_sw_std"]
+    st.caption(
+        f"🔩 **Đồng bộ Phần ngầm & Tầng 1 ({'TTGH1' if is_des else 'TTGH2'}):** "
+        f"BT Cổ móng (H={_sub_sum['neck_h_m']:.2f}m) + {_sub_sum['n_tie_beams']} GM + {_sub_sum['n_plinth_beams']} ĐK = **{_nk_tot:.1f} kN** • "
+        f"Tường T1 trên ĐK/GM = **{_w1_tot:.1f} kN** • "
+        f"Sàn T1 ({'chịu lực trên ĐK' if _sub_sum['slab1_structural'] else 'tựa nền đất'}) = **{_s1_tot:.1f} kN**."
+    )
+
     render_zone_header("Sơ đồ dòng truyền tải toàn công trình (Sankey Flow Diagram)", "auto")
     fig_sankey = plot_load_transfer_sankey(report, load_state=state_choice, dark_bg=dark_bg, height=450)
     st.plotly_chart(fig_sankey, use_container_width=True, key=f"lt_sankey_chart_{ver}", config=_PLOTLY_CFG)
@@ -1177,6 +1223,30 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         "mixed",
         "Đồng bộ trực tiếp Vùng gió, Dạng địa hình, γn, Gf và tường chắn mái sang Truyền tải, FEM Bước 3 & Thuyết minh",
     )
+    _eff_grade = resolve_effective_building_grade(info)
+    _neck_h_wind = float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0)
+    _rec_imp = next(
+        (
+            k for k in IMPORTANCE_FACTORS.keys()
+            if ("C1" in k and "IV" in _eff_grade)
+            or ("C2" in k and ("III" in _eff_grade or "II" in _eff_grade))
+            or ("C3" in k and ("I" in _eff_grade and "II" not in _eff_grade and "III" not in _eff_grade and "IV" not in _eff_grade))
+        ),
+        info.importance_class,
+    )
+    _wc_info1, _wc_info2 = st.columns([3.0, 1.0])
+    with _wc_info1:
+        st.caption(
+            f"📌 **Đồng bộ Bước 1 (TT 34/2026/TT-BXD):** Công trình **{_eff_grade}** • "
+            f"Mốc tính cao độ đón gió $z_e$ đo từ cốt **±0.000 m** lên đỉnh mái **+{info.total_height_m:.2f} m** "
+            f"*(không cộng chiều dài cổ cột âm H_cổ = {_neck_h_wind:.2f} m dưới đất)*."
+        )
+    with _wc_info2:
+        if _rec_imp != info.importance_class:
+            if st.button("🔄 Đồng bộ γn theo Cấp CT", use_container_width=True, key=f"p2_sync_gn_{ver}"):
+                info.importance_class = _rec_imp
+                _invalidate_load_caches()
+                st.rerun()
 
     top_l, top_r = st.columns([1.25, 1.0])
     with top_l:
@@ -1434,6 +1504,8 @@ def render() -> None:
     ]
     active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p2_nav_{ver}")
 
+    inject_workflow_css()
+
     if active_tab == tab_labels[0]:
         _render_slab_loads_fragment(info, ver, layers)
     elif active_tab == tab_labels[1]:
@@ -1442,3 +1514,27 @@ def render() -> None:
         _render_wind_fragment(info, ver, layers)
     else:
         _render_load_transfer_fragment(info, ver, layers)
+
+    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 2 -> Mở khóa Bước 3 (3. Phân Tích FEM)
+    _p2_payload = build_step2_payload(info, layers)
+
+    def _on_step2_confirmed() -> None:
+        _get_cached_load_transfer_report(info, layers)
+
+    def _on_step2_invalidated(_inv_list: list) -> None:
+        _invalidate_load_caches()
+
+    render_confirm_and_nav_bar(
+        node_id="step2",
+        current_payload=_p2_payload,
+        confirm_label="Xác nhận Tải trọng & Đồng bộ sang Phân tích FEM",
+        next_label="Tiếp tục: 3. Phân Tích FEM",
+        prev_label="◀ Quay lại: 1. Thông Số",
+        dirty_warning_text=(
+            "⚠️ <b>Tải trọng (Sàn, Tường, Gió hoặc Phần ngầm) vừa thay đổi!</b> "
+            "Vui lòng nhấn lại nút <b>«Xác nhận Tải trọng & Đồng bộ sang Phân tích FEM»</b> "
+            "để đồng bộ dữ liệu trước khi sang Bước 3."
+        ),
+        on_confirm=_on_step2_confirmed,
+        on_invalidate_downstream=_on_step2_invalidated,
+    )

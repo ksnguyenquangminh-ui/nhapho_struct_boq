@@ -77,7 +77,7 @@ def test_strict_layer_separation_for_four_story_tabs():
     txt_stair = _annotation_texts(fig_stair)
     layers_stair = _trace_layers(fig_stair)
     assert "context_beam" in layers_stair and "context_slab" in layers_stair
-    assert "THANG-2VE" in txt_stair and "21 bậc" in txt_stair
+    assert ("THANG-2VE" in txt_stair or "Thang 2 vế" in txt_stair) and "21 bậc" in txt_stair
     assert "D1" not in txt_stair and "S1" not in txt_stair and "C1" not in txt_stair
 
 
