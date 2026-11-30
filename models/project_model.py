@@ -285,6 +285,7 @@ class SoilConfig:
     # Thông số Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) đồng bộ Tab 1 -> Tab 6
     tie_beam_enabled: bool = True
     tie_beam_placement: str = "Giằng móng (đỉnh đài/móng)"
+    tie_beam_directions: str = "Cả 2 phương (X & Y)"
     tie_beam_b_mm: int = 200
     tie_beam_h_mm: int = 350
     tie_beam_wall_load_kN_m: float = 0.0
@@ -1001,6 +1002,12 @@ def get_effective_tie_beam_dims(info: "ProjectInfo") -> Tuple[int, int]:
     return max(150, b_mm), max(200, h_mm)
 
 
+TIE_BEAM_DIRECTION_OPTIONS: List[str] = [
+    "Cả 2 phương (X & Y)",
+    "Chỉ phương ngang X",
+    "Chỉ phương dọc Y",
+]
+
 TIE_BEAM_PLACEMENT_OPTIONS: List[str] = [
     "Giằng móng (đỉnh đài/móng)",
     "Đà kiềng (cốt ±0.00)",
@@ -1040,9 +1047,20 @@ def get_tie_beam_role_meta(info: "ProjectInfo") -> Dict[str, Any]:
         plan_label = "Đà kiềng"
         level_desc = "Cốt nền Tầng 1 (±0.00m)"
 
+    raw_dir = str(getattr(soil, "tie_beam_directions", "") or "").strip() if soil is not None else ""
+    if raw_dir not in TIE_BEAM_DIRECTION_OPTIONS:
+        raw_dir = TIE_BEAM_DIRECTION_OPTIONS[0]
+    include_x = enabled and (raw_dir in ("Cả 2 phương (X & Y)", "Chỉ phương ngang X"))
+    include_y = enabled and (raw_dir in ("Cả 2 phương (X & Y)", "Chỉ phương dọc Y"))
+    if soil is not None and str(getattr(soil, "foundation_type", "")) == "Móng băng":
+        include_y = False
+
     return {
         "enabled": enabled,
         "placement": raw_place,
+        "directions": raw_dir,
+        "include_x": include_x,
+        "include_y": include_y,
         "has_foundation_tie": has_gm,
         "has_ground_tie": has_dk,
         "short_code": short_code,

@@ -2159,7 +2159,7 @@ def _render_foundation_workspace(
 
     # Cấu hình Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) đồng bộ cho Móng cọc ép, Móng đơn & Móng băng
     with st.container(border=True):
-        from models.project_model import TIE_BEAM_PLACEMENT_OPTIONS, get_tie_beam_role_meta
+        from models.project_model import TIE_BEAM_DIRECTION_OPTIONS, TIE_BEAM_PLACEMENT_OPTIONS, get_tie_beam_role_meta
 
         st.markdown("**🧱 Cấu hình Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) — đồng bộ FEM, Tự giải thép Bước 4, BOQ/BBS & 3D**")
         cur_place = str(getattr(soil, "tie_beam_placement", TIE_BEAM_PLACEMENT_OPTIONS[0]) or TIE_BEAM_PLACEMENT_OPTIONS[0])
@@ -2192,6 +2192,9 @@ def _render_foundation_workspace(
                     help="Khoảng cách từ mặt trên đài cọc/móng lên cốt ±0.00 Tầng 1.",
                 )
             )
+        cur_dir_tb = str(getattr(soil, "tie_beam_directions", TIE_BEAM_DIRECTION_OPTIONS[0]) or TIE_BEAM_DIRECTION_OPTIONS[0])
+        if cur_dir_tb not in TIE_BEAM_DIRECTION_OPTIONS:
+            cur_dir_tb = TIE_BEAM_DIRECTION_OPTIONS[0]
         with dk_c2:
             soil.tie_beam_placement = str(
                 st.selectbox(
@@ -2205,6 +2208,16 @@ def _render_foundation_workspace(
                         "• Đà kiềng (ĐK): nằm tại cốt nền Tầng 1 (±0.00) trên đỉnh cổ cột, chuyên đỡ tường xây tầng trệt.\n"
                         "• Cả hai: bố trí đủ Giằng móng nối đài ở -H_cổ và Đà kiềng đỡ tường ở ±0.00."
                     ),
+                )
+            )
+            soil.tie_beam_directions = str(
+                st.selectbox(
+                    "✍️ Phương bố trí giằng",
+                    TIE_BEAM_DIRECTION_OPTIONS,
+                    index=TIE_BEAM_DIRECTION_OPTIONS.index(cur_dir_tb),
+                    disabled=not soil.tie_beam_enabled,
+                    key=f"soil_dk_dir_{ver}",
+                    help="Chọn bố trí giằng 2 phương (X & Y), chỉ phương ngang X, hoặc chỉ phương dọc Y theo thiết kế thực tế.",
                 )
             )
         dk_b_opts = [150, 200, 220, 250, 300, 350]
@@ -2259,6 +2272,7 @@ def _render_foundation_workspace(
             soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
             soil.foundation_layout["tie_beam_label"] = _tb_meta["plan_label"]
             soil.foundation_layout["tie_beam_placement"] = _tb_meta["placement"]
+            soil.foundation_layout["tie_beam_directions"] = _tb_meta["directions"]
         _boq_s = st.session_state.get("boq_settings")
         if _boq_s is not None:
             _boq_s.tie_beam_b_mm = int(soil.tie_beam_b_mm)

@@ -333,7 +333,12 @@ def _design_beam_shear(
             note=f"V_max ({V_max_kN:.1f} kN) > 0.3·Rb·b·h0 ({q_crush_kN:.1f} kN): Tăng tiết diện dầm",
         )
 
-    options = [(6, 150), (8, 200), (8, 150), (8, 120), (8, 100), (10, 150), (10, 100)]
+    # TCVN 5574:2018 Mục 10.3.4: dầm cao h > 300 mm bắt buộc dùng cốt đai tối thiểu Ø8
+    options = (
+        [(8, 200), (8, 150), (8, 120), (8, 100), (10, 150), (10, 100)]
+        if h_mm > 300
+        else [(6, 150), (8, 200), (8, 150), (8, 120), (8, 100), (10, 150), (10, 100)]
+    )
     Mb_Nmm = 1.5 * Rbt_MPa * b_mm * (h0_mm ** 2)
 
     for d_sw, s_sup in options:

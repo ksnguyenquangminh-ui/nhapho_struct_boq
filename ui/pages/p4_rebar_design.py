@@ -1734,7 +1734,13 @@ def _render_foundation_subtab() -> None:
         dk_m1, dk_m2, dk_m3, dk_m4 = st.columns(4, gap="small")
         dk_m1.metric(f"🤖 Số đoạn {_tb_meta_p4['display_name']}", f"{len(_dk_fnd_list)} đoạn", f"Tiết diện {getattr(info.soil, 'tie_beam_b_mm', 200)}×{getattr(info.soil, 'tie_beam_h_mm', 350)} mm")
         dk_m2.metric("🤖 Trạng thái kiểm tra", "✅ 100% ĐẠT" if _dk_f_fail == 0 else f"❌ {_dk_f_fail} KHÔNG ĐẠT", "TCVN 5574:2018")
-        _max_m_dk = max((max(float(x.get("M_left_neg_kNm", 0.0)), float(x.get("M_mid_pos_kNm", 0.0)), float(x.get("M_right_neg_kNm", 0.0))) for x in _dk_fnd_list), default=0.0)
+        def _dk_m_vals(item):
+            ml = float((item.get("top_left") or {}).get("moment_kNm", item.get("M_left_neg_kNm", 0.0)) or 0.0)
+            mm = float((item.get("bot_mid") or {}).get("moment_kNm", item.get("M_mid_pos_kNm", 0.0)) or 0.0)
+            mr = float((item.get("top_right") or {}).get("moment_kNm", item.get("M_right_neg_kNm", 0.0)) or 0.0)
+            return ml, mm, mr
+
+        _max_m_dk = max((max(_dk_m_vals(x)) for x in _dk_fnd_list), default=0.0)
         _max_n_dk = max((float(x.get("N_tie_kN", 0.0) or 0.0) for x in _dk_fnd_list), default=0.0)
         dk_m3.metric("🤖 Mô-men max", f"{_max_m_dk:.1f} kNm", _tb_meta_p4["level_desc"])
         dk_m4.metric("🤖 Lực kéo giằng max", f"{_max_n_dk:.1f} kN", f"Cao cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m")
@@ -1747,7 +1753,7 @@ def _render_foundation_subtab() -> None:
                     "🤖 Trục": x.get("axis_label", ""),
                     "🤖 Nhịp L (m)": x["span_m"],
                     "🤖 b×h (mm)": f"{x['b_mm']}×{x['h_mm']}",
-                    "🤖 M⁻ gối / M⁺ nhịp (kNm)": f"{max(float(x.get('M_left_neg_kNm', 0)), float(x.get('M_right_neg_kNm', 0))):.1f} / {float(x.get('M_mid_pos_kNm', 0)):.1f}",
+                    "🤖 M⁻ gối / M⁺ nhịp (kNm)": f"{max(_dk_m_vals(x)[0], _dk_m_vals(x)[2]):.1f} / {_dk_m_vals(x)[1]:.1f}",
                     "🤖 N_giằng (kN)": f"{float(x.get('N_tie_kN', 0.0) or 0.0):.1f}",
                     "🤖 Thép gối trái": x["top_left"]["rebar_label"],
                     "🤖 Thép nhịp dưới": x["bot_mid"]["rebar_label"],
@@ -2186,6 +2192,10 @@ def design_neck_columns_and_tie_beams(
                         sec["As_prov_mm2"] = new_as
                         sec["rebar_label"] = new_lbl
 
+        d_dk["M_left_neg_kNm"] = round(float((d_dk.get("top_left") or {}).get("moment_kNm", m_left_des) or 0.0), 2)
+        d_dk["M_mid_pos_kNm"] = round(float((d_dk.get("bot_mid") or {}).get("moment_kNm", m_mid_des) or 0.0), 2)
+        d_dk["M_right_neg_kNm"] = round(float((d_dk.get("top_right") or {}).get("moment_kNm", m_right_des) or 0.0), 2)
+        d_dk["V_max_kN"] = round(float((d_dk.get("shear") or {}).get("V_max_kN", dk_env.V_max_kN) or 0.0), 2)
         d_dk["beam_type"] = tb_meta["display_name"]
         d_dk["tie_role_code"] = tb_meta["short_code"]
         d_dk["tie_placement"] = tb_meta["placement"]

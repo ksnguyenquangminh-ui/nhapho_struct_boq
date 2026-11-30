@@ -1,4 +1,4 @@
-﻿"""Giao diện Kiểm tra Lún cộng tầng (TCVN 9362:2012) & Móng lệch tâm biên / Đà kiềng gánh lệch tâm tại Bước 4."""
+"""Giao diện Kiểm tra Lún cộng tầng (TCVN 9362:2012) & Móng lệch tâm biên / Đà kiềng gánh lệch tâm tại Bước 4."""
 
 from typing import Any, Dict
 
@@ -93,11 +93,19 @@ def render_foundation_settlement_and_strap_panel(
     # 2. MÓNG LỆCH TÂM BIÊN RANH ĐẤT & THIẾT KẾ ĐÀ KIỀNG GÁNH LỆCH TÂM (STRAP BEAM)
     # ==========================================================================
     def_e, def_l_strap, e_reason = infer_default_edge_eccentricity_m(info, sel_f)
+    from models.project_model import get_effective_tie_beam_dims
+
+    _gm_b_def, _gm_h_def = get_effective_tie_beam_dims(info)
+    _b_opts_s = sorted({200, 220, 250, 300, 350, 400, int(_gm_b_def)})
+    _h_opts_s = sorted({350, 400, 450, 500, 550, 600, 700, 800, int(_gm_h_def)})
     with st.expander(
-        f"⚖️ Móng lệch tâm biên theo ranh đất & Thiết kế Đà kiềng gánh lệch tâm — Móng {fid} (gợi ý e = {def_e:.2f} m)",
+        f"⚖️ Kiểm toán Lệch tâm ranh đất trên Giằng móng ({_gm_b_def}×{_gm_h_def} mm) — Móng biên {fid} (gợi ý e = {def_e:.2f} m)",
         expanded=(def_e >= 0.25),
     ):
-        st.caption(f"📌 Nhận diện tự động: {e_reason}.")
+        st.caption(
+            f"📌 Nhận diện tự động: {e_reason}. "
+            "Đây là bước **kiểm toán bổ sung hiệu ứng lệch tâm ranh đất** ngay trên chính thanh Giằng móng đã khai báo của công trình (không phải thêm hệ dầm mới)."
+        )
         i1, i2, i3, i4 = st.columns(4, gap="small")
         with i1:
             e_in = st.number_input(
@@ -118,9 +126,9 @@ def render_foundation_settlement_and_strap_panel(
                 key=f"p4_strap_l_{fid}_{ver}",
             )
         with i3:
-            b_in = st.selectbox("✍️ Rộng đà kiềng b (mm)", [200, 220, 250, 300, 350, 400], index=2, key=f"p4_strap_b_{fid}_{ver}")
+            b_in = st.selectbox("✍️ Rộng giằng móng b (mm)", _b_opts_s, index=_b_opts_s.index(int(_gm_b_def)), key=f"p4_strap_b_{fid}_{ver}")
         with i4:
-            h_in = st.selectbox("✍️ Cao đà kiềng h (mm)", [350, 400, 450, 500, 550, 600, 700, 800], index=3, key=f"p4_strap_h_{fid}_{ver}")
+            h_in = st.selectbox("✍️ Cao giằng móng h (mm)", _h_opts_s, index=_h_opts_s.index(int(_gm_h_def)), key=f"p4_strap_h_{fid}_{ver}")
 
         if e_in <= 0.01:
             st.info("ℹ️ Độ lệch tâm `e = 0.00 m` (móng đặt đúng tâm). Tăng `e > 0` nếu cần kiểm tra dịch tâm móng tránh lấn ranh đất.")

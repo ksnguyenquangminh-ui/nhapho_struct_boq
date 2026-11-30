@@ -577,43 +577,89 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
 
             if _dx_list and _dy_list:
                 import plotly.graph_objects as _go_dr
+                _x_max_dr = max(
+                    full_res.drift_limit_mm * 1.25,
+                    max((d.ux_top_mm for d in _dx_list), default=0.0) * 1.12,
+                    max((d.ux_top_mm for d in _dy_list), default=0.0) * 1.12,
+                )
                 fig_dr = _go_dr.Figure()
+                fig_dr.add_vrect(
+                    x0=0.0,
+                    x1=full_res.drift_limit_mm,
+                    fillcolor="rgba(34, 197, 94, 0.08)",
+                    line_width=0,
+                    annotation_text="Vùng ĐẠT (u ≤ H/500)",
+                    annotation_position="bottom left",
+                    annotation_font=dict(size=10, color="#22C55E"),
+                )
+                fig_dr.add_vrect(
+                    x0=full_res.drift_limit_mm,
+                    x1=_x_max_dr,
+                    fillcolor="rgba(239, 68, 68, 0.08)",
+                    line_width=0,
+                    annotation_text="Vùng VƯỢT GIỚI HẠN",
+                    annotation_position="bottom right",
+                    annotation_font=dict(size=10, color="#EF4444"),
+                )
                 fig_dr.add_trace(
                     _go_dr.Scatter(
                         x=[0.0] + [d.ux_top_mm for d in _dx_list],
                         y=[0.0] + [d.elevation_m for d in _dx_list],
-                        mode="lines+markers",
-                        name="Phương X (Gió hông)",
-                        line=dict(color="#38BDF8", width=2.5),
-                        marker=dict(size=7),
+                        mode="lines+markers+text",
+                        name="Phương X — Gió thổi hông nhà (Khung ngang)",
+                        line=dict(color="#38BDF8", width=2.8),
+                        marker=dict(size=8),
+                        text=[""] + [f"{d.ux_top_mm:.1f}" for d in _dx_list],
+                        textposition="top right",
+                        textfont=dict(size=10, color="#38BDF8"),
                     )
                 )
                 fig_dr.add_trace(
                     _go_dr.Scatter(
                         x=[0.0] + [d.ux_top_mm for d in _dy_list],
                         y=[0.0] + [d.elevation_m for d in _dy_list],
-                        mode="lines+markers",
-                        name="Phương Y (Gió mặt tiền)",
-                        line=dict(color="#F59E0B", width=2.5),
-                        marker=dict(size=7),
+                        mode="lines+markers+text",
+                        name="Phương Y — Gió thổi mặt tiền (Khung dọc)",
+                        line=dict(color="#F59E0B", width=2.8),
+                        marker=dict(size=8),
+                        text=[""] + [f"{d.ux_top_mm:.1f}" for d in _dy_list],
+                        textposition="middle left",
+                        textfont=dict(size=10, color="#F59E0B"),
                     )
                 )
                 fig_dr.add_vline(
                     x=full_res.drift_limit_mm,
                     line_dash="dash",
                     line_color="#EF4444",
-                    annotation_text=f"Giới hạn H/500 = {full_res.drift_limit_mm:.1f} mm",
+                    line_width=2.0,
+                    annotation_text=f"Giới hạn [u] = H/500 = {full_res.drift_limit_mm:.1f} mm",
                     annotation_position="top left",
                 )
                 fig_dr.update_layout(
-                    title="Đường cong Chuyển vị ngang theo chiều cao công trình (SLS-WIND)",
-                    xaxis_title="Chuyển vị ngang uₓ (mm)",
-                    yaxis_title="Cao độ z (m)",
-                    height=310,
-                    margin=dict(l=45, r=25, t=42, b=36),
+                    title="Biểu đồ Kiểm tra Độ võng / Chuyển vị ngang đỉnh nhà theo chiều cao (Tổ hợp Gió tiêu chuẩn SLS-WIND)",
+                    xaxis_title="Chuyển vị ngang tích lũy uₓ (mm) — Càng nhỏ càng cứng",
+                    yaxis_title="Cao độ tầng z (m)",
+                    xaxis=dict(range=[0.0, _x_max_dr]),
+                    height=340,
+                    margin=dict(l=50, r=25, t=48, b=40),
                     legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
                 )
                 st.plotly_chart(fig_dr, use_container_width=True, key=f"p3_drift_curve_{ver}", config=_PLOTLY_CFG)
+
+                with st.expander("📖 Thuyết minh cơ sở tiêu chuẩn & cách đọc biểu đồ Chuyển vị ngang (SLS-WIND)", expanded=False):
+                    st.markdown(
+                        f"""
+**1. Ý nghĩa biểu đồ:** Biểu đồ mô tả độ nghiêng ngang tích lũy $u_x(z)$ của khung nhà dưới tác dụng của **tải trọng Gió tiêu chuẩn (TTGH Sử dụng — `SLS-WIND`)** từ chân công trình ($z = 0$) lên đỉnh mái ($H = {info.total_height_m:.2f}\\text{{ m}}$). Đường màu xanh là **Phương X (gió thổi vào mặt hông)**, đường màu cam là **Phương Y (gió thổi vào mặt tiền)**; đường đứt nét đỏ là ngưỡng cho phép $[u] = H/500 = {full_res.drift_limit_mm:.1f}\\text{{ mm}}$.
+
+**2. Căn cứ tiêu chuẩn áp dụng:**
+- **TCVN 2737:2023 (Mục 10 & Phụ lục E / Bảng E.1):** Xác định tải trọng gió tiêu chuẩn $W_k = W_{{3s,10}} \\cdot k(z_e) \\cdot c \\cdot G_f$ và giới hạn chuyển vị ngang đỉnh công trình khung BTCT không gây nứt tường xây ngăn chia:
+  - Chuyển vị ngang đỉnh toàn nhà: $u_{{\\max}} \\le [u] = \\frac{{H}}{{500}} = \\frac{{{info.total_height_m * 1000:.0f}}}{{500}} = {full_res.drift_limit_mm:.1f}\\text{{ mm}}$.
+  - Độ lệch tầng tương đối (inter-story drift): $\\Delta u_i = u_i - u_{{i-1}} \\le \\frac{{h_i}}{{300}}$.
+- **TCVN 5574:2018:** Độ cứng uốn $E_b I$ của cột/dầm khung trong phân tích chuyển vị ngang đàn hồi tuyến tính.
+
+**3. Lưu ý thực tế cho nhà phố:** Nếu Phương X (gió hông) vượt ngưỡng do bề rộng nhà nhỏ (1 nhịp khung), hãy kiểm tra **mức độ che chắn hông nhà** ở Bước 2 (nhà phố xây chen 2 bên được giảm tải gió hông) hoặc tăng chiều cao tiết diện cột theo phương X / bấm nút *Tự động tăng tiết diện* ở trên.
+                        """
+                    )
 
     tab_labels = [
         "📈 Biểu đồ Khung & Bao M-Q-N",
