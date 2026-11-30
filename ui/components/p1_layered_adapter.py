@@ -250,7 +250,13 @@ def build_subtab_payload(
             }
             for s in info.stories
         ]
-        return {"mat": mat_sig, "slab_draft": slab_draft, "story_slabs": story_slabs}
+        from ui.components.p1_ground_slab import get_or_sync_ground_slab
+        return {
+            "mat": mat_sig,
+            "ground_slab": get_or_sync_ground_slab(info),
+            "slab_draft": slab_draft,
+            "story_slabs": story_slabs,
+        }
 
     if subtab_id == "stair":
         sw = info.stairwell
@@ -294,4 +300,5 @@ def build_subtab_payload(
         "draft": {el.uid: draft.get(el.uid) for el in all_detailed},
         "sub_v2": sub_cfg.to_dict(),
         "stair_enabled": bool(info.stairwell.enabled),
+        "ground_slab": getattr(info.soil, "foundation_layout", {}).get("ground_floor_slab") if isinstance(getattr(info.soil, "foundation_layout", None), dict) else None,
     }

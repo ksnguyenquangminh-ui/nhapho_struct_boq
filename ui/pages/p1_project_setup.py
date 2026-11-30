@@ -2336,14 +2336,29 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     story_names = [s.name for s in info.stories]
     _forced_st = st.session_state.pop("_p1_force_story_idx", None)
 
-    # Bộ chọn tầng / đợt cột RIÊNG cho từng tab (Cột, Dầm, Sàn, Cầu thang) — BỎ bộ chọn chung & BỎ Tầng 1 Đà kiềng khỏi Dầm
+    # Bộ chọn tầng / đợt cột RIÊNG cho từng tab (Cột, Dầm, Sàn, Cầu thang)
+    # Riêng Tab Sàn gồm đầy đủ: Sàn Tầng 1 (-1), Sàn Tầng 2 (0), Sàn Tầng 3 (1), ..., Sàn Tầng Mái (N-1)
+    from ui.components.p1_ground_slab import (
+        calc_ground_slab_stats,
+        get_or_sync_ground_slab,
+        plot_ground_slab_plan_2d,
+        render_ground_slab_editor,
+    )
+
+    def _fmt_slab_floor_name(idx_val: int) -> str:
+        if idx_val == -1:
+            return "Sàn Tầng 1"
+        return f"Sàn {get_story_slab_level_name(info.stories, idx_val)}"
+
     _per_tab_story_key = f"p1_story_sel_{active_sub_id}_{ver}"
-    if _forced_st is not None and 0 <= int(_forced_st) < len(story_names):
+    _valid_opts = ([-1] + list(range(len(story_names)))) if active_sub_id == "slab" else list(range(len(story_names)))
+    if _forced_st is not None and int(_forced_st) in _valid_opts:
         st.session_state[_per_tab_story_key] = int(_forced_st)
-    elif _per_tab_story_key not in st.session_state or not (0 <= int(st.session_state[_per_tab_story_key]) < len(story_names)):
-        st.session_state[_per_tab_story_key] = 0
+    elif _per_tab_story_key not in st.session_state or int(st.session_state[_per_tab_story_key]) not in _valid_opts:
+        st.session_state[_per_tab_story_key] = _valid_opts[0]
 
     k_ecc = float(st.session_state.get("prelim_k_ecc", 1.25))
+    is_ground_floor_slab = False
 
     if active_sub_id in ("col", "beam", "slab", "stair"):
         _sel_bar = st.columns([1.45, 1.05, 0.75, 1.35, 0.45] if active_sub_id == "col" else [1.65, 1.25, 0.85], gap="small")
@@ -2353,33 +2368,35 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 _fmt_fn = lambda i: f"Đợt cột {story_names[i]} (H={info.stories[i].height_m}m)"
             elif active_sub_id == "beam":
                 _sel_lbl = "✍️ Chọn tầng thiết kế Dầm (Tầng 2 → Tầng Mái):"
-                _fmt_fn = lambda i: f"Hệ Dầm — {get_story_slab_level_name(info.stories, i)} ({story_names[i]})"
+                _fmt_fn = lambda i: f"Dầm {get_story_slab_level_name(info.stories, i)}"
             elif active_sub_id == "slab":
-                _sel_lbl = "✍️ Chọn tầng thiết kế Sàn (Tầng 2 → Tầng Mái):"
-                _fmt_fn = lambda i: f"Ô Sàn — {get_story_slab_level_name(info.stories, i)} ({story_names[i]})"
+                _sel_lbl = "✍️ Chọn tầng thiết kế Sàn (Sàn Tầng 1 → Sàn Tầng Mái):"
+                _fmt_fn = _fmt_slab_floor_name
             else:
                 _sel_lbl = "✍️ Chọn tầng xem mặt bằng Cầu thang:"
-                _fmt_fn = lambda i: f"{get_story_slab_level_name(info.stories, i)} ({story_names[i]})"
+                _fmt_fn = lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)}"
 
-            sel_s_idx = int(
+            raw_tab_sel = int(
                 st.selectbox(
                     _sel_lbl,
-                    list(range(len(story_names))),
+                    _valid_opts,
                     format_func=_fmt_fn,
                     key=_per_tab_story_key,
                 )
             )
+        is_ground_floor_slab = (active_sub_id == "slab" and raw_tab_sel == -1)
+        sel_s_idx = 0 if is_ground_floor_slab else raw_tab_sel
         story = info.stories[sel_s_idx]
-        slab_lvl_lbl = get_story_slab_level_name(info.stories, sel_s_idx)
+        slab_lvl_lbl = "Sàn Tầng 1" if is_ground_floor_slab else _fmt_slab_floor_name(sel_s_idx)
 
         with _sel_bar[1]:
-            copy_src_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
+            copy_src_opts = [i for i in _valid_opts if i != raw_tab_sel]
             src_idx = (
                 st.selectbox(
                     "✍️ Chép thông số từ tầng:",
                     copy_src_opts,
-                    format_func=lambda i: f"{get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
-                    key=f"copy_src_{active_sub_id}_{ver}_{sel_s_idx}",
+                    format_func=_fmt_fn,
+                    key=f"copy_src_{active_sub_id}_{ver}_{raw_tab_sel}",
                 )
                 if copy_src_opts
                 else None
@@ -2388,42 +2405,72 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             bc_a, bc_b = st.columns(2, gap="small")
             with bc_a:
-                if src_idx is not None and st.button("📋", help="Chép cấu kiện từ tầng đã chọn sang tầng này", use_container_width=True, key=f"btn_copy_{active_sub_id}_{ver}_{sel_s_idx}"):
-                    src_s = info.stories[src_idx]
-                    if active_sub_id == "col":
-                        story.column_sections = copy.deepcopy(src_s.column_sections)
-                    elif active_sub_id == "beam":
-                        story.beams = copy.deepcopy(src_s.beams)
-                    elif active_sub_id == "slab":
-                        story.bay_modes = copy.deepcopy(src_s.bay_modes)
-                        story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
-                        story.bay_loads = copy.deepcopy(src_s.bay_loads)
-                        story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
-                        story.front_cantilever_m = src_s.front_cantilever_m
-                        story.rear_cantilever_m = src_s.rear_cantilever_m
-                        story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
-                        story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
+                if src_idx is not None and st.button("📋", help="Chép cấu kiện từ tầng đã chọn sang tầng này", use_container_width=True, key=f"btn_copy_{active_sub_id}_{ver}_{raw_tab_sel}"):
+                    if active_sub_id == "slab" and is_ground_floor_slab:
+                        # Chép từ tầng trên (0..N-1) xuống Sàn Tầng 1
+                        gcfg = get_or_sync_ground_slab(info)
+                        src_s = info.stories[src_idx]
+                        for kb, h_v in src_s.bay_thickness_mm.items():
+                            if kb in gcfg["bay_thickness_mm"]:
+                                gcfg["bay_thickness_mm"][kb] = int(h_v)
+                        for kb, m_v in src_s.bay_modes.items():
+                            if kb in gcfg["bay_modes"]:
+                                gcfg["bay_modes"][kb] = "Trống" if m_v == "Trống" else "Sàn chính"
+                        st.session_state[f"gslab_ed_rev_{ver}"] = int(st.session_state.get(f"gslab_ed_rev_{ver}", 0)) + 1
+                        st.session_state.tab4_flash = f"Đã chép thông số từ {_fmt_slab_floor_name(src_idx)} sang Sàn Tầng 1."
+                    elif active_sub_id == "slab" and src_idx == -1:
+                        # Chép từ Sàn Tầng 1 lên tầng trên
+                        gcfg = get_or_sync_ground_slab(info)
+                        for kb, h_v in gcfg["bay_thickness_mm"].items():
+                            if kb in story.bay_thickness_mm:
+                                story.bay_thickness_mm[kb] = int(h_v)
+                        for kb, m_v in gcfg["bay_modes"].items():
+                            if kb in story.bay_modes:
+                                story.bay_modes[kb] = "Trống" if m_v == "Trống" else "Sàn chính"
+                        st.session_state.tab4_flash = f"Đã chép thông số từ Sàn Tầng 1 sang {slab_lvl_lbl}."
                     else:
-                        story.bay_modes = copy.deepcopy(src_s.bay_modes)
-                        story.beams = copy.deepcopy(src_s.beams)
+                        src_s = info.stories[src_idx]
+                        if active_sub_id == "col":
+                            story.column_sections = copy.deepcopy(src_s.column_sections)
+                        elif active_sub_id == "beam":
+                            story.beams = copy.deepcopy(src_s.beams)
+                        elif active_sub_id == "slab":
+                            story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                            story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
+                            story.bay_loads = copy.deepcopy(src_s.bay_loads)
+                            story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
+                            story.front_cantilever_m = src_s.front_cantilever_m
+                            story.rear_cantilever_m = src_s.rear_cantilever_m
+                            story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
+                            story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
+                        else:
+                            story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                            story.beams = copy.deepcopy(src_s.beams)
+                        st.session_state.tab4_flash = f"Đã chép thông số từ {_fmt_fn(src_idx)} sang {_fmt_fn(raw_tab_sel)}."
                     info.ensure_story_layouts()
                     _invalidate_prelim_cache()
                     st.session_state.layout_rev = lrev + 1
-                    st.session_state.tab4_flash = f"Đã chép thông số từ {src_s.name} sang {story.name}."
                     st.rerun()
             with bc_b:
-                if st.button("🔄", help="Khôi phục mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_{active_sub_id}_{ver}_{sel_s_idx}"):
-                    preset = "roof" if story.is_roof else "typical"
-                    if active_sub_id == "beam":
-                        story.beams = generate_default_story_beams(info.grid, info.preliminary)
-                    elif active_sub_id == "slab":
-                        story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
-                        story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                if st.button("🔄", help="Khôi phục mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_{active_sub_id}_{ver}_{raw_tab_sel}"):
+                    if active_sub_id == "slab" and is_ground_floor_slab:
+                        gcfg = get_or_sync_ground_slab(info)
+                        for kb in list(gcfg["bay_modes"].keys()):
+                            gcfg["bay_modes"][kb] = "Sàn chính"
+                            gcfg["bay_thickness_mm"][kb] = 100
+                        st.session_state[f"gslab_ed_rev_{ver}"] = int(st.session_state.get(f"gslab_ed_rev_{ver}", 0)) + 1
                     else:
-                        story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
-                        story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
-                        story.beams = generate_default_story_beams(info.grid, info.preliminary)
-                        story.walls = generate_default_walls(info.grid, preset=preset)
+                        preset = "roof" if story.is_roof else "typical"
+                        if active_sub_id == "beam":
+                            story.beams = generate_default_story_beams(info.grid, info.preliminary)
+                        elif active_sub_id == "slab":
+                            story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
+                            story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                        else:
+                            story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
+                            story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                            story.beams = generate_default_story_beams(info.grid, info.preliminary)
+                            story.walls = generate_default_walls(info.grid, preset=preset)
                     info.ensure_story_layouts()
                     _invalidate_prelim_cache()
                     st.session_state.layout_rev = lrev + 1
@@ -2692,7 +2739,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             st.session_state.layout_rev = lrev + 1
                             st.rerun()
 
-            # --- SUB 2: SÀN & BAN CÔNG ---
+            # --- SUB 2: SÀN (SÀN TẦNG 1 -> SÀN TẦNG MÁI) ---
+            elif active_sub == sub_opts[1] and is_ground_floor_slab:
+                render_ground_slab_editor(info, ver)
             elif active_sub == sub_opts[1]:
                 cur_hl_cants = set(st.session_state[hl_c_key])
                 h_slab_opts = _build_str_options(
@@ -3113,21 +3162,26 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     "stair": f"Bản vẽ Định vị Cầu thang — {slab_lvl_lbl} (Khung dầm/sàn nền mờ, chỉ thông số thang)",
                 }
                 render_zone_header(_plan_titles.get(active_sub_id, "Bản vẽ Mặt bằng 2D tách lớp"), "auto")
-                fig_layered = build_layered_plan_for_subtab(
-                    info=info,
-                    story_index=sel_s_idx,
-                    subtab_id=active_sub_id,
-                    floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
-                    pv_beam_dims=pv_beam_dims,
-                    pv_col_dims=pv_col_dims,
-                    pv_bay_h=pv_bay_h,
-                    pv_cant_h=pv_cant_h,
-                    height=580,
-                )
+                if active_sub_id == "slab" and is_ground_floor_slab:
+                    fig_layered = plot_ground_slab_plan_2d(info, height=580)
+                    _plan_chart_key = f"layered_plan_slab_g1_{ver}"
+                else:
+                    fig_layered = build_layered_plan_for_subtab(
+                        info=info,
+                        story_index=sel_s_idx,
+                        subtab_id=active_sub_id,
+                        floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
+                        pv_beam_dims=pv_beam_dims,
+                        pv_col_dims=pv_col_dims,
+                        pv_bay_h=pv_bay_h,
+                        pv_cant_h=pv_cant_h,
+                        height=580,
+                    )
+                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
                 st.plotly_chart(
                     fig_layered,
                     use_container_width=True,
-                    key=f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}",
+                    key=_plan_chart_key,
                     config=_PLOTLY_CFG,
                 )
                 if active_sub_id == "beam":
@@ -3139,7 +3193,14 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         "*(Giằng móng & Đà kiềng tầng 1 được thiết lập riêng tại tab **Phần ngầm**).*"
                     )
                 elif active_sub_id == "slab":
-                    st.info(f"🤖 **Ô Sàn {slab_lvl_lbl}:** Diện tích sàn thực = **{info.get_story_area_m2(story)} m²**.")
+                    if is_ground_floor_slab:
+                        _gs = calc_ground_slab_stats(info)
+                        st.info(
+                            f"🤖 **Sàn Tầng 1 (Cốt ±0.000):** Diện tích sàn = **{_gs['area_m2']} m²** "
+                            f"({_gs['active_bays']} ô sàn) • Khối lượng BT ước tính = **{_gs['concrete_m3']} m³**."
+                        )
+                    else:
+                        st.info(f"🤖 **{slab_lvl_lbl}:** Diện tích sàn thực = **{info.get_story_area_m2(story)} m²**.")
                 elif active_sub_id == "col":
                     st.info(f"🤖 **Đợt cột {story.name}:** Chiều cao tầng H = **{story.height_m} m** • Số trục cột = **{len(info.grid.x_labels) * len(info.grid.y_labels)} cột**.")
 
