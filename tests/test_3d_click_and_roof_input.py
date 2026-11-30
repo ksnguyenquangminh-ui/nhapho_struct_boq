@@ -57,7 +57,7 @@ def test_interactive_3d_html_contains_plotly_click_and_element_catalog():
     info.ensure_story_layouts(force_reset=True)
     fig, catalog = build_building_3d_model_with_catalog(info)
     html = build_interactive_3d_html(fig, catalog, dark_bg=True, chart_height=530)
-    assert "plotly_click" in html
+    assert "THREE.Raycaster" in html
     assert "Thông tin chi tiết cấu kiện" in html
     assert "Sàn nền Tầng 1" in html
     assert "Tầng Mái" in html

@@ -1,4 +1,4 @@
-﻿"""Trình xem Mô hình Kết cấu 3D (BIM-lite Plotly Mesh3d) siêu mượt 60 FPS — xoay 360° & Click trực tiếp cấu kiện xem thông tin."""
+﻿"""Trình xem Mô hình Kết cấu 3D (BIM-lite Three.js WebGL 60 FPS) — xoay 360°, Cos cao độ & Click trực tiếp cấu kiện xem thông tin."""
 
 import json
 import math
@@ -41,7 +41,7 @@ def _append_hex8(
     zs_l: List[float],
     uid: str,
 ) -> None:
-    """Thêm 1 khối 8 đỉnh (12 tam giác) vào bộ đệm gộp + gắn ánh xạ uid (O(1) khi click)."""
+    """Thêm 1 khối 8 đỉnh (12 tam giác) vào bộ đệm gộp + gắn ánh xạ uid."""
     vx, vy, vz, ii, jj, kk, uids = buf
     base = len(vx)
     vx.extend(round(v, 3) for v in xs_l)
@@ -82,6 +82,26 @@ def _append_box(
     _append_hex8(buf, ex, ey, ez, xs_l, ys_l, zs_l, uid)
 
 
+def _make_ramp_verts(
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    z_start: float,
+    z_end: float,
+    thickness: float,
+    slope_axis: str,
+) -> Optional[Tuple[List[float], List[float], List[float]]]:
+    if x1 <= x0 + 1e-4 or y1 <= y0 + 1e-4:
+        return None
+    xs_l = [round(v, 3) for v in (x0, x1, x1, x0, x0, x1, x1, x0)]
+    ys_l = [round(v, 3) for v in (y0, y0, y1, y1, y0, y0, y1, y1)]
+    t = max(0.08, float(thickness))
+    zs_top = [z_start, z_start, z_end, z_end] if slope_axis == "Y" else [z_start, z_end, z_end, z_start]
+    zs_l = [round(z - t, 3) for z in zs_top] + [round(z, 3) for z in zs_top]
+    return xs_l, ys_l, zs_l
+
+
 def _append_ramp(
     buf: Tuple[List[float], List[float], List[float], List[int], List[int], List[int], List[str]],
     ex: Optional[List[Optional[float]]],
@@ -96,21 +116,14 @@ def _append_ramp(
     thickness: float,
     slope_axis: str,
     uid: str = "",
-) -> None:
-    """Thêm 1 bản thang nghiêng BTCT (chỉ 1 khối 8 đỉnh thay vì hàng chục bậc rời -> giảm 77% tam giác)."""
-    if x1 <= x0 + 1e-4 or y1 <= y0 + 1e-4:
-        return
-    xs_l = [x0, x1, x1, x0, x0, x1, x1, x0]
-    ys_l = [y0, y0, y1, y1, y0, y0, y1, y1]
-    t = max(0.08, float(thickness))
-    if slope_axis == "Y":
-        # y0 -> z_start, y1 -> z_end
-        zs_top = [z_start, z_start, z_end, z_end]
-    else:
-        # x0 -> z_start, x1 -> z_end
-        zs_top = [z_start, z_end, z_end, z_start]
-    zs_l = [z - t for z in zs_top] + zs_top
+) -> Optional[Dict[str, List[float]]]:
+    """Thêm 1 bản thang nghiêng BTCT (1 khối 8 đỉnh) và trả về tọa độ đỉnh cho Three.js."""
+    verts = _make_ramp_verts(x0, y0, x1, y1, z_start, z_end, thickness, slope_axis)
+    if verts is None:
+        return None
+    xs_l, ys_l, zs_l = verts
     _append_hex8(buf, ex, ey, ez, xs_l, ys_l, zs_l, uid)
+    return {"x": xs_l, "y": ys_l, "z": zs_l}
 
 
 def _make_mesh_trace(
@@ -153,36 +166,49 @@ def _register_element(
     material: str,
     note: str,
     bbox: Tuple[float, float, float, float, float, float],
+    boxes: Optional[List[Tuple[float, float, float, float, float, float]]] = None,
+    ramps: Optional[List[Dict[str, List[float]]]] = None,
+    piles: Optional[List[Tuple[float, float, float, float, float, float]]] = None,
 ) -> None:
     x0, y0, z0, x1, y1, z1 = bbox
-    catalog.append(
-        {
-            "uid": uid,
-            "group": group,
-            "name": name,
-            "category": category,
-            "dimensions": dimensions,
-            "location": location,
-            "level": level,
-            "material": material,
-            "note": note,
-            "cx": round(0.5 * (x0 + x1), 3),
-            "cy": round(0.5 * (y0 + y1), 3),
-            "cz": round(0.5 * (z0 + z1), 3),
-            "bbox": (round(x0, 3), round(y0, 3), round(z0, 3), round(x1, 3), round(y1, 3), round(z1, 3)),
-        }
-    )
+    rec: Dict[str, Any] = {
+        "uid": uid,
+        "group": group,
+        "name": name,
+        "category": category,
+        "dimensions": dimensions,
+        "location": location,
+        "level": level,
+        "material": material,
+        "note": note,
+        "cx": round(0.5 * (x0 + x1), 3),
+        "cy": round(0.5 * (y0 + y1), 3),
+        "cz": round(0.5 * (z0 + z1), 3),
+        "bbox": [round(x0, 3), round(y0, 3), round(z0, 3), round(x1, 3), round(y1, 3), round(z1, 3)],
+    }
+    if boxes is not None:
+        rec["boxes"] = [[round(v, 3) for v in b] for b in boxes]
+    if ramps:
+        rec["ramps"] = ramps
+    if piles:
+        rec["piles"] = [[round(v, 3) for v in p] for p in piles]
+    catalog.append(rec)
 
 
 def find_clicked_3d_element(
     catalog: List[Dict[str, Any]],
     selection_point: Dict[str, Any],
 ) -> Optional[Dict[str, Any]]:
-    """Ánh xạ điểm vừa click trên biểu đồ Plotly 3D về đúng cấu kiện trong danh mục."""
+    """Ánh xạ điểm vừa click trên biểu đồ 3D về đúng cấu kiện trong danh mục."""
     if not catalog or not isinstance(selection_point, dict):
         return None
 
-    # 1. Tra O(1) trực tiếp từ boxUids + chỉ số đỉnh (i hoặc pointNumber) của Mesh3d
+    uid_direct = selection_point.get("uid")
+    if isinstance(uid_direct, str) and uid_direct:
+        for el in catalog:
+            if el["uid"] == uid_direct:
+                return el
+
     box_uids = selection_point.get("boxUids")
     vert_idx = selection_point.get("i")
     if vert_idx is None:
@@ -195,7 +221,6 @@ def find_clicked_3d_element(
                 if el["uid"] == target_uid:
                     return el
 
-    # 2. Tra từ customdata (chấm tâm cấu kiện)
     cd = selection_point.get("customdata")
     if isinstance(cd, (list, tuple)) and cd:
         cd = cd[0]
@@ -208,7 +233,6 @@ def find_clicked_3d_element(
             if el["uid"] == cd:
                 return el
 
-    # 3. Dự phòng dò theo tọa độ (x, y, z)
     px = selection_point.get("x")
     py = selection_point.get("y")
     pz = selection_point.get("z")
@@ -247,7 +271,7 @@ def find_clicked_3d_element(
     return best_el if best_d <= max_d else None
 
 
-def build_building_3d_model_with_catalog(
+def _build_scene_core(
     info: ProjectInfo,
     show_slabs: bool = True,
     show_beams: bool = True,
@@ -260,8 +284,8 @@ def build_building_3d_model_with_catalog(
     dark_bg: bool = True,
     height: int = 530,
     selected_uid: Optional[str] = None,
-) -> Tuple[go.Figure, List[Dict[str, Any]]]:
-    """Dựng mô hình kết cấu 3D nhẹ (WebGL tối ưu FPS) kèm danh mục cấu kiện & ánh xạ click O(1)."""
+) -> Tuple[go.Figure, List[Dict[str, Any]], Dict[str, Any]]:
+    """Dựng đồng bộ dữ liệu hình học BIM (cho cả Three.js WebGL siêu mượt và Plotly tương thích ngược)."""
     info.ensure_story_layouts()
     xs = info.grid.x_coords_m
     ys = info.grid.y_coords_m
@@ -501,6 +525,7 @@ def build_building_3d_model_with_catalog(
                             material=mat_slab,
                             note=f"Trạng thái: {mode} • Công năng tầng: {st_cfg.usage}.",
                             bbox=(bx0, by0, z_top - hs, bx1, by1, z_top),
+                            boxes=drawn_boxes if len(drawn_boxes) > 1 else None,
                         )
 
             fc = max(0.0, float(st_cfg.front_cantilever_m))
@@ -542,7 +567,7 @@ def build_building_3d_model_with_catalog(
                     bbox=bb,
                 )
 
-    # 4. BẢN CẦU THANG BỘ 2 VẾ (3 khối bản nghiêng + chiếu nghỉ/tầng — nhẹ & sắc nét)
+    # 4. BẢN CẦU THANG BỘ 2 VẾ (2 bản thang nghiêng + 1 chiếu nghỉ / tầng)
     if show_stairs and info.stairwell.enabled:
         sw = info.stairwell
         waist_m = max(0.12, float(getattr(sw, "waist_mm", 140) or 140) / 1000.0)
@@ -557,20 +582,34 @@ def build_building_3d_model_with_catalog(
             if lx_s <= 0.4 or ly_s <= 0.4:
                 continue
             uid = f"STAIR-S{s_idx + 1}"
+            land_boxes: List[Tuple[float, float, float, float, float, float]] = []
+            ramps_list: List[Dict[str, List[float]]] = []
             if str(sw.span_direction).upper() == "Y":
                 land_l = min(0.32 * ly_s, 1.1)
                 y_land = sy1 - land_l
                 xm = 0.5 * (sx0 + sx1)
-                _append_box(st_buf, ex, ey, ez, sx0, y_land, z_mid - waist_m, sx1, sy1, z_mid, uid=uid)
-                _append_ramp(st_buf, ex, ey, ez, sx0, sy0, xm - 0.03, y_land, z0, z_mid, waist_m, "Y", uid=uid)
-                _append_ramp(st_buf, ex, ey, ez, xm + 0.03, sy0, sx1, y_land, z1, z_mid, waist_m, "Y", uid=uid)
+                lb = (sx0, y_land, z_mid - waist_m, sx1, sy1, z_mid)
+                _append_box(st_buf, ex, ey, ez, *lb, uid=uid)
+                land_boxes.append(lb)
+                r1 = _append_ramp(st_buf, ex, ey, ez, sx0, sy0, xm - 0.03, y_land, z0, z_mid, waist_m, "Y", uid=uid)
+                r2 = _append_ramp(st_buf, ex, ey, ez, xm + 0.03, sy0, sx1, y_land, z1, z_mid, waist_m, "Y", uid=uid)
+                if r1:
+                    ramps_list.append(r1)
+                if r2:
+                    ramps_list.append(r2)
             else:
                 land_l = min(0.32 * lx_s, 1.1)
                 x_land = sx1 - land_l
                 ym = 0.5 * (sy0 + sy1)
-                _append_box(st_buf, ex, ey, ez, x_land, sy0, z_mid - waist_m, sx1, sy1, z_mid, uid=uid)
-                _append_ramp(st_buf, ex, ey, ez, sx0, sy0, x_land, ym - 0.03, z0, z_mid, waist_m, "X", uid=uid)
-                _append_ramp(st_buf, ex, ey, ez, sx0, ym + 0.03, x_land, sy1, z1, z_mid, waist_m, "X", uid=uid)
+                lb = (x_land, sy0, z_mid - waist_m, sx1, sy1, z_mid)
+                _append_box(st_buf, ex, ey, ez, *lb, uid=uid)
+                land_boxes.append(lb)
+                r1 = _append_ramp(st_buf, ex, ey, ez, sx0, sy0, x_land, ym - 0.03, z0, z_mid, waist_m, "X", uid=uid)
+                r2 = _append_ramp(st_buf, ex, ey, ez, sx0, ym + 0.03, x_land, sy1, z1, z_mid, waist_m, "X", uid=uid)
+                if r1:
+                    ramps_list.append(r1)
+                if r2:
+                    ramps_list.append(r2)
 
             scope_txt = get_story_scope_note(info.stories, s_idx)
             _register_element(
@@ -585,6 +624,8 @@ def build_building_3d_model_with_catalog(
                 material=mat_slab,
                 note=f"Bề rộng vế {sw.flight_width_m:.2f} m • Chiếu nghỉ {sw.landing_width_m:.2f} m.",
                 bbox=(sx0, sy0, z0, sx1, sy1, z1),
+                boxes=land_boxes,
+                ramps=ramps_list,
             )
 
     # 5. HỆ MÓNG & CỌC ÉP
@@ -616,6 +657,14 @@ def build_building_3d_model_with_catalog(
                     uid = f"FND-{ax}"
                     bb = (x - fl / 2.0, y - fb / 2.0, z_bot_f, x + fl / 2.0, y + fb / 2.0, z_top_f)
                     _append_box(f_buf, ex, ey, ez, *bb, uid=uid)
+                    pile_boxes: List[Tuple[float, float, float, float, float, float]] = []
+                    if ftype == "Móng cọc ép":
+                        dp = max(0.20, (info.soil.pile_section_mm or 250) / 1000.0)
+                        p_vis_len = min(3.2, max(2.0, float(getattr(info.soil, "pile_length_m", 12.0)) * 0.22))
+                        for dx_p in (-0.38, 0.38):
+                            pb = (x + dx_p - dp / 2.0, y - dp / 2.0, z_bot_f - p_vis_len, x + dx_p + dp / 2.0, y + dp / 2.0, z_bot_f)
+                            _append_box(p_buf, ex, ey, ez, *pb, uid=uid)
+                            pile_boxes.append(pb)
                     pile_note = (
                         f"Đài cọc ép BTCT tiết diện cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm} mm, L_cọc ≈ {getattr(info.soil, 'pile_length_m', 12.0):.1f} m."
                         if ftype == "Móng cọc ép"
@@ -633,14 +682,65 @@ def build_building_3d_model_with_catalog(
                         material=mat_fnd,
                         note=pile_note,
                         bbox=bb,
+                        piles=pile_boxes or None,
                     )
-                    if ftype == "Móng cọc ép":
-                        dp = max(0.20, (info.soil.pile_section_mm or 250) / 1000.0)
-                        p_vis_len = min(3.2, max(2.0, float(getattr(info.soil, "pile_length_m", 12.0)) * 0.22))
-                        for dx_p in (-0.38, 0.38):
-                            _append_box(p_buf, ex, ey, ez, x + dx_p - dp / 2.0, y - dp / 2.0, z_bot_f - p_vis_len, x + dx_p + dp / 2.0, y + dp / 2.0, z_bot_f, uid=uid)
 
-    # Khối đặc dùng opacity=1.0 để GPU bỏ qua bước depth-peeling nặng -> tăng FPS rõ rệt
+    # 6. COS TÊN TẦNG, CAO ĐỘ TỪNG TẦNG & NHÃN LƯỚI TRỤC
+    levels_info: List[Tuple[float, str, str]] = []
+    if neck_h_m > 1e-4:
+        levels_info.append(
+            (
+                -neck_h_m,
+                f"Cổ móng (-{neck_h_m:.2f}m)",
+                f"Chân Cổ móng / Mặt móng | Cao độ: -{neck_h_m:.2f} m | H_cổ = {neck_h_m:.2f} m (Móng → {first_st_name})",
+            )
+        )
+    levels_info.append(
+        (
+            0.0,
+            f"Cốt ±0.00 ({first_st_name} / ĐK)",
+            f"Cốt nền ±0.00 m | Đỉnh Cổ móng, Đà kiềng & Sàn nền {first_st_name}",
+        )
+    )
+    for s_idx, st_cfg in enumerate(info.stories):
+        zv = z_levels[s_idx + 1]
+        scope_txt = get_story_scope_note(info.stories, s_idx)
+        slab_lvl = get_story_slab_level_name(info.stories, s_idx)
+        lbl_3d = f"{slab_lvl} (+{zv:.2f}m)"
+        hov_3d = f"{slab_lvl} (Đỉnh {st_cfg.name} • {scope_txt}) | Chiều cao H = {st_cfg.height_m:.2f} m | Cao độ: +{zv:.2f} m"
+        levels_info.append((zv, lbl_3d, hov_3d))
+
+    front_ext = max([0.0] + [float(s.front_cantilever_m) for s in info.stories])
+    neck_ttl = f" | Cổ móng={neck_h_m:.2f}m" if neck_h_m > 1e-4 else ""
+    title_plain = f"Mô hình Kết cấu 3D (BIM-lite) — {info.project_name} ({info.num_stories} tầng + Tầng Mái, H={info.total_height_m:.2f}m{neck_ttl})"
+
+    scene_payload: Dict[str, Any] = {
+        "title": title_plain,
+        "ftype": ftype,
+        "first_st_name": first_st_name,
+        "neck_h_m": neck_h_m,
+        "max_x": round(max_x, 3),
+        "max_y": round(max_y, 3),
+        "max_z": round(z_levels[-1], 3),
+        "min_z": round(z_bot_f - (2.6 if ftype == "Móng cọc ép" else 0.0), 3),
+        "front_ext": round(front_ext, 3),
+        "xs": [round(v, 3) for v in xs],
+        "ys": [round(v, 3) for v in ys],
+        "x_labels": list(info.grid.x_labels),
+        "y_labels": list(info.grid.y_labels),
+        "levels": [
+            {
+                "z": round(z, 3),
+                "label": lbl,
+                "detail": hov,
+                "is_datum": abs(z) < 1e-4,
+                "is_neck": z < -1e-4,
+            }
+            for z, lbl, hov in levels_info
+        ],
+    }
+
+    # Dựng Plotly Figure (tương thích ngược với các test / xuất tĩnh)
     fig = go.Figure()
     traces = [
         _make_mesh_trace(c_buf, "#22D3EE" if dark_bg else "#0284C7", 1.0, "Cột BTCT (Phần thân)", group="col"),
@@ -660,14 +760,9 @@ def build_building_3d_model_with_catalog(
     if show_wireframe and ex:
         fig.add_trace(
             go.Scatter3d(
-                x=ex,
-                y=ey,
-                z=ez,
-                mode="lines",
+                x=ex, y=ey, z=ez, mode="lines",
                 line=dict(color="rgba(226, 232, 240, 0.30)" if dark_bg else "rgba(15, 23, 42, 0.32)", width=1.1),
-                showlegend=False,
-                hoverinfo="skip",
-                meta={"group": "wire"},
+                showlegend=False, hoverinfo="skip", meta={"group": "wire"},
             )
         )
 
@@ -707,38 +802,11 @@ def build_building_3d_model_with_catalog(
     lvl_line_c = "#38BDF8" if dark_bg else "#0369A1"
     lvl_txt_c = "#FDE047" if dark_bg else "#0F172A"
 
-    # 6. COS TÊN TẦNG, CAO ĐỘ TỪNG TẦNG & NHÃN LƯỚI TRỤC
-    levels_info: List[Tuple[float, str, str]] = []
-    if neck_h_m > 1e-4:
-        levels_info.append(
-            (
-                -neck_h_m,
-                f"Cổ móng (-{neck_h_m:.2f}m)",
-                f"Chân Cổ móng / Mặt móng | Cao độ: -{neck_h_m:.2f} m | H_cổ = {neck_h_m:.2f} m (Móng → {first_st_name})",
-            )
-        )
-    levels_info.append(
-        (
-            0.0,
-            f"Cốt ±0.00 ({first_st_name} / ĐK)",
-            f"Cốt nền ±0.00 m | Đỉnh Cổ móng, Đà kiềng & Sàn nền {first_st_name}",
-        )
-    )
-    for s_idx, st_cfg in enumerate(info.stories):
-        zv = z_levels[s_idx + 1]
-        scope_txt = get_story_scope_note(info.stories, s_idx)
-        slab_lvl = get_story_slab_level_name(info.stories, s_idx)
-        lbl_3d = f"{slab_lvl} (+{zv:.2f}m)"
-        hov_3d = f"{slab_lvl} (Đỉnh {st_cfg.name} • {scope_txt}) | Chiều cao H = {st_cfg.height_m:.2f} m | Cao độ: +{zv:.2f} m"
-        levels_info.append((zv, lbl_3d, hov_3d))
-
     if show_level_markers and levels_info:
-        front_ext = max([0.0] + [float(s.front_cantilever_m) for s in info.stories])
         px_lbl = round(-max(1.05, 0.24 * max_x), 3)
         py_lbl = round(-max(0.85, front_ext + 0.65), 3)
         z_min_pole = min(z for z, _, _ in levels_info)
         z_max_pole = max(z for z, _, _ in levels_info)
-
         lx: List[Optional[float]] = [px_lbl, px_lbl, None]
         ly: List[Optional[float]] = [py_lbl, py_lbl, None]
         lz: List[Optional[float]] = [z_min_pole, z_max_pole, None]
@@ -746,17 +814,11 @@ def build_building_3d_model_with_catalog(
             lx.extend([px_lbl, 0.0, 0.0, None])
             ly.extend([py_lbl, py_lbl, 0.0, None])
             lz.extend([zv, zv, zv, None])
-
         fig.add_trace(
             go.Scatter3d(
-                x=lx,
-                y=ly,
-                z=lz,
-                mode="lines",
+                x=lx, y=ly, z=lz, mode="lines",
                 line=dict(color=lvl_line_c, width=2.0, dash="dash"),
-                showlegend=False,
-                hoverinfo="skip",
-                meta={"group": "levels"},
+                showlegend=False, hoverinfo="skip", meta={"group": "levels"},
             )
         )
         fig.add_trace(
@@ -776,55 +838,53 @@ def build_building_3d_model_with_catalog(
             )
         )
 
-        ax_x_pts = list(xs) + [round(max_x + 0.55, 3)] * len(ys)
-        ax_y_pts = [round(-max(0.45, front_ext + 0.30), 3)] * len(xs) + list(ys)
-        ax_z_pts = [0.0] * (len(xs) + len(ys))
-        ax_txts = [f"Trục {xl}" for xl in info.grid.x_labels] + [f"Trục {yl}" for yl in info.grid.y_labels]
-        fig.add_trace(
-            go.Scatter3d(
-                x=ax_x_pts,
-                y=ax_y_pts,
-                z=ax_z_pts,
-                mode="text",
-                text=ax_txts,
-                textfont=dict(size=10, color="#94A3B8" if dark_bg else "#475569"),
-                showlegend=False,
-                hoverinfo="skip",
-                meta={"group": "levels"},
-            )
-        )
-
     tick_zs = [round(z, 2) for z, _, _ in levels_info]
     tick_txts = ["±0.00" if abs(z) < 1e-4 else f"{z:+.2f}" for z in tick_zs]
-    neck_ttl = f" | Cổ móng={neck_h_m:.2f}m" if neck_h_m > 1e-4 else ""
-
     fig.update_layout(
-        title=dict(
-            text=f"<b>Mô hình Kết cấu 3D (BIM-lite) — {info.project_name} ({info.num_stories} tầng + Tầng Mái, H={info.total_height_m:.2f}m{neck_ttl})</b>",
-            font=dict(size=13.5, color=txt_c),
-            x=0.02,
-        ),
+        title=dict(text=f"<b>{title_plain}</b>", font=dict(size=13.5, color=txt_c), x=0.02),
         paper_bgcolor=bg_c,
         height=height,
         margin=dict(l=0, r=0, t=40, b=6),
-        uirevision="bim-3d-v2",
-        legend=dict(orientation="h", yanchor="bottom", y=0.01, xanchor="center", x=0.5, font=dict(size=10.0, color=txt_c)),
         scene=dict(
             bgcolor=bg_c,
             aspectmode="data",
             xaxis=dict(title="X (m)", color=txt_c, gridcolor=grid_c, backgroundcolor=bg_c),
             yaxis=dict(title="Y (m)", color=txt_c, gridcolor=grid_c, backgroundcolor=bg_c),
-            zaxis=dict(
-                title="Cao độ Z (m)",
-                color=txt_c,
-                gridcolor=grid_c,
-                backgroundcolor=bg_c,
-                tickmode="array",
-                tickvals=tick_zs,
-                ticktext=tick_txts,
-            ),
+            zaxis=dict(title="Cao độ Z (m)", color=txt_c, gridcolor=grid_c, backgroundcolor=bg_c, tickmode="array", tickvals=tick_zs, ticktext=tick_txts),
             camera=dict(eye=dict(x=1.65, y=-1.75, z=1.05)),
         ),
+    )
+    return fig, catalog, scene_payload
+
+
+def build_building_3d_model_with_catalog(
+    info: ProjectInfo,
+    show_slabs: bool = True,
+    show_beams: bool = True,
+    show_columns: bool = True,
+    show_foundations: bool = True,
+    show_stairs: bool = True,
+    show_level_markers: bool = True,
+    show_wireframe: bool = False,
+    show_pickers: bool = False,
+    dark_bg: bool = True,
+    height: int = 530,
+    selected_uid: Optional[str] = None,
+) -> Tuple[go.Figure, List[Dict[str, Any]]]:
+    """Dựng mô hình kết cấu 3D kèm danh mục cấu kiện."""
+    fig, catalog, _ = _build_scene_core(
+        info=info,
+        show_slabs=show_slabs,
+        show_beams=show_beams,
+        show_columns=show_columns,
+        show_foundations=show_foundations,
+        show_stairs=show_stairs,
+        show_level_markers=show_level_markers,
+        show_wireframe=show_wireframe,
+        show_pickers=show_pickers,
+        dark_bg=dark_bg,
+        height=height,
+        selected_uid=selected_uid,
     )
     return fig, catalog
 
@@ -841,7 +901,7 @@ def plot_building_3d_model(
     height: int = 580,
 ) -> go.Figure:
     """Hàm dựng mô hình 3D tương thích ngược (trả về đối tượng Figure)."""
-    fig, _ = build_building_3d_model_with_catalog(
+    fig, _, _ = _build_scene_core(
         info=info,
         show_slabs=show_slabs,
         show_beams=show_beams,
@@ -856,86 +916,156 @@ def plot_building_3d_model(
 
 
 def build_interactive_3d_html(
-    fig: go.Figure,
+    fig: Optional[go.Figure],
     catalog: List[Dict[str, Any]],
     dark_bg: bool = True,
     chart_height: int = 520,
+    scene_payload: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Tạo gói HTML/JS nhẹ dùng plotly-gl3d (tải nhanh gấp 3x), bắt trực tiếp plotly_click O(1) không mất góc xoay."""
-    fig_json = fig.to_json().replace("</", "<\\/")
+    """Trình xem Three.js WebGL 60 FPS — Raycaster click tức thì, xoay mượt không lag, bật/tắt lớp & góc nhìn client-side."""
+    if scene_payload is None:
+        max_x = max((el["bbox"][3] for el in catalog), default=4.5)
+        max_y = max((el["bbox"][4] for el in catalog), default=15.0)
+        max_z = max((el["bbox"][5] for el in catalog), default=13.8)
+        min_z = min((el["bbox"][2] for el in catalog), default=-1.5)
+        scene_payload = {
+            "title": "Mô hình Kết cấu 3D (BIM-lite)",
+            "ftype": "Móng",
+            "first_st_name": "Tầng 1",
+            "neck_h_m": 1.0,
+            "max_x": round(max_x, 3),
+            "max_y": round(max_y, 3),
+            "max_z": round(max_z, 3),
+            "min_z": round(min_z, 3),
+            "front_ext": 0.0,
+            "xs": [0.0, round(max_x, 3)],
+            "ys": [0.0, round(max_y, 3)],
+            "x_labels": ["1", "2"],
+            "y_labels": ["A", "B"],
+            "levels": [],
+        }
+
+    scene_json = json.dumps(scene_payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     cat_json = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
-    bg = "#0B1120" if dark_bg else "#FFFFFF"
-    card_bg = "#111C33" if dark_bg else "#F8FAFC"
+    bg = "#0B1120" if dark_bg else "#F8FAFC"
+    card_bg = "#111C33" if dark_bg else "#FFFFFF"
     border = "#1E293B" if dark_bg else "#CBD5E1"
     fg = "#F1F5F9" if dark_bg else "#0F172A"
     muted = "#94A3B8" if dark_bg else "#475569"
     accent = "#38BDF8" if dark_bg else "#0284C7"
-    hl_bg = "rgba(244, 63, 94, 0.14)" if dark_bg else "rgba(225, 29, 72, 0.08)"
+    hl_bg = "rgba(244, 63, 94, 0.16)" if dark_bg else "rgba(225, 29, 72, 0.09)"
+    dark_flag = "true" if dark_bg else "false"
 
-    tpl = """<!DOCTYPE html>
+    tpl = r"""<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8" />
-<script src="https://cdn.plot.ly/plotly-gl3d-2.35.2.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/plotly.js-gl3d-dist-min@2.35.2/plotly-gl3d.min.js';s.onerror=function(){var f=document.createElement('script');f.src='https://cdn.plot.ly/plotly-2.35.2.min.js';document.head.appendChild(f);};document.head.appendChild(s);"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js';s.onerror=function(){var u=document.createElement('script');u.src='https://unpkg.com/three@0.147.0/build/three.min.js';document.head.appendChild(u);};document.head.appendChild(s);"></script>
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { margin: 0; padding: 0; background: __BG__; color: __FG__; }
   .wrap { border: 1px solid __BORDER__; border-radius: 10px; overflow: hidden; background: __BG__; }
+  .hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__;
+  }
+  .ttl { font-size: 13.5px; font-weight: 700; color: __FG__; }
+  .views { display: flex; gap: 5px; flex-wrap: wrap; }
+  .layers {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 6px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__; font-size: 12.2px;
+  }
+  .layers label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; color: __FG__; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
   .top-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    padding: 8px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__; font-size: 13px;
+    padding: 7px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__; font-size: 12.8px;
   }
   .badge { font-weight: 600; color: __ACCENT__; flex: 1 1 280px; }
   .badge.active { color: #FB7185; }
-  .ctrl { display: flex; align-items: center; gap: 8px; flex: 1 1 280px; justify-content: flex-end; }
+  .ctrl { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; justify-content: flex-end; }
   select {
     background: __BG__; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
-    padding: 5px 8px; font-size: 12.5px; max-width: 340px; width: 100%;
+    padding: 4px 8px; font-size: 12.3px; max-width: 340px; width: 100%;
   }
   button {
     background: __BG__; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
-    padding: 5px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+    padding: 4px 9px; font-size: 12px; cursor: pointer; white-space: nowrap;
   }
   button:hover { border-color: __ACCENT__; color: __ACCENT__; }
-  #plot3d { width: 100%; height: __CH__px; }
-  .info-panel {
-    padding: 12px 14px; background: __CARD_BG__; border-top: 1px solid __BORDER__;
+  #stageWrap { position: relative; width: 100%; height: __CH__px; background: __BG__; overflow: hidden; }
+  #stageCanvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  #stageCanvas:active { cursor: grabbing; }
+  .hint-pill {
+    position: absolute; left: 10px; bottom: 8px; font-size: 11.5px; color: __MUTED__;
+    background: rgba(11,17,32,0.68); padding: 3px 8px; border-radius: 6px; pointer-events: none;
   }
-  .info-empty { color: __MUTED__; font-size: 13px; padding: 4px 2px; }
+  .info-panel {
+    padding: 11px 14px; background: __CARD_BG__; border-top: 1px solid __BORDER__;
+  }
+  .info-empty { color: __MUTED__; font-size: 12.8px; padding: 3px 2px; }
   .info-title {
-    font-size: 14px; font-weight: 700; margin: 0 0 8px 0; padding: 6px 10px;
+    font-size: 13.8px; font-weight: 700; margin: 0 0 8px 0; padding: 6px 10px;
     border-radius: 6px; background: __HL_BG__; border-left: 4px solid #F43F5E;
   }
-  table.prop-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.prop-tbl { width: 100%; border-collapse: collapse; font-size: 12.8px; }
   table.prop-tbl th, table.prop-tbl td {
-    text-align: left; padding: 6px 10px; border-bottom: 1px solid __BORDER__; vertical-align: top;
+    text-align: left; padding: 5px 10px; border-bottom: 1px solid __BORDER__; vertical-align: top;
   }
-  table.prop-tbl th { width: 210px; color: __MUTED__; font-weight: 600; }
+  table.prop-tbl th { width: 205px; color: __MUTED__; font-weight: 600; }
   table.prop-tbl tr:last-child th, table.prop-tbl tr:last-child td { border-bottom: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="hdr">
+    <div id="sceneTitle" class="ttl"></div>
+    <div class="views">
+      <button type="button" data-view="iso">🧊 Iso 3D</button>
+      <button type="button" data-view="front">↔️ Mặt đứng X</button>
+      <button type="button" data-view="side">↕️ Mặt đứng Y</button>
+      <button type="button" data-view="top">⬇️ Mặt bằng</button>
+      <button type="button" data-view="reset">🔄 Đặt lại</button>
+    </div>
+  </div>
+  <div class="layers">
+    <label><input type="checkbox" data-layer="col" checked /><span class="dot" style="background:#22D3EE"></span>Cột</label>
+    <label><input type="checkbox" data-layer="neck" checked /><span class="dot" style="background:#FB7185"></span>Cổ móng</label>
+    <label><input type="checkbox" data-layer="beam" checked /><span class="dot" style="background:#FACC15"></span>Dầm &amp; ĐK</label>
+    <label><input type="checkbox" data-layer="slab1" checked /><span class="dot" style="background:#14B8A6"></span>Sàn nền T1</label>
+    <label><input type="checkbox" data-layer="slab" checked /><span class="dot" style="background:#3B82F6"></span>Sàn T2–Mái</label>
+    <label><input type="checkbox" data-layer="balcony" checked /><span class="dot" style="background:#F59E0B"></span>Ban công</label>
+    <label><input type="checkbox" data-layer="stair" checked /><span class="dot" style="background:#C084FC"></span>Cầu thang</label>
+    <label><input type="checkbox" data-layer="fnd" checked /><span class="dot" style="background:#10B981"></span>Móng &amp; Cọc</label>
+    <label><input type="checkbox" data-layer="levels" checked /><span class="dot" style="background:#38BDF8"></span>Cos cao độ</label>
+    <label><input type="checkbox" id="chkEdges" checked />Viền cạnh CAD</label>
+  </div>
   <div class="top-bar">
-    <div id="liveBadge" class="badge">🖱️ Click trực tiếp lên bất kỳ khối cấu kiện nào trên mô hình 3D để xem thông tin chi tiết</div>
+    <div id="liveBadge" class="badge">🖱️ Click trực tiếp lên bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết</div>
     <div class="ctrl">
-      <select id="elSelect"><option value="">— Chọn nhanh cấu kiện (tổng __N_CAT__ cấu kiện) —</option></select>
+      <select id="elSelect"><option value="">— Chọn nhanh cấu kiện (__N_CAT__ mục) —</option></select>
       <button id="btnClear" type="button">🧹 Bỏ chọn</button>
     </div>
   </div>
-  <div id="plot3d"></div>
+  <div id="stageWrap">
+    <canvas id="stageCanvas"></canvas>
+    <div class="hint-pill">Kéo trái: Xoay 360° · Kéo phải: Di chuyển · Lăn chuột: Zoom · Click: Soi cấu kiện (Click lại cùng chỗ để chọn lớp sau)</div>
+  </div>
   <div id="infoPanel" class="info-panel">
-    <div class="info-empty">💡 Bấm chuột trực tiếp lên khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> — cấu kiện sẽ phát sáng đỏ và bảng thông số hiện tức thì mà không làm mất góc xoay.</div>
+    <div class="info-empty">💡 Bấm chuột trực tiếp lên bất kỳ khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> — cấu kiện phát sáng đỏ và bảng thông số bật ra ngay lập tức (không lag, không mất góc xoay).</div>
   </div>
 </div>
 
 <script>
 (function() {
-  const FIG = __FIG_JSON__;
+  const SCENE_META = __SCENE_JSON__;
   const CATALOG = __CAT_JSON__;
+  const DARK_BG = __DARK_BG__;
   const BY_UID = {};
   CATALOG.forEach(el => { BY_UID[el.uid] = el; });
+
+  document.getElementById('sceneTitle').textContent = SCENE_META.title || 'Mô hình Kết cấu 3D (BIM-lite)';
 
   const sel = document.getElementById('elSelect');
   const frag = document.createDocumentFragment();
@@ -949,58 +1079,10 @@ def build_interactive_3d_html(
 
   function esc(s) {
     return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  function makeBoxMesh(bbox) {
-    const pad = 0.03;
-    const x0 = bbox[0] - pad, y0 = bbox[1] - pad, z0 = bbox[2] - pad;
-    const x1 = bbox[3] + pad, y1 = bbox[4] + pad, z1 = bbox[5] + pad;
-    return {
-      x: [x0, x1, x1, x0, x0, x1, x1, x0],
-      y: [y0, y0, y1, y1, y0, y0, y1, y1],
-      z: [z0, z0, z0, z0, z1, z1, z1, z1],
-      i: [0, 0, 4, 4, 0, 0, 2, 2, 0, 0, 1, 1],
-      j: [1, 2, 6, 7, 4, 5, 6, 7, 3, 7, 5, 6],
-      k: [2, 3, 5, 6, 5, 1, 7, 3, 7, 4, 6, 2]
-    };
-  }
-
-  function matchByPoint(pt, grp) {
-    const pool = grp ? CATALOG.filter(e => e.group === grp) : CATALOG;
-    const list = pool.length ? pool : CATALOG;
-    const px = Number(pt.x), py = Number(pt.y), pz = Number(pt.z);
-    if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) return null;
-
-    const tol = 0.12;
-    const inside = [];
-    for (const el of list) {
-      const [x0, y0, z0, x1, y1, z1] = el.bbox;
-      if (px >= x0 - tol && px <= x1 + tol && py >= y0 - tol && py <= y1 + tol && pz >= z0 - tol && pz <= z1 + tol) {
-        const d = Math.hypot(px - el.cx, py - el.cy, pz - el.cz);
-        inside.push({ d, el });
-      }
-    }
-    if (inside.length) {
-      inside.sort((a, b) => a.d - b.d);
-      return inside[0].el;
-    }
-    let best = null, bestD = Infinity;
-    for (const el of list) {
-      const [x0, y0, z0, x1, y1, z1] = el.bbox;
-      const dx = Math.max(x0 - px, 0, px - x1);
-      const dy = Math.max(y0 - py, 0, py - y1);
-      const dz = Math.max(z0 - pz, 0, pz - z1);
-      const d = Math.hypot(dx, dy, dz);
-      if (d < bestD) { bestD = d; best = el; }
-    }
-    const maxD = (grp === 'fnd') ? 4.0 : 1.5;
-    return (best && bestD <= maxD) ? best : null;
-  }
-
-  let gd = null;
-  let hlIdx = -1;
+  let highlightFn = function() {};
 
   function renderInfo(el) {
     const badge = document.getElementById('liveBadge');
@@ -1008,14 +1090,11 @@ def build_interactive_3d_html(
     if (!el) {
       sel.value = '';
       badge.className = 'badge';
-      badge.textContent = '🖱️ Click trực tiếp lên bất kỳ khối cấu kiện nào trên mô hình 3D để xem thông tin chi tiết';
+      badge.textContent = '🖱️ Click trực tiếp lên bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết';
       panel.innerHTML = '<div class="info-empty">💡 Bấm chuột trực tiếp lên khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> để xem bảng thông số chi tiết.</div>';
-      if (gd && hlIdx >= 0 && window.Plotly) {
-        Plotly.restyle(gd, { x: [[]], y: [[]], z: [[]], i: [[]], j: [[]], k: [[]], showlegend: false }, [hlIdx]);
-      }
+      highlightFn(null);
       return;
     }
-
     sel.value = el.uid;
     badge.className = 'badge active';
     badge.textContent = '🔍 Đang chọn: ' + el.name + '  |  ' + el.category + '  |  ' + el.dimensions;
@@ -1030,87 +1109,403 @@ def build_interactive_3d_html(
       '<tr><th>Vật liệu thiết kế</th><td>' + esc(el.material) + '</td></tr>' +
       '<tr><th>Ghi chú kỹ thuật</th><td>' + esc(el.note) + '</td></tr>' +
       '</table>';
-
-    if (gd && hlIdx >= 0 && window.Plotly) {
-      const m = makeBoxMesh(el.bbox);
-      Plotly.restyle(gd, {
-        x: [m.x], y: [m.y], z: [m.z], i: [m.i], j: [m.j], k: [m.k],
-        name: '🔍 ' + el.name, showlegend: true
-      }, [hlIdx]);
-    }
+    highlightFn(el);
   }
 
-  sel.addEventListener('change', function() {
-    renderInfo(BY_UID[sel.value] || null);
-  });
-  document.getElementById('btnClear').addEventListener('click', function() {
-    renderInfo(null);
-  });
+  sel.addEventListener('change', function() { renderInfo(BY_UID[sel.value] || null); });
+  document.getElementById('btnClear').addEventListener('click', function() { renderInfo(null); });
 
-  function initPlot() {
-    if (!window.Plotly) {
-      setTimeout(initPlot, 80);
+  function startThree() {
+    if (!window.THREE) {
+      setTimeout(startThree, 70);
       return;
     }
-    gd = document.getElementById('plot3d');
-    const data = (FIG.data || []).slice();
-    data.push({
-      type: 'mesh3d',
-      x: [], y: [], z: [], i: [], j: [], k: [],
-      color: '#F43F5E',
-      opacity: 0.68,
-      flatshading: true,
-      name: '🔍 Đang chọn',
-      showlegend: false,
-      hoverinfo: 'skip',
-      meta: { group: 'highlight' }
-    });
-    hlIdx = data.length - 1;
+    const THREE = window.THREE;
+    const wrap = document.getElementById('stageWrap');
+    const canvas = document.getElementById('stageCanvas');
 
-    const layout = Object.assign({}, FIG.layout || {}, { height: __CH__, autosize: true });
-    Plotly.newPlot(gd, data, layout, { displaylogo: false, responsive: true }).then(function() {
-      gd.on('plotly_click', function(evt) {
-        if (!evt || !evt.points || !evt.points.length) return;
-        let chosen = null;
-        for (const pt of evt.points) {
-          const meta = (pt.data && pt.data.meta) ? pt.data.meta : {};
-          const grp = meta.group || null;
-          if (grp === 'picker') {
-            const idx = Array.isArray(pt.customdata) ? pt.customdata[0] : pt.customdata;
-            if (typeof idx === 'number' && idx >= 0 && idx < CATALOG.length) {
-              chosen = CATALOG[idx];
-              break;
-            }
-          }
-          if (Array.isArray(meta.boxUids)) {
-            const vIdx = (typeof pt.i === 'number') ? pt.i : ((typeof pt.pointNumber === 'number') ? pt.pointNumber : -1);
-            if (vIdx >= 0) {
-              const uid = meta.boxUids[Math.floor(vIdx / 8)];
-              if (uid && BY_UID[uid]) {
-                chosen = BY_UID[uid];
-                break;
-              }
-            }
-          }
-        }
-        if (!chosen) {
-          for (const pt of evt.points) {
-            const grp = pt.data && pt.data.meta ? pt.data.meta.group : null;
-            if (!grp || grp === 'highlight' || grp === 'levels' || grp === 'wire') continue;
-            chosen = matchByPoint(pt, grp);
-            if (chosen) break;
-          }
-        }
-        if (!chosen && evt.points[0]) {
-          chosen = matchByPoint(evt.points[0], null);
-        }
-        if (chosen) {
-          renderInfo(chosen);
-        }
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+    } catch (err) {
+      document.getElementById('liveBadge').textContent = '⚠️ Trình duyệt chưa bật WebGL — vẫn có thể tra cấu kiện ở danh sách bên phải.';
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(DARK_BG ? 0x0B1120 : 0xF8FAFC, 1);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+
+    // Ánh sáng khối rõ cạnh (Revit/SketchUp style)
+    scene.add(new THREE.HemisphereLight(0xFFFFFF, DARK_BG ? 0x1E293B : 0x94A3B8, 0.72));
+    const dir1 = new THREE.DirectionalLight(0xFFFFFF, 0.78);
+    dir1.position.set(24, 38, 28);
+    scene.add(dir1);
+    const dir2 = new THREE.DirectionalLight(0xBAE6FD, 0.32);
+    dir2.position.set(-22, 16, -26);
+    scene.add(dir2);
+
+    // Hệ trục BIM (x, y, z) -> Three.js right-handed (x, z, -y) để Z hướng lên trời & Mặt tiền y=0 hướng về người xem
+    function toT(x, y, z) { return new THREE.Vector3(x, z, -y); }
+
+    const layerGroups = {
+      col: new THREE.Group(),
+      neck: new THREE.Group(),
+      beam: new THREE.Group(),
+      slab1: new THREE.Group(),
+      slab: new THREE.Group(),
+      balcony: new THREE.Group(),
+      stair: new THREE.Group(),
+      fnd: new THREE.Group(),
+      levels: new THREE.Group()
+    };
+    Object.values(layerGroups).forEach(g => scene.add(g));
+
+    const matDefs = {
+      col:     { color: DARK_BG ? 0x22D3EE : 0x0284C7, opacity: 1.0, transparent: false },
+      neck:    { color: DARK_BG ? 0xFB7185 : 0xE11D48, opacity: 1.0, transparent: false },
+      beam:    { color: DARK_BG ? 0xFACC15 : 0xD97706, opacity: 1.0, transparent: false },
+      slab1:   { color: DARK_BG ? 0x14B8A6 : 0x2DD4BF, opacity: 0.48, transparent: true },
+      slab:    { color: DARK_BG ? 0x3B82F6 : 0x60A5FA, opacity: 0.42, transparent: true },
+      balcony: { color: 0xF59E0B, opacity: 0.62, transparent: true },
+      stair:   { color: DARK_BG ? 0xC084FC : 0x9333EA, opacity: 1.0, transparent: false },
+      fnd:     { color: DARK_BG ? 0x10B981 : 0x059669, opacity: 1.0, transparent: false },
+      pile:    { color: DARK_BG ? 0x94A3B8 : 0x64748B, opacity: 1.0, transparent: false }
+    };
+
+    const mats = {};
+    Object.keys(matDefs).forEach(k => {
+      const d = matDefs[k];
+      mats[k] = new THREE.MeshLambertMaterial({
+        color: d.color,
+        transparent: d.transparent,
+        opacity: d.opacity,
+        depthWrite: !d.transparent,
+        side: (k === 'stair') ? THREE.DoubleSide : THREE.FrontSide
       });
     });
+
+    const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const unitEdgeGeo = new THREE.EdgesGeometry(unitBoxGeo);
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: DARK_BG ? 0xCBD5E1 : 0x1E293B,
+      transparent: true,
+      opacity: DARK_BG ? 0.28 : 0.35
+    });
+
+    const pickableMeshes = [];
+    const edgeLines = [];
+
+    function addBoxMesh(bb, mat, parentGrp, uid, groupKey, addEdge) {
+      const dx = bb[3] - bb[0], dy = bb[4] - bb[1], dz = bb[5] - bb[2];
+      if (dx <= 1e-4 || dy <= 1e-4 || dz <= 1e-4) return;
+      const mesh = new THREE.Mesh(unitBoxGeo, mat);
+      mesh.position.set(0.5 * (bb[0] + bb[3]), 0.5 * (bb[2] + bb[5]), -0.5 * (bb[1] + bb[4]));
+      mesh.scale.set(dx, dz, dy);
+      mesh.userData = { uid: uid, group: groupKey };
+      parentGrp.add(mesh);
+      pickableMeshes.push(mesh);
+      if (addEdge) {
+        const ln = new THREE.LineSegments(unitEdgeGeo, edgeMat);
+        ln.position.copy(mesh.position);
+        ln.scale.copy(mesh.scale);
+        parentGrp.add(ln);
+        edgeLines.push(ln);
+      }
+    }
+
+    const rampIndices = [0,1,2, 0,2,3, 4,6,5, 4,7,6, 0,4,5, 0,5,1, 2,6,7, 2,7,3, 0,3,7, 0,7,4, 1,5,6, 1,6,2];
+    function addRampMesh(rmp, mat, parentGrp, uid, groupKey) {
+      const pos = [];
+      for (let k = 0; k < 8; k++) {
+        pos.push(rmp.x[k], rmp.z[k], -rmp.y[k]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(rampIndices);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData = { uid: uid, group: groupKey };
+      parentGrp.add(mesh);
+      pickableMeshes.push(mesh);
+    }
+
+    // Dựng toàn bộ cấu kiện từ danh mục BIM
+    CATALOG.forEach(el => {
+      const grp = layerGroups[el.group] || layerGroups.col;
+      const mat = mats[el.group] || mats.col;
+      const drawEdge = (el.group !== 'pile');
+      if (el.ramps && el.ramps.length) {
+        (el.boxes || []).forEach(b => addBoxMesh(b, mat, grp, el.uid, el.group, drawEdge));
+        el.ramps.forEach(r => addRampMesh(r, mat, grp, el.uid, el.group));
+      } else if (el.boxes && el.boxes.length) {
+        el.boxes.forEach(b => addBoxMesh(b, mat, grp, el.uid, el.group, drawEdge));
+      } else {
+        addBoxMesh(el.bbox, mat, grp, el.uid, el.group, drawEdge);
+      }
+      if (el.piles && el.piles.length) {
+        el.piles.forEach(pb => addBoxMesh(pb, mats.pile, grp, el.uid, el.group, false));
+      }
+    });
+
+    // Dựng Cos cao độ tầng & Nhãn lưới trục (Sprite chữ siêu nét luôn hướng về camera)
+    function makeTextSprite(text, colorHex, bgRgba, scaleW) {
+      const c = document.createElement('canvas');
+      const ctx = c.getContext('2d');
+      const fontPx = 30;
+      ctx.font = '700 ' + fontPx + 'px -apple-system, Segoe UI, sans-serif';
+      const tw = Math.ceil(ctx.measureText(text).width) + 28;
+      const th = fontPx + 18;
+      c.width = tw;
+      c.height = th;
+      if (bgRgba) {
+        ctx.fillStyle = bgRgba;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(2, 2, tw - 4, th - 4, 8) : ctx.fillRect(2, 2, tw - 4, th - 4);
+        ctx.fill();
+      }
+      ctx.font = '700 ' + fontPx + 'px -apple-system, Segoe UI, sans-serif';
+      ctx.fillStyle = colorHex;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, tw / 2, th / 2 + 1);
+      const tex = new THREE.CanvasTexture(c);
+      tex.minFilter = THREE.LinearFilter;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      const aspect = tw / th;
+      const hWorld = scaleW || 0.72;
+      sp.scale.set(hWorld * aspect, hWorld, 1);
+      return sp;
+    }
+
+    const maxX = SCENE_META.max_x || 4.5;
+    const maxY = SCENE_META.max_y || 15.0;
+    const frontExt = SCENE_META.front_ext || 0.0;
+    const levels = SCENE_META.levels || [];
+    if (levels.length) {
+      const pxLbl = -Math.max(1.35, 0.30 * maxX);
+      const pyLbl = -Math.max(1.0, frontExt + 0.75);
+      const zMinP = Math.min.apply(null, levels.map(l => l.z));
+      const zMaxP = Math.max.apply(null, levels.map(l => l.z));
+      const poleMat = new THREE.LineDashedMaterial({ color: DARK_BG ? 0x38BDF8 : 0x0369A1, dashSize: 0.35, gapSize: 0.22 });
+      const poleGeo = new THREE.BufferGeometry().setFromPoints([toT(pxLbl, pyLbl, zMinP), toT(pxLbl, pyLbl, zMaxP)]);
+      const poleLine = new THREE.Line(poleGeo, poleMat);
+      poleLine.computeLineDistances();
+      layerGroups.levels.add(poleLine);
+
+      const tickGeo = new THREE.OctahedronGeometry(0.16, 0);
+      const tickMat = new THREE.MeshBasicMaterial({ color: DARK_BG ? 0x38BDF8 : 0x0284C7 });
+      levels.forEach(lv => {
+        const gLine = new THREE.BufferGeometry().setFromPoints([
+          toT(pxLbl, pyLbl, lv.z),
+          toT(0, pyLbl, lv.z),
+          toT(0, 0, lv.z)
+        ]);
+        const ln = new THREE.Line(gLine, poleMat);
+        ln.computeLineDistances();
+        layerGroups.levels.add(ln);
+
+        const dm = new THREE.Mesh(tickGeo, tickMat);
+        dm.position.copy(toT(pxLbl, pyLbl, lv.z));
+        layerGroups.levels.add(dm);
+
+        const txtCol = lv.is_datum ? (DARK_BG ? '#FACC15' : '#B45309') : (lv.is_neck ? (DARK_BG ? '#FB7185' : '#BE123C') : (DARK_BG ? '#FDE047' : '#0F172A'));
+        const sp = makeTextSprite(lv.label, txtCol, DARK_BG ? 'rgba(11,17,32,0.78)' : 'rgba(255,255,255,0.86)', 0.68);
+        sp.position.copy(toT(pxLbl - 1.9, pyLbl, lv.z));
+        layerGroups.levels.add(sp);
+      });
+    }
+
+    // Nhãn trục lưới X & Y tại cốt ±0.00
+    const axBg = DARK_BG ? 'rgba(15,23,42,0.65)' : 'rgba(255,255,255,0.82)';
+    const axCol = DARK_BG ? '#94A3B8' : '#334155';
+    (SCENE_META.xs || []).forEach((x, idx) => {
+      const lbl = 'Trục ' + ((SCENE_META.x_labels || [])[idx] || (idx + 1));
+      const sp = makeTextSprite(lbl, axCol, axBg, 0.52);
+      sp.position.copy(toT(x, -Math.max(0.75, frontExt + 0.55), 0));
+      layerGroups.levels.add(sp);
+    });
+    (SCENE_META.ys || []).forEach((y, idx) => {
+      const lbl = 'Trục ' + ((SCENE_META.y_labels || [])[idx] || idx);
+      const sp = makeTextSprite(lbl, axCol, axBg, 0.52);
+      sp.position.copy(toT(maxX + 0.95, y, 0));
+      layerGroups.levels.add(sp);
+    });
+
+    // Khối Highlight phát sáng đỏ (tái sử dụng 1 object duy nhất -> 0ms update, không rebuild WebGL)
+    const hlGroup = new THREE.Group();
+    const hlFill = new THREE.Mesh(
+      unitBoxGeo,
+      new THREE.MeshBasicMaterial({ color: 0xF43F5E, transparent: true, opacity: 0.42, depthTest: false })
+    );
+    const hlWire = new THREE.LineSegments(
+      unitEdgeGeo,
+      new THREE.LineBasicMaterial({ color: 0xFDA4AF, depthTest: false })
+    );
+    hlGroup.add(hlFill);
+    hlGroup.add(hlWire);
+    hlGroup.visible = false;
+    scene.add(hlGroup);
+
+    // Bộ điều khiển Camera Orbit/Pan/Zoom thuần JS (siêu nhẹ, render theo nhu cầu)
+    const minZ = SCENE_META.min_z != null ? SCENE_META.min_z : -2.0;
+    const maxZ = SCENE_META.max_z != null ? SCENE_META.max_z : 14.0;
+    const baseTarget = toT(maxX * 0.5, maxY * 0.5, (minZ + maxZ) * 0.46);
+    const diag = Math.max(8, Math.hypot(maxX + 4, maxY + 4, maxZ - minZ + 2));
+
+    const camState = {
+      target: baseTarget.clone(),
+      radius: diag * 1.18,
+      theta: 0.68,
+      phi: 1.12
+    };
+
+    let rafId = 0;
+    function renderNow() {
+      rafId = 0;
+      const w = wrap.clientWidth || 720;
+      const h = wrap.clientHeight || 520;
+      if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      const sinP = Math.sin(camState.phi);
+      camera.position.set(
+        camState.target.x + camState.radius * sinP * Math.sin(camState.theta),
+        camState.target.y + camState.radius * Math.cos(camState.phi),
+        camState.target.z + camState.radius * sinP * Math.cos(camState.theta)
+      );
+      camera.lookAt(camState.target);
+      renderer.render(scene, camera);
+    }
+    function requestRender() {
+      if (!rafId) rafId = requestAnimationFrame(renderNow);
+    }
+
+    highlightFn = function(el) {
+      if (!el) {
+        hlGroup.visible = false;
+      } else {
+        const bb = el.bbox;
+        const pad = 0.04;
+        hlGroup.position.set(0.5 * (bb[0] + bb[3]), 0.5 * (bb[2] + bb[5]), -0.5 * (bb[1] + bb[4]));
+        hlGroup.scale.set((bb[3] - bb[0]) + pad, (bb[5] - bb[2]) + pad, (bb[4] - bb[1]) + pad);
+        hlGroup.visible = true;
+      }
+      requestRender();
+    };
+
+    // Các nút góc nhìn nhanh
+    function setPresetView(mode) {
+      camState.target.copy(baseTarget);
+      camState.radius = diag * 1.18;
+      if (mode === 'front') { camState.theta = 0.0; camState.phi = Math.PI * 0.5; }
+      else if (mode === 'side') { camState.theta = Math.PI * 0.5; camState.phi = Math.PI * 0.5; }
+      else if (mode === 'top') { camState.theta = 0.0; camState.phi = 0.06; }
+      else { camState.theta = 0.68; camState.phi = 1.12; }
+      requestRender();
+    }
+    document.querySelectorAll('button[data-view]').forEach(btn => {
+      btn.addEventListener('click', () => setPresetView(btn.getAttribute('data-view')));
+    });
+
+    // Bật/tắt lớp tức thì trên trình duyệt (không rerun Streamlit)
+    document.querySelectorAll('input[data-layer]').forEach(chk => {
+      chk.addEventListener('change', () => {
+        const k = chk.getAttribute('data-layer');
+        if (layerGroups[k]) layerGroups[k].visible = chk.checked;
+        requestRender();
+      });
+    });
+    document.getElementById('chkEdges').addEventListener('change', function() {
+      const v = this.checked;
+      edgeLines.forEach(ln => { ln.visible = v; });
+      requestRender();
+    });
+
+    // Xử lý kéo xoay / kéo pan / zoom / click Raycaster
+    const raycaster = new THREE.Raycaster();
+    const mouseNdc = new THREE.Vector2();
+    let modeDrag = null;
+    let lastX = 0, lastY = 0, downX = 0, downY = 0;
+    let lastPickX = -999, lastPickY = -999, lastPickTime = 0, lastPickUid = null;
+
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId);
+      downX = lastX = e.clientX;
+      downY = lastY = e.clientY;
+      modeDrag = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if (!modeDrag) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (modeDrag === 'orbit') {
+        camState.theta -= dx * 0.0075;
+        camState.phi = Math.max(0.05, Math.min(Math.PI - 0.05, camState.phi - dy * 0.0075));
+      } else {
+        const panScale = camState.radius * 0.0014;
+        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+        const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+        camState.target.addScaledVector(right, -dx * panScale);
+        camState.target.addScaledVector(up, dy * panScale);
+      }
+      requestRender();
+    });
+
+    canvas.addEventListener('pointerup', e => {
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      const wasLeft = (e.button === 0 && !e.shiftKey);
+      modeDrag = null;
+      if (wasLeft && moved <= 6) {
+        const rect = canvas.getBoundingClientRect();
+        mouseNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        mouseNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(mouseNdc, camera);
+        const rawHits = raycaster.intersectObjects(pickableMeshes, false);
+        const hitUids = [];
+        const seen = {};
+        for (let i = 0; i < rawHits.length; i++) {
+          let obj = rawHits[i].object;
+          let vis = true;
+          while (obj) { if (!obj.visible) { vis = false; break; } obj = obj.parent; }
+          if (!vis) continue;
+          const u = rawHits[i].object.userData && rawHits[i].object.userData.uid;
+          if (u && !seen[u]) { seen[u] = true; hitUids.push(u); }
+        }
+        if (hitUids.length) {
+          const now = Date.now();
+          let pickIdx = 0;
+          if (Math.hypot(e.clientX - lastPickX, e.clientY - lastPickY) <= 8 && (now - lastPickTime) < 2500 && lastPickUid) {
+            const curI = hitUids.indexOf(lastPickUid);
+            if (curI >= 0) pickIdx = (curI + 1) % hitUids.length;
+          }
+          const chosenUid = hitUids[pickIdx];
+          lastPickX = e.clientX; lastPickY = e.clientY; lastPickTime = now; lastPickUid = chosenUid;
+          if (BY_UID[chosenUid]) renderInfo(BY_UID[chosenUid]);
+        }
+      }
+    });
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 1.10 : 0.90;
+      camState.radius = Math.max(2.5, Math.min(diag * 4.0, camState.radius * factor));
+      requestRender();
+    }, { passive: false });
+
+    canvas.addEventListener('dblclick', () => setPresetView('reset'));
+    window.addEventListener('resize', requestRender);
+    requestRender();
   }
-  initPlot();
+
+  startThree();
 })();
 </script>
 </body>
@@ -1124,39 +1519,37 @@ def build_interactive_3d_html(
         .replace("__MUTED__", muted)
         .replace("__ACCENT__", accent)
         .replace("__HL_BG__", hl_bg)
+        .replace("__DARK_BG__", dark_flag)
         .replace("__CH__", str(int(chart_height)))
         .replace("__N_CAT__", str(len(catalog)))
-        .replace("__FIG_JSON__", fig_json)
+        .replace("__SCENE_JSON__", scene_json)
         .replace("__CAT_JSON__", cat_json)
     )
 
 
 def render_building_3d_expander(info: ProjectInfo, key_prefix: str = "p1") -> None:
-    """Hộp thu gọn hiển thị Mô hình Kết cấu 3D siêu mượt & Click trực tiếp cấu kiện xem bảng thông tin."""
+    """Hộp thu gọn hiển thị Mô hình Kết cấu 3D Three.js WebGL siêu mượt & Click trực tiếp cấu kiện xem thông tin."""
     with st.expander("🧊 Xem Mô hình Kết cấu 3D Toàn công trình (BIM-lite — xoay 360° & Click soi cấu kiện)", expanded=False):
         if st.toggle("👁️ Dựng mô hình khối 3D (Cổ móng, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, Cầu thang & Móng)", value=False, key=f"tgl_3d_{key_prefix}"):
-            c1, c2, c3, c4, c5, c6, c7 = st.columns(7, gap="small")
-            sh_col = c1.checkbox("Cột & Cổ móng", value=True, key=f"3d_col_{key_prefix}")
-            sh_bm = c2.checkbox("Dầm & ĐK", value=True, key=f"3d_bm_{key_prefix}")
-            sh_sl = c3.checkbox("Sàn T1–Mái", value=True, key=f"3d_sl_{key_prefix}")
-            sh_st = c4.checkbox("Cầu thang", value=True, key=f"3d_st_{key_prefix}")
-            sh_fn = c5.checkbox("Móng", value=True, key=f"3d_fn_{key_prefix}")
-            sh_lv = c6.checkbox("Cos cao độ", value=True, key=f"3d_lv_{key_prefix}")
-            sh_wf = c7.checkbox("Khung dây", value=False, help="Bật đường viền cạnh (nặng GPU hơn)", key=f"3d_wf_{key_prefix}")
-
             dark_bg = bool(st.session_state.get("plan_dark_bg", True))
-            fig_3d, catalog = build_building_3d_model_with_catalog(
+            fig_3d, catalog, scene_payload = _build_scene_core(
                 info,
-                show_slabs=sh_sl,
-                show_beams=sh_bm,
-                show_columns=sh_col,
-                show_foundations=sh_fn,
-                show_stairs=sh_st,
-                show_level_markers=sh_lv,
-                show_wireframe=sh_wf,
+                show_slabs=True,
+                show_beams=True,
+                show_columns=True,
+                show_foundations=True,
+                show_stairs=True,
+                show_level_markers=True,
+                show_wireframe=False,
                 show_pickers=False,
                 dark_bg=dark_bg,
                 height=520,
             )
-            html_3d = build_interactive_3d_html(fig_3d, catalog, dark_bg=dark_bg, chart_height=520)
-            components.html(html_3d, height=820, scrolling=True)
+            html_3d = build_interactive_3d_html(
+                fig_3d,
+                catalog,
+                dark_bg=dark_bg,
+                chart_height=520,
+                scene_payload=scene_payload,
+            )
+            components.html(html_3d, height=850, scrolling=True)
