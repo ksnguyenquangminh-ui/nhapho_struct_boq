@@ -13,7 +13,7 @@ from core.design.preliminary_sizing import calc_preliminary_sizing
 from core.design.slab_design import design_slab_panel
 from exporters.word_report_exporter import export_report_to_word_bytes
 from models.geometry_model import SlabPanel
-from models.project_model import ProjectInfo, generate_default_walls
+from models.project_model import ProjectInfo, get_story_slab_level_name, generate_default_walls
 from models.result_model import ProjectResults
 from utils.calc_notes import (
     build_beam_calc_memo,
@@ -157,8 +157,10 @@ def test_per_story_floor_plan_and_wall_independence():
 
     # Tự sinh ô sàn phải bỏ qua 2 ô Trống của tầng Tum và tạo thêm ô BC-Truoc ở Lầu 1
     slabs = _autogenerate_slabs_from_grid(info)
-    tum_slabs = [s for s in slabs if s.story_name == info.stories[-1].name]
-    l1_bcs = [s for s in slabs if s.story_name == info.stories[1].name and s.id == "BC-Truoc"]
+    roof_lvl_name = get_story_slab_level_name(info.stories, len(info.stories) - 1)
+    l1_lvl_name = get_story_slab_level_name(info.stories, 1)
+    tum_slabs = [s for s in slabs if s.story_name == roof_lvl_name]
+    l1_bcs = [s for s in slabs if s.story_name == l1_lvl_name and s.id == "BC-Truoc"]
     assert len(tum_slabs) == len(info.grid.y_spans_m) - 2
     assert len(l1_bcs) == 1 and l1_bcs[0].edge_condition == "cong_xon"
 
@@ -209,7 +211,8 @@ def test_master_grid_and_story_framing_plan():
 
     # Tự sinh ô sàn Bước 4 đọc đúng chiều dày 140mm của ô (0, 0) Lầu 1
     slabs = _autogenerate_slabs_from_grid(info)
-    l1_s1 = next(s for s in slabs if s.story_name == l1.name and s.id == "S1")
+    l1_lvl_name = get_story_slab_level_name(info.stories, 1)
+    l1_s1 = next(s for s in slabs if s.story_name == l1_lvl_name and s.id == "S1")
     assert l1_s1.thickness_mm == 140
 
     # Kiểm chứng vẽ mặt bằng Dầm-Sàn (có và không phủ tường)
@@ -358,9 +361,11 @@ def test_unified_naming_and_full_building_sync_tab1_to_tab6():
 
     # 4. Sàn tự sinh khớp ký hiệu S1 (Lầu 1) và ST1 (Tầng Tum/Mái)
     slabs = _autogenerate_slabs_from_grid(info)
-    assert any(s.story_name == info.stories[1].name and s.id in ("S1", "S1-1") for s in slabs)
-    assert any(s.story_name == info.stories[1].name and s.id == "S1-2" for s in slabs)
-    assert any(s.story_name == info.stories[-1].name and s.id == "ST1" for s in slabs)
+    l1_lvl_name = get_story_slab_level_name(info.stories, 1)
+    roof_lvl_name = get_story_slab_level_name(info.stories, len(info.stories) - 1)
+    assert any(s.story_name == l1_lvl_name and s.id in ("S1", "S1-1") for s in slabs)
+    assert any(s.story_name == l1_lvl_name and s.id == "S1-2" for s in slabs)
+    assert any(s.story_name == roof_lvl_name and s.id == "ST1" for s in slabs)
 
     # 5. Thiết kế toàn bộ dầm (DC + DD + DP) và xuất Word chứa đủ cả Dầm chính & Dầm dọc
     results = ProjectResults()
