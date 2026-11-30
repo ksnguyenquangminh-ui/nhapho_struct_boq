@@ -13,6 +13,8 @@ from core.boq import (
     get_story_slab_thickness_mm,
     get_story_slabs_detailed,
     get_effective_neck_height_m,
+    get_ground_slab_boq_details,
+    get_substructure_boq_details,
     get_tie_beam_lengths,
 )
 from models.project_model import ProjectInfo, get_story_slab_level_name
@@ -83,23 +85,72 @@ def calc_formwork_boq(
         )
     )
 
-    tie_info = get_tie_beam_lengths(info, t1_cols)
-    dk_h_m = settings.tie_beam_h_mm / 1000.0
-    len_dk_net = tie_info["net_len_m"]
-    fw_dk = 2.0 * dk_h_m * len_dk_net
-    ndk, gdk = apply_waste(fw_dk, waste)
-    items.append(
-        BOQLineItem(
-            category="Ván khuôn",
-            story_name="Phần Móng",
-            element_name=f"Ván khuôn 2 thành Đà kiềng (h={settings.tie_beam_h_mm}mm)",
-            unit="m²",
-            net_qty=ndk,
-            waste_pct=waste,
-            gross_qty=gdk,
-            formula_note=f"2 thành × {dk_h_m:.2f}m × L_net={len_dk_net:.2f}m ({tie_info['mode_note']})",
+    sub_boq = get_substructure_boq_details(info, t1_cols)
+    if sub_boq.get("has_v2"):
+        gm_d = sub_boq["tie"]
+        dk_d = sub_boq["plinth"]
+        if gm_d["count"] > 0 and gm_d["formwork_m2"] > 0:
+            ngm, ggm = apply_waste(gm_d["formwork_m2"], waste)
+            items.append(
+                BOQLineItem(
+                    category="Ván khuôn",
+                    story_name="Phần Móng",
+                    element_name=f"Ván khuôn 2 thành Giằng móng ({gm_d['count']} đoạn: {', '.join(gm_d['sections'])})",
+                    unit="m²",
+                    net_qty=ngm,
+                    waste_pct=waste,
+                    gross_qty=ggm,
+                    formula_note=f"2 thành × h thực từng đoạn × L_net={gm_d['net_len_m']:.2f}m (đồng bộ Tab Phần ngầm)",
+                )
+            )
+        if dk_d["count"] > 0 and dk_d["formwork_m2"] > 0:
+            ndk, gdk = apply_waste(dk_d["formwork_m2"], waste)
+            items.append(
+                BOQLineItem(
+                    category="Ván khuôn",
+                    story_name="Phần Móng",
+                    element_name=f"Ván khuôn 2 thành Đà kiềng ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})",
+                    unit="m²",
+                    net_qty=ndk,
+                    waste_pct=waste,
+                    gross_qty=gdk,
+                    formula_note=f"2 thành × h thực từng đoạn × L_net={dk_d['net_len_m']:.2f}m (Cốt ±0.00)",
+                )
+            )
+    else:
+        tie_info = get_tie_beam_lengths(info, t1_cols)
+        dk_h_m = settings.tie_beam_h_mm / 1000.0
+        len_dk_net = tie_info["net_len_m"]
+        fw_dk = 2.0 * dk_h_m * len_dk_net
+        ndk, gdk = apply_waste(fw_dk, waste)
+        items.append(
+            BOQLineItem(
+                category="Ván khuôn",
+                story_name="Phần Móng",
+                element_name=f"Ván khuôn 2 thành Đà kiềng (h={settings.tie_beam_h_mm}mm)",
+                unit="m²",
+                net_qty=ndk,
+                waste_pct=waste,
+                gross_qty=gdk,
+                formula_note=f"2 thành × {dk_h_m:.2f}m × L_net={len_dk_net:.2f}m ({tie_info['mode_note']})",
+            )
         )
-    )
+
+    gslab_boq = get_ground_slab_boq_details(info)
+    if gslab_boq.get("has_ground_slab") and gslab_boq.get("formwork_m2", 0.0) > 0:
+        ns1, gs1 = apply_waste(gslab_boq["formwork_m2"], waste)
+        items.append(
+            BOQLineItem(
+                category="Ván khuôn",
+                story_name="Tầng 1 (Cốt ±0.00)",
+                element_name=f"Ván khuôn đáy Sàn Tầng 1 trên đà kiềng ({gslab_boq['active_bays']} ô)",
+                unit="m²",
+                net_qty=ns1,
+                waste_pct=waste,
+                gross_qty=gs1,
+                formula_note=f"S={gslab_boq['area_m2']:.2f}m² • Sàn BTCT chịu lực trên đà kiềng",
+            )
+        )
 
     # --- 3. VÁN KHUÔN PHẦN THÂN THEO TẦNG (CỘT GIẬT CẤP + DẦM DC/DD/DP + ĐÁY SÀN & BAN CÔNG) ---
     for s_idx, story in enumerate(info.stories):

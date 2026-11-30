@@ -16,6 +16,8 @@ from core.boq import (
     get_story_columns_detailed,
     get_story_slabs_detailed,
     get_effective_neck_height_m,
+    get_ground_slab_boq_details,
+    get_substructure_boq_details,
     get_tie_beam_lengths,
 )
 from models.project_model import ProjectInfo, get_story_slab_level_name
@@ -202,40 +204,80 @@ def calc_rebar_boq(
         f"Cộng riêng từng cổ cột T1 (chân vịt + ngàm móng + cao cổ {h_neck_m:.2f}m + chờ nối 40d) + đai",
     )
 
-    tie_info = get_tie_beam_lengths(info, t1_cols)
-    L_dk = tie_info["center_len_m"] if bool(getattr(info.soil, "tie_beam_enabled", True)) else 0.0
-    if L_dk > 0:
-        b_dk: Dict[int, float] = {}
-        dk_res_list = getattr(results, "tie_beam_results", None) or []
-        d_dk = int(settings.tie_beam_rebar_diam_mm)
-        cnt_dk = int(settings.tie_beam_rebar_count)
-        dk_src_tag = "mặc định"
-        if dk_res_list:
-            best_c, best_d = cnt_dk, d_dk
-            for dk_it in dk_res_list:
-                tl = dk_it.get("top_left") or {}
-                bm = dk_it.get("bot_mid") or {}
-                tr = dk_it.get("top_right") or {}
-                top_c = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
-                bot_c = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
-                tot_c = max(4, top_c + bot_c)
-                d_max = max(int(tl.get("main_diam_mm", 0) or 0), int(bm.get("main_diam_mm", 0) or 0), int(tr.get("main_diam_mm", 0) or 0))
-                if d_max >= 12 and tot_c * (d_max ** 2) > best_c * (best_d ** 2):
-                    best_c, best_d = tot_c, d_max
-            cnt_dk, d_dk = best_c, best_d
-            dk_src_tag = "Bước 4 FEM"
-        add_bar(d_dk, cnt_dk * L_dk * _lap_multiplier(d_dk, True), b_dk)
-        n_st_dk = math.ceil(L_dk / 0.15)
-        add_bar(
-            8,
-            n_st_dk * _stirrup_unit_length_m(settings.tie_beam_b_mm, settings.tie_beam_h_mm, 30, 8),
-            b_dk,
-        )
+    dk_res_list = getattr(results, "tie_beam_results", None) or []
+    d_dk = int(settings.tie_beam_rebar_diam_mm)
+    cnt_dk = int(settings.tie_beam_rebar_count)
+    dk_src_tag = "mặc định"
+    if dk_res_list:
+        best_c, best_d = cnt_dk, d_dk
+        for dk_it in dk_res_list:
+            tl = dk_it.get("top_left") or {}
+            bm = dk_it.get("bot_mid") or {}
+            tr = dk_it.get("top_right") or {}
+            top_c = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
+            bot_c = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
+            tot_c = max(4, top_c + bot_c)
+            d_max = max(int(tl.get("main_diam_mm", 0) or 0), int(bm.get("main_diam_mm", 0) or 0), int(tr.get("main_diam_mm", 0) or 0))
+            if d_max >= 12 and tot_c * (d_max ** 2) > best_c * (best_d ** 2):
+                best_c, best_d = tot_c, d_max
+        cnt_dk, d_dk = best_c, best_d
+        dk_src_tag = "Bước 4 FEM"
+
+    sub_boq = get_substructure_boq_details(info, t1_cols)
+    if sub_boq.get("has_v2"):
+        for _g_key, _g_lbl in (("tie", "Giằng móng"), ("plinth", "Đà kiềng")):
+            _gd = sub_boq[_g_key]
+            if _gd["count"] > 0 and _gd["center_len_m"] > 0:
+                _b_sub: Dict[int, float] = {}
+                for _seg in _gd["segments"]:
+                    _L_s = float(_seg["center_len_m"])
+                    add_bar(d_dk, cnt_dk * _L_s * _lap_multiplier(d_dk, True), _b_sub)
+                    _n_st = math.ceil(_L_s / 0.15)
+                    add_bar(8, _n_st * _stirrup_unit_length_m(int(_seg["b_mm"]), int(_seg["h_mm"]), 30, 8), _b_sub)
+                commit_element_row(
+                    "Phần Móng",
+                    f"Cốt thép {_g_lbl} ({_gd['count']} đoạn: {cnt_dk}Ø{d_dk} + đai Ø8a150)",
+                    _b_sub,
+                    f"Đồng bộ Tab Phần ngầm • L={_gd['center_len_m']:.1f}m (nguồn {dk_src_tag}; có nối chồng 40d)",
+                )
+    else:
+        tie_info = get_tie_beam_lengths(info, t1_cols)
+        L_dk = tie_info["center_len_m"] if bool(getattr(info.soil, "tie_beam_enabled", True)) else 0.0
+        if L_dk > 0:
+            b_dk: Dict[int, float] = {}
+            add_bar(d_dk, cnt_dk * L_dk * _lap_multiplier(d_dk, True), b_dk)
+            n_st_dk = math.ceil(L_dk / 0.15)
+            add_bar(
+                8,
+                n_st_dk * _stirrup_unit_length_m(settings.tie_beam_b_mm, settings.tie_beam_h_mm, 30, 8),
+                b_dk,
+            )
+            commit_element_row(
+                "Phần Móng",
+                f"Cốt thép Giằng móng / Đà kiềng ({cnt_dk}Ø{d_dk} + đai Ø8a150)",
+                b_dk,
+                f"Tổng chiều dài L={L_dk:.1f}m ({tie_info['mode_note']}; nguồn {dk_src_tag}; có nối chồng 40d)",
+            )
+
+    gslab_boq = get_ground_slab_boq_details(info)
+    if gslab_boq.get("has_ground_slab") and gslab_boq.get("has_concrete"):
+        b_s1: Dict[int, float] = {}
+        area_s1 = float(gslab_boq["area_m2"])
+        if gslab_boq["is_structural"]:
+            # Sàn BTCT chịu lực trên đà kiềng: 2 lớp Ø10a150 cả 2 phương
+            len_m_per_m2 = 2.0 * (2.0 / 0.15)
+            add_bar(10, area_s1 * len_m_per_m2 * _lap_multiplier(10, True), b_s1)
+            s1_desc = "Cốt thép Sàn Tầng 1 chịu lực trên ĐK (2 lớp Ø10a150)"
+        else:
+            # Sàn nền BTCT cấu tạo trên nền đầm chặt: 1 lớp Ø8a200 cả 2 phương
+            len_m_per_m2 = 2.0 / 0.20
+            add_bar(8, area_s1 * len_m_per_m2 * _lap_multiplier(8, True), b_s1)
+            s1_desc = "Cốt thép Sàn nền Tầng 1 cấu tạo (1 lớp Ø8a200)"
         commit_element_row(
-            "Phần Móng",
-            f"Cốt thép Giằng móng / Đà kiềng ({cnt_dk}Ø{d_dk} + đai Ø8a150)",
-            b_dk,
-            f"Tổng chiều dài L={L_dk:.1f}m ({tie_info['mode_note']}; nguồn {dk_src_tag}; có nối chồng 40d)",
+            "Tầng 1 (Cốt ±0.00)",
+            s1_desc,
+            b_s1,
+            f"S={area_s1:.2f}m² • {gslab_boq['system']}",
         )
 
     # --- 3. CỐT THÉP PHẦN THÂN THEO TỪNG TẦNG (CỘT GIẬT CẤP + DẦM DC/DD/DP + BẢN SÀN & BAN CÔNG) ---

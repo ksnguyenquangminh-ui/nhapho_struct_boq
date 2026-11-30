@@ -92,6 +92,8 @@ from utils.validators import (
     validate_column_detailing,
 )
 from ui.components.foundation_advanced_view import render_foundation_settlement_and_strap_panel
+from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 from ui.components.step4_failure_advisor import (
     collect_failed_elements,
     compute_step4_results_sig,
@@ -2562,6 +2564,7 @@ def render() -> None:
     ver: int = st.session_state.get("project_version", 0)
     info.ensure_story_layouts()
 
+    inject_workflow_css()
     st.header("4. Thiết kế, Bố trí Cốt thép & Thuyết minh Toàn công trình")
     render_input_auto_legend()
 
@@ -2682,3 +2685,79 @@ def render() -> None:
         _render_column_design_tab()
     else:
         _render_found_stair_aux_tab()
+
+    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 4 -> Mở khóa Bước 5 (5. Bóc Khối Lượng BOQ/BBS)
+    _p4_wf_payload = {
+        "model_sig": _p4_msig,
+        "struct_sig": _p4_ssig,
+        "results_sig": res_sig_p4,
+        "n_failed": len(failed_items),
+    }
+    if p4_is_done:
+        def _on_p4_invalidated(_inv_list: list) -> None:
+            st.session_state.pop("boq_sync_sig", None)
+            st.session_state.pop("_p6_dl_done", None)
+
+        render_confirm_and_nav_bar(
+            node_id="step4",
+            current_payload=_p4_wf_payload,
+            confirm_label="Xác nhận Kết quả Thiết kế Thép & Móng (Đồng bộ sang BOQ/BBS)",
+            next_label="Tiếp tục: 5. Bóc Khối Lượng BOQ/BBS",
+            prev_label="◀ Quay lại: 3. Phân Tích FEM",
+            dirty_warning_text=(
+                "⚠️ <b>Kết quả thiết kế thép/móng hoặc tiết diện vừa thay đổi!</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Kết quả Thiết kế Thép & Móng (Đồng bộ sang BOQ/BBS)»</b> "
+                "để đồng bộ trước khi sang Bước 5."
+            ),
+            on_confirm=None,
+            on_invalidate_downstream=_on_p4_invalidated,
+        )
+    else:
+        _st4_status = evaluate_node_status("step4", _p4_wf_payload)
+        st.markdown("---")
+        if _st4_status == "dirty" or done_cnt > 0:
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                "⚠️ <b>Thiết kế Bước 4 chưa đủ 5/5 hạng mục hoặc mô hình Bước 1–3 vừa thay đổi!</b> "
+                "Nhấn nút <b>«Chạy đồng bộ Bước 4 & Xác nhận sang BOQ/BBS»</b> bên dưới để hoàn tất và mở khóa Bước 5."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        _c4_prev, _c4_conf, _c4_next = st.columns([1.1, 1.8, 1.5])
+        with _c4_prev:
+            if st.button("◀ Quay lại: 3. Phân Tích FEM", key="nav_prev_step4_incomplete", use_container_width=True):
+                navigate_to_node("step3")
+                st.rerun()
+        with _c4_conf:
+            st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(
+                "● Chạy đồng bộ Bước 4 & Xác nhận sang BOQ/BBS",
+                key="confirm_run_btn_step4",
+                use_container_width=True,
+            ):
+                with st.spinner("Đang chạy đồng bộ toàn bộ Thiết kế Bước 4..."):
+                    _run_all_step4_design(info, geom, results, ver)
+                _new_res_sig = compute_step4_results_sig(results)
+                _new_failed = collect_failed_elements(info, results)
+                commit_node(
+                    "step4",
+                    {
+                        "model_sig": _compute_sync_sig(info, _p4_layers),
+                        "struct_sig": _compute_structural_sig_p4(info, _p4_layers),
+                        "results_sig": _new_res_sig,
+                        "n_failed": len(_new_failed),
+                    },
+                    invalidate_downstream=True,
+                )
+                st.session_state["_p4_flash_msg"] = (
+                    "✅ Đã chạy xong và xác nhận đồng bộ Bước 4 — Bước **5. Bóc Khối Lượng BOQ/BBS** đã mở khóa!"
+                )
+                st.rerun()
+        with _c4_next:
+            st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
+            st.button(
+                "🔒 Tiếp tục: 5. Bóc Khối Lượng BOQ/BBS",
+                key="nav_next_step4_locked",
+                disabled=True,
+                use_container_width=True,
+            )

@@ -13,6 +13,8 @@ from core.boq import (
     get_story_slab_thickness_mm,
     get_story_slabs_detailed,
     get_effective_neck_height_m,
+    get_ground_slab_boq_details,
+    get_substructure_boq_details,
     get_tie_beam_lengths,
 )
 from models.project_model import ProjectInfo, get_story_slab_level_name
@@ -95,27 +97,80 @@ def calc_concrete_boq(
         )
     )
 
-    # --- 3. ĐÀ KIỀNG (không trùng Móng băng phương Y, trừ đúng giao cổ cột từng nhịp) ---
-    tie_info = get_tie_beam_lengths(info, t1_cols)
-    dk_b_m = settings.tie_beam_b_mm / 1000.0
-    dk_h_m = settings.tie_beam_h_mm / 1000.0
-    len_dk_net = tie_info["net_len_m"]
-    v_dk_net = len_dk_net * dk_b_m * dk_h_m
-    submerged_concrete_net_m3 += v_dk_net
+    # --- 3. GIẰNG MÓNG, ĐÀ KIỀNG (substructure_v2 đã khử trùng) & SÀN TẦNG 1 ---
+    sub_boq = get_substructure_boq_details(info, t1_cols)
+    if sub_boq.get("has_v2"):
+        gm_d = sub_boq["tie"]
+        dk_d = sub_boq["plinth"]
+        if gm_d["count"] > 0 and gm_d["concrete_m3"] > 0:
+            submerged_concrete_net_m3 += gm_d["concrete_m3"]
+            ngm, ggm = apply_waste(gm_d["concrete_m3"], waste)
+            items.append(
+                BOQLineItem(
+                    category="Bê tông",
+                    story_name="Phần Móng",
+                    element_name=f"Bê tông {conc_grade} Giằng móng ({gm_d['count']} đoạn: {', '.join(gm_d['sections'])})",
+                    unit="m³",
+                    net_qty=ngm,
+                    waste_pct=waste,
+                    gross_qty=ggm,
+                    formula_note=f"Đồng bộ Tab Phần ngầm • L_net={gm_d['net_len_m']:.2f}m (đã trừ giao cổ cột, H_cổ={sub_boq['neck_h_m']:.2f}m)",
+                )
+            )
+        if dk_d["count"] > 0 and dk_d["concrete_m3"] > 0:
+            submerged_concrete_net_m3 += dk_d["concrete_m3"]
+            ndk, gdk = apply_waste(dk_d["concrete_m3"], waste)
+            dedup_note = f"; đã khử trùng {sub_boq['suppressed_plinth_count']} đoạn do H_cổ=0" if sub_boq["suppressed_plinth_count"] > 0 else ""
+            items.append(
+                BOQLineItem(
+                    category="Bê tông",
+                    story_name="Phần Móng",
+                    element_name=f"Bê tông {conc_grade} Đà kiềng ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})",
+                    unit="m³",
+                    net_qty=ndk,
+                    waste_pct=waste,
+                    gross_qty=gdk,
+                    formula_note=f"Đồng bộ Tab Phần ngầm (Cốt ±0.00) • L_net={dk_d['net_len_m']:.2f}m{dedup_note}",
+                )
+            )
+    else:
+        tie_info = get_tie_beam_lengths(info, t1_cols)
+        dk_b_m = settings.tie_beam_b_mm / 1000.0
+        dk_h_m = settings.tie_beam_h_mm / 1000.0
+        len_dk_net = tie_info["net_len_m"]
+        v_dk_net = len_dk_net * dk_b_m * dk_h_m
+        submerged_concrete_net_m3 += v_dk_net
 
-    ndk, gdk = apply_waste(v_dk_net, waste)
-    items.append(
-        BOQLineItem(
-            category="Bê tông",
-            story_name="Phần Móng",
-            element_name=f"Bê tông {conc_grade} Đà kiềng ({settings.tie_beam_b_mm}×{settings.tie_beam_h_mm})",
-            unit="m³",
-            net_qty=ndk,
-            waste_pct=waste,
-            gross_qty=gdk,
-            formula_note=f"L_net={len_dk_net:.2f}m × {dk_b_m:.2f} × {dk_h_m:.2f}m ({tie_info['mode_note']})",
+        ndk, gdk = apply_waste(v_dk_net, waste)
+        items.append(
+            BOQLineItem(
+                category="Bê tông",
+                story_name="Phần Móng",
+                element_name=f"Bê tông {conc_grade} Đà kiềng ({settings.tie_beam_b_mm}×{settings.tie_beam_h_mm})",
+                unit="m³",
+                net_qty=ndk,
+                waste_pct=waste,
+                gross_qty=gdk,
+                formula_note=f"L_net={len_dk_net:.2f}m × {dk_b_m:.2f} × {dk_h_m:.2f}m ({tie_info['mode_note']})",
+            )
         )
-    )
+
+    gslab_boq = get_ground_slab_boq_details(info)
+    if gslab_boq.get("has_ground_slab") and gslab_boq.get("has_concrete"):
+        ns1, gs1 = apply_waste(gslab_boq["concrete_m3"], waste)
+        th_lbl = "/".join(str(t) for t in gslab_boq["thicknesses_mm"])
+        items.append(
+            BOQLineItem(
+                category="Bê tông",
+                story_name="Tầng 1 (Cốt ±0.00)",
+                element_name=f"Bê tông {conc_grade} Sàn Tầng 1 ({gslab_boq['active_bays']} ô, h={th_lbl}mm)",
+                unit="m³",
+                net_qty=ns1,
+                waste_pct=waste,
+                gross_qty=gs1,
+                formula_note=f"S={gslab_boq['area_m2']:.2f}m² • {gslab_boq['system']}",
+            )
+        )
 
     # --- 4. PHẦN THÂN THEO TỪNG TẦNG (CỘT GIẬT CẤP + DẦM DC/DD/DP + Ô SÀN & BAN CÔNG) ---
     for s_idx, story in enumerate(info.stories):

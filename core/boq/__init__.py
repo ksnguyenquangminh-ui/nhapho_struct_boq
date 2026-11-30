@@ -624,3 +624,140 @@ def get_effective_neck_height_m(info: ProjectInfo, avg_H_found: float = 0.5) -> 
     if raw_neck is not None:
         return max(0.0, round(float(raw_neck), 2))
     return max(0.3, round(float(info.soil.foundation_depth_m) - float(avg_H_found), 2))
+
+
+def get_substructure_boq_details(
+    info: ProjectInfo,
+    t1_cols: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Trích xuất chi tiết chiều dài, thể tích bê tông & diện tích ván khuôn 2 thành
+    cho từng đoạn Giằng móng (active_tie_beams) và Đà kiềng (active_plinth_beams)
+    đã khử trùng theo H_cổ từ substructure_v2.
+    """
+    soil_lay = getattr(getattr(info, "soil", None), "foundation_layout", None)
+    if not isinstance(soil_lay, dict) or not isinstance(soil_lay.get("substructure_v2"), dict):
+        return {"has_v2": False}
+
+    from ui.components.p2_ground_loads import _nearest_grid_axis_id, resolve_substructure_for_project
+
+    resolved = resolve_substructure_for_project(info)
+    col_by_ax = {c["axis_id"]: c for c in t1_cols}
+    def_b = int(getattr(info.preliminary, "col_b_mm", 200) or 200)
+    def_h = int(getattr(info.preliminary, "col_h_mm", 300) or 300)
+
+    def _calc_group(segs: List[Any]) -> Dict[str, Any]:
+        c_len = 0.0
+        n_len = 0.0
+        vol_m3 = 0.0
+        fw_m2 = 0.0
+        sec_set = set()
+        detailed: List[Dict[str, Any]] = []
+        for seg in segs:
+            L_c = float(seg.length_m)
+            b_mm = int(seg.b_mm)
+            h_mm = int(seg.h_mm)
+            ax1 = _nearest_grid_axis_id(info, seg.x1_m, seg.y1_m)
+            ax2 = _nearest_grid_axis_id(info, seg.x2_m, seg.y2_m)
+            c1 = col_by_ax.get(ax1)
+            c2 = col_by_ax.get(ax2)
+            if str(seg.axis_dir).upper() == "X":
+                ded = 0.5 * ((c1["h_mm"] if c1 else def_h) + (c2["h_mm"] if c2 else def_h)) / 1000.0
+            else:
+                ded = 0.5 * ((c1["b_mm"] if c1 else def_b) + (c2["b_mm"] if c2 else def_b)) / 1000.0
+            L_net = max(0.0, L_c - ded)
+            c_len += L_c
+            n_len += L_net
+            vol_m3 += L_net * (b_mm / 1000.0) * (h_mm / 1000.0)
+            fw_m2 += 2.0 * (h_mm / 1000.0) * L_net
+            sec_set.add(f"{b_mm}×{h_mm}")
+            detailed.append(
+                {
+                    "name": seg.name,
+                    "axis_dir": str(seg.axis_dir).upper(),
+                    "b_mm": b_mm,
+                    "h_mm": h_mm,
+                    "center_len_m": round(L_c, 3),
+                    "net_len_m": round(L_net, 3),
+                }
+            )
+        return {
+            "count": len(segs),
+            "center_len_m": round(c_len, 3),
+            "net_len_m": round(n_len, 3),
+            "concrete_m3": round(vol_m3, 4),
+            "formwork_m2": round(fw_m2, 3),
+            "sections": sorted(sec_set),
+            "segments": detailed,
+        }
+
+    return {
+        "has_v2": True,
+        "neck_h_m": float(resolved.neck_column_height_m),
+        "same_elevation": bool(resolved.same_elevation),
+        "suppressed_plinth_count": len(resolved.suppressed_plinth_beams),
+        "tie": _calc_group(resolved.active_tie_beams),
+        "plinth": _calc_group(resolved.active_plinth_beams),
+    }
+
+
+def get_ground_slab_boq_details(info: ProjectInfo) -> Dict[str, Any]:
+    """
+    Trích xuất thông số bóc tách BOQ cho Sàn Tầng 1 (cốt ±0.000) từ ground_floor_slab.
+    - Sàn BTCT trên đà kiềng (chịu lực): tính BTCT + ván khuôn đáy + cốt thép 2 lớp Ø10a150.
+    - Sàn nền BTCT cấu tạo trên nền đầm chặt: tính BTCT + 0 m² ván khuôn đáy + 1 lớp Ø8a200.
+    - Nền lát trên đất đầm chặt (không đổ BTCT): không cộng BTCT / ván khuôn / thép sàn.
+    """
+    soil_lay = getattr(getattr(info, "soil", None), "foundation_layout", None)
+    if not isinstance(soil_lay, dict) or not isinstance(soil_lay.get("ground_floor_slab"), dict):
+        return {"has_ground_slab": False}
+
+    from ui.components.p1_ground_slab import GROUND_SLAB_SYSTEM_OPTIONS, get_or_sync_ground_slab
+
+    gcfg = get_or_sync_ground_slab(info)
+    sys_name = str(gcfg.get("system", GROUND_SLAB_SYSTEM_OPTIONS[0]))
+    if sys_name == GROUND_SLAB_SYSTEM_OPTIONS[2]:
+        return {
+            "has_ground_slab": True,
+            "has_concrete": False,
+            "is_structural": False,
+            "system": sys_name,
+            "area_m2": 0.0,
+            "concrete_m3": 0.0,
+            "formwork_m2": 0.0,
+            "active_bays": 0,
+            "thicknesses_mm": [],
+        }
+
+    is_struct = (sys_name == GROUND_SLAB_SYSTEM_OPTIONS[0])
+    bay_modes = gcfg.get("bay_modes") or {}
+    bay_hs = gcfg.get("bay_thickness_mm") or {}
+    def_h = int(gcfg.get("default_h_mm", 100) or 100)
+
+    area_m2 = 0.0
+    vol_m3 = 0.0
+    active_bays = 0
+    th_set = set()
+    for ix, lx in enumerate(info.grid.x_spans_m):
+        for iy, ly in enumerate(info.grid.y_spans_m):
+            bk = f"{ix}-{iy}"
+            if str(bay_modes.get(bk, "Sàn chính")) == "Trống":
+                continue
+            h_mm = int(bay_hs.get(bk, def_h) or def_h)
+            a_bay = float(lx) * float(ly)
+            area_m2 += a_bay
+            vol_m3 += a_bay * (h_mm / 1000.0)
+            active_bays += 1
+            th_set.add(h_mm)
+
+    return {
+        "has_ground_slab": True,
+        "has_concrete": active_bays > 0 and vol_m3 > 1e-6,
+        "is_structural": is_struct,
+        "system": sys_name,
+        "area_m2": round(area_m2, 3),
+        "concrete_m3": round(vol_m3, 4),
+        "formwork_m2": round(area_m2, 3) if is_struct else 0.0,
+        "active_bays": active_bays,
+        "thicknesses_mm": sorted(th_set),
+    }

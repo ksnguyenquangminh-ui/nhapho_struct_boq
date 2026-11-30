@@ -24,6 +24,7 @@ from exporters.word_report_exporter import export_report_to_word_bytes
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 from ui.pages.p5_boq import compute_boq_sync_sig
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 from ui.ui_helpers import render_action_button_marker, render_zone_header
 
 
@@ -100,6 +101,7 @@ def render() -> None:
     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
     info.ensure_story_layouts()
 
+    inject_workflow_css()
     st.header("6. Xuất Hồ sơ Kỹ thuật (Excel BOQ • Thuyết minh Word • AutoCAD DXF)")
     render_zone_header(
         "Kiểm soát đồng bộ & Đóng gói bộ hồ sơ kỹ thuật hoàn chỉnh",
@@ -369,4 +371,24 @@ def render() -> None:
         on_click=_mark_p6_downloaded,
         args=(export_cache_sig, ver, "zip"),
         key=f"p6_dl_zip_{ver}",
+    )
+
+
+    # Thanh Xác nhận hoàn tất Bộ Hồ sơ Kỹ thuật (node 'step6')
+    _p6_wf_payload = {
+        "model_sig": model_sig,
+        "struct_sig": struct_sig,
+        "boq_sig": expected_boq_sig,
+        "stale_count": len(stale_parts),
+    }
+    render_confirm_and_nav_bar(
+        node_id="step6",
+        current_payload=_p6_wf_payload,
+        confirm_label="Xác nhận Hoàn tất & Chốt Bộ Hồ sơ Kỹ thuật",
+        next_label=None,
+        prev_label="◀ Quay lại: 5. Bóc Khối Lượng BOQ/BBS",
+        dirty_warning_text=(
+            "⚠️ <b>Dữ liệu tính toán hoặc khối lượng BOQ vừa được cập nhật lại!</b> "
+            "Hãy tải lại bộ hồ sơ mới và nhấn <b>«Xác nhận Hoàn tất & Chốt Bộ Hồ sơ Kỹ thuật»</b>."
+        ),
     )

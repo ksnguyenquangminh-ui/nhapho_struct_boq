@@ -15,6 +15,9 @@ from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
 from ui.components.cost_compare_view import render_cost_and_compare_tab
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
+from core.boq import get_ground_slab_boq_details, get_substructure_boq_details
+from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 from ui.ui_helpers import (
     render_action_button_marker,
     render_input_auto_legend,
@@ -150,6 +153,7 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
 
 
 def render() -> None:
+    inject_workflow_css()
     info: ProjectInfo = st.session_state.project_info
     results: ProjectResults = st.session_state.results
     ver: int = st.session_state.get("project_version", 0)
@@ -321,43 +325,123 @@ def render() -> None:
 
     report: BOQReport | None = st.session_state.get("boq_report")
     if report is None:
-        st.warning("Nhấn nút **🚀 Chạy Bóc tách Khối lượng Toàn công trình** để sinh bảng BOQ chi tiết.")
-        return
+        st.warning("Nhấn nút **🚀 Chạy Bóc tách Khối lượng Toàn công trình** ở trên (hoặc nút Xác nhận bên dưới) để sinh bảng BOQ chi tiết.")
+    else:
+        _sub_p5 = get_substructure_boq_details(info, [])
+        _gs_p5 = get_ground_slab_boq_details(info)
+        if _sub_p5.get("has_v2") or _gs_p5.get("has_ground_slab"):
+            _parts_p5 = []
+            if _sub_p5.get("has_v2"):
+                _parts_p5.append(
+                    f"Phần ngầm: **{_sub_p5['tie']['count']} GM** ({_sub_p5['tie']['concrete_m3']:.2f} m³) "
+                    f"+ **{_sub_p5['plinth']['count']} ĐK** ({_sub_p5['plinth']['concrete_m3']:.2f} m³)"
+                )
+            if _gs_p5.get("has_ground_slab"):
+                _parts_p5.append(
+                    f"Sàn Tầng 1: **{_gs_p5['concrete_m3']:.2f} m³** ({_gs_p5['system']})"
+                )
+            st.caption("🔩 **Đồng bộ BOQ Phần ngầm & Tầng 1:** " + " • ".join(_parts_p5))
 
-    bbs_sync = st.session_state.get("boq_bbs_sync_info")
-    if isinstance(bbs_sync, dict) and bbs_sync.get("synced"):
-        st.caption(
-            f"🔗 **Hợp nhất BOQ ↔ BBS & Cắt thép 11.7m:** Đang khớp 100% theo **{bbs_sync['n_marks']} số hiệu SH** "
-            f"(KL thiết kế = **{bbs_sync['new_bbs_net_kg']:,.1f} kg** → KL đặt mua cây 11.7m = **{bbs_sync['new_bbs_purchase_kg']:,.1f} kg**, "
-            f"hao hụt cắt thực tế **{bbs_sync['overall_waste_pct']:.2f}%**, đề-xê tái dùng **{bbs_sync['reusable_kg']:,.1f} kg**)."
+    if report is not None:
+        bbs_sync = st.session_state.get("boq_bbs_sync_info")
+        if isinstance(bbs_sync, dict) and bbs_sync.get("synced"):
+            st.caption(
+                f"🔗 **Hợp nhất BOQ ↔ BBS & Cắt thép 11.7m:** Đang khớp 100% theo **{bbs_sync['n_marks']} số hiệu SH** "
+                f"(KL thiết kế = **{bbs_sync['new_bbs_net_kg']:,.1f} kg** → KL đặt mua cây 11.7m = **{bbs_sync['new_bbs_purchase_kg']:,.1f} kg**, "
+                f"hao hụt cắt thực tế **{bbs_sync['overall_waste_pct']:.2f}%**, đề-xê tái dùng **{bbs_sync['reusable_kg']:,.1f} kg**)."
+            )
+        kpi = report.kpi
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric(
+            "🤖 Tổng Bê tông kết cấu",
+            f"{kpi['total_concrete_gross_m3']:.2f} m³",
+            f"Định mức: {kpi['concrete_m3_per_m2']:.3f} m³/m² sàn",
         )
-    kpi = report.kpi
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric(
-        "🤖 Tổng Bê tông kết cấu",
-        f"{kpi['total_concrete_gross_m3']:.2f} m³",
-        f"Định mức: {kpi['concrete_m3_per_m2']:.3f} m³/m² sàn",
-    )
-    k2.metric(
-        "🤖 Tổng Cốt thép",
-        f"{kpi['total_rebar_gross_kg'] / 1000.0:.2f} tấn",
-        f"{kpi['rebar_kg_per_m2']:.1f} kg/m² sàn | {kpi['rebar_kg_per_m3_conc']:.0f} kg/m³ BT",
-    )
-    k3.metric(
-        "🤖 Tổng Ván khuôn",
-        f"{kpi['total_formwork_gross_m2']:.1f} m²",
-        f"Định mức: {kpi['formwork_m2_per_m2']:.2f} m²/m² sàn",
-    )
-    k4.metric(
-        "🤖 Đào đất / BT lót",
-        f"{kpi['total_excavation_m3']:.1f} m³",
-        f"BT lót {info.materials.lean_concrete_grade}: {kpi['total_lean_concrete_m3']:.2f} m³",
-    )
-    k5.metric(
-        "🤖 Cọc ép BTCT" if kpi["total_pile_length_m"] > 0 else "🤖 Diện tích sàn XD",
-        f"{kpi['total_pile_length_m']:.0f} md" if kpi["total_pile_length_m"] > 0 else f"{kpi['total_floor_area_m2']:.1f} m²",
-        f"{int(report.earthwork_summary.get('total_pile_count', 0))} tim cọc" if kpi["total_pile_length_m"] > 0 else f"{info.num_stories} tầng",
-    )
+        k2.metric(
+            "🤖 Tổng Cốt thép",
+            f"{kpi['total_rebar_gross_kg'] / 1000.0:.2f} tấn",
+            f"{kpi['rebar_kg_per_m2']:.1f} kg/m² sàn | {kpi['rebar_kg_per_m3_conc']:.0f} kg/m³ BT",
+        )
+        k3.metric(
+            "🤖 Tổng Ván khuôn",
+            f"{kpi['total_formwork_gross_m2']:.1f} m²",
+            f"Định mức: {kpi['formwork_m2_per_m2']:.2f} m²/m² sàn",
+        )
+        k4.metric(
+            "🤖 Đào đất / BT lót",
+            f"{kpi['total_excavation_m3']:.1f} m³",
+            f"BT lót {info.materials.lean_concrete_grade}: {kpi['total_lean_concrete_m3']:.2f} m³",
+        )
+        k5.metric(
+            "🤖 Cọc ép BTCT" if kpi["total_pile_length_m"] > 0 else "🤖 Diện tích sàn XD",
+            f"{kpi['total_pile_length_m']:.0f} md" if kpi["total_pile_length_m"] > 0 else f"{kpi['total_floor_area_m2']:.1f} m²",
+            f"{int(report.earthwork_summary.get('total_pile_count', 0))} tim cọc" if kpi["total_pile_length_m"] > 0 else f"{info.num_stories} tầng",
+        )
 
-    st.divider()
-    _render_boq_tabs(info, report, ver)
+        st.divider()
+        _render_boq_tabs(info, report, ver)
+
+    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 5 -> Mở khóa Bước 6 (6. Bản Vẽ & Hồ Sơ)
+    _p5_wf_payload = {"boq_sig": cur_sig, "sync_bbs": bool(sync_bbs_rebar)}
+    if p5_is_done:
+        def _on_p5_invalidated(_inv_list: list) -> None:
+            st.session_state.pop("_p6_dl_done", None)
+
+        render_confirm_and_nav_bar(
+            node_id="step5",
+            current_payload=_p5_wf_payload,
+            confirm_label="Xác nhận Bảng Khối lượng BOQ/BBS (Mở khóa Xuất Hồ sơ)",
+            next_label="Tiếp tục: 6. Bản Vẽ & Hồ Sơ",
+            prev_label="◀ Quay lại: 4. Thiết Kế Thép & Móng",
+            dirty_warning_text=(
+                "⚠️ <b>Khối lượng BOQ/BBS hoặc thông số hao hụt vừa thay đổi!</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Bảng Khối lượng BOQ/BBS (Mở khóa Xuất Hồ sơ)»</b> trước khi sang Bước 6."
+            ),
+            on_confirm=None,
+            on_invalidate_downstream=_on_p5_invalidated,
+        )
+    else:
+        _st5_status = evaluate_node_status("step5", _p5_wf_payload)
+        st.markdown("---")
+        if _st5_status == "dirty" or report is not None:
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                "⚠️ <b>Khối lượng BOQ chưa được bóc tách hoặc dữ liệu Bước 1–4 vừa thay đổi!</b> "
+                "Nhấn nút <b>«Chạy Bóc tách BOQ/BBS & Xác nhận sang Bước 6»</b> bên dưới để đồng bộ và mở khóa Bước 6."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        _c5_prev, _c5_conf, _c5_next = st.columns([1.1, 1.8, 1.5])
+        with _c5_prev:
+            if st.button("◀ Quay lại: 4. Thiết Kế Thép & Móng", key="nav_prev_step5_unrun", use_container_width=True):
+                navigate_to_node("step4")
+                st.rerun()
+        with _c5_conf:
+            st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(
+                "● Chạy Bóc tách BOQ/BBS & Xác nhận sang Bước 6",
+                key="confirm_run_btn_step5",
+                use_container_width=True,
+            ):
+                st.session_state.boq_settings = cur_cfg
+                _rep5 = aggregate_project_boq(info, results, cur_cfg)
+                if sync_bbs_rebar:
+                    st.session_state.boq_bbs_sync_info = sync_boq_report_with_bbs(info, results, _rep5, cur_cfg)
+                else:
+                    st.session_state.boq_bbs_sync_info = None
+                st.session_state.boq_report = _rep5
+                st.session_state.boq_sync_sig = cur_sig
+                st.session_state.pop("_p6_dl_done", None)
+                commit_node("step5", _p5_wf_payload, invalidate_downstream=True)
+                st.session_state["_p5_flash_msg"] = (
+                    "✅ Đã hoàn tất bóc tách BOQ/BBS và xác nhận đồng bộ — Bước **6. Bản Vẽ & Hồ Sơ** đã mở khóa!"
+                )
+                st.rerun()
+        with _c5_next:
+            st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
+            st.button(
+                "🔒 Tiếp tục: 6. Bản Vẽ & Hồ Sơ",
+                key="nav_next_step5_locked",
+                disabled=True,
+                use_container_width=True,
+            )
