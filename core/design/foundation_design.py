@@ -622,30 +622,36 @@ def design_pile_cap(
                 1,
             )
 
-        q_1x = sum(
-            p_avg_final_chk
-            + ((mx_des * px / sum_x2_chk) if sum_x2_chk > 1e-6 else 0.0)
-            + ((my_des * abs(py) / sum_y2_chk) if sum_y2_chk > 1e-6 else 0.0)
-            for px, py in coords
-            if px > h_c_m / 2.0 + 1e-6
-        )
-        q_1y = sum(
-            p_avg_final_chk
-            + ((mx_des * abs(px) / sum_x2_chk) if sum_x2_chk > 1e-6 else 0.0)
-            + ((my_des * py / sum_y2_chk) if sum_y2_chk > 1e-6 else 0.0)
-            for px, py in coords
-            if py > b_c_m / 2.0 + 1e-6
-        )
-        c1x = max(0.3 * h0_m, min(3.0 * h0_m, min(cx_vals))) if cx_vals else h0_m
-        c1y = max(0.3 * h0_m, min(3.0 * h0_m, min(cy_vals))) if cy_vals else h0_m
-        qb_1x = round(min(2.5, max(0.5, 1.5 * h0_m / c1x)) * conc.Rbt * (B_m * 1000.0) * h0_mm / 1000.0, 1)
-        qb_1y = round(min(2.5, max(0.5, 1.5 * h0_m / c1y)) * conc.Rbt * (L_m * 1000.0) * h0_mm / 1000.0, 1)
-
         ratios_chk = [(f_punch_kN / max(cap_punch_kN, 1e-6), f_punch_kN, cap_punch_kN)]
-        if q_1x > 0.0:
-            ratios_chk.append((q_1x / max(qb_1x, 1e-6), round(q_1x, 1), qb_1x))
-        if q_1y > 0.0:
-            ratios_chk.append((q_1y / max(qb_1y, 1e-6), round(q_1y, 1), qb_1y))
+        # Kiểm tra cắt 1 phương ở cả 2 phía (+/-) của mỗi trục để bao trọn đài bất đối xứng (như đài 3 cọc)
+        for sign in (1.0, -1.0):
+            side_x = [(px, py) for px, py in coords if sign * px > h_c_m / 2.0 + 1e-6]
+            if side_x:
+                q_1x_s = sum(
+                    p_avg_final_chk
+                    + ((mx_des * abs(px) / sum_x2_chk) if sum_x2_chk > 1e-6 else 0.0)
+                    + ((my_des * abs(py) / sum_y2_chk) if sum_y2_chk > 1e-6 else 0.0)
+                    for px, py in side_x
+                )
+                cx_side = [max(0.0, abs(px) - d_m / 2.0 - h_c_m / 2.0) for px, _ in side_x]
+                c1x_s = max(0.3 * h0_m, min(3.0 * h0_m, min(cx_side)))
+                qb_1x_s = round(min(2.5, max(0.5, 1.5 * h0_m / c1x_s)) * conc.Rbt * (B_m * 1000.0) * h0_mm / 1000.0, 1)
+                if q_1x_s > 0.0:
+                    ratios_chk.append((q_1x_s / max(qb_1x_s, 1e-6), round(q_1x_s, 1), qb_1x_s))
+
+            side_y = [(px, py) for px, py in coords if sign * py > b_c_m / 2.0 + 1e-6]
+            if side_y:
+                q_1y_s = sum(
+                    p_avg_final_chk
+                    + ((mx_des * abs(px) / sum_x2_chk) if sum_x2_chk > 1e-6 else 0.0)
+                    + ((my_des * abs(py) / sum_y2_chk) if sum_y2_chk > 1e-6 else 0.0)
+                    for px, py in side_y
+                )
+                cy_side = [max(0.0, abs(py) - d_m / 2.0 - b_c_m / 2.0) for _, py in side_y]
+                c1y_s = max(0.3 * h0_m, min(3.0 * h0_m, min(cy_side)))
+                qb_1y_s = round(min(2.5, max(0.5, 1.5 * h0_m / c1y_s)) * conc.Rbt * (L_m * 1000.0) * h0_mm / 1000.0, 1)
+                if q_1y_s > 0.0:
+                    ratios_chk.append((q_1y_s / max(qb_1y_s, 1e-6), round(q_1y_s, 1), qb_1y_s))
         worst_r, punch_force, punch_cap = max(ratios_chk, key=lambda t: t[0])
 
         if worst_r <= 1.0:
@@ -660,15 +666,26 @@ def design_pile_cap(
     sum_y2_f = sum(y ** 2 for _, y in coords)
     p_avg_f = (N_design_kN + G_cap_final) / n_piles
 
-    M_x_total = 0.0
-    M_y_total = 0.0
+    M_x_pos = 0.0
+    M_x_neg = 0.0
+    M_y_pos = 0.0
+    M_y_neg = 0.0
     for px, py in coords:
+        p_i_worst = (
+            p_avg_f
+            + ((mx_des * abs(px) / sum_x2_f) if sum_x2_f > 1e-6 else 0.0)
+            + ((my_des * abs(py) / sum_y2_f) if sum_y2_f > 1e-6 else 0.0)
+        )
         if px > 1e-6:
-            p_ix = p_avg_f + ((mx_des * px / sum_x2_f) if sum_x2_f > 1e-6 else 0.0) + ((my_des * abs(py) / sum_y2_f) if sum_y2_f > 1e-6 else 0.0)
-            M_x_total += p_ix * max(0.0, px - h_c_m / 2.0)
+            M_x_pos += p_i_worst * max(0.0, px - h_c_m / 2.0)
+        elif px < -1e-6:
+            M_x_neg += p_i_worst * max(0.0, abs(px) - h_c_m / 2.0)
         if py > 1e-6:
-            p_iy = p_avg_f + ((mx_des * abs(px) / sum_x2_f) if sum_x2_f > 1e-6 else 0.0) + ((my_des * py / sum_y2_f) if sum_y2_f > 1e-6 else 0.0)
-            M_y_total += p_iy * max(0.0, py - b_c_m / 2.0)
+            M_y_pos += p_i_worst * max(0.0, py - b_c_m / 2.0)
+        elif py < -1e-6:
+            M_y_neg += p_i_worst * max(0.0, abs(py) - b_c_m / 2.0)
+    M_x_total = max(M_x_pos, M_x_neg)
+    M_y_total = max(M_y_pos, M_y_neg)
 
     M_x_1m = M_x_total / max(B_m, 0.5)
     M_y_1m = M_y_total / max(L_m, 0.5)

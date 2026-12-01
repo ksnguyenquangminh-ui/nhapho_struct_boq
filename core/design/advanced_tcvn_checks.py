@@ -17,7 +17,7 @@ from core.design.rebar_user_check import _get_mat_params, bar_area_mm2
 _CONC_SLS_TABLE: Dict[str, Tuple[float, float, float]] = {
     "B15": (11.0, 1.10, 24000.0),
     "B20": (15.0, 1.35, 27500.0),
-    "B22.5": (16.75, 1.45, 28750.0),
+    "B22.5": (16.5, 1.45, 28750.0),
     "B25": (18.5, 1.55, 30000.0),
     "B30": (22.0, 1.75, 32500.0),
     "B35": (25.5, 1.95, 34500.0),

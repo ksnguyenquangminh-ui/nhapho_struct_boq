@@ -20,7 +20,11 @@ from utils.plotting import (
 
 
 def test_p2_loads_ui_removed_sankey_and_added_guides_and_elevation():
-    txt = Path("ui/pages/p2_loads.py").read_text(encoding="utf-8")
+    txt = (
+        Path("ui/pages/p2_loads.py").read_text(encoding="utf-8")
+        + "\n"
+        + Path("ui/components/p2_transfer_wind_tabs.py").read_text(encoding="utf-8")
+    )
     assert "plot_load_transfer_sankey(" not in txt
     assert "plot_load_transfer_elevation(" in txt
     assert "plot_load_transfer_theory_diagrams(" in txt

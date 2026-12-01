@@ -107,22 +107,46 @@ def _solve_symmetrical_as_one_face(
         return round(as_face, 1), lam, eta, "Lệch tâm lớn", True
 
     eps_b2 = 0.0035
-    best_as = 1e9
-    x_start = xi_R * h0_mm + 1.0
-    x_end = float(h_mm)
-    steps = 120
 
-    for i in range(steps + 1):
-        x = x_start + (x_end - x_start) * (i / steps)
-        eps_s = eps_b2 * (0.8 * h0_mm / x - 1.0)
-        sigma_s = max(-Rsc_MPa, min(Rs_MPa, Es_MPa * eps_s))
+    def _sigma_s_at(x_val: float) -> float:
+        eps_s = eps_b2 * (0.8 * h0_mm / max(x_val, 1e-6) - 1.0)
+        return max(-Rsc_MPa, min(Rs_MPa, Es_MPa * eps_s))
 
-        denom_n = Rsc_MPa - sigma_s
-        as_from_n = (N_N - Rb_MPa * b_mm * x) / denom_n if denom_n > 1e-3 else 1e9
-        as_from_m = (N_N * e_mm - Rb_MPa * b_mm * x * (h0_mm - 0.5 * x)) / (Rsc_MPa * (h0_mm - a_mm))
-        req = max(0.0, as_from_n, as_from_m)
-        if req < best_as:
-            best_as = req
+    def _solve_x_for_as(as_val: float) -> float:
+        """Giải chính xác x ∈ (0, h] thỏa cân bằng lực dọc N = Rb*b*x + (Rsc - sigma_s(x))*As."""
+        lo_x = 1e-3
+        hi_x = float(h_mm)
+        for _ in range(42):
+            mid = 0.5 * (lo_x + hi_x)
+            n_int = Rb_MPa * b_mm * mid + (Rsc_MPa - _sigma_s_at(mid)) * as_val
+            if n_int < N_N:
+                lo_x = mid
+            else:
+                hi_x = mid
+        return 0.5 * (lo_x + hi_x)
+
+    def _moment_cap_for_as(as_val: float) -> float:
+        x_eq = _solve_x_for_as(as_val)
+        return Rb_MPa * b_mm * x_eq * (h0_mm - 0.5 * x_eq) + Rsc_MPa * as_val * (h0_mm - a_mm)
+
+    denom_h = max(Rsc_MPa - _sigma_s_at(float(h_mm)), 1.0)
+    as_lo = max(0.0, (N_N - Rb_MPa * b_mm * float(h_mm)) / denom_h)
+    target_m = N_N * e_mm
+
+    if _moment_cap_for_as(as_lo) >= target_m - 1e-3:
+        best_as = as_lo
+    else:
+        as_hi = max(as_lo * 2.0 + 500.0, 2000.0)
+        while _moment_cap_for_as(as_hi) < target_m and as_hi < 5e5:
+            as_hi *= 2.0
+        lo_a, hi_a = as_lo, as_hi
+        for _ in range(45):
+            mid_a = 0.5 * (lo_a + hi_a)
+            if _moment_cap_for_as(mid_a) >= target_m:
+                hi_a = mid_a
+            else:
+                lo_a = mid_a
+        best_as = hi_a
 
     return round(best_as, 1), lam, eta, "Lệch tâm bé", True
 

@@ -241,6 +241,7 @@ def _design_beam_section_flexure(
                 add_in_layer1=False,
             )
         h0_eff = h0_2l
+        alpha_m = alpha_2l
         xi_2l = 1.0 - math.sqrt(max(0.0, 1.0 - 2.0 * alpha_2l))
         as_calc_2l = round((xi_2l * Rb_MPa * b_mm * h0_2l) / Rs_MPa, 1)
         as_req_2l = max(as_calc_2l, as_min)
@@ -467,13 +468,19 @@ def _design_beam_torsion(
     Asw_t_mm2_m = round(asw1_t_per_mm * 1000.0, 1)
     Asl_t_mm2 = round((t_val * 1e6 * u1) / (1.8 * b1 * h1 * max(Rs_MPa, 1.0)), 1)
 
-    # Chọn 2 thanh thép giá giữa sườn (>= 50% Asl_t, tối thiểu 2Ø12; phần còn lại bổ sung vào lớp trên/dưới)
-    side_d = 12
-    for d_cand in (12, 14, 16, 18, 20):
-        if get_rebar_area_mm2(d_cand, 2) >= max(0.5 * Asl_t_mm2, 226.0):
-            side_d = d_cand
+    # Chọn thép giá giữa sườn (>= 50% Asl_t, tối thiểu 2Ø12; tự nâng lên 4 thanh khi vượt 2Ø20)
+    need_side_as = max(0.5 * Asl_t_mm2, 226.0)
+    side_n, side_d = 4, 20
+    picked_side = False
+    for n_cand, d_list in ((2, (12, 14, 16, 18, 20)), (4, (16, 18, 20))):
+        for d_cand in d_list:
+            if get_rebar_area_mm2(d_cand, n_cand) >= need_side_as:
+                side_n, side_d = n_cand, d_cand
+                picked_side = True
+                break
+        if picked_side:
             break
-    side_lbl = f"2Ø{side_d} (sườn giữa)"
+    side_lbl = f"{side_n}Ø{side_d} (sườn giữa)"
 
     if crush_ratio > 1.0:
         return (

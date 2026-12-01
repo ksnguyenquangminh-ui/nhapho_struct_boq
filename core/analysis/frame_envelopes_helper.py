@@ -1,0 +1,644 @@
+"""Giải tổ hợp FEM 2D (ULS, chất hoạt tải xen kẽ, SLS gió), kiểm tra chuyển vị đỉnh & tổng hợp bao nội lực."""
+
+from __future__ import annotations
+
+from config.load_standards import WIND_GAMMA_F
+from core.analysis.frame_solver import FrameMember, FrameNode, FrameSolution, solve_frame_2d
+from core.analysis.load_transfer import BuildingLoadTransferReport
+from core.loads.load_combinations import get_standard_combinations
+from core.loads.wind_load import calc_wind_loads_by_story
+from models.project_model import ProjectInfo, make_column_axis_id
+from typing import Any, Callable, Dict, List, Tuple
+from core.analysis.frame_loads_helper import (BeamEnvelope, ColumnEnvelope, FrameAnalysisBundle, FrameBuildConfig, StoryDriftCheck, SupportReactionEnvelope, _merge_member_point_loads, _rebalance_non_negative_nodal)
+
+
+def _solve_frame_and_build_bundle(
+    info: ProjectInfo,
+    cfg: FrameBuildConfig,
+    lt_report: BuildingLoadTransferReport | None,
+    dir_u: str,
+    wind_dir: str,
+    frame_title: str,
+    spans: List[float],
+    x_coords: List[float],
+    y_coords: List[float],
+    base_level: int,
+    neck_h_m: float,
+    gamma_n: float,
+    parapet_h: float,
+    wind_share_ratio: float,
+    _col_xy_labels: Callable[[int], Tuple[str, str]],
+    nodes: List[FrameNode],
+    members: List[FrameMember],
+    node_grid: Dict[Tuple[int, int], int],
+    node_story_col: Dict[int, Tuple[int, int]],
+    beam_meta: Dict[str, Dict[str, Any]],
+    col_meta: Dict[str, Dict[str, Any]],
+    beam_loc_map: Dict[Tuple[int, int], str],
+    col_canon_sec: Dict[Tuple[int, str], Tuple[int, int]],
+    lt_col_map: Dict[Tuple[int, str], Any],
+    udl_TT: Dict[str, float],
+    udl_HT: Dict[str, float],
+    udl_TT_std: Dict[str, float],
+    udl_HT_std: Dict[str, float],
+    pt_TT: Dict[str, List[Tuple[float, float]]],
+    pt_HT: Dict[str, List[Tuple[float, float]]],
+    pt_TT_std: Dict[str, List[Tuple[float, float]]],
+    pt_HT_std: Dict[str, List[Tuple[float, float]]],
+    beam_load_details: List[Dict[str, Any]],
+    nodal_TT: Dict[int, Tuple[float, float, float]],
+    nodal_HT: Dict[int, Tuple[float, float, float]],
+    nodal_TT_std: Dict[int, Tuple[float, float, float]],
+    nodal_HT_std: Dict[int, Tuple[float, float, float]],
+    nodal_WIND_L: Dict[int, Tuple[float, float, float]],
+    nodal_WIND_R: Dict[int, Tuple[float, float, float]],
+    cantilever_loads: List[Dict[str, Any]],
+    _sub_nodal_for_env: Any,
+) -> FrameAnalysisBundle:
+    """Tính tải gió, giải các tổ hợp ULS/chất tải xen kẽ/SLS, kiểm tra chuyển vị đỉnh & tổng hợp bao nội lực."""
+    # Tải trọng gió (đồng bộ Gf & chiều cao tường chắn mái từ ProjectInfo)
+    wind_rows = (
+        calc_wind_loads_by_story(
+            info,
+            direction=wind_dir,
+            gust_factor_Gf=float(info.wind_gf),
+            parapet_height_m=parapet_h,
+        )
+        if cfg.include_wind
+        else []
+    )
+    for s_idx, w_row in enumerate(wind_rows):
+        top_level = s_idx + 1
+        # Dùng tải gió tính toán gốc (chưa nhân γ_n) để bảng tổ hợp chỉ nhân γ_n đúng 1 lần
+        f_wind_frame = (w_row.force_k_kN * WIND_GAMMA_F) * wind_share_ratio
+        n_left_edge = node_grid[(top_level, 0)]
+        n_right_edge = node_grid[(top_level, len(x_coords) - 1)]
+        fx, fy, mz = nodal_WIND_L[n_left_edge]
+        nodal_WIND_L[n_left_edge] = (fx + f_wind_frame, fy, mz)
+        fxr, fyr, mzr = nodal_WIND_R[n_right_edge]
+        nodal_WIND_R[n_right_edge] = (fxr - f_wind_frame, fyr, mzr)
+
+    # Giải toàn bộ tổ hợp TTGH1: ULS-1 -> các tổ hợp chất hoạt tải bất lợi (ULS-1a..1g*) -> ULS-2..7 (chỉ khi include_wind=True)
+    base_combos = [
+        c
+        for c in get_standard_combinations(
+            gamma_n,
+            include_live_patterns=False,
+            include_wind=bool(cfg.include_wind),
+        )
+        if c.limit_state == "TTGH1"
+    ]
+    combo_solutions: Dict[str, FrameSolution] = {}
+    combo_applied_loads: Dict[str, Dict[str, Any]] = {}
+
+    def _solve_base_combo(combo_obj: Any) -> None:
+        f_tt = combo_obj.factors.get("TT", 0.0)
+        f_ht = combo_obj.factors.get("HT", 0.0)
+        f_wl = combo_obj.factors.get("GIO_TRAI", 0.0)
+        f_wr = combo_obj.factors.get("GIO_PHAI", 0.0)
+
+        # Điều 5.1 TCVN 2737:2023: tĩnh tải có lợi (ULS-6/7 chống nhổ/lật) dùng 0.9 * g_k (tiêu chuẩn)
+        use_fav_dead = combo_obj.code in ("ULS-6", "ULS-7")
+        src_u_tt = udl_TT_std if use_fav_dead else udl_TT
+        src_n_tt = nodal_TT_std if use_fav_dead else nodal_TT
+        src_p_tt = pt_TT_std if use_fav_dead else pt_TT
+
+        comb_udls = {m.id: round(f_tt * src_u_tt[m.id] + f_ht * udl_HT[m.id], 4) for m in members}
+        comb_nodal: Dict[int, Tuple[float, float, float]] = {}
+        for n in nodes:
+            fx = (
+                f_tt * src_n_tt[n.id][0]
+                + f_ht * nodal_HT[n.id][0]
+                + f_wl * nodal_WIND_L[n.id][0]
+                + f_wr * nodal_WIND_R[n.id][0]
+            )
+            fy = (
+                f_tt * src_n_tt[n.id][1]
+                + f_ht * nodal_HT[n.id][1]
+                + f_wl * nodal_WIND_L[n.id][1]
+                + f_wr * nodal_WIND_R[n.id][1]
+            )
+            mz = f_tt * src_n_tt[n.id][2] + f_ht * nodal_HT[n.id][2]
+            comb_nodal[n.id] = (fx, fy, mz)
+
+        comb_pts = {
+            m.id: _merge_member_point_loads(src_p_tt.get(m.id, []), f_tt, pt_HT.get(m.id, []), f_ht)
+            for m in members
+            if src_p_tt.get(m.id) or pt_HT.get(m.id)
+        }
+        combo_applied_loads[combo_obj.code] = {
+            "udls": comb_udls,
+            "nodal": comb_nodal,
+            "point_loads": comb_pts,
+            "factors": dict(combo_obj.factors),
+        }
+        combo_solutions[combo_obj.code] = solve_frame_2d(
+            nodes=nodes,
+            members=members,
+            nodal_loads=comb_nodal,
+            member_udls=comb_udls,
+            combo_code=combo_obj.code,
+            member_point_loads=comb_pts,
+        )
+
+    # 1) Giải ULS-1 (toàn phần) trước
+    for c_obj in base_combos:
+        if c_obj.code == "ULS-1":
+            _solve_base_combo(c_obj)
+
+    # 2) Giải các tổ hợp chất hoạt tải bất lợi phù hợp với số nhịp & số tầng của khung
+    n_spans_f = len(spans)
+    n_stories_f = len(info.stories)
+    pattern_defs: List[Tuple[str, Any, bool, str, str]] = []
+    pattern_live_cases: Dict[str, Dict[str, Any]] = {}
+    pattern_uls_cases: Dict[str, Dict[str, Any]] = {}
+
+    if n_spans_f >= 2:
+        pattern_defs.append(("ULS-1a", lambda s, b: (b % 2) == 0, False, "HT_NHIP_LE", "Hoạt tải cách nhịp — Nhịp lẻ (1, 3, 5...)"))
+        pattern_defs.append(("ULS-1b", lambda s, b: (b % 2) == 1, False, "HT_NHIP_CHAN", "Hoạt tải cách nhịp — Nhịp chẵn (2, 4, 6...)"))
+        if n_stories_f >= 2:
+            pattern_defs.append(("ULS-1c", lambda s, b: ((s + b) % 2) == 0, False, "HT_BAN_CO_1", "Hoạt tải bàn cờ (1) — Cách nhịp & tầng"))
+            pattern_defs.append(("ULS-1d", lambda s, b: ((s + b) % 2) == 1, False, "HT_BAN_CO_2", "Hoạt tải bàn cờ (2) — Đảo pha"))
+
+    if n_stories_f >= 2:
+        pattern_defs.append(("ULS-1e", lambda s, b: (s % 2) == 0, True, "HT_TANG_LE", "Hoạt tải cách tầng — Tầng lẻ (T1, T3, T5...)"))
+        pattern_defs.append(("ULS-1f", lambda s, b: (s % 2) == 1, True, "HT_TANG_CHAN", "Hoạt tải cách tầng — Tầng chẵn (T2, T4, T6...)"))
+
+    if n_spans_f >= 3:
+        for k_sup in range(1, n_spans_f):
+            pattern_defs.append(
+                (
+                    f"ULS-1g{k_sup}",
+                    lambda s, b, kk=k_sup: (((kk - 1 - b) % 2) == 0) if b < kk else (((b - kk) % 2) == 0),
+                    False,
+                    f"HT_KE_GOI_{k_sup}",
+                    f"Hoạt tải 2 nhịp kề gối giữa {k_sup} (tối đa M⁻ gối)",
+                )
+            )
+
+    for pat_code, pred_fn, is_pure_story, fac_tag, pat_desc in pattern_defs:
+        p_udls: Dict[str, float] = {}
+        p_ht_only_udls: Dict[str, float] = {}
+        for m in members:
+            if m.id in beam_loc_map:
+                si, bi = beam_loc_map[m.id]
+                ht_u = udl_HT[m.id] if pred_fn(si, bi) else 0.0
+            else:
+                ht_u = 0.0
+            p_ht_only_udls[m.id] = round(ht_u, 4)
+            p_udls[m.id] = round(gamma_n * (udl_TT[m.id] + ht_u), 4)
+
+        p_pts: Dict[str, List[Tuple[float, float]]] = {}
+        for m in members:
+            if pt_TT.get(m.id) or pt_HT.get(m.id):
+                si, bi = beam_loc_map.get(m.id, (0, 0))
+                f_ht_p = gamma_n if pred_fn(si, bi) else 0.0
+                p_pts[m.id] = _merge_member_point_loads(pt_TT.get(m.id, []), gamma_n, pt_HT.get(m.id, []), f_ht_p)
+
+        p_nodal: Dict[int, Tuple[float, float, float]] = {}
+        p_ht_only_nodal: Dict[int, Tuple[float, float, float]] = {}
+        for n in nodes:
+            if n.id in node_story_col:
+                si, ci = node_story_col[n.id]
+                if is_pure_story:
+                    v_fac = 1.0 if pred_fn(si, 0) else 0.0
+                    mz_fac = v_fac
+                else:
+                    l_adj = (spans[ci - 1] if ci > 0 else 0.0) + (spans[ci] if ci < n_spans_f else 0.0)
+                    l_ld = (spans[ci - 1] if (ci > 0 and pred_fn(si, ci - 1)) else 0.0) + (
+                        spans[ci] if (ci < n_spans_f and pred_fn(si, ci)) else 0.0
+                    )
+                    v_fac = l_ld / max(l_adj, 1e-6)
+                    if ci == 0:
+                        mz_fac = 1.0 if pred_fn(si, -1) else 0.0
+                    elif ci == n_spans_f:
+                        mz_fac = 1.0 if pred_fn(si, n_spans_f) else 0.0
+                    else:
+                        mz_fac = v_fac
+            else:
+                v_fac = 0.0
+                mz_fac = 0.0
+
+            p_ht_only_nodal[n.id] = (
+                v_fac * nodal_HT[n.id][0],
+                v_fac * nodal_HT[n.id][1],
+                mz_fac * nodal_HT[n.id][2],
+            )
+            p_nodal[n.id] = (
+                gamma_n * (nodal_TT[n.id][0] + v_fac * nodal_HT[n.id][0]),
+                gamma_n * (nodal_TT[n.id][1] + v_fac * nodal_HT[n.id][1]),
+                gamma_n * (nodal_TT[n.id][2] + mz_fac * nodal_HT[n.id][2]),
+            )
+
+        p_ht_cants: List[Dict[str, Any]] = []
+        p_uls_cants: List[Dict[str, Any]] = []
+        for c_it in cantilever_loads:
+            si_c = int(c_it["story_index"])
+            if is_pure_story:
+                c_on = bool(pred_fn(si_c, 0))
+            else:
+                c_on = bool(pred_fn(si_c, -1 if c_it["side"] == "left" else n_spans_f))
+            q_ht_c = c_it["q_ht_des"] if c_on else 0.0
+            p_ht_cants.append({**c_it, "q_kN_m": round(q_ht_c, 3)})
+            p_uls_cants.append({**c_it, "q_kN_m": round(gamma_n * (c_it["q_tt_des"] + q_ht_c), 3)})
+
+        pattern_live_cases[fac_tag] = {
+            "label": f"{pat_desc} ({fac_tag})",
+            "udls": p_ht_only_udls,
+            "nodal": p_ht_only_nodal,
+            "cantilevers": p_ht_cants,
+            "is_wind": False,
+        }
+        pattern_uls_cases[pat_code] = {
+            "label": f"Tổ hợp {pat_code} — TT + {pat_desc}",
+            "udls": p_udls,
+            "nodal": p_nodal,
+            "cantilevers": p_uls_cants,
+            "is_wind": False,
+        }
+
+        combo_applied_loads[pat_code] = {
+            "udls": p_udls,
+            "nodal": p_nodal,
+            "point_loads": p_pts,
+            "factors": {"TT": gamma_n, fac_tag: gamma_n},
+        }
+        combo_solutions[pat_code] = solve_frame_2d(
+            nodes=nodes,
+            members=members,
+            nodal_loads=p_nodal,
+            member_udls=p_udls,
+            combo_code=pat_code,
+            member_point_loads=p_pts,
+        )
+
+    # 3) Giải ULS-2..7 (tổ hợp có tải trọng gió)
+    for c_obj in base_combos:
+        if c_obj.code != "ULS-1":
+            _solve_base_combo(c_obj)
+
+    # Giải tổ hợp trọng lực tiêu chuẩn SLS-1
+    sls_udls = {m.id: round(udl_TT_std[m.id] + udl_HT_std[m.id], 4) for m in members}
+    sls_nodal = {
+        n.id: (
+            nodal_TT_std[n.id][0] + nodal_HT_std[n.id][0],
+            nodal_TT_std[n.id][1] + nodal_HT_std[n.id][1],
+            nodal_TT_std[n.id][2] + nodal_HT_std[n.id][2],
+        )
+        for n in nodes
+    }
+    sls_pts = {
+        m.id: _merge_member_point_loads(pt_TT_std.get(m.id, []), 1.0, pt_HT_std.get(m.id, []), 1.0)
+        for m in members
+        if pt_TT_std.get(m.id) or pt_HT_std.get(m.id)
+    }
+    sol_sls_grav = solve_frame_2d(nodes, members, sls_nodal, sls_udls, "SLS-1", member_point_loads=sls_pts)
+
+    # Kiểm tra chuyển vị đỉnh do gió tiêu chuẩn (SLS) có chiết giảm độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột)
+    wind_sls_nodal_l: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
+    wind_sls_nodal_r: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
+    for s_idx, w_row in enumerate(wind_rows):
+        fw_k = w_row.force_k_kN * wind_share_ratio
+        n_left_edge = node_grid[(s_idx + 1, 0)]
+        n_right_edge = node_grid[(s_idx + 1, len(x_coords) - 1)]
+        wind_sls_nodal_l[n_left_edge] = (fw_k, 0.0, 0.0)
+        wind_sls_nodal_r[n_right_edge] = (-fw_k, 0.0, 0.0)
+
+    cracked_members = [
+        FrameMember(
+            id=m.id,
+            node_i=m.node_i,
+            node_j=m.node_j,
+            member_type=m.member_type,
+            story_name=m.story_name,
+            b_mm=m.b_mm,
+            h_mm=m.h_mm,
+            E_MPa=m.E_MPa * (0.5 if m.member_type == "beam" else 0.7),
+            udl_kN_m=m.udl_kN_m,
+        )
+        for m in members
+    ]
+    sol_drift = solve_frame_2d(nodes, cracked_members, wind_sls_nodal_l, {m.id: 0.0 for m in members}, "SLS-WIND")
+    drift_limit_mm = round((info.total_height_m * 1000.0) / 500.0, 2)
+
+    def _avg_level_ux_mm(lvl_idx: int) -> float:
+        vals = [sol_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+        return sum(vals) / max(len(vals), 1)
+
+    story_drift_checks: List[StoryDriftCheck] = []
+    for s_idx, st_cfg in enumerate(info.stories):
+        ux_bot = _avg_level_ux_mm(s_idx)
+        ux_top = _avg_level_ux_mm(s_idx + 1)
+        dux = abs(ux_top - ux_bot)
+        h_mm = st_cfg.height_m * 1000.0
+        lim_i = round(h_mm / 300.0, 2)
+        ratio_inv = round(h_mm / dux, 0) if dux > 1e-4 else 99999.0
+        story_drift_checks.append(
+            StoryDriftCheck(
+                story_name=st_cfg.name,
+                elevation_m=round(y_coords[s_idx + 1], 2),
+                story_height_m=round(st_cfg.height_m, 2),
+                ux_top_mm=round(abs(ux_top), 3),
+                delta_ux_mm=round(dux, 3),
+                limit_mm=lim_i,
+                drift_ratio_inv=ratio_inv,
+                ok=(dux <= lim_i + 1e-4),
+            )
+        )
+
+    # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn (chỉ khi kể đến tải gió)
+    if cfg.include_wind:
+        sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+        sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+        sol_sls3_l = solve_frame_2d(nodes, members, sls3_l_nodal, udl_TT_std, "SLS-3L", member_point_loads=pt_TT_std)
+        sol_sls3_r = solve_frame_2d(nodes, members, sls3_r_nodal, udl_TT_std, "SLS-3R", member_point_loads=pt_TT_std)
+    else:
+        sol_sls3_l = None
+        sol_sls3_r = None
+
+    ref_sol = combo_solutions.get("ULS-1") or next(iter(combo_solutions.values()))
+
+    # Bao nội lực Dầm tầng & Hệ Đà kiềng (tách riêng để không bóc trùng BOQ/BBS)
+    beam_envelopes: List[BeamEnvelope] = []
+    tie_beam_envelopes: List[BeamEnvelope] = []
+    for m in [x for x in members if x.member_type == "beam"]:
+        m_left_neg, m_right_neg, m_mid_pos, v_max = 0.0, 0.0, 0.0, 0.0
+        m_left_pos, m_right_pos = 0.0, 0.0
+        gov = "ULS-1"
+        for code, sol in combo_solutions.items():
+            mf = sol.member_forces[m.id]
+            l_neg = max(0.0, -mf.M_i_kNm)
+            r_neg = max(0.0, -mf.M_j_kNm)
+            l_pos = max(0.0, mf.M_i_kNm)
+            r_pos = max(0.0, mf.M_j_kNm)
+            # Tách thuần mô-men dương vùng giữa nhịp (0.15L..0.85L), không để mô-men dương đầu gối do gió đảo dấu đội giá trị nhịp
+            if mf.x_pts and mf.M_pts and len(mf.x_pts) == len(mf.M_pts) and mf.length_m > 1e-6:
+                x_lo, x_hi = 0.15 * mf.length_m, 0.85 * mf.length_m
+                interior_m = [mv for xv, mv in zip(mf.x_pts, mf.M_pts) if x_lo - 1e-6 <= xv <= x_hi + 1e-6]
+                mid_p = max(0.0, max(interior_m)) if interior_m else max(0.0, mf.M_max_pos_kNm)
+            else:
+                mid_p = max(0.0, mf.M_max_pos_kNm)
+            if max(l_neg, r_neg, mid_p, l_pos, r_pos) > max(m_left_neg, m_right_neg, m_mid_pos, m_left_pos, m_right_pos):
+                gov = code
+            m_left_neg = max(m_left_neg, l_neg)
+            m_right_neg = max(m_right_neg, r_neg)
+            m_mid_pos = max(m_mid_pos, mid_p)
+            m_left_pos = max(m_left_pos, l_pos)
+            m_right_pos = max(m_right_pos, r_pos)
+            v_max = max(v_max, mf.V_max_abs_kN)
+        meta = beam_meta[m.id]
+        target_b_list = tie_beam_envelopes if m.story_name == "Cổ móng" else beam_envelopes
+        target_b_list.append(
+            BeamEnvelope(
+                member_id=m.id,
+                story_name=m.story_name,
+                span_m=ref_sol.member_forces[m.id].length_m,
+                b_mm=m.b_mm,
+                h_mm=m.h_mm,
+                M_left_neg_kNm=round(m_left_neg, 2),
+                M_right_neg_kNm=round(m_right_neg, 2),
+                M_mid_pos_kNm=round(m_mid_pos, 2),
+                V_max_kN=round(v_max, 2),
+                governing_combo=gov,
+                beam_type=meta["beam_type"],
+                axis_label=meta["axis_label"],
+                base_label=meta["base_label"],
+                active=meta["active"],
+                M_left_pos_kNm=round(m_left_pos, 2),
+                M_right_pos_kNm=round(m_right_pos, 2),
+            )
+        )
+
+    # Bao nội lực Cột tầng & Cổ móng (tách riêng để giữ nguyên số cột thân và tránh trùng BOQ)
+    story_idx_by_name = {st_cfg.name: i for i, st_cfg in enumerate(info.stories)}
+    column_envelopes: List[ColumnEnvelope] = []
+    neck_column_envelopes: List[ColumnEnvelope] = []
+    for m in [x for x in members if x.member_type == "column"]:
+        n_max, m_corr_nmax, m_max, n_corr_mmax, v_max = -1e9, 0.0, -1.0, 0.0, 0.0
+        n_min, m_corr_nmin = 1e9, 0.0
+        gov = "ULS-1"
+        for code, sol in combo_solutions.items():
+            mf = sol.member_forces[m.id]
+            m_abs = max(abs(mf.M_i_kNm), abs(mf.M_j_kNm))
+            n_lo = min(mf.N_i_kN, mf.N_j_kN)
+            if mf.N_max_comp_kN > n_max:
+                n_max = mf.N_max_comp_kN
+                m_corr_nmax = m_abs
+            if n_lo < n_min:
+                n_min = n_lo
+                m_corr_nmin = m_abs
+            if m_abs > m_max:
+                m_max = m_abs
+                n_corr_mmax = mf.N_max_comp_kN
+                gov = code
+            v_max = max(v_max, mf.V_max_abs_kN)
+
+        cb_canon, ch_canon = col_canon_sec.get(m.id, (m.b_mm, m.h_mm))
+        ax_lbl = col_meta[m.id]
+        is_neck_col = m.story_name == "Cổ móng"
+        s_i = 0 if is_neck_col else story_idx_by_name.get(m.story_name, 0)
+        c_lt = lt_col_map.get((s_i, ax_lbl))
+        nk_add_des = (
+            float(lt_report.neck_dead_des_by_axis.get(ax_lbl, 0.0))
+            if (is_neck_col and lt_report is not None)
+            else 0.0
+        )
+        n_lt_val = round((c_lt.cum_des_kN if c_lt is not None else 0.0) + nk_add_des, 2)
+
+        target_c_list = neck_column_envelopes if is_neck_col else column_envelopes
+        target_c_list.append(
+            ColumnEnvelope(
+                member_id=m.id,
+                axis_label=ax_lbl,
+                story_name=m.story_name,
+                height_m=ref_sol.member_forces[m.id].length_m,
+                b_mm=cb_canon,
+                h_mm=ch_canon,
+                N_max_kN=round(n_max, 2),
+                M_corr_Nmax_kNm=round(m_corr_nmax, 2),
+                M_max_kNm=round(m_max, 2),
+                N_corr_Mmax_kN=round(n_corr_mmax, 2),
+                V_max_kN=round(v_max, 2),
+                governing_combo=gov,
+                Mx_max_kNm=round(m_max, 2) if dir_u == "X" else 0.0,
+                My_max_kNm=round(m_max, 2) if dir_u == "Y" else 0.0,
+                N_corr_Mx_kN=round(n_corr_mmax, 2) if dir_u == "X" else 0.0,
+                N_corr_My_kN=round(n_corr_mmax, 2) if dir_u == "Y" else 0.0,
+                Vx_max_kN=round(v_max, 2) if dir_u == "X" else 0.0,
+                Vy_max_kN=round(v_max, 2) if dir_u == "Y" else 0.0,
+                N_lt_kN=n_lt_val,
+                N_min_kN=round(n_min, 2) if n_min < 1e8 else 0.0,
+                M_corr_Nmin_kNm=round(m_corr_nmin, 2),
+            )
+        )
+
+    # Phản lực bao chân cột
+    support_envelopes: List[SupportReactionEnvelope] = []
+    for c_idx in range(len(x_coords)):
+        base_nid = node_grid[(base_level, c_idx)]
+        xl, yl = _col_xy_labels(c_idx)
+        ax_lbl = make_column_axis_id(xl, yl)
+        n_max, n_min_s, m_max, h_max = 0.0, 1e9, 0.0, 0.0
+        gov = "ULS-1"
+        for code, sol in combo_solutions.items():
+            rx, ry, mz = sol.reactions[base_nid]
+            if ry > n_max:
+                n_max = ry
+                gov = code
+            if ry < n_min_s:
+                n_min_s = ry
+            m_max = max(m_max, abs(mz))
+            h_max = max(h_max, abs(rx))
+
+        rx_s, ry_s, mz_s1 = sol_sls_grav.reactions[base_nid]
+        if sol_sls3_l is not None and sol_sls3_r is not None:
+            mz_s3l = sol_sls3_l.reactions[base_nid][2]
+            mz_s3r = sol_sls3_r.reactions[base_nid][2]
+            mz_s = max(abs(mz_s1), abs(mz_s3l), abs(mz_s3r))
+        else:
+            mz_s = abs(mz_s1)
+        c_lt_t1 = lt_col_map.get((0, ax_lbl))
+
+        support_envelopes.append(
+            SupportReactionEnvelope(
+                node_id=base_nid,
+                axis_label=ax_lbl,
+                N_max_kN=round(n_max, 2),
+                M_max_kNm=round(m_max, 2),
+                H_max_kN=round(h_max, 2),
+                governing_combo=gov,
+                N_std_kN=round(max(0.0, ry_s), 2),
+                Mx_max_kNm=round(m_max, 2) if dir_u == "X" else 0.0,
+                My_max_kNm=round(m_max, 2) if dir_u == "Y" else 0.0,
+                Hx_max_kN=round(h_max, 2) if dir_u == "X" else 0.0,
+                Hy_max_kN=round(h_max, 2) if dir_u == "Y" else 0.0,
+                Mx_std_kNm=round(abs(mz_s), 2) if dir_u == "X" else 0.0,
+                My_std_kNm=round(abs(mz_s), 2) if dir_u == "Y" else 0.0,
+                N_lt_std_kN=round(
+                    (c_lt_t1.cum_std_kN if c_lt_t1 is not None else 0.0)
+                    + (float(lt_report.neck_dead_std_by_axis.get(ax_lbl, 0.0)) if lt_report is not None else 0.0)
+                    + (float(_sub_nodal_for_env["slab1_live_std"].get(ax_lbl, 0.0)) if _sub_nodal_for_env is not None else 0.0),
+                    2,
+                ),
+                N_lt_des_kN=round(
+                    (c_lt_t1.cum_des_kN if c_lt_t1 is not None else 0.0)
+                    + (float(lt_report.neck_dead_des_by_axis.get(ax_lbl, 0.0)) if lt_report is not None else 0.0)
+                    + (float(_sub_nodal_for_env["slab1_live_des"].get(ax_lbl, 0.0)) * gamma_n if _sub_nodal_for_env is not None else 0.0),
+                    2,
+                ),
+                N_min_kN=round(n_min_s, 2) if n_min_s < 1e8 else 0.0,
+            )
+        )
+
+    # Đóng gói các trường hợp tải cơ bản để vẽ Sơ đồ tải trọng trên khung (Tab 3)
+    uls1_app = combo_applied_loads.get("ULS-1", {"udls": {}, "nodal": {}, "factors": {}})
+    uls1_ftt = float(uls1_app.get("factors", {}).get("TT", gamma_n))
+    uls1_fht = float(uls1_app.get("factors", {}).get("HT", gamma_n))
+
+    def _pack_cantilevers(mode_key: str) -> List[Dict[str, Any]]:
+        out_c: List[Dict[str, Any]] = []
+        for c_it in cantilever_loads:
+            if mode_key == "TT":
+                q_val = c_it["q_tt_des"]
+            elif mode_key == "HT":
+                q_val = c_it["q_ht_des"]
+            elif mode_key == "TT_STD":
+                q_val = c_it["q_tt_std"]
+            elif mode_key == "HT_STD":
+                q_val = c_it["q_ht_std"]
+            elif mode_key == "ULS-1":
+                q_val = round(uls1_ftt * c_it["q_tt_des"] + uls1_fht * c_it["q_ht_des"], 3)
+            elif mode_key == "SLS-1":
+                q_val = round(c_it["q_tt_std"] + c_it["q_ht_std"], 3)
+            else:
+                q_val = 0.0
+            out_c.append({**c_it, "q_kN_m": q_val})
+        return out_c
+
+    basic_load_cases: Dict[str, Dict[str, Any]] = {
+        "TT": {
+            "label": "Tĩnh tải tính toán (TT)",
+            "udls": dict(udl_TT),
+            "nodal": dict(nodal_TT),
+            "cantilevers": _pack_cantilevers("TT"),
+            "is_wind": False,
+        },
+        "HT": {
+            "label": "Hoạt tải tính toán (HT)",
+            "udls": dict(udl_HT),
+            "nodal": dict(nodal_HT),
+            "cantilevers": _pack_cantilevers("HT"),
+            "is_wind": False,
+        },
+        **pattern_live_cases,
+        **(
+            {
+                "GIO_TRAI": {
+                    "label": "Gió Trái → Phải (GIO_TRAI)",
+                    "udls": {},
+                    "nodal": dict(nodal_WIND_L),
+                    "cantilevers": [],
+                    "is_wind": True,
+                },
+                "GIO_PHAI": {
+                    "label": "Gió Phải → Trái (GIO_PHAI)",
+                    "udls": {},
+                    "nodal": dict(nodal_WIND_R),
+                    "cantilevers": [],
+                    "is_wind": True,
+                },
+            }
+            if cfg.include_wind
+            else {}
+        ),
+        "ULS-1": {
+            "label": f"Tổ hợp ULS-1 (TT + HT, γn={gamma_n})",
+            "udls": dict(uls1_app.get("udls", {})),
+            "nodal": dict(uls1_app.get("nodal", {})),
+            "cantilevers": _pack_cantilevers("ULS-1"),
+            "is_wind": False,
+        },
+        **pattern_uls_cases,
+        "TT_STD": {
+            "label": "Tĩnh tải tiêu chuẩn (TT_tc)",
+            "udls": dict(udl_TT_std),
+            "nodal": dict(nodal_TT_std),
+            "cantilevers": _pack_cantilevers("TT_STD"),
+            "is_wind": False,
+        },
+        "HT_STD": {
+            "label": "Hoạt tải tiêu chuẩn (HT_tc)",
+            "udls": dict(udl_HT_std),
+            "nodal": dict(nodal_HT_std),
+            "cantilevers": _pack_cantilevers("HT_STD"),
+            "is_wind": False,
+        },
+        "SLS-1": {
+            "label": "Tổ hợp tiêu chuẩn SLS-1 (TT_tc + HT_tc)",
+            "udls": dict(sls_udls),
+            "nodal": dict(sls_nodal),
+            "cantilevers": _pack_cantilevers("SLS-1"),
+            "is_wind": False,
+        },
+    }
+
+    return FrameAnalysisBundle(
+        config=cfg,
+        nodes=nodes,
+        members=members,
+        combo_solutions=combo_solutions,
+        beam_envelopes=beam_envelopes,
+        column_envelopes=column_envelopes,
+        support_envelopes=support_envelopes,
+        max_wind_drift_mm=sol_drift.max_drift_mm,
+        drift_limit_mm=drift_limit_mm,
+        beam_load_details=beam_load_details,
+        combo_applied_loads=combo_applied_loads,
+        frame_title=frame_title,
+        sls_gravity_solution=sol_sls_grav,
+        basic_load_cases=basic_load_cases,
+        neck_column_envelopes=neck_column_envelopes,
+        tie_beam_envelopes=tie_beam_envelopes,
+        foundation_neck_height_m=neck_h_m,
+        story_drift_checks=story_drift_checks,
+    )

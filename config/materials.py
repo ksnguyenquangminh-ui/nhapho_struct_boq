@@ -35,6 +35,7 @@ CONCRETE_GRADES: Dict[str, ConcreteGrade] = {
     "B25": ConcreteGrade("B25", "M350", 18.5, 1.55, 14.5, 1.05, 30000.0),
     "B30": ConcreteGrade("B30", "M400", 22.0, 1.75, 17.0, 1.15, 32500.0),
     "B35": ConcreteGrade("B35", "M450", 25.5, 1.95, 19.5, 1.30, 34500.0),
+    "B40": ConcreteGrade("B40", "M500", 29.0, 2.10, 22.0, 1.40, 36000.0),
 }
 
 # TCVN 5574:2018 - Bảng 13, Bảng 14 & TCVN 1651:2018
