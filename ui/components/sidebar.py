@@ -183,16 +183,17 @@ def render_scroll_to_top_if_needed(with_anchor: bool = True) -> None:
 
 def inject_click_to_activate_charts() -> None:
     """
-    Khóa tương tác mặc định trên TOÀN BỘ khung bản vẽ/biểu đồ (Plotly, Vega) và Bảng tính (dataframe, data_editor):
-    - Rê chuột ngang qua hoặc lăn chuột cuộn trang KHÔNG tự kích hoạt khung nhìn, KHÔNG bật toolbar/tooltip và KHÔNG cướp cuộn trang.
-    - Chỉ khi người dùng nhấn CHUỘT TRÁI hoặc DOUBLE CLICK vào khung/bảng mới mở khóa chế độ xem/lướt/nhập liệu.
-    - Click ra ngoài khung, bấm nút '🔒 Khóa lại' hoặc nhấn phím Esc để khóa trở lại.
+    Khóa tương tác v3 trên TOÀN BỘ khung bản vẽ/biểu đồ (2D & 3D Plotly, Vega) và Bảng số liệu (dataframe, data_editor, table):
+    - Tự phục hồi lớp phủ khi Streamlit/React hoặc @st.fragment re-render.
+    - Rê chuột ngang qua hoặc lăn chuột cuộn trang KHÔNG kích hoạt khung nhìn, KHÔNG bật toolbar/tooltip.
+    - Chỉ mở khóa khi nhấn CHUỘT TRÁI hoặc DOUBLE CLICK vào khung; click ngoài hoặc nhấn Esc để khóa lại.
     """
     import streamlit.components.v1 as components
 
-    components.html(
-        r"""<!-- nhapho-view-click-guard-v2 -->
-<script>
+    run_id = int(st.session_state.get("_render_run_id", 0))
+    html_code = (
+        f"<!-- nhapho-view-click-guard-v3:{run_id} -->\n"
+        + r"""<script>
 (function() {
   var win = window.parent || window;
   var doc = win.document || document;
@@ -200,50 +201,57 @@ def inject_click_to_activate_charts() -> None:
 
   var TARGET_SELECTOR = [
     '[data-testid="stPlotlyChart"]',
+    '.stPlotlyChart',
     '[data-testid="stDataFrame"]',
     '[data-testid="stDataEditor"]',
     '[data-testid="stTable"]',
+    '.stDataFrame',
+    '.stDataEditor',
     '[data-testid="stVegaLiteChart"]',
     '[data-testid="stArrowVegaLiteChart"]'
   ].join(', ');
 
-  var STYLE_ID = 'nhapho-view-guard-style-v2';
-  var oldV1 = doc.getElementById('nhapho-chart-guard-style');
-  if (oldV1) oldV1.remove();
+  var STYLE_ID = 'nhapho-view-guard-style-v3';
+  ['nhapho-chart-guard-style', 'nhapho-view-guard-style-v2'].forEach(function(oid) {
+    var old = doc.getElementById(oid);
+    if (old) old.remove();
+  });
+
   if (!doc.getElementById(STYLE_ID)) {
     var stEl = doc.createElement('style');
     stEl.id = STYLE_ID;
     stEl.textContent = [
       '.nhapho-view-guarded { position: relative !important; }',
-      '.nhapho-view-locked > :not(.nhapho-view-shield):not(.nhapho-view-exit) { pointer-events: none !important; }',
-      '.nhapho-view-locked .modebar, .nhapho-view-locked [data-testid="stElementToolbar"], .nhapho-host-locked [data-testid="stElementToolbar"] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }',
+      '.nhapho-view-locked * { pointer-events: none !important; }',
+      '.nhapho-view-locked > .nhapho-view-shield { pointer-events: auto !important; }',
+      '.nhapho-view-locked .modebar, .nhapho-view-locked .modebar-container, .nhapho-view-locked [data-testid="stElementToolbar"], .nhapho-host-locked [data-testid="stElementToolbar"] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }',
       '.nhapho-view-shield {',
-      '  position: absolute; inset: 0; z-index: 60; cursor: pointer;',
+      '  position: absolute !important; inset: 0 !important; z-index: 999 !important; cursor: pointer !important;',
       '  background: transparent; border: 1px solid transparent; border-radius: 8px;',
       '  transition: background-color 0.14s ease, border-color 0.14s ease;',
-      '  display: flex; align-items: flex-start; justify-content: flex-end; padding: 6px 8px;',
+      '  display: flex !important; align-items: flex-start; justify-content: flex-end; padding: 6px 8px;',
       '}',
       '.nhapho-view-shield:hover {',
-      '  background: rgba(59, 130, 246, 0.04); border-color: rgba(59, 130, 246, 0.45);',
+      '  background: rgba(59, 130, 246, 0.05); border-color: rgba(59, 130, 246, 0.50);',
       '}',
       '.nhapho-view-hint {',
       '  font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 600;',
-      '  color: #f8fafc; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.48);',
-      '  border-radius: 999px; padding: 2px 9px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);',
-      '  opacity: 0.48; transition: opacity 0.14s ease; pointer-events: none; user-select: none;',
+      '  color: #f8fafc; background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.55);',
+      '  border-radius: 999px; padding: 2px 9px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);',
+      '  opacity: 0.62; transition: opacity 0.14s ease; pointer-events: none !important; user-select: none;',
       '}',
-      '.nhapho-view-shield:hover .nhapho-view-hint { opacity: 0.96; }',
+      '.nhapho-view-shield:hover .nhapho-view-hint { opacity: 1; }',
       '.nhapho-view-active {',
-      '  outline: 2px solid rgba(59, 130, 246, 0.78) !important; border-radius: 8px;',
+      '  outline: 2px solid rgba(59, 130, 246, 0.82) !important; border-radius: 8px;',
       '}',
       '.nhapho-view-active > .nhapho-view-shield { display: none !important; }',
       '.nhapho-view-exit {',
-      '  display: none; position: absolute; top: 6px; left: 8px; z-index: 65;',
+      '  display: none; position: absolute !important; top: 6px; left: 8px; z-index: 1000 !important;',
       '  font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 600;',
-      '  color: #ffffff; background: rgba(37, 99, 235, 0.92); border: 1px solid rgba(255, 255, 255, 0.25);',
-      '  border-radius: 999px; padding: 2px 9px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);',
+      '  color: #ffffff; background: rgba(37, 99, 235, 0.94); border: 1px solid rgba(255, 255, 255, 0.28);',
+      '  border-radius: 999px; padding: 2px 9px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.30);',
       '}',
-      '.nhapho-view-active > .nhapho-view-exit { display: inline-flex; align-items: center; gap: 4px; }'
+      '.nhapho-view-active > .nhapho-view-exit { display: inline-flex !important; align-items: center; gap: 4px; pointer-events: auto !important; }'
     ].join(' ');
     doc.head.appendChild(stEl);
   }
@@ -282,23 +290,45 @@ def inject_click_to_activate_charts() -> None:
 
   function isTableElement(el) {
     var tid = el.getAttribute('data-testid') || '';
-    return tid === 'stDataFrame' || tid === 'stDataEditor' || tid === 'stTable';
+    var cls = el.className || '';
+    return (
+      tid === 'stDataFrame' ||
+      tid === 'stDataEditor' ||
+      tid === 'stTable' ||
+      (typeof cls === 'string' && (cls.indexOf('stDataFrame') >= 0 || cls.indexOf('stDataEditor') >= 0))
+    );
+  }
+
+  function findDirectChild(el, clsName) {
+    var ch = el.children || [];
+    for (var i = 0; i < ch.length; i++) {
+      if (ch[i].classList && ch[i].classList.contains(clsName)) return ch[i];
+    }
+    return null;
   }
 
   function guardElement(container) {
-    if (!container || container.dataset.nhaphoViewGuardedV2 === '1') return;
+    if (!container) return;
     if (container.parentElement && container.parentElement.closest && container.parentElement.closest(TARGET_SELECTOR)) {
       return;
     }
-    container.dataset.nhaphoViewGuardedV2 = '1';
+    var existingShield = findDirectChild(container, 'nhapho-view-shield');
+    if (existingShield) {
+      if (!container.classList.contains('nhapho-view-active') && !container.classList.contains('nhapho-view-locked')) {
+        lockElement(container);
+      }
+      return;
+    }
+
     container.classList.add('nhapho-view-guarded');
-    lockElement(container);
+    var wasActive = container.classList.contains('nhapho-view-active');
+    if (!wasActive) lockElement(container);
 
     var shield = doc.createElement('div');
     shield.className = 'nhapho-view-shield';
     var isTbl = isTableElement(container);
     shield.title = isTbl
-      ? 'Nhấn chuột trái hoặc double-click để xem / lướt bảng tính'
+      ? 'Nhấn chuột trái hoặc double-click để xem / lướt bảng số liệu'
       : 'Nhấn chuột trái hoặc double-click để kích hoạt chế độ xem bản vẽ';
 
     var hint = doc.createElement('span');
@@ -316,17 +346,20 @@ def inject_click_to_activate_charts() -> None:
       unlockElement(container);
     });
 
-    var exitBtn = doc.createElement('button');
-    exitBtn.type = 'button';
-    exitBtn.className = 'nhapho-view-exit';
-    exitBtn.textContent = '🔒 Khóa lại (Esc)';
-    exitBtn.addEventListener('click', function(ev) {
-      ev.stopPropagation();
-      lockElement(container);
-    });
+    var exitBtn = findDirectChild(container, 'nhapho-view-exit');
+    if (!exitBtn) {
+      exitBtn = doc.createElement('button');
+      exitBtn.type = 'button';
+      exitBtn.className = 'nhapho-view-exit';
+      exitBtn.textContent = '🔒 Khóa lại (Esc)';
+      exitBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        lockElement(container);
+      });
+      container.appendChild(exitBtn);
+    }
 
     container.appendChild(shield);
-    container.appendChild(exitBtn);
   }
 
   function scanAllTargets() {
@@ -336,8 +369,9 @@ def inject_click_to_activate_charts() -> None:
     }
   }
 
-  if (!win.__nhaphoViewGuardV2Bound) {
-    win.__nhaphoViewGuardV2Bound = true;
+  win.__nhaphoScanViewGuardV3 = scanAllTargets;
+  if (!win.__nhaphoViewGuardV3Bound) {
+    win.__nhaphoViewGuardV3Bound = true;
     doc.addEventListener('mousedown', function(ev) {
       var t = ev.target;
       if (!t || !t.closest) {
@@ -367,16 +401,19 @@ def inject_click_to_activate_charts() -> None:
       }
     }, true);
 
-    var obs = new MutationObserver(function() { scanAllTargets(); });
+    var obs = new MutationObserver(function() {
+      if (win.__nhaphoScanViewGuardV3) win.__nhaphoScanViewGuardV3();
+    });
     obs.observe(doc.body, { childList: true, subtree: true });
-    win.setInterval(scanAllTargets, 600);
+    win.setInterval(function() {
+      if (win.__nhaphoScanViewGuardV3) win.__nhaphoScanViewGuardV3();
+    }, 350);
   }
   scanAllTargets();
 })();
-</script>""",
-        height=0,
-        width=0,
+</script>"""
     )
+    components.html(html_code, height=0, width=0)
 
 
 def _set_nav_step(target_step: str) -> None:
