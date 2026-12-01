@@ -1,0 +1,238 @@
+=== config/materials.py (ConcreteGrade) ===
+  0001: """Bảng tra cường độ Bê tông (B15-B35) và Cốt thép (CB240-T đến CB500-V) theo TCVN 5574:2018."""
+  0002: 
+  0003: from dataclasses import dataclass
+  0004: from typing import Dict
+  0005: 
+  0006: 
+  0007: @dataclass(frozen=True)
+  0008: class ConcreteGrade:
+  0009:     name: str          # Cấp độ bền (B15, B20, ...)
+  0010:     equiv_mac: str     # Mác tương đương tham khảo (M200, M250, ...)
+  0011:     Rbn: float         # Cường độ chịu nén tiêu chuẩn (MPa)
+  0012:     Rbtn: float        # Cường độ chịu kéo tiêu chuẩn (MPa)
+  0013:     Rb: float          # Cường độ chịu nén tính toán (MPa)
+  0014:     Rbt: float         # Cường độ chịu kéo tính toán (MPa)
+  0015:     Eb: float          # Mô đun đàn hồi ban đầu (MPa)
+  0016:     unit_weight: float = 25.0  # Trọng lượng riêng BTCT (kN/m3)
+  0017: 
+  0018: 
+  0019: @dataclass(frozen=True)
+  0020: class RebarGrade:
+  0021:     name: str          # Nhóm cốt thép (CB240-T, CB300-V, ...)
+  0022:     surface: str       # "Tròn trơn" hoặc "Thanh vằn"
+  0023:     Rsn: float         # Cường độ chịu kéo tiêu chuẩn (MPa)
+  0024:     Rs: float          # Cường độ chịu kéo tính toán (MPa)
+  0025:     Rsc: float         # Cường độ chịu nén tính toán (MPa)
+  0026:     Rsw: float         # Cường độ cốt thép ngang (đai) tính toán (MPa)
+  0027:     Es: float = 200000.0  # Mô đun đàn hồi cốt thép (MPa)
+  0028: 
+  0029: 
+  0030: # TCVN 5574:2018 - Bảng 6, Bảng 7, Bảng 9 (Bê tông nặng)
+  0031: CONCRETE_GRADES: Dict[str, ConcreteGrade] = {
+  0032:     "B15": ConcreteGrade("B15", "M200", 11.0, 1.10, 8.5, 0.75, 24000.0),
+  0033:     "B20": ConcreteGrade("B20", "M250", 15.0, 1.35, 11.5, 0.90, 27500.0),
+  0034:     "B22.5": ConcreteGrade("B22.5", "M300", 16.5, 1.45, 13.0, 1.00, 28750.0),
+  0035:     "B25": ConcreteGrade("B25", "M350", 18.5, 1.55, 14.5, 1.05, 30000.0),
+  0036:     "B30": ConcreteGrade("B30", "M400", 22.0, 1.75, 17.0, 1.15, 32500.0),
+  0037:     "B35": ConcreteGrade("B35", "M450", 25.5, 1.95, 19.5, 1.30, 34500.0),
+  0038:     "B40": ConcreteGrade("B40", "M500", 29.0, 2.10, 22.0, 1.40, 36000.0),
+  0039: }
+  0040: 
+  0041: # TCVN 5574:2018 - Bảng 13, Bảng 14 & TCVN 1651:2018
+  0042: REBAR_GRADES: Dict[str, RebarGrade] = {
+  0043:     "CB240-T": RebarGrade("CB240-T", "Tròn trơn", 240.0, 210.0, 210.0, 170.0),
+  0044:     "CB300-T": RebarGrade("CB300-T", "Tròn trơn", 300.0, 260.0, 260.0, 210.0),
+  0045:     "CB300-V": RebarGrade("CB300-V", "Thanh vằn", 300.0, 260.0, 260.0, 210.0),
+  0046:     "CB400-V": RebarGrade("CB400-V", "Thanh vằn", 400.0, 350.0, 350.0, 280.0),
+  0047:     "CB500-V": RebarGrade("CB500-V", "Thanh vằn", 500.0, 435.0, 400.0, 300.0),
+  0048: }
+  0049: 
+  0050: 
+  0051: def get_concrete(grade: str) -> ConcreteGrade:
+  0052:     if grade not in CONCRETE_GRADES:
+  0053:         raise ValueError(f"Không tìm thấy cấp độ bền bê tông: {grade}")
+  0054:     return CONCRETE_GRADES[grade]
+  0055: 
+  0056: 
+  0057: def get_rebar(grade: str) -> RebarGrade:
+  0058:     if grade not in REBAR_GRADES:
+  0059:         raise ValueError(f"Không tìm thấy nhóm cốt thép: {grade}")
+  0060:     return REBAR_GRADES[grade]
+  0061: 
+  0062: 
+  0063: def calc_xi_R(rebar_grade: str, eps_b2: float = 0.0035) -> float:
+  0064:     """Tính chiều cao vùng nén giới hạn tương đối xi_R theo TCVN 5574:2018 (Mục 8.1.2.2.3)."""
+  0065:     rebar = get_rebar(rebar_grade)
+  0066:     eps_s_el = rebar.Rs / rebar.Es
+  0067:     return round(0.8 / (1.0 + eps_s_el / eps_b2), 4)
+  0068: 
+  0069: 
+  0070: def calc_alpha_R(rebar_grade: str, eps_b2: float = 0.0035) -> float:
+  0071:     """Tính hệ số mô men giới hạn alpha_R = xi_R * (1 - 0.5 * xi_R)."""
+  0072:     xi_r = calc_xi_R(rebar_grade, eps_b2)
+  0073:     return round(xi_r * (1.0 - 0.5 * xi_r), 4)
+
+=== conc.* usages in core/analysis/ ===
+  core/analysis/frame_assembly_helper.py:0123: E_MPa=conc.Eb,
+  core/analysis/frame_assembly_helper.py:0258: E_MPa=conc.Eb,
+  core/analysis/frame_assembly_helper.py:0344: E_MPa=conc.Eb,
+  core/analysis/frame_assembly_helper.py:0417: E_MPa=conc.Eb,
+  core/analysis/frame_assembly_helper.py:0809: E_MPa=conc.Eb,
+
+=== models/project_model.py: ProjectInfo to_dict/from_dict ===
+  0500:     wind_gf: float = 0.85
+  0505:     use_live_load_reduction: bool = False     # Bật/tắt hệ số giảm hoạt tải theo số tầng ψ_n (TCVN 2737 §8.3.3)
+  1299:             wind_gf=float(data.get("wind_gf", 0.85)),
+  1304:             use_live_load_reduction=bool(data.get("use_live_load_reduction", False)),
+
+=== ui/pages/p3_analysis.py (lines 378..435 & 655..705) ===
+  --- lines 378..435 ---
+  0378: @_fragment
+  0379: def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysis, ver: int) -> None:
+  0380:     """Fragment kết quả phân tích & kiểm chứng FEM 6 lớp: chuyển tab & lọc dữ liệu mượt tức thì."""
+  0381:     frame_keys = list(full_res.frame_bundles.keys())
+  0382:     sel_frame_key = st.selectbox(
+  0383:         "✍️ Chọn khung phẳng cần xem Biểu đồ Nội lực, Kiểm chứng 6 lớp & Thuyết minh chi tiết:",
+  0384:         frame_keys,
+  0385:         key=f"p3_active_frame_key_{ver}",
+  0386:     )
+  0387:     bundle = full_res.frame_bundles[sel_frame_key]
+  0388:     st.session_state.frame_bundle = bundle
+  0389: 
+  0390:     bench_checks = _get_cached_benchmarks()
+  0391:     bench_all_ok = all(c.ok for c in bench_checks)
+  0392: 
+  0393:     cache_id = id(full_res)
+  0394:     if st.session_state.get("_p3_eq_cache_id") != cache_id:
+  0395:         st.session_state["_p3_eq_cache_id"] = cache_id
+  0396:         all_eq = all(
+  0397:             all(c.ok for c in verify_global_equilibrium_all_combos(fb))
+  0398:             for fb in full_res.frame_bundles.values()
+  0399:         )
+  0400:         all_jt = all(
+  0401:             all(j.ok for j in verify_joint_equilibrium(fb, "ULS-1"))
+  0402:             for fb in full_res.frame_bundles.values()
+  0403:             if "ULS-1" in fb.combo_solutions
+  0404:         )
+  0405:         all_sh = all(
+  0406:             all(s.ok for s in verify_story_shear_equilibrium(fb))
+  0407:             for fb in full_res.frame_bundles.values()
+  0408:             if fb.combo_solutions
+  0409:         )
+  0410:         st.session_state["_p3_all_eq_ok"] = all_eq
+  0411:         st.session_state["_p3_all_jt_ok"] = all_jt
+  0412:         st.session_state["_p3_all_sh_ok"] = all_sh
+  0413: 
+  0414:     all_eq_ok = bool(st.session_state["_p3_all_eq_ok"])
+  0415:     all_jt_ok = bool(st.session_state["_p3_all_jt_ok"])
+  0416:     all_sh_ok = bool(st.session_state["_p3_all_sh_ok"])
+  0417:     sync_lt_ok = full_res.lt_vs_fem_diff_pct <= 1.0
+  0418:     all_6_ok = bench_all_ok and all_eq_ok and all_jt_ok and all_sh_ok and sync_lt_ok
+  0419: 
+  0420:     cnt = full_res.summary_counts
+  0421:     _has_wind = any(bool(getattr(fb.config, "include_wind", True)) for fb in full_res.frame_bundles.values())
+  0422:     drift_ok = max(full_res.max_drift_x_mm, full_res.max_drift_y_mm) <= full_res.drift_limit_mm
+  0423: 
+  0424:     render_zone_header("Tổng hợp Kết quả Phân tích & Kiểm chứng FEM 6 lớp Toàn nhà", "auto")
+  0425:     k1, k2, k3, k4 = st.columns(4)
+  0426:     k1.metric(
+  0427:         "🤖 Kiểm chứng FEM 6 lớp",
+  0428:         "6/6 LỚP ĐẠT" if all_6_ok else "CẦN KIỂM TRA",
+  0429:         f"Benchmark + {len(frame_keys)} khung X & Y (ΣF=0, ΣM=0)",
+  0430:     )
+  0431:     k2.metric(
+  0432:         "🤖 Đối chiếu Tab 2 ↔ FEM",
+  0433:         f"Δ = {full_res.lt_vs_fem_diff_pct:.2f}%",
+  0434:         f"Tab 2: {full_res.total_lt_base_N_des_kN:,.1f} kN | {cnt['n_main_beams']}DC·{cnt['n_long_beams']}DD·{cnt['n_sec_beams']}DP",
+  0435:     )
+  --- lines 655..705 ---
+  0655:                 with st.expander("📖 Thuyết minh cơ sở tiêu chuẩn & cách đọc biểu đồ Chuyển vị ngang (SLS-WIND)", expanded=False):
+  0656:                     st.markdown(
+  0657:                         f"""
+  0658: **1. Ý nghĩa biểu đồ:** Biểu đồ mô tả độ nghiêng ngang tích lũy $u_x(z)$ của khung nhà dưới tác dụng của **tải trọng Gió tiêu chuẩn (TTGH Sử dụng
+  0659: 
+  0660: **2. Căn cứ tiêu chuẩn áp dụng:**
+  0661: - **TCVN 2737:2023 (Mục 10 & Phụ lục E / Bảng E.1):** Xác định tải trọng gió tiêu chuẩn $W_k = W_{{3s,10}} \\cdot k(z_e) \\cdot c \\cdot G_f$ và 
+  0662:   - Chuyển vị ngang đỉnh toàn nhà: $u_{{\\max}} \\le [u] = \\frac{{H}}{{500}} = \\frac{{{info.total_height_m * 1000:.0f}}}{{500}} = {full_res.dri
+  0663:   - Độ lệch tầng tương đối (inter-story drift): $\\Delta u_i = u_i - u_{{i-1}} \\le \\frac{{h_i}}{{300}}$.
+  0664: - **TCVN 5574:2018:** Độ cứng uốn $E_b I$ của cột/dầm khung trong phân tích chuyển vị ngang đàn hồi tuyến tính.
+  0665: 
+  0666: **3. Lưu ý thực tế cho nhà phố:** Nếu Phương X (gió hông) vượt ngưỡng do bề rộng nhà nhỏ (1 nhịp khung), hãy kiểm tra **mức độ che chắn hông nhà*
+  0667:                         """
+  0668:                     )
+  0669: 
+  0670:     tab_labels = [
+  0671:         "📈 Biểu đồ Khung & Bao M-Q-N",
+  0672:         "📊 Bao Toàn bộ Dầm (DC + DD + DP)",
+  0673:         "📊 Bao Toàn bộ Cột (2 phương)",
+  0674:         "⬇️ Phản lực Móng toàn mặt bằng",
+  0675:         "🔍 Kiểm chứng FEM 6 lớp (Audit)",
+  0676:         "📝 Thuyết minh Phân tích Chi tiết",
+  0677:     ]
+  0678:     active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p3_nav_{ver}")
+  0679: 
+  0680:     # --- TAB 1: BIỂU ĐỒ KHUNG & BAO M-Q-N ---
+  0681:     if active_tab == tab_labels[0]:
+  0682:         st.caption(f"Đang hiển thị biểu đồ của: **{sel_frame_key}**")
+  0683:         d1, d2 = st.columns([1.3, 1.5])
+  0684:         with d1:
+  0685:             combo_opts = [f"BAO NỘI LỰC ({len(bundle.combo_solutions)} Tổ hợp ULS)"] + list(bundle.combo_solutions.keys())
+  0686:             diag_state_key = f"p3_diag_combo_{ver}"
+  0687:             if st.session_state.get(diag_state_key) not in combo_opts:
+  0688:                 st.session_state[diag_state_key] = combo_opts[0]
+  0689:             sel_combo = st.selectbox(
+  0690:                 "✍️ Chọn chế độ hiển thị:",
+  0691:                 combo_opts,
+  0692:                 format_func=_format_combo_option,
+  0693:                 key=diag_state_key,
+  0694:             )
+  0695:         with d2:
+  0696:             sel_type = st.radio(
+  0697:                 "✍️ Loại biểu đồ:",
+  0698:                 ["M", "V", "N"],
+  0699:                 horizontal=True,
+  0700:                 format_func=lambda x: {"M": "Mô men uốn (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)"}[x],
+  0701:                 key=f"p3_diag_type_{ver}",
+  0702:             )
+  0703:         if sel_combo.startswith("BAO"):
+  0704:             fig = plot_frame_envelope_diagram(bundle, sel_type)
+  0705:         else:
+
+=== ui/pages/p4_rebar_design.py (lines 145..180) ===
+  0145: def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: ProjectResults, ver: int) -> Dict[str, Any]:
+  0146:     """Chạy đồng bộ 1 chạm toàn bộ chuỗi: (FEM Bước 3 nếu cũ) -> Sàn -> Dầm -> Cột -> Móng -> Cầu thang."""
+  0147:     from core.analysis.building_analysis import analyze_full_building
+  0148: 
+  0149:     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+  0150:     cur_sig = _compute_sync_sig(info, layers)
+  0151:     struct_sig = _compute_structural_sig_p4(info, layers)
+  0152: 
+  0153:     # 1. Đảm bảo nội lực FEM Bước 3 đã mới nhất
+  0154:     full_res = st.session_state.get("building_analysis")
+  0155:     fem_recomputed = False
+  0156:     if full_res is None or st.session_state.get("_p3_solved_sig") != struct_sig or _check_step3_sync_warnings(info, full_res):
+  0157:         inc_wind = bool(st.session_state.get(f"p3_inc_wind_{ver}", True))
+  0158:         use_wall = bool(st.session_state.get(f"p3_use_wall_{ver}", True))
+  0159:         full_res = analyze_full_building(
+  0160:             info=info,
+  0161:             finishing_layers=layers,
+  0162:             include_wind=inc_wind,
+  0163:             use_wall_layout=use_wall,
+  0164:         )
+  0165:         st.session_state.building_analysis = full_res
+  0166:         st.session_state._p3_solved_sig = struct_sig
+  0167:         st.session_state._p3_solved_opts = (inc_wind, use_wall)
+  0168:         st.session_state.pop("_p3_eq_cache_id", None)
+  0169:         if full_res.frame_bundles:
+  0170:             st.session_state.frame_bundle = next(iter(full_res.frame_bundles.values()))
+  0171:         fem_recomputed = True
+  0172: 
+  0173:     # 2. Bản sàn BTCT (đồng bộ ô sàn từ Tab 1 + Preset hoàn thiện & tường ngăn Tab 2)
+  0174:     expected_slabs, bay_key_map = _autogenerate_slabs_with_keys(info)
+  0175:     prev_edge_map = {(s.story_name, s.id): s.edge_condition for s in (geom.slabs or [])}
+  0176:     for sp in expected_slabs:
+  0177:         if (sp.story_name, sp.id) in prev_edge_map:
+  0178:             sp.edge_condition = prev_edge_map[(sp.story_name, sp.id)]
+  0179:     geom.slabs = expected_slabs
+  0180:     partition_load = 0.0

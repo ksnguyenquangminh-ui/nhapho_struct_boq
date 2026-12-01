@@ -1,0 +1,752 @@
+
+=== core/analysis/frame_loads_helper.py (1..130 / 216) ===
+  0001: """Dataclass mô hình phân tích khung 2D (FrameBuildConfig, Envelopes, Bundle) và hàm phân phối tải trọng."""
+  0002: 
+  0003: from __future__ import annotations
+  0004: 
+  0005: from dataclasses import dataclass, field
+  0006: from typing import Any, Dict, List, Tuple
+  0007: 
+  0008: 
+  0009: @dataclass
+  0010: class FrameBuildConfig:
+  0011:     direction: str = "X"
+  0012:     axis_index: int = 1
+  0013:     slab_thickness_mm: int = 120
+  0014:     beam_b_mm: int = 200
+  0015:     beam_h_mm: int = 400
+  0016:     col_b_mm: int = 200
+  0017:     col_h_mm: int = 300
+  0018:     wall_thickness_mm: int = 100
+  0019:     wall_opening_ratio: float = 0.15
+  0020:     perp_beam_wall_mm: int = 200
+  0021:     include_wind: bool = True
+  0022:     use_wall_layout: bool = True
+  0023:     use_story_sections: bool = True  # Tự động lấy tiết diện từng dầm, cột từng tầng & chiều dày từng ô sàn từ Tab 1
+  0024:     tie_beam_b_mm: int = 200
+  0025:     tie_beam_h_mm: int = 350
+  0026:     include_foundation_neck: bool = True
+  0027: 
+  0028: 
+  0029: @dataclass
+  0030: class BeamEnvelope:
+  0031:     member_id: str
+  0032:     story_name: str
+  0033:     span_m: float
+  0034:     b_mm: int
+  0035:     h_mm: int
+  0036:     M_left_neg_kNm: float
+  0037:     M_right_neg_kNm: float
+  0038:     M_mid_pos_kNm: float
+  0039:     V_max_kN: float
+  0040:     governing_combo: str
+  0041:     beam_type: str = "Dầm chính"
+  0042:     axis_label: str = ""
+  0043:     base_label: str = ""
+  0044:     active: bool = True
+  0045:     M_left_pos_kNm: float = 0.0
+  0046:     M_right_pos_kNm: float = 0.0
+  0047: 
+  0048: 
+  0049: @dataclass
+  0050: class ColumnEnvelope:
+  0051:     member_id: str
+  0052:     axis_label: str
+  0053:     story_name: str
+  0054:     height_m: float
+  0055:     b_mm: int
+  0056:     h_mm: int
+  0057:     N_max_kN: float
+  0058:     M_corr_Nmax_kNm: float
+  0059:     M_max_kNm: float
+  0060:     N_corr_Mmax_kN: float
+  0061:     V_max_kN: float
+  0062:     governing_combo: str
+  0063:     # Bổ sung nội lực tách riêng 2 phương X & Y (mặc định 0 để tương thích ngược hoàn toàn)
+  0064:     Mx_max_kNm: float = 0.0
+  0065:     My_max_kNm: float = 0.0
+  0066:     N_corr_Mx_kN: float = 0.0
+  0067:     N_corr_My_kN: float = 0.0
+  0068:     Vx_max_kN: float = 0.0
+  0069:     Vy_max_kN: float = 0.0
+  0070:     N_lt_kN: float = 0.0
+  0071:     N_min_kN: float = 0.0
+  0072:     M_corr_Nmin_kNm: float = 0.0
+  0073: 
+  0074: 
+  0075: @dataclass
+  0076: class StoryDriftCheck:
+  0077:     story_name: str
+  0078:     elevation_m: float
+  0079:     story_height_m: float
+  0080:     ux_top_mm: float
+  0081:     delta_ux_mm: float
+  0082:     limit_mm: float
+  0083:     drift_ratio_inv: float
+  0084:     ok: bool
+  0085: 
+  0086: 
+  0087: @dataclass
+  0088: class SupportReactionEnvelope:
+  0089:     node_id: int
+  0090:     axis_label: str
+  0091:     N_max_kN: float
+  0092:     M_max_kNm: float
+  0093:     H_max_kN: float
+  0094:     governing_combo: str
+  0095:     # Bổ sung phản lực 2 phương (ULS & SLS) cho thiết kế Móng đồng bộ TCVN 9362 & 10304
+  0096:     N_std_kN: float = 0.0
+  0097:     Mx_max_kNm: float = 0.0
+  0098:     My_max_kNm: float = 0.0
+  0099:     Hx_max_kN: float = 0.0
+  0100:     Hy_max_kN: float = 0.0
+  0101:     Mx_std_kNm: float = 0.0
+  0102:     My_std_kNm: float = 0.0
+  0103:     N_lt_std_kN: float = 0.0
+  0104:     N_lt_des_kN: float = 0.0
+  0105:     N_min_kN: float = 0.0
+  0106: 
+  0107: 
+  0108: @dataclass
+  0109: class FrameAnalysisBundle:
+  0110:     config: FrameBuildConfig
+  0111:     nodes: List[FrameNode]
+  0112:     members: List[FrameMember]
+  0113:     combo_solutions: Dict[str, FrameSolution]
+  0114:     beam_envelopes: List[BeamEnvelope]
+  0115:     column_envelopes: List[ColumnEnvelope]
+  0116:     support_envelopes: List[SupportReactionEnvelope]
+  0117:     max_wind_drift_mm: float = 0.0
+  0118:     drift_limit_mm: float = 0.0
+  0119:     beam_load_details: List[Dict[str, Any]] = field(default_factory=list)
+  0120:     combo_applied_loads: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+  0121:     frame_title: str = ""
+  0122:     sls_gravity_solution: FrameSolution | None = None
+  0123:     basic_load_cases: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+  0124:     neck_column_envelopes: List[ColumnEnvelope] = field(default_factory=list)
+  0125:     tie_beam_envelopes: List[BeamEnvelope] = field(default_factory=list)
+  0126:     foundation_neck_height_m: float = 0.0
+  0127:     story_drift_checks: List[StoryDriftCheck] = field(default_factory=list)
+  0128: 
+  0129: def _rect_overlap_area(
+  0130:     ax0: float, ay0: float, ax1: float, ay1: float,
+
+=== core/analysis/building_analysis.py (315..631 / 631) ===
+  0315: 
+  0316: 
+  0317: def analyze_full_building(
+  0318:     info: ProjectInfo,
+  0319:     finishing_layers: List[SlabLayer] | None = None,
+  0320:     include_wind: bool = True,
+  0321:     use_wall_layout: bool = True,
+  0322: ) -> FullBuildingAnalysis:
+  0323:     """
+  0324:     Phân tích toàn bộ hệ kết cấu công trình đồng bộ 100% với Tab 1 & Tab 2:
+  0325:     - Tính 1 lần báo cáo truyền tải 4 cấp (`build_full_load_transfer_report`) làm nguồn tải chung.
+  0326:     - Giải FEM 2D toàn bộ khung ngang phương X (trục A, B, C...) -> Toàn bộ Dầm chính (DC-...)
+  0327:     - Giải FEM 2D toàn bộ khung dọc phương Y (trục 1, 2...) -> Toàn bộ Dầm dọc (DD-...)
+  0328:     - Giải toàn bộ Dầm phụ (DP...) đồng bộ theo ô con, cầu thang, tải riêng & tường trên DP.
+  0329:     - Hợp nhất nội lực bao 2 phương (Mx, My, Vx, Vy, N_std, N_max) cho Cột & Móng + đối chiếu bảo toàn Tab 2 ↔ Tab 3.
+  0330:     """
+  0331:     ensure_layouts_preserving_walls(info)
+  0332:     pre = info.preliminary
+  0333:     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+  0334: 
+  0335:     lt_report = build_full_load_transfer_report(info, finishing_layers=finishing_layers) if use_wall_layout else None
+  0336: 
+  0337:     frame_bundles: Dict[str, FrameAnalysisBundle] = {}
+  0338:     all_beams: List[BeamEnvelope] = []
+  0339:     col_merged: Dict[str, ColumnEnvelope] = {}
+  0340:     neck_merged: Dict[str, ColumnEnvelope] = {}
+  0341:     all_tie_beams: List[BeamEnvelope] = []
+  0342:     sup_merged: Dict[str, SupportReactionEnvelope] = {}
+  0343: 
+  0344:     max_drift_x = 0.0
+  0345:     max_drift_y = 0.0
+  0346:     drift_limit = round((info.total_height_m * 1000.0) / 500.0, 2)
+  0347:     tot_fem_x_uls1 = 0.0
+  0348:     tot_fem_y_uls1 = 0.0
+  0349: 
+  0350:     def _merge_col_list(target_map: Dict[str, ColumnEnvelope], env_list: List[ColumnEnvelope], dir_u: str, dir_tag: str) -> None:
+  0351:         for c in env_list:
+  0352:             if c.member_id not in target_map:
+  0353:                 target_map[c.member_id] = ColumnEnvelope(
+  0354:                     member_id=c.member_id,
+  0355:                     axis_label=c.axis_label,
+  0356:                     story_name=c.story_name,
+  0357:                     height_m=c.height_m,
+  0358:                     b_mm=c.b_mm,
+  0359:                     h_mm=c.h_mm,
+  0360:                     N_max_kN=c.N_max_kN,
+  0361:                     M_corr_Nmax_kNm=c.M_corr_Nmax_kNm,
+  0362:                     M_max_kNm=c.M_max_kNm,
+  0363:                     N_corr_Mmax_kN=c.N_corr_Mmax_kN,
+  0364:                     V_max_kN=c.V_max_kN,
+  0365:                     governing_combo=f"{c.governing_combo} ({dir_tag})",
+  0366:                     Mx_max_kNm=c.Mx_max_kNm,
+  0367:                     My_max_kNm=c.My_max_kNm,
+  0368:                     N_corr_Mx_kN=c.N_corr_Mx_kN,
+  0369:                     N_corr_My_kN=c.N_corr_My_kN,
+  0370:                     Vx_max_kN=c.Vx_max_kN,
+  0371:                     Vy_max_kN=c.Vy_max_kN,
+  0372:                     N_lt_kN=c.N_lt_kN,
+  0373:                     N_min_kN=c.N_min_kN,
+  0374:                     M_corr_Nmin_kNm=c.M_corr_Nmin_kNm,
+  0375:                 )
+  0376:             else:
+  0377:                 cur = target_map[c.member_id]
+  0378:                 if c.N_max_kN > cur.N_max_kN:
+  0379:                     cur.N_max_kN = c.N_max_kN
+  0380:                     cur.M_corr_Nmax_kNm = c.M_corr_Nmax_kNm
+  0381:                 if dir_u == "X":
+  0382:                     cur.Mx_max_kNm = max(cur.Mx_max_kNm, c.Mx_max_kNm)
+  0383:                     cur.N_corr_Mx_kN = c.N_corr_Mx_kN
+  0384:                     cur.Vx_max_kN = max(cur.Vx_max_kN, c.Vx_max_kN)
+  0385:                 else:
+  0386:                     cur.My_max_kNm = max(cur.My_max_kNm, c.My_max_kNm)
+  0387:                     cur.N_corr_My_kN = c.N_corr_My_kN
+  0388:                     cur.Vy_max_kN = max(cur.Vy_max_kN, c.Vy_max_kN)
+  0389:                 if c.M_max_kNm > cur.M_max_kNm:
+  0390:                     cur.M_max_kNm = c.M_max_kNm
+  0391:                     cur.N_corr_Mmax_kN = c.N_corr_Mmax_kN
+  0392:                     cur.governing_combo = f"{c.governing_combo} ({dir_tag})"
+  0393:                 cur.V_max_kN = max(cur.V_max_kN, c.V_max_kN)
+  0394:                 if c.N_min_kN < cur.N_min_kN:
+  0395:                     cur.N_min_kN = c.N_min_kN
+  0396:                     cur.M_corr_Nmin_kNm = c.M_corr_Nmin_kNm
+  0397:                 if cur.N_lt_kN <= 0.0 and c.N_lt_kN > 0.0:
+  0398:                     cur.N_lt_kN = c.N_lt_kN
+  0399: 
+  0400:     def _merge_columns_and_supports(bundle: FrameAnalysisBundle, dir_u: str, dir_tag: str) -> None:
+  0401:         all_tie_beams.extend(bundle.tie_beam_envelopes)
+  0402:         _merge_col_list(neck_merged, bundle.neck_column_envelopes, dir_u, dir_tag)
+  0403:         for c in bundle.column_envelopes:
+  0404:             if c.member_id not in col_merged:
+  0405:                 col_merged[c.member_id] = ColumnEnvelope(
+  0406:                     member_id=c.member_id,
+  0407:                     axis_label=c.axis_label,
+  0408:                     story_name=c.story_name,
+  0409:                     height_m=c.height_m,
+  0410:                     b_mm=c.b_mm,
+  0411:                     h_mm=c.h_mm,
+  0412:                     N_max_kN=c.N_max_kN,
+  0413:                     M_corr_Nmax_kNm=c.M_corr_Nmax_kNm,
+  0414:                     M_max_kNm=c.M_max_kNm,
+  0415:                     N_corr_Mmax_kN=c.N_corr_Mmax_kN,
+  0416:                     V_max_kN=c.V_max_kN,
+  0417:                     governing_combo=f"{c.governing_combo} ({dir_tag})",
+  0418:                     Mx_max_kNm=c.Mx_max_kNm,
+  0419:                     My_max_kNm=c.My_max_kNm,
+  0420:                     N_corr_Mx_kN=c.N_corr_Mx_kN,
+  0421:                     N_corr_My_kN=c.N_corr_My_kN,
+  0422:                     Vx_max_kN=c.Vx_max_kN,
+  0423:                     Vy_max_kN=c.Vy_max_kN,
+  0424:                     N_lt_kN=c.N_lt_kN,
+  0425:                     N_min_kN=c.N_min_kN,
+  0426:                     M_corr_Nmin_kNm=c.M_corr_Nmin_kNm,
+  0427:                 )
+  0428:             else:
+  0429:                 cur = col_merged[c.member_id]
+  0430:                 if c.N_max_kN > cur.N_max_kN:
+  0431:                     cur.N_max_kN = c.N_max_kN
+  0432:                     cur.M_corr_Nmax_kNm = c.M_corr_Nmax_kNm
+  0433:                 if dir_u == "X":
+  0434:                     cur.Mx_max_kNm = max(cur.Mx_max_kNm, c.Mx_max_kNm)
+  0435:                     cur.N_corr_Mx_kN = c.N_corr_Mx_kN
+  0436:                     cur.Vx_max_kN = max(cur.Vx_max_kN, c.Vx_max_kN)
+  0437:                 else:
+  0438:                     cur.My_max_kNm = max(cur.My_max_kNm, c.My_max_kNm)
+  0439:                     cur.N_corr_My_kN = c.N_corr_My_kN
+  0440:                     cur.Vy_max_kN = max(cur.Vy_max_kN, c.Vy_max_kN)
+  0441:                 if c.M_max_kNm > cur.M_max_kNm:
+  0442:                     cur.M_max_kNm = c.M_max_kNm
+  0443:                     cur.N_corr_Mmax_kN = c.N_corr_Mmax_kN
+  0444:                     cur.governing_combo = f"{c.governing_combo} ({dir_tag})"
+  0445:                 cur.V_max_kN = max(cur.V_max_kN, c.V_max_kN)
+  0446:                 if c.N_min_kN < cur.N_min_kN:
+  0447:                     cur.N_min_kN = c.N_min_kN
+  0448:                     cur.M_corr_Nmin_kNm = c.M_corr_Nmin_kNm
+  0449:                 if cur.N_lt_kN <= 0.0 and c.N_lt_kN > 0.0:
+  0450:                     cur.N_lt_kN = c.N_lt_kN
+  0451: 
+  0452:         for r in bundle.support_envelopes:
+  0453:             if r.axis_label not in sup_merged:
+  0454:                 sup_merged[r.axis_label] = SupportReactionEnvelope(
+  0455:                     node_id=r.node_id,
+  0456:                     axis_label=r.axis_label,
+  0457:                     N_max_kN=r.N_max_kN,
+  0458:                     M_max_kNm=r.M_max_kNm,
+  0459:                     H_max_kN=r.H_max_kN,
+  0460:                     governing_combo=f"{r.governing_combo} ({dir_tag})",
+  0461:                     N_std_kN=r.N_std_kN,
+  0462:                     Mx_max_kNm=r.Mx_max_kNm,
+  0463:                     My_max_kNm=r.My_max_kNm,
+  0464:                     Hx_max_kN=r.Hx_max_kN,
+  0465:                     Hy_max_kN=r.Hy_max_kN,
+  0466:                     Mx_std_kNm=r.Mx_std_kNm,
+  0467:                     My_std_kNm=r.My_std_kNm,
+  0468:                     N_lt_std_kN=r.N_lt_std_kN,
+  0469:                     N_lt_des_kN=r.N_lt_des_kN,
+  0470:                     N_min_kN=r.N_min_kN,
+  0471:                 )
+  0472:             else:
+  0473:                 cur_r = sup_merged[r.axis_label]
+  0474:                 if r.N_max_kN > cur_r.N_max_kN:
+  0475:                     cur_r.N_max_kN = r.N_max_kN
+  0476:                     cur_r.governing_combo = f"{r.governing_combo} ({dir_tag})"
+  0477:                 cur_r.N_std_kN = max(cur_r.N_std_kN, r.N_std_kN)
+  0478:                 if dir_u == "X":
+  0479:                     cur_r.Mx_max_kNm = max(cur_r.Mx_max_kNm, r.Mx_max_kNm)
+  0480:                     cur_r.Hx_max_kN = max(cur_r.Hx_max_kN, r.Hx_max_kN)
+  0481:                     cur_r.Mx_std_kNm = max(cur_r.Mx_std_kNm, r.Mx_std_kNm)
+  0482:                 else:
+  0483:                     cur_r.My_max_kNm = max(cur_r.My_max_kNm, r.My_max_kNm)
+  0484:                     cur_r.Hy_max_kN = max(cur_r.Hy_max_kN, r.Hy_max_kN)
+  0485:                     cur_r.My_std_kNm = max(cur_r.My_std_kNm, r.My_std_kNm)
+  0486:                 cur_r.M_max_kNm = max(cur_r.Mx_max_kNm, cur_r.My_max_kNm)
+  0487:                 cur_r.H_max_kN = max(cur_r.Hx_max_kN, cur_r.Hy_max_kN)
+  0488:                 if cur_r.N_lt_std_kN <= 0.0 and r.N_lt_std_kN > 0.0:
+  0489:                     cur_r.N_lt_std_kN = r.N_lt_std_kN
+  0490:                 cur_r.N_min_kN = min(cur_r.N_min_kN, r.N_min_kN)
+  0491:                 if cur_r.N_lt_des_kN <= 0.0 and r.N_lt_des_kN > 0.0:
+  0492:                     cur_r.N_lt_des_kN = r.N_lt_des_kN
+  0493: 
+  0494:     from models.project_model import get_effective_tie_beam_dims
+  0495:     _dk_b_eff, _dk_h_eff = get_effective_tie_beam_dims(info)
+  0496: 
+  0497:     # 1. Giải toàn bộ Khung ngang phương X (trục A, B, C...) -> Toàn bộ Dầm chính (DC-...)
+  0498:     for iy, y_lbl in enumerate(info.grid.y_labels):
+  0499:         cfg_x = FrameBuildConfig(
+  0500:             direction="X",
+  0501:             axis_index=iy,
+  0502:             slab_thickness_mm=pre.slab_h_mm,
+  0503:             beam_b_mm=pre.main_beam_b_mm,
+  0504:             beam_h_mm=pre.main_beam_h_mm,
+  0505:             col_b_mm=pre.col_b_mm,
+  0506:             col_h_mm=pre.col_h_mm,
+  0507:             include_wind=include_wind,
+  0508:             use_wall_layout=use_wall_layout,
+  0509:             use_story_sections=True,
+  0510:             tie_beam_b_mm=_dk_b_eff,
+  0511:             tie_beam_h_mm=_dk_h_eff,
+  0512:         )
+  0513:         b_x = analyze_townhouse_frame(info, cfg_x, finishing_layers=finishing_layers, lt_report=lt_report)
+  0514:         frame_bundles[f"Khung ngang X — Trục {y_lbl}"] = b_x
+  0515:         max_drift_x = max(max_drift_x, b_x.max_wind_drift_mm)
+  0516:         tot_fem_x_uls1 += _sum_frame_base_ry_uls1(b_x)
+  0517:         all_beams.extend(bm for bm in b_x.beam_envelopes if bm.active)
+  0518:         _merge_columns_and_supports(b_x, "X", f"Khung X-{y_lbl}")
+  0519: 
+  0520:     # 2. Giải toàn bộ Khung dọc phương Y (trục 1, 2...) -> Toàn bộ Dầm dọc (DD-...)
+  0521:     for ix, x_lbl in enumerate(info.grid.x_labels):
+  0522:         cfg_y = FrameBuildConfig(
+  0523:             direction="Y",
+  0524:             axis_index=ix,
+  0525:             slab_thickness_mm=pre.slab_h_mm,
+  0526:             beam_b_mm=pre.sec_beam_b_mm,
+  0527:             beam_h_mm=pre.sec_beam_h_mm,
+  0528:             col_b_mm=pre.col_b_mm,
+  0529:             col_h_mm=pre.col_h_mm,
+  0530:             include_wind=include_wind,
+  0531:             use_wall_layout=use_wall_layout,
+  0532:             use_story_sections=True,
+  0533:             tie_beam_b_mm=_dk_b_eff,
+  0534:             tie_beam_h_mm=_dk_h_eff,
+  0535:         )
+  0536:         b_y = analyze_townhouse_frame(info, cfg_y, finishing_layers=finishing_layers, lt_report=lt_report)
+  0537:         frame_bundles[f"Khung dọc Y — Trục {x_lbl}"] = b_y
+  0538:         max_drift_y = max(max_drift_y, b_y.max_wind_drift_mm)
+  0539:         tot_fem_y_uls1 += _sum_frame_base_ry_uls1(b_y)
+  0540:         all_beams.extend(bm for bm in b_y.beam_envelopes if bm.active)
+  0541:         _merge_columns_and_supports(b_y, "Y", f"Khung Y-{x_lbl}")
+  0542: 
+  0543:     # 3. Giải toàn bộ Dầm phụ (DP...) trên mặt bằng từng tầng
+  0544:     sec_loads: List[Dict[str, Any]] = []
+  0545:     for s_idx, story in enumerate(info.stories):
+  0546:         for bm in story.beams:
+  0547:             if bm.is_secondary and bm.active:
+  0548:                 env_dp, det_dp = _analyze_secondary_beam(
+  0549:                     info,
+  0550:                     story,
+  0551:                     s_idx,
+  0552:                     bm,
+  0553:                     gamma_n,
+  0554:                     finishing_layers=finishing_layers,
+  0555:                     lt_report=lt_report,
+  0556:                     use_wall_layout=use_wall_layout,
+  0557:                 )
+  0558:                 all_beams.append(env_dp)
+  0559:                 sec_loads.append(det_dp)
+  0560: 
+  0561:     story_rank = {s.name: idx for idx, s in enumerate(info.stories)}
+  0562:     type_rank = {"Dầm chính": 0, "Dầm dọc": 1, "Dầm phụ": 2}
+  0563:     all_beams.sort(key=lambda b: (story_rank.get(b.story_name, 99), type_rank.get(b.beam_type, 9), b.member_id))
+  0564: 
+  0565:     all_cols = list(col_merged.values())
+  0566:     all_cols.sort(key=lambda c: (story_rank.get(c.story_name, 99), c.axis_label))
+  0567:     all_necks = sorted(neck_merged.values(), key=lambda c: c.axis_label)
+  0568:     all_tie_beams.sort(key=lambda b: b.member_id)
+  0569:     neck_h_eff = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+  0570: 
+  0571:     all_sups = list(sup_merged.values())
+  0572:     all_sups.sort(key=lambda r: r.axis_label)
+  0573: 
+  0574:     tot_lt_des = round(lt_report.total_at_t1_cols_des_kN, 2) if lt_report is not None else 0.0
+  0575:     tot_fem_x_r = round(tot_fem_x_uls1, 2)
+  0576:     tot_fem_y_r = round(tot_fem_y_uls1, 2)
+  0577:     diff_pct = (
+  0578:         round(
+  0579:             max(abs(tot_fem_x_r - tot_lt_des), abs(tot_fem_y_r - tot_lt_des))
+  0580:             / max(tot_lt_des, 1e-6)
+  0581:             * 100.0,
+  0582:             3,
+  0583:         )
+  0584:         if tot_lt_des > 0.0
+  0585:         else 0.0
+  0586:     )
+  0587: 
+  0588:     unique_col_secs = sorted({(c.b_mm, c.h_mm) for c in all_cols})
+  0589:     counts = {
+  0590:         "n_frames_x": len(info.grid.y_labels),
+  0591:         "n_frames_y": len(info.grid.x_labels),
+  0592:         "n_main_beams": sum(1 for b in all_beams if b.beam_type == "Dầm chính"),
+  0593:         "n_long_beams": sum(1 for b in all_beams if b.beam_type == "Dầm dọc"),
+  0594:         "n_sec_beams": sum(1 for b in all_beams if b.beam_type == "Dầm phụ"),
+  0595:         "n_columns": len(all_cols),
+  0596:         "n_unique_col_sections": len(unique_col_secs),
+  0597:         "n_neck_columns": len(all_necks),
+  0598:         "n_tie_beams": len(all_tie_beams),
+  0599:     }
+  0600: 
+  0601:     x_bundles = [b for b in frame_bundles.values() if b.config.direction.upper() == "X"]
+  0602:     y_bundles = [b for b in frame_bundles.values() if b.config.direction.upper() == "Y"]
+  0603:     best_drift_x = (
+  0604:         max(x_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if x_bundles else []
+  0605:     )
+  0606:     best_drift_y = (
+  0607:         max(y_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if y_bundles else []
+  0608:     )
+  0609: 
+  0610:     return FullBuildingAnalysis(
+  0611:         frame_bundles=frame_bundles,
+  0612:         all_beam_envelopes=all_beams,
+  0613:         all_column_envelopes=all_cols,
+  0614:         all_support_envelopes=all_sups,
+  0615:         secondary_beam_loads=sec_loads,
+  0616:         max_drift_x_mm=round(max_drift_x, 2),
+  0617:         max_drift_y_mm=round(max_drift_y, 2),
+  0618:         drift_limit_mm=drift_limit,
+  0619:         summary_counts=counts,
+  0620:         total_lt_base_N_des_kN=tot_lt_des,
+  0621:         total_fem_base_N_uls1_x_kN=tot_fem_x_r,
+  0622:         total_fem_base_N_uls1_y_kN=tot_fem_y_r,
+  0623:         lt_vs_fem_diff_pct=diff_pct,
+  0624:         all_neck_column_envelopes=all_necks,
+  0625:         all_tie_beam_envelopes=all_tie_beams,
+  0626:         foundation_neck_height_m=neck_h_eff,
+  0627:         story_drift_x=best_drift_x,
+  0628:         story_drift_y=best_drift_y,
+  0629:         drift_x_ok=(round(max_drift_x, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_x),
+  0630:         drift_y_ok=(round(max_drift_y, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_y),
+  0631:     )
+
+=== ui/pages/p3_analysis.py (1185..1425 / 1425) ===
+  1185:         )
+  1186: 
+  1187: 
+  1188: def render() -> None:
+  1189:     info: ProjectInfo = st.session_state.project_info
+  1190:     ver: int = st.session_state.get("project_version", 0)
+  1191:     info.ensure_story_layouts()
+  1192:     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+  1193:     pre = info.preliminary
+  1194:     col_summary = _summarize_column_sections_by_story(info)
+  1195:     cur_sig = _compute_structural_model_sig(info, layers)
+  1196: 
+  1197:     inject_workflow_css()
+  1198:     st.header("3. Tổ hợp & Phân tích Nội lực Toàn công trình (Khung X, Khung Y & Dầm phụ)")
+  1199:     render_input_auto_legend()
+  1200:     sw_tag = (
+  1201:         f" | Cầu thang: Ô ({info.stairwell.bay_ix},{info.stairwell.bay_iy}) phương {info.stairwell.span_direction}"
+  1202:         if info.stairwell.enabled
+  1203:         else ""
+  1204:     )
+  1205:     psi_tag = " | Giảm HT ψ_n: Bật" if info.use_live_load_reduction else ""
+  1206:     _sub_p3 = resolve_substructure_for_project(info)
+  1207:     _sub_tag = f" | Phần ngầm: H_cổ={_sub_p3.neck_column_height_m:.2f}m ({len(_sub_p3.active_tie_beams)} GM + {len(_sub_p3.active_plinth_beams)} ĐK)"
+  1208:     st.caption(
+  1209:         f"Công trình: **{info.project_name}** | Bê tông **{info.materials.concrete_grade}** | "
+  1210:         f"{info.num_stories} tầng (H = {info.total_height_m} m) | "
+  1211:         f"Gió Gf = **{info.wind_gf:.2f}**, chắn mái **{info.parapet_height_m:.1f}m** | "
+  1212:         f"Cột theo tầng: **{col_summary}**{sw_tag}{psi_tag}{_sub_tag}"
+  1213:     )
+  1214: 
+  1215:     with st.expander("⚙️ Cấu hình Giải, Sơ đồ Mặt bằng – Khung – Tải trọng & Bảng Tổ hợp", expanded=True):
+  1216:         opt1, opt2, opt3 = st.columns([1.25, 1.2, 1.55])
+  1217:         with opt1:
+  1218:             use_wall_layout = st.checkbox(
+  1219:                 "✍️ Đồng bộ tải tường, tải ô sàn & thang từ Bước 2",
+  1220:                 value=True,
+  1221:                 key=f"p3_use_wall_{ver}",
+  1222:             )
+  1223:         with opt2:
+  1224:             include_wind = st.checkbox(
+  1225:                 "✍️ Kể đến tải trọng Gió (TCVN 2737:2023)",
+  1226:                 value=True,
+  1227:                 key=f"p3_inc_wind_{ver}",
+  1228:             )
+  1229:         with opt3:
+  1230:             st.caption(
+  1231:                 "🤖 Tiết diện từng dầm/cột/ô sàn & cầu thang lấy từ **Bước 1**; "
+  1232:                 "Preset hoàn thiện, tường (lưới/DP/trên sàn), tải đặc biệt & gió Gf đồng bộ 100% từ **Bước 2**."
+  1233:             )
+  1234: 
+  1235:         _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)
+  1236: 
+  1237:         # Tự động giải lại FEM ngay khi người dùng bật/tắt tùy chọn Tải Gió hoặc Đồng bộ tải tường
+  1238:         # trên mô hình đã giải, để bảng tổng hợp nội lực lập tức loại bỏ/bổ sung tổ hợp gió.
+  1239:         _cur_opts = (bool(include_wind), bool(use_wall_layout))
+  1240:         if (
+  1241:             st.session_state.get("building_analysis") is not None
+  1242:             and st.session_state.get("_p3_solved_sig") == cur_sig
+  1243:             and st.session_state.get("_p3_solved_opts") != _cur_opts
+  1244:         ):
+  1245:             _auto_res = analyze_full_building(
+  1246:                 info=info,
+  1247:                 finishing_layers=layers,
+  1248:                 include_wind=bool(include_wind),
+  1249:                 use_wall_layout=bool(use_wall_layout),
+  1250:             )
+  1251:             st.session_state.building_analysis = _auto_res
+  1252:             st.session_state._p3_solved_sig = cur_sig
+  1253:             st.session_state._p3_solved_opts = _cur_opts
+  1254:             st.session_state.pop("_p3_eq_cache_id", None)
+  1255:             for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+  1256:                 if st.session_state.get(_stale_k) is not None:
+  1257:                     st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
+  1258:             st.session_state.pop("boq_sync_sig", None)
+  1259:             st.session_state.pop("_p6_dl_done", None)
+  1260:             _prev_fk = st.session_state.get(f"p3_active_frame_key_{ver}")
+  1261:             if _prev_fk in _auto_res.frame_bundles:
+  1262:                 st.session_state.frame_bundle = _auto_res.frame_bundles[_prev_fk]
+  1263:             elif _auto_res.frame_bundles:
+  1264:                 st.session_state.frame_bundle = next(iter(_auto_res.frame_bundles.values()))
+  1265:             st.session_state["_p3_flash_msg"] = (
+  1266:                 "🔄 Đã tự động cập nhật tổ hợp & giải lại nội lực toàn công trình "
+  1267:                 + ("(CÓ kể đến tải trọng Gió)." if include_wind else "(ĐÃ LOẠI BỎ tải trọng Gió khỏi toàn bộ tổ hợp & bảng tổng hợp nội lực).")
+  1268:             )
+  1269: 
+  1270:         p3_is_done = (
+  1271:             st.session_state.get("building_analysis") is not None
+  1272:             and st.session_state.get("_p3_solved_sig") == cur_sig
+  1273:             and st.session_state.get("_p3_solved_opts") == _cur_opts
+  1274:         )
+  1275:         render_action_button_marker(p3_is_done)
+  1276:         if st.button(
+  1277:             (
+  1278:                 "✅ Đã giải đồng bộ Nội lực FEM Toàn công trình (Đã khóa — tự mở khi dữ liệu thay đổi)"
+  1279:                 if p3_is_done
+  1280:                 else "🚀 Chạy giải Toàn bộ Công trình (Tất cả Khung X + Khung Y + Dầm phụ + Kiểm chứng FEM 6 lớp)"
+  1281:             ),
+  1282:             type="primary",
+  1283:             disabled=p3_is_done,
+  1284:             use_container_width=True,
+  1285:             key=f"btn_p3_solve_all_{ver}",
+  1286:         ):
+  1287:             full_res = analyze_full_building(
+  1288:                 info=info,
+  1289:                 finishing_layers=layers,
+  1290:                 include_wind=include_wind,
+  1291:                 use_wall_layout=use_wall_layout,
+  1292:             )
+  1293:             st.session_state.building_analysis = full_res
+  1294:             st.session_state._p3_solved_sig = cur_sig
+  1295:             st.session_state._p3_solved_opts = (bool(include_wind), bool(use_wall_layout))
+  1296:             st.session_state.pop("_p3_eq_cache_id", None)
+  1297:             # Đánh dấu các bước phụ thuộc nội lực FEM (Bước 4 Dầm/Cột/Móng & Bước 5–6 BOQ/Xuất hồ sơ) cần cập nhật lại
+  1298:             for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+  1299:                 if st.session_state.get(_stale_k) is not None:
+  1300:                     st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
+  1301:             st.session_state.pop("boq_sync_sig", None)
+  1302:             st.session_state.pop("_p6_dl_done", None)
+  1303: 
+  1304:             pv_dir = st.session_state.get(f"p3_preview_dir_{ver}", "X")
+  1305:             pv_ax = st.session_state.get(f"p3_preview_axis_{ver}", "")
+  1306:             default_key = f"Khung {'ngang X' if pv_dir == 'X' else 'dọc Y'} — Trục {pv_ax}"
+  1307:             if default_key not in full_res.frame_bundles:
+  1308:                 default_key = next(iter(full_res.frame_bundles))
+  1309:             st.session_state.frame_bundle = full_res.frame_bundles[default_key]
+  1310: 
+  1311:             cnt = full_res.summary_counts
+  1312:             st.session_state["_p3_flash_msg"] = (
+  1313:                 f"Đã giải xong toàn bộ **{cnt['n_frames_x']} khung ngang X**, **{cnt['n_frames_y']} khung dọc Y** "
+  1314:                 f"({cnt['n_main_beams']} dầm chính, {cnt['n_long_beams']} dầm dọc, {cnt['n_sec_beams']} dầm phụ, "
+  1315:                 f"{cnt['n_columns']} đoạn cột hợp nhất 2 phương) — Sai lệch đối chiếu Tab 2 ↔ FEM: **{full_res.lt_vs_fem_diff_pct:.2f}%**!"
+  1316:             )
+  1317:             st.rerun()
+  1318: 
+  1319:         _p3_msg = st.session_state.pop("_p3_flash_msg", None)
+  1320:         if _p3_msg:
+  1321:             st.success(_p3_msg)
+  1322: 
+  1323:     full_res: FullBuildingAnalysis | None = st.session_state.get("building_analysis")
+  1324:     if full_res is None:
+  1325:         st.info("Nhấn nút **Chạy giải Toàn bộ Công trình** ở trên (hoặc nút Xác nhận bên dưới) để tính đồng bộ tất cả Dầm chính, Dầm dọc, Dầm phụ, Đà kiềng, Cột và chạy kiểm chứng FEM 6 lớp.")
+  1326:     else:
+  1327:         if st.session_state.get("_p3_solved_sig") and st.session_state.get("_p3_solved_sig") != cur_sig:
+  1328:             st.warning(
+  1329:                 "⚠️ Mô hình hình học, tiết diện/cầu thang ở **Bước 1** hoặc tải trọng sàn/tường/gió ở **Bước 2** vừa thay đổi sau lần giải trước. "
+  1330:                 "Hãy nhấn lại nút **🚀 Chạy giải Toàn bộ Công trình** để cập nhật nội lực mới."
+  1331:             )
+  1332:         _render_p3_results_fragment(info, full_res, ver)
+  1333: 
+  1334:     # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 3 -> Mở khóa Bước 4 (4. Thiết Kế Thép & Móng)
+  1335:     _p3_wf_payload = {
+  1336:         "model_sig": cur_sig,
+  1337:         "include_wind": bool(include_wind),
+  1338:         "use_wall_layout": bool(use_wall_layout),
+  1339:     }
+  1340:     _p3_ready_to_confirm = (
+  1341:         st.session_state.get("building_analysis") is not None
+  1342:         and st.session_state.get("_p3_solved_sig") == cur_sig
+  1343:         and st.session_state.get("_p3_solved_opts") == _cur_opts
+  1344:     )
+  1345: 
+  1346:     def _invalidate_step4_to_6_caches(_inv_list: list | None = None) -> None:
+  1347:         for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
+  1348:             if st.session_state.get(_stale_k) is not None:
+  1349:                 st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
+  1350:         st.session_state.pop("boq_sync_sig", None)
+  1351:         st.session_state.pop("_p6_dl_done", None)
+  1352: 
+  1353:     if _p3_ready_to_confirm:
+  1354:         render_confirm_and_nav_bar(
+  1355:             node_id="step3",
+  1356:             current_payload=_p3_wf_payload,
+  1357:             confirm_label="Xác nhận Nội lực & Đồng bộ sang Cốt thép",
+  1358:             next_label="Tiếp tục: 4. Cốt thép",
+  1359:             prev_label="◀ Quay lại: 2. Tải trọng",
+  1360:             dirty_warning_text=(
+  1361:                 "⚠️ <b>Nội lực hoặc thông số đầu vào vừa thay đổi!</b> "
+  1362:                 "Vui lòng nhấn lại nút <b>«Xác nhận Nội lực & Đồng bộ sang Cốt thép»</b> "
+  1363:                 "để đồng bộ trước khi sang Bước 4."
+  1364:             ),
+  1365:             on_confirm=None,
+  1366:             on_invalidate_downstream=_invalidate_step4_to_6_caches,
+  1367:         )
+  1368:     else:
+  1369:         from ui.workflow_ui import apply_workflow_navigation
+  1370: 
+  1371:         _st3_status = evaluate_node_status("step3", _p3_wf_payload)
+  1372:         st.markdown("---")
+  1373:         if _st3_status == "dirty" or st.session_state.get("building_analysis") is not None:
+  1374:             st.markdown(
+  1375:                 '<div class="ng-dirty-banner">'
+  1376:                 "⚠️ <b>Mô hình hoặc tải trọng vừa thay đổi sau lần giải FEM trước!</b> "
+  1377:                 "Vui lòng nhấn nút <b>«Chạy giải FEM & Xác nhận sang Cốt thép»</b> bên dưới để cập nhật nội lực mới."
+  1378:                 "</div>",
+  1379:                 unsafe_allow_html=True,
+  1380:             )
+  1381:         _c3_prev, _c3_conf, _c3_next = st.columns([1.0, 1.35, 1.0], gap="small")
+  1382:         with _c3_prev:
+  1383:             st.button(
+  1384:                 "◀ Quay lại: 2. Tải trọng",
+  1385:                 key="nav_prev_step3_unsolved",
+  1386:                 use_container_width=True,
+  1387:                 on_click=apply_workflow_navigation,
+  1388:                 args=("step2",),
+  1389:             )
+  1390:         with _c3_conf:
+  1391:             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
+  1392:             if st.button(
+  1393:                 "● Chạy giải FEM & Xác nhận sang Cốt thép",
+  1394:                 key="confirm_solve_btn_step3",
+  1395:                 use_container_width=True,
+  1396:             ):
+  1397:                 _solved_res = analyze_full_building(
+  1398:                     info=info,
+  1399:                     finishing_layers=layers,
+  1400:                     include_wind=bool(include_wind),
+  1401:                     use_wall_layout=bool(use_wall_layout),
+  1402:                 )
+  1403:                 st.session_state.building_analysis = _solved_res
+  1404:                 st.session_state._p3_solved_sig = cur_sig
+  1405:                 st.session_state._p3_solved_opts = _cur_opts
+  1406:                 st.session_state.pop("_p3_eq_cache_id", None)
+  1407:                 _invalidate_step4_to_6_caches()
+  1408:                 if _solved_res.frame_bundles:
+  1409:                     st.session_state.frame_bundle = next(iter(_solved_res.frame_bundles.values()))
+  1410:                 commit_node("step3", _p3_wf_payload, invalidate_downstream=True)
+  1411:                 st.session_state["_p3_flash_msg"] = (
+  1412:                     "✅ Đã giải xong FEM toàn công trình và xác nhận đồng bộ — Bước **4. Cốt thép** đã mở khóa!"
+  1413:                 )
+  1414:                 try:
+  1415:                     st.rerun(scope="app")
+  1416:                 except TypeError:
+  1417:                     st.rerun()
+  1418:         with _c3_next:
+  1419:             st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
+  1420:             st.button(
+  1421:                 "🔒 Tiếp tục: 4. Cốt thép",
+  1422:                 key="nav_next_step3_locked",
+  1423:                 disabled=True,
+  1424:                 use_container_width=True,
+  1425:             )
+
+=== models/project_model.py: ProjectInfo (TOTAL=1553) ===
+  0479: class ProjectInfo:
+  0480:     project_name: str = "Nhà phố dân dụng 4 tầng"
+  0481:     location: str = "TP. Hồ Chí Minh"
+  0482:     client_name: str = ""
+  0483:     engineer_name: str = ""
+  0484:     wind_zone: str = "II"
+  0485:     terrain_category: str = "C"
+  0486:     importance_class: str = "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)"
+  0487:     building_grade: str = "Tự động theo quy mô"
+  0488:     created_at: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M"))
+  0489:     materials: MaterialSelection = field(default_factory=MaterialSelection)
+  0490:     grid: GridSystem = field(default_factory=GridSystem)
+  0491:     soil: SoilConfig = field(default_factory=SoilConfig)
+  0492:     walls: List[WallSegment] = field(default_factory=list)
+  0493:     preliminary: PreliminarySizingConfig = field(default_factory=PreliminarySizingConfig)
+  0494:     foundation_prelim_dims: Dict[str, List[int]] = field(default_factory=dict)  # VD: {"DC-1-A": [n_coc, H_dai]}
+  0495:     stairwell: StairwellConfig = field(default_factory=StairwellConfig)
+  0496:     elevator: ElevatorConfig = field(default_factory=ElevatorConfig)
+  0497:     basement: BasementConfig = field(default_factory=BasementConfig)
+  0498:     planted_columns: List[PlantedColumnConfig] = field(default_factory=list)
+  0499:     finishing_presets: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+  0500:     wind_gf: float = 0.85
+  0501:     wind_side_exposure: str = "Độc lập (không che chắn)"
+  0502:     wind_neighbor_height_m: float = 0.0
+  0503:     parapet_height_m: float = 1.0
+  0504:     balcony_railing_kN_m: float = 0.0         # Tải đường tiêu chuẩn lan can đầu ban công (kN/m)
+  0505:     use_live_load_reduction: bool = False     # Bật/tắt hệ số giảm hoạt tải theo số tầng ψ_n (TCVN 2737 §8.3.3)
+  0506:     special_loads: List[SpecialLoadItem] = field(default_factory=list)
+  0507:     stories: List[StoryConfig] = field(
+  0514:     )
+  0515: 
+  0516:     def get_bay_mode(self, story: StoryConfig, ix: int, iy: int) -> str:
+  0521: 
+  0522:     def get_bay_thickness_mm(self, story: StoryConfig, ix: int, iy: int) -> int:
+  0527: 
+  0528:     def get_bay_load_config(self, story: StoryConfig, bay_key: str) -> SlabLoadConfig:
+  0533: 
+  0534:     def get_bay_partition_walls(self, story: StoryConfig, bay_key: str) -> List[SlabPartitionWall]:
+  0537: 
+  0538:     def is_stairwell_on_story(self, story_index: int) -> bool:
+  0541: 
+  0542:     def get_elevator_bay(self) -> Tuple[int, int]:
+  0554: 
+  0555:     def is_elevator_on_story(self, story_index: int) -> bool:
+  0562: 
+  0563:     def get_elevator_rect_in_bay(self, story_index: int) -> Tuple[float, float, float, float] | None:
+  0588: 
+  0589:     def get_planted_column_geometry(self, pc: PlantedColumnConfig) -> Dict[str, Any] | None:
+  0597: 
+  0607: 
+  0636: 
+  0643: 
+  0674: 
+  0675:     def calc_planted_column_base_loads(self, pc: PlantedColumnConfig) -> Dict[str, float]:
+  0689: 
+  0695: 

@@ -1,0 +1,180 @@
+=== frame_assembly_helper.py (lines 255..365: tie beam & neck load sync) ===
+  0255:                         story_name="Cổ móng",
+  0256:                         b_mm=_seg_b,
+  0257:                         h_mm=_seg_h,
+  0258:                         E_MPa=conc.Eb,
+  0259:                     )
+  0260:                 )
+  0261:                 beam_meta[dk_id] = {
+  0262:                     "beam_type": "Giằng móng" if _kind_tag == "GM" else "Đà kiềng",
+  0263:                     "axis_label": f"Trục {frame_axis_label}",
+  0264:                     "base_label": dk_base,
+  0265:                     "active": True,
+  0266:                 }
+  0267:                 udl_TT[dk_id] = _q_tt_des
+  0268:                 udl_HT[dk_id] = _s1_q_des
+  0269:                 udl_TT_std[dk_id] = _q_tt_std
+  0270:                 udl_HT_std[dk_id] = _s1_q_std
+  0271:                 udl_HT_odd[dk_id] = _s1_q_des if (b_idx % 2 == 0) else 0.0
+  0272:                 udl_HT_even[dk_id] = _s1_q_des if (b_idx % 2 == 1) else 0.0
+  0273: 
+  0274:                 for _ax_end in (_ax_l, _ax_r):
+  0275:                     _inplane_dead_std[_ax_end] = _inplane_dead_std.get(_ax_end, 0.0) + 0.5 * _q_tt_std * _seg_len
+  0276:                     _inplane_dead_des[_ax_end] = _inplane_dead_des.get(_ax_end, 0.0) + 0.5 * _q_tt_des * _seg_len
+  0277:                     _inplane_live_std[_ax_end] = _inplane_live_std.get(_ax_end, 0.0) + 0.5 * _s1_q_std * _seg_len
+  0278:                     _inplane_live_des[_ax_end] = _inplane_live_des.get(_ax_end, 0.0) + 0.5 * _s1_q_des * _seg_len
+  0279: 
+  0280:             # Bù chính xác phần Cổ móng + Giằng móng + ĐK/Tường T1/Sàn T1 phương vuông góc vào nút n_g
+  0281:             for c_idx in range(len(x_coords)):
+  0282:                 n_g = node_grid[(0, c_idx)]
+  0283:                 xl, yl = _col_xy_labels(c_idx)
+  0284:                 col_axis_lbl = make_column_axis_id(xl, yl)
+  0285: 
+  0286:                 _tot_d_std = (
+  0287:                     float(_sub_nodal["neck_sw_std"].get(col_axis_lbl, 0.0))
+  0288:                     + (float(_sub_nodal["t1_wall_std"].get(col_axis_lbl, 0.0)) if cfg.use_wall_layout else 0.0)
+  0289:                     + float(_sub_nodal["slab1_dead_std"].get(col_axis_lbl, 0.0))
+  0290:                 )
+  0291:                 _tot_d_des = (
+  0292:                     float(_sub_nodal["neck_sw_des"].get(col_axis_lbl, 0.0))
+  0293:                     + (float(_sub_nodal["t1_wall_des"].get(col_axis_lbl, 0.0)) if cfg.use_wall_layout else 0.0)
+  0294:                     + float(_sub_nodal["slab1_dead_des"].get(col_axis_lbl, 0.0))
+  0295:                 )
+  0296:                 _tot_l_std = float(_sub_nodal["slab1_live_std"].get(col_axis_lbl, 0.0))
+  0297:                 _tot_l_des = float(_sub_nodal["slab1_live_des"].get(col_axis_lbl, 0.0))
+  0298: 
+  0299:                 _rem_d_std = max(0.0, _tot_d_std - _inplane_dead_std.get(col_axis_lbl, 0.0))
+  0300:                 _rem_d_des = max(0.0, _tot_d_des - _inplane_dead_des.get(col_axis_lbl, 0.0))
+  0301:                 _rem_l_std = max(0.0, _tot_l_std - _inplane_live_std.get(col_axis_lbl, 0.0))
+  0302:                 _rem_l_des = max(0.0, _tot_l_des - _inplane_live_des.get(col_axis_lbl, 0.0))
+  0303: 
+  0304:                 fx, fy, mz = nodal_TT[n_g]
+  0305:                 nodal_TT[n_g] = (fx, fy - _rem_d_des, mz)
+  0306:                 fxs, fys, mzs = nodal_TT_std[n_g]
+  0307:                 nodal_TT_std[n_g] = (fxs, fys - _rem_d_std, mzs)
+  0308:                 if _rem_l_des > 1e-9 or _rem_l_std > 1e-9:
+  0309:                     fhx, fhy, mhz = nodal_HT[n_g]
+  0310:                     nodal_HT[n_g] = (fhx, fhy - _rem_l_des, mhz)
+  0311:                     fhxs, fhys, mhzs = nodal_HT_std[n_g]
+  0312:                     nodal_HT_std[n_g] = (fhxs, fhys - _rem_l_std, mhzs)
+  0313:         elif has_neck:
+  0314:             # Nhánh tương thích ngược khi dự án cũ chưa khởi tạo substructure_v2
+  0315:             for c_idx in range(len(x_coords)):
+  0316:                 n_g = node_grid[(0, c_idx)]
+  0317:                 xl, yl = _col_xy_labels(c_idx)
+  0318:                 col_axis_lbl = make_column_axis_id(xl, yl)
+  0319:                 cb_c, ch_c = col_canon_sec[f"CM-{col_axis_lbl}"]
+  0320:                 cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
+  0321:                 perp_dk_std = dk_sw_std * trib_width_m
+  0322:                 node_nk_std = cm_self_std + perp_dk_std
+  0323:                 node_nk_des = node_nk_std * 1.1
+  0324: 
+  0325:                 fx, fy, mz = nodal_TT[n_g]
+  0326:                 nodal_TT[n_g] = (fx, fy - node_nk_des, mz)
+  0327:                 fxs, fys, mzs = nodal_TT_std[n_g]
+  0328:                 nodal_TT_std[n_g] = (fxs, fys - node_nk_std, mzs)
+  0329: 
+  0330:             for b_idx in (range(len(spans)) if dk_enabled else []):
+  0331:                 n_l = node_grid[(0, b_idx)]
+  0332:                 n_r = node_grid[(0, b_idx + 1)]
+  0333:                 dk_base = f"DK-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
+  0334:                 dk_id = dk_base
+  0335:                 members.append(
+  0336:                     FrameMember(
+  0337:                         id=dk_id,
+  0338:                         node_i=n_l,
+  0339:                         node_j=n_r,
+  0340:                         member_type="beam",
+  0341:                         story_name="Cổ móng",
+  0342:                         b_mm=dk_b_mm,
+  0343:                         h_mm=dk_h_mm,
+  0344:                         E_MPa=conc.Eb,
+  0345:                     )
+  0346:                 )
+  0347:                 beam_meta[dk_id] = {
+  0348:                     "beam_type": "Đà kiềng",
+  0349:                     "axis_label": f"Trục {frame_axis_label}",
+  0350:                     "base_label": dk_base,
+  0351:                     "active": True,
+  0352:                 }
+  0353:                 udl_TT[dk_id] = dk_sw_des
+  0354:                 udl_HT[dk_id] = 0.0
+  0355:                 udl_TT_std[dk_id] = dk_sw_std
+  0356:                 udl_HT_std[dk_id] = 0.0
+  0357:                 udl_HT_odd[dk_id] = 0.0
+  0358:                 udl_HT_even[dk_id] = 0.0
+  0359:     for s_idx, story in enumerate(info.stories):
+  0360:         top_level = s_idx + 1
+  0361:         st_walls = info.get_story_walls(story) if cfg.use_wall_layout else []
+  0362:         wall_by_eid: Dict[str, WallSegment] = {}
+  0363:         for w in st_walls:
+  0364:             w_dir = str(w.direction).upper()
+  0365:             if w_dir == "DP" or (w.beam_id and not w.beam_id.startswith(("BX-", "BY-"))):
+
+=== frame_envelopes_helper.py (lines 555..620: basic_load_cases) ===
+  0555:             out_c.append({**c_it, "q_kN_m": q_val})
+  0556:         return out_c
+  0557: 
+  0558:     basic_load_cases: Dict[str, Dict[str, Any]] = {
+  0559:         "TT": {
+  0560:             "label": "Tĩnh tải tính toán (TT)",
+  0561:             "udls": dict(udl_TT),
+  0562:             "nodal": dict(nodal_TT),
+  0563:             "cantilevers": _pack_cantilevers("TT"),
+  0564:             "is_wind": False,
+  0565:         },
+  0566:         "HT": {
+  0567:             "label": "Hoạt tải tính toán (HT)",
+  0568:             "udls": dict(udl_HT),
+  0569:             "nodal": dict(nodal_HT),
+  0570:             "cantilevers": _pack_cantilevers("HT"),
+  0571:             "is_wind": False,
+  0572:         },
+  0573:         **pattern_live_cases,
+  0574:         **(
+  0575:             {
+  0576:                 "GIO_TRAI": {
+  0577:                     "label": "Gió Trái → Phải (GIO_TRAI)",
+  0578:                     "udls": {},
+  0579:                     "nodal": dict(nodal_WIND_L),
+  0580:                     "cantilevers": [],
+  0581:                     "is_wind": True,
+  0582:                 },
+  0583:                 "GIO_PHAI": {
+  0584:                     "label": "Gió Phải → Trái (GIO_PHAI)",
+  0585:                     "udls": {},
+  0586:                     "nodal": dict(nodal_WIND_R),
+  0587:                     "cantilevers": [],
+  0588:                     "is_wind": True,
+  0589:                 },
+  0590:             }
+  0591:             if cfg.include_wind
+  0592:             else {}
+  0593:         ),
+  0594:         "ULS-1": {
+  0595:             "label": f"Tổ hợp ULS-1 (TT + HT, γn={gamma_n})",
+  0596:             "udls": dict(uls1_app.get("udls", {})),
+  0597:             "nodal": dict(uls1_app.get("nodal", {})),
+  0598:             "cantilevers": _pack_cantilevers("ULS-1"),
+  0599:             "is_wind": False,
+  0600:         },
+  0601:         **pattern_uls_cases,
+  0602:         "TT_STD": {
+  0603:             "label": "Tĩnh tải tiêu chuẩn (TT_tc)",
+  0604:             "udls": dict(udl_TT_std),
+  0605:             "nodal": dict(nodal_TT_std),
+  0606:             "cantilevers": _pack_cantilevers("TT_STD"),
+  0607:             "is_wind": False,
+  0608:         },
+  0609:         "HT_STD": {
+  0610:             "label": "Hoạt tải tiêu chuẩn (HT_tc)",
+  0611:             "udls": dict(udl_HT_std),
+  0612:             "nodal": dict(nodal_HT_std),
+  0613:             "cantilevers": _pack_cantilevers("HT_STD"),
+  0614:             "is_wind": False,
+  0615:         },
+  0616:         "SLS-1": {
+  0617:             "label": "Tổ hợp tiêu chuẩn SLS-1 (TT_tc + HT_tc)",
+  0618:             "udls": dict(sls_udls),
+  0619:             "nodal": dict(sls_nodal),
+  0620:             "cantilevers": _pack_cantilevers("SLS-1"),

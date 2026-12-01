@@ -57,6 +57,9 @@ class FullBuildingAnalysis:
     story_drift_y: List[StoryDriftCheck] = field(default_factory=list)
     drift_x_ok: bool = True
     drift_y_ok: bool = True
+    analysis_mode: str = "2D"
+    space_frame_summary: Dict[str, Any] = field(default_factory=dict)
+    beam_torsion_kNm: Dict[str, float] = field(default_factory=dict)
 
 
 def _find_dp_wall_segment(info: ProjectInfo, story: StoryConfig, beam: StoryBeam) -> WallSegment | None:

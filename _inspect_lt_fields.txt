@@ -1,0 +1,320 @@
+=== load_transfer_geometry.py (BuildingLoadTransferReport & ColumnStoryTransferItem) ===
+  0001: """Hình học chia ô sàn, lỗ cầu thang, dầm phụ và các dataclass báo cáo truyền tải 4 cấp."""
+  0002: 
+  0003: from __future__ import annotations
+  0004: 
+  0005: from models.project_model import ProjectInfo, StoryConfig, make_column_axis_id
+  0006: from dataclasses import asdict, dataclass, field
+  0007: from typing import Any, Dict, List, Set, Tuple
+  0008: 
+  0009: 
+  0010: @dataclass
+  0011: class ColumnBaseLoad:
+  0012:     axis_id: str
+  0013:     position_type: str
+  0014:     x_m: float
+  0015:     y_m: float
+  0016:     tributary_area_m2: float
+  0017:     wall_length_m: float
+  0018:     N_dead_std_kN: float
+  0019:     N_live_std_kN: float
+  0020:     N_std_total_kN: float
+  0021:     N_design_total_kN: float
+  0022:     suggested_col_size: str
+  0023: 
+  0024:     def to_dict(self) -> Dict[str, Any]:
+  0025:         return asdict(self)
+  0026: 
+  0027: 
+  0028: def ensure_layouts_preserving_walls(info: ProjectInfo) -> None:
+  0029:     """Đảm bảo đủ dầm/ô sàn/cột từng tầng nhưng giữ nguyên fallback info.walls nếu story.walls đang rỗng."""
+  0030:     empty_wall_story_indices = [idx for idx, st in enumerate(info.stories) if not st.walls]
+  0031:     info.ensure_story_layouts()
+  0032:     if info.walls and empty_wall_story_indices:
+  0033:         for idx in empty_wall_story_indices:
+  0034:             info.stories[idx].walls = []
+  0035: 
+  0036: 
+  0037: # =============================================================================
+  0038: # CÁC HÀM HÌNH HỌC CHIA Ô SÀN DÙNG CHUNG CHO TRUYỀN TẢI (TAB 2) & FEM (TAB 3)
+  0039: # =============================================================================
+  0040: 
+  0041: def split_rect_panel_areas(lx_m: float, ly_m: float) -> Tuple[str, float, float]:
+  0042:     """
+  0043:     Chia diện tích 1 ô chữ nhật (lx × ly) về 2 cạnh phương X và 2 cạnh phương Y:
+  0044:     - Nếu l2/l1 > 2.0: bản làm việc 1 phương (truyền 50%-50% về 2 cạnh dài).
+  0045:     - Nếu l2/l1 <= 2.0: bản làm việc 2 phương theo phân vùng 45° (tam giác / hình thang).
+  0046:     Luôn bảo toàn: 2*area_x_each + 2*area_y_each == lx_m * ly_m.
+  0047:     """
+  0048:     area = max(0.0, lx_m * ly_m)
+  0049:     if area <= 1e-12:
+  0050:         return "2 phương (45°)", 0.0, 0.0
+  0051:     l1, l2 = min(lx_m, ly_m), max(lx_m, ly_m)
+  0052:     ratio = l2 / max(l1, 1e-6)
+  0053:     if ratio > 2.0:
+  0054:         if lx_m >= ly_m:
+  0055:             return "1 phương", 0.5 * area, 0.0
+  0056:         return "1 phương", 0.0, 0.5 * area
+  0057: 
+  0058:     a_tri = (l1 * l1) / 4.0
+  0059:     a_trap = (l1 * (2.0 * l2 - l1)) / 4.0
+  0060:     if lx_m >= ly_m:
+  0061:         return "2 phương (45°)", a_trap, a_tri
+  0062:     return "2 phương (45°)", a_tri, a_trap
+  0063: 
+  0064: 
+  0065: def classify_and_split_panel(
+  0066:     lx_m: float,
+  0067:     ly_m: float,
+  0068:     bot_ok: bool = True,
+  0069:     top_ok: bool = True,
+  0070:     left_ok: bool = True,
+  0071:     right_ok: bool = True,
+  0072: ) -> Tuple[str, float, float, float, float]:
+  0073:     """
+  0074:     Phân loại & chia diện tích truyền tải 1 ô sàn hình chữ nhật (lx × ly) chuẩn TCVN 5574:2018
+  0075:     theo đúng số cạnh dầm đỡ đang bật (bot, top, left, right).
+  0076:     Luôn bảo toàn: a_bot + a_top + a_left + a_right == lx_m * ly_m (khi có >= 1 cạnh bật).
+  0077:     """
+  0078:     area = max(0.0, lx_m * ly_m)
+  0079:     if area <= 1e-12:
+  0080:         return "2 phương (45°)", 0.0, 0.0, 0.0, 0.0
+  0081: 
+  0082:     n_act = int(bool(bot_ok)) + int(bool(top_ok)) + int(bool(left_ok)) + int(bool(right_ok))
+  0083:     if n_act == 0:
+  0084:         return "Không dầm biên", 0.0, 0.0, 0.0, 0.0
+  0085: 
+  0086:     if n_act == 1:
+  0087:         return (
+  0088:             "Công xôn (1 cạnh)",
+  0089:             area if bot_ok else 0.0,
+  0090:             area if top_ok else 0.0,
+  0091:             area if left_ok else 0.0,
+  0092:             area if right_ok else 0.0,
+  0093:         )
+  0094: 
+  0095:     if n_act == 2:
+  0096:         if bot_ok and top_ok:
+  0097:             return "1 phương", 0.5 * area, 0.5 * area, 0.0, 0.0
+  0098:         if left_ok and right_ok:
+  0099:             return "1 phương", 0.0, 0.0, 0.5 * area, 0.5 * area
+  0100:         if lx_m >= ly_m:
+  0101:             a_v = 0.5 * ly_m * ly_m
+  0102:             a_h = area - a_v
+  0103:         else:
+  0104:             a_h = 0.5 * lx_m * lx_m
+  0105:             a_v = area - a_h
+  0106:         return (
+  0107:             "2 phương (2 cạnh kề)",
+  0108:             a_h if bot_ok else 0.0,
+  0109:             a_h if top_ok else 0.0,
+  0110:             a_v if left_ok else 0.0,
+  0111:             a_v if right_ok else 0.0,
+  0112:         )
+  0113: 
+  0114:     if n_act == 3:
+  0115:         if (not top_ok) or (not bot_ok):
+  0116:             if ly_m >= 0.5 * lx_m:
+  0117:                 a_h = 0.25 * lx_m * lx_m
+  0118:                 a_v = 0.5 * (area - a_h)
+  0119:             else:
+  0120:                 a_v = 0.5 * ly_m * ly_m
+  0121:                 a_h = area - 2.0 * a_v
+  0122:             return (
+  0123:                 "2 phương (3 cạnh)",
+  0124:                 a_h if bot_ok else 0.0,
+  0125:                 a_h if top_ok else 0.0,
+  0126:                 a_v,
+  0127:                 a_v,
+  0128:             )
+  0129:         if lx_m >= 0.5 * ly_m:
+  0130:             a_v = 0.25 * ly_m * ly_m
+  0131:             a_h = 0.5 * (area - a_v)
+  0132:         else:
+  0133:             a_h = 0.5 * lx_m * lx_m
+  0134:             a_v = area - 2.0 * a_h
+  0135:         return (
+  0136:             "2 phương (3 cạnh)",
+  0137:             a_h,
+  0138:             a_h,
+  0139:             a_v if left_ok else 0.0,
+  0140:             a_v if right_ok else 0.0,
+  0141:         )
+  0142: 
+  0143:     mode, ax_each, ay_each = split_rect_panel_areas(lx_m, ly_m)
+  0144:     return mode, ax_each, ax_each, ay_each, ay_each
+  0145: 
+  0146: 
+  0147: def _rect_overlap_area(
+  0148:     ax0: float, ay0: float, ax1: float, ay1: float,
+  0149:     bx0: float, by0: float, bx1: float, by1: float,
+  0150: ) -> float:
+  0151:     """Diện tích giao nhau giữa 2 hình chữ nhật trên mặt bằng."""
+  0152:     ox = max(0.0, min(ax1, bx1) - max(ax0, bx0))
+  0153:     oy = max(0.0, min(ay1, by1) - max(ay0, by0))
+  0154:     return ox * oy
+  0155: 
+  0156: 
+  0157: def _split_stairwell_region(
+  0158:     lx_m: float,
+  0159:     ly_m: float,
+  0160:     region_area_m2: float,
+  0161:     bot_ok: bool,
+  0162:     top_ok: bool,
+  0163:     left_ok: bool,
+  0164:     right_ok: bool,
+  0165:     span_direction: str = "Y",
+
+=== beam_analysis.py (lt_col_map / t1_psi_by_axis) ===
+  0034:     finishing_layers: List[SlabLayer] | None = None,
+  0035:     lt_report: BuildingLoadTransferReport | None = None,
+  0036: ) -> FrameAnalysisBundle:
+  0037:     """
+  0038:     Dựng và giải khung phẳng 2D theo phương X/Y đồng bộ 100% từ Tab 1 & Tab 2:
+  0039:     - Tải riêng từng ô sàn (Preset hoàn thiện, hoạt tải, tường ngăn trên sàn, tải đặc biệt)
+  0040:     - Ô cầu thang (toàn ô hoặc một phần ô) truyền theo đúng phương vế thang X/Y
+  ---
+  0053:     use_lt_sync = bool(cfg.use_story_sections and cfg.use_wall_layout)
+  0054:     if use_lt_sync and lt_report is None:
+  0055:         lt_report = build_full_load_transfer_report(info, finishing_layers=finishing_layers)
+  0056: 
+  0057:     lt_col_map = (
+  0058:         {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
+  0059:         if (use_lt_sync and lt_report is not None)
+  ---
+  0054:     if use_lt_sync and lt_report is None:
+  0055:         lt_report = build_full_load_transfer_report(info, finishing_layers=finishing_layers)
+  0056: 
+  0057:     lt_col_map = (
+  0058:         {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
+  0059:         if (use_lt_sync and lt_report is not None)
+  0060:         else {}
+  ---
+  0056: 
+  0057:     lt_col_map = (
+  0058:         {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
+  0059:         if (use_lt_sync and lt_report is not None)
+  0060:         else {}
+  0061:     )
+  0062:     t1_psi_by_axis = (
+  ---
+  0057:     lt_col_map = (
+  0058:         {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
+  0059:         if (use_lt_sync and lt_report is not None)
+  0060:         else {}
+  0061:     )
+  0062:     t1_psi_by_axis = (
+  0063:         {c.axis_id: float(c.psi_n) for c in lt_report.column_story_items if c.story_index == 0}
+  ---
+  0058:         {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
+  0059:         if (use_lt_sync and lt_report is not None)
+  0060:         else {}
+  0061:     )
+  0062:     t1_psi_by_axis = (
+  0063:         {c.axis_id: float(c.psi_n) for c in lt_report.column_story_items if c.story_index == 0}
+  0064:         if (use_lt_sync and lt_report is not None)
+  ---
+  0061:     )
+  0062:     t1_psi_by_axis = (
+  0063:         {c.axis_id: float(c.psi_n) for c in lt_report.column_story_items if c.story_index == 0}
+  0064:         if (use_lt_sync and lt_report is not None)
+  0065:         else {}
+  0066:     )
+  0067:     dp_react_by_beam: Dict[Tuple[int, str], Dict[str, float]] = {}
+  ---
+  0062:     t1_psi_by_axis = (
+  0063:         {c.axis_id: float(c.psi_n) for c in lt_report.column_story_items if c.story_index == 0}
+  0064:         if (use_lt_sync and lt_report is not None)
+  0065:         else {}
+  0066:     )
+  0067:     dp_react_by_beam: Dict[Tuple[int, str], Dict[str, float]] = {}
+  0068:     if use_lt_sync and lt_report is not None:
+  ---
+  0063:         {c.axis_id: float(c.psi_n) for c in lt_report.column_story_items if c.story_index == 0}
+  0064:         if (use_lt_sync and lt_report is not None)
+  0065:         else {}
+  0066:     )
+  0067:     dp_react_by_beam: Dict[Tuple[int, str], Dict[str, float]] = {}
+  0068:     if use_lt_sync and lt_report is not None:
+  0069:         for r_dp in lt_report.secondary_beam_support_reactions:
+  ---
+  0067:     dp_react_by_beam: Dict[Tuple[int, str], Dict[str, float]] = {}
+  0068:     if use_lt_sync and lt_report is not None:
+  0069:         for r_dp in lt_report.secondary_beam_support_reactions:
+  0070:             sup_eid = r_dp.get("support_grid_beam_id")
+  0071:             if not sup_eid:
+  0072:                 continue
+  0073:             key = (int(r_dp["story_index"]), str(sup_eid))
+  ---
+  0068:     if use_lt_sync and lt_report is not None:
+  0069:         for r_dp in lt_report.secondary_beam_support_reactions:
+  0070:             sup_eid = r_dp.get("support_grid_beam_id")
+  0071:             if not sup_eid:
+  0072:                 continue
+  0073:             key = (int(r_dp["story_index"]), str(sup_eid))
+  0074:             if key not in dp_react_by_beam:
+  ---
+  0080:     dp_pts_by_beam: Dict[Tuple[int, str], List[Dict[str, float]]] = {}
+  0081:     if use_lt_sync and lt_report is not None:
+  0082:         for r_dp in lt_report.secondary_beam_support_reactions:
+  0083:             sup_eid = r_dp.get("support_grid_beam_id")
+  0084:             if not sup_eid:
+  0085:                 continue
+  0086:             key = (int(r_dp["story_index"]), str(sup_eid))
+  ---
+  0081:     if use_lt_sync and lt_report is not None:
+  0082:         for r_dp in lt_report.secondary_beam_support_reactions:
+  0083:             sup_eid = r_dp.get("support_grid_beam_id")
+  0084:             if not sup_eid:
+  0085:                 continue
+  0086:             key = (int(r_dp["story_index"]), str(sup_eid))
+  0087:             dp_pts_by_beam.setdefault(key, []).append(
+  ---
+  0096: 
+  0097:     if not (use_lt_sync and lt_report is not None):
+  0098:         for pc in getattr(info, "planted_columns", None) or []:
+  0099:             if not bool(getattr(pc, "enabled", True)):
+  0100:                 continue
+  0101:             p_geom = info.get_planted_column_geometry(pc)
+  0102:             if p_geom is None:
+  ---
+  0103:                 continue
+  0104:             p_ld = info.calc_planted_column_base_loads(pc)
+  0105:             if p_ld["total_std_kN"] <= 1e-6:
+  0106:                 continue
+  0107:             dp_pts_by_beam.setdefault((int(p_geom["transfer_s_idx"]), str(p_geom["grid_beam_id"])), []).append(
+  0108:                 {
+  0109:                     "a_m": float(p_geom["a_m"]),
+  ---
+  0280:         col_canon_sec=col_canon_sec,
+  0281:         lt_col_map=lt_col_map,
+  0282:         t1_psi_by_axis=t1_psi_by_axis,
+  0283:         dp_pts_by_beam=dp_pts_by_beam,
+  0284:         special_by_story_bay=special_by_story_bay,
+  0285:         udl_TT=udl_TT,
+  0286:         udl_HT=udl_HT,
+  ---
+  0281:         lt_col_map=lt_col_map,
+  0282:         t1_psi_by_axis=t1_psi_by_axis,
+  0283:         dp_pts_by_beam=dp_pts_by_beam,
+  0284:         special_by_story_bay=special_by_story_bay,
+  0285:         udl_TT=udl_TT,
+  0286:         udl_HT=udl_HT,
+  0287:         udl_TT_std=udl_TT_std,
+  ---
+  0307:         cfg=cfg,
+  0308:         lt_report=lt_report,
+  0309:         dir_u=dir_u,
+  0310:         wind_dir=wind_dir,
+  0311:         frame_title=frame_title,
+  0312:         spans=spans,
+  0313:         x_coords=x_coords,
+  ---
+  0328:         col_canon_sec=col_canon_sec,
+  0329:         lt_col_map=lt_col_map,
+  0330:         udl_TT=udl_TT,
+  0331:         udl_HT=udl_HT,
+  0332:         udl_TT_std=udl_TT_std,
+  0333:         udl_HT_std=udl_HT_std,
+  0334:         pt_TT=pt_TT,
+  ---

@@ -1,0 +1,1036 @@
+"""Phân tích Khung không gian 3D toàn công trình (6 DOF/nút + Sàn cứng Diaphragm) đồng bộ 100% Bước 1–2."""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+from config.load_standards import IMPORTANCE_FACTORS, WIND_GAMMA_F
+from config.materials import get_concrete
+from core.analysis.beam_analysis import (
+    BeamEnvelope,
+    ColumnEnvelope,
+    StoryDriftCheck,
+    SupportReactionEnvelope,
+    _merge_member_point_loads,
+    _rebalance_non_negative_nodal,
+)
+from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
+from core.analysis.load_transfer import (
+    BuildingLoadTransferReport,
+    build_full_load_transfer_report,
+    ensure_layouts_preserving_walls,
+)
+from core.analysis.space_frame_solver_3d import (
+    FrameMember3D,
+    FrameNode3D,
+    FrameSolution3D,
+    solve_space_frame_3d,
+)
+from core.loads.dead_live_load import SlabLayer
+from core.loads.wind_load import calc_wind_loads_by_story
+from models.project_model import (
+    ProjectInfo,
+    get_effective_tie_beam_dims,
+    make_column_axis_id,
+    make_column_full_id,
+)
+
+
+def _scale_pts(pts: List[Tuple[float, float]], factor: float) -> List[Tuple[float, float]]:
+    if abs(factor) <= 1e-12 or not pts:
+        return []
+    return [(float(a), float(p) * factor) for a, p in pts]
+
+
+def _extract_beam_loads_from_2d(
+    res2d: FullBuildingAnalysis,
+) -> Tuple[
+    Dict[str, float],
+    Dict[str, float],
+    Dict[str, float],
+    Dict[str, float],
+    Dict[str, List[Tuple[float, float]]],
+    Dict[str, List[Tuple[float, float]]],
+    Dict[str, List[Tuple[float, float]]],
+    Dict[str, List[Tuple[float, float]]],
+    Dict[str, Dict[str, Any]],
+]:
+    """
+    Trích xuất tải UDL và tải tập trung trên từng thanh dầm chính (DC), dầm dọc (DD), đà kiềng (DK)
+    từ bộ khung 2D đã đồng bộ Bước 1–2 để bảo toàn nhất quán 100% nguồn tải giữa 2D và 3D.
+    """
+    udl_tt: Dict[str, float] = {}
+    udl_ht: Dict[str, float] = {}
+    udl_tt_std: Dict[str, float] = {}
+    udl_ht_std: Dict[str, float] = {}
+    pt_tt: Dict[str, List[Tuple[float, float]]] = {}
+    pt_ht: Dict[str, List[Tuple[float, float]]] = {}
+    pt_tt_std: Dict[str, List[Tuple[float, float]]] = {}
+    pt_ht_std: Dict[str, List[Tuple[float, float]]] = {}
+    beam_meta_map: Dict[str, Dict[str, Any]] = {}
+
+    for b_key, bundle in (res2d.frame_bundles or {}).items():
+        blc = bundle.basic_load_cases or {}
+        d_tt = (blc.get("TT") or {}).get("udls") or {}
+        d_ht = (blc.get("HT") or {}).get("udls") or {}
+        d_tts = (blc.get("TT_STD") or {}).get("udls") or {}
+        d_hts = (blc.get("HT_STD") or {}).get("udls") or {}
+
+        p_tt = (blc.get("TT") or {}).get("points") or {}
+        p_ht = (blc.get("HT") or {}).get("points") or {}
+        p_tts = (blc.get("TT_STD") or {}).get("points") or {}
+        p_hts = (blc.get("HT_STD") or {}).get("points") or {}
+
+        for bm_env in list(bundle.beam_envelopes or []) + list(bundle.tie_beam_envelopes or []):
+            mid = bm_env.member_id
+            beam_meta_map[mid] = {
+                "story_name": bm_env.story_name,
+                "span_m": bm_env.span_m,
+                "b_mm": bm_env.b_mm,
+                "h_mm": bm_env.h_mm,
+                "beam_type": bm_env.beam_type,
+                "axis_label": bm_env.axis_label,
+                "base_label": bm_env.base_label,
+                "active": bm_env.active,
+                "dir": bundle.config.direction.upper(),
+            }
+            if mid in d_tt:
+                udl_tt[mid] = float(d_tt[mid])
+            if mid in d_ht:
+                udl_ht[mid] = float(d_ht[mid])
+            if mid in d_tts:
+                udl_tt_std[mid] = float(d_tts[mid])
+            if mid in d_hts:
+                udl_ht_std[mid] = float(d_hts[mid])
+            if mid in p_tt:
+                pt_tt[mid] = list(p_tt[mid])
+            if mid in p_ht:
+                pt_ht[mid] = list(p_ht[mid])
+            if mid in p_tts:
+                pt_tt_std[mid] = list(p_tts[mid])
+            if mid in p_hts:
+                pt_ht_std[mid] = list(p_hts[mid])
+
+    return udl_tt, udl_ht, udl_tt_std, udl_ht_std, pt_tt, pt_ht, pt_tt_std, pt_ht_std, beam_meta_map
+
+
+def analyze_full_building_3d(
+    info: ProjectInfo,
+    finishing_layers: List[SlabLayer] | None = None,
+    include_wind: bool = True,
+    use_wall_layout: bool = True,
+    rigid_diaphragm: bool = True,
+    res2d_ref: Optional[FullBuildingAnalysis] = None,
+) -> FullBuildingAnalysis:
+    """
+    Phân tích toàn bộ hệ kết cấu bằng mô hình FEM Khung không gian 3D (6 bậc tự do/nút):
+    - Toàn bộ hệ cột, cổ móng, đà kiềng, dầm chính X, dầm dọc Y liên kết đồng thời trong 1 ma trận độ cứng 3D.
+    - Bảo toàn 100% tổng tải đứng công trình theo Báo cáo Truyền tải 4 cấp (Tab 2) — không đếm trùng tải nút giữa phương X & Y.
+    - Xét đồng thời uốn 2 phương (Mx, My), lực cắt 2 phương (Vx, Vy), mô-men xoắn thanh dầm (T) và xoắn tổng thể mặt bằng (Rigid Diaphragm).
+    - Trả về đúng kiểu FullBuildingAnalysis để truyền thẳng sang Bước 4 (Thiết kế Cốt thép), Bước 5 (BOQ), Bước 6 (Xuất Hồ sơ).
+    """
+    ensure_layouts_preserving_walls(info)
+    conc = get_concrete(info.materials.concrete_grade)
+    E_MPa = float(conc.Eb)
+    gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+
+    # Tái sử dụng kết quả 2D làm tham chiếu hình học/tải dầm/dầm phụ DP để tránh tính lại dư thừa
+    if res2d_ref is None:
+        res2d_ref = analyze_full_building(
+            info=info,
+            finishing_layers=finishing_layers,
+            include_wind=include_wind,
+            use_wall_layout=use_wall_layout,
+        )
+
+    lt_report: BuildingLoadTransferReport | None = (
+        build_full_load_transfer_report(info, finishing_layers=finishing_layers)
+        if use_wall_layout
+        else None
+    )
+
+    xs = list(info.grid.x_coords_m)
+    ys = list(info.grid.y_coords_m)
+    x_labels = list(info.grid.x_labels)
+    y_labels = list(info.grid.y_labels)
+    nx = len(xs)
+    ny = len(ys)
+    n_stories = len(info.stories)
+
+    neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+    has_neck = neck_h > 1e-4
+
+    # Cao độ từng tầng nút: level -1 (đáy cổ móng, nếu có), level 0 (cốt ±0.00), level 1..n_stories (mái)
+    level_z: Dict[int, float] = {}
+    if has_neck:
+        level_z[-1] = -neck_h
+    level_z[0] = 0.0
+    z_acc = 0.0
+    for s_idx, st_cfg in enumerate(info.stories):
+        z_acc += float(st_cfg.height_m)
+        level_z[s_idx + 1] = round(z_acc, 4)
+
+    base_level = -1 if has_neck else 0
+    all_levels = sorted(level_z.keys())
+
+    # 1. Tạo lưới nút 3D
+    nodes: List[FrameNode3D] = []
+    node_grid: Dict[Tuple[int, int, int], int] = {}  # (level, ix, iy) -> node_id
+    nid_counter = 1
+    for lvl in all_levels:
+        is_base = (lvl == base_level)
+        restraints = (True, True, True, True, True, True) if is_base else (False, False, False, False, False, False)
+        for iy in range(ny):
+            for ix in range(nx):
+                ax_lbl = make_column_axis_id(x_labels[ix], y_labels[iy])
+                nodes.append(
+                    FrameNode3D(
+                        id=nid_counter,
+                        x_m=float(xs[ix]),
+                        y_m=float(ys[iy]),
+                        z_m=float(level_z[lvl]),
+                        label=f"L{lvl}-{ax_lbl}",
+                        level_idx=lvl,
+                        restraints=restraints,
+                    )
+                )
+                node_grid[(lvl, ix, iy)] = nid_counter
+                nid_counter += 1
+
+    # 2. Trích tải dầm từ bộ 2D (đã đồng bộ 100% ô sàn, tường xây, cầu thang, tải đặc biệt)
+    (
+        udl_tt,
+        udl_ht,
+        udl_tt_std,
+        udl_ht_std,
+        pt_tt,
+        pt_ht,
+        pt_tt_std,
+        pt_ht_std,
+        beam_meta_map,
+    ) = _extract_beam_loads_from_2d(res2d_ref)
+
+    # 3. Lắp dựng toàn bộ phần tử 3D: Cổ móng, Đà kiềng, Cột tầng, Dầm chính X, Dầm dọc Y
+    members: List[FrameMember3D] = []
+    member_story_idx: Dict[str, int] = {}
+    beam_end_nodes: Dict[str, Tuple[int, int]] = {}
+    neck_ids: List[str] = []
+    tie_ids: List[str] = []
+    col_ids: List[str] = []
+    beam_ids: List[str] = []
+
+    # 3a. Cổ móng (level -1 -> 0)
+    if has_neck and info.stories:
+        st0 = info.stories[0]
+        for iy in range(ny):
+            for ix in range(nx):
+                ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                cb, ch = info.get_column_section_mm(st0, ax)
+                nk_id = f"CM-{ax}"
+                members.append(
+                    FrameMember3D(
+                        id=nk_id,
+                        node_i=node_grid[(-1, ix, iy)],
+                        node_j=node_grid[(0, ix, iy)],
+                        member_type="column",
+                        story_name="Cổ móng",
+                        b_mm=int(cb),
+                        h_mm=int(ch),
+                        E_MPa=E_MPa,
+                        axis_dir="Z",
+                    )
+                )
+                neck_ids.append(nk_id)
+
+    # 3b. Đà kiềng tại cốt ±0.00 (khi có cổ móng và được bật trong 2D)
+    if has_neck:
+        dk_b, dk_h = get_effective_tie_beam_dims(info)
+        # Lấy đúng danh sách đà kiềng có trong res2d_ref để khớp 1-1 mã thanh
+        dk_id_set = {tb.member_id for tb in (res2d_ref.all_tie_beam_envelopes or [])}
+        # Map theo khung X và Y từ frame_bundles 2D
+        added_dk = set()
+        for b_key, bundle in (res2d_ref.frame_bundles or {}).items():
+            d_u = bundle.config.direction.upper()
+            ax_i = int(bundle.config.axis_index)
+            for m2d in bundle.members:
+                if m2d.member_type == "beam" and m2d.id in dk_id_set and m2d.id not in added_dk:
+                    # Suy ra nhịp i -> j theo tọa độ x của node 2D
+                    n2d_map = {nn.id: nn for nn in bundle.nodes}
+                    ni2 = n2d_map[m2d.node_i]
+                    nj2 = n2d_map[m2d.node_j]
+                    if d_u == "X":
+                        ix1 = min(range(nx), key=lambda k: abs(xs[k] - ni2.x_m))
+                        ix2 = min(range(nx), key=lambda k: abs(xs[k] - nj2.x_m))
+                        ni3 = node_grid[(0, ix1, ax_i)]
+                        nj3 = node_grid[(0, ix2, ax_i)]
+                    else:
+                        iy1 = min(range(ny), key=lambda k: abs(ys[k] - ni2.x_m))
+                        iy2 = min(range(ny), key=lambda k: abs(ys[k] - nj2.x_m))
+                        ni3 = node_grid[(0, ax_i, iy1)]
+                        nj3 = node_grid[(0, ax_i, iy2)]
+                    members.append(
+                        FrameMember3D(
+                            id=m2d.id,
+                            node_i=ni3,
+                            node_j=nj3,
+                            member_type="beam",
+                            story_name=m2d.story_name,
+                            b_mm=int(m2d.b_mm),
+                            h_mm=int(m2d.h_mm),
+                            E_MPa=E_MPa,
+                            axis_dir=d_u,
+                        )
+                    )
+                    tie_ids.append(m2d.id)
+                    beam_end_nodes[m2d.id] = (ni3, nj3)
+                    added_dk.add(m2d.id)
+
+    # 3c. Cột từng tầng (level s -> s+1)
+    for s_idx, story in enumerate(info.stories):
+        for iy in range(ny):
+            for ix in range(nx):
+                ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                cb, ch = info.get_column_section_mm(story, ax)
+                cid = make_column_full_id(x_labels[ix], y_labels[iy], s_idx)
+                members.append(
+                    FrameMember3D(
+                        id=cid,
+                        node_i=node_grid[(s_idx, ix, iy)],
+                        node_j=node_grid[(s_idx + 1, ix, iy)],
+                        member_type="column",
+                        story_name=story.name,
+                        b_mm=int(cb),
+                        h_mm=int(ch),
+                        E_MPa=E_MPa,
+                        axis_dir="Z",
+                    )
+                )
+                col_ids.append(cid)
+                member_story_idx[cid] = s_idx
+
+    # 3d. Dầm chính (X) & Dầm dọc (Y) trên từng tầng (lấy khớp 1-1 danh sách dầm khung active từ res2d_ref)
+    added_beams = set()
+    for b_key, bundle in (res2d_ref.frame_bundles or {}).items():
+        d_u = bundle.config.direction.upper()
+        ax_i = int(bundle.config.axis_index)
+        n2d_map = {nn.id: nn for nn in bundle.nodes}
+        active_bm_ids = {bm.member_id for bm in (bundle.beam_envelopes or []) if bm.active}
+        for m2d in bundle.members:
+            if m2d.member_type != "beam" or m2d.id not in active_bm_ids or m2d.id in added_beams:
+                continue
+            ni2 = n2d_map[m2d.node_i]
+            nj2 = n2d_map[m2d.node_j]
+            # Tìm level nút theo cao độ y_m của khung 2D
+            lvl = min(
+                (lv for lv in all_levels if lv >= 1),
+                key=lambda lv: abs(level_z[lv] - ni2.y_m),
+            )
+            if d_u == "X":
+                ix1 = min(range(nx), key=lambda k: abs(xs[k] - ni2.x_m))
+                ix2 = min(range(nx), key=lambda k: abs(xs[k] - nj2.x_m))
+                ni3 = node_grid[(lvl, ix1, ax_i)]
+                nj3 = node_grid[(lvl, ix2, ax_i)]
+            else:
+                iy1 = min(range(ny), key=lambda k: abs(ys[k] - ni2.x_m))
+                iy2 = min(range(ny), key=lambda k: abs(ys[k] - nj2.x_m))
+                ni3 = node_grid[(lvl, ax_i, iy1)]
+                nj3 = node_grid[(lvl, ax_i, iy2)]
+
+            members.append(
+                FrameMember3D(
+                    id=m2d.id,
+                    node_i=ni3,
+                    node_j=nj3,
+                    member_type="beam",
+                    story_name=m2d.story_name,
+                    b_mm=int(m2d.b_mm),
+                    h_mm=int(m2d.h_mm),
+                    E_MPa=E_MPa,
+                    axis_dir=d_u,
+                )
+            )
+            beam_ids.append(m2d.id)
+            beam_end_nodes[m2d.id] = (ni3, nj3)
+            member_story_idx[m2d.id] = lvl - 1
+            added_beams.add(m2d.id)
+
+    # 4. Tính tải nút đứng bổ sung tại mỗi nút 3D để BẢO TOÀN 100% TỔNG TẢI ĐỨNG THEO BÁO CÁO TRUYỀN TẢI (TAB 2)
+    #    (Cộng dầm cả 2 phương X + Y nối vào nút, tránh đếm trùng!)
+    nodal_tt: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_ht: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_tt_std: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_ht_std: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+
+    node_by_id = {n.id: n for n in nodes}
+    beam_half_tt: Dict[int, float] = {n.id: 0.0 for n in nodes}
+    beam_half_ht: Dict[int, float] = {n.id: 0.0 for n in nodes}
+    beam_half_tts: Dict[int, float] = {n.id: 0.0 for n in nodes}
+    beam_half_hts: Dict[int, float] = {n.id: 0.0 for n in nodes}
+
+    for m in members:
+        if m.member_type != "beam":
+            continue
+        ni = node_by_id[m.node_i]
+        nj = node_by_id[m.node_j]
+        L = math.sqrt((nj.x_m - ni.x_m) ** 2 + (nj.y_m - ni.y_m) ** 2 + (nj.z_m - ni.z_m) ** 2)
+
+        def _add_member_end_reactions(w_val: float, pts_list: List[Tuple[float, float]], acc: Dict[int, float]) -> None:
+            acc[m.node_i] += 0.5 * w_val * L
+            acc[m.node_j] += 0.5 * w_val * L
+            for a_m, p_val in pts_list:
+                a_c = max(0.0, min(L, float(a_m)))
+                b_c = L - a_c
+                acc[m.node_i] += p_val * (b_c / max(L, 1e-9))
+                acc[m.node_j] += p_val * (a_c / max(L, 1e-9))
+
+        _add_member_end_reactions(udl_tt.get(m.id, 0.0), pt_tt.get(m.id, []), beam_half_tt)
+        _add_member_end_reactions(udl_ht.get(m.id, 0.0), pt_ht.get(m.id, []), beam_half_ht)
+        _add_member_end_reactions(udl_tt_std.get(m.id, 0.0), pt_tt_std.get(m.id, []), beam_half_tts)
+        _add_member_end_reactions(udl_ht_std.get(m.id, 0.0), pt_ht_std.get(m.id, []), beam_half_hts)
+
+    # Bảo toàn theo từng tầng với lt_report (nếu có) hoặc tổng lực đứng từ 2D
+    lt_col_map: Dict[Tuple[int, str], Any] = {}
+    t1_psi_by_axis: Dict[str, float] = {}
+    if lt_report is not None:
+        lt_col_map = {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
+        t1_psi_by_axis = {
+            c.axis_id: float(c.psi_n)
+            for c in lt_report.column_story_items
+            if c.story_index == 0
+        }
+
+        sup_lt_by_ax = {r.axis_label: r for r in (res2d_ref.all_support_envelopes or [])}
+
+        # Đếm tải đã đặt trên hệ đà kiềng ở level 0 (nếu có cổ móng) để không đếm trùng khi bảo toàn tổng tải đáy
+        dk_carry_to_s0_d: Dict[str, float] = {}
+        dk_carry_to_s0_l: Dict[str, float] = {}
+        dk_carry_to_s0_ds: Dict[str, float] = {}
+        dk_carry_to_s0_ls: Dict[str, float] = {}
+
+        if has_neck:
+            sub_node_ids = [node_grid[(0, ix, iy)] for iy in range(ny) for ix in range(nx)]
+            raw_dk_d, raw_dk_l, raw_dk_ds, raw_dk_ls = [], [], [], []
+            for iy in range(ny):
+                for ix in range(nx):
+                    ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                    nid0 = node_grid[(0, ix, iy)]
+                    r_ref = sup_lt_by_ax.get(ax)
+
+                    sum_st_d = sum(
+                        (lt_col_map[(si, ax)].from_beams_dead_des_kN + lt_col_map[(si, ax)].col_self_des_kN) / max(gamma_n, 1e-6)
+                        for si in range(n_stories)
+                        if (si, ax) in lt_col_map
+                    )
+                    sum_st_l = sum(
+                        (
+                            lt_col_map[(si, ax)].from_beams_live_des_kN
+                            * (t1_psi_by_axis.get(ax, 1.0) if (info.use_live_load_reduction and not info.stories[si].is_roof) else 1.0)
+                        )
+                        / max(gamma_n, 1e-6)
+                        for si in range(n_stories)
+                        if (si, ax) in lt_col_map
+                    )
+                    sum_st_ds = sum(
+                        lt_col_map[(si, ax)].from_beams_dead_std_kN + lt_col_map[(si, ax)].col_self_std_kN
+                        for si in range(n_stories)
+                        if (si, ax) in lt_col_map
+                    )
+                    sum_st_ls = sum(
+                        lt_col_map[(si, ax)].from_beams_live_std_kN
+                        * (t1_psi_by_axis.get(ax, 1.0) if (info.use_live_load_reduction and not info.stories[si].is_roof) else 1.0)
+                        for si in range(n_stories)
+                        if (si, ax) in lt_col_map
+                    )
+
+                    tot_des_tgt = (r_ref.N_lt_des_kN / max(gamma_n, 1e-6)) if (r_ref is not None and r_ref.N_lt_des_kN > 0.0) else (sum_st_d + sum_st_l)
+                    tot_std_tgt = r_ref.N_lt_std_kN if (r_ref is not None and r_ref.N_lt_std_kN > 0.0) else (sum_st_ds + sum_st_ls)
+
+                    extra_des = max(0.0, tot_des_tgt - (sum_st_d + sum_st_l))
+                    extra_std = max(0.0, tot_std_tgt - (sum_st_ds + sum_st_ls))
+
+                    rem0_d = extra_des - beam_half_tt[nid0]
+                    rem0_l = -beam_half_ht[nid0]
+                    rem0_ds = extra_std - beam_half_tts[nid0]
+                    rem0_ls = -beam_half_hts[nid0]
+
+                    if rem0_d < 0.0:
+                        dk_carry_to_s0_d[ax] = -rem0_d
+                        rem0_d = 0.0
+                    if rem0_l < 0.0:
+                        dk_carry_to_s0_l[ax] = -rem0_l
+                        rem0_l = 0.0
+                    if rem0_ds < 0.0:
+                        dk_carry_to_s0_ds[ax] = -rem0_ds
+                        rem0_ds = 0.0
+                    if rem0_ls < 0.0:
+                        dk_carry_to_s0_ls[ax] = -rem0_ls
+                        rem0_ls = 0.0
+
+                    raw_dk_d.append(rem0_d)
+                    raw_dk_l.append(rem0_l)
+                    raw_dk_ds.append(rem0_ds)
+                    raw_dk_ls.append(rem0_ls)
+
+            bal0_d = raw_dk_d
+            bal0_l = raw_dk_l
+            bal0_ds = raw_dk_ds
+            bal0_ls = raw_dk_ls
+            for k_i, nid0 in enumerate(sub_node_ids):
+                nodal_tt[nid0] = (0.0, 0.0, -bal0_d[k_i], 0.0, 0.0, 0.0)
+                nodal_ht[nid0] = (0.0, 0.0, -bal0_l[k_i], 0.0, 0.0, 0.0)
+                nodal_tt_std[nid0] = (0.0, 0.0, -bal0_ds[k_i], 0.0, 0.0, 0.0)
+                nodal_ht_std[nid0] = (0.0, 0.0, -bal0_ls[k_i], 0.0, 0.0, 0.0)
+
+        for s_idx, story in enumerate(info.stories):
+            top_lvl = s_idx + 1
+            lvl_nids = [node_grid[(top_lvl, ix, iy)] for iy in range(ny) for ix in range(nx)]
+            raw_d, raw_l, raw_ds, raw_ls = [], [], [], []
+            for iy in range(ny):
+                for ix in range(nx):
+                    ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                    nid = node_grid[(top_lvl, ix, iy)]
+                    c_lt = lt_col_map.get((s_idx, ax))
+                    if c_lt is not None:
+                        psi_eff = (
+                            t1_psi_by_axis.get(ax, 1.0)
+                            if (info.use_live_load_reduction and not story.is_roof)
+                            else 1.0
+                        )
+                        tgt_d = (c_lt.from_beams_dead_des_kN + c_lt.col_self_des_kN) / max(gamma_n, 1e-6)
+                        tgt_l = (c_lt.from_beams_live_des_kN * psi_eff) / max(gamma_n, 1e-6)
+                        tgt_ds = c_lt.from_beams_dead_std_kN + c_lt.col_self_std_kN
+                        tgt_ls = c_lt.from_beams_live_std_kN * psi_eff
+                    else:
+                        tgt_d = tgt_l = tgt_ds = tgt_ls = 0.0
+
+                    c_dk_d = dk_carry_to_s0_d.get(ax, 0.0) if s_idx == 0 else 0.0
+                    c_dk_l = dk_carry_to_s0_l.get(ax, 0.0) if s_idx == 0 else 0.0
+                    c_dk_ds = dk_carry_to_s0_ds.get(ax, 0.0) if s_idx == 0 else 0.0
+                    c_dk_ls = dk_carry_to_s0_ls.get(ax, 0.0) if s_idx == 0 else 0.0
+
+                    raw_d.append(tgt_d - beam_half_tt[nid] - c_dk_d)
+                    raw_l.append(tgt_l - beam_half_ht[nid] - c_dk_l)
+                    raw_ds.append(tgt_ds - beam_half_tts[nid] - c_dk_ds)
+                    raw_ls.append(tgt_ls - beam_half_hts[nid] - c_dk_ls)
+
+            bal_d = raw_d
+            bal_l = raw_l
+            bal_ds = raw_ds
+            bal_ls = raw_ls
+            for k_i, nid in enumerate(lvl_nids):
+                nodal_tt[nid] = (0.0, 0.0, -bal_d[k_i], 0.0, 0.0, 0.0)
+                nodal_ht[nid] = (0.0, 0.0, -bal_l[k_i], 0.0, 0.0, 0.0)
+                nodal_tt_std[nid] = (0.0, 0.0, -bal_ds[k_i], 0.0, 0.0, 0.0)
+                nodal_ht_std[nid] = (0.0, 0.0, -bal_ls[k_i], 0.0, 0.0, 0.0)
+
+    for b_key, bundle in (res2d_ref.frame_bundles or {}).items():
+        if bundle.config.direction.upper() != "Y":
+            continue
+        ix = int(bundle.config.axis_index)
+        blc = bundle.basic_load_cases or {}
+        n_tt_2d = (blc.get("TT") or {}).get("nodal") or {}
+        n_ht_2d = (blc.get("HT") or {}).get("nodal") or {}
+        n_tts_2d = (blc.get("TT_STD") or {}).get("nodal") or {}
+        n_hts_2d = (blc.get("HT_STD") or {}).get("nodal") or {}
+        for nn in bundle.nodes:
+            if nn.y_m <= 1e-4:
+                continue
+            lvl = min((lv for lv in all_levels if lv >= 1), key=lambda lv: abs(level_z[lv] - nn.y_m))
+            iy = min(range(ny), key=lambda k: abs(ys[k] - nn.x_m))
+            nid3 = node_grid[(lvl, ix, iy)]
+            # Trong khung Y 2D (trục ngang là Y, trục đứng là Z), mô-men mz 2D tương ứng mô-men quanh trục X (rx) trong 3D
+            for src_2d, dst_3d in ((n_tt_2d, nodal_tt), (n_ht_2d, nodal_ht), (n_tts_2d, nodal_tt_std), (n_hts_2d, nodal_ht_std)):
+                if nn.id in src_2d:
+                    mz2 = float(src_2d[nn.id][2])
+                    if abs(mz2) > 1e-9:
+                        fx, fy, fz, mx, my, mz = dst_3d[nid3]
+                        dst_3d[nid3] = (fx, fy, fz, mx + mz2, my, mz)
+
+    # 5. Tải trọng Gió 3D phương X và phương Y (TCVN 2737:2023)
+    parapet_h = float(getattr(info, "parapet_height_m", 1.0) or 0.0)
+    wind_x_rows = (
+        calc_wind_loads_by_story(info, direction="X", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+        if include_wind
+        else []
+    )
+    wind_y_rows = (
+        calc_wind_loads_by_story(info, direction="Y", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+        if include_wind
+        else []
+    )
+
+    # Phân bổ lực gió tổng tầng theo tỷ lệ bề rộng đón gió từng trục (tổng share = 1.0 chính xác)
+    def _axis_shares(coords: List[float]) -> List[float]:
+        n_c = len(coords)
+        if n_c <= 1:
+            return [1.0]
+        tot = max(coords[-1] - coords[0], 1e-6)
+        shares = []
+        for idx in range(n_c):
+            left = 0.5 * (coords[idx] - coords[idx - 1]) if idx > 0 else 0.0
+            right = 0.5 * (coords[idx + 1] - coords[idx]) if idx < n_c - 1 else 0.0
+            shares.append((left + right) / tot)
+        return shares
+
+    y_shares = _axis_shares(ys)
+    x_shares = _axis_shares(xs)
+
+    nodal_wx_pos = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_wx_neg = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_wy_pos = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_wy_neg = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_wx_sls = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_wy_sls = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+
+    for s_idx, w_row in enumerate(wind_x_rows):
+        lvl = s_idx + 1
+        fw_k = float(w_row.force_k_kN)
+        fw_d = fw_k * WIND_GAMMA_F
+        for iy, sh in enumerate(y_shares):
+            n_l = node_grid[(lvl, 0, iy)]
+            n_r = node_grid[(lvl, nx - 1, iy)]
+            nodal_wx_pos[n_l] = (fw_d * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+            nodal_wx_neg[n_r] = (-fw_d * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+            nodal_wx_sls[n_l] = (fw_k * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    for s_idx, w_row in enumerate(wind_y_rows):
+        lvl = s_idx + 1
+        fw_k = float(w_row.force_k_kN)
+        fw_d = fw_k * WIND_GAMMA_F
+        for ix, sh in enumerate(x_shares):
+            n_f = node_grid[(lvl, ix, 0)]
+            n_b = node_grid[(lvl, ix, ny - 1)]
+            nodal_wy_pos[n_f] = (0.0, fw_d * sh, 0.0, 0.0, 0.0, 0.0)
+            nodal_wy_neg[n_b] = (0.0, -fw_d * sh, 0.0, 0.0, 0.0, 0.0)
+            nodal_wy_sls[n_f] = (0.0, fw_k * sh, 0.0, 0.0, 0.0, 0.0)
+
+    diaph_lvls = [lv for lv in all_levels if lv >= 1] if rigid_diaphragm else []
+
+    # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D
+    def _combine_nodal(f_tt: float, f_ht: float, f_wx: float = 0.0, f_wy: float = 0.0, std_mode: bool = False) -> Dict[int, Tuple[float, float, float, float, float, float]]:
+        src_tt = nodal_tt_std if std_mode else nodal_tt
+        src_ht = nodal_ht_std if std_mode else nodal_ht
+        out_n: Dict[int, Tuple[float, float, float, float, float, float]] = {}
+        for n in nodes:
+            nid = n.id
+            t = src_tt[nid]
+            h = src_ht[nid]
+            wx = nodal_wx_pos[nid] if f_wx > 0 else (nodal_wx_neg[nid] if f_wx < 0 else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            wy = nodal_wy_pos[nid] if f_wy > 0 else (nodal_wy_neg[nid] if f_wy < 0 else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            ax_w = abs(f_wx)
+            ay_w = abs(f_wy)
+            out_n[nid] = tuple(
+                f_tt * t[d] + f_ht * h[d] + ax_w * wx[d] + ay_w * wy[d]
+                for d in range(6)
+            )  # type: ignore[assignment]
+        return out_n
+
+    def _combine_member_loads(f_tt: float, f_ht: float, std_mode: bool = False, story_filter: Optional[Any] = None):
+        s_u_tt = udl_tt_std if std_mode else udl_tt
+        s_u_ht = udl_ht_std if std_mode else udl_ht
+        s_p_tt = pt_tt_std if std_mode else pt_tt
+        s_p_ht = pt_ht_std if std_mode else pt_ht
+        out_u: Dict[str, float] = {}
+        out_p: Dict[str, List[Tuple[float, float]]] = {}
+        for m in members:
+            if m.member_type != "beam":
+                continue
+            ht_mul = f_ht
+            if story_filter is not None:
+                si = member_story_idx.get(m.id, -1)
+                if si >= 0 and not story_filter(si):
+                    ht_mul = 0.0
+            out_u[m.id] = f_tt * s_u_tt.get(m.id, 0.0) + ht_mul * s_u_ht.get(m.id, 0.0)
+            if s_p_tt.get(m.id) or s_p_ht.get(m.id):
+                out_p[m.id] = _merge_member_point_loads(s_p_tt.get(m.id, []), f_tt, s_p_ht.get(m.id, []), ht_mul)
+        return out_u, out_p
+
+    combo_defs: List[Tuple[str, float, float, float, float, Optional[Any]]] = [
+        ("ULS-1", gamma_n, gamma_n, 0.0, 0.0, None),
+        ("ULS-1e", gamma_n, gamma_n, 0.0, 0.0, lambda si: (si % 2) == 0),
+        ("ULS-1f", gamma_n, gamma_n, 0.0, 0.0, lambda si: (si % 2) == 1),
+    ]
+    if include_wind:
+        combo_defs.extend([
+            ("ULS-2X", gamma_n, 0.9 * gamma_n, +0.9 * gamma_n, 0.0, None),
+            ("ULS-3X", gamma_n, 0.9 * gamma_n, -0.9 * gamma_n, 0.0, None),
+            ("ULS-2Y", gamma_n, 0.9 * gamma_n, 0.0, +0.9 * gamma_n, None),
+            ("ULS-3Y", gamma_n, 0.9 * gamma_n, 0.0, -0.9 * gamma_n, None),
+            ("ULS-4X", gamma_n, 0.0, +1.0 * gamma_n, 0.0, None),
+            ("ULS-5X", gamma_n, 0.0, -1.0 * gamma_n, 0.0, None),
+            ("ULS-4Y", gamma_n, 0.0, 0.0, +1.0 * gamma_n, None),
+            ("ULS-5Y", gamma_n, 0.0, 0.0, -1.0 * gamma_n, None),
+            ("ULS-6X", 0.9 * gamma_n, 0.0, +1.0 * gamma_n, 0.0, None),
+            ("ULS-7X", 0.9 * gamma_n, 0.0, -1.0 * gamma_n, 0.0, None),
+            ("ULS-6Y", 0.9 * gamma_n, 0.0, 0.0, +1.0 * gamma_n, None),
+            ("ULS-7Y", 0.9 * gamma_n, 0.0, 0.0, -1.0 * gamma_n, None),
+        ])
+
+    combo_solutions: Dict[str, FrameSolution3D] = {}
+    for code, f_tt, f_ht, f_wx, f_wy, s_flt in combo_defs:
+        c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False, story_filter=s_flt)
+        if s_flt is None:
+            c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False)
+        else:
+            c_n = {}
+            for n in nodes:
+                nid = n.id
+                ht_ok = (n.level_idx >= 1) and s_flt(n.level_idx - 1)
+                hm = f_ht if ht_ok else 0.0
+                c_n[nid] = tuple(f_tt * nodal_tt[nid][d] + hm * nodal_ht[nid][d] for d in range(6))  # type: ignore[assignment]
+        combo_solutions[code] = solve_space_frame_3d(
+            nodes=nodes,
+            members=members,
+            nodal_loads=c_n,
+            member_udls=c_u,
+            combo_code=code,
+            member_point_loads=c_p,
+            diaphragm_levels=diaph_lvls,
+        )
+
+    # Tổ hợp SLS tải đứng (cho phản lực tiêu chuẩn N_std)
+    sls1_u, sls1_p = _combine_member_loads(1.0, 1.0, std_mode=True)
+    sls1_n = _combine_nodal(1.0, 1.0, 0.0, 0.0, std_mode=True)
+    sol_sls1 = solve_space_frame_3d(nodes, members, sls1_n, sls1_u, "SLS-1", sls1_p, diaph_lvls)
+
+    # Tổ hợp SLS gió chiết giảm độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột — giống hệt 2D TCVN 5574:2018)
+    members_cracked = [
+        FrameMember3D(
+            id=m.id,
+            node_i=m.node_i,
+            node_j=m.node_j,
+            member_type=m.member_type,
+            story_name=m.story_name,
+            b_mm=m.b_mm,
+            h_mm=m.h_mm,
+            E_MPa=m.E_MPa,
+            nu=m.nu,
+            axis_dir=m.axis_dir,
+            iy_scale=0.5 if m.member_type == "beam" else 0.7,
+            iz_scale=0.5 if m.member_type == "beam" else 0.7,
+            j_scale=0.5 if m.member_type == "beam" else 0.7,
+        )
+        for m in members
+    ]
+
+    sol_sls_wx = (
+        solve_space_frame_3d(nodes, members_cracked, nodal_wx_sls, {}, "SLS-WX", {}, diaph_lvls)
+        if include_wind
+        else None
+    )
+    sol_sls_wy = (
+        solve_space_frame_3d(nodes, members_cracked, nodal_wy_sls, {}, "SLS-WY", {}, diaph_lvls)
+        if include_wind
+        else None
+    )
+
+    # SLS-3 (TT_std + Gió tiêu chuẩn) để trích Mx_std, My_std cho móng đơn
+    sls3_sols: List[FrameSolution3D] = []
+    if include_wind:
+        tt_u_s, tt_p_s = _combine_member_loads(1.0, 0.0, std_mode=True)
+        for code_s, w_src, sgn in (("SLS-3XP", nodal_wx_sls, +1.0), ("SLS-3XN", nodal_wx_sls, -1.0), ("SLS-3YP", nodal_wy_sls, +1.0), ("SLS-3YN", nodal_wy_sls, -1.0)):
+            n_s3 = {
+                n.id: tuple(nodal_tt_std[n.id][d] + sgn * w_src[n.id][d] for d in range(6))  # type: ignore[misc]
+                for n in nodes
+            }
+            sls3_sols.append(solve_space_frame_3d(nodes, members, n_s3, tt_u_s, code_s, tt_p_s, diaph_lvls))
+
+    # 7. Kiểm tra chuyển vị đỉnh & tỷ số xoắn mặt bằng (torsional irregularity delta_max / delta_avg)
+    drift_limit_mm = round((info.total_height_m * 1000.0) / 500.0, 2)
+
+    def _build_story_drifts(sol_w: Optional[FrameSolution3D], dir_idx: int) -> Tuple[float, List[StoryDriftCheck], float]:
+        if sol_w is None:
+            return 0.0, [], 1.0
+        checks: List[StoryDriftCheck] = []
+        prev_u = 0.0
+        max_top = 0.0
+        max_torsion_ratio = 1.0
+        for s_idx, st_cfg in enumerate(info.stories):
+            lvl = s_idx + 1
+            vals = [abs(sol_w.displacements[node_grid[(lvl, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx)]
+            u_avg = float(sum(vals) / max(len(vals), 1))
+            u_max = float(max(vals)) if vals else 0.0
+            if u_avg > 1e-4:
+                max_torsion_ratio = max(max_torsion_ratio, u_max / u_avg)
+            du = max(0.0, u_max - prev_u)
+            lim_st = round((float(st_cfg.height_m) * 1000.0) / 500.0, 2)
+            ratio_inv = round((float(st_cfg.height_m) * 1000.0) / max(du, 1e-6), 0) if du > 1e-4 else 99999.0
+            checks.append(
+                StoryDriftCheck(
+                    story_name=st_cfg.name,
+                    elevation_m=round(level_z[lvl], 2),
+                    story_height_m=float(st_cfg.height_m),
+                    ux_top_mm=round(u_max, 2),
+                    delta_ux_mm=round(du, 2),
+                    limit_mm=lim_st,
+                    drift_ratio_inv=ratio_inv,
+                    ok=(du <= lim_st + 1e-4),
+                )
+            )
+            prev_u = u_max
+            max_top = max(max_top, u_max)
+        return round(max_top, 2), checks, round(max_torsion_ratio, 3)
+
+    max_drift_x_3d, story_drift_x_3d, torsion_ratio_x = _build_story_drifts(sol_sls_wx, 0)
+    max_drift_y_3d, story_drift_y_3d, torsion_ratio_y = _build_story_drifts(sol_sls_wy, 1)
+
+    # 8. Tổng hợp Envelopes Dầm, Đà kiềng, Cột, Cổ móng & Phản lực Móng (tương thích 100% FullBuildingAnalysis)
+    beam_torsion_map: Dict[str, float] = {}
+
+    def _build_beam_env(mid: str) -> BeamEnvelope:
+        meta = beam_meta_map.get(mid, {})
+        m_left_neg = 0.0
+        m_right_neg = 0.0
+        m_left_pos = 0.0
+        m_right_pos = 0.0
+        m_mid_pos = 0.0
+        v_max = 0.0
+        t_max = 0.0
+        gov_combo = "ULS-1"
+        gov_m_abs = -1.0
+        span_m = float(meta.get("span_m", 0.0))
+
+        for code, sol in combo_solutions.items():
+            mf = sol.member_forces[mid]
+            span_m = mf.length_m
+            if mf.M_left_kNm < 0.0:
+                m_left_neg = max(m_left_neg, abs(mf.M_left_kNm))
+            else:
+                m_left_pos = max(m_left_pos, mf.M_left_kNm)
+            if mf.M_right_kNm < 0.0:
+                m_right_neg = max(m_right_neg, abs(mf.M_right_kNm))
+            else:
+                m_right_pos = max(m_right_pos, mf.M_right_kNm)
+            m_mid_pos = max(m_mid_pos, mf.M_mid_max_kNm)
+            v_max = max(v_max, mf.V_max_abs_kN)
+            t_max = max(t_max, abs(mf.T_kNm))
+            if mf.M_max_abs_kNm > gov_m_abs:
+                gov_m_abs = mf.M_max_abs_kNm
+                gov_combo = code
+
+        beam_torsion_map[mid] = round(t_max, 3)
+        return BeamEnvelope(
+            member_id=mid,
+            story_name=str(meta.get("story_name", "")),
+            span_m=round(span_m, 3),
+            b_mm=int(meta.get("b_mm", 200)),
+            h_mm=int(meta.get("h_mm", 400)),
+            M_left_neg_kNm=round(m_left_neg, 2),
+            M_right_neg_kNm=round(m_right_neg, 2),
+            M_mid_pos_kNm=round(m_mid_pos, 2),
+            V_max_kN=round(v_max, 2),
+            governing_combo=f"{gov_combo} (3D)",
+            beam_type=str(meta.get("beam_type", "Dầm chính")),
+            axis_label=str(meta.get("axis_label", "")),
+            base_label=str(meta.get("base_label", "")),
+            active=True,
+            M_left_pos_kNm=round(m_left_pos, 2),
+            M_right_pos_kNm=round(m_right_pos, 2),
+        )
+
+    all_beams_3d: List[BeamEnvelope] = [_build_beam_env(mid) for mid in beam_ids]
+    # Giữ nguyên Dầm phụ (DP) từ giải đồng bộ 2D (vì DP là dầm phụ nội ô không thay đổi sơ đồ gối đỡ)
+    for dp_env in res2d_ref.all_beam_envelopes:
+        if dp_env.beam_type == "Dầm phụ":
+            all_beams_3d.append(dp_env)
+
+    story_rank = {s.name: idx for idx, s in enumerate(info.stories)}
+    type_rank = {"Dầm chính": 0, "Dầm dọc": 1, "Dầm phụ": 2}
+    all_beams_3d.sort(key=lambda b: (story_rank.get(b.story_name, 99), type_rank.get(b.beam_type, 9), b.member_id))
+
+    all_tie_beams_3d: List[BeamEnvelope] = sorted((_build_beam_env(mid) for mid in tie_ids), key=lambda b: b.member_id)
+
+    # Cột & Cổ móng 3D
+    col_ref_map = {c.member_id: c for c in (res2d_ref.all_column_envelopes or [])}
+    neck_ref_map = {c.member_id: c for c in (res2d_ref.all_neck_column_envelopes or [])}
+
+    def _build_col_env(cid: str, ref_map: Dict[str, ColumnEnvelope]) -> ColumnEnvelope:
+        m_obj = next(m for m in members if m.id == cid)
+        ref_c = ref_map.get(cid)
+        ax_lbl = ref_c.axis_label if ref_c is not None else node_by_id[m_obj.node_i].label.split("-", 1)[-1]
+        n_lt = ref_c.N_lt_kN if ref_c is not None else 0.0
+
+        n_max = -1e12
+        m_corr_nmax = 0.0
+        n_min = 1e12
+        m_corr_nmin = 0.0
+        mx_max = -1.0
+        n_corr_mx = 0.0
+        my_max = -1.0
+        n_corr_my = 0.0
+        m_max_any = -1.0
+        n_corr_mmax = 0.0
+        vx_max = 0.0
+        vy_max = 0.0
+        gov_combo = "ULS-1"
+
+        for code, sol in combo_solutions.items():
+            mf = sol.member_forces[cid]
+            n_val = mf.N_max_comp_kN
+            mx_v = mf.Mx_col_max_kNm
+            my_v = mf.My_col_max_kNm
+            m_any = max(mx_v, my_v)
+            if n_val > n_max:
+                n_max = n_val
+                m_corr_nmax = m_any
+            if n_val < n_min:
+                n_min = n_val
+                m_corr_nmin = m_any
+            if mx_v > mx_max:
+                mx_max = mx_v
+                n_corr_mx = n_val
+            if my_v > my_max:
+                my_max = my_v
+                n_corr_my = n_val
+            if m_any > m_max_any:
+                m_max_any = m_any
+                n_corr_mmax = n_val
+                gov_combo = code
+            vx_max = max(vx_max, mf.Vx_col_max_kN)
+            vy_max = max(vy_max, mf.Vy_col_max_kN)
+
+        return ColumnEnvelope(
+            member_id=cid,
+            axis_label=ax_lbl,
+            story_name=m_obj.story_name,
+            height_m=round(combo_solutions["ULS-1"].member_forces[cid].length_m, 3),
+            b_mm=int(m_obj.b_mm),
+            h_mm=int(m_obj.h_mm),
+            N_max_kN=round(max(0.0, n_max), 2),
+            M_corr_Nmax_kNm=round(m_corr_nmax, 2),
+            M_max_kNm=round(max(0.0, m_max_any), 2),
+            N_corr_Mmax_kN=round(n_corr_mmax, 2),
+            V_max_kN=round(max(vx_max, vy_max), 2),
+            governing_combo=f"{gov_combo} (3D)",
+            Mx_max_kNm=round(max(0.0, mx_max), 2),
+            My_max_kNm=round(max(0.0, my_max), 2),
+            N_corr_Mx_kN=round(n_corr_mx, 2),
+            N_corr_My_kN=round(n_corr_my, 2),
+            Vx_max_kN=round(vx_max, 2),
+            Vy_max_kN=round(vy_max, 2),
+            N_lt_kN=round(n_lt, 2),
+            N_min_kN=round(n_min, 2),
+            M_corr_Nmin_kNm=round(m_corr_nmin, 2),
+        )
+
+    all_cols_3d = [_build_col_env(cid, col_ref_map) for cid in col_ids]
+    all_cols_3d.sort(key=lambda c: (story_rank.get(c.story_name, 99), c.axis_label))
+    all_necks_3d = sorted((_build_col_env(cid, neck_ref_map) for cid in neck_ids), key=lambda c: c.axis_label)
+
+    # Phản lực đáy móng 3D
+    sup_ref_map = {r.axis_label: r for r in (res2d_ref.all_support_envelopes or [])}
+    all_sups_3d: List[SupportReactionEnvelope] = []
+    for iy in range(ny):
+        for ix in range(nx):
+            ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+            nid_b = node_grid[(base_level, ix, iy)]
+            ref_r = sup_ref_map.get(ax)
+
+            n_max = -1e12
+            n_min = 1e12
+            mx_max = 0.0
+            my_max = 0.0
+            hx_max = 0.0
+            hy_max = 0.0
+            gov_c = "ULS-1"
+
+            for code, sol in combo_solutions.items():
+                rx, ry, rz, rm_x, rm_y, _ = sol.reactions[nid_b]
+                # Phản lực đứng Rz > 0 hướng lên chống tải nén -> N_nén = Rz
+                if rz > n_max:
+                    n_max = rz
+                    gov_c = code
+                if rz < n_min:
+                    n_min = rz
+                # Mô-men uốn trong mặt phẳng X là quanh trục Y (rm_y); trong mặt phẳng Y là quanh trục X (rm_x)
+                mx_max = max(mx_max, abs(rm_y))
+                my_max = max(my_max, abs(rm_x))
+                hx_max = max(hx_max, abs(rx))
+                hy_max = max(hy_max, abs(ry))
+
+            n_std = float(sol_sls1.reactions[nid_b][2])
+            mx_std = max((abs(s.reactions[nid_b][4]) for s in [sol_sls1] + sls3_sols), default=0.0)
+            my_std = max((abs(s.reactions[nid_b][3]) for s in [sol_sls1] + sls3_sols), default=0.0)
+
+            all_sups_3d.append(
+                SupportReactionEnvelope(
+                    node_id=nid_b,
+                    axis_label=ax,
+                    N_max_kN=round(n_max, 2),
+                    M_max_kNm=round(max(mx_max, my_max), 2),
+                    H_max_kN=round(max(hx_max, hy_max), 2),
+                    governing_combo=f"{gov_c} (3D)",
+                    N_std_kN=round(n_std, 2),
+                    Mx_max_kNm=round(mx_max, 2),
+                    My_max_kNm=round(my_max, 2),
+                    Hx_max_kN=round(hx_max, 2),
+                    Hy_max_kN=round(hy_max, 2),
+                    Mx_std_kNm=round(mx_std, 2),
+                    My_std_kNm=round(my_std, 2),
+                    N_lt_std_kN=ref_r.N_lt_std_kN if ref_r is not None else round(n_std, 2),
+                    N_lt_des_kN=ref_r.N_lt_des_kN if ref_r is not None else round(n_max, 2),
+                    N_min_kN=round(n_min, 2),
+                )
+            )
+    all_sups_3d.sort(key=lambda r: r.axis_label)
+
+    # Đối chiếu bảo toàn tổng phản lực đáy 3D vs Truyền tải Tab 2
+    tot_lt_des = round(lt_report.total_at_t1_cols_des_kN, 2) if lt_report is not None else res2d_ref.total_lt_base_N_des_kN
+    tot_3d_uls1 = round(combo_solutions["ULS-1"].total_base_Rz_kN, 2)
+    diff_pct = (
+        round(abs(tot_3d_uls1 - tot_lt_des) / max(tot_lt_des, 1e-6) * 100.0, 3)
+        if tot_lt_des > 0.0
+        else 0.0
+    )
+
+    max_eq_err = round(max((s.equilibrium_err_kN for s in combo_solutions.values()), default=0.0), 4)
+    max_beam_T = round(max(beam_torsion_map.values(), default=0.0), 3)
+
+    counts = dict(res2d_ref.summary_counts)
+    counts["n_nodes_3d"] = len(nodes)
+    counts["n_members_3d"] = len(members)
+    counts["n_dofs_3d"] = 6 * len(nodes)
+    counts["n_combos_3d"] = len(combo_solutions)
+
+    space_summary = {
+        "rigid_diaphragm": bool(rigid_diaphragm),
+        "n_nodes": len(nodes),
+        "n_members": len(members),
+        "n_dofs": 6 * len(nodes),
+        "n_combos": len(combo_solutions),
+        "max_equilibrium_err_kN": max_eq_err,
+        "total_base_Rz_uls1_kN": tot_3d_uls1,
+        "torsion_ratio_x": torsion_ratio_x,
+        "torsion_ratio_y": torsion_ratio_y,
+        "max_beam_torsion_kNm": max_beam_T,
+        "base_shear_wx_kN": round(abs(combo_solutions["ULS-4X"].total_base_Rx_kN), 2) if "ULS-4X" in combo_solutions else 0.0,
+        "base_shear_wy_kN": round(abs(combo_solutions["ULS-4Y"].total_base_Ry_kN), 2) if "ULS-4Y" in combo_solutions else 0.0,
+        "combo_codes": list(combo_solutions.keys()),
+    }
+
+    return FullBuildingAnalysis(
+        frame_bundles=res2d_ref.frame_bundles,
+        all_beam_envelopes=all_beams_3d,
+        all_column_envelopes=all_cols_3d,
+        all_support_envelopes=all_sups_3d,
+        secondary_beam_loads=res2d_ref.secondary_beam_loads,
+        max_drift_x_mm=max_drift_x_3d,
+        max_drift_y_mm=max_drift_y_3d,
+        drift_limit_mm=drift_limit_mm,
+        summary_counts=counts,
+        total_lt_base_N_des_kN=tot_lt_des,
+        total_fem_base_N_uls1_x_kN=tot_3d_uls1,
+        total_fem_base_N_uls1_y_kN=tot_3d_uls1,
+        lt_vs_fem_diff_pct=diff_pct,
+        all_neck_column_envelopes=all_necks_3d,
+        all_tie_beam_envelopes=all_tie_beams_3d,
+        foundation_neck_height_m=neck_h,
+        story_drift_x=story_drift_x_3d,
+        story_drift_y=story_drift_y_3d,
+        drift_x_ok=(max_drift_x_3d <= drift_limit_mm + 1e-4) and all(d.ok for d in story_drift_x_3d),
+        drift_y_ok=(max_drift_y_3d <= drift_limit_mm + 1e-4) and all(d.ok for d in story_drift_y_3d),
+        analysis_mode="3D",
+        space_frame_summary=space_summary,
+        beam_torsion_kNm=beam_torsion_map,
+    )

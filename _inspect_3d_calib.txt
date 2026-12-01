@@ -1,0 +1,47 @@
+=== 2D COLUMN ORIENTATION IN frame_assembly_helper.py ===
+  0046:     col_canon_sec: Dict[Tuple[int, str], Tuple[int, int]],
+  0107:                     cb_c, ch_c = info.get_column_section_mm(st0_cfg, col_axis_lbl)
+  0109:                     cb_c, ch_c = int(cfg.col_b_mm), int(cfg.col_h_mm)
+  0110:                 col_canon_sec[cm_id] = (cb_c, ch_c)
+  0112:                 fem_cm_b = cb_c if dir_u == "X" else ch_c
+  0113:                 fem_cm_h = ch_c if dir_u == "X" else cb_c
+  0119:                         member_type="column",
+  0319:                 cb_c, ch_c = col_canon_sec[f"CM-{col_axis_lbl}"]
+  0320:                 cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
+  0403:             col_canon_sec[col_id] = (col_b_canon, col_h_canon)
+  0413:                     member_type="column",
+  0923:         if dir_u == "Y" and trib_width_m > 0:
+
+=== 2D COLUMN MEMBER b_mm x h_mm (X vs Y frame) ===
+  Khung ngang X — Trục A: CM-1-A=(200x300), CM-2-A=(200x300)
+  Khung ngang X — Trục B: CM-1-B=(200x300), CM-2-B=(200x300)
+  Khung ngang X — Trục C: CM-1-C=(200x300), CM-2-C=(200x300)
+  Khung ngang X — Trục D: CM-1-D=(200x300), CM-2-D=(200x300)
+  Khung ngang X — Trục E: CM-1-E=(200x300), CM-2-E=(200x300)
+  Khung dọc Y — Trục 1: CM-1-A=(300x200), CM-1-B=(300x200)
+  Khung dọc Y — Trục 2: CM-2-A=(300x200), CM-2-B=(300x200)
+
+=== VERTICAL LOAD BREAKDOWN (ULS-1) ===
+  LT total_at_t1_cols_des_kN = 5507.02
+  2D total_fem_x_uls1 = 5507.04 | 2D total_fem_y_uls1 = 5507.06
+  3D total_base_Rz_uls1 = 5977.98 | diff = +470.96
+  2D Beam X UDL (TT+HT): TT=1827.99, HT=496.87, Sum=2324.85
+  2D Beam Y UDL (TT+HT): TT=2498.84, HT=322.53, Sum=2821.36
+  2D TieBeam UDL (TT+HT): TT=418.91, HT=144.79, Sum=563.70
+  ALL BEAMS + DK UDL Sum (x1.0) = 5709.91
+  basic_load_cases['TT'] keys = ['label', 'udls', 'nodal', 'cantilevers', 'is_wind']
+  combo_applied_loads['ULS-1'] keys = ['udls', 'nodal', 'point_loads', 'factors']
+
+=== TOP 5 BEAMS BY M_MAX (2D vs 3D) ===
+  DC-C(1-2)-T1       (Dầm chính): 2D= 173.70 [ULS-4] | 3D= 130.86 [ULS-4X (3D)]
+  DC-B(1-2)-T1       (Dầm chính): 2D= 168.85 [ULS-4] | 3D= 131.57 [ULS-4X (3D)]
+  DC-D(1-2)-T1       (Dầm chính): 2D= 166.17 [ULS-4] | 3D= 128.31 [ULS-4X (3D)]
+  DC-C(1-2)-T2       (Dầm chính): 2D= 131.73 [ULS-4] | 3D=  95.58 [ULS-4X (3D)]
+  DC-B(1-2)-T2       (Dầm chính): 2D= 128.46 [ULS-4] | 3D=  96.06 [ULS-4X (3D)]
+  DC-A(1-2)-T1       (Dầm chính): 2D=  93.07 [ULS-4] | 3D= 126.19 [ULS-4X (3D)]
+  DC-D(1-2)-T2       (Dầm chính): 2D= 125.05 [ULS-4] | 3D=  93.26 [ULS-4X (3D)]
+  DC-E(1-2)-T1       (Dầm chính): 2D=  86.38 [ULS-4] | 3D= 123.37 [ULS-4X (3D)]
+
+=== WIND BASE SHEAR (2D vs 3D) ===
+  2D sum base shear ULS-4: Wx=349.61 kN, Wy=81.18 kN
+  3D base shear ULS-4X/4Y: Wx=349.61 kN, Wy=81.19 kN
