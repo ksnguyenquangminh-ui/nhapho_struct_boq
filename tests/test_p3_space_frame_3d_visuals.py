@@ -27,7 +27,12 @@ def test_space_frame_3d_geometry_loads_combos_and_mqnt_diagrams() -> None:
     res3d = analyze_full_building_3d(info, finishing_layers=layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True)
     sf = res3d.space_frame_model
     assert sf and len(sf["nodes"]) > 0 and len(sf["members"]) > 0
-    assert {"TT", "HT", "ULS-1", "GIO_X+", "GIO_Y+"}.issubset(set(sf["basic_load_cases"].keys()))
+    assert {
+        "TT", "HT", "HT_CACH_NHIP_LE", "HT_CACH_NHIP_CHAN",
+        "HT_BAN_CO_1", "HT_BAN_CO_2", "HT_CACH_TANG_LE", "HT_CACH_TANG_CHAN",
+        "HT_KE_GOI", "ULS-1", "GIO_X+", "GIO_Y+",
+    }.issubset(set(sf["basic_load_cases"].keys()))
+    assert {"ULS-1a", "ULS-1b", "ULS-1c", "ULS-1d", "ULS-1e", "ULS-1f", "ULS-1g"}.issubset(set(sf["uls_combo_codes"]))
     assert len(sf["combo_table"]) >= 16
     assert all(float(r["eq_err_kN"]) <= 0.5 for r in sf["combo_table"])
 
