@@ -778,7 +778,10 @@ def plot_frame_geometry_preview(
     col_h_mm: int,
     height: int = 440,
 ) -> go.Figure:
-    """Vẽ sơ đồ đứng khung phẳng 2D theo trục đang chọn (ghi rõ trục, nhịp, cao tầng & tiết diện)."""
+    """Vẽ sơ đồ đứng khung phẳng 2D đồng bộ 100% hình học tính FEM (Cổ móng, Giằng móng, Đà kiềng, Cột giật cấp, Dầm thực tế & Ban công)."""
+    from models.project_model import make_column_axis_id
+    from ui.components.p2_ground_loads import _nearest_grid_axis_id, resolve_substructure_for_project
+
     dir_u = direction.upper()
     if dir_u == "X":
         spans = info.grid.x_spans_m
@@ -791,35 +794,130 @@ def plot_frame_geometry_preview(
 
     ax_lbl = perp_labels[max(0, min(axis_index, len(perp_labels) - 1))]
 
+    def _axis_id_at(c_idx: int) -> str:
+        if dir_u == "X":
+            return make_column_axis_id(col_labels[c_idx], ax_lbl)
+        return make_column_axis_id(ax_lbl, col_labels[c_idx])
+
     x_coords = [0.0]
     for s in spans:
-        x_coords.append(round(x_coords[-1] + s, 3))
+        x_coords.append(round(x_coords[-1] + float(s), 3))
     y_coords = [0.0]
     for st in info.stories:
-        y_coords.append(round(y_coords[-1] + st.height_m, 3))
+        y_coords.append(round(y_coords[-1] + float(st.height_m), 3))
+
+    resolved_sub = resolve_substructure_for_project(info)
+    neck_h_m = max(0.0, float(resolved_sub.neck_column_height_m))
+    has_neck = neck_h_m > 1e-4
+    y_base = round(-neck_h_m, 3) if has_neck else 0.0
+
+    # Tra cứu từng đoạn Đà kiềng & Giằng móng nằm trên khung trục đang xét
+    plinth_by_edge = {}
+    for pb in resolved_sub.active_plinth_beams:
+        e1 = _nearest_grid_axis_id(info, pb.x1_m, pb.y1_m)
+        e2 = _nearest_grid_axis_id(info, pb.x2_m, pb.y2_m)
+        plinth_by_edge[tuple(sorted((e1, e2)))] = pb
+
+    tie_by_edge = {}
+    for tb in resolved_sub.active_tie_beams:
+        e1 = _nearest_grid_axis_id(info, tb.x1_m, tb.y1_m)
+        e2 = _nearest_grid_axis_id(info, tb.x2_m, tb.y2_m)
+        tie_by_edge[tuple(sorted((e1, e2)))] = tb
 
     max_x, max_y = x_coords[-1], y_coords[-1]
-    pad_x = max(max_x, 3.0) * 0.22
-    pad_y = max(max_y, 3.0) * 0.14
+    front_c_max = max((float(st.front_cantilever_m) for st in info.stories), default=0.0) if dir_u == "Y" else 0.0
+    rear_c_max = max((float(st.rear_cantilever_m) for st in info.stories), default=0.0) if dir_u == "Y" else 0.0
+
+    pad_x_l = max(max_x, 3.0) * 0.24 + front_c_max
+    pad_x_r = max(max_x, 3.0) * 0.24 + rear_c_max
+    pad_y = max(max_y - y_base, 3.0) * 0.14
 
     fig = go.Figure()
 
-    for c_idx, x in enumerate(x_coords):
-        fig.add_trace(
-            go.Scatter(
-                x=[x, x],
-                y=[0.0, max_y],
-                mode="lines",
-                line=dict(color="#1E3A8A", width=5),
-                name="Cột khung" if c_idx == 0 else None,
-                showlegend=(c_idx == 0),
-                hovertext=f"Trục {col_labels[c_idx]} — Cột {col_b_mm}×{col_h_mm} mm",
-                hoverinfo="text",
-            )
+    # Đường mốc cốt nền ±0.00 khi có cổ móng
+    if has_neck:
+        fig.add_shape(
+            type="line",
+            x0=-pad_x_l * 0.45,
+            y0=0.0,
+            x1=max_x + pad_x_r * 0.45,
+            y1=0.0,
+            line=dict(color="#94A3B8", width=1.1, dash="dot"),
         )
         fig.add_annotation(
+            x=-pad_x_l * 0.56,
+            y=0.0,
+            text="<b>±0.00m</b>",
+            showarrow=False,
+            bgcolor="#FFF7ED",
+            bordercolor="#F97316",
+            borderwidth=1,
+            font=dict(size=9.5, color="#9A3412"),
+        )
+        fig.add_annotation(
+            x=-pad_x_l * 0.56,
+            y=y_base,
+            text=f"<b>{y_base:+.2f}m</b>",
+            showarrow=False,
+            bgcolor="#FFF1F2",
+            bordercolor="#E11D48",
+            borderwidth=1,
+            font=dict(size=9.5, color="#9F1239"),
+        )
+        fig.add_annotation(
+            x=max_x + pad_x_r * 0.48,
+            y=0.5 * y_base,
+            text=f"<b>H_cổ={neck_h_m:.2f}m</b>",
+            showarrow=False,
+            bgcolor="#FFF1F2",
+            bordercolor="#FB7185",
+            borderwidth=1,
+            font=dict(size=9.5, color="#9F1239"),
+        )
+
+    # 1. CỘT CỔ MÓNG (-H_cổ -> ±0.00) & CỘT THÂN TỪNG TẦNG (theo đúng tiết diện giật cấp)
+    col_secs_seen = set()
+    first_neck_drawn = False
+    first_col_drawn = False
+    for c_idx, x in enumerate(x_coords):
+        ax_id = _axis_id_at(c_idx)
+        if has_neck and info.stories:
+            cb0, ch0 = info.get_column_section_mm(info.stories[0], ax_id)
+            fig.add_trace(
+                go.Scatter(
+                    x=[x, x],
+                    y=[y_base, 0.0],
+                    mode="lines",
+                    line=dict(color="#E11D48", width=6),
+                    name="Cổ móng" if not first_neck_drawn else None,
+                    showlegend=(not first_neck_drawn),
+                    hovertext=f"Cổ móng CM-{ax_id} ({y_base:+.2f} → ±0.00m) — {cb0}×{ch0} mm",
+                    hoverinfo="text",
+                )
+            )
+            first_neck_drawn = True
+
+        for s_idx, story in enumerate(info.stories):
+            yb, yt = y_coords[s_idx], y_coords[s_idx + 1]
+            cb, ch = info.get_column_section_mm(story, ax_id)
+            col_secs_seen.add(f"{cb}×{ch}")
+            fig.add_trace(
+                go.Scatter(
+                    x=[x, x],
+                    y=[yb, yt],
+                    mode="lines",
+                    line=dict(color="#1E3A8A", width=5),
+                    name="Cột khung" if not first_col_drawn else None,
+                    showlegend=(not first_col_drawn),
+                    hovertext=f"{story.name} — Cột {ax_id}: {cb}×{ch} mm",
+                    hoverinfo="text",
+                )
+            )
+            first_col_drawn = True
+
+        fig.add_annotation(
             x=x,
-            y=max_y + pad_y * 0.65,
+            y=max_y + pad_y * 0.58,
             text=f"<b>{col_labels[c_idx]}</b>",
             showarrow=False,
             bgcolor="#1D4ED8",
@@ -829,23 +927,154 @@ def plot_frame_geometry_preview(
             font=dict(size=11, color="#FFFFFF"),
         )
 
+    # 2. HỆ ĐÀ KIỀNG (Cốt ±0.00) & GIẰNG MÓNG (Cốt -H_cổ hoặc ±0.00 nếu H_cổ = 0)
+    dk_secs_seen = set()
+    gm_secs_seen = set()
+    first_dk_drawn = False
+    first_gm_drawn = False
+    for i in range(len(spans)):
+        ax_l = _axis_id_at(i)
+        ax_r = _axis_id_at(i + 1)
+        ek = tuple(sorted((ax_l, ax_r)))
+        x0, x1 = x_coords[i], x_coords[i + 1]
+        xm = 0.5 * (x0 + x1)
+
+        pb = plinth_by_edge.get(ek)
+        if pb is not None:
+            dk_secs_seen.add(f"{int(pb.b_mm)}×{int(pb.h_mm)}")
+            fig.add_trace(
+                go.Scatter(
+                    x=[x0, x1],
+                    y=[0.0, 0.0],
+                    mode="lines",
+                    line=dict(color="#EA580C", width=4.8),
+                    name="Đà kiềng (±0.00)" if not first_dk_drawn else None,
+                    showlegend=(not first_dk_drawn),
+                    hovertext=f"Đà kiềng {pb.name} ({pb.node_start}–{pb.node_end}) • Cốt ±0.00m • {int(pb.b_mm)}×{int(pb.h_mm)} mm",
+                    hoverinfo="text",
+                )
+            )
+            fig.add_annotation(
+                x=xm,
+                y=0.0 + pad_y * 0.14,
+                text=f"<b>ĐK {int(pb.b_mm)}×{int(pb.h_mm)}</b>",
+                showarrow=False,
+                bgcolor="#FFF7ED",
+                bordercolor="#EA580C",
+                borderwidth=1,
+                font=dict(size=8.8, color="#9A3412"),
+            )
+            first_dk_drawn = True
+
+        tb = tie_by_edge.get(ek)
+        if tb is not None:
+            y_gm = y_base if has_neck else 0.0
+            gm_secs_seen.add(f"{int(tb.b_mm)}×{int(tb.h_mm)}")
+            fig.add_trace(
+                go.Scatter(
+                    x=[x0, x1],
+                    y=[y_gm, y_gm],
+                    mode="lines",
+                    line=dict(color="#059669", width=4.2, dash="dash" if has_neck else "solid"),
+                    name=f"Giằng móng ({y_gm:+.2f}m)" if not first_gm_drawn else None,
+                    showlegend=(not first_gm_drawn),
+                    hovertext=f"Giằng móng {tb.name} ({tb.node_start}–{tb.node_end}) • Cốt {y_gm:+.2f}m • {int(tb.b_mm)}×{int(tb.h_mm)} mm",
+                    hoverinfo="text",
+                )
+            )
+            fig.add_annotation(
+                x=xm,
+                y=y_gm - pad_y * 0.16 if has_neck else 0.0 + pad_y * 0.14,
+                text=f"<b>GM {int(tb.b_mm)}×{int(tb.h_mm)}</b>",
+                showarrow=False,
+                bgcolor="#ECFDF5",
+                bordercolor="#059669",
+                borderwidth=1,
+                font=dict(size=8.8, color="#065F46"),
+            )
+            first_gm_drawn = True
+
+    # 3. DẦM THÂN TỪNG NHỊP (lấy tiết diện thực từng tầng, phân biệt dầm bật / dầm tắt) & BAN CÔNG
+    beam_secs_seen = set()
+    first_bm_drawn = False
+    first_off_drawn = False
+    first_bc_drawn = False
     for s_idx, story in enumerate(info.stories):
         y_top = y_coords[s_idx + 1]
         y_bot = y_coords[s_idx]
-        fig.add_trace(
-            go.Scatter(
-                x=[0.0, max_x],
-                y=[y_top, y_top],
-                mode="lines",
-                line=dict(color="#DC2626", width=4),
-                name="Dầm khung" if s_idx == 0 else None,
-                showlegend=(s_idx == 0),
-                hovertext=f"{story.name} (+{y_top:.2f}m) — Dầm {beam_b_mm}×{beam_h_mm} mm",
-                hoverinfo="text",
-            )
-        )
+        bm_map = {bm.beam_id: bm for bm in (story.beams or [])}
+
+        for i in range(len(spans)):
+            bid = f"B{dir_u}-{ax_lbl}-{i}"
+            bm_obj = bm_map.get(bid)
+            is_act = True if bm_obj is None else bool(bm_obj.active)
+            bb = int(bm_obj.b_mm) if bm_obj is not None else int(beam_b_mm)
+            bh = int(bm_obj.h_mm) if bm_obj is not None else int(beam_h_mm)
+            if is_act:
+                beam_secs_seen.add(f"{bb}×{bh}")
+                fig.add_trace(
+                    go.Scatter(
+                        x=[x_coords[i], x_coords[i + 1]],
+                        y=[y_top, y_top],
+                        mode="lines",
+                        line=dict(color="#DC2626", width=4),
+                        name="Dầm khung" if not first_bm_drawn else None,
+                        showlegend=(not first_bm_drawn),
+                        hovertext=f"{story.name} (+{y_top:.2f}m) — Dầm {bid}: {bb}×{bh} mm",
+                        hoverinfo="text",
+                    )
+                )
+                first_bm_drawn = True
+            else:
+                fig.add_trace(
+                    go.Scatter(
+                        x=[x_coords[i], x_coords[i + 1]],
+                        y=[y_top, y_top],
+                        mode="lines",
+                        line=dict(color="#94A3B8", width=1.6, dash="dot"),
+                        name="Dầm đã tắt" if not first_off_drawn else None,
+                        showlegend=(not first_off_drawn),
+                        hovertext=f"{story.name} (+{y_top:.2f}m) — Dầm {bid} (ĐÃ TẮT ở Bước 1)",
+                        hoverinfo="text",
+                    )
+                )
+                first_off_drawn = True
+
+        # Ban công công xôn trên khung dọc phương Y
+        if dir_u == "Y":
+            if float(story.front_cantilever_m) > 1e-3:
+                fc = float(story.front_cantilever_m)
+                fig.add_trace(
+                    go.Scatter(
+                        x=[-fc, 0.0],
+                        y=[y_top, y_top],
+                        mode="lines",
+                        line=dict(color="#D97706", width=3.5),
+                        name="Ban công công xôn" if not first_bc_drawn else None,
+                        showlegend=(not first_bc_drawn),
+                        hovertext=f"{story.name} — Ban công trước vươn {fc:.2f}m",
+                        hoverinfo="text",
+                    )
+                )
+                first_bc_drawn = True
+            if float(story.rear_cantilever_m) > 1e-3:
+                rc = float(story.rear_cantilever_m)
+                fig.add_trace(
+                    go.Scatter(
+                        x=[max_x, max_x + rc],
+                        y=[y_top, y_top],
+                        mode="lines",
+                        line=dict(color="#D97706", width=3.5),
+                        name="Ban công công xôn" if not first_bc_drawn else None,
+                        showlegend=(not first_bc_drawn),
+                        hovertext=f"{story.name} — Ban công sau vươn {rc:.2f}m",
+                        hoverinfo="text",
+                    )
+                )
+                first_bc_drawn = True
+
         fig.add_annotation(
-            x=-pad_x * 0.55,
+            x=-pad_x_l * 0.56,
             y=y_top,
             text=f"<b>+{y_top:.2f}m</b>",
             showarrow=False,
@@ -855,7 +1084,7 @@ def plot_frame_geometry_preview(
             font=dict(size=10, color="#0F172A"),
         )
         fig.add_annotation(
-            x=max_x + pad_x * 0.52,
+            x=max_x + pad_x_r * 0.48,
             y=(y_bot + y_top) / 2.0,
             text=f"<b>H={story.height_m:.1f}m</b>",
             showarrow=False,
@@ -865,11 +1094,13 @@ def plot_frame_geometry_preview(
             font=dict(size=10, color="#0F172A"),
         )
 
+    # 4. KÍCH THƯỚC NHỊP & NGÀM CHÂN CỘT ĐÚNG CAO ĐỘ ĐÁY MÓNG
+    dim_y = y_base - pad_y * 0.52
     for i, sp in enumerate(spans):
         mid_x = (x_coords[i] + x_coords[i + 1]) / 2.0
         fig.add_annotation(
             x=mid_x,
-            y=-pad_y * 0.55,
+            y=dim_y,
             text=f"<b>L={sp:.2f}m</b>",
             showarrow=False,
             bgcolor="#FFFFFF",
@@ -881,28 +1112,37 @@ def plot_frame_geometry_preview(
     fig.add_trace(
         go.Scatter(
             x=x_coords,
-            y=[0.0] * len(x_coords),
+            y=[y_base] * len(x_coords),
             mode="markers",
             marker=dict(symbol="triangle-up", size=14, color="#0F172A"),
-            name="Ngàm chân cột (±0.00)",
+            name=f"Ngàm đáy cổ móng ({y_base:+.2f}m)" if has_neck else "Ngàm chân cột (±0.00)",
         )
     )
 
+    bm_lbl = ", ".join(sorted(beam_secs_seen)) or f"{beam_b_mm}×{beam_h_mm}"
+    col_lbl = ", ".join(sorted(col_secs_seen)) or f"{col_b_mm}×{col_h_mm}"
+    sub_parts = []
+    if dk_secs_seen:
+        sub_parts.append(f"ĐK: {', '.join(sorted(dk_secs_seen))}")
+    if gm_secs_seen:
+        sub_parts.append(f"GM: {', '.join(sorted(gm_secs_seen))}")
+    sub_str = (" | " + " | ".join(sub_parts)) if sub_parts else ""
+
     fig.add_annotation(
         x=max_x / 2.0,
-        y=max_y + pad_y * 1.15,
-        text=f"<b>Dầm: {beam_b_mm}×{beam_h_mm} | Cột: {col_b_mm}×{col_h_mm} (mm)</b>",
+        y=max_y + pad_y * 1.08,
+        text=f"<b>Dầm: {bm_lbl} | Cột: {col_lbl}{sub_str} (mm)</b>",
         showarrow=False,
         bgcolor="#EFF6FF",
         bordercolor="#3B82F6",
         borderwidth=1,
-        font=dict(size=11, color="#1E3A8A"),
+        font=dict(size=10.5, color="#1E3A8A"),
     )
 
     title_str = f"Sơ đồ Khung phẳng Trục {ax_lbl} — Phương {dir_u} ({len(spans)} nhịp × {info.num_stories} tầng)"
     apply_high_contrast_theme(fig, title_str, height=height)
-    fig.update_xaxes(range=[-pad_x, max_x + pad_x], visible=False)
-    fig.update_yaxes(range=[-pad_y * 0.95, max_y + pad_y * 1.45], visible=False)
+    fig.update_xaxes(range=[-pad_x_l, max_x + pad_x_r], visible=False)
+    fig.update_yaxes(range=[y_base - pad_y * 0.95, max_y + pad_y * 1.42], visible=False)
     return fig
 
 
