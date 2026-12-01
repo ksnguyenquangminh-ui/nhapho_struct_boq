@@ -670,6 +670,10 @@ def build_interactive_3d_html(
       e.stopPropagation();
       setViewer3dActive(true);
     });
+    shield3d.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      setViewer3dActive(true);
+    });
     exit3d.addEventListener('click', e => {
       e.stopPropagation();
       setViewer3dActive(false);
