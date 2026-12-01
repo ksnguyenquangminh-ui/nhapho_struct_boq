@@ -17,8 +17,8 @@ def test_fem_includes_foundation_neck_and_tie_beams_with_exact_balance():
     lt = build_full_load_transfer_report(info)
     assert lt.balance_ok is True
     assert lt.balance_err_des_kN <= 0.1
-    assert "BT cổ móng & đà kiềng" in lt.source_totals_des_kN
-    assert lt.source_totals_des_kN["BT cổ móng & đà kiềng"] > 0.0
+    assert "BT cổ móng, GM & đà kiềng" in lt.source_totals_des_kN
+    assert lt.source_totals_des_kN["BT cổ móng, GM & đà kiềng"] > 0.0
 
     full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
     assert full.foundation_neck_height_m == 1.2
@@ -32,10 +32,10 @@ def test_fem_includes_foundation_neck_and_tie_beams_with_exact_balance():
     assert all(c.story_name == "Cổ móng" and abs(c.height_m - 1.2) < 1e-3 for c in full.all_neck_column_envelopes)
     assert all(c.N_max_kN > 0.0 and c.Mx_max_kNm >= 0.0 and c.My_max_kNm >= 0.0 for c in full.all_neck_column_envelopes)
 
-    # Đà kiềng đủ mọi nhịp X và Y và có nội lực thực tế
-    expected_dk = len(info.grid.y_labels) * len(info.grid.x_spans_m) + len(info.grid.x_labels) * len(info.grid.y_spans_m)
-    assert len(full.all_tie_beam_envelopes) == expected_dk
-    assert all(b.beam_type == "Đà kiềng" and b.V_max_kN > 0.0 for b in full.all_tie_beam_envelopes)
+    # Giằng móng & Đà kiềng đủ mọi nhịp X và Y và có nội lực thực tế
+    expected_segs = len(info.grid.y_labels) * len(info.grid.x_spans_m) + len(info.grid.x_labels) * len(info.grid.y_spans_m)
+    assert len(full.all_tie_beam_envelopes) >= expected_segs
+    assert all(b.beam_type in ("Đà kiềng", "Giằng móng") and b.V_max_kN > 0.0 for b in full.all_tie_beam_envelopes)
 
     # Kiểm tra nút ngàm nằm đúng tại y = -1.2m và không có lực gió tại y <= 0
     bundle = next(iter(full.frame_bundles.values()))
@@ -67,7 +67,8 @@ def test_zero_neck_height_disables_neck_level_cleanly():
     bundle = analyze_townhouse_frame(info, FrameBuildConfig(direction="X", axis_index=0))
     assert bundle.foundation_neck_height_m == 0.0
     assert bundle.neck_column_envelopes == []
-    assert bundle.tie_beam_envelopes == []
+    # Khi H_cổ = 0: khử trùng Đà kiềng tại các nhịp đã có Giằng móng (không còn Đà kiềng trùng cao độ)
+    assert all(b.beam_type == "Giằng móng" for b in bundle.tie_beam_envelopes)
     base_nodes = [n for n in bundle.nodes if any(n.restraints)]
     assert all(abs(n.y_m) < 1e-6 for n in base_nodes)
 

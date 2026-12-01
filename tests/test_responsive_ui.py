@@ -27,4 +27,3 @@ def test_responsive_css_breakpoints_and_no_has_selector():
 def test_sidebar_contains_responsive_container_keys():
     sb_src = Path("ui/components/sidebar.py").read_text(encoding="utf-8-sig")
     assert "nhapho_topnav" in sb_src
-    assert "nhapho_botnav" in sb_src

@@ -82,7 +82,7 @@ def test_pile_foundation_tie_beam_syncs_end_to_end():
     )
     rep = aggregate_project_boq(info, results, cfg)
     assert any("250×450" in it.element_name for it in rep.concrete_items)
-    assert any("Giằng móng / Đà kiềng" in it.element_name for it in rep.rebar_items)
+    assert any(("Giằng móng" in it.element_name or "Đà kiềng" in it.element_name) for it in rep.rebar_items)
 
     bbs = generate_project_bbs_items(info, results, tie_beam_b_mm=250, tie_beam_h_mm=450, tie_beam_d_mm=18)
     assert any("250×450" in m.element_name for m in bbs)

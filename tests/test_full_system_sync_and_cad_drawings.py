@@ -204,9 +204,9 @@ def test_dxf_export_and_full_pipeline_sync_t1_to_t6():
     cost = calc_structural_cost_estimate(info, rep, prices)
     assert cost["total_vnd"] > 0
 
-    # QA/QC Gatekeeper đánh giá không lỗi
+    # QA/QC Gatekeeper đánh giá đủ 8 tiêu chí TCVN
     qa = evaluate_project_qa_qc(info, results, full_res=full)
-    assert qa["total_count"] == 6
+    assert qa["total_count"] == 8
 
     # Xuất AutoCAD DXF và kiểm tra đầy đủ layer + hạng mục mới
     dxf_bytes = export_sketches_to_dxf_bytes(info, results, boq_settings=cfg)

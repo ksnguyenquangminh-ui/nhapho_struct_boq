@@ -183,7 +183,7 @@ def render() -> None:
     if _n_nk or _n_dk:
         st.caption(f"🧱 Đã thiết kế đồng bộ kết cấu ngầm Bước 4: **{_n_nk} đốt Cổ móng (CM)** · **{_n_dk} đoạn Đà kiềng (DK)**.")
 
-    # Bảng Kiểm soát Chất lượng Hồ sơ trước khi xuất (QA/QC Gatekeeper — 6 tiêu chí TCVN)
+    # Bảng Kiểm soát Chất lượng Hồ sơ trước khi xuất (QA/QC Gatekeeper — 8 tiêu chí TCVN)
     qa_rep = evaluate_project_qa_qc(
         info=info,
         results=results,
@@ -191,13 +191,37 @@ def render() -> None:
         stale_parts=stale_parts,
         finishing_layers=layers,
     )
-    st.subheader("🛡️ Kiểm soát chất lượng hồ sơ trước khi xuất (QA/QC — 6 tiêu chí TCVN)")
+    st.subheader("🛡️ Phiếu Thẩm tra Nhanh 1 Trang (QA/QC Gatekeeper — 8 tiêu chí TCVN)")
     if qa_rep["ready_for_submission"] and qa_rep["warn_count"] == 0:
         st.success(qa_rep["summary_badge"])
     elif qa_rep["ready_for_submission"]:
         st.warning(qa_rep["summary_badge"])
     else:
         st.error(qa_rep["summary_badge"])
+
+    # 4 thẻ KPI tổng hợp 1 trang giúp kỹ sư chốt nhanh trước khi ký xuất hồ sơ
+    _qc_map = {c["code"]: c for c in qa_rep["checks"]}
+    _q1, _q2, _q3, _q4 = st.columns(4, gap="small")
+    _q1.metric(
+        "🤖 Điểm thẩm tra QA/QC",
+        f"{qa_rep['pass_count']}/{qa_rep['total_count']} ĐẠT",
+        f"{qa_rep['warn_count']} lưu ý • {qa_rep['fail_count']} lỗi",
+    )
+    _q2.metric(
+        "🤖 Bảo toàn tải & FEM",
+        _qc_map.get("QC-02", {}).get("status_label", "—"),
+        _qc_map.get("QC-01", {}).get("status_label", "—"),
+    )
+    _q3.metric(
+        "🤖 Độ bền ULS / SLS",
+        _qc_map.get("QC-04", {}).get("status_label", "—"),
+        f"Gió: {_qc_map.get('QC-03', {}).get('status_label', '—')}",
+    )
+    _q4.metric(
+        "🤖 Khớp thép BOQ ↔ BBS",
+        _qc_map.get("QC-08", {}).get("status_label", "—"),
+        f"Lún/Lệch tâm: {_qc_map.get('QC-07', {}).get('status_label', '—')}",
+    )
 
     df_qa = pd.DataFrame(
         [

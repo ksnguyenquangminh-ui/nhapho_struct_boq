@@ -925,12 +925,64 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
         msp.add_circle((ox - ext - 220.0, y), 220.0, dxfattribs={"layer": "GRID"})
         _add_label(msp, lbl, ox - ext - 220.0, y, height=180.0, layer="TITLE")
 
-    if dk_en:
+    _drew_v2 = False
+    try:
+        from models.substructure_model import (
+            get_or_sync_substructure_config,
+            resolve_substructure_beams,
+            sync_foundation_depth_with_neck,
+        )
+
+        _sub_cfg_dxf = get_or_sync_substructure_config(info)
+        _nh_dxf = sync_foundation_depth_with_neck(info)
+        _res_dxf = resolve_substructure_beams(_sub_cfg_dxf, neck_column_height_m=_nh_dxf, level1_z_m=0.0)
+        _all_sub_segs = list(_res_dxf.active_plinth_beams) + list(_res_dxf.active_tie_beams)
+        if _all_sub_segs:
+            _drew_v2 = True
+            _drawn_keys = set()
+            for _sg in _all_sub_segs:
+                _ek = (_sg.edge_key, str(_sg.name))
+                if _ek in _drawn_keys:
+                    continue
+                _drawn_keys.add(_ek)
+                _x1 = ox + float(_sg.x1_m) * 1000.0
+                _y1 = oy + float(_sg.y1_m) * 1000.0
+                _x2 = ox + float(_sg.x2_m) * 1000.0
+                _y2 = oy + float(_sg.y2_m) * 1000.0
+                _hw = max(90.0, float(_sg.b_mm) / 2.0)
+                _lay_seg = "TIE_BEAM" if str(_sg.name).upper().startswith("DK") else "SEC_BEAM"
+                if abs(_y2 - _y1) <= 1.0:
+                    msp.add_line((_x1, _y1 - _hw), (_x2, _y2 - _hw), dxfattribs={"layer": _lay_seg})
+                    msp.add_line((_x1, _y1 + _hw), (_x2, _y2 + _hw), dxfattribs={"layer": _lay_seg})
+                    _add_label(
+                        msp,
+                        f"{_sg.name} ({_sg.b_mm}x{_sg.h_mm})",
+                        0.5 * (_x1 + _x2),
+                        _y1 + _hw + 210.0,
+                        height=105.0,
+                        layer=_lay_seg,
+                    )
+                else:
+                    msp.add_line((_x1 - _hw, _y1), (_x2 - _hw, _y2), dxfattribs={"layer": _lay_seg})
+                    msp.add_line((_x1 + _hw, _y1), (_x2 + _hw, _y2), dxfattribs={"layer": _lay_seg})
+                    _add_label(
+                        msp,
+                        f"{_sg.name} ({_sg.b_mm}x{_sg.h_mm})",
+                        _x1 - _hw - 210.0,
+                        0.5 * (_y1 + _y2),
+                        height=105.0,
+                        layer=_lay_seg,
+                        rotation=90.0,
+                    )
+    except Exception:
+        _drew_v2 = False
+
+    if (not _drew_v2) and dk_en:
         hw = max(90.0, dk_b / 2.0)
         for iy, y in enumerate(y_coords):
             msp.add_line((ox, y - hw), (max_x, y - hw), dxfattribs={"layer": "TIE_BEAM"})
             msp.add_line((ox, y + hw), (max_x, y + hw), dxfattribs={"layer": "TIE_BEAM"})
-            _add_label(msp, f"DK-{info.grid.y_labels[iy]} ({dk_b}x{dk_h})", 0.5 * (ox + max_x), y + hw + 180.0, height=110.0, layer="TIE_BEAM")
+            _add_label(msp, f"DK-{info.grid.y_labels[iy]} ({dk_b}x{dk_h})", 0.5 * (ox + max_x), y + hw + 210.0, height=110.0, layer="TIE_BEAM")
         for ix, x in enumerate(x_coords):
             msp.add_line((x - hw, oy), (x - hw, max_y), dxfattribs={"layer": "TIE_BEAM"})
             msp.add_line((x + hw, oy), (x + hw, max_y), dxfattribs={"layer": "TIE_BEAM"})
@@ -954,8 +1006,20 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
     else:
         dk_rebar_note = f"THEP DOC: {dk_cnt}D{dk_d} | DAI D8a150"
 
+    _s1_note = "SAN TANG 1: NEN BTCT CAU TAO (1 LOP D8a200)"
+    try:
+        from core.boq.concrete_boq import get_ground_slab_boq_details
+
+        _gs_dxf = get_ground_slab_boq_details(info)
+        if not _gs_dxf.get("has_ground_slab"):
+            _s1_note = "SAN TANG 1: KHONG BO TRI SAN BTCT"
+        elif _gs_dxf.get("is_structural"):
+            _s1_note = "SAN TANG 1: SAN CHIU LUC TREN DA KIENG (2 LOP D10a150)"
+    except Exception:
+        pass
+
     _add_label(msp, f"1B. MAT BANG TANG 1 - HE GIANG MONG / DA KIENG +-0.000 ({dk_b}x{dk_h})", 0.5 * (ox + max_x), oy - 1150.0, height=180.0, layer="TITLE")
-    _add_label(msp, dk_rebar_note, 0.5 * (ox + max_x), oy - 1450.0, height=115.0, layer="TEXT")
+    _add_label(msp, f"{dk_rebar_note} | {_s1_note}", 0.5 * (ox + max_x), oy - 1450.0, height=110.0, layer="TEXT")
     return max_x + ext + 1200.0, oy - 1700.0
 
 
@@ -1047,6 +1111,7 @@ def _draw_general_notes_dxf(msp, ox: float, oy: float, info: ProjectInfo) -> flo
         "4. VI TRI NOI THEP DAM: Thep tren noi o giua nhip (L/2); thep duoi noi o vung goi (<= L/4). Cot noi ngoai vung khop deo H/6.",
         "5. COT DAI: Be moc 135 do (dai >= 10d va >= 75mm), tang cuong dai day a100 tai vung goi L/4 dam, H/6 dau cot va trong nut khung.",
         "6. DON VI KICH THUOC TREN BAN VE LA MILIMET (mm), CAO DO LA MET (m). KIEM TRA DOI CHIEU BAN VE KIEN TRUC TRUOC KHI THI CONG.",
+        "7. PHAM VI AP DUNG: MO HINH KHUNG PHANG 2D X-Y CHO NHA PHO < 7 TANG; KIEM TRA GIANG MONG LECH TAM RANH DAT TAI COT BIEN.",
     ]
     w_box = 7800.0
     rh = 240.0

@@ -430,7 +430,7 @@ def export_report_to_word_bytes(
             font_size=9.0,
         )
 
-    # Bảng 0.2: Phiếu Kiểm soát Chất lượng Hồ sơ (QA/QC — 6 tiêu chí TCVN)
+    # Bảng 0.2: Phiếu Kiểm soát Chất lượng Hồ sơ (QA/QC — 8 tiêu chí TCVN)
     _qa_doc = evaluate_project_qa_qc(
         info=info,
         results=results,
@@ -440,7 +440,7 @@ def export_report_to_word_bytes(
     )
     _add_paragraph(
         doc,
-        f"Bảng 0.2. Phiếu Kiểm soát Chất lượng Hồ sơ (QA/QC — 6 tiêu chí TCVN): {_qa_doc['summary_badge'].replace('✅ ', '').replace('⚠️ ', '').replace('❌ ', '')}",
+        f"Bảng 0.2. Phiếu Kiểm soát Chất lượng Hồ sơ (QA/QC — 8 tiêu chí TCVN): {_qa_doc['summary_badge'].replace('✅ ', '').replace('⚠️ ', '').replace('❌ ', '')}",
         size_pt=10.5,
         bold=True,
         space_before=6,
@@ -889,6 +889,14 @@ def export_report_to_word_bytes(
 
     if audit_bundle is not None:
         _add_paragraph(doc, "3.0. Mô hình, Kết quả & Bằng chứng Kiểm chứng Khung phẳng 2D (FEM)", size_pt=11.5, bold=True, space_before=4)
+        _add_paragraph(
+            doc,
+            "Phạm vi áp dụng mô hình tính toán: Hệ thống sử dụng phương pháp phần tử hữu hạn (FEM) khung phẳng 2D tách độc lập 2 phương X–Y "
+            "(kết hợp dầm phụ DP, đốt cột Cổ móng và hệ Giằng móng/Đà kiềng). Mô hình phù hợp cho nhà ở riêng lẻ / nhà phố mặt bằng đều dưới 7 tầng; "
+            "không dùng thay thế phân tích không gian 3D cho công trình có mặt bằng xoắn bất đối xứng lớn, chuyển nhịp cột phức tạp hoặc tầng hầm sâu.",
+            size_pt=9.5,
+            italic=True,
+        )
         _add_memo_block(doc, build_frame_calc_memo(info, audit_bundle, full_building=building_analysis))
 
         try:
@@ -1334,9 +1342,36 @@ def export_report_to_word_bytes(
                     ],
                     font_size=8.6,
                 )
-            e_def, l_def, _ = infer_default_edge_eccentricity_m(info, worst_found)
-            if e_def >= 0.15:
-                strap_w = design_eccentric_footing_and_strap_beam(info, worst_found, eccentricity_m=e_def, strap_span_m=l_def)
+            from models.project_model import get_effective_tie_beam_dims
+            from core.boq.concrete_boq import get_ground_slab_boq_details
+
+            _gslab_w = get_ground_slab_boq_details(info)
+            if _gslab_w.get("has_ground_slab"):
+                _add_paragraph(
+                    doc,
+                    f"Kết cấu Sàn Tầng 1 (cốt ±0.000): {_gslab_w['system']} — Diện tích S = {_gslab_w['area_m2']:.2f} m², chiều dày h = {_gslab_w['thickness_mm']} mm.",
+                    size_pt=9.8,
+                    bold=True,
+                )
+
+            _gm_bw, _gm_hw = get_effective_tie_beam_dims(info)
+            # Ưu tiên kiểm toán móng biên có lệch tâm ranh đất lớn nhất
+            _edge_cands = []
+            for _fr_w in results.foundation_results:
+                _ed, _ld, _ = infer_default_edge_eccentricity_m(info, _fr_w)
+                if _ed >= 0.15:
+                    _edge_cands.append((_ed, _ld, _fr_w))
+            if _edge_cands:
+                _edge_cands.sort(key=lambda t: (t[0], float(t[2].get("N_design_kN", 0.0))), reverse=True)
+                e_def, l_def, edge_found = _edge_cands[0]
+                strap_w = design_eccentric_footing_and_strap_beam(
+                    info,
+                    edge_found,
+                    eccentricity_m=e_def,
+                    strap_span_m=l_def,
+                    strap_b_mm=_gm_bw,
+                    strap_h_mm=_gm_hw,
+                )
                 _add_memo_block(doc, strap_w["memo_md"])
         except Exception:
             pass

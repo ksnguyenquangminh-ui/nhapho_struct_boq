@@ -1,4 +1,4 @@
-"""Bộ kiểm soát chất lượng hồ sơ trước khi xuất (QA/QC Gatekeeper — 6 tiêu chí TCVN)."""
+"""Bộ kiểm soát chất lượng hồ sơ trước khi xuất (QA/QC Gatekeeper — 8 tiêu chí TCVN)."""
 
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -26,7 +26,7 @@ def evaluate_project_qa_qc(
     stale_parts: Optional[Sequence[str]] = None,
     finishing_layers: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
-    """Đánh giá đồng bộ 6 tiêu chí thẩm tra chất lượng hồ sơ từ Bước 1 đến Bước 5."""
+    """Đánh giá đồng bộ 8 tiêu chí thẩm tra chất lượng hồ sơ từ Bước 1 đến Bước 5."""
     layers = finishing_layers if finishing_layers is not None else get_default_finishing_layers()
     stale_list = list(stale_parts or [])
     checks: List[Dict[str, Any]] = []
@@ -282,6 +282,156 @@ def evaluate_project_qa_qc(
             }
         )
 
+    # 7. Lún cộng tầng (TCVN 9362:2012), Lún lệch ΔS/L ≤ 0.002 & Giằng móng lệch tâm ranh đất
+    if not results.foundation_results:
+        checks.append(
+            {
+                "code": "QC-07",
+                "criterion": "Lún cộng tầng (TCVN 9362), Lún lệch ΔS/L & Giằng móng lệch tâm ranh đất",
+                "status": "PENDING",
+                "status_label": "⚪ CHƯA CHẠY",
+                "detail": "Chưa có kết quả thiết kế nền móng ở Bước 4.",
+                "action_hint": "Chạy thiết kế Móng ở Bước 4 để kiểm tra lún & lệch tâm ranh đất.",
+            }
+        )
+    else:
+        try:
+            from core.design.foundation_settlement_eccentric import (
+                calc_foundation_settlement_tcvn9362,
+                design_eccentric_footing_and_strap_beam,
+                infer_default_edge_eccentricity_m,
+            )
+            from models.project_model import get_effective_tie_beam_dims
+
+            all_s = [calc_foundation_settlement_tcvn9362(info, fr, s_allow_mm=80.0) for fr in results.foundation_results]
+            s_max = max((x["S_total_mm"] for x in all_s), default=0.0)
+            s_min = min((x["S_total_mm"] for x in all_s), default=0.0)
+            s_allow = all_s[0]["S_allow_mm"] if all_s else 80.0
+            settle_ok = all(bool(x["ok"]) for x in all_s)
+            min_span_mm = max(2500.0, min(info.grid.x_spans_m + info.grid.y_spans_m) * 1000.0)
+            rel_diff = (s_max - s_min) / min_span_mm if len(all_s) >= 2 else 0.0
+            diff_s_ok = rel_diff <= 0.002 + 1e-6
+
+            gm_b, gm_h = get_effective_tie_beam_dims(info)
+            ecc_fails: List[str] = []
+            for fr in results.foundation_results:
+                e_def, l_def, _ = infer_default_edge_eccentricity_m(info, fr)
+                if e_def >= 0.15:
+                    st_chk = design_eccentric_footing_and_strap_beam(
+                        info=info,
+                        found_rec=fr,
+                        eccentricity_m=e_def,
+                        strap_span_m=l_def,
+                        strap_b_mm=gm_b,
+                        strap_h_mm=gm_h,
+                    )
+                    if not bool(st_chk.get("strap_ok", True)):
+                        ecc_fails.append(f"{fr.get('foundation_id', 'M')} (e={e_def:.2f}m)")
+
+            if not settle_ok:
+                checks.append(
+                    {
+                        "code": "QC-07",
+                        "criterion": "Lún cộng tầng (TCVN 9362), Lún lệch ΔS/L & Giằng móng lệch tâm ranh đất",
+                        "status": "FAIL",
+                        "status_label": "❌ VƯỢT LÚN [S]",
+                        "detail": f"Lún lớn nhất S_max = {s_max:.1f} mm > [S] = {s_allow:.0f} mm (ΔS/L = {rel_diff:.5f}).",
+                        "action_hint": "Mở rộng kích thước đáy móng hoặc tăng chiều dài/số lượng cọc ở Bước 1 → Tab 5.",
+                    }
+                )
+            elif (not diff_s_ok) or ecc_fails:
+                warn_notes: List[str] = []
+                if not diff_s_ok:
+                    warn_notes.append(f"ΔS/L = {rel_diff:.5f} > 0.002")
+                if ecc_fails:
+                    warn_notes.append(f"GM ({gm_b}×{gm_h}) lệch tâm biên chưa đạt tại {', '.join(ecc_fails[:3])}")
+                checks.append(
+                    {
+                        "code": "QC-07",
+                        "criterion": "Lún cộng tầng (TCVN 9362), Lún lệch ΔS/L & Giằng móng lệch tâm ranh đất",
+                        "status": "WARN",
+                        "status_label": "⚠️ CẦN LƯU Ý",
+                        "detail": f"S_max = {s_max:.1f}/{s_allow:.0f} mm | " + "; ".join(warn_notes),
+                        "action_hint": "Vào Bước 4 → Tab Móng bấm đề xuất nâng tiết diện Giằng móng (GM) đồng bộ về Tab 5.",
+                    }
+                )
+            else:
+                checks.append(
+                    {
+                        "code": "QC-07",
+                        "criterion": "Lún cộng tầng (TCVN 9362), Lún lệch ΔS/L & Giằng móng lệch tâm ranh đất",
+                        "status": "PASS",
+                        "status_label": "✅ ĐẠT",
+                        "detail": (
+                            f"S_max = {s_max:.1f} ≤ {s_allow:.0f} mm | ΔS/L = {rel_diff:.5f} ≤ 0.002 | "
+                            f"Giằng móng ({gm_b}×{gm_h}) đạt lệch tâm ranh đất."
+                        ),
+                        "action_hint": "Đạt điều kiện biến dạng nền & cân bằng lệch tâm móng biên.",
+                    }
+                )
+        except Exception as exc:
+            checks.append(
+                {
+                    "code": "QC-07",
+                    "criterion": "Lún cộng tầng (TCVN 9362), Lún lệch ΔS/L & Giằng móng lệch tâm ranh đất",
+                    "status": "WARN",
+                    "status_label": "⚠️ LƯU Ý",
+                    "detail": f"Không kiểm tra được lún/lệch tâm tự động: {exc}",
+                    "action_hint": "Kiểm tra thủ công tại Bước 4 → Tab Móng.",
+                }
+            )
+
+    # 8. Đối chiếu khối lượng cốt thép BOQ Net ↔ Bảng Số hiệu thép (BBS 11.7m)
+    if not has_step4:
+        checks.append(
+            {
+                "code": "QC-08",
+                "criterion": "Đối chiếu khối lượng cốt thép BOQ Net ↔ Bảng Số hiệu thép (BBS 11.7m)",
+                "status": "PENDING",
+                "status_label": "⚪ CHƯA CHẠY",
+                "detail": "Chưa đủ dữ liệu cốt thép Bước 4 để đối chiếu BOQ ↔ BBS.",
+                "action_hint": "Hoàn tất thiết kế cốt thép Bước 4.",
+            }
+        )
+    else:
+        try:
+            from core.boq.boq_aggregator import aggregate_project_boq
+            from core.rebar_bbs_generator import generate_project_bbs_items
+            from models.project_model import get_effective_tie_beam_dims
+
+            _tb_b, _tb_h = get_effective_tie_beam_dims(info)
+            _boq_chk = aggregate_project_boq(info, results)
+            _bbs_chk = generate_project_bbs_items(info, results, tie_beam_b_mm=_tb_b, tie_beam_h_mm=_tb_h)
+            _boq_net = float(_boq_chk.kpi.get("total_rebar_net_kg", 0.0) or 0.0)
+            _bbs_net = sum(float(it.total_weight_kg) for it in _bbs_chk)
+            _diff_rebar_pct = abs(_bbs_net - _boq_net) / max(_boq_net, 1.0) * 100.0
+            _rebar_sync_ok = _diff_rebar_pct <= 5.0
+            checks.append(
+                {
+                    "code": "QC-08",
+                    "criterion": "Đối chiếu khối lượng cốt thép BOQ Net ↔ Bảng Số hiệu thép (BBS 11.7m)",
+                    "status": "PASS" if _rebar_sync_ok else "WARN",
+                    "status_label": "✅ KHỚP < 5%" if _rebar_sync_ok else f"⚠️ LỆCH {_diff_rebar_pct:.1f}%",
+                    "detail": f"BOQ Net = {_boq_net:,.1f} kg | BBS = {_bbs_net:,.1f} kg (chênh lệch {_diff_rebar_pct:.2f}%)",
+                    "action_hint": (
+                        "Khối lượng thép BOQ & BBS đồng bộ chặt chẽ (bao gồm Phần ngầm & Sàn T1)."
+                        if _rebar_sync_ok
+                        else "Bật đồng bộ BOQ theo BBS 11.7m ở Bước 5 trước khi xuất Excel."
+                    ),
+                }
+            )
+        except Exception as exc:
+            checks.append(
+                {
+                    "code": "QC-08",
+                    "criterion": "Đối chiếu khối lượng cốt thép BOQ Net ↔ Bảng Số hiệu thép (BBS 11.7m)",
+                    "status": "WARN",
+                    "status_label": "⚠️ LƯU Ý",
+                    "detail": f"Chưa đối chiếu được BOQ ↔ BBS: {exc}",
+                    "action_hint": "Kiểm tra lại Bước 5 (BOQ & BBS).",
+                }
+            )
+
     pass_cnt = sum(1 for c in checks if c["status"] == "PASS")
     warn_cnt = sum(1 for c in checks if c["status"] == "WARN")
     fail_cnt = sum(1 for c in checks if c["status"] == "FAIL")
@@ -289,9 +439,9 @@ def evaluate_project_qa_qc(
     ready = (fail_cnt == 0) and (pend_cnt == 0)
 
     if ready and warn_cnt == 0:
-        badge = f"✅ HỒ SƠ ĐẠT CHUẨN THẨM TRA ({pass_cnt}/6 tiêu chí ĐẠT)"
+        badge = f"✅ HỒ SƠ ĐẠT CHUẨN THẨM TRA ({pass_cnt}/8 tiêu chí ĐẠT)"
     elif ready:
-        badge = f"⚠️ HỒ SƠ SẴN SÀNG XUẤT ({pass_cnt}/6 ĐẠT · {warn_cnt} lưu ý cấu tạo neo)"
+        badge = f"⚠️ HỒ SƠ SẴN SÀNG XUẤT ({pass_cnt}/8 ĐẠT · {warn_cnt} lưu ý cấu tạo/nền móng)"
     else:
         badge = f"❌ CHƯA SẴN SÀNG XUẤT CHÍNH THỨC ({fail_cnt} không đạt · {pend_cnt} chưa chạy)"
 

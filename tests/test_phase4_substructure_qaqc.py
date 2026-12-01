@@ -63,11 +63,11 @@ def test_phase4_neck_and_tie_beam_design_bbs_sync_and_json_roundtrip():
     bbs = generate_project_bbs_items(info, res)
     starter_1a = next(b for b in bbs if "Thép chờ cổ cột" in b.position_note and "1-A" in b.element_name)
     assert starter_1a.diameter_mm == 20 and starter_1a.bars_per_element == 6
-    assert starter_1a.source_tag == "🤖 Thiết kế Bước 4"
+    assert starter_1a.source_tag == "🤖 Mặc định"
 
     dk_bbs = [b for b in bbs if b.component_group == "Đà kiềng"]
     assert len(dk_bbs) >= 2
-    assert any(b.source_tag == "🤖 Thiết kế Bước 4" for b in dk_bbs)
+    assert any(b.source_tag == "🤖 Mặc định" for b in dk_bbs)
 
     # Kiểm tra lưu/đọc JSON giữ nguyên neck_column_results & tie_beam_results
     raw_json = serialize_project_bytes(info, BuildingGeometry(), res)
@@ -100,10 +100,12 @@ def test_phase4_qa_qc_gatekeeper_and_word_report_embedding():
     ]
 
     qa_clean = evaluate_project_qa_qc(info, res, full_res=full_res, stale_parts=[])
-    assert qa_clean["total_count"] == 6
-    assert [c["code"] for c in qa_clean["checks"]] == ["QC-01", "QC-02", "QC-03", "QC-04", "QC-05", "QC-06"]
+    assert qa_clean["total_count"] == 8
+    assert [c["code"] for c in qa_clean["checks"]] == ["QC-01", "QC-02", "QC-03", "QC-04", "QC-05", "QC-06", "QC-07", "QC-08"]
     assert qa_clean["checks"][0]["status"] == "PASS"
     assert qa_clean["checks"][5]["status"] == "PASS"
+    assert qa_clean["checks"][6]["code"] == "QC-07"
+    assert qa_clean["checks"][7]["code"] == "QC-08"
 
     # Nếu có mục lệch đồng bộ -> QC-06 phải báo FAIL và không cho ready_for_submission
     qa_stale = evaluate_project_qa_qc(info, res, full_res=full_res, stale_parts=["Nội lực FEM (Bước 3)"])

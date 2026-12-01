@@ -9,3 +9,5 @@ __pycache__/
 *.tmp
 dist/
 build/
+*.bak_*
+_archive_backups/

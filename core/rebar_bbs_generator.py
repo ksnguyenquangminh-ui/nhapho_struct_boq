@@ -460,56 +460,132 @@ def generate_project_bbs_items(
     dk_cnt_x, dk_d_x, dk_src_x = _resolve_dk_rebar_for_dir("X")
     dk_cnt_y, dk_d_y, dk_src_y = _resolve_dk_rebar_for_dir("Y")
 
-    if w_tot_mm > 0 and n_x_lines > 0:
-        _add(
-            "Đà kiềng",
-            f"Đà kiềng phương X ({tie_beam_b_mm}×{tie_beam_h_mm})",
-            f"Thép dọc trên/dưới ({dk_cnt_x}Ø{dk_d_x})",
-            dk_d_x,
-            "U_HOOK_2",
-            {"a": w_tot_mm + 200, "b": dk_hook, "c": dk_hook},
-            dk_cnt_x,
-            n_x_lines,
-            dk_src_x,
-            g_main,
+    # Đồng bộ trực tiếp với cấu hình Phần ngầm v2 (tách rõ Giằng móng & Đà kiềng, tự khử trùng khi H_cổ = 0)
+    _used_sub_v2 = False
+    try:
+        from models.substructure_model import (
+            get_or_sync_substructure_config,
+            resolve_substructure_beams,
+            sync_foundation_depth_with_neck,
         )
-        _add(
-            "Đà kiềng",
-            f"Đà kiềng phương X ({tie_beam_b_mm}×{tie_beam_h_mm})",
-            "Thép đai đà kiềng (Ø8a150)",
-            8,
-            "STIRRUP_135",
-            {"a": max(100, tie_beam_b_mm - 50), "b": max(150, tie_beam_h_mm - 50)},
-            int(math.ceil(w_tot_mm / 150.0)) + 1,
-            n_x_lines,
-            dk_src_x,
-            g_stir,
-        )
-    if l_tot_mm > 0 and n_y_lines > 0 and info.soil.foundation_type != "Móng băng":
-        _add(
-            "Đà kiềng",
-            f"Đà kiềng phương Y ({tie_beam_b_mm}×{tie_beam_h_mm})",
-            f"Thép dọc trên/dưới ({dk_cnt_y}Ø{dk_d_y})",
-            dk_d_y,
-            "U_HOOK_2",
-            {"a": l_tot_mm + 200, "b": dk_hook, "c": dk_hook},
-            dk_cnt_y,
-            n_y_lines,
-            dk_src_y,
-            g_main,
-        )
-        _add(
-            "Đà kiềng",
-            f"Đà kiềng phương Y ({tie_beam_b_mm}×{tie_beam_h_mm})",
-            "Thép đai đà kiềng (Ø8a150)",
-            8,
-            "STIRRUP_135",
-            {"a": max(100, tie_beam_b_mm - 50), "b": max(150, tie_beam_h_mm - 50)},
-            int(math.ceil(l_tot_mm / 150.0)) + 1,
-            n_y_lines,
-            "🤖 Mặc định",
-            g_stir,
-        )
+
+        _sub_cfg_bbs = get_or_sync_substructure_config(info)
+        _neck_h_bbs = sync_foundation_depth_with_neck(info)
+        _res_sub_bbs = resolve_substructure_beams(_sub_cfg_bbs, neck_column_height_m=_neck_h_bbs, level1_z_m=0.0)
+        _sub_groups = [
+            ("Giằng móng", _res_sub_bbs.active_tie_beams),
+            ("Đà kiềng", _res_sub_bbs.active_plinth_beams),
+        ]
+        if any(segs for _, segs in _sub_groups):
+            _used_sub_v2 = True
+            _is_strip_fnd = str(getattr(info.soil, "foundation_type", "") or "") == "Móng băng"
+            _flay_bbs = getattr(info.soil, "foundation_layout", None)
+            _strip_dir = str(_flay_bbs.get("strip_direction", "Y") if isinstance(_flay_bbs, dict) else "Y").upper()
+            for _sub_lbl, _segs in _sub_groups:
+                if not _segs:
+                    continue
+                # Gom các đoạn theo (phương, trục) để tạo thanh thép liên tục đúng thi công
+                # Với Móng băng: không sinh trùng Đà kiềng/Giằng dọc theo phương đã có dầm móng băng
+                _by_axis: Dict[Tuple[str, str], List[Any]] = {}
+                for _sg in _segs:
+                    _sg_dir = str(_sg.axis_dir).upper()
+                    if _is_strip_fnd and (_strip_dir == _sg_dir or (_strip_dir == "Y" and _sg_dir == "Y")):
+                        continue
+                    _by_axis.setdefault((_sg_dir, str(_sg.axis_line)), []).append(_sg)
+                # Gom tiếp các trục cùng (phương, tổng chiều dài mm, b, h) để bảng BBS gọn đẹp
+                _grouped_lines: Dict[Tuple[str, int, int, int], List[str]] = {}
+                for (_adir, _aline), _alist in _by_axis.items():
+                    _len_mm = int(round(sum(float(x.length_m) for x in _alist) * 1000))
+                    if _len_mm <= 0:
+                        continue
+                    _sb = max(int(x.b_mm) for x in _alist)
+                    _sh = max(int(x.h_mm) for x in _alist)
+                    _grouped_lines.setdefault((_adir, _len_mm, _sb, _sh), []).append(_aline)
+
+                for (_adir, _len_mm, _sb, _sh), _axes_list in _grouped_lines.items():
+                    _cnt_dir, _d_dir, _src_dir = (dk_cnt_x, dk_d_x, dk_src_x) if _adir == "X" else (dk_cnt_y, dk_d_y, dk_src_y)
+                    _hook_sub = max(200, _sh - 80)
+                    _ax_txt = ", ".join(sorted(_axes_list))
+                    _el_name = f"{_sub_lbl} phương {_adir} — Trục {_ax_txt} ({_sb}×{_sh})"
+                    _n_lines = len(_axes_list)
+                    _add(
+                        "Đà kiềng",
+                        _el_name,
+                        f"Thép dọc trên/dưới ({_cnt_dir}Ø{_d_dir})",
+                        _d_dir,
+                        "U_HOOK_2",
+                        {"a": _len_mm + 200, "b": _hook_sub, "c": _hook_sub},
+                        _cnt_dir,
+                        _n_lines,
+                        _src_dir,
+                        g_main,
+                    )
+                    _add(
+                        "Đà kiềng",
+                        _el_name,
+                        f"Thép đai {_sub_lbl.lower()} (Ø8a150)",
+                        8,
+                        "STIRRUP_135",
+                        {"a": max(100, _sb - 50), "b": max(150, _sh - 50)},
+                        int(math.ceil(_len_mm / 150.0)) + 1,
+                        _n_lines,
+                        _src_dir,
+                        g_stir,
+                    )
+    except Exception:
+        _used_sub_v2 = False
+
+    if not _used_sub_v2:
+        if w_tot_mm > 0 and n_x_lines > 0:
+            _add(
+                "Đà kiềng",
+                f"Đà kiềng phương X ({tie_beam_b_mm}×{tie_beam_h_mm})",
+                f"Thép dọc trên/dưới ({dk_cnt_x}Ø{dk_d_x})",
+                dk_d_x,
+                "U_HOOK_2",
+                {"a": w_tot_mm + 200, "b": dk_hook, "c": dk_hook},
+                dk_cnt_x,
+                n_x_lines,
+                dk_src_x,
+                g_main,
+            )
+            _add(
+                "Đà kiềng",
+                f"Đà kiềng phương X ({tie_beam_b_mm}×{tie_beam_h_mm})",
+                "Thép đai đà kiềng (Ø8a150)",
+                8,
+                "STIRRUP_135",
+                {"a": max(100, tie_beam_b_mm - 50), "b": max(150, tie_beam_h_mm - 50)},
+                int(math.ceil(w_tot_mm / 150.0)) + 1,
+                n_x_lines,
+                dk_src_x,
+                g_stir,
+            )
+        if l_tot_mm > 0 and n_y_lines > 0 and info.soil.foundation_type != "Móng băng":
+            _add(
+                "Đà kiềng",
+                f"Đà kiềng phương Y ({tie_beam_b_mm}×{tie_beam_h_mm})",
+                f"Thép dọc trên/dưới ({dk_cnt_y}Ø{dk_d_y})",
+                dk_d_y,
+                "U_HOOK_2",
+                {"a": l_tot_mm + 200, "b": dk_hook, "c": dk_hook},
+                dk_cnt_y,
+                n_y_lines,
+                dk_src_y,
+                g_main,
+            )
+            _add(
+                "Đà kiềng",
+                f"Đà kiềng phương Y ({tie_beam_b_mm}×{tie_beam_h_mm})",
+                "Thép đai đà kiềng (Ø8a150)",
+                8,
+                "STIRRUP_135",
+                {"a": max(100, tie_beam_b_mm - 50), "b": max(150, tie_beam_h_mm - 50)},
+                int(math.ceil(l_tot_mm / 150.0)) + 1,
+                n_y_lines,
+                "🤖 Mặc định",
+                g_stir,
+            )
 
     # ==========================================================================
     # 3. CỘT KHUNG (THEO TỪNG ĐOẠN CỘT & TẦNG)
@@ -861,6 +937,47 @@ def generate_project_bbs_items(
                 src,
                 g_slab,
             )
+
+    # ==========================================================================
+    # 5b. SÀN TẦNG 1 (CỐT ±0.000 — CHỊU LỰC TRÊN ĐÀ KIỀNG HOẶC NỀN CẤU TẠO)
+    # ==========================================================================
+    try:
+        from core.boq.concrete_boq import get_ground_slab_boq_details
+        from ui.components.p1_ground_slab import get_or_sync_ground_slab
+
+        _gslab_det = get_ground_slab_boq_details(info)
+        if _gslab_det.get("has_ground_slab") and _gslab_det.get("has_concrete") and float(_gslab_det.get("area_m2", 0.0) or 0.0) > 0.1:
+            _gcfg_bbs = get_or_sync_ground_slab(info)
+            _is_g_struct = bool(_gslab_det.get("is_structural", False))
+            _g_cnt = 0
+            for _ix, _lx_m in enumerate(info.grid.x_spans_m):
+                for _iy, _ly_m in enumerate(info.grid.y_spans_m):
+                    _kb = f"{_ix}-{_iy}"
+                    _md = _gcfg_bbs["bay_modes"].get(_kb, "Sàn chính")
+                    if _md == "Trống":
+                        continue
+                    _g_cnt += 1
+                    _hs_g = max(80, int(_gcfg_bbs["bay_thickness_mm"].get(_kb, 100) or 100))
+                    _lx_mm = int(round(float(_lx_m) * 1000))
+                    _ly_mm = int(round(float(_ly_m) * 1000))
+                    _leg_g = max(60, _hs_g - 35)
+                    _el_g = f"S1-{_g_cnt} (Sàn Tầng 1 ±0.00)"
+                    if _is_g_struct:
+                        # Sàn BTCT chịu lực trên đà kiềng: 2 lớp Ø10a150 cả 2 phương (khớp 100% rebar_boq.py)
+                        _nx_g = int(math.ceil(_ly_mm / 150.0)) + 1
+                        _ny_g = int(math.ceil(_lx_mm / 150.0)) + 1
+                        _add("Bản sàn", _el_g, "Thép lớp dưới phương X (Ø10a150)", 10, "U_HOOK_2", {"a": _lx_mm + 150, "b": _leg_g, "c": _leg_g}, _nx_g, 1, "🤖 Mặc định", g_slab)
+                        _add("Bản sàn", _el_g, "Thép lớp dưới phương Y (Ø10a150)", 10, "U_HOOK_2", {"a": _ly_mm + 150, "b": _leg_g, "c": _leg_g}, _ny_g, 1, "🤖 Mặc định", g_slab)
+                        _add("Bản sàn", _el_g, "Thép lớp trên phương X (Ø10a150)", 10, "U_TOP_CAP", {"a": _lx_mm + 150, "b": _leg_g, "c": _leg_g}, _nx_g, 1, "🤖 Mặc định", g_slab)
+                        _add("Bản sàn", _el_g, "Thép lớp trên phương Y (Ø10a150)", 10, "U_TOP_CAP", {"a": _ly_mm + 150, "b": _leg_g, "c": _leg_g}, _ny_g, 1, "🤖 Mặc định", g_slab)
+                    else:
+                        # Sàn nền BTCT cấu tạo trên nền đầm chặt: 1 lớp Ø8a200 cả 2 phương
+                        _nx_g = int(math.ceil(_ly_mm / 200.0)) + 1
+                        _ny_g = int(math.ceil(_lx_mm / 200.0)) + 1
+                        _add("Bản sàn", _el_g, "Thép cấu tạo nền phương X (Ø8a200)", 8, "STRAIGHT", {"a": _lx_mm + 100}, _nx_g, 1, "🤖 Mặc định", g_stir)
+                        _add("Bản sàn", _el_g, "Thép cấu tạo nền phương Y (Ø8a200)", 8, "STRAIGHT", {"a": _ly_mm + 100}, _ny_g, 1, "🤖 Mặc định", g_stir)
+    except Exception:
+        pass
 
     # ==========================================================================
     # 6. CẦU THANG BỘ (5 DẠNG) & DẦM CHIẾU NGHỈ

@@ -1,0 +1,1370 @@
+"""Fragment không gian nhập liệu hợp nhất Bước 1 (Thông số, Vật liệu, Lưới trục, Dầm–Sàn, Móng)."""
+
+import copy
+import hashlib
+import json
+from typing import Any, Dict, List, Tuple
+
+import pandas as pd
+import streamlit as st
+from ui.components.model_3d_viewer import render_building_3d_inline
+from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
+
+from core.design.preliminary_sizing import (
+    DetailedPreliminaryElement,
+    apply_detailed_preliminary_to_project,
+)
+from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
+from models.project_model import (
+    get_story_slab_level_name,
+    BAY_MODES,
+    BEAM_TYPES,
+    STAIR_ANCHORS,
+    ProjectInfo,
+    StoryBeam,
+    generate_default_bay_modes,
+    generate_default_story_beams,
+    generate_default_walls,
+    make_column_axis_id,
+    make_slab_panel_id,
+)
+from ui.ui_helpers import (
+    compute_prelim_sync_state,
+    evaluate_size_status,
+    render_apply_sync_banner,
+    render_lazy_tab_bar,
+    render_zone_header,
+)
+from utils.calc_notes import build_preliminary_glossary_memo
+from utils.plotting import plot_story_framing_plan
+
+_fragment = getattr(st, "fragment", lambda fn: fn)
+_PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
+
+from ui.components.p1_geotech_foundation import _render_foundation_workspace
+from ui.components.p1_guides_materials import _render_k_factor_guide_body, _render_materials_section
+from ui.components.p1_prelim_helpers import _build_str_options, _el_matches_story, _get_cached_prelim_report, _invalidate_prelim_cache, _match_bay_prelim_el, _match_beam_prelim_el, _match_cant_prelim_el, _match_col_prelim_el, _parse_int_opt, _render_prelim_category_tab
+
+
+@_fragment
+def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List[Any]) -> None:
+    """
+    Tab gộp '⚙️ Thông số đầu vào':
+    1. Vật liệu & Cấp độ bền (thu gọn mặc định).
+    2. Bố trí Dầm – Sàn – Cột – Cầu thang & Sơ bộ Tiết diện + Mặt bằng 2D AutoCAD (hover xem thông số).
+    3. Phần Móng (Giải pháp, Thông số cọc, Sơ bộ Móng & Bản vẽ Mặt bằng Móng 2D tương tác).
+    4. Xác nhận Áp dụng đồng bộ toàn bộ cấu kiện (Sàn, Dầm, Cột, Móng — Tab 1 → Tab 6).
+    """
+    lrev: int = st.session_state.get("layout_rev", 0)
+
+    # 1. KHỐI VẬT LIỆU & CẤP ĐỘ BỀN (CÓ CHẾ ĐỘ THU GỌN)
+    mat_hdr = (
+        f"🧱 Vật liệu & Cấp độ bền (TCVN 5574:2018) — "
+        f"BT {info.materials.concrete_grade} • Thép chính {info.materials.main_rebar_grade} • "
+        f"Sàn {info.materials.slab_rebar_grade} • Đai {info.materials.stirrup_rebar_grade} "
+        f"(nhấn để mở / thu gọn)"
+    )
+    with st.expander(mat_hdr, expanded=False):
+        _render_materials_section(info, ver)
+
+    # 2. THANH 6 SUB-TAB TUẦN TỰ (CÓ KHÓA NHẢY CÓC): CỘT -> DẦM -> SÀN -> CẦU THANG -> PHẦN NGẦM -> SƠ BỘ TOÀN NHÀ
+    from core.workflow_state import (
+        STEP1_INPUT_SUBTABS,
+        commit_node,
+        evaluate_node_status,
+        get_workflow_state,
+        is_node_confirmed,
+        is_p1_subtab_unlocked,
+    )
+    from ui.components.p1_layered_adapter import build_layered_plan_for_subtab, build_subtab_payload
+    from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar, render_design_feedback_banner
+
+    inject_workflow_css()
+    render_design_feedback_banner()
+
+    _wf_sub = get_workflow_state()
+    _forced_sub = st.session_state.pop("_p1_force_input_subtab", None)
+    if _forced_sub is not None:
+        _sub_alias = {
+            "column": "col",
+            "col": "col",
+            "beam": "beam",
+            "slab": "slab",
+            "stair": "stair",
+            "foundation": "substructure",
+            "substructure": "substructure",
+            "all": "overview_3d",
+            "overview_3d": "overview_3d",
+        }
+        _tgt_sub = _sub_alias.get(str(_forced_sub), "col")
+        if is_p1_subtab_unlocked(_tgt_sub):
+            _wf_sub["active_p1_subtab"] = _tgt_sub
+
+    # Đảm bảo không bao giờ đứng ở sub-tab đang bị khóa
+    if not is_p1_subtab_unlocked(_wf_sub.get("active_p1_subtab", "col")):
+        _wf_sub["active_p1_subtab"] = "col"
+
+    _sub_icons = {
+        "col": "🏛️ Cột",
+        "beam": "➖ Dầm",
+        "slab": "🟦 Sàn",
+        "stair": "🪜 Cầu thang",
+        "substructure": "⚓ Phần ngầm",
+        "overview_3d": "📋 Sơ bộ toàn nhà",
+    }
+    def _cb_select_p1_subtab(_target_sid: str) -> None:
+        _w = get_workflow_state()
+        if is_p1_subtab_unlocked(_target_sid):
+            _w["active_p1_subtab"] = _target_sid
+
+    _sub_cols = st.columns(len(STEP1_INPUT_SUBTABS), gap="small")
+    for _si, (_scol, (_sid, _)) in enumerate(zip(_sub_cols, STEP1_INPUT_SUBTABS), start=1):
+        _s_unl = is_p1_subtab_unlocked(_sid)
+        _s_done = is_node_confirmed(f"step1_{_sid}")
+        _s_act = _wf_sub["active_p1_subtab"] == _sid
+        with _scol:
+            if _s_act:
+                _s_cls, _s_pref = "ng-tab-active", f"{_si}. "
+            elif _s_done:
+                _s_cls, _s_pref = "ng-tab-done", "✓ "
+            elif not _s_unl:
+                _s_cls, _s_pref = "ng-tab-locked", "🔒 "
+            else:
+                _s_cls, _s_pref = "ng-tab-done", f"{_si}. "
+            st.markdown(f'<span class="{_s_cls}" style="display:none"></span>', unsafe_allow_html=True)
+            st.button(
+                f"{_s_pref}{_sub_icons[_sid]}",
+                key=f"p1_seq_sub_{_sid}_{ver}",
+                disabled=not _s_unl,
+                use_container_width=True,
+                help=(
+                    f"Mở mục {_sub_icons[_sid]}"
+                    if _s_unl
+                    else "Bị khóa — Hãy nhấn nút Xác nhận ở mục trước đó trước khi đi tiếp."
+                ),
+                on_click=_cb_select_p1_subtab,
+                args=(_sid,),
+            )
+
+    active_sub_id = str(_wf_sub["active_p1_subtab"])
+
+    # Trạng thái xác nhận dựng 3D ở tab "6. Sơ bộ toàn nhà" (mặc định tắt để nhẹ máy & mượt khi chuyển tab)
+    _ov_3d_flag_key = f"p1_ov_confirm_3d_{ver}"
+    _ov_3d_run_key = f"p1_ov_confirm_3d_run_{ver}"
+    _cur_run_id_3d = int(st.session_state.get("_render_run_id", 0))
+    if active_sub_id != "overview_3d":
+        st.session_state[_ov_3d_flag_key] = False
+        st.session_state.pop(_ov_3d_run_key, None)
+    else:
+        _last_run_id_3d = int(st.session_state.get(_ov_3d_run_key, 0))
+        if (
+            st.session_state.get(_ov_3d_flag_key, False)
+            and _cur_run_id_3d > 0
+            and _last_run_id_3d > 0
+            and (_cur_run_id_3d - _last_run_id_3d) > 1
+        ):
+            st.session_state[_ov_3d_flag_key] = False
+        if st.session_state.get(_ov_3d_flag_key, False) and _cur_run_id_3d > 0:
+            st.session_state[_ov_3d_run_key] = _cur_run_id_3d
+
+    # Giữ tương thích với các điều kiện so sánh cũ bên dưới
+    story_names = [s.name for s in info.stories]
+    _forced_st = st.session_state.pop("_p1_force_story_idx", None)
+
+    # Bộ chọn tầng / đợt cột RIÊNG cho từng tab (Cột, Dầm, Sàn, Cầu thang)
+    # Riêng Tab Sàn gồm đầy đủ: Sàn Tầng 1 (-1), Sàn Tầng 2 (0), Sàn Tầng 3 (1), ..., Sàn Tầng Mái (N-1)
+    from ui.components.p1_ground_slab import (
+        calc_ground_slab_stats,
+        get_or_sync_ground_slab,
+        plot_ground_slab_plan_2d,
+        render_ground_slab_editor,
+    )
+
+    def _fmt_slab_floor_name(idx_val: int) -> str:
+        if idx_val == -1:
+            return "Sàn Tầng 1"
+        return f"Sàn {get_story_slab_level_name(info.stories, idx_val)}"
+
+    _per_tab_story_key = f"p1_story_sel_{active_sub_id}_{ver}"
+    _valid_opts = ([-1] + list(range(len(story_names)))) if active_sub_id == "slab" else list(range(len(story_names)))
+    if _forced_st is not None and int(_forced_st) in _valid_opts:
+        st.session_state[_per_tab_story_key] = int(_forced_st)
+    elif _per_tab_story_key not in st.session_state or int(st.session_state[_per_tab_story_key]) not in _valid_opts:
+        st.session_state[_per_tab_story_key] = _valid_opts[0]
+
+    k_ecc = float(st.session_state.get("prelim_k_ecc", 1.25))
+    is_ground_floor_slab = False
+
+    if active_sub_id in ("col", "beam", "slab", "stair"):
+        _sel_bar = st.columns([1.45, 1.05, 0.75, 1.35, 0.45] if active_sub_id == "col" else [1.65, 1.25, 0.85], gap="small")
+        with _sel_bar[0]:
+            if active_sub_id == "col":
+                _sel_lbl = "✍️ Chọn đợt cột thiết kế:"
+                _fmt_fn = lambda i: f"Đợt cột {story_names[i]} (H={info.stories[i].height_m}m)"
+            elif active_sub_id == "beam":
+                _sel_lbl = "✍️ Chọn tầng thiết kế Dầm (Tầng 2 → Tầng Mái):"
+                _fmt_fn = lambda i: f"Dầm {get_story_slab_level_name(info.stories, i)}"
+            elif active_sub_id == "slab":
+                _sel_lbl = "✍️ Chọn tầng thiết kế Sàn (Sàn Tầng 1 → Sàn Tầng Mái):"
+                _fmt_fn = _fmt_slab_floor_name
+            else:
+                _sel_lbl = "✍️ Chọn tầng xem mặt bằng Cầu thang:"
+                _fmt_fn = lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)}"
+
+            raw_tab_sel = int(
+                st.selectbox(
+                    _sel_lbl,
+                    _valid_opts,
+                    format_func=_fmt_fn,
+                    key=_per_tab_story_key,
+                )
+            )
+        is_ground_floor_slab = (active_sub_id == "slab" and raw_tab_sel == -1)
+        sel_s_idx = 0 if is_ground_floor_slab else raw_tab_sel
+        story = info.stories[sel_s_idx]
+        slab_lvl_lbl = "Sàn Tầng 1" if is_ground_floor_slab else _fmt_slab_floor_name(sel_s_idx)
+
+        with _sel_bar[1]:
+            copy_src_opts = [i for i in _valid_opts if i != raw_tab_sel]
+            src_idx = (
+                st.selectbox(
+                    "✍️ Chép thông số từ tầng:",
+                    copy_src_opts,
+                    format_func=_fmt_fn,
+                    key=f"copy_src_{active_sub_id}_{ver}_{raw_tab_sel}",
+                )
+                if copy_src_opts
+                else None
+            )
+        with _sel_bar[2]:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            bc_a, bc_b = st.columns(2, gap="small")
+            with bc_a:
+                if src_idx is not None and st.button("📋", help="Chép cấu kiện từ tầng đã chọn sang tầng này", use_container_width=True, key=f"btn_copy_{active_sub_id}_{ver}_{raw_tab_sel}"):
+                    if active_sub_id == "slab" and is_ground_floor_slab:
+                        # Chép từ tầng trên (0..N-1) xuống Sàn Tầng 1
+                        gcfg = get_or_sync_ground_slab(info)
+                        src_s = info.stories[src_idx]
+                        for kb, h_v in src_s.bay_thickness_mm.items():
+                            if kb in gcfg["bay_thickness_mm"]:
+                                gcfg["bay_thickness_mm"][kb] = int(h_v)
+                        for kb, m_v in src_s.bay_modes.items():
+                            if kb in gcfg["bay_modes"]:
+                                gcfg["bay_modes"][kb] = "Trống" if m_v == "Trống" else "Sàn chính"
+                        st.session_state[f"gslab_ed_rev_{ver}"] = int(st.session_state.get(f"gslab_ed_rev_{ver}", 0)) + 1
+                        st.session_state.tab4_flash = f"Đã chép thông số từ {_fmt_slab_floor_name(src_idx)} sang Sàn Tầng 1."
+                    elif active_sub_id == "slab" and src_idx == -1:
+                        # Chép từ Sàn Tầng 1 lên tầng trên
+                        gcfg = get_or_sync_ground_slab(info)
+                        for kb, h_v in gcfg["bay_thickness_mm"].items():
+                            if kb in story.bay_thickness_mm:
+                                story.bay_thickness_mm[kb] = int(h_v)
+                        for kb, m_v in gcfg["bay_modes"].items():
+                            if kb in story.bay_modes:
+                                story.bay_modes[kb] = "Trống" if m_v == "Trống" else "Sàn chính"
+                        st.session_state.tab4_flash = f"Đã chép thông số từ Sàn Tầng 1 sang {slab_lvl_lbl}."
+                    else:
+                        src_s = info.stories[src_idx]
+                        if active_sub_id == "col":
+                            story.column_sections = copy.deepcopy(src_s.column_sections)
+                        elif active_sub_id == "beam":
+                            story.beams = copy.deepcopy(src_s.beams)
+                        elif active_sub_id == "slab":
+                            story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                            story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
+                            story.bay_loads = copy.deepcopy(src_s.bay_loads)
+                            story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
+                            story.front_cantilever_m = src_s.front_cantilever_m
+                            story.rear_cantilever_m = src_s.rear_cantilever_m
+                            story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
+                            story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
+                        else:
+                            story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                            story.beams = copy.deepcopy(src_s.beams)
+                        st.session_state.tab4_flash = f"Đã chép thông số từ {_fmt_fn(src_idx)} sang {_fmt_fn(raw_tab_sel)}."
+                    info.ensure_story_layouts()
+                    _invalidate_prelim_cache()
+                    st.session_state.layout_rev = lrev + 1
+                    st.rerun()
+            with bc_b:
+                if st.button("🔄", help="Khôi phục mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_{active_sub_id}_{ver}_{raw_tab_sel}"):
+                    if active_sub_id == "slab" and is_ground_floor_slab:
+                        gcfg = get_or_sync_ground_slab(info)
+                        for kb in list(gcfg["bay_modes"].keys()):
+                            gcfg["bay_modes"][kb] = "Sàn chính"
+                            gcfg["bay_thickness_mm"][kb] = 100
+                        st.session_state[f"gslab_ed_rev_{ver}"] = int(st.session_state.get(f"gslab_ed_rev_{ver}", 0)) + 1
+                    else:
+                        preset = "roof" if story.is_roof else "typical"
+                        if active_sub_id == "beam":
+                            story.beams = generate_default_story_beams(info.grid, info.preliminary)
+                        elif active_sub_id == "slab":
+                            story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
+                            story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                        else:
+                            story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
+                            story.bay_thickness_mm = {k: int(info.preliminary.slab_h_mm) for k in story.bay_modes}
+                            story.beams = generate_default_story_beams(info.grid, info.preliminary)
+                            story.walls = generate_default_walls(info.grid, preset=preset)
+                    info.ensure_story_layouts()
+                    _invalidate_prelim_cache()
+                    st.session_state.layout_rev = lrev + 1
+                    st.rerun()
+
+        if active_sub_id == "col":
+            with _sel_bar[3]:
+                k_ecc = st.slider(
+                    "✍️ Hệ số k sơ bộ cột (giữa 1.15 • biên 1.25 • góc 1.4)",
+                    1.10,
+                    1.65,
+                    float(st.session_state.get("prelim_k_ecc", 1.25)),
+                    0.05,
+                    key=f"prelim_k_slider_{ver}",
+                )
+                st.session_state.prelim_k_ecc = k_ecc
+            with _sel_bar[4]:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                _pop = getattr(st, "popover", None)
+                if _pop is not None:
+                    with _pop("📖", help="Thuyết minh chọn hệ số lệch tâm sơ bộ cột k (TCVN 5574 & 9386)", use_container_width=True):
+                        _render_k_factor_guide_body(k_ecc)
+    else:
+        sel_s_idx = 0
+        story = info.stories[0]
+        slab_lvl_lbl = get_story_slab_level_name(info.stories, 0)
+
+    is_ground_dk_level = False
+
+    t4_msg = st.session_state.pop("tab4_flash", None)
+    if t4_msg:
+        st.success(t4_msg)
+
+    # 3. TÍNH & CACHE BÁO CÁO SƠ BỘ TIẾT DIỆN + BẢN NHÁP DRAFT
+    prelim_report = _get_cached_prelim_report(info, layers, k_ecc)
+    sug = prelim_report.suggested_config
+    all_detailed = prelim_report.detailed_elements
+
+    if "prelim_reset_rev" not in st.session_state:
+        st.session_state.prelim_reset_rev = 0
+    if "prelim_draft_selections" not in st.session_state:
+        st.session_state.prelim_draft_selections = {}
+    if "prelim_applied_snapshot" not in st.session_state:
+        st.session_state.prelim_applied_snapshot = None
+    if st.session_state.get("prelim_snapshot_ver") != ver:
+        st.session_state.prelim_snapshot_ver = ver
+        st.session_state.prelim_applied_snapshot = None
+
+    draft: Dict[str, Tuple[int, int]] = st.session_state.prelim_draft_selections
+    if st.session_state.get("last_prelim_k_ecc") != k_ecc:
+        st.session_state.last_prelim_k_ecc = k_ecc
+        st.session_state.prelim_custom_applied = False
+        st.session_state.prelim_applied_snapshot = None
+        draft.clear()
+        for el in all_detailed:
+            draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
+        st.session_state.prelim_reset_rev += 1
+
+    cur_uids = {el.uid for el in all_detailed}
+    for stale_uid in list(draft.keys()):
+        if stale_uid not in cur_uids:
+            del draft[stale_uid]
+
+    use_current_model = bool(st.session_state.get("prelim_custom_applied", False))
+    for el in all_detailed:
+        if el.uid not in draft:
+            draft[el.uid] = (int(el.cur_b_mm), int(el.cur_h_mm)) if use_current_model else (int(el.rec_b_mm), int(el.rec_h_mm))
+
+    prev_rev = st.session_state.prelim_reset_rev
+
+    slab_els = [el for el in all_detailed if el.category == "Sàn & Ban công"]
+    beam_els = [el for el in all_detailed if el.category == "Dầm"]
+    col_els = [el for el in all_detailed if el.category == "Cột"]
+    fnd_els = [el for el in all_detailed if el.category == "Móng"]
+
+    story_slab_els = [el for el in slab_els if _el_matches_story(el, sel_s_idx, story)]
+    story_beam_els = [el for el in beam_els if _el_matches_story(el, sel_s_idx, story)]
+    story_col_els = [el for el in col_els if _el_matches_story(el, sel_s_idx, story)]
+
+    # Ánh xạ tương thích để khối editor bên dưới chạy đúng từng nhánh
+    sub_opts = ["beam", "slab", "col", "stair", "substructure", "overview_3d"]
+    active_sub = active_sub_id
+
+    any_draft_changed = False
+    plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+    show_beam_lbl = bool(st.session_state.get(f"sh_bl_{ver}", True))
+
+    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB PHẦN NGẦM (MÓNG — GIẰNG MÓNG THEO CẶP — ĐÀ KIỀNG CAD TCVN) ---
+    if active_sub == "substructure":
+        any_draft_changed = _render_foundation_workspace(info, ver, fnd_els, draft, prev_rev)
+
+    # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
+    else:
+
+        bay_choices = []
+        for ix, lx in enumerate(info.grid.x_spans_m):
+            for iy, ly in enumerate(info.grid.y_spans_m):
+                lbl_bay = (
+                    f"Ô ({info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}) × "
+                    f"({info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}) [{lx:.1f}×{ly:.1f}m]"
+                )
+                bay_choices.append((ix, iy, lbl_bay))
+
+        edit_col, plot_col = st.columns([1.22, 1.12], gap="medium")
+
+        with edit_col:
+            from ui.components.p1_prelim_guides import render_subtab_header_with_guide
+
+            _sub_hdr_titles = {
+                "col": f"Thiết lập & Chọn Sơ bộ Tiết diện Cột — Đợt cột {story.name} (rê chuột lên bản vẽ để xem thông số)",
+                "beam": f"Thiết lập & Chọn Sơ bộ Tiết diện Dầm — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
+                "slab": f"Thiết lập & Chọn Sơ bộ Bề dày Sàn — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
+                "stair": f"Thiết lập Ô Cầu thang — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
+                "overview_3d": "Tổng hợp Sơ bộ Tiết diện Toàn công trình",
+            }
+            render_subtab_header_with_guide(
+                title=_sub_hdr_titles.get(active_sub_id, f"Thiết lập & Chọn Sơ bộ Tiết diện — {slab_lvl_lbl}"),
+                guide_kind=active_sub_id,
+                ver=ver,
+            )
+
+            # --- SUB 1: DẦM ---
+            if active_sub == sub_opts[0]:
+                b_match_map: Dict[str, DetailedPreliminaryElement | None] = {
+                    b.beam_id: _match_beam_prelim_el(b, sel_s_idx, story, story_beam_els) for b in story.beams
+                }
+                extra_b = [int(b.b_mm) for b in story.beams] + [el.rec_b_mm for el in story_beam_els] + [draft[el.uid][0] for el in story_beam_els]
+                extra_h = [int(b.h_mm) for b in story.beams] + [el.rec_h_mm for el in story_beam_els] + [draft[el.uid][1] for el in story_beam_els]
+                b_opts = _build_str_options([150, 180, 200, 220, 250, 300, 350, 400], extra_b)
+                h_opts = _build_str_options([200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800], extra_h)
+
+                with st.expander("⚡ Gán nhanh tiết diện Dầm tầng này", expanded=False):
+                    gb1, gb2, gb3, gb4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
+                    def_b = str(sug.main_beam_b_mm) if str(sug.main_beam_b_mm) in b_opts else b_opts[0]
+                    def_h = str(sug.main_beam_h_mm) if str(sug.main_beam_h_mm) in h_opts else h_opts[0]
+                    with gb1:
+                        qb_b = st.selectbox("b (mm)", b_opts, index=b_opts.index(def_b), key=f"qb_b_{ver}_{sel_s_idx}")
+                    with gb2:
+                        qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}")
+                    with gb3:
+                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if st.button("⚡ Gán dầm tầng này", use_container_width=True, key=f"qb_ap_{ver}_{sel_s_idx}"):
+                            for el in story_beam_els:
+                                draft[el.uid] = (int(qb_b), int(qb_h))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+                    with gb4:
+                        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if st.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qb_rs_{ver}_{sel_s_idx}"):
+                            for el in story_beam_els:
+                                draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+
+                rows_bm = []
+                for b in story.beams:
+                    el = b_match_map[b.beam_id]
+                    ch_b, ch_h = draft[el.uid] if el is not None else (int(b.b_mm), int(b.h_mm))
+                    rec_lbl = el.rec_label if el is not None else "—"
+                    st_txt = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode="section") if el is not None else ("Đang tắt" if not b.active else "Tùy chọn")
+                    rows_bm.append(
+                        {
+                            "✍️ Ký hiệu": b.label,
+                            "🤖 ID": b.beam_id,
+                            "✍️ Loại": b.beam_type,
+                            "🤖 L(m)": b.length_m,
+                            "🤖 Đề xuất": rec_lbl,
+                            "✍️ b(mm)": str(ch_b),
+                            "✍️ h(mm)": str(ch_h),
+                            "🤖 Đ/C": st_txt,
+                            "✍️ Bật": b.active,
+                        }
+                    )
+
+                edited_beams = st.data_editor(
+                    pd.DataFrame(rows_bm),
+                    use_container_width=True,
+                    hide_index=True,
+                    disabled=["🤖 ID", "🤖 L(m)", "🤖 Đề xuất", "🤖 Đ/C"],
+                    column_config={
+                        "✍️ Loại": st.column_config.SelectboxColumn(options=BEAM_TYPES),
+                        "✍️ b(mm)": st.column_config.SelectboxColumn(options=b_opts, required=True),
+                        "✍️ h(mm)": st.column_config.SelectboxColumn(options=h_opts, required=True),
+                    },
+                    key=f"uni_beams_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
+                )
+                b_by_id = {b.beam_id: b for b in story.beams}
+                struct_changed = False
+                for _, row in edited_beams.iterrows():
+                    bid = str(row["🤖 ID"])
+                    bm = b_by_id.get(bid)
+                    if bm is None:
+                        continue
+                    new_lbl = str(row["✍️ Ký hiệu"]).strip() or bm.label
+                    new_tp = str(row["✍️ Loại"])
+                    new_act = bool(row["✍️ Bật"])
+                    if new_lbl != bm.label or new_tp != bm.beam_type or new_act != bm.active:
+                        bm.label, bm.beam_type, bm.active = new_lbl, new_tp, new_act
+                        struct_changed = True
+                    el = b_match_map.get(bid)
+                    if el is not None:
+                        old_b, old_h = draft[el.uid]
+                        nb = _parse_int_opt(row["✍️ b(mm)"], old_b)
+                        nh = _parse_int_opt(row["✍️ h(mm)"], old_h)
+                        if nb != old_b or nh != old_h:
+                            draft[el.uid] = (nb, nh)
+                            any_draft_changed = True
+                    else:
+                        bm.b_mm = _parse_int_opt(row["✍️ b(mm)"], bm.b_mm)
+                        bm.h_mm = _parse_int_opt(row["✍️ h(mm)"], bm.h_mm)
+                if struct_changed:
+                    _invalidate_prelim_cache()
+
+                with st.expander("➕ Thêm / Xóa Dầm phụ trên tầng này", expanded=False):
+                    sb1, sb2 = st.columns(2, gap="small")
+                    with sb1:
+                        sel_bay_i = st.selectbox("✍️ Ô sàn đặt dầm phụ:", range(len(bay_choices)), format_func=lambda i: bay_choices[i][2], key=f"sb_bay_{ver}_{sel_s_idx}")
+                        sb_dir = st.radio("✍️ Phương:", ["X", "Y"], horizontal=True, format_func=lambda d: "Ngang X" if d == "X" else "Dọc Y", key=f"sb_dir_{ver}_{sel_s_idx}")
+                    b_ix, b_iy, _ = bay_choices[sel_bay_i]
+                    span_perp = info.grid.y_spans_m[b_iy] if sb_dir == "X" else info.grid.x_spans_m[b_ix]
+                    with sb2:
+                        sb_offset = st.number_input(f"✍️ Cách mép đầu ô (m, ≤ {max(0.4, span_perp - 0.3):.1f})", 0.3, max(0.4, round(span_perp - 0.3, 2)), round(span_perp / 2.0, 2), 0.1, key=f"sb_off_{ver}_{sel_s_idx}_{b_ix}_{b_iy}_{sb_dir}")
+                        sz1, sz2 = st.columns(2, gap="small")
+                        sb_b = sz1.selectbox("b phụ", [150, 200, 220, 250], index=1, key=f"sb_b_{ver}_{sel_s_idx}")
+                        sb_h = sz2.selectbox("h phụ", [250, 300, 350, 400], index=1, key=f"sb_h_{ver}_{sel_s_idx}")
+                    a_dp1, a_dp2 = st.columns(2, gap="small")
+                    with a_dp1:
+                        if st.button("➕ Thêm Dầm phụ", type="primary", use_container_width=True, key=f"btn_add_dp_{ver}_{sel_s_idx}"):
+                            xs, ys = info.grid.x_coords_m, info.grid.y_coords_m
+                            if sb_dir == "X":
+                                x1, y1, x2, y2 = xs[b_ix], round(ys[b_iy] + sb_offset, 3), xs[b_ix + 1], round(ys[b_iy] + sb_offset, 3)
+                            else:
+                                x1, y1, x2, y2 = round(xs[b_ix] + sb_offset, 3), ys[b_iy], round(xs[b_ix] + sb_offset, 3), ys[b_iy + 1]
+                            sec_count = sum(1 for b in story.beams if b.is_secondary) + 1
+                            story.beams.append(
+                                StoryBeam(
+                                    beam_id=f"DP-{sel_s_idx}-{sec_count}-{lrev}",
+                                    label=f"DP{sec_count}",
+                                    beam_type="Dầm phụ",
+                                    x1_m=x1, y1_m=y1, x2_m=x2, y2_m=y2,
+                                    b_mm=int(sb_b), h_mm=int(sb_h),
+                                    active=True, is_secondary=True,
+                                )
+                            )
+                            info.ensure_story_layouts()
+                            _invalidate_prelim_cache()
+                            st.session_state.layout_rev = lrev + 1
+                            st.rerun()
+                    sec_list = [b for b in story.beams if b.is_secondary]
+                    with a_dp2:
+                        if sec_list and st.button("🗑️ Xóa dầm phụ gần nhất", use_container_width=True, key=f"btn_del_dp_{ver}_{sel_s_idx}"):
+                            last_id = sec_list[-1].beam_id
+                            story.beams = [b for b in story.beams if b.beam_id != last_id]
+                            info.ensure_story_layouts()
+                            _invalidate_prelim_cache()
+                            st.session_state.layout_rev = lrev + 1
+                            st.rerun()
+
+            # --- SUB 2: SÀN (SÀN TẦNG 1 -> SÀN TẦNG MÁI) ---
+            elif active_sub == sub_opts[1] and is_ground_floor_slab:
+                render_ground_slab_editor(info, ver)
+            elif active_sub == sub_opts[1]:
+                h_slab_opts = _build_str_options(
+                    [80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250],
+                    [el.rec_h_mm for el in story_slab_els] + [draft[el.uid][1] for el in story_slab_els],
+                )
+
+                with st.expander("⚡ Gán nhanh chiều dày cho tất cả ô sàn tầng này", expanded=False):
+                    qs1, qs2, qs3 = st.columns([1.0, 1.3, 1.3], gap="small")
+                    def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
+                    qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}")
+                    qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    if qs2.button("⚡ Gán sàn tầng này", use_container_width=True, key=f"qs_ap_{ver}_{sel_s_idx}"):
+                        for el in story_slab_els:
+                            draft[el.uid] = (0, int(qs_h))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
+                    qs3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    if qs3.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qs_rs_{ver}_{sel_s_idx}"):
+                        for el in story_slab_els:
+                            draft[el.uid] = (0, int(el.rec_h_mm))
+                        st.session_state.prelim_reset_rev += 1
+                        st.rerun()
+
+                st.markdown(f"**1. Ban công / Ô văng — {slab_lvl_lbl}**")
+                bc1, bc2 = st.columns(2, gap="small")
+                for col_bc, side, lbl_bc, attr_m, attr_h in (
+                    (bc1, "front", "BC mặt tiền (trục A)", "front_cantilever_m", "front_cantilever_h_mm"),
+                    (bc2, "rear", "BC mặt hậu (trục cuối)", "rear_cantilever_m", "rear_cantilever_h_mm"),
+                ):
+                    with col_bc:
+                        old_m = float(getattr(story, attr_m))
+                        new_m = st.number_input(f"✍️ {lbl_bc} (m)", 0.0, 2.5, old_m, 0.1, key=f"uni_{side}_m_{ver}_{sel_s_idx}_{lrev}")
+                        if abs(new_m - old_m) > 1e-4:
+                            setattr(story, attr_m, float(new_m))
+                            _invalidate_prelim_cache()
+                            st.rerun()
+                        if new_m > 0:
+                            el_c = _match_cant_prelim_el(side, story_slab_els)
+                            cur_h = draft[el_c.uid][1] if el_c is not None else int(getattr(story, attr_h))
+                            rec_hint = f" (ĐX: {el_c.rec_h_mm})" if el_c is not None else ""
+                            h_sel = st.selectbox(
+                                f"✍️ Dày h{rec_hint}",
+                                h_slab_opts,
+                                index=h_slab_opts.index(str(cur_h)) if str(cur_h) in h_slab_opts else 0,
+                                key=f"uni_{side}_h_{ver}_{sel_s_idx}_{prev_rev}",
+                            )
+                            if int(h_sel) != cur_h:
+                                if el_c is not None:
+                                    draft[el_c.uid] = (0, int(h_sel))
+                                    any_draft_changed = True
+                                else:
+                                    setattr(story, attr_h, int(h_sel))
+
+                st.markdown(f"**2. Ô Sàn mặt bằng — {slab_lvl_lbl} (chọn trạng thái & dày sơ bộ h)**")
+                bay_rows = []
+                bay_el_map: Dict[str, DetailedPreliminaryElement | None] = {}
+                main_c, roof_c = 0, 0
+                for ix, lx in enumerate(info.grid.x_spans_m):
+                    x_pair = f"{info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}"
+                    for iy, ly in enumerate(info.grid.y_spans_m):
+                        y_pair = f"{info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}"
+                        k_b = f"{ix}-{iy}"
+                        mode_b = info.get_bay_mode(story, ix, iy)
+                        if mode_b == "Sân thượng":
+                            roof_c += 1
+                            p_tag = make_slab_panel_id(mode_b, roof_c)
+                        elif mode_b not in ("Trống", "Cầu thang"):
+                            main_c += 1
+                            p_tag = make_slab_panel_id(mode_b, main_c)
+                        else:
+                            p_tag = mode_b
+                        el_b = _match_bay_prelim_el(k_b, p_tag, sel_s_idx, story_slab_els)
+                        bay_el_map[k_b] = el_b
+                        ch_h = draft[el_b.uid][1] if el_b is not None else info.get_bay_thickness_mm(story, ix, iy)
+                        rec_lbl = el_b.rec_label if el_b is not None else "—"
+                        st_txt = evaluate_size_status(0, ch_h, 0, el_b.rec_h_mm, mode="slab") if el_b is not None else "—"
+                        bay_rows.append(
+                            {
+                                "🤖 Mã ô": k_b,
+                                "🤖 Trục / KT": f"({x_pair})×({y_pair}) {lx:.1f}×{ly:.1f}m",
+                                "✍️ Trạng thái": mode_b,
+                                "🤖 Đề xuất": rec_lbl,
+                                "✍️ Chọn h(mm)": str(ch_h),
+                                "🤖 Đ/C": st_txt,
+                            }
+                        )
+
+                edited_bays = st.data_editor(
+                    pd.DataFrame(bay_rows),
+                    use_container_width=True,
+                    hide_index=True,
+                    disabled=["🤖 Mã ô", "🤖 Trục / KT", "🤖 Đề xuất", "🤖 Đ/C"],
+                    column_config={
+                        "✍️ Trạng thái": st.column_config.SelectboxColumn(options=BAY_MODES),
+                        "✍️ Chọn h(mm)": st.column_config.SelectboxColumn(options=h_slab_opts, required=True),
+                    },
+                    key=f"uni_bays_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
+                )
+                mode_changed = False
+                for _, r in edited_bays.iterrows():
+                    k_bay = str(r["🤖 Mã ô"])
+                    new_mode = str(r["✍️ Trạng thái"])
+                    if story.bay_modes.get(k_bay) != new_mode:
+                        story.bay_modes[k_bay] = new_mode
+                        mode_changed = True
+                    el_b = bay_el_map.get(k_bay)
+                    nh = _parse_int_opt(r["✍️ Chọn h(mm)"], info.preliminary.slab_h_mm)
+                    if el_b is not None:
+                        if nh != draft[el_b.uid][1]:
+                            draft[el_b.uid] = (0, nh)
+                            any_draft_changed = True
+                    else:
+                        story.bay_thickness_mm[k_bay] = nh
+                if mode_changed:
+                    _invalidate_prelim_cache()
+                    st.rerun()
+
+
+            # --- SUB 3: CỘT ---
+            elif active_sub == sub_opts[2]:
+                extra_cb = [el.rec_b_mm for el in story_col_els] + [draft[el.uid][0] for el in story_col_els]
+                extra_ch = [el.rec_h_mm for el in story_col_els] + [draft[el.uid][1] for el in story_col_els]
+                cb_opts = _build_str_options([200, 220, 250, 300, 350, 400, 450, 500], extra_cb)
+                ch_opts = _build_str_options([200, 220, 250, 300, 350, 400, 450, 500, 600, 700], extra_ch)
+
+                col_rows = []
+                col_el_list: List[Tuple[str, DetailedPreliminaryElement]] = []
+                for xl in info.grid.x_labels:
+                    for yl in info.grid.y_labels:
+                        ax = make_column_axis_id(xl, yl)
+                        el_c = _match_col_prelim_el(ax, sel_s_idx, story_col_els)
+                        if el_c is None:
+                            continue
+                        col_el_list.append((ax, el_c))
+                        ch_b, ch_h = draft[el_c.uid]
+                        col_rows.append(
+                            {
+                                "🤖 Cột": el_c.element_id,
+                                "🤖 Trục": ax,
+                                "🤖 Loại / Tải": f"{el_c.sub_type} • {el_c.auto_input_summary}",
+                                "🤖 Đề xuất": el_c.rec_label,
+                                "✍️ b(mm)": str(ch_b),
+                                "✍️ h(mm)": str(ch_h),
+                                "🤖 Đ/C": evaluate_size_status(ch_b, ch_h, el_c.rec_b_mm, el_c.rec_h_mm, mode="section"),
+                            }
+                        )
+
+                if col_rows:
+                    with st.expander(f"⚡ Gán nhanh tiết diện cho {len(col_el_list)} cột của {story.name}", expanded=False):
+                        qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
+                        def_cb = str(sug.col_b_mm) if str(sug.col_b_mm) in cb_opts else cb_opts[0]
+                        def_ch = str(sug.col_h_mm) if str(sug.col_h_mm) in ch_opts else ch_opts[0]
+                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{sel_s_idx}")
+                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{sel_s_idx}")
+                        qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if qc3.button("⚡ Gán cột tầng này", use_container_width=True, key=f"qc_ap_{ver}_{sel_s_idx}"):
+                            for _, el_c in col_el_list:
+                                draft[el_c.uid] = (int(qc_b), int(qc_h))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+                        qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                        if qc4.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qc_rs_{ver}_{sel_s_idx}"):
+                            for _, el_c in col_el_list:
+                                draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
+                            st.session_state.prelim_reset_rev += 1
+                            st.rerun()
+
+                    edited_cols = st.data_editor(
+                        pd.DataFrame(col_rows),
+                        use_container_width=True,
+                        hide_index=True,
+                        disabled=["🤖 Cột", "🤖 Trục", "🤖 Loại / Tải", "🤖 Đề xuất", "🤖 Đ/C"],
+                        column_config={
+                            "✍️ b(mm)": st.column_config.SelectboxColumn(options=cb_opts, required=True),
+                            "✍️ h(mm)": st.column_config.SelectboxColumn(options=ch_opts, required=True),
+                        },
+                        key=f"uni_cols_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
+                    )
+                    for idx_r, (_, r) in enumerate(edited_cols.iterrows()):
+                        ax, el_c = col_el_list[idx_r]
+                        old_b, old_h = draft[el_c.uid]
+                        nb = _parse_int_opt(r["✍️ b(mm)"], old_b)
+                        nh = _parse_int_opt(r["✍️ h(mm)"], old_h)
+                        if nb != old_b or nh != old_h:
+                            draft[el_c.uid] = (nb, nh)
+                            any_draft_changed = True
+
+            # --- SUB 4: CẦU THANG (ĐA DẠNG 5 LOẠI & ĐỒNG BỘ 2 CHIỀU VỚI BƯỚC 4) ---
+            elif active_sub == sub_opts[3]:
+                sw = info.stairwell
+                p1_sw_rev = st.session_state.get("p1_sw_sync_rev", 0)
+                sw_before = (
+                    bool(sw.enabled),
+                    str(getattr(sw, "stair_type_code", "2_ve_chu_U")),
+                    int(sw.bay_ix),
+                    int(sw.bay_iy),
+                    bool(sw.full_bay),
+                    str(sw.span_direction),
+                    int(sw.start_story_index),
+                    int(sw.end_story_index),
+                    int(sw.num_steps),
+                    float(sw.tread_mm),
+                    int(sw.waist_mm),
+                    float(sw.flight_width_m),
+                    float(sw.landing_width_m),
+                    int(sw.landing_beam_h_mm),
+                    int(getattr(sw, "flight1_steps", 12)),
+                    int(getattr(sw, "middle_flight_steps", 3)),
+                )
+
+                sw.enabled = st.checkbox(
+                    "✍️ Bật Ô Cầu thang bộ đồng bộ toàn công trình (Bước 1 → Bước 5)",
+                    value=bool(sw.enabled),
+                    key=f"sw_en_{ver}_{p1_sw_rev}",
+                )
+
+                st_codes_p1 = list(STAIR_TYPE_OPTIONS.keys())
+                cur_stc_p1 = getattr(sw, "stair_type_code", "2_ve_chu_U")
+                if cur_stc_p1 not in st_codes_p1:
+                    cur_stc_p1 = "2_ve_chu_U"
+                sw.stair_type_code = st.selectbox(
+                    "✍️ Dạng cầu thang (nguồn duy nhất cho Mặt bằng CAD, Tải trọng & Thiết kế thép Bước 4):",
+                    st_codes_p1,
+                    index=st_codes_p1.index(cur_stc_p1),
+                    format_func=lambda k: STAIR_TYPE_OPTIONS[k],
+                    disabled=not sw.enabled,
+                    key=f"sw_type_p1_{ver}_{p1_sw_rev}",
+                )
+                no_dcn_p1 = sw.stair_type_code == "1_ve_thang"
+
+                cur_sw_bay_idx = next(
+                    (i for i, (ix, iy, _) in enumerate(bay_choices) if ix == sw.bay_ix and iy == sw.bay_iy),
+                    0,
+                )
+                sc1, sc2 = st.columns(2, gap="small")
+                with sc1:
+                    sel_sw_bay = st.selectbox("✍️ Ô lưới đặt cầu thang:", range(len(bay_choices)), index=cur_sw_bay_idx, format_func=lambda i: bay_choices[i][2], disabled=not sw.enabled, key=f"sw_bay_{ver}_{p1_sw_rev}")
+                    sw.bay_ix, sw.bay_iy, _ = bay_choices[sel_sw_bay]
+                    sw.full_bay = st.checkbox("✍️ Chiếm trọn ô lưới trục", value=bool(sw.full_bay), disabled=not sw.enabled, key=f"sw_full_{ver}_{p1_sw_rev}")
+                with sc2:
+                    sw.span_direction = st.radio("✍️ Phương vế thang:", ["Y", "X"], index=0 if str(sw.span_direction).upper() != "X" else 1, horizontal=True, format_func=lambda d: "Dọc Y" if d == "Y" else "Ngang X", disabled=not sw.enabled, key=f"sw_dir_{ver}_{p1_sw_rev}")
+                    n_st = len(info.stories)
+                    st_r1, st_r2 = st.columns(2, gap="small")
+                    sw.start_story_index = st_r1.selectbox("Từ tầng:", range(n_st), index=min(int(sw.start_story_index), n_st - 1), format_func=lambda i: info.stories[i].name, disabled=not sw.enabled, key=f"sw_st0_{ver}_{p1_sw_rev}")
+                    end_opts = list(range(sw.start_story_index, n_st))
+                    cur_end = max(sw.start_story_index, min(int(sw.end_story_index), n_st - 1))
+                    sw.end_story_index = st_r2.selectbox("Đến tầng:", end_opts, index=end_opts.index(cur_end), format_func=lambda i: info.stories[i].name, disabled=not sw.enabled, key=f"sw_st1_{ver}_{p1_sw_rev}")
+
+                bay_lx = info.grid.x_spans_m[sw.bay_ix]
+                bay_ly = info.grid.y_spans_m[sw.bay_iy]
+                if sw.enabled and not sw.full_bay:
+                    sd1, sd2, sd3 = st.columns(3, gap="small")
+                    sw.width_m = sd1.number_input(f"Rộng X (≤{bay_lx:.1f})", 0.8, max(0.9, float(bay_lx)), min(max(0.8, float(sw.width_m)), float(bay_lx)), 0.1, key=f"sw_w_{ver}_{p1_sw_rev}")
+                    sw.length_m = sd2.number_input(f"Dài Y (≤{bay_ly:.1f})", 0.8, max(0.9, float(bay_ly)), min(max(0.8, float(sw.length_m)), float(bay_ly)), 0.1, key=f"sw_l_{ver}_{p1_sw_rev}")
+                    anc_idx = STAIR_ANCHORS.index(sw.anchor) if sw.anchor in STAIR_ANCHORS else 0
+                    sw.anchor = sd3.selectbox("Neo về phía:", STAIR_ANCHORS, index=anc_idx, key=f"sw_anc_{ver}_{p1_sw_rev}")
+
+                sg1, sg2, sg3 = st.columns(3, gap="small")
+                with sg1:
+                    sw.num_steps = int(st.number_input("✍️ Số bậc/tầng", 13, 31, int(sw.num_steps), 2, disabled=not sw.enabled, key=f"sw_ns_{ver}_{p1_sw_rev}"))
+                    sw.flight_width_m = float(st.number_input("✍️ Rộng 1 vế (m)", 0.8, 1.8, float(sw.flight_width_m), 0.05, disabled=not sw.enabled, key=f"sw_fw_{ver}_{p1_sw_rev}"))
+                with sg2:
+                    sw.tread_mm = float(st.number_input("✍️ Mặt bậc (mm)", 220, 320, int(sw.tread_mm), 10, disabled=not sw.enabled, key=f"sw_tr_{ver}_{p1_sw_rev}"))
+                    sw.landing_width_m = float(st.number_input("✍️ Chiếu nghỉ (m)", 0.9, 2.2, min(2.2, max(0.9, float(sw.landing_width_m))), 0.05, disabled=(not sw.enabled or no_dcn_p1), key=f"sw_lw_{ver}_{p1_sw_rev}"))
+                with sg3:
+                    sw.waist_mm = int(st.number_input("✍️ Bản thang (mm)", 100, 220, min(220, max(100, int(sw.waist_mm))), 10, disabled=not sw.enabled, key=f"sw_hs_{ver}_{p1_sw_rev}"))
+                    dcn_opts = [250, 300, 350, 400]
+                    dcn_idx = dcn_opts.index(int(sw.landing_beam_h_mm)) if int(sw.landing_beam_h_mm) in dcn_opts else 1
+                    sw.landing_beam_h_mm = int(st.selectbox("✍️ Cao DCN (mm)", dcn_opts, index=dcn_idx, disabled=(not sw.enabled or no_dcn_p1), key=f"sw_dcnh_{ver}_{p1_sw_rev}"))
+
+                if sw.enabled and sw.stair_type_code == "2_ve_chu_L":
+                    max_f1 = max(5, int(sw.num_steps) - 4)
+                    cur_f1 = min(max_f1, max(4, int(getattr(sw, "flight1_steps", round(sw.num_steps * 0.55)))))
+                    sw.flight1_steps = int(st.slider("✍️ Số bậc Vế 1 (thang chữ L):", 4, max_f1, cur_f1, key=f"sw_f1_p1_{ver}_{p1_sw_rev}"))
+                elif sw.enabled and sw.stair_type_code == "3_ve_chu_U":
+                    max_mf = max(3, min(8, int(sw.num_steps) - 8))
+                    cur_mf = min(max_mf, max(2, int(getattr(sw, "middle_flight_steps", 3))))
+                    sw.middle_flight_steps = int(st.slider("✍️ Số bậc Vế giữa (thang 3 vế):", 2, max_mf, cur_mf, key=f"sw_mf_p1_{ver}_{p1_sw_rev}"))
+
+                sw_after = (
+                    bool(sw.enabled),
+                    str(getattr(sw, "stair_type_code", "2_ve_chu_U")),
+                    int(sw.bay_ix),
+                    int(sw.bay_iy),
+                    bool(sw.full_bay),
+                    str(sw.span_direction),
+                    int(sw.start_story_index),
+                    int(sw.end_story_index),
+                    int(sw.num_steps),
+                    float(sw.tread_mm),
+                    int(sw.waist_mm),
+                    float(sw.flight_width_m),
+                    float(sw.landing_width_m),
+                    int(sw.landing_beam_h_mm),
+                    int(getattr(sw, "flight1_steps", 12)),
+                    int(getattr(sw, "middle_flight_steps", 3)),
+                )
+                if sw_after != sw_before:
+                    st.session_state["p4_sw_sync_rev"] = st.session_state.get("p4_sw_sync_rev", 0) + 1
+                    _invalidate_prelim_cache()
+
+                if sw.enabled:
+                    sw_rect = info.get_stairwell_rect_in_bay(sel_s_idx, sw.bay_ix, sw.bay_iy)
+                    if sw_rect is not None:
+                        sw_a = (sw_rect[2] - sw_rect[0]) * (sw_rect[3] - sw_rect[1])
+                        st.success(
+                            f"🪜 **{STAIR_TYPE_OPTIONS[sw.stair_type_code]}** tại **{story.name}**: "
+                            f"**{sw_a:.2f} m²** ({sw_rect[2]-sw_rect[0]:.2f}×{sw_rect[3]-sw_rect[1]:.2f}m), phương **{sw.span_direction}**."
+                        )
+                    else:
+                        st.info(f"ℹ️ **{story.name}** nằm ngoài phạm vi tầng có cầu thang.")
+
+                    st_ld = calc_stairwell_plan_loads(info, sel_s_idx)
+                    st.markdown("**🤖 Tải trọng cầu thang truyền lên kết cấu (tự tính theo dạng thang đã chọn):**")
+                    lm1, lm2, lm3 = st.columns(3, gap="small")
+                    lm1.metric("🤖 Tĩnh tải quy đổi", f"{st_ld['gd_eq_kN_m2']:.2f} kN/m²", f"g_k = {st_ld['gk_eq_kN_m2']:.2f} kN/m²")
+                    lm2.metric("🤖 Hoạt tải quy đổi", f"{st_ld['qd_eq_kN_m2']:.2f} kN/m²", f"q_k = {st_ld['qk_eq_kN_m2']:.2f} kN/m²")
+                    lm3.metric("🤖 Tổng tải ô thang", f"{st_ld['P_des_kN']:.1f} kN", f"P_tc = {st_ld['P_std_kN']:.1f} kN")
+                    st.caption(
+                        f"📌 Diện tích chịu tải: vế **{st_ld['A_flight_m2']} m²** + chiếu nghỉ **{st_ld['A_landing_m2']} m²**"
+                        + (f" (trừ lỗ rỗng **{st_ld['A_void_m2']} m²**)" if st_ld["A_void_m2"] > 0.1 else "")
+                        + f" • {st_ld['transfer_desc']}. *(Thiết kế cốt thép cầu thang thực hiện tập trung tại **Bước 4**).*"
+                    )
+
+            # --- SUB 6: SƠ BỘ TOÀN NHÀ (TẤT CẢ CÁC TẦNG) ---
+            else:
+                from models.substructure_model import (
+                    get_or_sync_substructure_config,
+                    resolve_substructure_beams,
+                    sync_foundation_depth_with_neck,
+                )
+
+                _neck_h_ov = sync_foundation_depth_with_neck(info)
+                _sub_cfg = get_or_sync_substructure_config(info)
+                _resolved_sub = resolve_substructure_beams(_sub_cfg, neck_column_height_m=_neck_h_ov)
+                _n_gm = len(_resolved_sub.active_tie_beams)
+                _n_dk = len(_resolved_sub.active_plinth_beams)
+                all_cat_opts = [
+                    f"➖ Tất cả Dầm ({len(beam_els)})",
+                    f"🟦 Tất cả Sàn ({len(slab_els)})",
+                    f"🏛️ Tất cả Cột ({len(col_els)})",
+                    f"⛏️ Tất cả Móng & GM & ĐK ({len(fnd_els)} + {_n_gm + _n_dk})",
+                ]
+                chosen_all_cat = render_lazy_tab_bar(all_cat_opts, key=f"nhapho_uni_allcat_{ver}")
+                if chosen_all_cat == all_cat_opts[0]:
+                    any_draft_changed = _render_prelim_category_tab("beam", beam_els, draft, ver, prev_rev, show_batch_assign=False)
+                elif chosen_all_cat == all_cat_opts[1]:
+                    any_draft_changed = _render_prelim_category_tab("slab", slab_els, draft, ver, prev_rev, show_batch_assign=False)
+                elif chosen_all_cat == all_cat_opts[2]:
+                    any_draft_changed = _render_prelim_category_tab("col", col_els, draft, ver, prev_rev, show_batch_assign=False)
+                else:
+                    any_draft_changed = _render_prelim_category_tab(
+                        "fnd",
+                        fnd_els,
+                        draft,
+                        ver,
+                        prev_rev,
+                        foundation_type=info.soil.foundation_type,
+                        show_batch_assign=False,
+                    )
+                    st.markdown("**🔩 Giằng móng (GM) & Đà kiềng (ĐK) đồng bộ từ Tab 5. Phần ngầm**")
+                    _sub_rows = []
+                    for _tb in _resolved_sub.active_tie_beams:
+                        _sub_rows.append(
+                            {
+                                "Tên": _tb.name,
+                                "Loại": "Giằng móng",
+                                "Nhịp / Trục": f"{_tb.node_start}–{_tb.node_end} (Trục {_tb.axis_line}, phương {_tb.axis_dir})",
+                                "Dài L (m)": round(float(_tb.length_m), 2),
+                                "Tiết diện (mm)": f"{int(_tb.b_mm)}×{int(_tb.h_mm)}",
+                                "Cao độ Z (m)": f"{float(_resolved_sub.z_tie_m):+.2f}",
+                            }
+                        )
+                    for _pb in _resolved_sub.active_plinth_beams:
+                        _sub_rows.append(
+                            {
+                                "Tên": _pb.name,
+                                "Loại": "Đà kiềng",
+                                "Nhịp / Trục": f"{_pb.node_start}–{_pb.node_end} (Trục {_pb.axis_line}, phương {_pb.axis_dir})",
+                                "Dài L (m)": round(float(_pb.length_m), 2),
+                                "Tiết diện (mm)": f"{int(_pb.b_mm)}×{int(_pb.h_mm)}",
+                                "Cao độ Z (m)": f"{float(_resolved_sub.z_plinth_m):+.2f}",
+                            }
+                        )
+                    if _sub_rows:
+                        st.dataframe(pd.DataFrame(_sub_rows), use_container_width=True, hide_index=True)
+                        _sup_cnt = len(_resolved_sub.suppressed_plinth_beams)
+                        _sup_note = (
+                            f" • Đã tự khử trùng {_sup_cnt} đoạn ĐK do H_cổ = 0."
+                            if _sup_cnt > 0
+                            else ""
+                        )
+                        st.caption(
+                            f"🤖 Tổng: **{_n_gm}** đoạn Giằng móng (Z = {_resolved_sub.z_tie_m:+.2f}m) "
+                            f"+ **{_n_dk}** đoạn Đà kiềng (Z = {_resolved_sub.z_plinth_m:+.2f}m){_sup_note} "
+                            "*(Chỉnh tiết diện GM & ĐK tại Tab **5. Phần ngầm**).*"
+                        )
+                    else:
+                        st.caption("ℹ️ Chưa kích hoạt đoạn Giằng móng hoặc Đà kiềng nào trong Tab 5. Phần ngầm.")
+
+        # Bản đồ xem trước kích thước (draft) trên bản vẽ AutoCAD
+        pv_beam_dims: Dict[str, Tuple[int, int]] = {}
+        for bm in story.beams:
+            el_b = _match_beam_prelim_el(bm, sel_s_idx, story, story_beam_els)
+            if el_b is not None and el_b.uid in draft:
+                pv_beam_dims[bm.beam_id] = draft[el_b.uid]
+        pv_col_dims: Dict[str, Tuple[int, int]] = {}
+        for xl in info.grid.x_labels:
+            for yl in info.grid.y_labels:
+                ax = make_column_axis_id(xl, yl)
+                el_c = _match_col_prelim_el(ax, sel_s_idx, story_col_els)
+                if el_c is not None and el_c.uid in draft:
+                    pv_col_dims[ax] = draft[el_c.uid]
+        pv_bay_h: Dict[str, int] = {}
+        m_c, r_c = 0, 0
+        for ix in range(len(info.grid.x_spans_m)):
+            for iy in range(len(info.grid.y_spans_m)):
+                kb = f"{ix}-{iy}"
+                md = info.get_bay_mode(story, ix, iy)
+                if md == "Sân thượng":
+                    r_c += 1
+                    pt = make_slab_panel_id(md, r_c)
+                elif md not in ("Trống", "Cầu thang"):
+                    m_c += 1
+                    pt = make_slab_panel_id(md, m_c)
+                else:
+                    pt = md
+                el_s = _match_bay_prelim_el(kb, pt, sel_s_idx, story_slab_els)
+                if el_s is not None and el_s.uid in draft:
+                    pv_bay_h[kb] = draft[el_s.uid][1]
+        pv_cant_h: Dict[str, int] = {}
+        for side in ("front", "rear"):
+            el_ct = _match_cant_prelim_el(side, story_slab_els)
+            if el_ct is not None and el_ct.uid in draft:
+                pv_cant_h[side] = draft[el_ct.uid][1]
+
+        with plot_col:
+            if active_sub_id == "overview_3d":
+                render_zone_header("Mô hình Kết cấu 3D Toàn công trình (xoay 360° & kiểm tra trực quan)", "auto")
+
+                def _enable_ov_3d() -> None:
+                    st.session_state[_ov_3d_flag_key] = True
+                    st.session_state[_ov_3d_run_key] = int(st.session_state.get("_render_run_id", 0))
+
+                def _disable_ov_3d() -> None:
+                    st.session_state[_ov_3d_flag_key] = False
+                    st.session_state.pop(_ov_3d_run_key, None)
+
+                if not bool(st.session_state.get(_ov_3d_flag_key, False)):
+                    _c3d_l, _c3d_m, _c3d_r = st.columns([0.6, 1.8, 0.6])
+                    with _c3d_m:
+                        st.button(
+                            "🧊 Xác nhận vẽ mô hình 3D",
+                            key=f"btn_confirm_render_3d_{ver}",
+                            type="primary",
+                            use_container_width=True,
+                            on_click=_enable_ov_3d,
+                        )
+                else:
+                    _bar3d_l, _bar3d_r = st.columns([2.4, 1.0], gap="small")
+                    with _bar3d_l:
+                        st.caption("✅ Đang hiển thị mô hình 3D trực quan (tự động ẩn khi rời tab để nhẹ máy).")
+                    with _bar3d_r:
+                        st.button(
+                            "🙈 Ẩn mô hình 3D",
+                            key=f"btn_hide_render_3d_{ver}",
+                            use_container_width=True,
+                            on_click=_disable_ov_3d,
+                        )
+                    render_building_3d_inline(
+                        info,
+                        key_prefix=f"p1_inp_{ver}",
+                        show_status_mode=False,
+                        controls_bottom=True,
+                        chart_height=520,
+                        iframe_height=790,
+                    )
+            else:
+                _plan_titles = {
+                    "col": f"Bản vẽ Định vị Cột — Đợt cột {story.name} (Chỉ lưới trục & kích thước cột)",
+                    "beam": f"Bản vẽ Hệ Dầm — {slab_lvl_lbl} (Chỉ nét dầm, tên & kích thước dầm)",
+                    "slab": f"Bản vẽ Ô Sàn — {slab_lvl_lbl} (Chỉ ô sàn, tên & bề dày sàn)",
+                    "stair": f"Bản vẽ Định vị Cầu thang — {slab_lvl_lbl} (Khung dầm/sàn nền mờ, chỉ thông số thang)",
+                }
+                render_zone_header(_plan_titles.get(active_sub_id, "Bản vẽ Mặt bằng 2D tách lớp"), "auto")
+                _fig_cache: Dict[str, Any] = st.session_state.setdefault("_p1_layered_fig_cache", {})
+                if active_sub_id == "slab" and is_ground_floor_slab:
+                    _g_cfg_sig = get_or_sync_ground_slab(info)
+                    _f_key = hashlib.md5(
+                        json.dumps(
+                            {
+                                "k": "gslab",
+                                "ver": ver,
+                                "gx": list(info.grid.x_spans_m),
+                                "gy": list(info.grid.y_spans_m),
+                                "xl": list(info.grid.x_labels),
+                                "yl": list(info.grid.y_labels),
+                                "cfg": _g_cfg_sig,
+                            },
+                            sort_keys=True,
+                            default=str,
+                        ).encode("utf-8")
+                    ).hexdigest()
+                    fig_layered = _fig_cache.get(_f_key)
+                    if fig_layered is None:
+                        fig_layered = plot_ground_slab_plan_2d(info, height=580)
+                        if len(_fig_cache) >= 24:
+                            _fig_cache.pop(next(iter(_fig_cache)))
+                        _fig_cache[_f_key] = fig_layered
+                    _plan_chart_key = f"layered_plan_slab_g1_{ver}"
+                else:
+                    _sw_k = info.stairwell
+                    _fig_sig_payload = {
+                        "sub": active_sub_id,
+                        "ver": ver,
+                        "s_idx": sel_s_idx,
+                        "fl": story.name if active_sub_id == "col" else slab_lvl_lbl,
+                        "h_m": round(float(story.height_m), 3),
+                        "cg": str(info.materials.concrete_grade),
+                        "gx": list(info.grid.x_spans_m),
+                        "gy": list(info.grid.y_spans_m),
+                        "xl": list(info.grid.x_labels),
+                        "yl": list(info.grid.y_labels),
+                        "pv_c": sorted(pv_col_dims.items()),
+                        "pv_b": sorted(pv_beam_dims.items()),
+                        "pv_s": sorted(pv_bay_h.items()),
+                        "pv_ct": sorted(pv_cant_h.items()),
+                        "bms": [(b.beam_id, b.label, b.beam_type, b.active, b.b_mm, b.h_mm, b.x1_m, b.y1_m, b.x2_m, b.y2_m) for b in story.beams],
+                        "modes": sorted((story.bay_modes or {}).items()),
+                        "fc": float(story.front_cantilever_m),
+                        "rc": float(story.rear_cantilever_m),
+                        "sw": (
+                            bool(_sw_k.enabled), str(_sw_k.stair_type_code), str(_sw_k.span_direction),
+                            int(_sw_k.bay_ix), int(_sw_k.bay_iy), bool(_sw_k.full_bay),
+                            float(_sw_k.width_m), float(_sw_k.length_m), str(_sw_k.anchor),
+                            int(_sw_k.start_story_index), int(_sw_k.end_story_index),
+                            int(_sw_k.num_steps), float(_sw_k.tread_mm), int(_sw_k.waist_mm),
+                            float(_sw_k.flight_width_m), float(_sw_k.landing_width_m),
+                            int(_sw_k.landing_beam_h_mm),
+                            int(getattr(_sw_k, "flight1_steps", 12)),
+                            int(getattr(_sw_k, "middle_flight_steps", 3)),
+                        ) if active_sub_id == "stair" else None,
+                    }
+                    _f_key = hashlib.md5(
+                        json.dumps(_fig_sig_payload, sort_keys=True, default=str).encode("utf-8")
+                    ).hexdigest()
+                    fig_layered = _fig_cache.get(_f_key)
+                    if fig_layered is None:
+                        fig_layered = build_layered_plan_for_subtab(
+                            info=info,
+                            story_index=sel_s_idx,
+                            subtab_id=active_sub_id,
+                            floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
+                            pv_beam_dims=pv_beam_dims,
+                            pv_col_dims=pv_col_dims,
+                            pv_bay_h=pv_bay_h,
+                            pv_cant_h=pv_cant_h,
+                            highlight_stairwell=False,
+                            height=580,
+                        )
+                        if len(_fig_cache) >= 24:
+                            _fig_cache.pop(next(iter(_fig_cache)))
+                        _fig_cache[_f_key] = fig_layered
+                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
+                st.plotly_chart(
+                    fig_layered,
+                    use_container_width=True,
+                    key=_plan_chart_key,
+                    config=_PLOTLY_CFG,
+                )
+                if active_sub_id == "beam":
+                    tot_beam_len = sum(b.length_m for b in story.beams if b.active)
+                    n_sec = sum(1 for b in story.beams if b.active and b.is_secondary)
+                    st.info(
+                        f"🤖 **Hệ Dầm {slab_lvl_lbl}:** Tổng chiều dài dầm = **{tot_beam_len:.1f} m** "
+                        f"({len([b for b in story.beams if b.active])} đoạn dầm, gồm {n_sec} dầm phụ). "
+                        "*(Giằng móng & Đà kiềng tầng 1 được thiết lập riêng tại tab **Phần ngầm**).*"
+                    )
+                elif active_sub_id == "slab":
+                    if is_ground_floor_slab:
+                        _gs = calc_ground_slab_stats(info)
+                        st.info(
+                            f"🤖 **Sàn Tầng 1 (Cốt ±0.000):** Diện tích sàn = **{_gs['area_m2']} m²** "
+                            f"({_gs['active_bays']} ô sàn) • Khối lượng BT ước tính = **{_gs['concrete_m3']} m³**."
+                        )
+                    else:
+                        st.info(f"🤖 **{slab_lvl_lbl}:** Diện tích sàn thực = **{info.get_story_area_m2(story)} m²**.")
+                elif active_sub_id == "col":
+                    st.info(f"🤖 **Đợt cột {story.name}:** Chiều cao tầng H = **{story.height_m} m** • Số trục cột = **{len(info.grid.x_labels) * len(info.grid.y_labels)} cột**.")
+
+    if any_draft_changed:
+        st.rerun()
+
+    # 4b & 5. THANH XÁC NHẬN ĐỒNG BỘ TỪNG SUB-TAB (1 -> 5) HOẶC NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN TẠI SƠ BỘ TOÀN NHÀ (6)
+    _cur_sub_payload = build_subtab_payload(active_sub_id, info, draft, all_detailed, k_ecc)
+    _cur_sub_nid = f"step1_{active_sub_id}"
+    _prev_dirty_sub = bool(_wf_sub["dirty_flags"].get(_cur_sub_nid, False))
+    evaluate_node_status(_cur_sub_nid, _cur_sub_payload)
+    _now_dirty_sub = bool(_wf_sub["dirty_flags"].get(_cur_sub_nid, False))
+    if _now_dirty_sub != _prev_dirty_sub:
+        try:
+            st.rerun(scope="app")
+        except TypeError:
+            st.rerun()
+
+    if active_sub_id != "overview_3d":
+        _sub_confirm_meta = {
+            "col": ("Xác nhận thông số Cột", "Tiếp tục: 2. Dầm", "◀ Quay lại: Thông tin dự án"),
+            "beam": ("Xác nhận thông số Dầm", "Tiếp tục: 3. Sàn", "◀ Quay lại: 1. Cột"),
+            "slab": ("Xác nhận thông số Sàn", "Tiếp tục: 4. Cầu thang", "◀ Quay lại: 2. Dầm"),
+            "stair": ("Xác nhận thông số Cầu thang", "Tiếp tục: 5. Phần ngầm", "◀ Quay lại: 3. Sàn"),
+            "substructure": ("Xác nhận thông số Phần ngầm", "Tiếp tục: 6. Sơ bộ toàn nhà", "◀ Quay lại: 4. Cầu thang"),
+        }
+        _c_lbl, _n_lbl, _p_lbl = _sub_confirm_meta[active_sub_id]
+
+        def _on_subtab_confirmed() -> None:
+            # Đồng bộ thông số hiện tại vào ProjectInfo & bộ đệm Sơ bộ toàn nhà
+            info.ensure_story_layouts(force_reset=False)
+            _invalidate_prelim_cache()
+            st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
+
+        def _on_subtab_invalidated(_inv_list: list) -> None:
+            # Nếu tab con thay đổi sau khi đã áp dụng toàn nhà -> buộc áp dụng lại ở Sơ bộ toàn nhà
+            st.session_state.prelim_applied_snapshot = None
+
+        render_confirm_and_nav_bar(
+            node_id=f"step1_{active_sub_id}",
+            current_payload=_cur_sub_payload,
+            confirm_label=_c_lbl,
+            next_label=_n_lbl,
+            prev_label=_p_lbl,
+            on_confirm=_on_subtab_confirmed,
+            on_invalidate_downstream=_on_subtab_invalidated,
+        )
+        return
+
+    # --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ): ĐỐI CHIẾU TCVN & NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN (MỞ KHÓA BƯỚC 2) ---
+    with edit_col:
+        st.divider()
+        warn_ids: List[str] = []
+        for el in all_detailed:
+            ch_b, ch_h = draft[el.uid]
+            if el.category == "Sàn & Ban công":
+                st_str = evaluate_size_status(0, ch_h, 0, el.rec_h_mm, mode="slab")
+            elif el.category == "Móng":
+                f_mode = "pile" if info.soil.foundation_type == "Móng cọc ép" else "spread"
+                st_str = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode=f_mode)
+            else:
+                st_str = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode="section")
+            if st_str.startswith("⚠️"):
+                warn_ids.append(el.element_id)
+
+        if warn_ids:
+            preview_warns = ", ".join(warn_ids[:10])
+            suffix = f" và {len(warn_ids) - 10} cấu kiện khác" if len(warn_ids) > 10 else ""
+            st.warning(
+                f"⚠️ Có **{len(warn_ids)} / {len(all_detailed)}** cấu kiện đang chọn **nhỏ hơn đề xuất sơ bộ TCVN**: "
+                f"{preview_warns}{suffix}. Cần kiểm tra kỹ độ võng và hàm lượng thép ở Bước 4."
+            )
+        else:
+            st.success(f"✅ Toàn bộ **{len(all_detailed)} / {len(all_detailed)}** cấu kiện đang chọn đều đạt hoặc lớn hơn kích thước sơ bộ đề xuất theo TCVN.")
+
+        applied_snapshot = st.session_state.get("prelim_applied_snapshot")
+        is_synced, n_pending = compute_prelim_sync_state(all_detailed, draft, applied_snapshot)
+        ov_status = evaluate_node_status("step1_overview_3d", _cur_sub_payload)
+        is_fully_applied = bool(is_synced and ov_status == "confirmed")
+
+        if ov_status == "dirty":
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                '⚠️ <b>Cấu kiện toàn nhà vừa có thay đổi!</b> Vui lòng nhấn lại nút '
+                '<b>"Nhấn để áp dụng toàn bộ cấu kiện"</b> bên dưới để đồng bộ lại toàn bộ dự án trước khi sang Bước 2.'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+
+        render_apply_sync_banner(
+            is_synced=is_fully_applied,
+            total_count=len(all_detailed),
+            n_pending=n_pending,
+            has_ever_applied=applied_snapshot is not None,
+        )
+
+        flash_msg = st.session_state.pop("prelim_flash_msg", None)
+        if flash_msg:
+            st.success(flash_msg)
+
+        def request_scroll_to_top() -> None:
+            try:
+                from ui.components.sidebar import request_scroll_to_top as _rst
+                _rst()
+            except Exception:
+                st.session_state["_need_scroll_top"] = True
+                st.session_state["_scroll_top_nonce"] = int(st.session_state.get("_scroll_top_nonce", 0)) + 1
+        from ui.components.sidebar import STEPS
+
+        def _cb_ov_back_sub() -> None:
+            get_workflow_state()["active_p1_subtab"] = "substructure"
+            request_scroll_to_top()
+
+        def _cb_ov_next_step2() -> None:
+            from ui.workflow_ui import apply_workflow_navigation
+            apply_workflow_navigation("step2")
+
+        _ov_c1, _ov_c2, _ov_c3 = st.columns([1.0, 1.35, 1.0], gap="small")
+        with _ov_c1:
+            st.button(
+                "◀ Quay lại: 5. Phần ngầm",
+                key=f"ov_back_sub_{ver}",
+                use_container_width=True,
+                on_click=_cb_ov_back_sub,
+            )
+        with _ov_c2:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            apply_btn_label = (
+                f"✓ Đã áp dụng {len(all_detailed)} cấu kiện"
+                if is_fully_applied
+                else f"● Áp dụng toàn bộ {len(all_detailed)} cấu kiện"
+            )
+            if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
+                if is_fully_applied:
+                    st.session_state.prelim_flash_msg = "✅ Toàn bộ cấu kiện đã được áp dụng và đang đồng bộ (chưa có thay đổi mới)."
+                    st.rerun()
+                from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
+
+                updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
+                save_substructure_config(info, get_or_sync_substructure_config(info))
+                _invalidate_prelim_cache()
+                invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+                st.session_state.preliminary_report = prelim_report
+                st.session_state.prelim_custom_applied = True
+                st.session_state.prelim_applied_snapshot = {
+                    el.uid: (int(draft[el.uid][0]), int(draft[el.uid][1])) for el in all_detailed
+                }
+                st.session_state.layout_rev = st.session_state.get("layout_rev", 0) + 1
+
+                # Xác nhận hoàn tất Bước 1 -> mở khóa & chuyển xanh nút 'Tiếp tục: 2. Tải trọng'
+                _post_payload = build_subtab_payload("overview_3d", info, draft, all_detailed, k_ecc)
+                commit_node("step1_overview_3d", _post_payload, invalidate_downstream=True)
+
+                st.session_state.prelim_flash_msg = (
+                    f"✅ Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
+                    f"(Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
+                    f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
+                    "Nút **Tiếp tục: 2. Tải trọng** đã mở khóa và chuyển xanh!"
+                )
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
+        with _ov_c3:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            st.button(
+                "Tiếp tục: 2. Tải trọng ▶" if is_fully_applied else "🔒 Tiếp tục: 2. Tải trọng",
+                key=f"ov_next_step2_{ver}",
+                disabled=not is_fully_applied,
+                use_container_width=True,
+                help=(
+                    "Chuyển sang Bước 2: Tải trọng và cuộn lên đầu trang"
+                    if is_fully_applied
+                    else "Hãy nhấn nút Áp dụng toàn bộ cấu kiện (chuyển xanh) trước khi sang Bước 2."
+                ),
+                on_click=_cb_ov_next_step2,
+            )
+
+    exp1, exp2 = st.columns(2, gap="small")
+    with exp1:
+        with st.expander("🗺️ Xem song song Mặt bằng CAD tất cả các tầng", expanded=False):
+            if st.toggle("👁️ Tải song song tất cả các tầng", value=False, key=f"tgl_all_plans_{ver}"):
+                for row_start in range(0, len(info.stories), 2):
+                    gcols = st.columns(2)
+                    for off in range(2):
+                        idx_s = row_start + off
+                        if idx_s < len(info.stories):
+                            with gcols[off]:
+                                st.plotly_chart(
+                                    plot_story_framing_plan(
+                                        info,
+                                        story_index=idx_s,
+                                        show_walls=False,
+                                        show_beam_labels=show_beam_lbl,
+                                        height=400,
+                                        dark_bg=plan_dark_bg,
+                                    ),
+                                    use_container_width=True,
+                                    key=f"framing_all_{ver}_{idx_s}",
+                                    config=_PLOTLY_CFG,
+                                )
+    with exp2:
+        with st.expander("📝 Thuyết minh Chọn Sơ bộ Tiết diện & Giải thích ký hiệu", expanded=False):
+            for idx, it in enumerate(prelim_report.items, start=1):
+                st.markdown(f"**{idx}. {it.element_name}** *({it.standard_ref})*")
+                st.write(it.calc_memo)
+            st.divider()
+            st.markdown(build_preliminary_glossary_memo())
