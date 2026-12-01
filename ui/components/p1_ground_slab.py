@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/components/p1_ground_slab.py
 Quản lý thông số, giao diện nhập liệu và bản vẽ 2D tách lớp cho Sàn Tầng 1 (cốt ±0.000).
 Dữ liệu được lưu tại info.soil.foundation_layout["ground_floor_slab"] để đi theo file dự án .json
@@ -212,9 +212,19 @@ def plot_ground_slab_plan_2d(info: ProjectInfo, height: int = 580) -> go.Figure:
             m_c += 1
             sname = make_slab_panel_id(md, m_c)
             hs_val = int(cfg["bay_thickness_mm"].get(kb, 100) or 100)
+            lx_m = float(grid.x_spans_m[ix])
+            ly_m = float(grid.y_spans_m[iy])
+            ax_rng = f"({grid.x_labels[ix]}–{grid.x_labels[ix + 1]}) × ({grid.y_labels[iy]}–{grid.y_labels[iy + 1]})"
             slabs.append(
                 {
                     "name": sname,
+                    "bay_key": kb,
+                    "axis_range": ax_rng,
+                    "mode": md,
+                    "system": str(cfg.get("system", "")),
+                    "lx_m": lx_m,
+                    "ly_m": ly_m,
+                    "area_m2": round(lx_m * ly_m, 2),
                     "x0_m": xs[ix],
                     "y0_m": ys[iy],
                     "x1_m": xs[ix + 1],

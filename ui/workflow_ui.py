@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/workflow_ui.py
 Các thành phần giao diện điều hướng tuần tự và nút Xác nhận Đỏ/Xanh
 tương thích chủ đề Nguyễn Gia Dark cho nhapho_struct_boq.
@@ -361,18 +361,19 @@ def render_confirm_and_nav_bar(
         _marker("ng-btn-green" if is_confirmed else "ng-btn-red")
         btn_text = f"✓ {confirm_label}" if is_confirmed else f"● {confirm_label}"
         if st.button(btn_text, key=f"confirm_btn_{node_id}", use_container_width=True):
-            invalidated = commit_node(
-                node_id=node_id,
-                current_payload=current_payload,
-                on_sync=on_confirm,
-                invalidate_downstream=True,
-            )
-            if invalidated and on_invalidate_downstream is not None:
-                on_invalidate_downstream(invalidated)
-            try:
-                st.rerun(scope="app")
-            except TypeError:
-                st.rerun()
+            if not is_confirmed:
+                invalidated = commit_node(
+                    node_id=node_id,
+                    current_payload=current_payload,
+                    on_sync=on_confirm,
+                    invalidate_downstream=True,
+                )
+                if invalidated and on_invalidate_downstream is not None:
+                    on_invalidate_downstream(invalidated)
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
 
     # 3. Nút Tiếp tục (Đỏ & Khóa -> Xanh & Mở) hoặc nút kết thúc (Bước 6)
     with c_next:

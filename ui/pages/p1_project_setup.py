@@ -390,7 +390,7 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
     render_zone_header(
         "Thiết lập Mặt bằng Kết cấu Dầm – Sàn & Ô Cầu thang từng tầng",
         "mixed",
-        "Cột 🤖 chỉ đọc; cột ✍️ chỉnh sửa; tích ✨ Soi để phát sáng cấu kiện • Tường xây khai báo tập trung tại Bước 2",
+        "Cột 🤖 chỉ đọc; cột ✍️ chỉnh sửa • Rê chuột lên bản vẽ để xem thông số cấu kiện • Tường xây khai báo tại Bước 2",
     )
     story_names = [s.name for s in info.stories]
 
@@ -487,15 +487,10 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
 
         # --- SUB-TAB 1: HỆ DẦM CHÍNH, DẦM DỌC & THÊM DẦM PHỤ ---
         if active_sub == sub_opts[0]:
-            st.markdown(
-                f"**Danh sách Dầm sàn — {story.name}** "
-                "*(tích cột `✨ Soi` để làm phát sáng dầm trên bản vẽ)*"
-            )
-            cur_hl_beams = st.session_state[hl_b_key]
+            st.markdown(f"**Danh sách Dầm sàn — {story.name}**")
             df_beams = pd.DataFrame(
                 [
                     {
-                        "✨ Soi": b.beam_id in cur_hl_beams,
                         "✍️ Ký hiệu": b.label,
                         "🤖 ID": b.beam_id,
                         "✍️ Loại dầm": b.beam_type,
@@ -513,10 +508,6 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                 hide_index=True,
                 disabled=["🤖 ID", "🤖 Dài (m)"],
                 column_config={
-                    "✨ Soi": st.column_config.CheckboxColumn(
-                        help="Tích để làm phát sáng dầm này bằng màu vàng neon trên mặt bằng",
-                        width="small",
-                    ),
                     "✍️ Loại dầm": st.column_config.SelectboxColumn(options=BEAM_TYPES),
                     "✍️ b (mm)": st.column_config.NumberColumn(min_value=100, max_value=400, step=10),
                     "✍️ h (mm)": st.column_config.NumberColumn(min_value=150, max_value=800, step=50),
@@ -524,11 +515,8 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                 key=f"beams_ed_{ver}_{sel_s_idx}_{lrev}",
             )
             b_by_id = {b.beam_id: b for b in story.beams}
-            new_hl_beams = set()
             for _, row in edited_beams.iterrows():
                 bid = str(row["🤖 ID"])
-                if bool(row["✨ Soi"]):
-                    new_hl_beams.add(bid)
                 bm = b_by_id.get(bid)
                 if bm is not None:
                     bm.label = str(row["✍️ Ký hiệu"]).strip() or bm.label
@@ -536,7 +524,7 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                     bm.b_mm = int(row["✍️ b (mm)"])
                     bm.h_mm = int(row["✍️ h (mm)"])
                     bm.active = bool(row["✍️ Vẽ dầm"])
-            st.session_state[hl_b_key] = new_hl_beams
+            st.session_state[hl_b_key] = set()
 
             st.markdown("**➕ Thêm Dầm phụ vào ô sàn (`✍️ Người dùng nhập`)**")
             sb1, sb2 = st.columns(2)
@@ -631,30 +619,16 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                     key=f"fc_{ver}_{sel_s_idx}_{lrev}",
                 )
                 if story.front_cantilever_m > 0:
-                    fc_sub1, fc_sub2 = st.columns([1.1, 1.0])
-                    with fc_sub1:
-                        story.front_cantilever_h_mm = int(
-                            st.number_input(
-                                "✍️ Dày BC trước (mm)",
-                                min_value=80,
-                                max_value=250,
-                                value=int(story.front_cantilever_h_mm),
-                                step=10,
-                                key=f"fch_{ver}_{sel_s_idx}_{lrev}",
-                            )
+                    story.front_cantilever_h_mm = int(
+                        st.number_input(
+                            "✍️ Dày BC trước (mm)",
+                            min_value=80,
+                            max_value=250,
+                            value=int(story.front_cantilever_h_mm),
+                            step=10,
+                            key=f"fch_{ver}_{sel_s_idx}_{lrev}",
                         )
-                    with fc_sub2:
-                        st.write("")
-                        if st.checkbox(
-                            "✨ Soi BC trước",
-                            value=("front" in cur_hl_cants),
-                            key=f"hl_fc_{ver}_{sel_s_idx}_{lrev}",
-                        ):
-                            cur_hl_cants.add("front")
-                        else:
-                            cur_hl_cants.discard("front")
-                else:
-                    cur_hl_cants.discard("front")
+                    )
             with bc2:
                 story.rear_cantilever_m = st.number_input(
                     "✍️ Ban công mặt hậu (phía trục cuối, m)",
@@ -665,37 +639,19 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                     key=f"rc_{ver}_{sel_s_idx}_{lrev}",
                 )
                 if story.rear_cantilever_m > 0:
-                    rc_sub1, rc_sub2 = st.columns([1.1, 1.0])
-                    with rc_sub1:
-                        story.rear_cantilever_h_mm = int(
-                            st.number_input(
-                                "✍️ Dày BC sau (mm)",
-                                min_value=80,
-                                max_value=250,
-                                value=int(story.rear_cantilever_h_mm),
-                                step=10,
-                                key=f"rch_{ver}_{sel_s_idx}_{lrev}",
-                            )
+                    story.rear_cantilever_h_mm = int(
+                        st.number_input(
+                            "✍️ Dày BC sau (mm)",
+                            min_value=80,
+                            max_value=250,
+                            value=int(story.rear_cantilever_h_mm),
+                            step=10,
+                            key=f"rch_{ver}_{sel_s_idx}_{lrev}",
                         )
-                    with rc_sub2:
-                        st.write("")
-                        if st.checkbox(
-                            "✨ Soi BC sau",
-                            value=("rear" in cur_hl_cants),
-                            key=f"hl_rc_{ver}_{sel_s_idx}_{lrev}",
-                        ):
-                            cur_hl_cants.add("rear")
-                        else:
-                            cur_hl_cants.discard("rear")
-                else:
-                    cur_hl_cants.discard("rear")
-            st.session_state[hl_c_key] = cur_hl_cants
+                    )
+            st.session_state[hl_c_key] = set()
 
-            st.markdown(
-                f"**2. Trạng thái & Chiều dày từng Ô sàn — {story.name}** "
-                "*(tích `✨ Soi` để làm phát sáng ô sàn trên bản vẽ)*"
-            )
-            cur_hl_bays = st.session_state[hl_s_key]
+            st.markdown(f"**2. Trạng thái & Chiều dày từng Ô sàn — {story.name}**")
             bay_rows = []
             for ix, lx in enumerate(info.grid.x_spans_m):
                 x_pair = f"{info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}"
@@ -704,7 +660,6 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                     k_b = f"{ix}-{iy}"
                     bay_rows.append(
                         {
-                            "✨ Soi": k_b in cur_hl_bays,
                             "🤖 Vị trí trục": f"({x_pair}) × ({y_pair})",
                             "🤖 Mã ô": k_b,
                             "🤖 Kích thước (m)": f"{lx:.2f} × {ly:.2f}",
@@ -719,10 +674,6 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
                 hide_index=True,
                 disabled=["🤖 Mã ô", "🤖 Vị trí trục", "🤖 Kích thước (m)"],
                 column_config={
-                    "✨ Soi": st.column_config.CheckboxColumn(
-                        help="Tích để làm phát sáng ô sàn này bằng màu xanh ngọc neon trên mặt bằng",
-                        width="small",
-                    ),
                     "✍️ Trạng thái": st.column_config.SelectboxColumn(options=BAY_MODES),
                     "✍️ Dày h (mm)": st.column_config.NumberColumn(min_value=80, max_value=250, step=10),
                 },
@@ -731,8 +682,6 @@ def _render_tab_framing_fragment(info: ProjectInfo, ver: int) -> None:
             new_hl_bays = set()
             for _, r in edited_bays.iterrows():
                 k_bay = str(r["🤖 Mã ô"])
-                if bool(r["✨ Soi"]):
-                    new_hl_bays.add(k_bay)
                 story.bay_modes[k_bay] = str(r["✍️ Trạng thái"])
                 story.bay_thickness_mm[k_bay] = int(r["✍️ Dày h (mm)"])
             st.session_state[hl_s_key] = new_hl_bays
@@ -2288,7 +2237,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     """
     Tab gộp '⚙️ Thông số đầu vào':
     1. Vật liệu & Cấp độ bền (thu gọn mặc định).
-    2. Bố trí Dầm – Sàn – Cột – Cầu thang & Sơ bộ Tiết diện + Mặt bằng 2D AutoCAD (chế độ Soi).
+    2. Bố trí Dầm – Sàn – Cột – Cầu thang & Sơ bộ Tiết diện + Mặt bằng 2D AutoCAD (hover xem thông số).
     3. Phần Móng (Giải pháp, Thông số cọc, Sơ bộ Móng & Bản vẽ Mặt bằng Móng 2D tương tác).
     4. Xác nhận Áp dụng đồng bộ toàn bộ cấu kiện (Sàn, Dầm, Cột, Móng — Tab 1 → Tab 6).
     """
@@ -2631,16 +2580,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
     else:
-        hl_b_key = f"hl_beams_{ver}_{sel_s_idx}"
-        hl_s_key = f"hl_bays_{ver}_{sel_s_idx}"
-        hl_c_key = f"hl_cants_{ver}_{sel_s_idx}"
-        hl_col_key = f"hl_cols_{ver}_{sel_s_idx}"
-        hl_sw_key = f"hl_sw_{ver}_{sel_s_idx}"
-        for k_set in (hl_b_key, hl_s_key, hl_c_key, hl_col_key):
-            if k_set not in st.session_state:
-                st.session_state[k_set] = set()
-        if hl_sw_key not in st.session_state:
-            st.session_state[hl_sw_key] = False
 
         bay_choices = []
         for ix, lx in enumerate(info.grid.x_spans_m):
@@ -2657,10 +2596,10 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             from ui.components.p1_prelim_guides import render_subtab_header_with_guide
 
             _sub_hdr_titles = {
-                "col": f"Thiết lập & Chọn Sơ bộ Tiết diện Cột — Đợt cột {story.name} (tích ✨ Soi để phát sáng)",
-                "beam": f"Thiết lập & Chọn Sơ bộ Tiết diện Dầm — {slab_lvl_lbl} (tích ✨ Soi để phát sáng)",
-                "slab": f"Thiết lập & Chọn Sơ bộ Bề dày Sàn — {slab_lvl_lbl} (tích ✨ Soi để phát sáng)",
-                "stair": f"Thiết lập Ô Cầu thang — {slab_lvl_lbl}",
+                "col": f"Thiết lập & Chọn Sơ bộ Tiết diện Cột — Đợt cột {story.name} (rê chuột lên bản vẽ để xem thông số)",
+                "beam": f"Thiết lập & Chọn Sơ bộ Tiết diện Dầm — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
+                "slab": f"Thiết lập & Chọn Sơ bộ Bề dày Sàn — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
+                "stair": f"Thiết lập Ô Cầu thang — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
                 "overview_3d": "Tổng hợp Sơ bộ Tiết diện Toàn công trình",
             }
             render_subtab_header_with_guide(
@@ -2671,7 +2610,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
             # --- SUB 1: DẦM ---
             if active_sub == sub_opts[0]:
-                cur_hl_beams = st.session_state[hl_b_key]
                 b_match_map: Dict[str, DetailedPreliminaryElement | None] = {
                     b.beam_id: _match_beam_prelim_el(b, sel_s_idx, story, story_beam_els) for b in story.beams
                 }
@@ -2711,7 +2649,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     st_txt = evaluate_size_status(ch_b, ch_h, el.rec_b_mm, el.rec_h_mm, mode="section") if el is not None else ("Đang tắt" if not b.active else "Tùy chọn")
                     rows_bm.append(
                         {
-                            "✨ Soi": b.beam_id in cur_hl_beams,
                             "✍️ Ký hiệu": b.label,
                             "🤖 ID": b.beam_id,
                             "✍️ Loại": b.beam_type,
@@ -2730,7 +2667,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     hide_index=True,
                     disabled=["🤖 ID", "🤖 L(m)", "🤖 Đề xuất", "🤖 Đ/C"],
                     column_config={
-                        "✨ Soi": st.column_config.CheckboxColumn(width="small", help="Phát sáng dầm này trên mặt bằng AutoCAD"),
                         "✍️ Loại": st.column_config.SelectboxColumn(options=BEAM_TYPES),
                         "✍️ b(mm)": st.column_config.SelectboxColumn(options=b_opts, required=True),
                         "✍️ h(mm)": st.column_config.SelectboxColumn(options=h_opts, required=True),
@@ -2738,12 +2674,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     key=f"uni_beams_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
                 )
                 b_by_id = {b.beam_id: b for b in story.beams}
-                new_hl_beams = set()
                 struct_changed = False
                 for _, row in edited_beams.iterrows():
                     bid = str(row["🤖 ID"])
-                    if bool(row["✨ Soi"]):
-                        new_hl_beams.add(bid)
                     bm = b_by_id.get(bid)
                     if bm is None:
                         continue
@@ -2764,7 +2697,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     else:
                         bm.b_mm = _parse_int_opt(row["✍️ b(mm)"], bm.b_mm)
                         bm.h_mm = _parse_int_opt(row["✍️ h(mm)"], bm.h_mm)
-                st.session_state[hl_b_key] = new_hl_beams
                 if struct_changed:
                     _invalidate_prelim_cache()
 
@@ -2808,7 +2740,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         if sec_list and st.button("🗑️ Xóa dầm phụ gần nhất", use_container_width=True, key=f"btn_del_dp_{ver}_{sel_s_idx}"):
                             last_id = sec_list[-1].beam_id
                             story.beams = [b for b in story.beams if b.beam_id != last_id]
-                            st.session_state[hl_b_key].discard(last_id)
                             info.ensure_story_layouts()
                             _invalidate_prelim_cache()
                             st.session_state.layout_rev = lrev + 1
@@ -2818,7 +2749,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             elif active_sub == sub_opts[1] and is_ground_floor_slab:
                 render_ground_slab_editor(info, ver)
             elif active_sub == sub_opts[1]:
-                cur_hl_cants = set(st.session_state[hl_c_key])
                 h_slab_opts = _build_str_options(
                     [80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250],
                     [el.rec_h_mm for el in story_slab_els] + [draft[el.uid][1] for el in story_slab_els],
@@ -2858,27 +2788,20 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             el_c = _match_cant_prelim_el(side, story_slab_els)
                             cur_h = draft[el_c.uid][1] if el_c is not None else int(getattr(story, attr_h))
                             rec_hint = f" (ĐX: {el_c.rec_h_mm})" if el_c is not None else ""
-                            s_a, s_b = st.columns([1.25, 0.85], gap="small")
-                            with s_a:
-                                h_sel = st.selectbox(f"✍️ Dày h{rec_hint}", h_slab_opts, index=h_slab_opts.index(str(cur_h)) if str(cur_h) in h_slab_opts else 0, key=f"uni_{side}_h_{ver}_{sel_s_idx}_{prev_rev}")
-                                if int(h_sel) != cur_h:
-                                    if el_c is not None:
-                                        draft[el_c.uid] = (0, int(h_sel))
-                                        any_draft_changed = True
-                                    else:
-                                        setattr(story, attr_h, int(h_sel))
-                            with s_b:
-                                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                                if st.checkbox("✨ Soi", value=(side in cur_hl_cants), key=f"hl_{side}_{ver}_{sel_s_idx}_{lrev}"):
-                                    cur_hl_cants.add(side)
+                            h_sel = st.selectbox(
+                                f"✍️ Dày h{rec_hint}",
+                                h_slab_opts,
+                                index=h_slab_opts.index(str(cur_h)) if str(cur_h) in h_slab_opts else 0,
+                                key=f"uni_{side}_h_{ver}_{sel_s_idx}_{prev_rev}",
+                            )
+                            if int(h_sel) != cur_h:
+                                if el_c is not None:
+                                    draft[el_c.uid] = (0, int(h_sel))
+                                    any_draft_changed = True
                                 else:
-                                    cur_hl_cants.discard(side)
-                        else:
-                            cur_hl_cants.discard(side)
-                st.session_state[hl_c_key] = cur_hl_cants
+                                    setattr(story, attr_h, int(h_sel))
 
                 st.markdown(f"**2. Ô Sàn mặt bằng — {slab_lvl_lbl} (chọn trạng thái & dày sơ bộ h)**")
-                cur_hl_bays = st.session_state[hl_s_key]
                 bay_rows = []
                 bay_el_map: Dict[str, DetailedPreliminaryElement | None] = {}
                 main_c, roof_c = 0, 0
@@ -2903,7 +2826,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         st_txt = evaluate_size_status(0, ch_h, 0, el_b.rec_h_mm, mode="slab") if el_b is not None else "—"
                         bay_rows.append(
                             {
-                                "✨ Soi": k_b in cur_hl_bays,
                                 "🤖 Mã ô": k_b,
                                 "🤖 Trục / KT": f"({x_pair})×({y_pair}) {lx:.1f}×{ly:.1f}m",
                                 "✍️ Trạng thái": mode_b,
@@ -2919,18 +2841,14 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     hide_index=True,
                     disabled=["🤖 Mã ô", "🤖 Trục / KT", "🤖 Đề xuất", "🤖 Đ/C"],
                     column_config={
-                        "✨ Soi": st.column_config.CheckboxColumn(width="small", help="Phát sáng ô sàn này trên mặt bằng AutoCAD"),
                         "✍️ Trạng thái": st.column_config.SelectboxColumn(options=BAY_MODES),
                         "✍️ Chọn h(mm)": st.column_config.SelectboxColumn(options=h_slab_opts, required=True),
                     },
                     key=f"uni_bays_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
                 )
-                new_hl_bays = set()
                 mode_changed = False
                 for _, r in edited_bays.iterrows():
                     k_bay = str(r["🤖 Mã ô"])
-                    if bool(r["✨ Soi"]):
-                        new_hl_bays.add(k_bay)
                     new_mode = str(r["✍️ Trạng thái"])
                     if story.bay_modes.get(k_bay) != new_mode:
                         story.bay_modes[k_bay] = new_mode
@@ -2943,7 +2861,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             any_draft_changed = True
                     else:
                         story.bay_thickness_mm[k_bay] = nh
-                st.session_state[hl_s_key] = new_hl_bays
                 if mode_changed:
                     _invalidate_prelim_cache()
                     st.rerun()
@@ -2951,7 +2868,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
             # --- SUB 3: CỘT ---
             elif active_sub == sub_opts[2]:
-                cur_hl_cols = st.session_state[hl_col_key]
                 extra_cb = [el.rec_b_mm for el in story_col_els] + [draft[el.uid][0] for el in story_col_els]
                 extra_ch = [el.rec_h_mm for el in story_col_els] + [draft[el.uid][1] for el in story_col_els]
                 cb_opts = _build_str_options([200, 220, 250, 300, 350, 400, 450, 500], extra_cb)
@@ -2969,7 +2885,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         ch_b, ch_h = draft[el_c.uid]
                         col_rows.append(
                             {
-                                "✨ Soi": ax in cur_hl_cols,
                                 "🤖 Cột": el_c.element_id,
                                 "🤖 Trục": ax,
                                 "🤖 Loại / Tải": f"{el_c.sub_type} • {el_c.auto_input_summary}",
@@ -3006,24 +2921,19 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         hide_index=True,
                         disabled=["🤖 Cột", "🤖 Trục", "🤖 Loại / Tải", "🤖 Đề xuất", "🤖 Đ/C"],
                         column_config={
-                            "✨ Soi": st.column_config.CheckboxColumn(width="small", help="Phát sáng cột này bằng màu đỏ hồng trên mặt bằng AutoCAD"),
                             "✍️ b(mm)": st.column_config.SelectboxColumn(options=cb_opts, required=True),
                             "✍️ h(mm)": st.column_config.SelectboxColumn(options=ch_opts, required=True),
                         },
                         key=f"uni_cols_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
                     )
-                    new_hl_cols = set()
                     for idx_r, (_, r) in enumerate(edited_cols.iterrows()):
                         ax, el_c = col_el_list[idx_r]
-                        if bool(r["✨ Soi"]):
-                            new_hl_cols.add(ax)
                         old_b, old_h = draft[el_c.uid]
                         nb = _parse_int_opt(r["✍️ b(mm)"], old_b)
                         nh = _parse_int_opt(r["✍️ h(mm)"], old_h)
                         if nb != old_b or nh != old_h:
                             draft[el_c.uid] = (nb, nh)
                             any_draft_changed = True
-                    st.session_state[hl_col_key] = new_hl_cols
 
             # --- SUB 4: CẦU THANG (ĐA DẠNG 5 LOẠI & ĐỒNG BỘ 2 CHIỀU VỚI BƯỚC 4) ---
             elif active_sub == sub_opts[3]:
@@ -3048,20 +2958,11 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     int(getattr(sw, "middle_flight_steps", 3)),
                 )
 
-                sw_top1, sw_top2 = st.columns([1.65, 0.85], gap="small")
-                with sw_top1:
-                    sw.enabled = st.checkbox(
-                        "✍️ Bật Ô Cầu thang bộ đồng bộ toàn công trình (Bước 1 → Bước 5)",
-                        value=bool(sw.enabled),
-                        key=f"sw_en_{ver}_{p1_sw_rev}",
-                    )
-                with sw_top2:
-                    st.session_state[hl_sw_key] = st.checkbox(
-                        "✨ Soi Ô Cầu thang",
-                        value=bool(st.session_state.get(hl_sw_key, False)),
-                        disabled=not sw.enabled,
-                        key=f"sw_hl_chk_{ver}_{sel_s_idx}",
-                    )
+                sw.enabled = st.checkbox(
+                    "✍️ Bật Ô Cầu thang bộ đồng bộ toàn công trình (Bước 1 → Bước 5)",
+                    value=bool(sw.enabled),
+                    key=f"sw_en_{ver}_{p1_sw_rev}",
+                )
 
                 st_codes_p1 = list(STAIR_TYPE_OPTIONS.keys())
                 cur_stc_p1 = getattr(sw, "stair_type_code", "2_ve_chu_U")
@@ -3336,7 +3237,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     fig_layered = plot_ground_slab_plan_2d(info, height=580)
                     _plan_chart_key = f"layered_plan_slab_g1_{ver}"
                 else:
-                    _hl_sw_flag = bool(st.session_state.get(hl_sw_key, False))
                     fig_layered = build_layered_plan_for_subtab(
                         info=info,
                         story_index=sel_s_idx,
@@ -3346,7 +3246,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         pv_col_dims=pv_col_dims,
                         pv_bay_h=pv_bay_h,
                         pv_cant_h=pv_cant_h,
-                        highlight_stairwell=_hl_sw_flag,
+                        highlight_stairwell=False,
                         height=580,
                     )
                     if active_sub_id == "stair":
@@ -3355,7 +3255,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             f"{_sw_k.enabled}_{_sw_k.stair_type_code}_{_sw_k.span_direction}_"
                             f"{_sw_k.bay_ix}_{_sw_k.bay_iy}_{_sw_k.full_bay}_{_sw_k.num_steps}_"
                             f"{_sw_k.tread_mm}_{_sw_k.waist_mm}_{_sw_k.flight_width_m}_"
-                            f"{_sw_k.landing_width_m}_{_sw_k.landing_beam_h_mm}_{_hl_sw_flag}"
+                            f"{_sw_k.landing_width_m}_{_sw_k.landing_beam_h_mm}"
                         )
                         _plan_chart_key = f"layered_plan_stair_{ver}_{sel_s_idx}_{hashlib.md5(_sw_sig.encode()).hexdigest()[:8]}"
                     else:
@@ -3391,6 +3291,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     # 4b & 5. THANH XÁC NHẬN ĐỒNG BỘ TỪNG SUB-TAB (1 -> 5) HOẶC NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN TẠI SƠ BỘ TOÀN NHÀ (6)
     _cur_sub_payload = build_subtab_payload(active_sub_id, info, draft, all_detailed, k_ecc)
+    _cur_sub_nid = f"step1_{active_sub_id}"
+    _prev_dirty_sub = bool(_wf_sub["dirty_flags"].get(_cur_sub_nid, False))
+    evaluate_node_status(_cur_sub_nid, _cur_sub_payload)
+    _now_dirty_sub = bool(_wf_sub["dirty_flags"].get(_cur_sub_nid, False))
+    if _now_dirty_sub != _prev_dirty_sub:
+        try:
+            st.rerun(scope="app")
+        except TypeError:
+            st.rerun()
 
     if active_sub_id != "overview_3d":
         _sub_confirm_meta = {
@@ -3503,6 +3412,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 else f"● Áp dụng toàn bộ {len(all_detailed)} cấu kiện"
             )
             if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
+                if is_fully_applied:
+                    st.session_state.prelim_flash_msg = "✅ Toàn bộ cấu kiện đã được áp dụng và đang đồng bộ (chưa có thay đổi mới)."
+                    st.rerun()
                 from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
 
                 updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
@@ -3627,36 +3539,52 @@ def _render_project_standards_block(info: ProjectInfo) -> None:
 
 
 def _build_p1_project_info_payload(info: ProjectInfo) -> Dict[str, Any]:
-    """Tạo chữ ký dữ liệu chuẩn cho toàn bộ thông số trong Tab 1.1 (Thông tin dự án)."""
+    """
+    Tạo chữ ký dữ liệu chuẩn CHỈ gồm các thông số thuộc Tab 1.1 (Thông tin dự án).
+    Không băm `foundation_type` / `pile_*` (thuộc Tab 5 Phần ngầm) để tránh đóng khóa oan
+    khi người dùng quay lại Tab 1.1 xem mà không sửa gì.
+    """
     soil = getattr(info, "soil", None)
+    soil_meta: Dict[str, Any] = {}
+    if soil is not None:
+        s_mode = str(getattr(soil, "soil_input_mode", "quick_tcvn") or "quick_tcvn")
+        soil_meta = {
+            "foundation_neck_height_m": round(float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0), 3),
+            "soil_input_mode": s_mode,
+        }
+        if s_mode == "quick_tcvn":
+            soil_meta["soil_preset_key"] = str(getattr(soil, "soil_preset_key", "") or "")
+            soil_meta["quick_R0_kPa"] = round(
+                float(getattr(soil, "quick_R0_kPa", getattr(soil, "soil_bearing_R0_kPa", 0.0)) or 0.0), 2
+            )
+        else:
+            soil_meta["groundwater_depth_m"] = round(float(getattr(soil, "groundwater_depth_m", 3.0) or 3.0), 2)
+            soil_meta["assumed_footing_b_m"] = round(float(getattr(soil, "assumed_footing_b_m", 1.4) or 1.4), 2)
+            soil_meta["soil_m1"] = round(float(getattr(soil, "soil_m1", 1.05) or 1.05), 3)
+            soil_meta["soil_m2"] = round(float(getattr(soil, "soil_m2", 1.00) or 1.00), 3)
+            soil_meta["soil_ktc"] = round(float(getattr(soil, "soil_ktc", 1.00) or 1.00), 3)
+            soil_meta["soil_layers"] = list(getattr(soil, "soil_layers", []) or [])
+
     return {
         "project_name": str(getattr(info, "project_name", "")),
         "location": str(getattr(info, "location", "")),
         "client_name": str(getattr(info, "client_name", "")),
         "engineer_name": str(getattr(info, "engineer_name", "")),
         "building_grade": str(getattr(info, "building_grade", "")),
-        "x_spans_m": [float(x) for x in getattr(info.grid, "x_spans_m", [])],
-        "y_spans_m": [float(y) for y in getattr(info.grid, "y_spans_m", [])],
+        "x_spans_m": [round(float(x), 4) for x in getattr(info.grid, "x_spans_m", [])],
+        "y_spans_m": [round(float(y), 4) for y in getattr(info.grid, "y_spans_m", [])],
         "x_labels": list(getattr(info.grid, "x_labels", [])),
         "y_labels": list(getattr(info.grid, "y_labels", [])),
         "stories": [
             {
                 "name": str(s.name),
-                "height_m": float(s.height_m),
+                "height_m": round(float(s.height_m), 3),
+                "usage": str(getattr(s, "usage", "")),
                 "is_roof": bool(getattr(s, "is_roof", False)),
             }
             for s in getattr(info, "stories", [])
         ],
-        "soil_meta": {
-            "foundation_neck_height_m": float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0),
-            "foundation_type": str(getattr(soil, "foundation_type", "")),
-            "df_m": float(getattr(soil, "df_m", 0.0) or 0.0),
-            "R_tc_kPa": float(getattr(soil, "R_tc_kPa", 0.0) or 0.0),
-            "soil_preset": str(getattr(soil, "soil_preset", "")),
-            "geotech_layers": str(getattr(soil, "geotech_layers", "")),
-        }
-        if soil is not None
-        else {},
+        "soil_meta": soil_meta,
     }
 
 
@@ -4078,7 +4006,14 @@ def render() -> None:
         # --- NÚT XÁC ĐỊNH THÔNG TIN DỰ ÁN (ĐỎ -> XANH, CẢNH BÁO KHI THAY ĐỔI & ĐỒNG BỘ 5 BƯỚC SAU) ---
         st.divider()
         _p1_payload = _build_p1_project_info_payload(info)
+        _prev_p1_dirty = bool(_wf_p1["dirty_flags"].get("step1_project_info", False))
         _p1_status = evaluate_node_status("step1_project_info", _p1_payload)
+        _now_p1_dirty = bool(_wf_p1["dirty_flags"].get("step1_project_info", False))
+        if _now_p1_dirty != _prev_p1_dirty:
+            try:
+                st.rerun(scope="app")
+            except TypeError:
+                st.rerun()
 
         if _p1_status == "dirty":
             st.markdown(
@@ -4122,17 +4057,18 @@ def render() -> None:
                 use_container_width=True,
                 help="Đồng bộ toàn bộ thông tin dự án, lưới trục, phân tầng, cổ cột và địa chất sang 5 bước còn lại.",
             ):
-                commit_node(
-                    node_id="step1_project_info",
-                    current_payload=_p1_payload,
-                    on_sync=lambda: _sync_project_info_to_all_steps(info),
-                    invalidate_downstream=True,
-                )
-                st.session_state["_p1_proj_confirm_flash"] = (
-                    "✅ Đã xác định & đồng bộ toàn bộ Thông tin dự án (lưới trục, phân tầng, cổ cột, địa chất) "
-                    "cho 5 bước còn lại. Nút 'Tiếp tục: Thông số đầu vào' đã mở khóa!"
-                )
-                st.rerun()
+                if not _is_p1_green:
+                    commit_node(
+                        node_id="step1_project_info",
+                        current_payload=_p1_payload,
+                        on_sync=lambda: _sync_project_info_to_all_steps(info),
+                        invalidate_downstream=True,
+                    )
+                    st.session_state["_p1_proj_confirm_flash"] = (
+                        "✅ Đã xác định & đồng bộ toàn bộ Thông tin dự án (lưới trục, phân tầng, cổ cột, địa chất) "
+                        "cho 5 bước còn lại. Nút 'Tiếp tục: Thông số đầu vào' đã mở khóa!"
+                    )
+                    st.rerun()
 
         with _c_p1_next:
             st.markdown(

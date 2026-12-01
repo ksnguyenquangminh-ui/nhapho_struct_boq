@@ -1,4 +1,4 @@
-﻿"""
+"""
 utils/layered_plan_2d.py
 Bản vẽ mặt bằng 2D tách lớp riêng cho từng tab của Bước 1 (Cột, Dầm, Sàn, Cầu thang)
 và bản vẽ Phần ngầm phong cách AutoCAD theo TCVN (Móng - Giằng móng - Đà kiềng).
@@ -75,20 +75,49 @@ def _add_rect(
     showlegend: bool = False,
     legendgroup: str = "",
 ) -> None:
+    trace_kwargs: Dict[str, Any] = dict(
+        x=[x0, x1, x1, x0, x0],
+        y=[y0, y0, y1, y1, y0],
+        mode="lines",
+        fill="toself",
+        fillcolor=fill_color,
+        line=dict(color=line_color, width=line_width, dash=dash),
+        name=name,
+        showlegend=showlegend,
+        legendgroup=legendgroup,
+        meta={"layer": layer_tag},
+    )
+    if hover:
+        trace_kwargs["hoverinfo"] = "text"
+        trace_kwargs["hoveron"] = "fills+points"
+        trace_kwargs["text"] = hover
+        trace_kwargs["hovertemplate"] = "%{text}<extra></extra>"
+    else:
+        trace_kwargs["hoverinfo"] = "skip"
+    fig.add_trace(go.Scatter(**trace_kwargs))
+
+
+def _add_hover_hit_points(
+    fig: go.Figure,
+    xs: List[float],
+    ys: List[float],
+    texts: List[str],
+    marker_size: int = 16,
+) -> None:
+    """Them lop diem bat chuot vo hinh de khi re chuot gan cau kien se hien ngay thong so."""
+    if not xs:
+        return
     fig.add_trace(
         go.Scatter(
-            x=[x0, x1, x1, x0, x0],
-            y=[y0, y0, y1, y1, y0],
-            mode="lines",
-            fill="toself",
-            fillcolor=fill_color,
-            line=dict(color=line_color, width=line_width, dash=dash),
-            name=name,
-            showlegend=showlegend,
-            legendgroup=legendgroup,
-            hoverinfo="text" if hover else "skip",
-            text=hover,
-            meta={"layer": layer_tag},
+            x=xs,
+            y=ys,
+            mode="markers",
+            marker=dict(size=marker_size, color="rgba(0,0,0,0)", line=dict(width=0)),
+            text=texts,
+            hovertemplate="%{text}<extra></extra>",
+            hoverinfo="text",
+            showlegend=False,
+            meta={"layer": "hover_hit"},
         )
     )
 
@@ -134,22 +163,26 @@ def _add_beam_double_line(
         y1 + ny * half_w,
     ]
 
-    fig.add_trace(
-        go.Scatter(
-            x=px,
-            y=py,
-            mode="lines",
-            fill="toself",
-            fillcolor=fill_color,
-            line=dict(color=line_color, width=line_width, dash=dash),
-            name=name,
-            showlegend=showlegend,
-            legendgroup=legendgroup,
-            hoverinfo="text" if hover else "skip",
-            text=hover,
-            meta={"layer": layer_tag},
-        )
+    trace_kwargs: Dict[str, Any] = dict(
+        x=px,
+        y=py,
+        mode="lines",
+        fill="toself",
+        fillcolor=fill_color,
+        line=dict(color=line_color, width=line_width, dash=dash),
+        name=name,
+        showlegend=showlegend,
+        legendgroup=legendgroup,
+        meta={"layer": layer_tag},
     )
+    if hover:
+        trace_kwargs["hoverinfo"] = "text"
+        trace_kwargs["hoveron"] = "fills+points"
+        trace_kwargs["text"] = hover
+        trace_kwargs["hovertemplate"] = "%{text}<extra></extra>"
+    else:
+        trace_kwargs["hoverinfo"] = "skip"
+    fig.add_trace(go.Scatter(**trace_kwargs))
 
 
 def _add_cad_grid_and_dims(
@@ -162,19 +195,20 @@ def _add_cad_grid_and_dims(
     show_dims: bool = True,
 ) -> Tuple[float, float, float, float]:
     """
-    Vẽ lưới trục nét gạch chấm (TCVN), bong bóng trục hai đầu
-    và 2 lớp đường kích thước (dim từng nhịp + dim tổng, đơn vị mm).
+    Vẽ lưới trục nét gạch chấm chuẩn AutoCAD TCVN 5898:1995, bong bóng trục
+    và 2 lớp đường kích thước có đường gióng + gạch chéo 45° (đơn vị mm).
     Trả về khung bao (xmin, xmax, ymin, ymax).
     """
     x_min, x_max = min(x_coords), max(x_coords)
     y_min, y_max = min(y_coords), max(y_coords)
     span_ref = max(x_max - x_min, y_max - y_min, 4.0)
 
-    ext = max(0.75, span_ref * 0.09)
-    dim1_off = ext + max(0.45, span_ref * 0.05)
-    dim2_off = dim1_off + max(0.50, span_ref * 0.055)
-    bubble_off = dim2_off + max(0.55, span_ref * 0.06) if show_dims else ext + 0.55
-    tick = max(0.10, span_ref * 0.012)
+    ext = max(0.85, span_ref * 0.095)
+    dim1_off = ext + max(0.55, span_ref * 0.055)
+    dim2_off = dim1_off + max(0.58, span_ref * 0.058)
+    bubble_off = dim2_off + max(0.62, span_ref * 0.065) if show_dims else ext + 0.60
+    tick = max(0.11, span_ref * 0.012)
+    ext_over = tick * 1.35
 
     grid_color = CAD_GRID_FAINT if faint else CAD_GRID
 
@@ -188,7 +222,7 @@ def _add_cad_grid_and_dims(
             x=gx,
             y=gy,
             mode="lines",
-            line=dict(color=grid_color, width=1.0, dash="dashdot"),
+            line=dict(color=grid_color, width=0.95, dash="dashdot"),
             hoverinfo="skip",
             showlegend=False,
             meta={"layer": "grid"},
@@ -205,7 +239,7 @@ def _add_cad_grid_and_dims(
             x=hx,
             y=hy,
             mode="lines",
-            line=dict(color=grid_color, width=1.0, dash="dashdot"),
+            line=dict(color=grid_color, width=0.95, dash="dashdot"),
             hoverinfo="skip",
             showlegend=False,
             meta={"layer": "grid"},
@@ -251,26 +285,36 @@ def _add_cad_grid_and_dims(
     )
 
     if show_dims:
-        dx_lines, dy_lines = [], []
+        dx_lines: List[Optional[float]] = []
+        dy_lines: List[Optional[float]] = []
+        tx_lines: List[Optional[float]] = []
+        ty_lines: List[Optional[float]] = []
 
         # Lớp dim 1 & 2 theo phương X (nằm dưới)
         y_d1 = y_min - dim1_off
         y_d2 = y_min - dim2_off
-        dx_lines.extend([x_min, x_max, None, x_min, x_max, None])
+        dx_lines.extend([x_min - ext_over, x_max + ext_over, None, x_min - ext_over, x_max + ext_over, None])
         dy_lines.extend([y_d1, y_d1, None, y_d2, y_d2, None])
 
+        # Đường gióng (extension lines) & gạch chéo 45° chuẩn AutoCAD TCVN
         for xv in x_coords:
-            dx_lines.extend([xv - tick, xv + tick, None])
-            dy_lines.extend([y_d1 - tick, y_d1 + tick, None])
+            dx_lines.extend([xv, xv, None])
+            dy_lines.extend([y_min - ext * 0.45, y_d1 - ext_over, None])
+            tx_lines.extend([xv - tick, xv + tick, None])
+            ty_lines.extend([y_d1 - tick, y_d1 + tick, None])
         for xv in (x_min, x_max):
-            dx_lines.extend([xv - tick, xv + tick, None])
-            dy_lines.extend([y_d2 - tick, y_d2 + tick, None])
+            dx_lines.extend([xv, xv, None])
+            dy_lines.extend([y_d1, y_d2 - ext_over, None])
+            tx_lines.extend([xv - tick, xv + tick, None])
+            ty_lines.extend([y_d2 - tick, y_d2 + tick, None])
 
         for i in range(len(x_coords) - 1):
             span_mm = int(round((x_coords[i + 1] - x_coords[i]) * 1000))
             fig.add_annotation(
                 x=(x_coords[i] + x_coords[i + 1]) / 2.0,
-                y=y_d1 + tick * 1.4,
+                y=y_d1,
+                yanchor="bottom",
+                yshift=5,
                 text=f"{span_mm}",
                 showarrow=False,
                 font=dict(size=10, color=CAD_DIM, family="Consolas, monospace"),
@@ -278,7 +322,9 @@ def _add_cad_grid_and_dims(
         total_x_mm = int(round((x_max - x_min) * 1000))
         fig.add_annotation(
             x=(x_min + x_max) / 2.0,
-            y=y_d2 + tick * 1.4,
+            y=y_d2,
+            yanchor="bottom",
+            yshift=5,
             text=f"{total_x_mm}",
             showarrow=False,
             font=dict(size=10, color="#A5D8FF", family="Consolas, monospace"),
@@ -288,20 +334,27 @@ def _add_cad_grid_and_dims(
         x_d1 = x_min - dim1_off
         x_d2 = x_min - dim2_off
         dx_lines.extend([x_d1, x_d1, None, x_d2, x_d2, None])
-        dy_lines.extend([y_min, y_max, None, y_min, y_max, None])
+        dy_lines.extend([y_min - ext_over, y_max + ext_over, None, y_min - ext_over, y_max + ext_over, None])
 
         for yv in y_coords:
-            dx_lines.extend([x_d1 - tick, x_d1 + tick, None])
-            dy_lines.extend([yv - tick, yv + tick, None])
+            dx_lines.extend([x_min - ext * 0.45, x_d1 - ext_over, None])
+            dy_lines.extend([yv, yv, None])
+            tx_lines.extend([x_d1 - tick, x_d1 + tick, None])
+            ty_lines.extend([yv - tick, yv + tick, None])
         for yv in (y_min, y_max):
-            dx_lines.extend([x_d2 - tick, x_d2 + tick, None])
-            dy_lines.extend([yv - tick, yv + tick, None])
+            dx_lines.extend([x_d1, x_d2 - ext_over, None])
+            dy_lines.extend([yv, yv, None])
+            tx_lines.extend([x_d2 - tick, x_d2 + tick, None])
+            ty_lines.extend([yv - tick, yv + tick, None])
 
         for i in range(len(y_coords) - 1):
             span_mm = int(round((y_coords[i + 1] - y_coords[i]) * 1000))
             fig.add_annotation(
-                x=x_d1 - tick * 1.6,
+                x=x_d1,
                 y=(y_coords[i] + y_coords[i + 1]) / 2.0,
+                xanchor="center",
+                yanchor="middle",
+                xshift=-10,
                 text=f"{span_mm}",
                 textangle=-90,
                 showarrow=False,
@@ -309,8 +362,11 @@ def _add_cad_grid_and_dims(
             )
         total_y_mm = int(round((y_max - y_min) * 1000))
         fig.add_annotation(
-            x=x_d2 - tick * 1.6,
+            x=x_d2,
             y=(y_min + y_max) / 2.0,
+            xanchor="center",
+            yanchor="middle",
+            xshift=-10,
             text=f"{total_y_mm}",
             textangle=-90,
             showarrow=False,
@@ -322,14 +378,25 @@ def _add_cad_grid_and_dims(
                 x=dx_lines,
                 y=dy_lines,
                 mode="lines",
-                line=dict(color=CAD_DIM, width=1.0),
+                line=dict(color=CAD_DIM, width=0.95),
                 hoverinfo="skip",
                 showlegend=False,
                 meta={"layer": "dim"},
             )
         )
+        fig.add_trace(
+            go.Scatter(
+                x=tx_lines,
+                y=ty_lines,
+                mode="lines",
+                line=dict(color="#CED4DA", width=1.65),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": "dim_tick"},
+            )
+        )
 
-    pad_extra = max(0.7, span_ref * 0.08)
+    pad_extra = max(0.75, span_ref * 0.085)
     return (
         x_min - bubble_off - pad_extra,
         x_max + ext + pad_extra,
@@ -357,6 +424,14 @@ def _apply_cad_layout(
         plot_bgcolor=CAD_BG,
         height=height,
         margin=dict(l=16, r=16, t=48, b=16),
+        hovermode="closest",
+        hoverdistance=36,
+        hoverlabel=dict(
+            bgcolor="#141B24",
+            bordercolor="#74C0FC",
+            font=dict(color="#F8F9FA", size=12, family="Consolas, Segoe UI, sans-serif"),
+            align="left",
+        ),
         showlegend=show_legend,
         legend=dict(
             orientation="h",
@@ -387,20 +462,18 @@ def _apply_cad_layout(
     return fig
 
 
-
 def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
     """
     Vẽ chi tiết mặt bằng CAD cho Ô Cầu thang theo đúng kiểu thang & mọi thông số nhập:
     - 1 vế thẳng | 2 vế chữ U | 2 vế chữ L (90°) | 3 vế chữ U | Bậc quạt / Xoắn.
     - Xoay tức thì theo Phương vế thang (Dọc Y / Ngang X).
-    - Phản ánh trực tiếp: Rộng 1 vế, Chiếu nghỉ, Số bậc từng vế, Mặt bậc, Bản thang, DCN & chế độ Soi.
+    - Hỗ trợ hover chi tiết toàn bộ thông số khi đưa chuột gần ô cầu thang.
     """
     sx0, sy0 = float(stair.get("x0_m", 0.0)), float(stair.get("y0_m", 0.0))
     sx1, sy1 = float(stair.get("x1_m", 2.5)), float(stair.get("y1_m", 2.2))
     raw_code = str(stair.get("stair_type_code", "2_ve_chu_U") or "2_ve_chu_U")
     code = raw_code.lower()
     span_dir = str(stair.get("span_direction", "Y") or "Y").upper()
-    is_hl = bool(stair.get("highlight", False))
 
     hs_mm = int(stair.get("thickness_mm", 130) or 130)
     n_steps = max(4, int(stair.get("num_steps", 21) or 21))
@@ -423,9 +496,9 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
         def to_xy(u: float, v: float) -> Tuple[float, float]:
             return (sx0 + v, sy0 + u)
 
-    line_col = "#F783AC" if is_hl else CAD_STAIR_LINE
-    fill_col = "rgba(247, 131, 172, 0.24)" if is_hl else CAD_STAIR_FILL
-    tread_col = "rgba(255, 190, 210, 0.85)" if is_hl else "rgba(255, 135, 135, 0.78)"
+    line_col = CAD_STAIR_LINE
+    fill_col = CAD_STAIR_FILL
+    tread_col = "rgba(255, 135, 135, 0.78)"
     arrow_col = "#FFE066"
     dcn_col = "#74C0FC"
 
@@ -449,7 +522,8 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
     def add_uv_segments(segs: List[Tuple[Tuple[float, float], Tuple[float, float]]], col: str, lw_px: float = 1.1, dash: str = "solid", tag: str = "stair_treads") -> None:
         if not segs:
             return
-        xs_s, ys_s = [], []
+        xs_s: List[Optional[float]] = []
+        ys_s: List[Optional[float]] = []
         for (u1, v1), (u2, v2) in segs:
             x1, y1 = to_xy(u1, v1)
             x2, y2 = to_xy(u2, v2)
@@ -482,7 +556,6 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
                 meta={"layer": "stair_arrow"},
             )
         )
-        # Vẽ đầu mũi tên tại điểm cuối
         x1, y1 = pts[-2]
         x2, y2 = pts[-1]
         dx, dy = x2 - x1, y2 - y1
@@ -507,24 +580,9 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
                 )
             )
 
-    # Khung bao ô lỗ thang tổng
-    _add_rect(
-        fig,
-        sx0,
-        sy0,
-        sx1,
-        sy1,
-        line_color=line_col,
-        fill_color="rgba(255, 107, 107, 0.05)",
-        line_width=2.6 if is_hl else 1.8,
-        dash="solid",
-        layer_tag="stair",
-    )
-
     tread_segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
     dcn_segs: List[Tuple[Tuple[float, float], Tuple[float, float]]] = []
 
-    # --- KIỂU 1: THANG XOẮN / TRỤ TRÒN ---
     if "xoan" in code or "spiral" in code:
         type_vi = "Thang xoắn"
         cu, cv = L / 2.0, W / 2.0
@@ -540,7 +598,6 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
         arc_pts = [(cu + r_mid * math.cos(a), cv + r_mid * math.sin(a)) for a in [math.radians(d) for d in range(20, 310, 15)]]
         add_uv_arrow_path(arc_pts)
 
-    # --- KIỂU 2: THANG 1 VẾ THẲNG ---
     elif "1_ve" in code or ("thang" in code and "2_ve" not in code and "3_ve" not in code):
         type_vi = "Thang 1 vế thẳng"
         fw1 = min(max(flight_w, 0.65), W)
@@ -558,7 +615,6 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
             tread_segs.append(((uk, v0), (uk, v1)))
         add_uv_arrow_path([(u_run * 0.08, (v0 + v1) / 2.0), (u_run * 0.92, (v0 + v1) / 2.0)])
 
-    # --- KIỂU 3: THANG 2 VẾ CHỮ L (VUÔNG GÓC 90°) ---
     elif "chu_l" in code or "_l" in code or "90" in code:
         type_vi = "Thang 2 vế chữ L (90°)"
         fw1 = min(max(flight_w, 0.65), W * 0.55)
@@ -567,15 +623,11 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
         fw2 = min(fw1, lw_u)
         u_split = max(0.35, L - lw_u)
 
-        # Vế 1 (chạy dọc u bên trái)
         add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw1), (0.0, fw1)], fill_col, line_col, 1.8)
-        # Chiếu nghỉ góc vuông
         add_uv_poly([(u_split, 0.0), (L, 0.0), (L, lw_v), (u_split, lw_v)], "rgba(116, 192, 252, 0.18)", line_col, 1.6)
-        # Vế 2 (rẽ vuông góc 90° chạy theo v)
         if W - lw_v > 0.15:
             add_uv_poly([(L - fw2, lw_v), (L, lw_v), (L, W), (L - fw2, W)], fill_col, line_col, 1.8)
 
-        # Dầm chiếu nghỉ DCN tại 2 mép trong chiếu nghỉ
         dcn_segs.append(((u_split, 0.0), (u_split, lw_v)))
         dcn_segs.append(((u_split, lw_v), (L, lw_v)))
 
@@ -595,14 +647,12 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
             (L - fw2 * 0.5, lw_v + (W - lw_v) * 0.88),
         ])
 
-    # --- KIỂU 4: THANG 3 VẾ CHỮ U ---
     elif "3_ve" in code:
         type_vi = "Thang 3 vế chữ U"
         fw_eff = min(max(flight_w, 0.55), W * 0.36)
         lw_eff = min(max(landing_w, fw_eff), L * 0.42)
         u_split = max(0.35, L - lw_eff)
 
-        # Vế 1 (trái), Vế 3 (phải), Vế giữa (nối 2 chiếu nghỉ góc)
         add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw_eff), (0.0, fw_eff)], fill_col, line_col, 1.7)
         add_uv_poly([(u_split, 0.0), (L, 0.0), (L, fw_eff), (u_split, fw_eff)], "rgba(116, 192, 252, 0.18)", line_col, 1.5)
         add_uv_poly([(u_split, fw_eff), (L, fw_eff), (L, W - fw_eff), (u_split, W - fw_eff)], fill_col, line_col, 1.7)
@@ -632,7 +682,6 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
             (u_split * 0.10, W - fw_eff * 0.5),
         ])
 
-    # --- KIỂU 5: THANG 2 VẾ CHỮ U (TIÊU CHUẨN HOẶC CHIẾU NGHỈ BẬC QUẠT / CHÉO) ---
     else:
         is_winder = any(k in code for k in ("quat", "cheo", "winder"))
         type_vi = "Thang 2 vế bậc quạt" if is_winder else "Thang 2 vế chữ U"
@@ -640,7 +689,6 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
         lw_eff = min(max(landing_w, 0.70), L * 0.45)
         u_split = max(0.35, L - lw_eff)
 
-        # Vế 1 (trái), Vế 2 (phải), Bản chiếu nghỉ (trên)
         add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw_eff), (0.0, fw_eff)], fill_col, line_col, 1.7)
         add_uv_poly([(0.0, W - fw_eff), (u_split, W - fw_eff), (u_split, W), (0.0, W)], fill_col, line_col, 1.7)
         add_uv_poly([(u_split, 0.0), (L, 0.0), (L, W), (u_split, W)], "rgba(116, 192, 252, 0.18)", line_col, 1.6)
@@ -657,7 +705,6 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
             tread_segs.append(((uk, W - fw_eff), (uk, W)))
 
         if is_winder:
-            # Các bậc nan quạt tỏa từ tâm chiếu nghỉ ra biên ngoài
             p_hub = (u_split, W / 2.0)
             tread_segs.extend([
                 (p_hub, (L, 0.0)),
@@ -674,11 +721,52 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
             (u_split * 0.10, W - fw_eff * 0.5),
         ])
 
+    dir_lbl = "Ngang X" if span_dir == "X" else "Dọc Y"
+    sw_dx = abs(sx1 - sx0)
+    sw_dy = abs(sy1 - sy0)
+    sw_area = sw_dx * sw_dy
+    bay_lbl = str(stair.get("bay_label", "") or "")
+    floor_rng = str(stair.get("story_range", "") or "")
+    hover_lines = [
+        f"<b>🪜 {type_vi}</b> ({dir_lbl})",
+        f"Kích thước ô thang: <b>{sw_dx:.2f} × {sw_dy:.2f} m</b> (S = {sw_area:.2f} m²)",
+        f"Số bậc: <b>{n_steps} bậc</b> | Mặt bậc: <b>{int(round(tread_mm))} mm</b>",
+        f"Rộng 1 vế: <b>{int(round(flight_w * 1000))} mm</b> | Chiếu nghỉ: <b>{int(round(landing_w * 1000))} mm</b>",
+        f"Bản thang: <b>h = {hs_mm} mm</b> | Dầm chiếu nghỉ DCN: <b>h = {dcn_h_mm} mm</b>",
+    ]
+    if bay_lbl:
+        hover_lines.append(f"Vị trí ô lưới: {bay_lbl}")
+    if floor_rng:
+        hover_lines.append(f"Phạm vi tầng: {floor_rng}")
+    stair_hover = "<br>".join(hover_lines)
+
+    # Khung bao ô lỗ thang tổng (bật hover trên toàn vùng ô thang)
+    _add_rect(
+        fig,
+        sx0,
+        sy0,
+        sx1,
+        sy1,
+        line_color=line_col,
+        fill_color="rgba(255, 107, 107, 0.05)",
+        line_width=1.8,
+        dash="solid",
+        hover=stair_hover,
+        layer_tag="stair",
+    )
+
     add_uv_segments(tread_segs, tread_col, lw_px=1.05, dash="solid", tag="stair_treads")
     add_uv_segments(dcn_segs, dcn_col, lw_px=1.6, dash="dash", tag="stair_dcn")
 
-    # Nhãn thông số cầu thang đặt gọn bên cạnh ô thang để KHÔNG che khuất nét bậc & mũi tên
-    dir_lbl = "Ngang X" if span_dir == "X" else "Dọc Y"
+    # Lớp điểm bắt hover 3×3 bên trong ô cầu thang
+    hx_s, hy_s, ht_s = [], [], []
+    for fx in (0.2, 0.5, 0.8):
+        for fy in (0.2, 0.5, 0.8):
+            hx_s.append(sx0 + (sx1 - sx0) * fx)
+            hy_s.append(sy0 + (sy1 - sy0) * fy)
+            ht_s.append(stair_hover)
+    _add_hover_hit_points(fig, hx_s, hy_s, ht_s, marker_size=18)
+
     lbl_lines = [
         f"<b>{type_vi}</b> ({dir_lbl})",
         f"{n_steps} bậc | b={int(round(tread_mm))} | B_vế={int(round(flight_w * 1000))}",
@@ -706,6 +794,18 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
     )
 
 
+def _beam_cad_style(beam_dict: Dict[str, Any]) -> Tuple[str, str, str, float]:
+    """Phân màu nét & chữ dầm chuẩn AutoCAD theo loại dầm (DC / DD / DP)."""
+    btype = str(beam_dict.get("beam_type", "") or "").lower()
+    bname = str(beam_dict.get("name", "") or "").upper()
+    is_sec = bool(beam_dict.get("is_secondary", False))
+    if is_sec or "phụ" in btype or bname.startswith("DP"):
+        return "#FFA94D", "rgba(255, 169, 77, 0.10)", "#FFD8A8", 1.55
+    if "dọc" in btype or bname.startswith("DD"):
+        return "#69DB7C", "rgba(105, 219, 124, 0.08)", "#B2F2BB", 1.70
+    return CAD_BEAM_LINE, "rgba(255, 212, 59, 0.08)", "#FFF3BF", 1.85
+
+
 def plot_layered_story_plan(
     view_mode: str,
     x_spans: Sequence[float],
@@ -720,11 +820,12 @@ def plot_layered_story_plan(
     height: int = 540,
 ) -> go.Figure:
     """
-    Vẽ mặt bằng 2D tách lớp nghiêm ngặt cho từng sub-tab của Bước 1:
+    Vẽ mặt bằng 2D tách lớp chuẩn AutoCAD / TCVN 5898:1995 cho từng sub-tab của Bước 1:
     - 'column_only': Chỉ lưới trục + tiết diện, tên & kích thước cột.
-    - 'beam_only'  : Chỉ nét cấu kiện dầm + tên & kích thước dầm (tầng 2 -> mái).
+    - 'beam_only'  : Mặt bằng kết cấu dầm (nét đôi chuẩn CAD, cột định vị không nhãn, nhãn dầm tách khỏi nét).
     - 'slab_only'  : Chỉ ô sàn + tên & bề dày sàn.
     - 'stair_only' : Chỉ thông số cầu thang; dầm & ô sàn vẽ nét mờ định vị, KHÔNG ghi nhãn.
+    Đưa chuột vào gần bất kỳ cấu kiện nào sẽ hiển thị đầy đủ thông số kỹ thuật.
     """
     valid_modes = {"column_only", "beam_only", "slab_only", "stair_only"}
     if view_mode not in valid_modes:
@@ -754,12 +855,29 @@ def plot_layered_story_plan(
     # CHẾ ĐỘ 1: TAB CỘT (Chỉ cột + lưới trục)
     # ------------------------------------------------------------------
     if view_mode == "column_only":
+        hit_x: List[float] = []
+        hit_y: List[float] = []
+        hit_t: List[str] = []
+
         for c in columns:
             cx, cy = float(c["x_m"]), float(c["y_m"])
             b_mm = int(c.get("b_mm", 200))
             h_mm = int(c.get("h_mm", 300))
             bx, hy = b_mm / 1000.0, h_mm / 1000.0
             cname = str(c.get("name", "C1"))
+            axis_id = str(c.get("axis", "") or cname.replace("C-", ""))
+            st_h = c.get("story_height_m")
+            c_grade = str(c.get("concrete_grade", "") or "")
+            area_cm2 = (b_mm * h_mm) / 100.0
+
+            h_lines = [
+                f"<b>🏛️ Cột {cname}</b> (Trục {axis_id})",
+                f"Tiết diện: <b>{b_mm} × {h_mm} mm</b> (A = {area_cm2:.0f} cm²)",
+                f"Đợt cột: <b>{floor_label}</b>" + (f" | H = {float(st_h):.2f} m" if st_h is not None else ""),
+            ]
+            if c_grade:
+                h_lines.append(f"Bê tông: {c_grade}")
+            c_hover = "<br>".join(h_lines)
 
             _add_rect(
                 fig,
@@ -770,19 +888,27 @@ def plot_layered_story_plan(
                 line_color=CAD_COL_LINE,
                 fill_color=CAD_COL_FILL,
                 line_width=1.8,
-                hover=f"{cname}: {b_mm}x{h_mm} mm",
+                hover=c_hover,
                 layer_tag="column",
             )
+            hit_x.append(cx)
+            hit_y.append(cy)
+            hit_t.append(c_hover)
+
             fig.add_annotation(
-                x=cx + bx / 2.0 + 0.10,
-                y=cy + hy / 2.0 + 0.12,
+                x=cx + bx / 2.0 + 0.06,
+                y=cy + hy / 2.0 + 0.06,
+                xshift=4,
+                yshift=4,
                 text=f"<b>{cname}</b><br>{b_mm}x{h_mm}",
                 xanchor="left",
                 yanchor="bottom",
                 showarrow=False,
                 font=dict(size=10, color="#D0EBFF", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.75)",
+                bgcolor="rgba(0,0,0,0)",
             )
+
+        _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=22)
 
         return _apply_cad_layout(
             fig,
@@ -792,15 +918,36 @@ def plot_layered_story_plan(
         )
 
     # ------------------------------------------------------------------
-    # CHẾ ĐỘ 2: TAB DẦM (Chỉ nét dầm + tên & kích thước dầm)
+    # CHẾ ĐỘ 2: TAB DẦM (Chuẩn AutoCAD TCVN 5898:1995 — nhãn tách hẳn nét dầm)
     # ------------------------------------------------------------------
     if view_mode == "beam_only":
+        hit_x = []
+        hit_y = []
+        hit_t = []
+        span_ref = max(max(x_coords) - min(x_coords), max(y_coords) - min(y_coords), 4.0)
+        lbl_gap_m = max(0.08, min(0.22, span_ref * 0.012))
+
         for b in beams:
             x1, y1 = float(b["x1_m"]), float(b["y1_m"])
             x2, y2 = float(b["x2_m"]), float(b["y2_m"])
             b_mm = int(b.get("b_mm", 200))
             h_mm = int(b.get("h_mm", 350))
             bname = str(b.get("name", "D1"))
+            btype = str(b.get("beam_type", "") or ("Dầm phụ" if b.get("is_secondary") else "Dầm khung"))
+            c_grade = str(b.get("concrete_grade", "") or "")
+            length_m = float(b.get("length_m") or math.hypot(x2 - x1, y2 - y1))
+
+            line_col, fill_col, txt_col, lw = _beam_cad_style(b)
+            half_w = max((b_mm / 1000.0) / 2.0, 0.06)
+
+            h_lines = [
+                f"<b>➖ Dầm {bname}</b> ({btype})",
+                f"Tiết diện: <b>{b_mm} × {h_mm} mm</b> | Nhịp L = <b>{length_m:.2f} m</b>",
+                f"Mặt bằng: <b>{floor_label}</b>",
+            ]
+            if c_grade:
+                h_lines.append(f"Bê tông: {c_grade}")
+            b_hover = "<br>".join(h_lines)
 
             _add_beam_double_line(
                 fig,
@@ -809,23 +956,72 @@ def plot_layered_story_plan(
                 x2,
                 y2,
                 width_m=b_mm / 1000.0,
-                line_color=CAD_BEAM_LINE,
-                fill_color=CAD_BEAM_FILL,
-                line_width=1.7,
-                hover=f"{bname}: {b_mm}x{h_mm} mm",
+                line_color=line_col,
+                fill_color=fill_col,
+                line_width=lw,
+                hover=b_hover,
                 layer_tag="beam",
             )
+
+            # Rải điểm bắt hover dọc theo thân dầm để đưa chuột gần là hiện ngay
+            n_pts = max(5, int(math.ceil(length_m / 0.55)) + 1)
+            for k in range(1, n_pts):
+                t = k / float(n_pts)
+                hit_x.append(x1 + (x2 - x1) * t)
+                hit_y.append(y1 + (y2 - y1) * t)
+                hit_t.append(b_hover)
+
+            # Đặt nhãn dầm tách hẳn khỏi nét biên dầm theo quy ước AutoCAD TCVN 5898:1995
             mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
             is_vert = abs(x2 - x1) < abs(y2 - y1)
-            fig.add_annotation(
-                x=mx - (0.18 if is_vert else 0.0),
-                y=my + (0.0 if is_vert else 0.22),
-                text=f"<b>{bname}</b> ({b_mm}x{h_mm})",
-                textangle=-90 if is_vert else 0,
-                showarrow=False,
-                font=dict(size=10, color="#FFF3BF", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.78)",
+            if is_vert:
+                # Dầm dọc: đặt bên trái mép trái dầm, chữ xoay -90° (đọc từ dưới lên), KHÔNG nền che nét
+                fig.add_annotation(
+                    x=mx - half_w - lbl_gap_m,
+                    y=my,
+                    xanchor="center",
+                    yanchor="middle",
+                    xshift=-12,
+                    text=f"<b>{bname}</b> ({b_mm}x{h_mm})",
+                    textangle=-90,
+                    showarrow=False,
+                    font=dict(size=10, color=txt_col, family="Consolas, monospace"),
+                    bgcolor="rgba(0,0,0,0)",
+                )
+            else:
+                # Dầm ngang: đặt phía trên mép trên dầm, căn đáy, KHÔNG nền che nét
+                fig.add_annotation(
+                    x=mx,
+                    y=my + half_w + lbl_gap_m,
+                    xanchor="center",
+                    yanchor="bottom",
+                    yshift=6,
+                    text=f"<b>{bname}</b> ({b_mm}x{h_mm})",
+                    textangle=0,
+                    showarrow=False,
+                    font=dict(size=10, color=txt_col, family="Consolas, monospace"),
+                    bgcolor="rgba(0,0,0,0)",
+                )
+
+        # Vẽ tiết diện cột định vị tại nút giao trục (không ghi nhãn cột) để ngắt giao dầm giống AutoCAD TCVN
+        for c in columns:
+            cx, cy = float(c["x_m"]), float(c["y_m"])
+            cb = int(c.get("b_mm", 200)) / 1000.0
+            ch = int(c.get("h_mm", 300)) / 1000.0
+            _add_rect(
+                fig,
+                cx - cb / 2.0,
+                cy - ch / 2.0,
+                cx + cb / 2.0,
+                cy + ch / 2.0,
+                line_color="#74C0FC",
+                fill_color="#1B2838",
+                line_width=1.4,
+                hover=None,
+                layer_tag="context_column",
             )
+
+        _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=16)
 
         return _apply_cad_layout(
             fig,
@@ -838,12 +1034,34 @@ def plot_layered_story_plan(
     # CHẾ ĐỘ 3: TAB SÀN (Chỉ ô sàn + tên & bề dày sàn)
     # ------------------------------------------------------------------
     if view_mode == "slab_only":
+        hit_x = []
+        hit_y = []
+        hit_t = []
+
         for s in slabs:
             x0, y0 = float(s["x0_m"]), float(s["y0_m"])
             x1, y1 = float(s["x1_m"]), float(s["y1_m"])
             sname = str(s.get("name", "S1"))
             hs_mm = int(s.get("thickness_mm", 120))
             is_balcony = bool(s.get("is_balcony", False))
+            lx_m = float(s.get("lx_m") or abs(x1 - x0))
+            ly_m = float(s.get("ly_m") or abs(y1 - y0))
+            area_m2 = float(s.get("area_m2") or (lx_m * ly_m))
+            axis_rng = str(s.get("axis_range", "") or "")
+            s_mode = str(s.get("mode", "") or ("Ban công / Ô văng" if is_balcony else "Sàn chính"))
+            sys_note = str(s.get("system", "") or "")
+
+            h_lines = [
+                f"<b>🟦 Ô sàn {sname}</b> ({s_mode})",
+                f"Chiều dày: <b>h = {hs_mm} mm</b>",
+                f"Kích thước: <b>{lx_m:.2f} × {ly_m:.2f} m</b> (S = {area_m2:.2f} m²)",
+                f"Mặt bằng: <b>{floor_label}</b>",
+            ]
+            if axis_rng:
+                h_lines.append(f"Vị trí trục: {axis_rng}")
+            if sys_note:
+                h_lines.append(f"Giải pháp: {sys_note}")
+            s_hover = "<br>".join(h_lines)
 
             _add_rect(
                 fig,
@@ -855,7 +1073,7 @@ def plot_layered_story_plan(
                 fill_color="rgba(116, 192, 252, 0.16)" if is_balcony else CAD_SLAB_FILL,
                 line_width=1.6,
                 dash="dash" if is_balcony else "solid",
-                hover=f"{sname}: h = {hs_mm} mm",
+                hover=s_hover,
                 layer_tag="slab",
             )
             # Nét chéo mảnh ký hiệu ô sàn
@@ -870,16 +1088,25 @@ def plot_layered_story_plan(
                     meta={"layer": "slab_diag"},
                 )
             )
+            # Rải lưới điểm bắt hover trong ô sàn
+            for fx in (0.22, 0.5, 0.78):
+                for fy in (0.22, 0.5, 0.78):
+                    hit_x.append(x0 + (x1 - x0) * fx)
+                    hit_y.append(y0 + (y1 - y0) * fy)
+                    hit_t.append(s_hover)
+
             fig.add_annotation(
                 x=(x0 + x1) / 2.0,
                 y=(y0 + y1) / 2.0,
                 text=f"<b>{sname}</b><br>h={hs_mm}",
                 showarrow=False,
                 font=dict(size=11, color="#C3FAE8", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.82)",
-                bordercolor="rgba(99, 230, 190, 0.5)",
+                bgcolor="rgba(11,15,20,0.72)",
+                bordercolor="rgba(99, 230, 190, 0.45)",
                 borderwidth=1,
             )
+
+        _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
 
         return _apply_cad_layout(
             fig,

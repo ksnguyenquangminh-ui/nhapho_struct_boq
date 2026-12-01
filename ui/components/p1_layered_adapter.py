@@ -1,11 +1,12 @@
-﻿"""
+"""
 ui/components/p1_layered_adapter.py
-Cầu nối trích xuất dữ liệu từ ProjectInfo sang bản vẽ 2D tách lớp (layered_plan_2d.py)
-và tạo payload đồng bộ (Dirty Check) cho từng sub-tab của Bước 1.
+Cầu nối chuyển đổi dữ liệu từ ProjectInfo sang bản vẽ mặt bằng 2D tách lớp
+và tạo chữ ký dữ liệu (payload) ổn định cho từng sub-tab của Bước 1.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, List, Optional, Tuple
 import plotly.graph_objects as go
 
@@ -53,6 +54,7 @@ def build_layered_plan_for_subtab(
     pv_col_dims = pv_col_dims or {}
     pv_bay_h = pv_bay_h or {}
     pv_cant_h = pv_cant_h or {}
+    conc_grade = str(getattr(info.materials, "concrete_grade", "B25") or "B25")
 
     # 1. Danh sách Cột
     columns: List[Dict[str, Any]] = []
@@ -71,10 +73,13 @@ def build_layered_plan_for_subtab(
             columns.append(
                 {
                     "name": f"C-{ax}",
+                    "axis": ax,
                     "x_m": xs[ix],
                     "y_m": ys[iy],
                     "b_mm": int(cb),
                     "h_mm": int(ch),
+                    "story_height_m": float(getattr(story, "height_m", 3.4) or 3.4),
+                    "concrete_grade": conc_grade,
                 }
             )
 
@@ -84,15 +89,22 @@ def build_layered_plan_for_subtab(
         if not getattr(bm, "active", True):
             continue
         bb, bh = pv_beam_dims.get(bm.beam_id, (int(bm.b_mm), int(bm.h_mm)))
+        x1_m, y1_m = float(bm.x1_m), float(bm.y1_m)
+        x2_m, y2_m = float(bm.x2_m), float(bm.y2_m)
         beams.append(
             {
                 "name": str(bm.label or bm.beam_id),
-                "x1_m": float(bm.x1_m),
-                "y1_m": float(bm.y1_m),
-                "x2_m": float(bm.x2_m),
-                "y2_m": float(bm.y2_m),
+                "beam_id": str(bm.beam_id),
+                "beam_type": str(getattr(bm, "beam_type", "Dầm chính") or "Dầm chính"),
+                "is_secondary": bool(getattr(bm, "is_secondary", False)),
+                "x1_m": x1_m,
+                "y1_m": y1_m,
+                "x2_m": x2_m,
+                "y2_m": y2_m,
+                "length_m": round(float(getattr(bm, "length_m", 0.0) or math.hypot(x2_m - x1_m, y2_m - y1_m)), 2),
                 "b_mm": int(bb),
                 "h_mm": int(bh),
+                "concrete_grade": conc_grade,
             }
         )
 
@@ -113,9 +125,18 @@ def build_layered_plan_for_subtab(
                 m_c += 1
                 sname = make_slab_panel_id(md, m_c)
             hs_val = int(pv_bay_h.get(kb, story.bay_thickness_mm.get(kb, def_hs)))
+            lx_m = float(grid.x_spans_m[ix])
+            ly_m = float(grid.y_spans_m[iy])
+            ax_rng = f"({grid.x_labels[ix]}–{grid.x_labels[ix + 1]}) × ({grid.y_labels[iy]}–{grid.y_labels[iy + 1]})"
             slabs.append(
                 {
                     "name": sname,
+                    "bay_key": kb,
+                    "axis_range": ax_rng,
+                    "mode": md,
+                    "lx_m": lx_m,
+                    "ly_m": ly_m,
+                    "area_m2": round(lx_m * ly_m, 2),
                     "x0_m": xs[ix],
                     "y0_m": ys[iy],
                     "x1_m": xs[ix + 1],
@@ -130,6 +151,11 @@ def build_layered_plan_for_subtab(
         slabs.append(
             {
                 "name": "BC-Trước",
+                "mode": "Ban công mặt tiền",
+                "axis_range": f"Mặt tiền (trục {grid.y_labels[0]})",
+                "lx_m": float(xs[-1] - xs[0]),
+                "ly_m": front_c,
+                "area_m2": round(float(xs[-1] - xs[0]) * front_c, 2),
                 "x0_m": xs[0],
                 "y0_m": ys[0] - front_c,
                 "x1_m": xs[-1],
@@ -143,6 +169,11 @@ def build_layered_plan_for_subtab(
         slabs.append(
             {
                 "name": "BC-Sau",
+                "mode": "Ban công mặt hậu",
+                "axis_range": f"Mặt hậu (trục {grid.y_labels[-1]})",
+                "lx_m": float(xs[-1] - xs[0]),
+                "ly_m": rear_c,
+                "area_m2": round(float(xs[-1] - xs[0]) * rear_c, 2),
                 "x0_m": xs[0],
                 "y0_m": ys[-1],
                 "x1_m": xs[-1],
@@ -183,10 +214,14 @@ def build_layered_plan_for_subtab(
                 sx0, sx1 = bx0, bx0 + w_m
                 sy0, sy1 = by0, by0 + l_m
 
+        st0_i = max(0, min(int(sw.start_story_index), len(info.stories) - 1))
+        st1_i = max(0, min(int(sw.end_story_index), len(info.stories) - 1))
         stair_dict = {
             "name": f"CẦU THANG ({getattr(sw, 'stair_type_code', '2_ve_chu_U')})",
             "stair_type_code": str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U"),
             "span_direction": str(getattr(sw, "span_direction", "Y") or "Y"),
+            "bay_label": f"({grid.x_labels[bix]}–{grid.x_labels[bix + 1]}) × ({grid.y_labels[biy]}–{grid.y_labels[biy + 1]})",
+            "story_range": f"{info.stories[st0_i].name} → {info.stories[st1_i].name}",
             "x0_m": sx0,
             "y0_m": sy0,
             "x1_m": sx1,
@@ -200,7 +235,7 @@ def build_layered_plan_for_subtab(
             "landing_beam_h_mm": int(getattr(sw, "landing_beam_h_mm", 300) or 300),
             "flight1_steps": int(getattr(sw, "flight1_steps", 12) or 12),
             "middle_flight_steps": int(getattr(sw, "middle_flight_steps", 3) or 3),
-            "highlight": bool(highlight_stairwell),
+            "highlight": False,
         }
 
     return plot_layered_story_plan(
@@ -218,6 +253,28 @@ def build_layered_plan_for_subtab(
     )
 
 
+def _norm_dim_pair(val: Any) -> Optional[Tuple[int, int]]:
+    if isinstance(val, (tuple, list)) and len(val) >= 2:
+        return (int(val[0]), int(val[1]))
+    return None
+
+
+def _build_draft_by_category(
+    draft: Dict[str, Tuple[int, int]],
+    all_detailed: List[Any],
+    category: str,
+) -> Dict[str, Tuple[int, int]]:
+    out: Dict[str, Tuple[int, int]] = {}
+    for el in all_detailed:
+        if getattr(el, "category", "") != category:
+            continue
+        pair = _norm_dim_pair(draft.get(el.uid))
+        if pair is None:
+            pair = (int(getattr(el, "cur_b_mm", 0) or 0), int(getattr(el, "cur_h_mm", 0) or 0))
+        out[str(el.uid)] = pair
+    return out
+
+
 def build_subtab_payload(
     subtab_id: str,
     info: ProjectInfo,
@@ -225,50 +282,77 @@ def build_subtab_payload(
     all_detailed: List[Any],
     k_ecc: float,
 ) -> Dict[str, Any]:
-    """Tạo chữ ký dữ liệu chuẩn cho từng sub-tab (col/beam/slab/stair/substructure/overview_3d)."""
+    """
+    Tạo chữ ký dữ liệu chuẩn cho từng sub-tab (col/beam/slab/stair/substructure/overview_3d).
+    Quan trọng: chỉ băm theo trạng thái hiệu lực (ưu tiên `draft`, không băm lặp kích thước cũ
+    trong `info.stories`) để khi Tab 6 Áp dụng đồng bộ ngược vào `info.stories`, việc quay lại
+    xem các tab đã xác nhận sẽ KHÔNG bị tự động đóng khóa trừ khi người dùng sửa thông số.
+    """
     mat_sig = {
-        "c": info.materials.concrete_grade,
-        "m": info.materials.main_rebar_grade,
-        "s": info.materials.slab_rebar_grade,
-        "st": info.materials.stirrup_rebar_grade,
+        "c": str(info.materials.concrete_grade),
+        "m": str(info.materials.main_rebar_grade),
+        "s": str(info.materials.slab_rebar_grade),
+        "st": str(info.materials.stirrup_rebar_grade),
     }
 
     if subtab_id == "col":
-        col_draft = {el.uid: draft.get(el.uid) for el in all_detailed if el.category == "Cột"}
+        col_draft = _build_draft_by_category(draft, all_detailed, "Cột")
         return {
             "mat": mat_sig,
             "k_ecc": round(float(k_ecc), 3),
             "col_draft": col_draft,
-            "story_cols": [getattr(s, "column_sections", {}) for s in info.stories],
         }
 
     if subtab_id == "beam":
-        beam_draft = {el.uid: draft.get(el.uid) for el in all_detailed if el.category == "Dầm"}
-        story_beams = [
-            [(b.beam_id, b.label, bool(b.active), int(b.b_mm), int(b.h_mm), bool(b.is_secondary)) for b in s.beams]
+        beam_draft = _build_draft_by_category(draft, all_detailed, "Dầm")
+        # Chỉ băm cấu trúc/nhãn/trạng thái bật-tắt dầm (kích thước b, h đã nằm trong beam_draft)
+        story_beams_meta = [
+            [
+                (
+                    str(b.beam_id),
+                    str(b.label),
+                    str(getattr(b, "beam_type", "")),
+                    bool(b.active),
+                    bool(b.is_secondary),
+                    round(float(b.x1_m), 3),
+                    round(float(b.y1_m), 3),
+                    round(float(b.x2_m), 3),
+                    round(float(b.y2_m), 3),
+                )
+                for b in s.beams
+            ]
             for s in info.stories
         ]
-        return {"mat": mat_sig, "beam_draft": beam_draft, "story_beams": story_beams}
+        return {
+            "mat": mat_sig,
+            "beam_draft": beam_draft,
+            "story_beams_meta": story_beams_meta,
+        }
 
     if subtab_id == "slab":
-        slab_draft = {el.uid: draft.get(el.uid) for el in all_detailed if el.category == "Sàn & Ban công"}
-        story_slabs = [
+        slab_draft = _build_draft_by_category(draft, all_detailed, "Sàn & Ban công")
+        # Chỉ băm chế độ ô sàn & vươn ban công (chiều dày h đã nằm trong slab_draft)
+        story_slabs_meta = [
             {
-                "modes": s.bay_modes,
-                "h": s.bay_thickness_mm,
-                "fc": float(getattr(s, "front_cantilever_m", 0.0) or 0.0),
-                "rc": float(getattr(s, "rear_cantilever_m", 0.0) or 0.0),
-                "fch": int(getattr(s, "front_cantilever_h_mm", 120) or 120),
-                "rch": int(getattr(s, "rear_cantilever_h_mm", 120) or 120),
+                "modes": {str(k): str(v) for k, v in (s.bay_modes or {}).items()},
+                "fc": round(float(getattr(s, "front_cantilever_m", 0.0) or 0.0), 3),
+                "rc": round(float(getattr(s, "rear_cantilever_m", 0.0) or 0.0), 3),
             }
             for s in info.stories
         ]
         from ui.components.p1_ground_slab import get_or_sync_ground_slab
+
+        g_slab = get_or_sync_ground_slab(info)
         return {
             "mat": mat_sig,
-            "ground_slab": get_or_sync_ground_slab(info),
+            "ground_slab": {
+                "system": str(g_slab.get("system", "")),
+                "default_h_mm": int(g_slab.get("default_h_mm", 100) or 100),
+                "bay_modes": {str(k): str(v) for k, v in (g_slab.get("bay_modes") or {}).items()},
+                "bay_thickness_mm": {str(k): int(v) for k, v in (g_slab.get("bay_thickness_mm") or {}).items()},
+            },
             "slab_draft": slab_draft,
-            "story_slabs": story_slabs,
+            "story_slabs_meta": story_slabs_meta,
         }
 
     if subtab_id == "stair":
@@ -278,40 +362,53 @@ def build_subtab_payload(
             "type": str(getattr(sw, "stair_type_code", "")),
             "bay": (int(sw.bay_ix), int(sw.bay_iy), bool(sw.full_bay)),
             "dims": (
-                float(sw.width_m),
-                float(sw.length_m),
+                round(float(sw.width_m), 3),
+                round(float(sw.length_m), 3),
                 str(sw.anchor),
                 str(sw.span_direction),
                 int(sw.start_story_index),
                 int(sw.end_story_index),
                 int(sw.num_steps),
-                float(sw.tread_mm),
+                round(float(sw.tread_mm), 1),
                 int(sw.waist_mm),
-                float(sw.flight_width_m),
-                float(sw.landing_width_m),
+                round(float(sw.flight_width_m), 3),
+                round(float(sw.landing_width_m), 3),
                 int(sw.landing_beam_h_mm),
+                int(getattr(sw, "flight1_steps", 12) or 12),
+                int(getattr(sw, "middle_flight_steps", 3) or 3),
             ),
         }
 
     if subtab_id == "substructure":
-        fnd_draft = {el.uid: draft.get(el.uid) for el in all_detailed if el.category == "Móng"}
+        fnd_draft = _build_draft_by_category(draft, all_detailed, "Móng")
         sub_cfg = get_or_sync_substructure_config(info)
         soil = info.soil
         return {
             "mat": mat_sig,
             "fnd_type": str(getattr(soil, "foundation_type", "")),
-            "neck_h": float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0),
-            "wall_load": float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
+            "neck_h": round(float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0), 3),
+            "wall_load": round(float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0), 3),
+            "pile_sec": int(getattr(soil, "pile_section_mm", 250) or 250),
+            "pile_len": round(float(getattr(soil, "pile_length_m", 12.0) or 12.0), 2),
+            "pile_cap": round(float(getattr(soil, "pile_capacity_kN", 250.0) or 250.0), 1),
             "fnd_draft": fnd_draft,
             "sub_v2": sub_cfg.to_dict(),
         }
 
-    # overview_3d: toàn bộ cấu kiện + phần ngầm + cầu thang
+    # overview_3d: toàn bộ cấu kiện + phần ngầm + cầu thang + sàn tầng 1
     sub_cfg = get_or_sync_substructure_config(info)
+    all_draft_norm = {
+        str(el.uid): (_norm_dim_pair(draft.get(el.uid)) or (int(el.cur_b_mm), int(el.cur_h_mm)))
+        for el in all_detailed
+    }
     return {
         "mat": mat_sig,
-        "draft": {el.uid: draft.get(el.uid) for el in all_detailed},
+        "draft": all_draft_norm,
         "sub_v2": sub_cfg.to_dict(),
         "stair_enabled": bool(info.stairwell.enabled),
-        "ground_slab": getattr(info.soil, "foundation_layout", {}).get("ground_floor_slab") if isinstance(getattr(info.soil, "foundation_layout", None), dict) else None,
+        "ground_slab": (
+            getattr(info.soil, "foundation_layout", {}).get("ground_floor_slab")
+            if isinstance(getattr(info.soil, "foundation_layout", None), dict)
+            else None
+        ),
     }
