@@ -828,9 +828,14 @@ def plot_frame_geometry_preview(
     front_c_max = max((float(st.front_cantilever_m) for st in info.stories), default=0.0) if dir_u == "Y" else 0.0
     rear_c_max = max((float(st.rear_cantilever_m) for st in info.stories), default=0.0) if dir_u == "Y" else 0.0
 
-    pad_x_l = max(max_x, 3.0) * 0.24 + front_c_max
-    pad_x_r = max(max_x, 3.0) * 0.24 + rear_c_max
-    pad_y = max(max_y - y_base, 3.0) * 0.14
+    # Lề 2 bên đủ rộng để nhãn cao độ bên trái & nhãn chiều cao tầng bên phải không chạm cột
+    side_base = max(max_x * 0.36, 1.85)
+    pad_x_l = side_base + front_c_max
+    pad_x_r = side_base + rear_c_max
+    lbl_gap_x = max(max_x * 0.04, 0.16)
+    span_h = max(max_y - y_base, 3.0)
+    pad_y_top = span_h * 0.16
+    pad_y_bot = span_h * 0.24
 
     fig = go.Figure()
 
@@ -838,41 +843,49 @@ def plot_frame_geometry_preview(
     if has_neck:
         fig.add_shape(
             type="line",
-            x0=-pad_x_l * 0.45,
+            x0=-lbl_gap_x * 0.8,
             y0=0.0,
-            x1=max_x + pad_x_r * 0.45,
+            x1=max_x + lbl_gap_x * 0.8,
             y1=0.0,
             line=dict(color="#94A3B8", width=1.1, dash="dot"),
         )
         fig.add_annotation(
-            x=-pad_x_l * 0.56,
+            x=-lbl_gap_x,
             y=0.0,
+            xanchor="right",
+            yshift=6,
             text="<b>±0.00m</b>",
             showarrow=False,
             bgcolor="#FFF7ED",
             bordercolor="#F97316",
             borderwidth=1,
-            font=dict(size=9.5, color="#9A3412"),
+            borderpad=2,
+            font=dict(size=8.8, color="#9A3412"),
         )
         fig.add_annotation(
-            x=-pad_x_l * 0.56,
+            x=-lbl_gap_x,
             y=y_base,
+            xanchor="right",
+            yshift=-7,
             text=f"<b>{y_base:+.2f}m</b>",
             showarrow=False,
             bgcolor="#FFF1F2",
             bordercolor="#E11D48",
             borderwidth=1,
-            font=dict(size=9.5, color="#9F1239"),
+            borderpad=2,
+            font=dict(size=8.8, color="#9F1239"),
         )
         fig.add_annotation(
-            x=max_x + pad_x_r * 0.48,
+            x=max_x + lbl_gap_x,
             y=0.5 * y_base,
+            xanchor="left",
             text=f"<b>H_cổ={neck_h_m:.2f}m</b>",
             showarrow=False,
             bgcolor="#FFF1F2",
             bordercolor="#FB7185",
             borderwidth=1,
-            font=dict(size=9.5, color="#9F1239"),
+            borderpad=2,
+            font=dict(size=8.8, color="#9F1239"),
         )
 
     # 1. CỘT CỔ MÓNG (-H_cổ -> ±0.00) & CỘT THÂN TỪNG TẦNG (theo đúng tiết diện giật cấp)
@@ -907,7 +920,7 @@ def plot_frame_geometry_preview(
                     y=[yb, yt],
                     mode="lines",
                     line=dict(color="#1E3A8A", width=5),
-                    name="Cột khung" if not first_col_drawn else None,
+                    name="Cột" if not first_col_drawn else None,
                     showlegend=(not first_col_drawn),
                     hovertext=f"{story.name} — Cột {ax_id}: {cb}×{ch} mm",
                     hoverinfo="text",
@@ -917,14 +930,15 @@ def plot_frame_geometry_preview(
 
         fig.add_annotation(
             x=x,
-            y=max_y + pad_y * 0.58,
+            y=max_y,
+            yshift=18,
             text=f"<b>{col_labels[c_idx]}</b>",
             showarrow=False,
             bgcolor="#1D4ED8",
             bordercolor="#1E40AF",
             borderwidth=1.5,
-            borderpad=4,
-            font=dict(size=11, color="#FFFFFF"),
+            borderpad=3.5,
+            font=dict(size=10.5, color="#FFFFFF"),
         )
 
     # 2. HỆ ĐÀ KIỀNG (Cốt ±0.00) & GIẰNG MÓNG (Cốt -H_cổ hoặc ±0.00 nếu H_cổ = 0)
@@ -932,6 +946,7 @@ def plot_frame_geometry_preview(
     gm_secs_seen = set()
     first_dk_drawn = False
     first_gm_drawn = False
+    has_gm_below = False
     for i in range(len(spans)):
         ax_l = _axis_id_at(i)
         ax_r = _axis_id_at(i + 1)
@@ -947,8 +962,8 @@ def plot_frame_geometry_preview(
                     x=[x0, x1],
                     y=[0.0, 0.0],
                     mode="lines",
-                    line=dict(color="#EA580C", width=4.8),
-                    name="Đà kiềng (±0.00)" if not first_dk_drawn else None,
+                    line=dict(color="#EA580C", width=4.6),
+                    name="ĐK (±0.00)" if not first_dk_drawn else None,
                     showlegend=(not first_dk_drawn),
                     hovertext=f"Đà kiềng {pb.name} ({pb.node_start}–{pb.node_end}) • Cốt ±0.00m • {int(pb.b_mm)}×{int(pb.h_mm)} mm",
                     hoverinfo="text",
@@ -956,19 +971,23 @@ def plot_frame_geometry_preview(
             )
             fig.add_annotation(
                 x=xm,
-                y=0.0 + pad_y * 0.14,
+                y=0.0,
+                yshift=11,
                 text=f"<b>ĐK {int(pb.b_mm)}×{int(pb.h_mm)}</b>",
                 showarrow=False,
                 bgcolor="#FFF7ED",
                 bordercolor="#EA580C",
                 borderwidth=1,
-                font=dict(size=8.8, color="#9A3412"),
+                borderpad=1.5,
+                font=dict(size=8.5, color="#9A3412"),
             )
             first_dk_drawn = True
 
         tb = tie_by_edge.get(ek)
         if tb is not None:
             y_gm = y_base if has_neck else 0.0
+            if has_neck:
+                has_gm_below = True
             gm_secs_seen.add(f"{int(tb.b_mm)}×{int(tb.h_mm)}")
             fig.add_trace(
                 go.Scatter(
@@ -976,7 +995,7 @@ def plot_frame_geometry_preview(
                     y=[y_gm, y_gm],
                     mode="lines",
                     line=dict(color="#059669", width=4.2, dash="dash" if has_neck else "solid"),
-                    name=f"Giằng móng ({y_gm:+.2f}m)" if not first_gm_drawn else None,
+                    name=f"GM ({y_gm:+.2f}m)" if not first_gm_drawn else None,
                     showlegend=(not first_gm_drawn),
                     hovertext=f"Giằng móng {tb.name} ({tb.node_start}–{tb.node_end}) • Cốt {y_gm:+.2f}m • {int(tb.b_mm)}×{int(tb.h_mm)} mm",
                     hoverinfo="text",
@@ -984,13 +1003,15 @@ def plot_frame_geometry_preview(
             )
             fig.add_annotation(
                 x=xm,
-                y=y_gm - pad_y * 0.16 if has_neck else 0.0 + pad_y * 0.14,
+                y=y_gm,
+                yshift=-12 if has_neck else 11,
                 text=f"<b>GM {int(tb.b_mm)}×{int(tb.h_mm)}</b>",
                 showarrow=False,
                 bgcolor="#ECFDF5",
                 bordercolor="#059669",
                 borderwidth=1,
-                font=dict(size=8.8, color="#065F46"),
+                borderpad=1.5,
+                font=dict(size=8.5, color="#065F46"),
             )
             first_gm_drawn = True
 
@@ -1018,7 +1039,7 @@ def plot_frame_geometry_preview(
                         y=[y_top, y_top],
                         mode="lines",
                         line=dict(color="#DC2626", width=4),
-                        name="Dầm khung" if not first_bm_drawn else None,
+                        name="Dầm" if not first_bm_drawn else None,
                         showlegend=(not first_bm_drawn),
                         hovertext=f"{story.name} (+{y_top:.2f}m) — Dầm {bid}: {bb}×{bh} mm",
                         hoverinfo="text",
@@ -1032,7 +1053,7 @@ def plot_frame_geometry_preview(
                         y=[y_top, y_top],
                         mode="lines",
                         line=dict(color="#94A3B8", width=1.6, dash="dot"),
-                        name="Dầm đã tắt" if not first_off_drawn else None,
+                        name="Dầm tắt" if not first_off_drawn else None,
                         showlegend=(not first_off_drawn),
                         hovertext=f"{story.name} (+{y_top:.2f}m) — Dầm {bid} (ĐÃ TẮT ở Bước 1)",
                         hoverinfo="text",
@@ -1050,7 +1071,7 @@ def plot_frame_geometry_preview(
                         y=[y_top, y_top],
                         mode="lines",
                         line=dict(color="#D97706", width=3.5),
-                        name="Ban công công xôn" if not first_bc_drawn else None,
+                        name="Ban công" if not first_bc_drawn else None,
                         showlegend=(not first_bc_drawn),
                         hovertext=f"{story.name} — Ban công trước vươn {fc:.2f}m",
                         hoverinfo="text",
@@ -1065,7 +1086,7 @@ def plot_frame_geometry_preview(
                         y=[y_top, y_top],
                         mode="lines",
                         line=dict(color="#D97706", width=3.5),
-                        name="Ban công công xôn" if not first_bc_drawn else None,
+                        name="Ban công" if not first_bc_drawn else None,
                         showlegend=(not first_bc_drawn),
                         hovertext=f"{story.name} — Ban công sau vươn {rc:.2f}m",
                         hoverinfo="text",
@@ -1074,39 +1095,45 @@ def plot_frame_geometry_preview(
                 first_bc_drawn = True
 
         fig.add_annotation(
-            x=-pad_x_l * 0.56,
+            x=-lbl_gap_x - (front_c_max if (dir_u == "Y" and float(story.front_cantilever_m) > 1e-3) else 0.0),
             y=y_top,
+            xanchor="right",
             text=f"<b>+{y_top:.2f}m</b>",
             showarrow=False,
             bgcolor="#FFFFFF",
             bordercolor="#94A3B8",
             borderwidth=1,
-            font=dict(size=10, color="#0F172A"),
+            borderpad=2,
+            font=dict(size=9.2, color="#0F172A"),
         )
         fig.add_annotation(
-            x=max_x + pad_x_r * 0.48,
+            x=max_x + lbl_gap_x + (rear_c_max if (dir_u == "Y" and float(story.rear_cantilever_m) > 1e-3) else 0.0),
             y=(y_bot + y_top) / 2.0,
+            xanchor="left",
             text=f"<b>H={story.height_m:.1f}m</b>",
             showarrow=False,
             bgcolor="#F1F5F9",
             bordercolor="#94A3B8",
             borderwidth=1,
-            font=dict(size=10, color="#0F172A"),
+            borderpad=2,
+            font=dict(size=9.2, color="#0F172A"),
         )
 
     # 4. KÍCH THƯỚC NHỊP & NGÀM CHÂN CỘT ĐÚNG CAO ĐỘ ĐÁY MÓNG
-    dim_y = y_base - pad_y * 0.52
+    dim_yshift = -32 if has_gm_below else -18
     for i, sp in enumerate(spans):
         mid_x = (x_coords[i] + x_coords[i + 1]) / 2.0
         fig.add_annotation(
             x=mid_x,
-            y=dim_y,
+            y=y_base,
+            yshift=dim_yshift,
             text=f"<b>L={sp:.2f}m</b>",
             showarrow=False,
             bgcolor="#FFFFFF",
             bordercolor="#94A3B8",
             borderwidth=1,
-            font=dict(size=10, color="#0F172A"),
+            borderpad=2,
+            font=dict(size=9.2, color="#0F172A"),
         )
 
     fig.add_trace(
@@ -1114,11 +1141,12 @@ def plot_frame_geometry_preview(
             x=x_coords,
             y=[y_base] * len(x_coords),
             mode="markers",
-            marker=dict(symbol="triangle-up", size=14, color="#0F172A"),
-            name=f"Ngàm đáy cổ móng ({y_base:+.2f}m)" if has_neck else "Ngàm chân cột (±0.00)",
+            marker=dict(symbol="triangle-up", size=12, color="#0F172A"),
+            name=f"Ngàm ({y_base:+.2f}m)" if has_neck else "Ngàm (±0.00)",
         )
     )
 
+    # Hộp tóm tắt tiết diện canh giữa theo khung giấy (tách 2 dòng để không bị cắt mép phải)
     bm_lbl = ", ".join(sorted(beam_secs_seen)) or f"{beam_b_mm}×{beam_h_mm}"
     col_lbl = ", ".join(sorted(col_secs_seen)) or f"{col_b_mm}×{col_h_mm}"
     sub_parts = []
@@ -1126,23 +1154,48 @@ def plot_frame_geometry_preview(
         sub_parts.append(f"ĐK: {', '.join(sorted(dk_secs_seen))}")
     if gm_secs_seen:
         sub_parts.append(f"GM: {', '.join(sorted(gm_secs_seen))}")
-    sub_str = (" | " + " | ".join(sub_parts)) if sub_parts else ""
+    if sub_parts:
+        summary_txt = f"<b>Dầm: {bm_lbl} | Cột: {col_lbl}</b><br><b>{' | '.join(sub_parts)} (mm)</b>"
+    else:
+        summary_txt = f"<b>Dầm: {bm_lbl} | Cột: {col_lbl} (mm)</b>"
 
     fig.add_annotation(
-        x=max_x / 2.0,
-        y=max_y + pad_y * 1.08,
-        text=f"<b>Dầm: {bm_lbl} | Cột: {col_lbl}{sub_str} (mm)</b>",
+        xref="paper",
+        yref="paper",
+        x=0.5,
+        y=1.01,
+        xanchor="center",
+        yanchor="bottom",
+        text=summary_txt,
         showarrow=False,
         bgcolor="#EFF6FF",
         bordercolor="#3B82F6",
         borderwidth=1,
-        font=dict(size=10.5, color="#1E3A8A"),
+        borderpad=3,
+        font=dict(size=9.5, color="#1E3A8A"),
     )
 
-    title_str = f"Sơ đồ Khung phẳng Trục {ax_lbl} — Phương {dir_u} ({len(spans)} nhịp × {info.num_stories} tầng)"
-    apply_high_contrast_theme(fig, title_str, height=height)
+    title_str = f"Khung Trục {ax_lbl} — Phương {dir_u} ({len(spans)} nhịp × {info.num_stories} tầng)"
+    apply_high_contrast_theme(fig, title_str, height=max(int(height), 450))
+    fig.update_layout(
+        title=dict(text=f"<b>{title_str}</b>", font=dict(size=12.5), x=0.5, xanchor="center", y=0.98),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.02,
+            xanchor="center",
+            x=0.5,
+            font=dict(size=9.2),
+            bgcolor="rgba(255,255,255,0.94)",
+            bordercolor="#CBD5E1",
+            borderwidth=1,
+            itemsizing="constant",
+            tracegroupgap=4,
+        ),
+        margin=dict(l=8, r=8, t=76, b=78),
+    )
     fig.update_xaxes(range=[-pad_x_l, max_x + pad_x_r], visible=False)
-    fig.update_yaxes(range=[y_base - pad_y * 0.95, max_y + pad_y * 1.42], visible=False)
+    fig.update_yaxes(range=[y_base - pad_y_bot, max_y + pad_y_top], visible=False)
     return fig
 
 
