@@ -16,11 +16,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 MAIN_STEPS: List[Tuple[str, str]] = [
     ("step1", "1. Thông Số"),
-    ("step2", "2. Tải Trọng"),
-    ("step3", "3. Phân Tích FEM"),
-    ("step4", "4. Thiết Kế Thép & Móng"),
-    ("step5", "5. Bóc Khối Lượng BOQ/BBS"),
-    ("step6", "6. Bản Vẽ & Hồ Sơ"),
+    ("step2", "2. Tải trọng"),
+    ("step3", "3. Nội lực"),
+    ("step4", "4. Cốt thép"),
+    ("step5", "5. BOQ"),
+    ("step6", "6. Xuất HS"),
 ]
 
 STEP1_TOP_TABS: List[Tuple[str, str]] = [
@@ -35,6 +35,20 @@ STEP1_INPUT_SUBTABS: List[Tuple[str, str]] = [
     ("stair", "Cầu thang"),
     ("substructure", "Phần ngầm"),
     ("overview_3d", "Sơ bộ toàn nhà"),
+]
+
+STEP2_SUBTABS: List[Tuple[str, str]] = [
+    ("slab", "Tải Sàn, Preset & Tải đặc biệt"),
+    ("wall", "Tải Tường (Dầm & Sàn)"),
+    ("wind", "Tải Gió (TCVN 2737:2023)"),
+    ("transfer", "Sơ đồ Truyền tải (Sàn → Móng)"),
+]
+
+STEP2_SUBTAB_NODES: List[str] = [
+    "step2_slab",
+    "step2_wall",
+    "step2_wind",
+    "step2",
 ]
 
 # Chuỗi node tuần tự bắt buộc từ đầu đến cuối (không cho phép nhảy cóc)
@@ -78,6 +92,7 @@ def create_default_workflow_state() -> Dict[str, Any]:
         "active_step": "step1",
         "active_p1_top_tab": "project_info",
         "active_p1_subtab": "col",
+        "active_p2_subtab": "slab",
         "committed_hashes": {},        # {node_id: sha256_str}
         "dirty_flags": {},             # {node_id: bool}
         "sync_version": 0,             # Tăng mỗi khi đồng bộ dữ liệu
@@ -217,6 +232,62 @@ def is_p1_subtab_unlocked(subtab_id: str, store: Optional[Dict[str, Any]] = None
     return is_node_unlocked(f"step1_{subtab_id}", store=store)
 
 
+def is_p2_subtab_unlocked(subtab_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+    """Kiểm tra khóa tuần tự 4 sub-tab Bước 2 (slab -> wall -> wind -> transfer)."""
+    order = [sid for sid, _ in STEP2_SUBTABS]
+    if subtab_id not in order:
+        return False
+    idx = order.index(subtab_id)
+    if idx == 0:
+        return True
+    for prev_sid in order[:idx]:
+        prev_nid = "step2" if prev_sid == "transfer" else f"step2_{prev_sid}"
+        if not is_node_confirmed(prev_nid, store=store):
+            return False
+    return True
+
+
+def commit_p2_subtab(
+    subtab_id: str,
+    current_payload: Any,
+    on_sync: Optional[Callable[[], None]] = None,
+    store: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """
+    Xác nhận một sub-tab của Bước 2 (slab / wall / wind):
+    - Lưu mã băm mới (nút chuyển Xanh, mở khóa sub-tab kế tiếp).
+    - Nếu dữ liệu thay đổi so với lần xác nhận trước -> vô hiệu hóa các sub-tab Bước 2 sau đó
+      cùng node 'step2' -> 'step6' để buộc đồng bộ lại.
+    """
+    state = get_workflow_state(store)
+    node_id = "step2" if subtab_id == "transfer" else f"step2_{subtab_id}"
+    new_hash = compute_payload_hash(current_payload)
+    old_hash = state["committed_hashes"].get(node_id)
+
+    state["committed_hashes"][node_id] = new_hash
+    state["dirty_flags"][node_id] = False
+    state["sync_version"] += 1
+
+    if on_sync is not None:
+        on_sync()
+
+    invalidated: List[str] = []
+    if old_hash is not None and old_hash != new_hash and node_id in STEP2_SUBTAB_NODES:
+        s_idx = STEP2_SUBTAB_NODES.index(node_id)
+        downstream_ids = list(STEP2_SUBTAB_NODES[s_idx + 1 :])
+        if "step2" in ORDERED_NODES:
+            st2_idx = ORDERED_NODES.index("step2")
+            for nid in ORDERED_NODES[st2_idx + 1 :]:
+                if nid not in downstream_ids:
+                    downstream_ids.append(nid)
+        for did in downstream_ids:
+            if did in state["committed_hashes"]:
+                del state["committed_hashes"][did]
+                state["dirty_flags"][did] = False
+                invalidated.append(did)
+    return invalidated
+
+
 def navigate_to_node(node_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
     """Chuyển trạng thái điều hướng sang node mục tiêu nếu đã mở khóa."""
     if not is_node_unlocked(node_id, store=store):
@@ -322,22 +393,10 @@ def sync_step2_to_6_gates_from_statuses(
     s1, s2, s3, s4, s5, s6 = step_labels[:6]
     u1 = True
     u2 = u1 and is_step1_all_applied(store=store)
-    u3 = u2 and (
-        step_statuses.get(s2, {}).get("code") == "done"
-        or is_node_confirmed("step2", store=store)
-    )
-    u4 = u3 and (
-        step_statuses.get(s3, {}).get("code") == "done"
-        or is_node_confirmed("step3", store=store)
-    )
-    u5 = u4 and (
-        step_statuses.get(s4, {}).get("code") == "done"
-        or is_node_confirmed("step4", store=store)
-    )
-    u6 = u5 and (
-        step_statuses.get(s5, {}).get("code") == "done"
-        or is_node_confirmed("step5", store=store)
-    )
+    u3 = u2 and is_node_confirmed("step2", store=store)
+    u4 = u3 and is_node_confirmed("step3", store=store)
+    u5 = u4 and is_node_confirmed("step4", store=store)
+    u6 = u5 and is_node_confirmed("step5", store=store)
 
     unlocked[s1] = u1
     unlocked[s2] = u2
@@ -361,6 +420,7 @@ def unlock_all_nodes_for_loaded_project(
     state["active_step"] = "step1"
     state["active_p1_top_tab"] = "project_info"
     state["active_p1_subtab"] = "col"
+    state["active_p2_subtab"] = "slab"
     state["committed_hashes"] = {}
     state["dirty_flags"] = {}
     state["design_feedback_alerts"] = []

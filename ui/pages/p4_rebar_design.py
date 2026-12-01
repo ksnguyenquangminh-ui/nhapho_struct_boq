@@ -82,6 +82,8 @@ from ui.components.rebar_drawings_2d import (
     plot_continuous_beam_longitudinal_2d,
     plot_column_elevation_2d,
     plot_foundation_detail_2d,
+    plot_slab_cross_section_x_2d,
+    plot_slab_long_section_y_2d,
     plot_slab_rebar_plan_2d,
     plot_stair_plan_schematic_2d,
     plot_stair_section_2d,
@@ -503,11 +505,11 @@ def _render_slab_design_tab() -> None:
         with sl_usr_col:
             render_slab_override_panel(info, results, sel_idx, ver)
 
-        with st.expander("📐 Bản vẽ Mặt bằng bố trí cốt thép Sàn 2D (Lớp dưới / Mũ gối / Ban công / Lỗ thang)", expanded=True):
-            sp_c1, sp_c2 = st.columns([1.2, 1.3], gap="small")
+        with st.expander("📐 Bản vẽ Mặt bằng & Mặt cắt Ngang (1–1) / Dọc (2–2) cốt thép Sàn 2D (Chuẩn AutoCAD TCVN)", expanded=True):
+            sp_c1, sp_c2, sp_c3, sp_c4 = st.columns([1.25, 1.45, 0.95, 0.95], gap="small")
             with sp_c1:
                 sel_st_idx = st.selectbox(
-                    "✍️ Chọn tầng vẽ mặt bằng thép sàn:",
+                    "✍️ Chọn tầng vẽ thép sàn:",
                     range(len(info.stories)),
                     index=min(1, len(info.stories) - 1),
                     format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
@@ -515,21 +517,66 @@ def _render_slab_design_tab() -> None:
                 )
             with sp_c2:
                 sl_layer = st.radio(
-                    "✍️ Lớp cốt thép hiển thị:",
+                    "✍️ Lớp cốt thép mặt bằng:",
                     ["Tổng hợp (2 lớp)", "Lớp dưới (Nhịp)", "Lớp trên (Mũ gối)"],
                     horizontal=True,
                     key=f"p4_slab_plan_ly_{ver}",
                 )
+            with sp_c3:
+                cut_x_iy = st.selectbox(
+                    "✍️ Vị trí MC ngang 1–1:",
+                    range(len(info.grid.y_spans_m)),
+                    format_func=lambda iy: f"Nhịp {info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}",
+                    key=f"p4_slab_cut11_iy_{ver}",
+                )
+            with sp_c4:
+                cut_y_ix = st.selectbox(
+                    "✍️ Vị trí MC dọc 2–2:",
+                    range(len(info.grid.x_spans_m)),
+                    format_func=lambda ix: f"Nhịp {info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}",
+                    key=f"p4_slab_cut22_ix_{ver}",
+                )
+
+            _slab_dark = bool(st.session_state.get("plan_dark_bg", True))
             st.plotly_chart(
                 plot_slab_rebar_plan_2d(
                     info,
                     results.slab_results,
                     story_idx=int(sel_st_idx),
                     layer_mode=str(sl_layer),
-                    dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+                    dark_bg=_slab_dark,
+                    cut_x_bay_iy=int(cut_x_iy),
+                    cut_y_bay_ix=int(cut_y_ix),
+                    show_section_cuts=True,
                 ),
                 use_container_width=True,
                 key=f"p4_slab_plan_2d_{ver}",
+                config=_PLOTLY_CFG,
+            )
+
+            st.markdown("##### ✂️ Bản vẽ Mặt cắt Ngang (MC 1–1) & Mặt cắt Dọc (MC 2–2) cốt thép Sàn — TCVN 5574:2018")
+            st.plotly_chart(
+                plot_slab_cross_section_x_2d(
+                    info,
+                    results.slab_results,
+                    story_idx=int(sel_st_idx),
+                    bay_iy=int(cut_x_iy),
+                    dark_bg=_slab_dark,
+                ),
+                use_container_width=True,
+                key=f"p4_slab_sec_11_{ver}",
+                config=_PLOTLY_CFG,
+            )
+            st.plotly_chart(
+                plot_slab_long_section_y_2d(
+                    info,
+                    results.slab_results,
+                    story_idx=int(sel_st_idx),
+                    bay_ix=int(cut_y_ix),
+                    dark_bg=_slab_dark,
+                ),
+                use_container_width=True,
+                key=f"p4_slab_sec_22_{ver}",
                 config=_PLOTLY_CFG,
             )
 
@@ -705,7 +752,7 @@ def _render_beam_design_tab() -> None:
         _bm_upsize = suggest_failed_beams_upsize_plan(st.session_state.project_info, results.beam_results)
         if _bm_upsize.has_changes:
             with st.container(border=True):
-                st.warning(f"🛠️ **Phát hiện Dầm không đạt khả năng chịu lực:** {_bm_upsize.summary}")
+                st.error(f"❌ **CẢNH BÁO DẦM KHÔNG ĐẠT KHẢ NĂNG CHỊU LỰC:** {_bm_upsize.summary}")
                 st.dataframe(
                     pd.DataFrame(
                         [
@@ -722,28 +769,34 @@ def _render_beam_design_tab() -> None:
                     use_container_width=True,
                     hide_index=True,
                 )
+                render_action_button_marker(False)
                 if st.button(
-                    "⚡ Áp dụng tăng tiết diện Dầm không đạt & Đồng bộ FEM ngay",
+                    "🔴 Đồng ý tăng tiết diện Dầm không đạt & Quay về Bước 1 (Thông số đầu vào)",
                     type="primary",
+                    use_container_width=True,
                     key=f"p4_btn_upsize_beams_{ver}",
                 ):
-                    from core.analysis.building_analysis import analyze_full_building
-                    _upd_b = apply_section_upsize_plan(st.session_state.project_info, _bm_upsize)
-                    _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
-                    st.session_state.building_analysis = analyze_full_building(
-                        info=st.session_state.project_info,
-                        finishing_layers=st.session_state.get("slab_layers"),
-                        include_wind=_iw,
-                        use_wall_layout=_uw,
+                    from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
+
+                    apply_section_upsize_plan(st.session_state.project_info, _bm_upsize)
+                    sync_upsize_plan_and_return_to_step1(
+                        st.session_state.project_info,
+                        st.session_state,
+                        _bm_upsize,
+                        source_label="Bước 4 — Thiết kế Hệ Dầm",
                     )
-                    st.session_state.pop("_p3_solved_sig", None)
-                    st.session_state.pop("prelim_applied_snapshot", None)
-                    st.session_state["p4_beam_sync_sig"] = "__STALE_AFTER_UPSIZE__"
-                    st.session_state["p4_col_sync_sig"] = "__STALE_AFTER_UPSIZE__"
-                    st.session_state.pop("boq_sync_sig", None)
-                    st.session_state.pop("_p6_dl_done", None)
-                    st.toast(f"Đã tăng tiết diện {_upd_b['beams_updated']} đoạn dầm & giải lại FEM — hãy nhấn chạy lại Thiết kế Dầm!", icon="✅")
-                    st.rerun()
+                    try:
+                        st.rerun(scope="app")
+                    except TypeError:
+                        st.rerun()
+        elif results.beam_results:
+            render_action_button_marker(True)
+            st.button(
+                "✅ Toàn bộ Hệ Dầm đã ĐẠT (Đã khóa đề xuất tăng tiết diện)",
+                disabled=True,
+                use_container_width=True,
+                key=f"p4_btn_beams_ok_locked_{ver}",
+            )
 
         if not shown_beams:
             return
@@ -1365,7 +1418,7 @@ def _render_column_design_tab() -> None:
         _col_upsize = suggest_failed_columns_upsize_plan(st.session_state.project_info, results.column_results)
         if _col_upsize.has_changes:
             with st.container(border=True):
-                st.warning(f"🛠️ **Phát hiện Cột vượt hàm lượng thép / không đạt:** {_col_upsize.summary}")
+                st.error(f"❌ **CẢNH BÁO CỘT VƯỢT HÀM LƯỢNG THÉP / KHÔNG ĐẠT:** {_col_upsize.summary}")
                 st.dataframe(
                     pd.DataFrame(
                         [
@@ -1382,28 +1435,34 @@ def _render_column_design_tab() -> None:
                     use_container_width=True,
                     hide_index=True,
                 )
+                render_action_button_marker(False)
                 if st.button(
-                    "⚡ Áp dụng tăng tiết diện Cột không đạt & Đồng bộ FEM ngay",
+                    "🔴 Đồng ý tăng tiết diện Cột không đạt & Quay về Bước 1 (Thông số đầu vào)",
                     type="primary",
+                    use_container_width=True,
                     key=f"p4_btn_upsize_cols_{ver}",
                 ):
-                    from core.analysis.building_analysis import analyze_full_building
-                    _upd_c = apply_section_upsize_plan(st.session_state.project_info, _col_upsize)
-                    _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
-                    st.session_state.building_analysis = analyze_full_building(
-                        info=st.session_state.project_info,
-                        finishing_layers=st.session_state.get("slab_layers"),
-                        include_wind=_iw,
-                        use_wall_layout=_uw,
+                    from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
+
+                    apply_section_upsize_plan(st.session_state.project_info, _col_upsize)
+                    sync_upsize_plan_and_return_to_step1(
+                        st.session_state.project_info,
+                        st.session_state,
+                        _col_upsize,
+                        source_label="Bước 4 — Thiết kế Hệ Cột (2 phương)",
                     )
-                    st.session_state.pop("_p3_solved_sig", None)
-                    st.session_state.pop("prelim_applied_snapshot", None)
-                    st.session_state["p4_col_sync_sig"] = "__STALE_AFTER_UPSIZE__"
-                    st.session_state["p4_beam_sync_sig"] = "__STALE_AFTER_UPSIZE__"
-                    st.session_state.pop("boq_sync_sig", None)
-                    st.session_state.pop("_p6_dl_done", None)
-                    st.toast(f"Đã tăng tiết diện {_upd_c['columns_updated']} đoạn cột & giải lại FEM — hãy nhấn chạy lại Thiết kế Cột!", icon="✅")
-                    st.rerun()
+                    try:
+                        st.rerun(scope="app")
+                    except TypeError:
+                        st.rerun()
+        elif results.column_results:
+            render_action_button_marker(True)
+            st.button(
+                "✅ Toàn bộ Hệ Cột đã ĐẠT (Đã khóa đề xuất tăng tiết diện)",
+                disabled=True,
+                use_container_width=True,
+                key=f"p4_btn_cols_ok_locked_{ver}",
+            )
 
         if not shown_cols:
             return
@@ -2598,8 +2657,13 @@ def render() -> None:
     with bar_l:
         render_action_button_marker(p4_is_done)
         if st.button(
-            "🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4 (FEM → Sàn → Dầm → Cột → Móng → Thang)",
+            (
+                "✅ Đã chạy đồng bộ toàn bộ Thiết kế Bước 4 (Đã khóa — tự mở khi dữ liệu thay đổi)"
+                if p4_is_done
+                else "🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4 (FEM → Sàn → Dầm → Cột → Móng → Thang)"
+            ),
             type="primary",
+            disabled=p4_is_done,
             use_container_width=True,
             key=f"p4_run_all_sync_{ver}",
         ):
@@ -2634,14 +2698,23 @@ def render() -> None:
                 st.session_state[fail_show_key] = not st.session_state.get(fail_show_key, False)
                 st.rerun()
         elif failed_items and fail_dismissed:
+            render_action_button_marker(False)
             if st.button(
-                f"🔕 Đã bỏ qua cảnh báo ({len(failed_items)} CK không đạt) — Xem lại",
+                f"🔴 Còn {len(failed_items)} cấu kiện KHÔNG ĐẠT (Đã ẩn) — Mở xem & Tăng tiết diện",
                 use_container_width=True,
                 key=f"p4_reopen_fail_adv_btn_{ver}",
             ):
                 st.session_state.pop(fail_dismiss_key, None)
                 st.session_state[fail_show_key] = True
                 st.rerun()
+        elif p4_is_done and not failed_items:
+            render_action_button_marker(True)
+            st.button(
+                "✅ 100% Cấu kiện ĐẠT khả năng chịu lực (Đã khóa tăng tiết diện)",
+                disabled=True,
+                use_container_width=True,
+                key=f"p4_all_ok_locked_btn_{ver}",
+            )
         done_cnt = sum(
             [
                 1 if results.slab_results else 0,
@@ -2701,37 +2774,38 @@ def render() -> None:
         render_confirm_and_nav_bar(
             node_id="step4",
             current_payload=_p4_wf_payload,
-            confirm_label="Xác nhận Kết quả Thiết kế Thép & Móng (Đồng bộ sang BOQ/BBS)",
-            next_label="Tiếp tục: 5. Bóc Khối Lượng BOQ/BBS",
-            prev_label="◀ Quay lại: 3. Phân Tích FEM",
+            confirm_label="Xác nhận Cốt thép & Đồng bộ sang BOQ",
+            next_label="Tiếp tục: 5. BOQ",
+            prev_label="◀ Quay lại: 3. Nội lực",
             dirty_warning_text=(
                 "⚠️ <b>Kết quả thiết kế thép/móng hoặc tiết diện vừa thay đổi!</b> "
-                "Vui lòng nhấn lại nút <b>«Xác nhận Kết quả Thiết kế Thép & Móng (Đồng bộ sang BOQ/BBS)»</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Cốt thép & Đồng bộ sang BOQ»</b> "
                 "để đồng bộ trước khi sang Bước 5."
             ),
             on_confirm=None,
             on_invalidate_downstream=_on_p4_invalidated,
         )
     else:
+        from ui.workflow_ui import jump_to_workflow_node
+
         _st4_status = evaluate_node_status("step4", _p4_wf_payload)
         st.markdown("---")
         if _st4_status == "dirty" or done_cnt > 0:
             st.markdown(
                 '<div class="ng-dirty-banner">'
                 "⚠️ <b>Thiết kế Bước 4 chưa đủ 5/5 hạng mục hoặc mô hình Bước 1–3 vừa thay đổi!</b> "
-                "Nhấn nút <b>«Chạy đồng bộ Bước 4 & Xác nhận sang BOQ/BBS»</b> bên dưới để hoàn tất và mở khóa Bước 5."
+                "Nhấn nút <b>«Chạy đồng bộ Cốt thép & Xác nhận sang BOQ»</b> bên dưới để hoàn tất và mở khóa Bước 5."
                 "</div>",
                 unsafe_allow_html=True,
             )
-        _c4_prev, _c4_conf, _c4_next = st.columns([1.1, 1.8, 1.5])
+        _c4_prev, _c4_conf, _c4_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c4_prev:
-            if st.button("◀ Quay lại: 3. Phân Tích FEM", key="nav_prev_step4_incomplete", use_container_width=True):
-                navigate_to_node("step3")
-                st.rerun()
+            if st.button("◀ Quay lại: 3. Nội lực", key="nav_prev_step4_incomplete", use_container_width=True):
+                jump_to_workflow_node("step3")
         with _c4_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
-                "● Chạy đồng bộ Bước 4 & Xác nhận sang BOQ/BBS",
+                "● Chạy đồng bộ Cốt thép & Xác nhận sang BOQ",
                 key="confirm_run_btn_step4",
                 use_container_width=True,
             ):
@@ -2750,13 +2824,16 @@ def render() -> None:
                     invalidate_downstream=True,
                 )
                 st.session_state["_p4_flash_msg"] = (
-                    "✅ Đã chạy xong và xác nhận đồng bộ Bước 4 — Bước **5. Bóc Khối Lượng BOQ/BBS** đã mở khóa!"
+                    "✅ Đã chạy xong và xác nhận đồng bộ Bước 4 — Bước **5. BOQ** đã mở khóa!"
                 )
-                st.rerun()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
         with _c4_next:
             st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
             st.button(
-                "🔒 Tiếp tục: 5. Bóc Khối Lượng BOQ/BBS",
+                "🔒 Tiếp tục: 5. BOQ",
                 key="nav_next_step4_locked",
                 disabled=True,
                 use_container_width=True,

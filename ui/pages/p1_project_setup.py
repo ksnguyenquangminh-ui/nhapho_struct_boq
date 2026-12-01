@@ -1421,11 +1421,15 @@ def _render_building_grade_guide(info: ProjectInfo, selected_opt: str, auto_grad
 
 
 
-def _render_tcvn9362_soil_guide(selected_key: str) -> None:
-    """Thuyết minh & bảng tra hướng dẫn chọn cường độ quy ước R0 cho các loại đất tiêu chuẩn theo TCVN 9362:2012."""
-    st.markdown("#### 📖 Thuyết minh chọn cường độ đất nền tiêu chuẩn R₀ (Phụ lục B — TCVN 9362:2012)")
+def _render_tcvn9362_soil_guide(
+    selected_key: str,
+    r_kpa: float | None = None,
+    df_m: float | None = None,
+) -> None:
+    """Thuyết minh & bảng tra hướng dẫn chọn cường độ quy ước R0 và tính đổi R_net theo TCVN 9362:2012."""
+    st.markdown("#### 📖 Thuyết minh chọn cường độ đất nền tiêu chuẩn R₀ & Cường độ tính đổi R_net (TCVN 9362:2012)")
     st.markdown(
-        "1. **Căn cứ tiêu chuẩn:** **TCVN 9362:2012 (*Thiết kế nền nhà và công trình*) — Phụ lục B (Bảng B.1, B.2, B.3)** "
+        "1. **Căn cứ tiêu chuẩn (Cường độ quy ước $R_0$):** **TCVN 9362:2012 (*Thiết kế nền nhà và công trình*) — Phụ lục B (Bảng B.1, B.2, B.3)** "
         "quy định cường độ tính toán quy ước $R_0$ cho các loại đất điển hình (ứng với móng nông rộng $b_0 = 1.0\\text{ m}$, sâu $h_0 = 2.0\\text{ m}$) "
         "dùng cho giai đoạn thiết kế sơ bộ hoặc công trình nhà phố cấp III–IV chưa có báo cáo khảo sát địa chất chi tiết.\n"
         "2. **Bảng tra nhanh 9 loại đất tiêu chuẩn phổ biến:**"
@@ -1444,13 +1448,39 @@ def _render_tcvn9362_soil_guide(selected_key: str) -> None:
             }
         )
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-    st.markdown(
-        "3. **Nguyên tắc chọn thiên về an toàn cho nhà phố:**\n"
-        "   - Khi không có thí nghiệm cơ lý mẫu đất, chỉ nên chọn **giá trị biên dưới** của khoảng $R_0$ và kiểm tra địa chất thực tế hố đào khi thi công.\n"
-        "   - Nền có $R_0 < 100\\text{ kPa}$ (đất dẻo chảy, bùn sét, đất san lấp dày) với nhà từ **3 tầng trở lên**: khuyến nghị chuyển sang **Móng cọc ép** để tránh lún lệch và nứt nhà liền kề.\n"
-        "   - Khi đã có **Báo cáo Khảo sát Địa chất**, chuyển sang chế độ **Hồ sơ địa chất chi tiết** để hệ thống tự tính $R$ theo Công thức (15) — Mục 4.6.9 — TCVN 9362:2012 hoặc $P_{tk}$ cọc theo SPT (TCVN 10304:2025)."
+
+    # Tính ví dụ thay số trực tiếp theo dự án hiện hành
+    cur_preset = TCVN9362_SOIL_PRESETS.get(selected_key) or next(iter(TCVN9362_SOIL_PRESETS.values()))
+    eff_r = float(r_kpa) if r_kpa is not None else float(cur_preset["R0_kPa"])
+    eff_df = max(0.0, float(df_m)) if df_m is not None else 1.0
+    soil_overburden = 20.0 * eff_df
+    raw_rnet = eff_r - soil_overburden
+    eff_rnet = round(max(20.0, raw_rnet), 1)
+    clamp_note = (
+        " *(đang chạm ngưỡng bảo vệ tối thiểu 20.0 kPa — nền quá yếu, khuyến nghị chuyển sang Móng cọc ép)*"
+        if raw_rnet < 20.0
+        else ""
     )
 
+    st.markdown(
+        "3. **Nguyên tắc chọn $R_0$ thiên về an toàn cho nhà phố:**\n"
+        "   - Khi không có thí nghiệm cơ lý mẫu đất, chỉ nên chọn **giá trị biên dưới** của khoảng $R_0$ và kiểm tra địa chất thực tế hố đào khi thi công.\n"
+        "   - Nền có $R_0 < 100\\text{ kPa}$ (đất dẻo chảy, bùn sét, đất san lấp dày) với nhà từ **3 tầng trở lên**: khuyến nghị chuyển sang **Móng cọc ép** để tránh lún lệch và nứt nhà liền kề.\n"
+        "   - Khi đã có **Báo cáo Khảo sát Địa chất**, chuyển sang chế độ **Hồ sơ địa chất chi tiết** để hệ thống tự tính $R$ theo Công thức (15) — Mục 4.6.9 — TCVN 9362:2012 hoặc $P_{tk}$ cọc theo SPT (TCVN 10304:2025).\n\n"
+        "4. **Thuyết minh Cường độ tính đổi $R_{net}$ (Cường độ đất nền hữu ích sơ bộ đáy móng):**\n"
+        "   - **Khái niệm:** $R_{net}$ là **cường độ chịu tải hữu ích (tịnh)** của đất nền tại cao trình đáy móng sau khi đã trừ đi áp lực do trọng lượng bản thân khối bê tông móng và lớp đất đắp nằm phía trên đáy móng (trong phạm vi chiều sâu chôn móng $D_f$). Phần $R_{net}$ này chính là khả năng còn lại của đất nền để trực tiếp gánh tải trọng tiêu chuẩn $N^{tc}$ từ thân công trình truyền xuống chân cột.\n"
+        "   - **Căn cứ tiêu chuẩn:** **TCVN 9362:2012 — Mục 4.6.7 & 4.6.9**. Từ điều kiện giới hạn áp lực trung bình dưới đáy móng:\n"
+        "     $$p_{tb} = \\frac{N^{tc}}{F} + \\gamma_{tb} \\cdot D_f \\le R \\iff \\frac{N^{tc}}{F} \\le R - \\gamma_{tb} \\cdot D_f = R_{net}$$\n"
+        "   - **Công thức tính đổi áp dụng trong hệ thống:**\n"
+        "     $$R_{net} = \\max\\left(20.0,\\; R - \\gamma_{tb} \\cdot D_f\\right)$$\n"
+        "     - $R$ (kPa): Cường độ tính toán của đất nền (lấy bằng $R_0$ ở chế độ Chọn nhanh, hoặc tính theo Công thức (15) — Mục 4.6.9 ở chế độ Hồ sơ địa chất chi tiết).\n"
+        "     - $\\gamma_{tb} = 20.0\\text{ kN/m}^3$: Dung trọng trung bình quy đổi của khối kết cấu BTCT móng ($24\\text{–}25\\text{ kN/m}^3$) và đất đắp trên cánh móng ($17\\text{–}19\\text{ kN/m}^3$) theo thông lệ thiết kế nền móng TCVN 9362:2012.\n"
+        "     - $D_f$ (m): Chiều sâu chôn móng hiện hành (tự động đồng bộ theo chiều dài cổ cột khai báo ở trên).\n"
+        "     - Ngưỡng chặn dưới $20.0\\text{ kPa}$: Bảo vệ toán học tránh chia cho $0$ hoặc ra số âm trên nền rất yếu khi sơ bộ kích thước.\n"
+        f"   - **Áp dụng số liệu hiện hành của dự án:** Với $R = {eff_r:.1f}\\text{{ kPa}}$ và $D_f = {eff_df:.2f}\\text{{ m}}$:\n"
+        f"     $$R_{{net}} = {eff_r:.1f} - 20.0 \\times {eff_df:.2f} = {eff_r:.1f} - {soil_overburden:.1f} = \\mathbf{{{eff_rnet:.1f}\\text{{ kPa}}}}$${clamp_note}\n"
+        "   - **Cách sử dụng trong các bước sau:** Hệ thống dùng $R_{net}$ để tính diện tích đáy móng sơ bộ $F_{sb} = \\frac{k \\cdot N^{tc}}{R_{net}}$ (với $k = 1.1 \\div 1.3$ kể đến lệch tâm do mô-men chân cột) tại Tab **Thông số đầu vào**, sau đó ở **Bước 4** sẽ kiểm tra lại đầy đủ $p_{tb} \\le R$, $p_{\\max} \\le 1.2R$ và độ lún theo TCVN 9362:2012."
+    )
 
 def _render_tcvn10304_pile_guide(pile_sec_mm: int, pile_cap_kN: float) -> None:
     """Thuyết minh & bảng tra hướng dẫn chọn Sức chịu tải thiết kế 1 cọc P_tk theo TCVN 10304:2025."""
@@ -1794,8 +1824,12 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 "Với nhà phố ≥ 3 tầng, khuyến nghị chọn giải pháp Móng cọc ép ở Tab Thông số đầu vào."
             )
 
-        with st.expander("📖 Thuyết minh & Bảng tra chọn cường độ đất nền tiêu chuẩn (TCVN 9362:2012)", expanded=False):
-            _render_tcvn9362_soil_guide(soil.soil_preset_key)
+        with st.expander("📖 Thuyết minh & Bảng tra chọn cường độ đất nền tiêu chuẩn R₀ & Cường độ tính đổi R_net (TCVN 9362:2012)", expanded=False):
+            _render_tcvn9362_soil_guide(
+                soil.soil_preset_key,
+                r_kpa=float(soil.soil_bearing_R0_kPa),
+                df_m=float(soil.foundation_depth_m),
+            )
 
     else:
         up_c1, up_c2, up_c3, up_c4 = st.columns([2.2, 0.9, 0.9, 1.1], gap="small")
@@ -1998,7 +2032,12 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
     )
     gm2.metric("🤖 Cường độ đất nền R", f"{soil.soil_bearing_R0_kPa:.1f} kPa", "TCVN 9362:2012")
     gm3.metric("🤖 Dung trọng γ_tb", f"{gamma_tb:.1f} kN/m³", f"MNN = {float(getattr(soil, 'groundwater_depth_m', 3.0)):.1f} m")
-    gm4.metric("🤖 Cường độ tính đổi R_net", f"{net_r:.1f} kPa", f"Df hiện hành = {soil.foundation_depth_m:.1f} m")
+    gm4.metric(
+        "🤖 Cường độ tính đổi R_net",
+        f"{net_r:.1f} kPa",
+        f"Df hiện hành = {soil.foundation_depth_m:.1f} m",
+        help="Cường độ đất nền hữu ích (tịnh) sau khi trừ trọng lượng bản thân móng & đất đắp: R_net = max(20, R − 20·Df) theo Mục 4.6.7 TCVN 9362:2012. Xem chi tiết trong mục Thuyết minh & Bảng tra phía trên.",
+    )
 
     if active_memo_md:
         with st.expander("📝 Thuyết minh tính toán cường độ đất nền R từ Hồ sơ địa chất", expanded=False):
@@ -2340,6 +2379,25 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 st.rerun()
 
     active_sub_id = str(_wf_sub["active_p1_subtab"])
+
+    # Trạng thái xác nhận dựng 3D ở tab "6. Sơ bộ toàn nhà" (mặc định tắt để nhẹ máy & mượt khi chuyển tab)
+    _ov_3d_flag_key = f"p1_ov_confirm_3d_{ver}"
+    _ov_3d_run_key = f"p1_ov_confirm_3d_run_{ver}"
+    _cur_run_id_3d = int(st.session_state.get("_render_run_id", 0))
+    if active_sub_id != "overview_3d":
+        st.session_state[_ov_3d_flag_key] = False
+        st.session_state.pop(_ov_3d_run_key, None)
+    else:
+        _last_run_id_3d = int(st.session_state.get(_ov_3d_run_key, 0))
+        if (
+            st.session_state.get(_ov_3d_flag_key, False)
+            and _cur_run_id_3d > 0
+            and _last_run_id_3d > 0
+            and (_cur_run_id_3d - _last_run_id_3d) > 1
+        ):
+            st.session_state[_ov_3d_flag_key] = False
+        if st.session_state.get(_ov_3d_flag_key, False) and _cur_run_id_3d > 0:
+            st.session_state[_ov_3d_run_key] = _cur_run_id_3d
 
     # Giữ tương thích với các điều kiện so sánh cũ bên dưới
     story_names = [s.name for s in info.stories]
@@ -3228,14 +3286,44 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         with plot_col:
             if active_sub_id == "overview_3d":
                 render_zone_header("Mô hình Kết cấu 3D Toàn công trình (xoay 360° & kiểm tra trực quan)", "auto")
-                render_building_3d_inline(
-                    info,
-                    key_prefix=f"p1_inp_{ver}",
-                    show_status_mode=False,
-                    controls_bottom=True,
-                    chart_height=520,
-                    iframe_height=790,
-                )
+
+                def _enable_ov_3d() -> None:
+                    st.session_state[_ov_3d_flag_key] = True
+                    st.session_state[_ov_3d_run_key] = int(st.session_state.get("_render_run_id", 0))
+
+                def _disable_ov_3d() -> None:
+                    st.session_state[_ov_3d_flag_key] = False
+                    st.session_state.pop(_ov_3d_run_key, None)
+
+                if not bool(st.session_state.get(_ov_3d_flag_key, False)):
+                    _c3d_l, _c3d_m, _c3d_r = st.columns([0.6, 1.8, 0.6])
+                    with _c3d_m:
+                        st.button(
+                            "🧊 Xác nhận vẽ mô hình 3D",
+                            key=f"btn_confirm_render_3d_{ver}",
+                            type="primary",
+                            use_container_width=True,
+                            on_click=_enable_ov_3d,
+                        )
+                else:
+                    _bar3d_l, _bar3d_r = st.columns([2.4, 1.0], gap="small")
+                    with _bar3d_l:
+                        st.caption("✅ Đang hiển thị mô hình 3D trực quan (tự động ẩn khi rời tab để nhẹ máy).")
+                    with _bar3d_r:
+                        st.button(
+                            "🙈 Ẩn mô hình 3D",
+                            key=f"btn_hide_render_3d_{ver}",
+                            use_container_width=True,
+                            on_click=_disable_ov_3d,
+                        )
+                    render_building_3d_inline(
+                        info,
+                        key_prefix=f"p1_inp_{ver}",
+                        show_status_mode=False,
+                        controls_bottom=True,
+                        chart_height=520,
+                        iframe_height=790,
+                    )
             else:
                 _plan_titles = {
                     "col": f"Bản vẽ Định vị Cột — Đợt cột {story.name} (Chỉ lưới trục & kích thước cột)",
@@ -3306,11 +3394,11 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     if active_sub_id != "overview_3d":
         _sub_confirm_meta = {
-            "col": ("Xác nhận thông số Cột (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 2. Dầm", "◀ Quay lại: Thông tin dự án"),
-            "beam": ("Xác nhận thông số Dầm (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 3. Sàn", "◀ Quay lại: 1. Cột"),
-            "slab": ("Xác nhận thông số Sàn (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 4. Cầu thang", "◀ Quay lại: 2. Dầm"),
-            "stair": ("Xác nhận thông số Cầu thang (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 5. Phần ngầm", "◀ Quay lại: 3. Sàn"),
-            "substructure": ("Xác nhận thông số Phần ngầm (đồng bộ sang Sơ bộ toàn nhà)", "Tiếp tục: 6. Sơ bộ toàn nhà", "◀ Quay lại: 4. Cầu thang"),
+            "col": ("Xác nhận thông số Cột", "Tiếp tục: 2. Dầm", "◀ Quay lại: Thông tin dự án"),
+            "beam": ("Xác nhận thông số Dầm", "Tiếp tục: 3. Sàn", "◀ Quay lại: 1. Cột"),
+            "slab": ("Xác nhận thông số Sàn", "Tiếp tục: 4. Cầu thang", "◀ Quay lại: 2. Dầm"),
+            "stair": ("Xác nhận thông số Cầu thang", "Tiếp tục: 5. Phần ngầm", "◀ Quay lại: 3. Sàn"),
+            "substructure": ("Xác nhận thông số Phần ngầm", "Tiếp tục: 6. Sơ bộ toàn nhà", "◀ Quay lại: 4. Cầu thang"),
         }
         _c_lbl, _n_lbl, _p_lbl = _sub_confirm_meta[active_sub_id]
 
@@ -3386,20 +3474,33 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         if flash_msg:
             st.success(flash_msg)
 
-        _ov_c1, _ov_c2 = st.columns([0.9, 2.4], gap="small")
+        def request_scroll_to_top() -> None:
+            try:
+                from ui.components.sidebar import request_scroll_to_top as _rst
+                _rst()
+            except Exception:
+                st.session_state["_need_scroll_top"] = True
+                st.session_state["_scroll_top_nonce"] = int(st.session_state.get("_scroll_top_nonce", 0)) + 1
+        from ui.components.sidebar import STEPS
+
+        _ov_c1, _ov_c2, _ov_c3 = st.columns([1.0, 1.35, 1.0], gap="small")
         with _ov_c1:
             if st.button("◀ Quay lại: 5. Phần ngầm", key=f"ov_back_sub_{ver}", use_container_width=True):
                 _wf_sub["active_p1_subtab"] = "substructure"
-                st.rerun()
+                request_scroll_to_top()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
         with _ov_c2:
             st.markdown(
                 f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
                 unsafe_allow_html=True,
             )
             apply_btn_label = (
-                f"✓ Đã áp dụng đồng bộ toàn bộ {len(all_detailed)} cấu kiện (Sẵn sàng sang Bước 2: Tải trọng)"
+                f"✓ Đã áp dụng {len(all_detailed)} cấu kiện"
                 if is_fully_applied
-                else f"🔴 Nhấn để áp dụng toàn bộ {len(all_detailed)} cấu kiện vào dự án"
+                else f"● Áp dụng toàn bộ {len(all_detailed)} cấu kiện"
             )
             if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
                 from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
@@ -3425,6 +3526,30 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
                     "Nút **Tiếp tục: 2. Tải trọng** đã mở khóa và chuyển xanh!"
                 )
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
+        with _ov_c3:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                "Tiếp tục: 2. Tải trọng ▶" if is_fully_applied else "🔒 Tiếp tục: 2. Tải trọng",
+                key=f"ov_next_step2_{ver}",
+                disabled=not is_fully_applied,
+                use_container_width=True,
+                help=(
+                    "Chuyển sang Bước 2: Tải trọng và cuộn lên đầu trang"
+                    if is_fully_applied
+                    else "Hãy nhấn nút Áp dụng toàn bộ cấu kiện (chuyển xanh) trước khi sang Bước 2."
+                ),
+            ):
+                from core.workflow_state import navigate_to_node
+                navigate_to_node("step2")
+                st.session_state["nav_step"] = STEPS[1]
+                request_scroll_to_top()
                 try:
                     st.rerun(scope="app")
                 except TypeError:
@@ -3632,7 +3757,6 @@ def render() -> None:
         render_zone_header(
             "Thông tin chung hồ sơ Dự án",
             "input",
-            "Tự động đồng bộ sang Thanh trái, Bảng BOQ Excel, Thuyết minh Word & Bản vẽ AutoCAD DXF",
         )
         pi1, pi2, pi3, pi4 = st.columns(4, gap="small")
         with pi1:
@@ -3975,31 +4099,59 @@ def render() -> None:
             st.success(_p1_flash)
 
         _is_p1_green = _p1_status == "confirmed"
-        st.markdown(
-            f'<span class="{"ng-btn-green" if _is_p1_green else "ng-btn-red"}" style="display:none"></span>',
-            unsafe_allow_html=True,
-        )
         _confirm_proj_lbl = (
-            "✓ Đã xác định thông tin dự án (Đã đồng bộ sang 5 bước còn lại)"
+            "✓ Đã xác định thông tin dự án"
             if _is_p1_green
             else (
-                "🔴 Thông số đã thay đổi — Nhấn lại để Xác định thông tin dự án"
+                "🔴 Nhấn lại để Xác định thông tin dự án"
                 if _p1_status == "dirty"
                 else "🔴 Xác định thông tin dự án"
             )
         )
-        if st.button(_confirm_proj_lbl, key=f"p1_btn_confirm_project_info_{ver}", use_container_width=True):
-            commit_node(
-                node_id="step1_project_info",
-                current_payload=_p1_payload,
-                on_sync=lambda: _sync_project_info_to_all_steps(info),
-                invalidate_downstream=True,
+        from ui.components.sidebar import _open_p1_subtab
+
+        _c_p1_ok, _c_p1_next = st.columns([1.0, 1.0], gap="medium")
+        with _c_p1_ok:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _is_p1_green else "ng-btn-red"}" style="display:none"></span>',
+                unsafe_allow_html=True,
             )
-            st.session_state["_p1_proj_confirm_flash"] = (
-                "✅ Đã xác định & đồng bộ toàn bộ Thông tin dự án (lưới trục, phân tầng, cổ cột, địa chất) "
-                "cho 5 bước còn lại. Nút 'Tiếp tục: Thông số đầu vào' đã mở khóa!"
+            if st.button(
+                _confirm_proj_lbl,
+                key=f"p1_btn_confirm_project_info_{ver}",
+                use_container_width=True,
+                help="Đồng bộ toàn bộ thông tin dự án, lưới trục, phân tầng, cổ cột và địa chất sang 5 bước còn lại.",
+            ):
+                commit_node(
+                    node_id="step1_project_info",
+                    current_payload=_p1_payload,
+                    on_sync=lambda: _sync_project_info_to_all_steps(info),
+                    invalidate_downstream=True,
+                )
+                st.session_state["_p1_proj_confirm_flash"] = (
+                    "✅ Đã xác định & đồng bộ toàn bộ Thông tin dự án (lưới trục, phân tầng, cổ cột, địa chất) "
+                    "cho 5 bước còn lại. Nút 'Tiếp tục: Thông số đầu vào' đã mở khóa!"
+                )
+                st.rerun()
+
+        with _c_p1_next:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _is_p1_green else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
             )
-            st.rerun()
+            st.button(
+                "Tiếp tục: ⚙️ Thông số đầu vào ➡️" if _is_p1_green else "🔒 Tiếp tục: ⚙️ Thông số đầu vào",
+                key=f"p1_btn_next_input_inline_{ver}",
+                disabled=not _is_p1_green,
+                use_container_width=True,
+                help=(
+                    "Chuyển sang tab Thông số đầu vào và cuộn lên đầu trang"
+                    if _is_p1_green
+                    else "Hãy nhấn nút 'Xác định thông tin dự án' (chuyển xanh) trước khi tiếp tục."
+                ),
+                on_click=_open_p1_subtab,
+                args=(1,),
+            )
 
     # --- TAB 2: THÔNG SỐ ĐẦU VÀO (VẬT LIỆU + DẦM/SÀN/CỘT/CẦU THANG + MÓNG & BẢN VẼ MÓNG 2D) ---
     else:

@@ -302,7 +302,16 @@ def render() -> None:
             and st.session_state.get("boq_sync_sig") == cur_sig
         )
         render_action_button_marker(p5_is_done)
-        if st.button("🚀 Chạy Bóc tách Khối lượng Toàn công trình", type="primary", key=f"p5_run_boq_{ver}"):
+        if st.button(
+            (
+                "✅ Đã bóc tách đồng bộ Khối lượng Toàn công trình (Đã khóa)"
+                if p5_is_done
+                else "🚀 Chạy Bóc tách Khối lượng Toàn công trình"
+            ),
+            type="primary",
+            disabled=p5_is_done,
+            key=f"p5_run_boq_{ver}",
+        ):
             st.session_state.boq_settings = cur_cfg
             report = aggregate_project_boq(info, results, cur_cfg)
             if sync_bbs_rebar:
@@ -390,36 +399,37 @@ def render() -> None:
         render_confirm_and_nav_bar(
             node_id="step5",
             current_payload=_p5_wf_payload,
-            confirm_label="Xác nhận Bảng Khối lượng BOQ/BBS (Mở khóa Xuất Hồ sơ)",
-            next_label="Tiếp tục: 6. Bản Vẽ & Hồ Sơ",
-            prev_label="◀ Quay lại: 4. Thiết Kế Thép & Móng",
+            confirm_label="Xác nhận Khối lượng BOQ & Đồng bộ sang Xuất HS",
+            next_label="Tiếp tục: 6. Xuất HS",
+            prev_label="◀ Quay lại: 4. Cốt thép",
             dirty_warning_text=(
                 "⚠️ <b>Khối lượng BOQ/BBS hoặc thông số hao hụt vừa thay đổi!</b> "
-                "Vui lòng nhấn lại nút <b>«Xác nhận Bảng Khối lượng BOQ/BBS (Mở khóa Xuất Hồ sơ)»</b> trước khi sang Bước 6."
+                "Vui lòng nhấn lại nút <b>«Xác nhận Khối lượng BOQ & Đồng bộ sang Xuất HS»</b> trước khi sang Bước 6."
             ),
             on_confirm=None,
             on_invalidate_downstream=_on_p5_invalidated,
         )
     else:
+        from ui.workflow_ui import jump_to_workflow_node
+
         _st5_status = evaluate_node_status("step5", _p5_wf_payload)
         st.markdown("---")
         if _st5_status == "dirty" or report is not None:
             st.markdown(
                 '<div class="ng-dirty-banner">'
                 "⚠️ <b>Khối lượng BOQ chưa được bóc tách hoặc dữ liệu Bước 1–4 vừa thay đổi!</b> "
-                "Nhấn nút <b>«Chạy Bóc tách BOQ/BBS & Xác nhận sang Bước 6»</b> bên dưới để đồng bộ và mở khóa Bước 6."
+                "Nhấn nút <b>«Chạy Bóc tách BOQ & Xác nhận sang Xuất HS»</b> bên dưới để đồng bộ và mở khóa Bước 6."
                 "</div>",
                 unsafe_allow_html=True,
             )
-        _c5_prev, _c5_conf, _c5_next = st.columns([1.1, 1.8, 1.5])
+        _c5_prev, _c5_conf, _c5_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c5_prev:
-            if st.button("◀ Quay lại: 4. Thiết Kế Thép & Móng", key="nav_prev_step5_unrun", use_container_width=True):
-                navigate_to_node("step4")
-                st.rerun()
+            if st.button("◀ Quay lại: 4. Cốt thép", key="nav_prev_step5_unrun", use_container_width=True):
+                jump_to_workflow_node("step4")
         with _c5_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
-                "● Chạy Bóc tách BOQ/BBS & Xác nhận sang Bước 6",
+                "● Chạy Bóc tách BOQ & Xác nhận sang Xuất HS",
                 key="confirm_run_btn_step5",
                 use_container_width=True,
             ):
@@ -434,13 +444,16 @@ def render() -> None:
                 st.session_state.pop("_p6_dl_done", None)
                 commit_node("step5", _p5_wf_payload, invalidate_downstream=True)
                 st.session_state["_p5_flash_msg"] = (
-                    "✅ Đã hoàn tất bóc tách BOQ/BBS và xác nhận đồng bộ — Bước **6. Bản Vẽ & Hồ Sơ** đã mở khóa!"
+                    "✅ Đã hoàn tất bóc tách BOQ/BBS và xác nhận đồng bộ — Bước **6. Xuất HS** đã mở khóa!"
                 )
-                st.rerun()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
         with _c5_next:
             st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
             st.button(
-                "🔒 Tiếp tục: 6. Bản Vẽ & Hồ Sơ",
+                "🔒 Tiếp tục: 6. Xuất HS",
                 key="nav_next_step5_locked",
                 disabled=True,
                 use_container_width=True,

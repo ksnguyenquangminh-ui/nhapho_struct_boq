@@ -461,75 +461,72 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "📌 Giải trên sơ đồ khung giảm độ cứng do nứt bê tông (**0.5·EᵦI** cho dầm, **0.7·EᵦI** cho cột) "
                 "dưới tải trọng gió tiêu chuẩn **SLS-WIND** (TCVN 2737:2023 Phụ lục G & TCVN 5574:2018)."
             )
-            if not _drift_all_ok:
+            if _drift_all_ok:
+                render_action_button_marker(True)
+                st.button(
+                    "✅ Chuyển vị ngang X–Y đã ĐẠT H/500 (Đã khóa đề xuất tăng tiết diện)",
+                    disabled=True,
+                    use_container_width=True,
+                    key=f"p3_btn_drift_ok_locked_{ver}",
+                )
+            else:
                 _dr_plan = suggest_drift_upsize_plan(info, full_res)
                 with st.container(border=True):
-                    st.markdown(f"**🛠️ Trợ lý khắc phục Chuyển vị ngang vượt giới hạn:** {_dr_plan.summary}")
-                    _btn_cols = st.columns([1.2, 1.0]) if (not getattr(full_res, "drift_x_ok", True) and getattr(info, "wind_side_exposure", "") == "Độc lập (không che chắn)") else st.columns([1.0])
+                    st.error(
+                        f"❌ **CẢNH BÁO CHUYỂN VỊ NGANG VƯỢT GIỚI HẠN H/500:** {_dr_plan.summary}"
+                    )
+                    _btn_cols = st.columns([1.3, 1.0]) if (not getattr(full_res, "drift_x_ok", True) and getattr(info, "wind_side_exposure", "") == "Độc lập (không che chắn)") else st.columns([1.0])
                     with _btn_cols[0]:
-                        if _dr_plan.has_changes and st.button(
-                            "⚡ Áp dụng tăng tiết diện đề xuất & Giải lại FEM ngay",
-                            type="primary",
-                            use_container_width=True,
-                            key=f"p3_btn_auto_upsize_drift_{ver}",
-                        ):
-                            _upd = apply_section_upsize_plan(info, _dr_plan)
-                            _layers_now = st.session_state.get("slab_layers")
-                            _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
-                            _new_full = analyze_full_building(
-                                info=info,
-                                finishing_layers=_layers_now,
-                                include_wind=_iw,
-                                use_wall_layout=_uw,
-                            )
-                            st.session_state.building_analysis = _new_full
-                            st.session_state.pop("_p3_solved_sig", None)
-                            st.session_state.pop("_p3_eq_cache_id", None)
-                            st.session_state.pop("prelim_applied_snapshot", None)
-                            for _sk in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
-                                if st.session_state.get(_sk) is not None:
-                                    st.session_state[_sk] = "__STALE_AFTER_UPSIZE__"
-                            st.session_state.pop("boq_sync_sig", None)
-                            st.session_state.pop("_p6_dl_done", None)
-                            if _new_full.frame_bundles:
-                                st.session_state.frame_bundle = next(iter(_new_full.frame_bundles.values()))
-                            st.session_state["_p3_flash_msg"] = (
-                                f"Đã tăng tiết diện **{_upd['columns_updated']} đoạn cột & {_upd['beams_updated']} đoạn dầm** "
-                                f"và giải lại FEM: Chuyển vị đỉnh mới **X = {_new_full.max_drift_x_mm:.1f} mm / Y = {_new_full.max_drift_y_mm:.1f} mm** "
-                                f"(giới hạn {_new_full.drift_limit_mm:.1f} mm)."
-                            )
-                            st.rerun()
+                        if _dr_plan.has_changes:
+                            render_action_button_marker(False)
+                            if st.button(
+                                "🔴 Đồng ý tăng tiết diện đề xuất & Quay về Bước 1 (Thông số đầu vào)",
+                                type="primary",
+                                use_container_width=True,
+                                key=f"p3_btn_auto_upsize_drift_{ver}",
+                            ):
+                                from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
+
+                                apply_section_upsize_plan(info, _dr_plan)
+                                sync_upsize_plan_and_return_to_step1(
+                                    info,
+                                    st.session_state,
+                                    _dr_plan,
+                                    source_label="Bước 3 — Kiểm tra chuyển vị ngang (H/500)",
+                                )
+                                try:
+                                    st.rerun(scope="app")
+                                except TypeError:
+                                    st.rerun()
                     if len(_btn_cols) > 1:
                         with _btn_cols[1]:
+                            render_action_button_marker(False)
                             if st.button(
-                                "🏘️ Bật Nhà phố liền kề 2 bên & Giải lại FEM",
+                                "🏘️ Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2",
                                 use_container_width=True,
                                 key=f"p3_btn_terraced_wind_{ver}",
                             ):
+                                from core.workflow_state import ORDERED_NODES, get_workflow_state
+                                from ui.components.sidebar import STEPS, request_scroll_to_top
+                                from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
+
                                 _w_msg = apply_urban_wind_preset(info, "terraced_2")
-                                _layers_now = st.session_state.get("slab_layers")
-                                _iw, _uw = st.session_state.get("_p3_solved_opts", (True, True))
-                                _new_full = analyze_full_building(
-                                    info=info,
-                                    finishing_layers=_layers_now,
-                                    include_wind=_iw,
-                                    use_wall_layout=_uw,
+                                invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+                                _wf3 = get_workflow_state()
+                                _wf3["active_step"] = "step2"
+                                _wf3["active_p2_subtab"] = "wind"
+                                for _nid in ("step2_wind", "step2") + tuple(ORDERED_NODES[ORDERED_NODES.index("step3"):]):
+                                    _wf3["committed_hashes"].pop(_nid, None)
+                                    _wf3["dirty_flags"][_nid] = False
+                                st.session_state["nav_step"] = STEPS[1]
+                                st.session_state["_workflow_flash_msg"] = (
+                                    f"🔄 {_w_msg} Vui lòng xác nhận lại **Tab 3. Tải Gió → Tab 4. Sơ đồ Truyền tải** rồi chạy lại **Bước 3 (Nội lực)**."
                                 )
-                                st.session_state.building_analysis = _new_full
-                                st.session_state.pop("_p3_solved_sig", None)
-                                st.session_state.pop("_p3_eq_cache_id", None)
-                                for _sk in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
-                                    if st.session_state.get(_sk) is not None:
-                                        st.session_state[_sk] = "__STALE_AFTER_WIND__"
-                                st.session_state.pop("boq_sync_sig", None)
-                                st.session_state.pop("_p6_dl_done", None)
-                                if _new_full.frame_bundles:
-                                    st.session_state.frame_bundle = next(iter(_new_full.frame_bundles.values()))
-                                st.session_state["_p3_flash_msg"] = (
-                                    f"{_w_msg} Chuyển vị đỉnh mới **X = {_new_full.max_drift_x_mm:.1f} mm** "
-                                    f"(giới hạn {_new_full.drift_limit_mm:.1f} mm)."
-                                )
-                                st.rerun()
+                                request_scroll_to_top()
+                                try:
+                                    st.rerun(scope="app")
+                                except TypeError:
+                                    st.rerun()
                     if _dr_plan.has_changes:
                         with st.expander(f"📋 Xem chi tiết {len(_dr_plan.changes)} cấu kiện dự kiến tăng tiết diện", expanded=False):
                             st.dataframe(
@@ -1271,8 +1268,13 @@ def render() -> None:
         )
         render_action_button_marker(p3_is_done)
         if st.button(
-            "🚀 Chạy giải Toàn bộ Công trình (Tất cả Khung X + Khung Y + Dầm phụ + Kiểm chứng FEM 6 lớp)",
+            (
+                "✅ Đã giải đồng bộ Nội lực FEM Toàn công trình (Đã khóa — tự mở khi dữ liệu thay đổi)"
+                if p3_is_done
+                else "🚀 Chạy giải Toàn bộ Công trình (Tất cả Khung X + Khung Y + Dầm phụ + Kiểm chứng FEM 6 lớp)"
+            ),
             type="primary",
+            disabled=p3_is_done,
             use_container_width=True,
             key=f"btn_p3_solve_all_{ver}",
         ):
@@ -1346,37 +1348,38 @@ def render() -> None:
         render_confirm_and_nav_bar(
             node_id="step3",
             current_payload=_p3_wf_payload,
-            confirm_label="Xác nhận Kết quả Phân tích FEM & Đồng bộ sang Bước 4",
-            next_label="Tiếp tục: 4. Thiết Kế Thép & Móng",
-            prev_label="◀ Quay lại: 2. Tải Trọng",
+            confirm_label="Xác nhận Nội lực & Đồng bộ sang Cốt thép",
+            next_label="Tiếp tục: 4. Cốt thép",
+            prev_label="◀ Quay lại: 2. Tải trọng",
             dirty_warning_text=(
                 "⚠️ <b>Nội lực hoặc thông số đầu vào vừa thay đổi!</b> "
-                "Vui lòng nhấn lại nút <b>«Xác nhận Kết quả Phân tích FEM & Đồng bộ sang Bước 4»</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Nội lực & Đồng bộ sang Cốt thép»</b> "
                 "để đồng bộ trước khi sang Bước 4."
             ),
             on_confirm=None,
             on_invalidate_downstream=_invalidate_step4_to_6_caches,
         )
     else:
+        from ui.workflow_ui import jump_to_workflow_node
+
         _st3_status = evaluate_node_status("step3", _p3_wf_payload)
         st.markdown("---")
         if _st3_status == "dirty" or st.session_state.get("building_analysis") is not None:
             st.markdown(
                 '<div class="ng-dirty-banner">'
                 "⚠️ <b>Mô hình hoặc tải trọng vừa thay đổi sau lần giải FEM trước!</b> "
-                "Vui lòng nhấn nút <b>«Chạy giải FEM & Xác nhận đồng bộ sang Bước 4»</b> bên dưới để cập nhật nội lực mới."
+                "Vui lòng nhấn nút <b>«Chạy giải FEM & Xác nhận sang Cốt thép»</b> bên dưới để cập nhật nội lực mới."
                 "</div>",
                 unsafe_allow_html=True,
             )
-        _c3_prev, _c3_conf, _c3_next = st.columns([1.1, 1.8, 1.5])
+        _c3_prev, _c3_conf, _c3_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c3_prev:
-            if st.button("◀ Quay lại: 2. Tải Trọng", key="nav_prev_step3_unsolved", use_container_width=True):
-                navigate_to_node("step2")
-                st.rerun()
+            if st.button("◀ Quay lại: 2. Tải trọng", key="nav_prev_step3_unsolved", use_container_width=True):
+                jump_to_workflow_node("step2")
         with _c3_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
-                "● Chạy giải FEM & Xác nhận đồng bộ sang Bước 4",
+                "● Chạy giải FEM & Xác nhận sang Cốt thép",
                 key="confirm_solve_btn_step3",
                 use_container_width=True,
             ):
@@ -1395,13 +1398,16 @@ def render() -> None:
                     st.session_state.frame_bundle = next(iter(_solved_res.frame_bundles.values()))
                 commit_node("step3", _p3_wf_payload, invalidate_downstream=True)
                 st.session_state["_p3_flash_msg"] = (
-                    "✅ Đã giải xong FEM toàn công trình và xác nhận đồng bộ — Bước **4. Thiết Kế Thép & Móng** đã mở khóa!"
+                    "✅ Đã giải xong FEM toàn công trình và xác nhận đồng bộ — Bước **4. Cốt thép** đã mở khóa!"
                 )
-                st.rerun()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
         with _c3_next:
             st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
             st.button(
-                "🔒 Tiếp tục: 4. Thiết Kế Thép & Móng",
+                "🔒 Tiếp tục: 4. Cốt thép",
                 key="nav_next_step3_locked",
                 disabled=True,
                 use_container_width=True,

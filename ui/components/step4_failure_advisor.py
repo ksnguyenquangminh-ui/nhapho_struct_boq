@@ -723,16 +723,25 @@ def sync_upgrades_to_step1_draft(
     if session_state.get("prelim_applied_snapshot") == new_draft:
         session_state["prelim_applied_snapshot"] = None
 
-    # Xác định tầng & tab con phù hợp nhất để mở sẵn ngay khi chuyển về Thông số đầu vào
+    # Xác định sub-tab SỚM NHẤT bị thay đổi ở Bước 1 để người dùng xác nhận tuần tự không bỏ sót
     picked_items = [
         it for it in failed_items
         if str(selected_map.get(it["uid"], _KEEP_LABEL) or _KEEP_LABEL).strip() not in ("", _KEEP_LABEL)
     ]
-    picked_kinds = list(dict.fromkeys(it["kind"] for it in picked_items))
-    if len(picked_kinds) == 1:
-        session_state["_p1_force_input_subtab"] = picked_kinds[0]
-    elif len(picked_kinds) > 1:
-        session_state["_p1_force_input_subtab"] = "all"
+    _kind_to_sub = {
+        "column": "col",
+        "col": "col",
+        "beam": "beam",
+        "slab": "slab",
+        "stair": "stair",
+        "foundation": "substructure",
+        "substructure": "substructure",
+    }
+    _sub_order = ["col", "beam", "slab", "stair", "substructure", "overview_3d"]
+    _picked_subs = [_kind_to_sub[it["kind"]] for it in picked_items if it.get("kind") in _kind_to_sub]
+    if _picked_subs:
+        _earliest_sub = min(_picked_subs, key=lambda s: _sub_order.index(s))
+        session_state["_p1_force_input_subtab"] = _earliest_sub
 
     for it in picked_items:
         st_idx = _resolve_story_index(info, str(it.get("story_name", "")))
@@ -743,24 +752,125 @@ def sync_upgrades_to_step1_draft(
     return new_draft
 
 
-def redirect_to_step1_input_tab(session_state: Any) -> None:
-    """Chuyển hướng ứng dụng về Bước 1 và mở trực tiếp tab Thông số đầu vào để người dùng xác nhận áp dụng kích thước."""
+def redirect_to_step1_input_tab(
+    session_state: Any,
+    target_subtab: Optional[str] = None,
+    alerts: Optional[List[Dict[str, str]]] = None,
+) -> None:
+    """
+    Chuyển hướng ứng dụng về Bước 1 -> Tab Thông số đầu vào -> đúng sub-tab đầu tiên vừa tăng tiết diện:
+    - Hủy xác nhận từ đúng sub-tab bị sửa trở đi (col -> overview_3d), toàn bộ sub-tab Bước 2 (step2_slab..step2_wind)
+      và các bước chính Bước 2 -> Bước 6 để buộc xác nhận tuần tự và tính toán lại toàn bộ tải trọng & nội lực.
+    """
     from ui.components.sidebar import STEPS
-    from core.workflow_state import ORDERED_NODES, get_workflow_state
+    import core.workflow_state as _wf_mod
+
+    _alias = {
+        "column": "col",
+        "col": "col",
+        "beam": "beam",
+        "slab": "slab",
+        "stair": "stair",
+        "foundation": "substructure",
+        "substructure": "substructure",
+        "all": "overview_3d",
+        "overview_3d": "overview_3d",
+    }
+    raw_sub = target_subtab or session_state.get("_p1_force_input_subtab") or "col"
+    sub_id = _alias.get(str(raw_sub), "col")
 
     session_state["nav_step"] = STEPS[0]
     session_state["_p1_force_open_input_tab"] = True
+    session_state["_p1_force_input_subtab"] = sub_id
     session_state["_need_scroll_top"] = True
     session_state["_scroll_top_nonce"] = int(session_state.get("_scroll_top_nonce", 0)) + 1
 
-    # Xóa xác nhận từ 'Sơ bộ toàn nhà' trở đi để buộc xác nhận áp dụng lại sau khi chỉnh tiết diện
-    wf = get_workflow_state(session_state)
+    wf = _wf_mod.get_workflow_state(session_state)
     wf["active_step"] = "step1"
     wf["active_p1_top_tab"] = "inputs"
-    idx_ov = ORDERED_NODES.index("step1_overview_3d")
-    for nid in ORDERED_NODES[idx_ov:]:
+    wf["active_p1_subtab"] = sub_id
+    wf["active_p2_subtab"] = "slab"
+    if alerts is not None:
+        wf["design_feedback_alerts"] = alerts
+
+    ordered_nodes = _wf_mod.ORDERED_NODES
+    step2_sub_nodes = getattr(_wf_mod, "STEP2_SUBTAB_NODES", ("step2_slab", "step2_wall", "step2_wind", "step2"))
+    reset_node = f"step1_{sub_id}" if f"step1_{sub_id}" in ordered_nodes else "step1_col"
+    idx_reset = ordered_nodes.index(reset_node)
+    for nid in ordered_nodes[idx_reset:]:
         wf["committed_hashes"].pop(nid, None)
         wf["dirty_flags"][nid] = False
+    for p2_nid in step2_sub_nodes:
+        wf["committed_hashes"].pop(p2_nid, None)
+        wf["dirty_flags"][p2_nid] = False
+
+
+def sync_upsize_plan_and_return_to_step1(
+    info: ProjectInfo,
+    session_state: Any,
+    plan: Any,
+    source_label: str = "Bước 4",
+) -> None:
+    """
+    Hàm dùng chung cho mọi nút đề xuất tăng tiết diện (Bước 3 Drift, Bước 4 Dầm, Bước 4 Cột):
+    1. Đồng bộ tiết diện mới vào prelim_draft_selections của Bước 1 (giữ snapshot cũ để báo Đỏ).
+    2. Hủy toàn bộ cache & chữ ký Bước 2 -> Bước 6.
+    3. Hủy xác nhận từ sub-tab sớm nhất vừa thay đổi ở Bước 1 trở đi + toàn bộ Bước 2 -> Bước 6.
+    4. Tự động chuyển về Bước 1 (Thông số đầu vào) để người dùng xác nhận tuần tự qua từng bước.
+    """
+    k_ecc = float(session_state.get("prelim_k_ecc", 1.25))
+    layers = session_state.get("slab_layers", get_default_finishing_layers())
+
+    old_draft = dict(session_state.get("prelim_draft_selections") or {})
+    if session_state.get("prelim_applied_snapshot") is None and old_draft:
+        session_state["prelim_applied_snapshot"] = {
+            k: (int(v[0]), int(v[1])) for k, v in old_draft.items()
+        }
+
+    prelim_rep = calc_preliminary_sizing(info, finishing_layers=layers, k_col_eccentricity=k_ecc)
+    new_draft = {el.uid: (int(el.cur_b_mm), int(el.cur_h_mm)) for el in prelim_rep.detailed_elements}
+    session_state["prelim_draft_selections"] = new_draft
+    session_state["prelim_custom_applied"] = True
+    session_state["last_prelim_k_ecc"] = k_ecc
+    session_state["prelim_reset_rev"] = int(session_state.get("prelim_reset_rev", 0)) + 1
+    session_state["layout_rev"] = int(session_state.get("layout_rev", 0)) + 1
+    session_state["p1_sw_sync_rev"] = int(session_state.get("p1_sw_sync_rev", 0)) + 1
+    if session_state.get("prelim_applied_snapshot") == new_draft:
+        session_state["prelim_applied_snapshot"] = None
+
+    changes = list(getattr(plan, "changes", None) or [])
+    has_col = any("Cột" in str(getattr(c, "element_kind", "")) for c in changes)
+    has_beam = any("Dầm" in str(getattr(c, "element_kind", "")) for c in changes)
+    target_sub = "col" if has_col else ("beam" if has_beam else "overview_3d")
+
+    for c in changes:
+        st_idx = int(getattr(c, "story_index", -1))
+        if st_idx >= 0:
+            session_state["_p1_force_story_idx"] = st_idx
+            break
+
+    alerts = [
+        {
+            "element": f"{getattr(c, 'display_id', '')} ({getattr(c, 'story_name', '')})",
+            "issue": str(getattr(c, "reason", "")) or f"Tăng tiết diện từ {source_label}",
+            "suggestion": f"Đã cập nhật {getattr(c, 'old_b_mm', 0)}×{getattr(c, 'old_h_mm', 0)} → {getattr(c, 'new_b_mm', 0)}×{getattr(c, 'new_h_mm', 0)} mm",
+        }
+        for c in changes[:10]
+    ]
+
+    invalidate_all_design_runs_for_recalc(session_state, clear_p1_widgets=True)
+    redirect_to_step1_input_tab(session_state, target_subtab=target_sub, alerts=alerts)
+
+    summary_lines = [
+        f"{getattr(c, 'display_id', '')}: {getattr(c, 'old_b_mm', 0)}×{getattr(c, 'old_h_mm', 0)} → {getattr(c, 'new_b_mm', 0)}×{getattr(c, 'new_h_mm', 0)} mm"
+        for c in changes[:6]
+    ]
+    tail = f" (+{len(changes) - 6} cấu kiện khác)" if len(changes) > 6 else ""
+    session_state["_workflow_flash_msg"] = (
+        f"🔄 Đã cập nhật tăng tiết diện cho **{len(changes)} cấu kiện** từ **{source_label}** "
+        f"({'; '.join(summary_lines)}{tail}). "
+        f"Vui lòng xác nhận tuần tự từng tab ở **Bước 1 (Thông số đầu vào)** để tính toán lại đồng bộ **Tải trọng (Bước 2) → Nội lực (Bước 3) → Cốt thép (Bước 4)**."
+    )
 
 
 def render_step4_failure_advisor_panel(
@@ -777,7 +887,9 @@ def render_step4_failure_advisor_panel(
         return
 
     with st.container(border=True):
-        st.markdown(f"### ⚠️ Cảnh báo: {len(failed_items)} Cấu kiện KHÔNG ĐẠT Khả Năng Chịu Tải — Đề xuất Nâng Kích Thước")
+        st.error(
+            f"❌ **Cảnh báo ĐỎ: {len(failed_items)} Cấu kiện KHÔNG ĐẠT khả năng chịu tải / biến dạng (TCVN 5574:2018) — Đề xuất Nâng Kích Thước**"
+        )
         st.caption(
             "Chọn kích thước nâng cấp phù hợp cho từng cấu kiện bên dưới (hoặc để *Giữ nguyên*), "
             "đọc nguyên nhân & giải pháp ở cột khuyến nghị, sau đó bấm **Áp dụng** để điền tự động về **Bước 1** "
@@ -835,7 +947,7 @@ def render_step4_failure_advisor_panel(
         with b_apply:
             render_action_button_marker(False)
             if st.button(
-                "✅ Xác nhận thay đổi & Chuyển về Tab Thông số đầu vào (Bước 1)",
+                "🔴 Đồng ý tăng tiết diện & Quay về Bước 1 (Thông số đầu vào)",
                 type="primary",
                 use_container_width=True,
                 key=f"p4_fail_apply_btn_{ver}_{res_sig[:8]}",
@@ -851,16 +963,28 @@ def render_step4_failure_advisor_panel(
                         selected_map,
                         foundation_type_changed=ftype_changed,
                     )
+                    _alerts = [
+                        {
+                            "element": f"{it['element_id']} ({it['story_name']})",
+                            "issue": it["reason"],
+                            "suggestion": f"Đã nâng: {it['current_size']} → {selected_map.get(it['uid'], it['recommended_size'])}",
+                        }
+                        for it in shown_items
+                        if str(selected_map.get(it["uid"], _KEEP_LABEL) or _KEEP_LABEL).strip() not in ("", _KEEP_LABEL)
+                    ][:10]
                     invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=True)
-                    redirect_to_step1_input_tab(st.session_state)
+                    redirect_to_step1_input_tab(st.session_state, alerts=_alerts)
                     st.session_state[show_key] = False
                     st.session_state.pop(dismiss_key, None)
                     summary_txt = "; ".join(logs[:6]) + (f" (+{len(logs) - 6} cấu kiện khác)" if len(logs) > 6 else "")
                     st.session_state["_workflow_flash_msg"] = (
                         f"🔄 Đã điền kích thước nâng cấp cho **{len(logs)} cấu kiện** vào **Thông số đầu vào** ({summary_txt}). "
-                        f"Kích thước mới đã được điền sẵn vào bảng bên dưới — vui lòng nhấn nút đỏ **Xác nhận Áp dụng** ở cuối trang để đồng bộ và tính lại toàn tuyến **Bước 2 (Tải trọng) → Bước 6**."
+                        f"Vui lòng xác nhận tuần tự qua từng tab ở **Bước 1** để tính toán lại đồng bộ **Bước 2 (Tải trọng) → Bước 3 (Nội lực) → Bước 4 (Cốt thép)**."
                     )
-                    st.rerun()
+                    try:
+                        st.rerun(scope="app")
+                    except TypeError:
+                        st.rerun()
                 else:
                     st.info("Chưa có kích thước nào được thay đổi (đang để 'Giữ nguyên').")
         with b_skip:

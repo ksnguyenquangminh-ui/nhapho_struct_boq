@@ -384,11 +384,13 @@ def render() -> None:
     render_confirm_and_nav_bar(
         node_id="step6",
         current_payload=_p6_wf_payload,
-        confirm_label="Xác nhận Hoàn tất & Chốt Bộ Hồ sơ Kỹ thuật",
+        confirm_label="Xác nhận Hoàn tất & Chốt Hồ sơ Kỹ thuật",
         next_label=None,
-        prev_label="◀ Quay lại: 5. Bóc Khối Lượng BOQ/BBS",
+        prev_label="◀ Quay lại: 5. BOQ",
         dirty_warning_text=(
             "⚠️ <b>Dữ liệu tính toán hoặc khối lượng BOQ vừa được cập nhật lại!</b> "
-            "Hãy tải lại bộ hồ sơ mới và nhấn <b>«Xác nhận Hoàn tất & Chốt Bộ Hồ sơ Kỹ thuật»</b>."
+            "Hãy tải lại bộ hồ sơ mới và nhấn <b>«Xác nhận Hoàn tất & Chốt Hồ sơ Kỹ thuật»</b>."
         ),
+        final_action_label="🔄 Quay về: 1. Thông Số",
+        final_action_node="step1_project_info",
     )

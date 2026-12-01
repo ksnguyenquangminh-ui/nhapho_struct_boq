@@ -12,6 +12,8 @@ from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.result_model import ProjectResults
 from ui.ui_helpers import render_action_button_marker
 from core.workflow_state import (
+    get_workflow_state,
+    is_node_confirmed,
     is_step1_all_applied,
     is_step1_project_info_confirmed,
     sync_step2_to_6_gates_from_statuses,
@@ -146,9 +148,13 @@ def render_scroll_to_top_if_needed() -> None:
 
 
 def _set_nav_step(target_step: str) -> None:
-    """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar radio."""
+    """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar & workflow."""
     if target_step in STEPS:
         st.session_state["nav_step"] = target_step
+        try:
+            get_workflow_state()["active_step"] = f"step{STEPS.index(target_step) + 1}"
+        except Exception:
+            pass
         request_scroll_to_top()
 
 
@@ -217,6 +223,12 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
     Tính trạng thái đồng bộ thời gian thực cho cả 6 bước:
     state code: 'done' (✅) | 'stale' (⚠️) | 'partial' (🟡) | 'pending' (⚪)
     """
+    _rid = state.get("_render_run_id") if state is st.session_state else None
+    if _rid is not None and st.session_state.get("_wf_status_cache_rid") == _rid:
+        _cached = st.session_state.get("_wf_status_cache_val")
+        if _cached is not None:
+            return _cached
+
     info: ProjectInfo | None = state.get("project_info")
     results: ProjectResults | None = state.get("results")
     if info is None:
@@ -319,7 +331,7 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
     else:
         s6 = {"code": "pending", "icon": "⚪", "detail": "Chờ hoàn tất Bước 3–5"}
 
-    return {
+    _res = {
         STEPS[0]: s1,
         STEPS[1]: s2,
         STEPS[2]: s3,
@@ -327,6 +339,10 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
         STEPS[4]: s5,
         STEPS[5]: s6,
     }
+    if _rid is not None:
+        st.session_state["_wf_status_cache_rid"] = _rid
+        st.session_state["_wf_status_cache_val"] = _res
+    return _res
 
 
 def _run_quick_demo_pipeline() -> Dict[str, Any]:
@@ -384,23 +400,34 @@ def render_step_nav_top(selected_step: str) -> None:
     inject_workflow_css()
     unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
 
-    # 1. Thanh 6 bước ngang có khóa tuần tự (không cho nhảy cóc)
+    # 1. Thanh 6 bước ngang có khóa tuần tự & màu trạng thái đồng nhất với Bước 1
     cols = _responsive_box("nhapho_topnav").columns(len(STEPS), gap="small")
     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
         is_active = step_full == selected_step
         is_unlocked = unlocked_map.get(step_full, idx == 0)
         st_info = statuses[step_full]
-        if not is_unlocked:
-            icon = "🔒"
-            help_txt = f"{step_full} — Bị khóa: vui lòng hoàn tất & xác nhận bước trước đó."
-        else:
-            icon = "🔵" if is_active and st_info["code"] != "stale" else st_info["icon"]
-            help_txt = f"{step_full} — {st_info['detail']}"
+        is_step_done = is_step1_all_applied() if idx == 0 else is_node_confirmed(f"step{idx + 1}")
         with cols[idx]:
+            if is_active:
+                _tab_cls = "ng-tab-active"
+                icon = "⚠️" if st_info["code"] == "stale" else "🔵"
+                help_txt = f"{step_full} — {st_info['detail']}"
+            elif not is_unlocked:
+                _tab_cls = "ng-tab-locked"
+                icon = "🔒"
+                help_txt = f"{step_full} — Bị khóa: vui lòng nhấn nút Xác nhận ở bước trước đó."
+            elif is_step_done and st_info["code"] != "stale":
+                _tab_cls = "ng-tab-done"
+                icon = "✓"
+                help_txt = f"{step_full} — Đã xác nhận ({st_info['detail']})"
+            else:
+                _tab_cls = "ng-tab-done"
+                icon = "⚠️" if st_info["code"] == "stale" else "▶"
+                help_txt = f"{step_full} — {st_info['detail']}"
+            st.markdown(f'<span class="{_tab_cls}" style="display:none"></span>', unsafe_allow_html=True)
             st.button(
                 f"{icon} {step_short}",
                 key=f"top_nav_step_{idx}",
-                type="primary" if is_active else "secondary",
                 disabled=not is_unlocked,
                 use_container_width=True,
                 help=help_txt,
@@ -472,10 +499,8 @@ Khi có bất kỳ cấu kiện nào không đạt bền (TTGH1) hoặc không �
 """
             )
 def render_step_nav_bottom(selected_step: str) -> None:
-    """Thanh điều hướng cuối mỗi trang kèm gợi ý bước kế tiếp & tự cuộn lên đầu trang khi chuyển bước/tab."""
-    cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
-    guide = STEP_GUIDES.get(selected_step, {})
-    is_p1_input_tab = (cur_idx == 0) and (int(st.session_state.get("_p1_active_tab_idx", 0)) == 1)
+    """Đã bỏ thanh 'Gợi ý chuyển bước' & 3 nút đáy trùng lặp trên toàn bộ Bước 1–6 (dùng thống nhất thanh Xác nhận Đỏ/Xanh)."""
+    return
 
     st.divider()
     if cur_idx == 0:

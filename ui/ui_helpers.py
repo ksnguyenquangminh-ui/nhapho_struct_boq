@@ -538,8 +538,9 @@ def _build_theme_css_base(
         ".nhapho-legend-item{display:inline-flex;align-items:center;gap:5px;line-height:1.35;}"
         ".nhapho-legend span.nhapho-pill{padding:1px 7px !important;font-size:0.70rem !important;line-height:1.35 !important;gap:4px !important;}"
         ".nhapho-zone-hdr{display:flex;align-items:center;justify-content:space-between;"
-        "flex-wrap:wrap;gap:8px;padding:8px 12px;border-radius:6px;margin:8px 0 10px 0;"
-        "font-weight:600;font-size:0.95rem;}"
+        "flex-wrap:wrap;gap:6px;padding:6px 12px;border-radius:6px;margin:6px 0 8px 0;"
+        "font-weight:600;font-size:0.93rem;}"
+        ".nhapho-zone-hdr span.nhapho-pill{padding:2px 8px !important;font-size:0.70rem !important;line-height:1.3 !important;gap:4px !important;}"
         ".nhapho-zone-title{display:block;font-weight:700;}"
         ".nhapho-zone-sub{display:block;font-weight:400;font-size:0.82rem;opacity:0.92;margin-top:2px;}"
         f".nhapho-zone-input{{background:{t['zone_in_bg']};border-left:4px solid #2563eb;color:{t['zone_in_txt']} !important;}}"
@@ -1173,6 +1174,14 @@ div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testi
 div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button p,
 div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button span {
     color: #FFFFFF !important;
+}
+div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:disabled,
+div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button:disabled {
+    background-color: #15803D !important;
+    border: 1px solid #22C55E !important;
+    color: #FFFFFF !important;
+    opacity: 0.92 !important;
+    cursor: default !important;
 }
 </style>
 """

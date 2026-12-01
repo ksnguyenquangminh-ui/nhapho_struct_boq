@@ -405,7 +405,9 @@ def calc_bearing_from_geotech(
         f"**3. Cường độ tính toán đất nền $R$ (Công thức 15 — Mục 4.6.9 — TCVN 9362:2012):**\n"
         f"$$R = \\frac{{m_1 \\cdot m_2}}{{k_{{tc}}}}\\left(A \\cdot b \\cdot \\gamma_{{II}} + B \\cdot D_f \\cdot \\gamma_{{II}}' + D \\cdot c_{{II}}\\right) "
         f"= \\frac{{{m1_v:.2f} \\times {m2_v:.2f}}}{{{ktc_v:.2f}}}\\left({A:.2f} \\times {b:.2f} \\times {gamma_below:.2f} + {B:.2f} \\times {df:.2f} \\times {gamma_above:.2f} + {D:.2f} \\times {c_ii:.1f}\\right) = \\mathbf{{{R_val:.1f}\\text{{ kPa}}}}$$\n\n"
-        f"**4. Cường độ tính đổi (trừ BT móng + đất đắp $\\gamma_{{tb}}=20\\text{{ kN/m}}^3$):** $R_{{net}} = R - 20 \\cdot D_f = {R_val:.1f} - 20 \\times {df:.2f} = \\mathbf{{{R_net:.1f}\\text{{ kPa}}}}$."
+        f"**4. Cường độ tính đổi $R_{{net}}$ (Cường độ hữu ích sơ bộ đáy móng — Mục 4.6.7 TCVN 9362:2012):** "
+        f"Từ điều kiện $p_{{tb}} = N^{{tc}}/F + \\gamma_{{tb}} \\cdot D_f \\le R$ với dung trọng trung bình khối BT móng + đất đắp $\\gamma_{{tb}} = 20.0\\text{{ kN/m}}^3$:\n"
+        f"$$R_{{net}} = \\max(20.0,\\; R - \\gamma_{{tb}} \\cdot D_f) = {R_val:.1f} - 20.0 \\times {df:.2f} = \\mathbf{{{R_net:.1f}\\text{{ kPa}}}}$$"
     )
 
     return {

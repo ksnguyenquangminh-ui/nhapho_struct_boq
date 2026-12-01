@@ -98,12 +98,28 @@ def main() -> None:
     )
 
     init_session_state()
+    st.session_state["_render_run_id"] = int(st.session_state.get("_render_run_id", 0)) + 1
     st.markdown(
         """<style id="nhapho-hide-code-toolbar">
         [data-testid="stToolbarActions"],
         .stAppDeployButton,
         header a[href*="github.com"] {
             display: none !important;
+        }
+        /* Khử nháy mờ & giật khung khi chuyển bước/tab */
+        [data-stale="true"],
+        .stale-element,
+        div[data-testid="stVerticalBlock"][data-stale="true"] {
+            opacity: 1 !important;
+            transition: none !important;
+            filter: none !important;
+        }
+        section.stMain,
+        [data-testid="stAppViewContainer"] {
+            scroll-behavior: auto !important;
+        }
+        [data-testid="stMainBlockContainer"] {
+            will-change: contents;
         }
         </style>""",
         unsafe_allow_html=True,

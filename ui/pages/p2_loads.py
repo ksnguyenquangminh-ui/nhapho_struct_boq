@@ -146,7 +146,6 @@ def _layer_signature(items: List[SlabLayer]) -> List[tuple]:
     ]
 
 
-@_fragment
 def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) -> None:
     """Fragment Tab 2.1: Gộp Cấu tạo hoàn thiện + Preset + Gán tải từng Ô sàn/BC & Tải đặc biệt + ψ_n."""
     sub_opts = [
@@ -581,7 +580,6 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 st.rerun()
 
 
-@_fragment
 def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
     """Fragment Tab 2.2: Quản lý Tường xây trên dầm (BX/BY/DP) & Tường ngăn trực tiếp trên sàn + Mặt bằng soi."""
     wrev: int = st.session_state.get("p2_wall_rev", 0)
@@ -862,17 +860,16 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         )
 
 
-@_fragment
 def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) -> None:
-    """Fragment độc lập cho Tab Sơ đồ Truyền tải trọng 4 cấp."""
+    """Hiển thị Tab Sơ đồ Truyền tải trọng 4 cấp."""
     report = _get_cached_load_transfer_report(info, layers)
 
     render_zone_header(
         "Điều khiển hiển thị Sơ đồ Truyền tải trọng toàn công trình",
         "input",
-        "Chuyển đổi tức thì giữa TTGH1 (ULS) / TTGH2 (SLS), nền bản vẽ và tầng cần soi",
+        "Chuyển đổi tức thì giữa TTGH1 (ULS) / TTGH2 (SLS) và nền bản vẽ",
     )
-    ctrl1, ctrl2, ctrl3 = st.columns([1.4, 1.2, 1.4])
+    ctrl1, ctrl2 = st.columns([1.3, 1.1])
     with ctrl1:
         state_choice = st.radio(
             "✍️ Trạng thái tải trọng hiển thị:",
@@ -893,14 +890,6 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         )
         dark_bg = chosen_bg.startswith("⬛")
         st.session_state.plan_dark_bg = dark_bg
-    with ctrl3:
-        plan_mode = st.radio(
-            "✍️ Chế độ mặt bằng 2D:",
-            ["slab_to_beam", "tributary_to_col"],
-            horizontal=True,
-            format_func=lambda m: "Sàn → Dầm (45°)" if m == "slab_to_beam" else "Diện truyền → Cột",
-            key=f"lt_plan_mode_{ver}",
-        )
 
     is_des = state_choice == "design"
     tot_src = report.total_source_des_kN if is_des else report.total_source_std_kN
@@ -949,15 +938,23 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
     with plan_col:
         render_zone_header("Mặt bằng truyền tải 2D theo từng tầng (Chuẩn CAD)", "mixed")
         story_names = [s.name for s in info.stories]
-        pc1, pc2 = st.columns([1.6, 1.0])
+        sel_s_idx = st.selectbox(
+            "✍️ Chọn mặt bằng xem sơ đồ truyền tải:",
+            range(len(story_names)),
+            format_func=lambda i: f"Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
+            key=f"lt_sel_story_{ver}",
+        )
+        pc1, pc2 = st.columns([1.55, 1.0], gap="small")
         with pc1:
-            sel_s_idx = st.selectbox(
-                "✍️ Chọn mặt bằng xem sơ đồ truyền tải:",
-                range(len(story_names)),
-                format_func=lambda i: f"Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
-                key=f"lt_sel_story_{ver}",
+            plan_mode = st.radio(
+                "✍️ Chế độ mặt bằng 2D:",
+                ["slab_to_beam", "tributary_to_col"],
+                horizontal=True,
+                format_func=lambda m: "Sàn → Dầm (45°)" if m == "slab_to_beam" else "Diện truyền → Cột",
+                key=f"lt_plan_mode_{ver}",
             )
         with pc2:
+            st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
             show_load_vals = st.checkbox(
                 "✍️ Hiện trị số tải (kN/m)",
                 value=False,
@@ -1215,7 +1212,6 @@ def _render_importance_guide(selected_imp: str) -> None:
     st.info(f"Đang chọn **{selected_imp}** → hệ số tầm quan trọng **γₙ = {IMPORTANCE_FACTORS.get(selected_imp, 1.0):.2f}**.")
 
 
-@_fragment
 def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) -> None:
     """Fragment Tab 2.3: Điều kiện gió, Cấp hậu quả (γn) & Tính toán Tải trọng Gió từng tầng."""
     render_zone_header(
@@ -1496,45 +1492,259 @@ def render() -> None:
     st.header("2. Tải trọng & Sơ đồ Truyền tải (TCVN 2737:2023)")
     render_input_auto_legend()
 
-    tab_labels = [
-        "📐 Tải Sàn, Preset & Tải đặc biệt",
-        "🧱 Tải Tường (Dầm & Sàn)",
-        "💨 Tải Gió (TCVN 2737:2023)",
-        "🔀 Sơ đồ Truyền tải (Sàn → Móng)",
-    ]
-    active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p2_nav_{ver}")
+    from core.workflow_state import (
+        STEP2_SUBTABS,
+        commit_node,
+        commit_p2_subtab,
+        evaluate_node_status,
+        get_workflow_state,
+        is_node_confirmed,
+        is_p2_subtab_unlocked,
+    )
+    from ui.components.sidebar import request_scroll_to_top
+    from ui.workflow_ui import jump_to_workflow_node
 
     inject_workflow_css()
 
-    if active_tab == tab_labels[0]:
+    def _build_p2_sub_payloads(full_p2: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "slab": {
+                "finishing_layers": full_p2["finishing_layers"],
+                "finishing_presets": full_p2["finishing_presets"],
+                "use_live_load_reduction": full_p2["use_live_load_reduction"],
+                "special_loads": full_p2["special_loads"],
+                "stories_bay_loads": [
+                    {"name": s["name"], "usage": s["usage"], "bay_loads": s["bay_loads"]}
+                    for s in full_p2["stories_loads"]
+                ],
+                "ground_floor_slab": full_p2["ground_floor_slab"],
+                "stairwell": full_p2["stairwell"],
+            },
+            "wall": {
+                "stories_walls": [
+                    {
+                        "name": s["name"],
+                        "height_m": s["height_m"],
+                        "walls": s["walls"],
+                        "slab_partition_walls": s["slab_partition_walls"],
+                    }
+                    for s in full_p2["stories_loads"]
+                ],
+                "ground_walls": full_p2["ground_walls"],
+            },
+            "wind": {
+                "wind_zone": full_p2["wind_zone"],
+                "terrain_category": full_p2["terrain_category"],
+                "importance_class": full_p2["importance_class"],
+                "building_grade": full_p2["building_grade"],
+                "wind_gust_factor": full_p2["wind_gust_factor"],
+                "wind_parapet_height_m": full_p2["wind_parapet_height_m"],
+                "wind_side_exposure": full_p2["wind_side_exposure"],
+            },
+            "transfer": full_p2,
+        }
+
+    # Đánh giá sơ bộ trạng thái hiện tại trước khi vẽ thanh sub-tab
+    _wf_p2 = get_workflow_state()
+    _wf_p2.setdefault("active_p2_subtab", "slab")
+    _pre_full_payload = build_step2_payload(info, layers)
+    _pre_sub_payloads = _build_p2_sub_payloads(_pre_full_payload)
+    for _chk_sid in ("slab", "wall", "wind"):
+        evaluate_node_status(f"step2_{_chk_sid}", _pre_sub_payloads[_chk_sid])
+    evaluate_node_status("step2", _pre_full_payload)
+
+    if not is_p2_subtab_unlocked(str(_wf_p2.get("active_p2_subtab", "slab"))):
+        _wf_p2["active_p2_subtab"] = "slab"
+
+    _p2_sub_icons = {
+        "slab": "📐 Tải Sàn, Preset & Tải đặc biệt",
+        "wall": "🧱 Tải Tường (Dầm & Sàn)",
+        "wind": "💨 Tải Gió (TCVN 2737:2023)",
+        "transfer": "🔀 Sơ đồ Truyền tải (Sàn → Móng)",
+    }
+
+    _p2_cols = st.columns(len(STEP2_SUBTABS), gap="small")
+    for _si, (_scol, (_sid, _)) in enumerate(zip(_p2_cols, STEP2_SUBTABS), start=1):
+        _s_unl = is_p2_subtab_unlocked(_sid)
+        _s_nid = "step2" if _sid == "transfer" else f"step2_{_sid}"
+        _s_done = is_node_confirmed(_s_nid)
+        _s_act = _wf_p2["active_p2_subtab"] == _sid
+        with _scol:
+            if _s_act:
+                _s_cls, _s_pref = "ng-tab-active", f"{_si}. "
+            elif _s_done:
+                _s_cls, _s_pref = "ng-tab-done", "✓ "
+            elif not _s_unl:
+                _s_cls, _s_pref = "ng-tab-locked", "🔒 "
+            else:
+                _s_cls, _s_pref = "ng-tab-done", f"{_si}. "
+            st.markdown(f'<span class="{_s_cls}" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(
+                f"{_s_pref}{_p2_sub_icons[_sid]}",
+                key=f"p2_seq_sub_{_sid}_{ver}",
+                disabled=not _s_unl,
+                use_container_width=True,
+                help=(
+                    f"Mở mục {_p2_sub_icons[_sid]}"
+                    if _s_unl
+                    else "Bị khóa — Hãy nhấn nút Xác nhận ở mục trước đó trước khi đi tiếp."
+                ),
+            ):
+                _wf_p2["active_p2_subtab"] = _sid
+                request_scroll_to_top()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
+
+    active_p2_sub = str(_wf_p2["active_p2_subtab"])
+
+    if active_p2_sub == "slab":
         _render_slab_loads_fragment(info, ver, layers)
-    elif active_tab == tab_labels[1]:
+    elif active_p2_sub == "wall":
         _render_walls_fragment(info, ver)
-    elif active_tab == tab_labels[2]:
+    elif active_p2_sub == "wind":
         _render_wind_fragment(info, ver, layers)
     else:
         _render_load_transfer_fragment(info, ver, layers)
 
-    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 2 -> Mở khóa Bước 3 (3. Phân Tích FEM)
+    # Tính lại payload sau khi render widget của tab đang mở để dirty-check chính xác tức thì
     _p2_payload = build_step2_payload(info, layers)
+    _p2_sub_payloads = _build_p2_sub_payloads(_p2_payload)
 
-    def _on_step2_confirmed() -> None:
-        _get_cached_load_transfer_report(info, layers)
+    def _switch_p2_subtab(target_sid: str) -> None:
+        _wf_p2["active_p2_subtab"] = target_sid
+        request_scroll_to_top()
+        try:
+            st.rerun(scope="app")
+        except TypeError:
+            st.rerun()
 
-    def _on_step2_invalidated(_inv_list: list) -> None:
-        _invalidate_load_caches()
+    st.markdown("---")
+    if active_p2_sub != "transfer":
+        _p2_sub_meta = {
+            "slab": (
+                "Xác nhận Tải Sàn & Đặc biệt",
+                "Tiếp tục: 2. Tải Tường",
+                "◀ Quay lại: 1. Thông Số",
+                None,
+                "wall",
+                "⚠️ <b>Thông số Tải Sàn / Preset / Tải đặc biệt vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Sàn & Đặc biệt»</b> trước khi chuyển tiếp.",
+            ),
+            "wall": (
+                "Xác nhận Tải Tường",
+                "Tiếp tục: 3. Tải Gió",
+                "◀ Quay lại: 1. Tải Sàn",
+                "slab",
+                "wind",
+                "⚠️ <b>Thông số Tải Tường vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Tường»</b> trước khi chuyển tiếp.",
+            ),
+            "wind": (
+                "Xác nhận Tải Gió",
+                "Tiếp tục: 4. Sơ đồ Truyền tải",
+                "◀ Quay lại: 2. Tải Tường",
+                "wall",
+                "transfer",
+                "⚠️ <b>Thông số Tải Gió (TCVN 2737:2023) vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Gió»</b> trước khi chuyển tiếp.",
+            ),
+        }
+        _conf_lbl, _next_lbl, _prev_lbl, _prev_sid, _next_sid, _dirty_msg = _p2_sub_meta[active_p2_sub]
+        _cur_nid = f"step2_{active_p2_sub}"
+        _cur_sub_status = evaluate_node_status(_cur_nid, _p2_sub_payloads[active_p2_sub])
+        _is_sub_conf = _cur_sub_status == "confirmed"
 
-    render_confirm_and_nav_bar(
-        node_id="step2",
-        current_payload=_p2_payload,
-        confirm_label="Xác nhận Tải trọng & Đồng bộ sang Phân tích FEM",
-        next_label="Tiếp tục: 3. Phân Tích FEM",
-        prev_label="◀ Quay lại: 1. Thông Số",
-        dirty_warning_text=(
-            "⚠️ <b>Tải trọng (Sàn, Tường, Gió hoặc Phần ngầm) vừa thay đổi!</b> "
-            "Vui lòng nhấn lại nút <b>«Xác nhận Tải trọng & Đồng bộ sang Phân tích FEM»</b> "
-            "để đồng bộ dữ liệu trước khi sang Bước 3."
-        ),
-        on_confirm=_on_step2_confirmed,
-        on_invalidate_downstream=_on_step2_invalidated,
-    )
+        if _cur_sub_status == "dirty":
+            st.markdown(f'<div class="ng-dirty-banner">{_dirty_msg}</div>', unsafe_allow_html=True)
+
+        _c2_prev, _c2_conf, _c2_next = st.columns([1.0, 1.35, 1.0], gap="small")
+        with _c2_prev:
+            if st.button(_prev_lbl, key=f"p2_nav_prev_{active_p2_sub}_{ver}", use_container_width=True):
+                if _prev_sid is None:
+                    jump_to_workflow_node("step1_overview_3d")
+                else:
+                    _switch_p2_subtab(_prev_sid)
+        with _c2_conf:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _is_sub_conf else "ng-btn-red"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                f"✓ {_conf_lbl}" if _is_sub_conf else f"● {_conf_lbl}",
+                key=f"p2_conf_btn_{active_p2_sub}_{ver}",
+                use_container_width=True,
+            ):
+                _inv = commit_p2_subtab(active_p2_sub, _p2_sub_payloads[active_p2_sub])
+                if _inv:
+                    _invalidate_load_caches()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
+        with _c2_next:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _is_sub_conf else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                f"{_next_lbl} ▶" if _is_sub_conf else f"🔒 {_next_lbl}",
+                key=f"p2_nav_next_{active_p2_sub}_{ver}",
+                disabled=not _is_sub_conf,
+                use_container_width=True,
+            ):
+                _switch_p2_subtab(_next_sid)
+    else:
+        # Tab cuối (4. Sơ đồ Truyền tải): Nút Xác nhận Tải trọng & Mở khóa Bước 3 (3. Nội lực)
+        _st2_status = evaluate_node_status("step2", _p2_payload)
+        _st2_conf = _st2_status == "confirmed"
+        if _st2_status == "dirty":
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                "⚠️ <b>Tải trọng (Sàn, Tường, Gió hoặc Phần ngầm) vừa thay đổi!</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Tải trọng & Đồng bộ sang Nội lực»</b> "
+                "để đồng bộ dữ liệu trước khi sang Bước 3."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+
+        _c2f_prev, _c2f_conf, _c2f_next = st.columns([1.0, 1.35, 1.0], gap="small")
+        with _c2f_prev:
+            if st.button("◀ Quay lại: 3. Tải Gió", key=f"p2_nav_prev_transfer_{ver}", use_container_width=True):
+                _switch_p2_subtab("wind")
+        with _c2f_conf:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _st2_conf else "ng-btn-red"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            _lbl2 = "Xác nhận Tải trọng & Đồng bộ sang Nội lực"
+            if st.button(
+                f"✓ {_lbl2}" if _st2_conf else f"● {_lbl2}",
+                key=f"confirm_btn_step2_{ver}",
+                use_container_width=True,
+            ):
+                def _on_step2_confirmed() -> None:
+                    _get_cached_load_transfer_report(info, layers)
+
+                _inv2 = commit_node(
+                    node_id="step2",
+                    current_payload=_p2_payload,
+                    on_sync=_on_step2_confirmed,
+                    invalidate_downstream=True,
+                )
+                if _inv2:
+                    _invalidate_load_caches()
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
+        with _c2f_next:
+            st.markdown(
+                f'<span class="{"ng-btn-green" if _st2_conf else "ng-btn-red-locked"}" style="display:none"></span>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                "Tiếp tục: 3. Nội lực ▶" if _st2_conf else "🔒 Tiếp tục: 3. Nội lực",
+                key=f"nav_next_step2_{ver}",
+                disabled=not _st2_conf,
+                use_container_width=True,
+            ):
+                jump_to_workflow_node("step3")

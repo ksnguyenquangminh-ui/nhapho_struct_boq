@@ -290,7 +290,7 @@ def generate_project_bbs_items(
                     _nk_cnt = int(_nk_r.get("rebar_count", 0) or 0)
                     _nk_d = int(_nk_r.get("rebar_diam_mm", 0) or 0)
                     if _nk_cnt * (_nk_d ** 2) >= c_cnt * (c_d ** 2) and _nk_cnt >= 4 and _nk_d >= 12:
-                        c_cnt, c_d, c_src = _nk_cnt, _nk_d, "🤖 Thiết kế Bước 4"
+                        c_cnt, c_d, c_src = _nk_cnt, _nk_d, "🤖 Mặc định"
                     break
             df_mm = int(round(float(info.soil.foundation_depth_m or 1.5) * 1000))
             neck_cfg_m = getattr(info.soil, "foundation_neck_height_m", None)
@@ -455,7 +455,7 @@ def generate_project_bbs_items(
             )
             if d_max >= 12 and tot_c * (d_max ** 2) > best_cnt * (best_d ** 2):
                 best_cnt, best_d = tot_c, d_max
-        return best_cnt, best_d, "🤖 Thiết kế Bước 4"
+        return best_cnt, best_d, "🤖 Mặc định"
 
     dk_cnt_x, dk_d_x, dk_src_x = _resolve_dk_rebar_for_dir("X")
     dk_cnt_y, dk_d_y, dk_src_y = _resolve_dk_rebar_for_dir("Y")

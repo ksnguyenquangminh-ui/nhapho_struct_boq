@@ -71,7 +71,11 @@ def test_3d_viewer_renders_foundation_tie_beams_at_pile_cap_level_and_separate_l
 
     fig_gm, cat_gm = build_building_3d_model_with_catalog(info, dark_bg=True)
     gm_els = [el for el in cat_gm if el["uid"].startswith("GM-")]
-    assert len(gm_els) == len(info.grid.y_labels) + len(info.grid.x_labels)
+    expected_gm_segments = (
+        len(info.grid.y_labels) * len(info.grid.x_spans_m)
+        + len(info.grid.x_labels) * len(info.grid.y_spans_m)
+    )
+    assert len(gm_els) == expected_gm_segments
     assert all(el["group"] == "tie" for el in gm_els)
     # Đỉnh Giằng móng phải nằm đúng cao độ đỉnh đài cọc (-1.00 m), đáy -1.50 m
     assert all(abs(el["bbox"][5] - (-1.0)) < 1e-3 and abs(el["bbox"][2] - (-1.5)) < 1e-3 for el in gm_els)
@@ -79,7 +83,9 @@ def test_3d_viewer_renders_foundation_tie_beams_at_pile_cap_level_and_separate_l
 
     html = build_interactive_3d_html(fig_gm, cat_gm, dark_bg=True)
     assert 'data-layer="tie"' in html
-    assert "Giằng móng / ĐK" in html
+    assert "Giằng móng" in html
+    assert 'data-layer="plinth"' in html
+    assert "Đà kiềng" in html
 
     # Chế độ "Cả hai": phải vẽ đồng thời cả Giằng móng (GM-*) ở đỉnh đài lẫn Đà kiềng (DK-*) ở cốt ±0.00
     info.soil.tie_beam_placement = "Cả hai (Giằng móng đỉnh đài + Đà kiềng ±0.00)"
