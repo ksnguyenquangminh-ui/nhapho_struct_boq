@@ -1,0 +1,19 @@
+stairwell.enabled = False
+len(slab/beam/col/fnd/stair) = 16/52/40/10/0
+stair_sync_sig_cur = 3e300f190922ba89f1d8ea02feff6573
+stair_res_sig = None
+_p3_solved_sig = 7b25148053fd8b70a117b77cf66016e4
+_p4_ssig       = 945d2b2cca3c739693d01df497a41667
+MATCH_P3_SSIG  = False
+_p4_msig       = a796cc1cfa780f9944a8ae7d36ec3c96
+p4_slab_sync_sig == _p4_msig : False | val=ca6e2d90e89b0a4fe292b44f050342a5
+p4_beam_sync_sig == _p4_msig : False | val=ca6e2d90e89b0a4fe292b44f050342a5
+p4_col_sync_sig == _p4_msig : False | val=ca6e2d90e89b0a4fe292b44f050342a5
+p4_fnd_sync_sig == _p4_msig : False | val=ca6e2d90e89b0a4fe292b44f050342a5
+
+=== p3_analysis.py: cur_sig / _compute_structural_sig ===
+  0102: def _compute_structural_model_sig(info: ProjectInfo, layers: List[Any] | None = None) -> str:
+  1189:     cur_sig = _compute_structural_model_sig(info, layers)
+  1246:             st.session_state._p3_solved_sig = cur_sig
+  1288:             st.session_state._p3_solved_sig = cur_sig
+  1398:                 st.session_state._p3_solved_sig = cur_sig

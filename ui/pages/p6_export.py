@@ -51,6 +51,12 @@ def _compute_structural_sig(info: ProjectInfo, layers: List[Any]) -> str:
     info_dict = info.to_dict()
     for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
         info_dict.pop(meta_k, None)
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
     layer_sig = (
         [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in layers]
         if layers is not None

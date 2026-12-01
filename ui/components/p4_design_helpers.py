@@ -34,9 +34,16 @@ _SLAB_DESIGN_PARAMS = set(inspect.signature(design_slab_panel).parameters.keys()
 
 def _compute_sync_sig(info: ProjectInfo, layers: List[Any]) -> str:
     """Tạo chữ ký MD5 cho mô hình Tab 1 + cấu hình tải trọng Tab 2 để phát hiện kết quả cũ (stale)."""
+    info_dict = info.to_dict()
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
     layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
     payload = json.dumps(
-        {"project": info.to_dict(), "layers": layer_payload},
+        {"project": info_dict, "layers": layer_payload},
         sort_keys=True,
         ensure_ascii=False,
         default=str,
@@ -506,6 +513,12 @@ def _compute_structural_sig_p4(info: ProjectInfo, layers: List[Any]) -> str:
     info_dict = info.to_dict()
     for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
         info_dict.pop(meta_k, None)
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
     layer_sig = (
         [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in layers]
         if layers is not None

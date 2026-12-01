@@ -1,0 +1,163 @@
+
+=== ui/components/p1_layered_adapter.py (lines 278..353) ===
+  0278: def build_subtab_payload(
+  0279:     subtab_id: str,
+  0280:     info: ProjectInfo,
+  0281:     draft: Dict[str, Tuple[int, int]],
+  0282:     all_detailed: List[Any],
+  0283:     k_ecc: float,
+  0284: ) -> Dict[str, Any]:
+  0285:     """
+  0286:     Tạo chữ ký dữ liệu chuẩn cho từng sub-tab (col/beam/slab/stair/substructure/overview_3d).
+  0287:     Quan trọng: chỉ băm theo trạng thái hiệu lực (ưu tiên `draft`, không băm lặp kích thước cũ
+  0288:     trong `info.stories`) để khi Tab 6 Áp dụng đồng bộ ngược vào `info.stories`, việc quay lại
+  0289:     xem các tab đã xác nhận sẽ KHÔNG bị tự động đóng khóa trừ khi người dùng sửa thông số.
+  0290:     """
+  0291:     mat_sig = {
+  0292:         "c": str(info.materials.concrete_grade),
+  0293:         "m": str(info.materials.main_rebar_grade),
+  0294:         "s": str(info.materials.slab_rebar_grade),
+  0295:         "st": str(info.materials.stirrup_rebar_grade),
+  0296:     }
+  0297: 
+  0298:     if subtab_id == "col":
+  0299:         col_draft = _build_draft_by_category(draft, all_detailed, "Cột")
+  0300:         return {
+  0301:             "mat": mat_sig,
+  0302:             "k_ecc": round(float(k_ecc), 3),
+  0303:             "col_draft": col_draft,
+  0304:         }
+  0305: 
+  0306:     if subtab_id == "beam":
+  0307:         beam_draft = _build_draft_by_category(draft, all_detailed, "Dầm")
+  0308:         # Chỉ băm cấu trúc/nhãn/trạng thái bật-tắt dầm (kích thước b, h đã nằm trong beam_draft)
+  0309:         story_beams_meta = [
+  0310:             [
+  0311:                 (
+  0312:                     str(b.beam_id),
+  0313:                     str(b.label),
+  0314:                     str(getattr(b, "beam_type", "")),
+  0315:                     bool(b.active),
+  0316:                     bool(b.is_secondary),
+  0317:                     round(float(b.x1_m), 3),
+  0318:                     round(float(b.y1_m), 3),
+  0319:                     round(float(b.x2_m), 3),
+  0320:                     round(float(b.y2_m), 3),
+  0321:                 )
+  0322:                 for b in s.beams
+  0323:             ]
+  0324:             for s in info.stories
+  0325:         ]
+  0326:         return {
+  0327:             "mat": mat_sig,
+  0328:             "beam_draft": beam_draft,
+  0329:             "story_beams_meta": story_beams_meta,
+  0330:         }
+  0331: 
+  0332:     if subtab_id == "slab":
+  0333:         slab_draft = _build_draft_by_category(draft, all_detailed, "Sàn & Ban công")
+  0334:         # Chỉ băm chế độ ô sàn & vươn ban công (chiều dày h đã nằm trong slab_draft)
+  0335:         story_slabs_meta = [
+  0336:             {
+  0337:                 "modes": {str(k): str(v) for k, v in (s.bay_modes or {}).items()},
+  0338:                 "fc": round(float(getattr(s, "front_cantilever_m", 0.0) or 0.0), 3),
+  0339:                 "rc": round(float(getattr(s, "rear_cantilever_m", 0.0) or 0.0), 3),
+  0340:             }
+  0341:             for s in info.stories
+  0342:         ]
+  0343:         from ui.components.p1_ground_slab import get_or_sync_ground_slab
+  0344: 
+  0345:         g_slab = get_or_sync_ground_slab(info)
+  0346:         return {
+  0347:             "mat": mat_sig,
+  0348:             "ground_slab": {
+  0349:                 "system": str(g_slab.get("system", "")),
+  0350:                 "default_h_mm": int(g_slab.get("default_h_mm", 100) or 100),
+  0351:                 "bay_modes": {str(k): str(v) for k, v in (g_slab.get("bay_modes") or {}).items()},
+  0352:                 "bay_thickness_mm": {str(k): int(v) for k, v in (g_slab.get("bay_thickness_mm") or {}).items()},
+  0353:             },
+
+=== ui/components/p2_ground_loads.py (lines 804..879) ===
+  0804: def build_step2_payload(info: ProjectInfo, layers: List[SlabLayer]) -> Dict[str, Any]:
+  0805:     """Tạo payload ổn định cho Dirty Check SHA-256 của node 'step2'."""
+  0806:     gcfg = get_or_sync_ground_slab(info)
+  0807:     gwalls = get_or_sync_ground_wall_configs(info)
+  0808:     resolved = resolve_substructure_for_project(info)
+  0809: 
+  0810:     return {
+  0811:         "finishing_layers": [
+  0812:             (l.name, float(l.thickness_mm), float(l.unit_weight_kN_m3), float(l.gamma_f))
+  0813:             for l in layers
+  0814:         ],
+  0815:         "finishing_presets": info.finishing_presets or {},
+  0816:         "use_live_load_reduction": bool(info.use_live_load_reduction),
+  0817:         "wind_zone": str(info.wind_zone),
+  0818:         "terrain_category": str(info.terrain_category),
+  0819:         "importance_class": str(info.importance_class),
+  0820:         "building_grade": str(getattr(info, "building_grade", "")),
+  0821:         "wind_gust_factor": float(getattr(info, "wind_gust_factor", 0.85) or 0.85),
+  0822:         "wind_parapet_height_m": float(getattr(info, "wind_parapet_height_m", 1.1) or 0.0),
+  0823:         "wind_side_exposure": str(getattr(info, "wind_side_exposure", "")),
+  0824:         "special_loads": [
+  0825:             (
+  0826:                 getattr(sp, "name", ""),
+  0827:                 getattr(sp, "story_index", 0),
+  0828:                 getattr(sp, "load_type", ""),
+  0829:                 float(getattr(sp, "value_kN", 0.0) or 0.0),
+  0830:                 float(getattr(sp, "gamma_f", 1.2) or 1.2),
+  0831:             )
+  0832:             for sp in (getattr(info, "special_loads", None) or [])
+  0833:         ],
+  0834:         "stories_loads": [
+  0835:             {
+  0836:                 "name": s.name,
+  0837:                 "usage": s.usage,
+  0838:                 "height_m": float(s.height_m),
+  0839:                 "bay_loads": {
+  0840:                     k: (
+  0841:                         v.finishing_preset,
+  0842:                         v.usage_code,
+  0843:                         float(v.qk_override_kN_m2),
+  0844:                         float(v.extra_dead_kN_m2),
+  0845:                         float(v.partition_equiv_kN_m2),
+  0846:                     )
+  0847:                     for k, v in sorted((s.bay_loads or {}).items())
+  0848:                 },
+  0849:                 "walls": [
+  0850:                     (
+  0851:                         w.segment_id,
+  0852:                         int(w.thickness_mm),
+  0853:                         round(float(w.opening_ratio), 4),
+  0854:                         str(w.brick_type),
+  0855:                         round(float(w.custom_height_m), 3),
+  0856:                     )
+  0857:                     for w in (s.walls or [])
+  0858:                 ],
+  0859:                 "slab_partition_walls": [
+  0860:                     (
+  0861:                         pw.wall_id,
+  0862:                         pw.bay_key,
+  0863:                         float(pw.length_m),
+  0864:                         float(pw.height_m),
+  0865:                         int(pw.thickness_mm),
+  0866:                         round(float(pw.opening_ratio), 4),
+  0867:                         str(pw.brick_type),
+  0868:                     )
+  0869:                     for pw in (s.slab_partition_walls or [])
+  0870:                 ],
+  0871:             }
+  0872:             for s in info.stories
+  0873:         ],
+  0874:         "ground_floor_slab": {
+  0875:             "system": gcfg.get("system"),
+  0876:             "transfer_to_foundation": bool(gcfg.get("transfer_to_foundation", True)),
+  0877:             "bay_modes": gcfg.get("bay_modes") or {},
+  0878:             "bay_thickness_mm": gcfg.get("bay_thickness_mm") or {},
+  0879:             "bay_loads": gcfg.get("bay_loads") or {},
+
+=== ui/components/p1_substructure_tab.py (tie_beam refs) ===
+  0623: soil.tie_beam_wall_load_kN_m = float(
+  0628: value=float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
+  0839: "ties": [t.to_dict() for t in resolved.active_tie_beams],
+  0855: show_tie_beams=show_tie,
+  0870: show_tie_beams=show_tie,

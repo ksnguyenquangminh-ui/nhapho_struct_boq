@@ -1,0 +1,126 @@
+=== REFERENCES TO tie_beam_rebar_* ===
+  core/boq/__init__.py:0056: tie_beam_rebar_count: int = 4          # Thép dọc đà kiềng (mặc định 4Ø16)
+  core/boq/__init__.py:0057: tie_beam_rebar_diam_mm: int = 16
+  core/boq/bbs_cost_sync.py:0056: tie_beam_d_mm=int(cfg.tie_beam_rebar_diam_mm),
+  core/boq/rebar_boq.py:0208: d_dk = int(settings.tie_beam_rebar_diam_mm)
+  core/boq/rebar_boq.py:0209: cnt_dk = int(settings.tie_beam_rebar_count)
+  exporters/dxf_primitives.py:0862: tie_beam_d_mm=int(boq_settings.tie_beam_rebar_diam_mm),
+  exporters/dxf_sheets.py:0133: dk_cnt = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+  exporters/dxf_sheets.py:0134: dk_d = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+  exporters/dxf_sketch_exporter.py:0286: tie_beam_d_mm=int(boq_settings.tie_beam_rebar_diam_mm),
+  exporters/pdf_report_exporter.py:0585: tie_beam_d_mm=int(boq_settings.tie_beam_rebar_diam_mm),
+  exporters/word_report_chapters.py:1034: tie_beam_d_mm=int(boq_settings.tie_beam_rebar_diam_mm),
+  models/project_model.py:0354: tie_beam_rebar_diam_mm: int = 16
+  models/project_model.py:0355: tie_beam_rebar_count: int = 4
+  tests/test_boq_tiebeam_sync.py:0034: stale_cfg = BOQSettings(tie_beam_rebar_count=4, tie_beam_rebar_diam_mm=25)
+  tests/test_boq_tiebeam_sync.py:0035: normal_cfg = BOQSettings(tie_beam_rebar_count=4, tie_beam_rebar_diam_mm=16)
+  tests/test_final_exporters_bbs_audit.py:0138: cfg = BOQSettings(tie_beam_b_mm=250, tie_beam_h_mm=400, tie_beam_rebar_diam_mm=18)
+  tests/test_full_system_sync_and_cad_drawings.py:0048: info.soil.tie_beam_rebar_count = 6
+  tests/test_full_system_sync_and_cad_drawings.py:0049: info.soil.tie_beam_rebar_diam_mm = 18
+  tests/test_full_system_sync_and_cad_drawings.py:0194: tie_beam_rebar_count=info.soil.tie_beam_rebar_count,
+  tests/test_full_system_sync_and_cad_drawings.py:0195: tie_beam_rebar_diam_mm=info.soil.tie_beam_rebar_diam_mm,
+  tests/test_sync_level1_foundation_tiebeam.py:0054: info.soil.tie_beam_rebar_count = 6
+  tests/test_sync_level1_foundation_tiebeam.py:0055: info.soil.tie_beam_rebar_diam_mm = 18
+  tests/test_sync_level1_foundation_tiebeam.py:0080: tie_beam_rebar_count=6,
+  tests/test_sync_level1_foundation_tiebeam.py:0081: tie_beam_rebar_diam_mm=18,
+  ui/components/bbs_cutting_view.py:0033: int(getattr(cfg, "tie_beam_rebar_diam_mm", 16)),
+  ui/components/p4_design_helpers.py:0665: info.soil.tie_beam_rebar_count = int(best_cnt_sol)
+  ui/components/p4_design_helpers.py:0666: info.soil.tie_beam_rebar_diam_mm = int(best_d_sol)
+  ui/components/rebar_drawings_sub_stair.py:0515: dk_cnt_f = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+  ui/components/rebar_drawings_sub_stair.py:0516: dk_d_f = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+  ui/pages/p5_boq.py:0193: _sync_dk_cnt = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+  ui/pages/p5_boq.py:0194: _sync_dk_d = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+  ui/pages/p5_boq.py:0273: tie_beam_rebar_count=int(_sync_dk_cnt),
+  ui/pages/p5_boq.py:0274: tie_beam_rebar_diam_mm=int(_sync_dk_d),
+  ui/pages/p6_export.py:0311: boq_cfg.tie_beam_rebar_diam_mm,
+
+=== ui/components/p4_design_helpers.py (lines 580..668) ===
+  0580:         ax_tok = ax_txt.replace("Trục", "").strip()
+  0581:         rel_sups = [s for s in sup_envs if ax_tok and ax_tok in str(getattr(s, "axis_label", "")).split("-")]
+  0582:         n_ref = max((float(getattr(s, "N_max_kN", 0.0) or 0.0) for s in rel_sups), default=max_sup_N)
+  0583:         v_ref = max((abs(float(getattr(s, "V_max_kN", 0.0) or 0.0)) for s in rel_sups), default=max_sup_V)
+  0584:         m_ref = max((abs(float(getattr(s, "M_max_kNm", 0.0) or 0.0)) for s in rel_sups), default=max_sup_M)
+  0585: 
+  0586:         n_tie_kN = round(max(v_ref, 0.10 * n_ref), 1) if tb_meta["has_foundation_tie"] else round(v_ref, 1)
+  0587:         m_extra_end = round(0.35 * m_ref, 2) if tb_meta["has_foundation_tie"] else 0.0
+  0588: 
+  0589:         m_left_des = max(float(dk_env.M_left_neg_kNm or 0.0), m_extra_end)
+  0590:         m_right_des = max(float(dk_env.M_right_neg_kNm or 0.0), m_extra_end)
+  0591:         m_mid_des = float(dk_env.M_mid_pos_kNm or 0.0)
+  0592: 
+  0593:         d_dk = design_beam(
+  0594:             beam_id=dk_env.member_id,
+  0595:             story_name=tb_meta["level_desc"],
+  0596:             span_m=dk_env.span_m,
+  0597:             b_mm=dk_env.b_mm,
+  0598:             h_mm=dk_env.h_mm,
+  0599:             M_left_neg_kNm=m_left_des,
+  0600:             M_mid_pos_kNm=m_mid_des,
+  0601:             M_right_neg_kNm=m_right_des,
+  0602:             V_max_kN=dk_env.V_max_kN,
+  0603:             concrete_grade=info.materials.concrete_grade,
+  0604:             main_rebar_grade=info.materials.main_rebar_grade,
+  0605:             stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
+  0606:             M_left_pos_kNm=getattr(dk_env, "M_left_pos_kNm", 0.0),
+  0607:             M_right_pos_kNm=getattr(dk_env, "M_right_pos_kNm", 0.0),
+  0608:         ).to_dict()
+  0609: 
+  0610:         as_tie_req = round((n_tie_kN * 1000.0) / Rs_tie, 1) if n_tie_kN > 0 else 0.0
+  0611:         if as_tie_req > 0.0:
+  0612:             top_prov = min(
+  0613:                 float((d_dk.get("top_left") or {}).get("As_prov_mm2", 0.0) or 0.0),
+  0614:                 float((d_dk.get("top_right") or {}).get("As_prov_mm2", 0.0) or 0.0),
+  0615:             )
+  0616:             bot_prov = float((d_dk.get("bot_mid") or {}).get("As_prov_mm2", 0.0) or 0.0)
+  0617:             if (top_prov + bot_prov) < as_tie_req:
+  0618:                 need_each = as_tie_req / 2.0
+  0619:                 cand_bars = [(2, 16), (2, 18), (3, 16), (2, 20), (3, 18), (3, 20), (4, 18), (4, 20), (4, 22)]
+  0620:                 chosen_n, chosen_d = 4, 22
+  0621:                 for cn, cd in cand_bars:
+  0622:                     if cn * _m.pi * (cd ** 2) / 4.0 >= need_each:
+  0623:                         chosen_n, chosen_d = cn, cd
+  0624:                         break
+  0625:                 new_as = round(chosen_n * _m.pi * (chosen_d ** 2) / 4.0, 1)
+  0626:                 new_lbl = f"{chosen_n}Ø{chosen_d}"
+  0627:                 for sec_k in ("top_left", "bot_mid", "top_right"):
+  0628:                     sec = d_dk.get(sec_k)
+  0629:                     if isinstance(sec, dict) and float(sec.get("As_prov_mm2", 0.0) or 0.0) < new_as:
+  0630:                         sec["main_count"] = chosen_n
+  0631:                         sec["main_diam_mm"] = chosen_d
+  0632:                         sec["add_count"] = 0
+  0633:                         sec["add_diam_mm"] = 0
+  0634:                         sec["As_prov_mm2"] = new_as
+  0635:                         sec["rebar_label"] = new_lbl
+  0636: 
+  0637:         d_dk["M_left_neg_kNm"] = round(float((d_dk.get("top_left") or {}).get("moment_kNm", m_left_des) or 0.0), 2)
+  0638:         d_dk["M_mid_pos_kNm"] = round(float((d_dk.get("bot_mid") or {}).get("moment_kNm", m_mid_des) or 0.0), 2)
+  0639:         d_dk["M_right_neg_kNm"] = round(float((d_dk.get("top_right") or {}).get("moment_kNm", m_right_des) or 0.0), 2)
+  0640:         d_dk["V_max_kN"] = round(float((d_dk.get("shear") or {}).get("V_max_kN", dk_env.V_max_kN) or 0.0), 2)
+  0641:         d_dk["beam_type"] = tb_meta["display_name"]
+  0642:         d_dk["tie_role_code"] = tb_meta["short_code"]
+  0643:         d_dk["tie_placement"] = tb_meta["placement"]
+  0644:         d_dk["axis_label"] = ax_txt
+  0645:         d_dk["N_tie_kN"] = n_tie_kN
+  0646:         d_dk["As_tie_req_mm2"] = as_tie_req
+  0647:         d_dk["design_basis"] = (
+  0648:             "FEM khung 2D + mô-men/lực giằng đài cọc (0.10·N_max)"
+  0649:             if tb_meta["has_foundation_tie"]
+  0650:             else "FEM khung phẳng 2D (tải tường + uốn khung cốt ±0.00)"
+  0651:         )
+  0652:         tie_results.append(d_dk)
+  0653: 
+  0654:         tl = d_dk.get("top_left") or {}
+  0655:         bm = d_dk.get("bot_mid") or {}
+  0656:         tr = d_dk.get("top_right") or {}
+  0657:         c_top = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
+  0658:         c_bot = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
+  0659:         c_tot = max(4, c_top + c_bot)
+  0660:         d_max = max(int(tl.get("main_diam_mm", 14) or 14), int(bm.get("main_diam_mm", 14) or 14), int(tr.get("main_diam_mm", 14) or 14))
+  0661:         if c_tot * (d_max ** 2) > best_cnt_sol * (best_d_sol ** 2):
+  0662:             best_cnt_sol, best_d_sol = c_tot, d_max
+  0663: 
+  0664:     if tie_results and getattr(info, "soil", None) is not None:
+  0665:         info.soil.tie_beam_rebar_count = int(best_cnt_sol)
+  0666:         info.soil.tie_beam_rebar_diam_mm = int(best_d_sol)
+  0667: 
+  0668:     return neck_results, tie_results

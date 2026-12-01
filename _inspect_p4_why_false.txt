@@ -1,0 +1,43 @@
+=== P4_IS_DONE CONDITIONS ===
+  slab_results: True
+  beam_results: True
+  column_results: True
+  foundation_results: True
+  _p4_stair_ok: True
+  _p3_solved_sig == _p4_ssig: False
+  p4_slab_sync_sig == _p4_msig: False
+  p4_beam_sync_sig == _p4_msig: False
+  p4_col_sync_sig == _p4_msig: False
+  p4_fnd_sync_sig == _p4_msig: False
+  _p3_solved_sig = 7b25148053fd8b70a117b77cf66016e4
+  _p4_ssig       = 945d2b2cca3c739693d01df497a41667
+  _p4_msig       = e5c628783a11b97b54d645945a14f427
+  p4_slab_sig    = b24ac3da451445285919e7f2a64f1060
+  nav_step       = 4. Thiết kế Cốt thép
+  EXCEPTIONS     = []
+=== BUTTONS AFTER CLICK ===
+  top_nav_step_0 (disabled=False)
+  top_nav_step_1 (disabled=False)
+  top_nav_step_2 (disabled=False)
+  top_nav_step_3 (disabled=False)
+  top_nav_step_4 (disabled=False)
+  top_nav_step_5 (disabled=True)
+  p4_run_all_sync_0 (disabled=False)
+  p4_open_fail_adv_btn_0 (disabled=False)
+  ov_s_apply_T_ng_2__S1_0 (disabled=False)
+  ov_s_story_T_ng_2__S1_0 (disabled=False)
+  ov_s_reset_T_ng_2__S1_0 (disabled=True)
+  nav_prev_step4_incomplete (disabled=False)
+  confirm_run_btn_step4 (disabled=False)
+  nav_next_step4_locked (disabled=True)
+  btn_reset_ui_theme (disabled=False)
+  sb_nav_step_0 (disabled=False)
+  sb_nav_step_1 (disabled=False)
+  sb_nav_step_2 (disabled=False)
+  sb_nav_step_3 (disabled=False)
+  sb_nav_step_4 (disabled=False)
+  sb_nav_step_5 (disabled=True)
+
+=== SIG FUNC ORIGIN ===
+_compute_sync_sig.__module__ = ui.components.p4_design_helpers
+_compute_structural_sig_p4.__module__ = ui.components.p4_design_helpers
