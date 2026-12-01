@@ -5,7 +5,7 @@ import copy
 import hashlib
 import json
 from dataclasses import asdict
-from typing import Dict, List
+from typing import Any, Dict, List
 
 import pandas as pd
 import plotly.graph_objects as go
