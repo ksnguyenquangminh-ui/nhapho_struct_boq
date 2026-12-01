@@ -667,7 +667,27 @@ def analyze_full_building_3d(
             ("ULS-7Y", 0.9 * gamma_n, 0.0, 0.0, -1.0 * gamma_n, None),
         ])
 
+    _COMBO_3D_DESC: Dict[str, str] = {
+        "ULS-1": "TT + Hoạt tải toàn phần (cơ bản)",
+        "ULS-1e": "TT + Hoạt tải cách tầng (Tầng lẻ T1, T3, T5...)",
+        "ULS-1f": "TT + Hoạt tải cách tầng (Tầng chẵn T2, T4, T6...)",
+        "ULS-2X": "TT + 0.9 HT + 0.9 Gió (+X) — hông trái sang phải",
+        "ULS-3X": "TT + 0.9 HT + 0.9 Gió (-X) — hông phải sang trái",
+        "ULS-2Y": "TT + 0.9 HT + 0.9 Gió (+Y) — mặt tiền ra sau",
+        "ULS-3Y": "TT + 0.9 HT + 0.9 Gió (-Y) — mặt sau ra trước",
+        "ULS-4X": "TT + Gió (+X) chủ đạo",
+        "ULS-5X": "TT + Gió (-X) chủ đạo",
+        "ULS-4Y": "TT + Gió (+Y) chủ đạo",
+        "ULS-5Y": "TT + Gió (-Y) chủ đạo",
+        "ULS-6X": "0.9 TT + Gió (+X) — kiểm tra nhổ / lật phương X",
+        "ULS-7X": "0.9 TT + Gió (-X) — kiểm tra nhổ / lật phương X",
+        "ULS-6Y": "0.9 TT + Gió (+Y) — kiểm tra nhổ / lật phương Y",
+        "ULS-7Y": "0.9 TT + Gió (-Y) — kiểm tra nhổ / lật phương Y",
+    }
+
     combo_solutions: Dict[str, FrameSolution3D] = {}
+    combo_member_loads: Dict[str, Tuple[Dict[str, float], Dict[str, List[Tuple[float, float]]]]] = {}
+    combo_table_rows: List[Dict[str, Any]] = []
     for code, f_tt, f_ht, f_wx, f_wy, s_flt in combo_defs:
         c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False, story_filter=s_flt)
         if s_flt is None:
@@ -679,7 +699,7 @@ def analyze_full_building_3d(
                 ht_ok = (n.level_idx >= 1) and s_flt(n.level_idx - 1)
                 hm = f_ht if ht_ok else 0.0
                 c_n[nid] = tuple(f_tt * nodal_tt[nid][d] + hm * nodal_ht[nid][d] for d in range(6))  # type: ignore[assignment]
-        combo_solutions[code] = solve_space_frame_3d(
+        sol_c = solve_space_frame_3d(
             nodes=nodes,
             members=members,
             nodal_loads=c_n,
@@ -687,6 +707,29 @@ def analyze_full_building_3d(
             combo_code=code,
             member_point_loads=c_p,
             diaphragm_levels=diaph_lvls,
+        )
+        combo_solutions[code] = sol_c
+        combo_member_loads[code] = (c_u, c_p)
+        factors_parts = [f"TT: {f_tt:.2f}"]
+        if abs(f_ht) > 1e-6:
+            factors_parts.append(f"HT: {f_ht:.2f}")
+        if abs(f_wx) > 1e-6:
+            factors_parts.append(f"Gió X: {f_wx:+.2f}")
+        if abs(f_wy) > 1e-6:
+            factors_parts.append(f"Gió Y: {f_wy:+.2f}")
+        combo_table_rows.append(
+            {
+                "code": code,
+                "limit_state": "TTGH1 (ULS)",
+                "description": _COMBO_3D_DESC.get(code, code),
+                "factors": ", ".join(factors_parts),
+                "total_Rz_kN": round(sol_c.total_base_Rz_kN, 2),
+                "total_Rx_kN": round(sol_c.total_base_Rx_kN, 2),
+                "total_Ry_kN": round(sol_c.total_base_Ry_kN, 2),
+                "max_drift_x_mm": round(sol_c.max_drift_x_mm, 2),
+                "max_drift_y_mm": round(sol_c.max_drift_y_mm, 2),
+                "eq_err_kN": round(sol_c.equilibrium_err_kN, 4),
+            }
         )
 
     # Tổ hợp SLS tải đứng (cho phản lực tiêu chuẩn N_std)
@@ -1009,6 +1052,90 @@ def analyze_full_building_3d(
         "combo_codes": list(combo_solutions.keys()),
     }
 
+    # Bổ sung các tổ hợp SLS vào bảng tổ hợp 3D & tập nghiệm trực quan
+    all_visual_solutions: Dict[str, FrameSolution3D] = dict(combo_solutions)
+    all_visual_solutions["SLS-1"] = sol_sls1
+    combo_member_loads["SLS-1"] = (sls1_u, sls1_p)
+    combo_table_rows.append(
+        {
+            "code": "SLS-1",
+            "limit_state": "TTGH2 (SLS)",
+            "description": "TT_tc + HT_tc (phản lực tiêu chuẩn nền móng)",
+            "factors": "TT_tc: 1.00, HT_tc: 1.00",
+            "total_Rz_kN": round(sol_sls1.total_base_Rz_kN, 2),
+            "total_Rx_kN": round(sol_sls1.total_base_Rx_kN, 2),
+            "total_Ry_kN": round(sol_sls1.total_base_Ry_kN, 2),
+            "max_drift_x_mm": round(sol_sls1.max_drift_x_mm, 2),
+            "max_drift_y_mm": round(sol_sls1.max_drift_y_mm, 2),
+            "eq_err_kN": round(sol_sls1.equilibrium_err_kN, 4),
+        }
+    )
+    if sol_sls_wx is not None:
+        all_visual_solutions["SLS-WX"] = sol_sls_wx
+        combo_member_loads["SLS-WX"] = ({}, {})
+        combo_table_rows.append(
+            {
+                "code": "SLS-WX",
+                "limit_state": "TTGH2 (SLS)",
+                "description": "Gió tiêu chuẩn (+X) — độ cứng nứt 0.5·Ib / 0.7·Ic (kiểm tra H/500)",
+                "factors": "Gió_tc (+X): 1.00",
+                "total_Rz_kN": round(sol_sls_wx.total_base_Rz_kN, 2),
+                "total_Rx_kN": round(sol_sls_wx.total_base_Rx_kN, 2),
+                "total_Ry_kN": round(sol_sls_wx.total_base_Ry_kN, 2),
+                "max_drift_x_mm": round(sol_sls_wx.max_drift_x_mm, 2),
+                "max_drift_y_mm": round(sol_sls_wx.max_drift_y_mm, 2),
+                "eq_err_kN": round(sol_sls_wx.equilibrium_err_kN, 4),
+            }
+        )
+    if sol_sls_wy is not None:
+        all_visual_solutions["SLS-WY"] = sol_sls_wy
+        combo_member_loads["SLS-WY"] = ({}, {})
+        combo_table_rows.append(
+            {
+                "code": "SLS-WY",
+                "limit_state": "TTGH2 (SLS)",
+                "description": "Gió tiêu chuẩn (+Y) — độ cứng nứt 0.5·Ib / 0.7·Ic (kiểm tra H/500)",
+                "factors": "Gió_tc (+Y): 1.00",
+                "total_Rz_kN": round(sol_sls_wy.total_base_Rz_kN, 2),
+                "total_Rx_kN": round(sol_sls_wy.total_base_Rx_kN, 2),
+                "total_Ry_kN": round(sol_sls_wy.total_base_Ry_kN, 2),
+                "max_drift_x_mm": round(sol_sls_wy.max_drift_x_mm, 2),
+                "max_drift_y_mm": round(sol_sls_wy.max_drift_y_mm, 2),
+                "eq_err_kN": round(sol_sls_wy.equilibrium_err_kN, 4),
+            }
+        )
+
+    # Bộ trường hợp tải cơ bản 3D cho Sơ đồ Truyền tải 3D (đồng bộ 100% với solver)
+    uls1_u, uls1_p = combo_member_loads["ULS-1"]
+    uls1_n = _combine_nodal(gamma_n, gamma_n, 0.0, 0.0, std_mode=False)
+    basic_load_cases_3d: Dict[str, Dict[str, Any]] = {
+        "TT": {"label": "Tĩnh tải tính toán (TT)", "udls": dict(udl_tt), "points": dict(pt_tt), "nodal": dict(nodal_tt)},
+        "HT": {"label": "Hoạt tải tính toán (HT)", "udls": dict(udl_ht), "points": dict(pt_ht), "nodal": dict(nodal_ht)},
+        "ULS-1": {"label": "Tổ hợp ULS-1 (TT + HT)", "udls": dict(uls1_u), "points": dict(uls1_p), "nodal": dict(uls1_n)},
+        "TT_STD": {"label": "Tĩnh tải tiêu chuẩn (TT_tc)", "udls": dict(udl_tt_std), "points": dict(pt_tt_std), "nodal": dict(nodal_tt_std)},
+        "HT_STD": {"label": "Hoạt tải tiêu chuẩn (HT_tc)", "udls": dict(udl_ht_std), "points": dict(pt_ht_std), "nodal": dict(nodal_ht_std)},
+        "SLS-1": {"label": "Tổ hợp SLS-1 (TT_tc + HT_tc)", "udls": dict(sls1_u), "points": dict(sls1_p), "nodal": dict(sls1_n)},
+    }
+    if include_wind:
+        basic_load_cases_3d["GIO_X+"] = {"label": "Gió tính toán phương +X (Hông trái → phải)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_pos)}
+        basic_load_cases_3d["GIO_X-"] = {"label": "Gió tính toán phương -X (Hông phải → trái)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_neg)}
+        basic_load_cases_3d["GIO_Y+"] = {"label": "Gió tính toán phương +Y (Mặt tiền → sau)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_pos)}
+        basic_load_cases_3d["GIO_Y-"] = {"label": "Gió tính toán phương -Y (Mặt sau → trước)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_neg)}
+
+    space_model_bundle: Dict[str, Any] = {
+        "nodes": nodes,
+        "members": members,
+        "diaphragm_levels": diaph_lvls,
+        "level_z": level_z,
+        "rigid_diaphragm": bool(rigid_diaphragm),
+        "include_wind": bool(include_wind),
+        "basic_load_cases": basic_load_cases_3d,
+        "combo_table": combo_table_rows,
+        "combo_solutions": all_visual_solutions,
+        "uls_combo_codes": list(combo_solutions.keys()),
+        "combo_member_loads": combo_member_loads,
+    }
+
     return FullBuildingAnalysis(
         frame_bundles=res2d_ref.frame_bundles,
         all_beam_envelopes=all_beams_3d,
@@ -1033,4 +1160,5 @@ def analyze_full_building_3d(
         analysis_mode="3D",
         space_frame_summary=space_summary,
         beam_torsion_kNm=beam_torsion_map,
+        space_frame_model=space_model_bundle,
     )

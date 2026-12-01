@@ -60,6 +60,7 @@ class FullBuildingAnalysis:
     analysis_mode: str = "2D"
     space_frame_summary: Dict[str, Any] = field(default_factory=dict)
     beam_torsion_kNm: Dict[str, float] = field(default_factory=dict)
+    space_frame_model: Dict[str, Any] = field(default_factory=dict)
 
 
 def _find_dp_wall_segment(info: ProjectInfo, story: StoryConfig, beam: StoryBeam) -> WallSegment | None:

@@ -1,19 +1,26 @@
-"""Tab 2 Bước 3: Phân tích Khung không gian 3D (6 DOF/nút + Sàn cứng Rigid Diaphragm)."""
+"""Tab 2 Bước 3: Phân tích Khung không gian 3D (Sơ đồ tính 3D, Truyền tải 3D, Tổ hợp 3D & Biểu đồ M-Q-N-T 3D)."""
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from config.load_standards import IMPORTANCE_FACTORS
 from core.analysis.building_analysis import FullBuildingAnalysis
 from models.project_model import ProjectInfo
 from ui.ui_helpers import (
     render_action_button_marker,
     render_lazy_tab_bar,
     render_zone_header,
+)
+from utils.plotting_3d_frame import (
+    build_preview_space_frame_geometry,
+    plot_space_frame_diagram_3d,
+    plot_space_frame_geometry_3d,
+    plot_space_frame_load_3d,
 )
 
 _PLOTLY_CFG = {
@@ -33,14 +40,14 @@ def render_space_frame_3d_tab(
     is_3d_synced: bool,
     on_solve_3d: Callable[[bool], None],
 ) -> None:
-    """Hiển thị toàn bộ giao diện cấu hình, chạy giải & bảng bao nội lực Khung không gian 3D."""
+    """Hiển thị đầy đủ Sơ đồ tính 3D, Sơ đồ truyền tải 3D, Bảng tổ hợp 3D, Biểu đồ M-Q-N-T 3D & Bảng bao 3D."""
     render_zone_header(
         "🧊 Mô hình Phần tử Hữu hạn Khung không gian 3D (6 bậc tự do/nút • TCVN 5574 & 2737)",
         "auto",
         "Liên kết đồng thời toàn bộ hệ cột, cổ móng, đà kiềng, dầm chính X & dầm dọc Y trong 1 ma trận độ cứng không gian 12×12 (có xoắn St. Venant GJ/L).",
     )
 
-    c_opt, c_info = st.columns([1.25, 1.75])
+    c_opt, c_bg, c_info = st.columns([1.25, 0.85, 1.45])
     with c_opt:
         rigid_diaphragm = st.checkbox(
             "✍️ Bật Sàn cứng trong mặt phẳng (Master-Slave Rigid Diaphragm)",
@@ -52,33 +59,113 @@ def render_space_frame_3d_tab(
             ),
         )
         info.rigid_diaphragm_3d = bool(rigid_diaphragm)
+    with c_bg:
+        dark_bg_3d = st.checkbox(
+            "⬛ Nền đen CAD 3D",
+            value=bool(st.session_state.get("plan_dark_bg", True)),
+            key=f"p3_3d_dark_bg_{ver}",
+        )
     with c_info:
         st.caption(
             "🤖 Khi bật **Sàn cứng (Rigid Diaphragm)**, tải trọng gió phân phối theo độ cứng thực từng trục khung và tự kể đến "
-            "**xoắn tổng thể mặt bằng** khi bố trí cầu thang/cột không đối xứng. Khi tắt, các thanh dầm–cột làm việc không gian 3D thuần túy không ràng buộc sàn cứng."
+            "**xoắn tổng thể mặt bằng** khi bố trí cầu thang/cột không đối xứng."
         )
 
-    btn_3d_done = bool(is_3d_synced and res3d is not None)
-    render_action_button_marker(btn_3d_done)
-    if st.button(
-        (
-            "✅ Đã giải đồng bộ Khung không gian 3D (Đã khóa — tự mở khi mô hình hoặc Sàn cứng thay đổi)"
-            if btn_3d_done
-            else "🚀 Chạy phân tích Khung không gian 3D (6 DOF/nút + Tổ hợp ULS/SLS + Xoắn không gian)"
-        ),
-        type="primary",
-        disabled=btn_3d_done,
-        use_container_width=True,
-        key=f"btn_p3_solve_3d_{ver}",
-    ):
-        on_solve_3d(bool(rigid_diaphragm))
-        return
+    sf_model = (getattr(res3d, "space_frame_model", None) or {}) if res3d is not None else {}
+
+    # ==========================================================================
+    # KHỐI 1: SƠ ĐỒ TÍNH 3D, SƠ ĐỒ TRUYỀN TẢI 3D & BẢNG TỔ HỢP 3D
+    # ==========================================================================
+    with st.expander("⚙️ Sơ đồ tính Khung không gian 3D, Sơ đồ Truyền tải 3D & Bảng Tổ hợp 3D", expanded=True):
+        if sf_model and sf_model.get("basic_load_cases"):
+            blc_3d = sf_model["basic_load_cases"]
+            lc_keys = list(blc_3d.keys())
+            lc_labels = {k: str(v.get("label", k)) for k, v in blc_3d.items()}
+            lc_state_key = f"p3_3d_load_case_{ver}"
+            if st.session_state.get(lc_state_key) not in lc_keys:
+                st.session_state[lc_state_key] = lc_keys[0]
+
+            sel_lc = st.selectbox(
+                "✍️ Chọn trường hợp tải hiển thị trên Sơ đồ Truyền tải 3D:",
+                lc_keys,
+                index=lc_keys.index(st.session_state[lc_state_key]),
+                format_func=lambda k: lc_labels.get(k, k),
+                key=lc_state_key,
+            )
+
+            col_g3, col_l3 = st.columns(2, gap="small")
+            with col_g3:
+                st.plotly_chart(
+                    plot_space_frame_geometry_3d(info, sf_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=460),
+                    use_container_width=True,
+                    key=f"p3_3d_geom_chart_{ver}",
+                    config=_PLOTLY_CFG,
+                )
+            with col_l3:
+                st.plotly_chart(
+                    plot_space_frame_load_3d(info, sf_model, load_case=sel_lc, dark_bg=dark_bg_3d, height=460),
+                    use_container_width=True,
+                    key=f"p3_3d_load_chart_{ver}",
+                    config=_PLOTLY_CFG,
+                )
+        else:
+            pv_model = build_preview_space_frame_geometry(info, rigid_diaphragm=bool(rigid_diaphragm))
+            st.plotly_chart(
+                plot_space_frame_geometry_3d(info, pv_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=440),
+                use_container_width=True,
+                key=f"p3_3d_geom_preview_{ver}",
+                config=_PLOTLY_CFG,
+            )
+            st.caption("ℹ️ Nhấn nút **🚀 Chạy phân tích Khung không gian 3D** bên dưới để hiển thị đầy đủ **Sơ đồ Truyền tải 3D**, **Bảng Tổ hợp 3D** và **Biểu đồ Nội lực M-Q-N-T 3D**.")
+
+        # Bảng Tổ hợp Tải trọng 3D & Kiểm soát cân bằng tổng thể
+        gamma_n = IMPORTANCE_FACTORS.get(info.importance_class, 1.0)
+        render_zone_header(
+            "🔗 Bảng Tổ hợp Tải trọng & Kiểm soát Tổ hợp Nội lực Khung không gian 3D (TCVN 2737:2023)",
+            "auto",
+            f"Hệ số tầm quan trọng γn = {gamma_n} • Gió Gf = {info.wind_gf:.2f} • Tách đủ tổ hợp Gió 4 hướng (±X, ±Y) + Hoạt tải cách tầng + SLS nứt",
+        )
+        combo_rows = sf_model.get("combo_table") or []
+        if combo_rows:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "🤖 Mã tổ hợp 3D": r["code"],
+                            "🤖 TTGH": r["limit_state"],
+                            "🤖 Mô tả tổ hợp": r["description"],
+                            "🤖 Hệ số thành phần": r["factors"],
+                            "🤖 ΣRz đáy (kN)": r["total_Rz_kN"],
+                            "🤖 ΣRx / ΣRy (kN)": f"{r['total_Rx_kN']:.1f} / {r['total_Ry_kN']:.1f}",
+                            "🤖 Đỉnh Δx / Δy (mm)": f"{r['max_drift_x_mm']:.1f} / {r['max_drift_y_mm']:.1f}",
+                            "🤖 Sai số ΣF (kN)": r["eq_err_kN"],
+                        }
+                        for r in combo_rows
+                    ]
+                ),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.caption("Bảng tổ hợp 3D chi tiết (gồm tổng phản lực đáy ΣRz, ΣRx, ΣRy, chuyển vị đỉnh & sai số cân bằng ΣF = 0) sẽ tự cập nhật ngay sau khi bấm chạy giải 3D.")
+
+        btn_3d_done = bool(is_3d_synced and res3d is not None and bool(sf_model))
+        render_action_button_marker(btn_3d_done)
+        if st.button(
+            (
+                "✅ Đã giải đồng bộ Khung không gian 3D (Đã khóa — tự mở khi mô hình hoặc Sàn cứng thay đổi)"
+                if btn_3d_done
+                else "🚀 Chạy phân tích Khung không gian 3D (6 DOF/nút + Tổ hợp ULS/SLS + Biểu đồ M-Q-N-T 3D)"
+            ),
+            type="primary",
+            disabled=btn_3d_done,
+            use_container_width=True,
+            key=f"btn_p3_solve_3d_{ver}",
+        ):
+            on_solve_3d(bool(rigid_diaphragm))
+            return
 
     if res3d is None:
-        st.info(
-            "Nhấn nút **🚀 Chạy phân tích Khung không gian 3D** ở trên để dựng mô hình 3D toàn nhà (6 DOF/nút), "
-            "giải đồng thời uốn 2 phương (Mx, My), mô-men xoắn dầm (T) và kiểm tra chuyển vị/xoắn tầng."
-        )
         return
 
     if not is_3d_synced:
@@ -103,6 +190,7 @@ def render_space_frame_3d_tab(
     eq_ok_3d = max_eq_err <= 0.5
     sync_ok_3d = res3d.lt_vs_fem_diff_pct <= 1.0
 
+    # --- 5 THẺ KPI KHUNG KHÔNG GIAN 3D ---
     k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric(
         "🤖 Quy mô FEM 3D",
@@ -126,17 +214,14 @@ def render_space_frame_3d_tab(
             f"GH H/500 = {res3d.drift_limit_mm:.1f} mm ({'ĐẠT' if drift_ok_3d else 'VƯỢT'})",
         )
     else:
-        k4.metric(
-            "🤖 Tải Gió 3D",
-            "Đã tắt Gió",
-            "Chỉ tổ hợp tải đứng ULS/SLS",
-        )
+        k4.metric("🤖 Tải Gió 3D", "Đã tắt Gió", "Chỉ tổ hợp tải đứng ULS/SLS")
     k5.metric(
         "🤖 Xoắn không gian 3D",
         f"T_max = {max_t_bm:.2f} kNm",
         f"Xoắn tầng Δmax/Δavg: X={t_rx:.2f} · Y={t_ry:.2f}",
     )
 
+    # --- EXPANDER CHUYỂN VỊ NGANG & XOẮN TẦNG 3D ---
     dx_list = getattr(res3d, "story_drift_x", []) or []
     dy_list = getattr(res3d, "story_drift_y", []) or []
     if include_wind and (dx_list or dy_list):
@@ -150,7 +235,7 @@ def render_space_frame_3d_tab(
                 f"Sàn cứng Diaphragm: **{'BẬT' if diaph_on else 'TẮT'}** | "
                 f"Lực cắt đáy gió: **Vx = {float(sp.get('base_shear_wx_kN', 0.0)):.1f} kN**, "
                 f"**Vy = {float(sp.get('base_shear_wy_kN', 0.0)):.1f} kN** | "
-                f"Tỷ số xoắn tầng max: **X = {t_rx:.2f}**, **Y = {t_ry:.2f}** (≤ 1.20 là đều đặn theo TCVN 9386/ASCE 7)."
+                f"Tỷ số xoắn tầng max: **X = {t_rx:.2f}**, **Y = {t_ry:.2f}** (≤ 1.20 là đều đặn)."
             )
             dc1, dc2 = st.columns(2)
             for col_w, dir_lbl, d_list, f_top, ok_dir in (
@@ -233,7 +318,11 @@ def render_space_frame_3d_tab(
                 )
                 st.plotly_chart(fig3d, use_container_width=True, key=f"p3_3d_drift_fig_{ver}", config=_PLOTLY_CFG)
 
+    # ==========================================================================
+    # KHỐI 2: 5 SUB-TAB KẾT QUẢ 3D (BIỂU ĐỒ M-Q-N-T 3D + CÁC BẢNG BAO)
+    # ==========================================================================
     sub_tabs = [
+        "📈 Biểu đồ Nội lực 3D (M-Q-N-T)",
         "📊 Bao Dầm 3D (+ Xoắn T)",
         "📊 Bao Cột 3D (N, Mx, My)",
         "⬇️ Phản lực Móng 3D",
@@ -244,6 +333,53 @@ def render_space_frame_3d_tab(
     all_st_names = [s.name for s in info.stories]
 
     if active_sub == sub_tabs[0]:
+        if not sf_model or not sf_model.get("combo_solutions"):
+            st.info("Hãy nhấn nút **🚀 Chạy phân tích Khung không gian 3D** ở trên để dựng biểu đồ nội lực 3D (M, Q, N, T).")
+        else:
+            sols_3d = sf_model["combo_solutions"]
+            uls_codes = sf_model.get("uls_combo_codes") or list(sols_3d.keys())
+            combo_opts = [f"BAO ({len(uls_codes)} Tổ hợp ULS)"] + list(sols_3d.keys())
+            scope_opts: List[str] = ["Toàn nhà 3D"]
+            scope_opts.extend([f"Khung X — Trục {yl}" for yl in info.grid.y_labels])
+            scope_opts.extend([f"Khung Y — Trục {xl}" for xl in info.grid.x_labels])
+            scope_opts.extend([f"Tầng: {s.name}" for s in info.stories])
+
+            d1, d2, d3 = st.columns([1.25, 1.35, 1.15])
+            with d1:
+                c_key = f"p3_3d_diag_combo_{ver}"
+                if st.session_state.get(c_key) not in combo_opts:
+                    st.session_state[c_key] = combo_opts[0]
+                sel_combo = st.selectbox("✍️ Chế độ tổ hợp 3D:", combo_opts, key=c_key)
+            with d2:
+                sel_dtype = st.radio(
+                    "✍️ Loại biểu đồ nội lực 3D:",
+                    ["M", "V", "N", "T"],
+                    horizontal=True,
+                    format_func=lambda x: {"M": "Mô-men (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)", "T": "Xoắn (T)"}[x],
+                    key=f"p3_3d_diag_type_{ver}",
+                )
+            with d3:
+                sc_key = f"p3_3d_diag_scope_{ver}"
+                if st.session_state.get(sc_key) not in scope_opts:
+                    st.session_state[sc_key] = scope_opts[0]
+                sel_scope = st.selectbox("✍️ Lọc phạm vi hiển thị:", scope_opts, key=sc_key)
+
+            fig_diag_3d, top_rows = plot_space_frame_diagram_3d(
+                info=info,
+                sf_model=sf_model,
+                combo_code="BAO" if sel_combo.startswith("BAO") else sel_combo,
+                diagram_type=sel_dtype,
+                scope_filter=sel_scope,
+                dark_bg=dark_bg_3d,
+                height=540,
+            )
+            st.plotly_chart(fig_diag_3d, use_container_width=True, key=f"p3_3d_diag_chart_{ver}", config=_PLOTLY_CFG)
+
+            if top_rows:
+                with st.expander(f"📋 Bảng trị số Nội lực {sel_dtype} theo tổ hợp đang chọn ({len(top_rows)} phần tử — sắp xếp giảm dần)", expanded=False):
+                    st.dataframe(pd.DataFrame(top_rows), use_container_width=True, hide_index=True)
+
+    elif active_sub == sub_tabs[1]:
         f1, f2 = st.columns(2)
         with f1:
             flt_bt = st.multiselect(
@@ -279,7 +415,7 @@ def render_space_frame_3d_tab(
         ]
         st.dataframe(pd.DataFrame(rows_b), use_container_width=True, hide_index=True)
 
-    elif active_sub == sub_tabs[1]:
+    elif active_sub == sub_tabs[2]:
         flt_cst = st.multiselect(
             "✍️ Lọc cột 3D theo tầng:",
             all_st_names,
@@ -306,7 +442,7 @@ def render_space_frame_3d_tab(
         ]
         st.dataframe(pd.DataFrame(rows_c), use_container_width=True, hide_index=True)
 
-    elif active_sub == sub_tabs[2]:
+    elif active_sub == sub_tabs[3]:
         rows_r = [
             {
                 "🤖 Trục móng": r.axis_label,
