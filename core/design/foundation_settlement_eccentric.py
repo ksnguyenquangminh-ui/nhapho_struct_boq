@@ -479,6 +479,20 @@ def design_eccentric_footing_and_strap_beam(
     shear_ok = (V_strap_kN <= Q_crush) and (V_strap_kN <= Qu_cap)
     strap_ok = section_flex_ok and duct_sb and (Mu_strap >= M_strap_top_kNm - 0.1) and shear_ok and footing_with_strap_ok and uplift_ok
 
+    fail_reasons: List[str] = []
+    if not section_flex_ok:
+        fail_reasons.append(f"Thiếu chiều cao chịu uốn (α_m = {alpha_m:.3f} > α_R = {alpha_R:.3f})")
+    elif not duct_sb:
+        fail_reasons.append("Thép chọn vượt giới hạn phá hoại dẻo (ξ > ξ_R) — cần tăng tiết diện b×h")
+    if Mu_strap < M_strap_top_kNm - 0.1:
+        fail_reasons.append(f"M_u = {Mu_strap:.1f} < M⁻ = {M_strap_top_kNm:.1f} kNm")
+    if not shear_ok:
+        fail_reasons.append(f"Thiếu khả năng chịu cắt (V = {V_strap_kN:.1f} > Q_u = {Qu_cap:.1f} kN)")
+    if not footing_with_strap_ok:
+        fail_reasons.append(f"Đáy móng/cọc quá tải sau gánh lệch tâm ({with_strap_desc})")
+    if not uplift_ok:
+        fail_reasons.append(f"Chưa đạt chống nhổ cột trong (N_min = {n_in_check:.1f} < 1.2·ΔN = {1.2 * dN_inner_des:.1f} kN)")
+
     memo_lines = [
         f"**Thuyết minh Móng lệch tâm biên & Đà kiềng gánh lệch tâm — Móng `{found_rec.get('foundation_id', '')}` ({found_rec.get('axis_id', '')})**",
         f"1. **Thông số lệch tâm ranh đất:** $N_{{tc}} = {N_std:.1f}\\text{{ kN}}$, $N_{{tt}} = {N_des:.1f}\\text{{ kN}}$, độ lệch tâm $e = {e:.2f}\\text{{ m}}$, nhịp nối sang cột trong $L_{{\\text{{đk}}}} = {L_strap:.2f}\\text{{ m}}$.",
@@ -513,6 +527,113 @@ def design_eccentric_footing_and_strap_beam(
         "Mu_strap_kNm": round(Mu_strap, 1),
         "Qu_strap_kN": Qu_cap,
         "strap_ok": strap_ok,
+        "section_flex_ok": section_flex_ok,
+        "duct_ok": duct_sb,
+        "shear_ok": shear_ok,
+        "alpha_m": round(alpha_m, 4),
+        "alpha_R": round(alpha_R, 4),
+        "fail_reasons": fail_reasons,
         "status_label": "✅ ĐẠT" if strap_ok else "❌ KHÔNG ĐẠT",
         "memo_md": "\n".join(memo_lines),
+    }
+
+
+def suggest_eccentric_strap_upgrades(
+    info: ProjectInfo,
+    found_rec: Dict[str, Any],
+    eccentricity_m: float,
+    strap_span_m: float,
+    cur_b_mm: int,
+    cur_h_mm: int,
+    inner_col_N_min_kN: Optional[float] = None,
+    max_options: int = 6,
+) -> List[Dict[str, Any]]:
+    """
+    Tự động dò tìm các tiết diện Giằng móng (b × h) lớn hơn tiết diện hiện tại
+    đạt đồng thời uốn, cắt, điều kiện phá hoại dẻo (ξ ≤ ξ_R) theo TCVN 5574:2018.
+    Sắp xếp theo diện tích tiết diện tăng dần (kinh tế nhất xếp đầu tiên).
+    """
+    b_cands = [200, 220, 250, 300, 350, 400]
+    h_cands = [400, 450, 500, 550, 600, 650, 700, 800]
+
+    pairs: List[Tuple[int, int]] = []
+    for b in b_cands:
+        if b < int(cur_b_mm):
+            continue
+        for h in h_cands:
+            if h < int(cur_h_mm):
+                continue
+            if b == int(cur_b_mm) and h == int(cur_h_mm):
+                continue
+            if h < b:
+                continue
+            pairs.append((b, h))
+
+    # Ưu tiên tiết diện kinh tế (b*h nhỏ nhất), cùng diện tích ưu tiên h lớn hơn (tăng độ cứng uốn)
+    pairs.sort(key=lambda bh: (bh[0] * bh[1], -bh[1], bh[0]))
+
+    valid: List[Dict[str, Any]] = []
+    for b, h in pairs:
+        res = design_eccentric_footing_and_strap_beam(
+            info=info,
+            found_rec=found_rec,
+            eccentricity_m=eccentricity_m,
+            strap_span_m=strap_span_m,
+            strap_b_mm=b,
+            strap_h_mm=h,
+            inner_col_N_min_kN=inner_col_N_min_kN,
+        )
+        # Xét đạt điều kiện tiết diện dầm giằng (uốn + dẻo + cắt)
+        beam_ok = bool(res["section_flex_ok"] and res["duct_ok"] and res["shear_ok"] and (res["Mu_strap_kNm"] >= res["M_strap_top_kNm"] - 0.1))
+        if beam_ok:
+            valid.append(
+                {
+                    "b_mm": b,
+                    "h_mm": h,
+                    "section": f"{b}×{h}",
+                    "strap_ok": bool(res["strap_ok"]),
+                    "top_rebar": res["top_rebar_label"],
+                    "bot_rebar": res["bot_rebar_label"],
+                    "stirrup": res["stirrup_label"],
+                    "Mu_kNm": res["Mu_strap_kNm"],
+                    "M_kNm": res["M_strap_top_kNm"],
+                    "Qu_kN": res["Qu_strap_kN"],
+                    "label": (
+                        f"{b}×{h} mm ("
+                        + ("✅ Đạt" if res["strap_ok"] else "✅ Đạt tiết diện GM")
+                        + f" — Thép trên {res['top_rebar_label']}, Mu={res['Mu_strap_kNm']:.1f} kNm)"
+                    ),
+                }
+            )
+            if len(valid) >= max_options:
+                break
+    return valid
+
+
+def suggest_settlement_stiffening_upgrades(
+    cur_tie_b_mm: int,
+    cur_tie_h_mm: int,
+    cur_plinth_b_mm: int,
+    cur_plinth_h_mm: int,
+) -> Dict[str, List[Tuple[int, int]]]:
+    """Đề xuất các phương án tăng độ cứng Giằng móng (GM) & Đà kiềng (ĐK) để giảm độ lún lệch ΔS/L."""
+    def _build_opts(cb: int, ch: int, b_pool: List[int], h_pool: List[int]) -> List[Tuple[int, int]]:
+        out: List[Tuple[int, int]] = []
+        for b in b_pool:
+            if b < cb:
+                continue
+            for h in h_pool:
+                if h <= ch and b <= cb:
+                    continue
+                if h < ch + 50 and b == cb:
+                    continue
+                if h < max(400, ch):
+                    continue
+                out.append((b, h))
+        out.sort(key=lambda bh: (bh[0] * bh[1], -bh[1]))
+        return out[:6]
+
+    return {
+        "tie": _build_opts(int(cur_tie_b_mm), int(cur_tie_h_mm), [200, 220, 250, 300, 350], [400, 450, 500, 550, 600, 700]),
+        "plinth": _build_opts(int(cur_plinth_b_mm), int(cur_plinth_h_mm), [200, 220, 250, 300], [400, 450, 500, 550, 600]),
     }
