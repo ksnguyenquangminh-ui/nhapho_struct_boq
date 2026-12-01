@@ -239,13 +239,12 @@ def render_confirm_and_nav_bar(
     # 1. Nút Quay lại (dùng on_click để chuyển mượt trong 1 lượt render)
     with c_prev:
         if prev_node is not None:
-            st.button(
+            if st.button(
                 prev_label,
                 key=f"nav_prev_{node_id}",
                 use_container_width=True,
-                on_click=apply_workflow_navigation,
-                args=(prev_node,),
-            )
+            ):
+                jump_to_workflow_node(prev_node)
 
     # 2. Nút Xác nhận (Đỏ -> Xanh)
     with c_confirm:
@@ -273,14 +272,13 @@ def render_confirm_and_nav_bar(
         if next_node is not None and next_label:
             _marker("ng-btn-green" if is_confirmed else "ng-btn-red-locked")
             nav_text = f"{next_label} ▶" if is_confirmed else f"🔒 {next_label}"
-            st.button(
+            if st.button(
                 nav_text,
                 key=f"nav_next_{node_id}",
                 disabled=not is_confirmed,
                 use_container_width=True,
-                on_click=apply_workflow_navigation,
-                args=(next_node,),
-            )
+            ):
+                jump_to_workflow_node(next_node)
         elif final_action_node and final_action_label:
             _marker("ng-btn-green" if is_confirmed else "ng-btn-red-locked")
             fin_text = final_action_label if is_confirmed else f"🔒 {final_action_label}"

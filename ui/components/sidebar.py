@@ -93,9 +93,15 @@ def request_scroll_to_top() -> None:
     st.session_state["_scroll_top_nonce"] = int(st.session_state.get("_scroll_top_nonce", 0)) + 1
 
 
-def render_scroll_to_top_if_needed() -> None:
-    """Đặt neo đầu trang và thực thi cuộn lên đỉnh khi người dùng vừa chuyển bước/tab."""
-    st.markdown('<div id="nhapho-page-top"></div>', unsafe_allow_html=True)
+def render_scroll_top_anchor() -> None:
+    """Đặt điểm neo đầu trang cố định để mọi lần chuyển bước/tab cuộn chính xác lên đỉnh."""
+    st.markdown('<div id="nhapho-page-top" style="height:0;margin:0;padding:0;"></div>', unsafe_allow_html=True)
+
+
+def render_scroll_to_top_if_needed(with_anchor: bool = True) -> None:
+    """Thực thi cuộn khung nhìn chính lên đầu trang khi người dùng vừa bấm nút Tiếp tục / chuyển bước/tab."""
+    if with_anchor:
+        render_scroll_top_anchor()
     if not st.session_state.pop("_need_scroll_top", False):
         return
     nonce = int(st.session_state.get("_scroll_top_nonce", 0))
@@ -106,25 +112,46 @@ def render_scroll_to_top_if_needed() -> None:
 <script>
 (function() {{
   var _nonce = {nonce};
-  function scrollTopNow() {{
+  var userInteracted = false;
+  var win = window.parent || window;
+  var doc = win.document || document;
+
+  function markUserScroll() {{ userInteracted = true; }}
+  try {{
+    win.addEventListener('wheel', markUserScroll, {{ passive: true, once: true }});
+    win.addEventListener('touchstart', markUserScroll, {{ passive: true, once: true }});
+  }} catch (e) {{}}
+
+  function scrollTopNow(force) {{
+    if (userInteracted && !force) return;
     try {{
-      var win = window.parent || window;
-      var doc = win.document || document;
       var selectors = [
         'section.stMain',
         '[data-testid="stMain"]',
         'section.main',
         '[data-testid="stAppViewContainer"]',
         '.stAppViewContainer',
+        '.stMainBlockContainer',
         '.main'
       ];
       for (var i = 0; i < selectors.length; i++) {{
-        var el = doc.querySelector(selectors[i]);
-        if (el) {{
+        var els = doc.querySelectorAll(selectors[i]);
+        for (var j = 0; j < els.length; j++) {{
+          var el = els[j];
           el.scrollTop = 0;
           if (typeof el.scrollTo === 'function') {{
             el.scrollTo({{ top: 0, left: 0, behavior: 'instant' }});
           }}
+        }}
+      }}
+      // Quét bổ sung mọi phần tử đang bị cuộn trong vùng nội dung chính (không đụng sidebar)
+      var allNodes = doc.querySelectorAll('section, div, main');
+      for (var k = 0; k < allNodes.length; k++) {{
+        var nd = allNodes[k];
+        if (!nd || nd.scrollTop <= 0) continue;
+        if (nd.closest && nd.closest('[data-testid="stSidebar"]')) continue;
+        if (nd.scrollHeight > nd.clientHeight + 20) {{
+          nd.scrollTop = 0;
         }}
       }}
       if (doc.documentElement) doc.documentElement.scrollTop = 0;
@@ -138,12 +165,146 @@ def render_scroll_to_top_if_needed() -> None:
       }}
     }} catch (e) {{}}
   }}
-  scrollTopNow();
+
+  scrollTopNow(true);
   if (typeof requestAnimationFrame === 'function') {{
-    requestAnimationFrame(scrollTopNow);
+    requestAnimationFrame(function() {{ scrollTopNow(true); }});
   }}
-  setTimeout(scrollTopNow, 80);
+  setTimeout(function() {{ scrollTopNow(false); }}, 60);
+  setTimeout(function() {{ scrollTopNow(false); }}, 180);
+  setTimeout(function() {{ scrollTopNow(false); }}, 360);
+  setTimeout(function() {{ scrollTopNow(false); }}, 600);
 }})();
+</script>""",
+        height=0,
+        width=0,
+    )
+
+
+def inject_click_to_activate_charts() -> None:
+    """
+    Khóa tương tác mặc định trên tất cả khung bản vẽ/biểu đồ Plotly toàn ứng dụng:
+    - Rê chuột ngang hoặc lăn chuột cuộn trang KHÔNG tự kích hoạt chế độ xem / zoom / hover.
+    - Chỉ khi người dùng CLICK CHUỘT TRÁI vào khung mới mở khóa chế độ xem đầy đủ (zoom/pan/hover/modebar).
+    - Click ra ngoài khung, bấm nút '🔒 Khóa lại' hoặc nhấn phím Esc để trở về trạng thái khóa cuộn mượt.
+    """
+    import streamlit.components.v1 as components
+
+    components.html(
+        """<!-- nhapho-chart-click-guard-v1 -->
+<script>
+(function() {
+  var win = window.parent || window;
+  var doc = win.document || document;
+  if (!doc || !doc.head || !doc.body) return;
+
+  var STYLE_ID = 'nhapho-chart-guard-style';
+  if (!doc.getElementById(STYLE_ID)) {
+    var stEl = doc.createElement('style');
+    stEl.id = STYLE_ID;
+    stEl.textContent = [
+      '[data-testid="stPlotlyChart"] { position: relative !important; }',
+      '[data-testid="stPlotlyChart"].nhapho-chart-locked .js-plotly-plot, [data-testid="stPlotlyChart"].nhapho-chart-locked .plot-container, [data-testid="stPlotlyChart"].nhapho-chart-locked svg { pointer-events: none !important; }',
+      '[data-testid="stPlotlyChart"].nhapho-chart-locked .modebar { display: none !important; }',
+      '[data-testid="stPlotlyChart"] .nhapho-chart-shield {',
+      '  position: absolute; inset: 0; z-index: 25; cursor: pointer;',
+      '  background: transparent; border: 1px solid transparent; border-radius: 8px;',
+      '  transition: background-color 0.14s ease, border-color 0.14s ease;',
+      '  display: flex; align-items: flex-start; justify-content: flex-end; padding: 8px;',
+      '}',
+      '[data-testid="stPlotlyChart"] .nhapho-chart-shield:hover {',
+      '  background: rgba(15, 23, 42, 0.03); border-color: rgba(59, 130, 246, 0.45);',
+      '}',
+      '[data-testid="stPlotlyChart"] .nhapho-chart-hint {',
+      '  font-family: system-ui, -apple-system, sans-serif; font-size: 11.5px; font-weight: 600;',
+      '  color: #1e293b; background: rgba(255, 255, 255, 0.90); border: 1px solid rgba(148, 163, 184, 0.65);',
+      '  border-radius: 999px; padding: 3px 10px; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);',
+      '  opacity: 0.72; transition: opacity 0.14s ease; pointer-events: none;',
+      '}',
+      '[data-testid="stPlotlyChart"] .nhapho-chart-shield:hover .nhapho-chart-hint { opacity: 1; }',
+      '[data-testid="stPlotlyChart"].nhapho-chart-active {',
+      '  outline: 2px solid rgba(37, 99, 235, 0.65); border-radius: 8px;',
+      '}',
+      '[data-testid="stPlotlyChart"].nhapho-chart-active .nhapho-chart-shield { display: none !important; }',
+      '[data-testid="stPlotlyChart"] .nhapho-chart-exit {',
+      '  display: none; position: absolute; top: 6px; left: 8px; z-index: 30;',
+      '  font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 600;',
+      '  color: #ffffff; background: rgba(37, 99, 235, 0.92); border: none; border-radius: 999px;',
+      '  padding: 3px 10px; cursor: pointer; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);',
+      '}',
+      '[data-testid="stPlotlyChart"].nhapho-chart-active .nhapho-chart-exit { display: inline-flex; align-items: center; gap: 4px; }'
+    ].join('\n');
+    doc.head.appendChild(stEl);
+  }
+
+  function deactivateAll(exceptEl) {
+    var actives = doc.querySelectorAll('[data-testid="stPlotlyChart"].nhapho-chart-active');
+    for (var i = 0; i < actives.length; i++) {
+      if (actives[i] !== exceptEl) {
+        actives[i].classList.remove('nhapho-chart-active');
+        actives[i].classList.add('nhapho-chart-locked');
+      }
+    }
+  }
+
+  function guardChart(container) {
+    if (!container || container.dataset.nhaphoGuarded === '1') return;
+    container.dataset.nhaphoGuarded = '1';
+    container.classList.add('nhapho-chart-locked');
+
+    var shield = doc.createElement('div');
+    shield.className = 'nhapho-chart-shield';
+    shield.title = 'Click chuột trái để kích hoạt chế độ xem / phóng to bản vẽ';
+    var hint = doc.createElement('span');
+    hint.className = 'nhapho-chart-hint';
+    hint.textContent = '🖱️ Click chuột trái để xem';
+    shield.appendChild(hint);
+
+    shield.addEventListener('click', function(ev) {
+      if (ev.button !== 0) return;
+      ev.stopPropagation();
+      deactivateAll(container);
+      container.classList.remove('nhapho-chart-locked');
+      container.classList.add('nhapho-chart-active');
+    });
+
+    var exitBtn = doc.createElement('button');
+    exitBtn.type = 'button';
+    exitBtn.className = 'nhapho-chart-exit';
+    exitBtn.textContent = '🔒 Đang xem (Click ngoài / Esc để khóa)';
+    exitBtn.addEventListener('click', function(ev) {
+      ev.stopPropagation();
+      container.classList.remove('nhapho-chart-active');
+      container.classList.add('nhapho-chart-locked');
+    });
+
+    container.appendChild(shield);
+    container.appendChild(exitBtn);
+  }
+
+  function scanCharts() {
+    var list = doc.querySelectorAll('[data-testid="stPlotlyChart"]');
+    for (var i = 0; i < list.length; i++) {
+      guardChart(list[i]);
+    }
+  }
+
+  if (!win.__nhaphoChartGuardBound) {
+    win.__nhaphoChartGuardBound = true;
+    doc.addEventListener('mousedown', function(ev) {
+      var targetChart = ev.target && ev.target.closest ? ev.target.closest('[data-testid="stPlotlyChart"]') : null;
+      if (!targetChart) {
+        deactivateAll(null);
+      }
+    }, true);
+    doc.addEventListener('keydown', function(ev) {
+      if (ev.key === 'Escape') deactivateAll(null);
+    }, true);
+    var obs = new MutationObserver(function() { scanCharts(); });
+    obs.observe(doc.body, { childList: true, subtree: true });
+  }
+  scanCharts();
+})();
 </script>""",
         height=0,
         width=0,

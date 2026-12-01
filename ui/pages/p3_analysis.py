@@ -16,6 +16,9 @@ import streamlit as st
 from config.load_standards import IMPORTANCE_FACTORS
 from core.analysis.beam_analysis import FrameBuildConfig, analyze_townhouse_frame
 from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
+from core.analysis.space_frame_analysis import analyze_full_building_3d
+from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
+from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
 from core.analysis.verification import (
     pick_wind_audit_combo,
     run_solver_benchmarks,
@@ -103,6 +106,38 @@ def _compute_structural_model_sig(info: ProjectInfo, layers: List[Any] | None = 
     """Tạo chữ ký cho toàn bộ hình học, tiết diện, ô cầu thang, tường & tải trọng Bước 1–2 để phát hiện thay đổi."""
     info_dict = info.to_dict()
     for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
+        info_dict.pop(meta_k, None)
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
+    layer_sig = (
+        [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in layers]
+        if layers is not None
+        else []
+    )
+    payload = {
+        "project": info_dict,
+        "layers": layer_sig,
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.md5(raw).hexdigest()
+
+
+def _compute_base_structural_sig(info: ProjectInfo, layers: List[Any] | None = None) -> str:
+    """Chữ ký hình học/tải trọng độc lập với chế độ chọn 2D/3D (tránh giải lại vô ích khi chuyển nguồn)."""
+    info_dict = info.to_dict()
+    for meta_k in (
+        "project_name",
+        "location",
+        "client_name",
+        "engineer_name",
+        "created_at",
+        "analysis_mode",
+        "rigid_diaphragm_3d",
+    ):
         info_dict.pop(meta_k, None)
     if isinstance(info_dict.get("soil"), dict):
         info_dict["soil"] = {
@@ -1190,12 +1225,18 @@ def render() -> None:
     ver: int = st.session_state.get("project_version", 0)
     info.ensure_story_layouts()
     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
-    pre = info.preliminary
     col_summary = _summarize_column_sections_by_story(info)
+
+    active_mode = str(getattr(info, "analysis_mode", "2D") or "2D").upper()
+    if active_mode not in ("2D", "3D"):
+        active_mode = "2D"
+        info.analysis_mode = "2D"
+
     cur_sig = _compute_structural_model_sig(info, layers)
+    base_sig = _compute_base_structural_sig(info, layers)
 
     inject_workflow_css()
-    st.header("3. Tổ hợp & Phân tích Nội lực Toàn công trình (Khung X, Khung Y & Dầm phụ)")
+    st.header("3. Tổ hợp & Phân tích Nội lực Toàn công trình (Khung phẳng 2D • Khung không gian 3D • So sánh)")
     render_input_auto_legend()
     sw_tag = (
         f" | Cầu thang: Ô ({info.stairwell.bay_ix},{info.stairwell.bay_iy}) phương {info.stairwell.span_direction}"
@@ -1212,7 +1253,7 @@ def render() -> None:
         f"Cột theo tầng: **{col_summary}**{sw_tag}{psi_tag}{_sub_tag}"
     )
 
-    with st.expander("⚙️ Cấu hình Giải, Sơ đồ Mặt bằng – Khung – Tải trọng & Bảng Tổ hợp", expanded=True):
+    with st.container(border=True):
         opt1, opt2, opt3 = st.columns([1.25, 1.2, 1.55])
         with opt1:
             use_wall_layout = st.checkbox(
@@ -1232,116 +1273,7 @@ def render() -> None:
                 "Preset hoàn thiện, tường (lưới/DP/trên sàn), tải đặc biệt & gió Gf đồng bộ 100% từ **Bước 2**."
             )
 
-        _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)
-
-        # Tự động giải lại FEM ngay khi người dùng bật/tắt tùy chọn Tải Gió hoặc Đồng bộ tải tường
-        # trên mô hình đã giải, để bảng tổng hợp nội lực lập tức loại bỏ/bổ sung tổ hợp gió.
-        _cur_opts = (bool(include_wind), bool(use_wall_layout))
-        if (
-            st.session_state.get("building_analysis") is not None
-            and st.session_state.get("_p3_solved_sig") == cur_sig
-            and st.session_state.get("_p3_solved_opts") != _cur_opts
-        ):
-            _auto_res = analyze_full_building(
-                info=info,
-                finishing_layers=layers,
-                include_wind=bool(include_wind),
-                use_wall_layout=bool(use_wall_layout),
-            )
-            st.session_state.building_analysis = _auto_res
-            st.session_state._p3_solved_sig = cur_sig
-            st.session_state._p3_solved_opts = _cur_opts
-            st.session_state.pop("_p3_eq_cache_id", None)
-            for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
-                if st.session_state.get(_stale_k) is not None:
-                    st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
-            st.session_state.pop("boq_sync_sig", None)
-            st.session_state.pop("_p6_dl_done", None)
-            _prev_fk = st.session_state.get(f"p3_active_frame_key_{ver}")
-            if _prev_fk in _auto_res.frame_bundles:
-                st.session_state.frame_bundle = _auto_res.frame_bundles[_prev_fk]
-            elif _auto_res.frame_bundles:
-                st.session_state.frame_bundle = next(iter(_auto_res.frame_bundles.values()))
-            st.session_state["_p3_flash_msg"] = (
-                "🔄 Đã tự động cập nhật tổ hợp & giải lại nội lực toàn công trình "
-                + ("(CÓ kể đến tải trọng Gió)." if include_wind else "(ĐÃ LOẠI BỎ tải trọng Gió khỏi toàn bộ tổ hợp & bảng tổng hợp nội lực).")
-            )
-
-        p3_is_done = (
-            st.session_state.get("building_analysis") is not None
-            and st.session_state.get("_p3_solved_sig") == cur_sig
-            and st.session_state.get("_p3_solved_opts") == _cur_opts
-        )
-        render_action_button_marker(p3_is_done)
-        if st.button(
-            (
-                "✅ Đã giải đồng bộ Nội lực FEM Toàn công trình (Đã khóa — tự mở khi dữ liệu thay đổi)"
-                if p3_is_done
-                else "🚀 Chạy giải Toàn bộ Công trình (Tất cả Khung X + Khung Y + Dầm phụ + Kiểm chứng FEM 6 lớp)"
-            ),
-            type="primary",
-            disabled=p3_is_done,
-            use_container_width=True,
-            key=f"btn_p3_solve_all_{ver}",
-        ):
-            full_res = analyze_full_building(
-                info=info,
-                finishing_layers=layers,
-                include_wind=include_wind,
-                use_wall_layout=use_wall_layout,
-            )
-            st.session_state.building_analysis = full_res
-            st.session_state._p3_solved_sig = cur_sig
-            st.session_state._p3_solved_opts = (bool(include_wind), bool(use_wall_layout))
-            st.session_state.pop("_p3_eq_cache_id", None)
-            # Đánh dấu các bước phụ thuộc nội lực FEM (Bước 4 Dầm/Cột/Móng & Bước 5–6 BOQ/Xuất hồ sơ) cần cập nhật lại
-            for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
-                if st.session_state.get(_stale_k) is not None:
-                    st.session_state[_stale_k] = "__STALE_AFTER_FEM__"
-            st.session_state.pop("boq_sync_sig", None)
-            st.session_state.pop("_p6_dl_done", None)
-
-            pv_dir = st.session_state.get(f"p3_preview_dir_{ver}", "X")
-            pv_ax = st.session_state.get(f"p3_preview_axis_{ver}", "")
-            default_key = f"Khung {'ngang X' if pv_dir == 'X' else 'dọc Y'} — Trục {pv_ax}"
-            if default_key not in full_res.frame_bundles:
-                default_key = next(iter(full_res.frame_bundles))
-            st.session_state.frame_bundle = full_res.frame_bundles[default_key]
-
-            cnt = full_res.summary_counts
-            st.session_state["_p3_flash_msg"] = (
-                f"Đã giải xong toàn bộ **{cnt['n_frames_x']} khung ngang X**, **{cnt['n_frames_y']} khung dọc Y** "
-                f"({cnt['n_main_beams']} dầm chính, {cnt['n_long_beams']} dầm dọc, {cnt['n_sec_beams']} dầm phụ, "
-                f"{cnt['n_columns']} đoạn cột hợp nhất 2 phương) — Sai lệch đối chiếu Tab 2 ↔ FEM: **{full_res.lt_vs_fem_diff_pct:.2f}%**!"
-            )
-            st.rerun()
-
-        _p3_msg = st.session_state.pop("_p3_flash_msg", None)
-        if _p3_msg:
-            st.success(_p3_msg)
-
-    full_res: FullBuildingAnalysis | None = st.session_state.get("building_analysis")
-    if full_res is None:
-        st.info("Nhấn nút **Chạy giải Toàn bộ Công trình** ở trên (hoặc nút Xác nhận bên dưới) để tính đồng bộ tất cả Dầm chính, Dầm dọc, Dầm phụ, Đà kiềng, Cột và chạy kiểm chứng FEM 6 lớp.")
-    else:
-        if st.session_state.get("_p3_solved_sig") and st.session_state.get("_p3_solved_sig") != cur_sig:
-            st.warning(
-                "⚠️ Mô hình hình học, tiết diện/cầu thang ở **Bước 1** hoặc tải trọng sàn/tường/gió ở **Bước 2** vừa thay đổi sau lần giải trước. "
-                "Hãy nhấn lại nút **🚀 Chạy giải Toàn bộ Công trình** để cập nhật nội lực mới."
-            )
-        _render_p3_results_fragment(info, full_res, ver)
-
-    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 3 -> Mở khóa Bước 4 (4. Thiết Kế Thép & Móng)
-    _p3_wf_payload = {
-        "model_sig": cur_sig,
-        "include_wind": bool(include_wind),
-        "use_wall_layout": bool(use_wall_layout),
-    }
-    _p3_ready_to_confirm = (
-        st.session_state.get("building_analysis") is not None
-        and st.session_state.get("_p3_solved_sig") == cur_sig
-        and st.session_state.get("_p3_solved_opts") == _cur_opts
-    )
+    _cur_opts = (bool(include_wind), bool(use_wall_layout))
 
     def _invalidate_step4_to_6_caches(_inv_list: list | None = None) -> None:
         for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
@@ -1350,16 +1282,300 @@ def render() -> None:
         st.session_state.pop("boq_sync_sig", None)
         st.session_state.pop("_p6_dl_done", None)
 
+    _existing_active: FullBuildingAnalysis | None = st.session_state.get("building_analysis")
+    if _existing_active is not None:
+        _ex_mode = str(getattr(_existing_active, "analysis_mode", "2D") or "2D").upper()
+        if _ex_mode == "2D" and st.session_state.get("building_analysis_2d") is None:
+            st.session_state["building_analysis_2d"] = _existing_active
+            if st.session_state.get("_p3_solved_sig") == cur_sig:
+                st.session_state["_p3_solved_2d_sig"] = base_sig
+                st.session_state["_p3_solved_2d_opts"] = st.session_state.get("_p3_solved_opts", _cur_opts)
+        elif _ex_mode == "3D" and st.session_state.get("building_analysis_3d") is None:
+            st.session_state["building_analysis_3d"] = _existing_active
+            if st.session_state.get("_p3_solved_sig") == cur_sig:
+                st.session_state["_p3_solved_3d_sig"] = (
+                    base_sig,
+                    bool((_existing_active.space_frame_summary or {}).get("rigid_diaphragm", True)),
+                )
+                st.session_state["_p3_solved_3d_opts"] = st.session_state.get("_p3_solved_opts", _cur_opts)
+
+    def _set_active_analysis_source(mode: str, target_res: FullBuildingAnalysis) -> None:
+        mode_u = "3D" if str(mode).upper() == "3D" else "2D"
+        info.analysis_mode = mode_u
+        new_sig = _compute_structural_model_sig(info, layers)
+        st.session_state["building_analysis"] = target_res
+        st.session_state["_p3_solved_sig"] = new_sig
+        st.session_state["_p3_solved_opts"] = _cur_opts
+        st.session_state["_p3_active_mode"] = mode_u
+        st.session_state.pop("_p3_eq_cache_id", None)
+        if target_res.frame_bundles:
+            pv_dir = st.session_state.get(f"p3_preview_dir_{ver}", "X")
+            pv_ax = st.session_state.get(f"p3_preview_axis_{ver}", "")
+            default_key = f"Khung {'ngang X' if pv_dir == 'X' else 'dọc Y'} — Trục {pv_ax}"
+            if default_key not in target_res.frame_bundles:
+                default_key = next(iter(target_res.frame_bundles))
+            st.session_state["frame_bundle"] = target_res.frame_bundles[default_key]
+
+    def _run_solve_2d(activate_if_selected: bool = True) -> FullBuildingAnalysis:
+        res2d_new = analyze_full_building(
+            info=info,
+            finishing_layers=layers,
+            include_wind=bool(include_wind),
+            use_wall_layout=bool(use_wall_layout),
+        )
+        st.session_state["building_analysis_2d"] = res2d_new
+        st.session_state["_p3_solved_2d_sig"] = base_sig
+        st.session_state["_p3_solved_2d_opts"] = _cur_opts
+        if activate_if_selected and str(getattr(info, "analysis_mode", "2D")).upper() == "2D":
+            _set_active_analysis_source("2D", res2d_new)
+            _invalidate_step4_to_6_caches()
+        return res2d_new
+
+    def _run_solve_3d(rigid_diaphragm: bool, activate_if_selected: bool = True) -> FullBuildingAnalysis:
+        info.rigid_diaphragm_3d = bool(rigid_diaphragm)
+        res2d_ref = st.session_state.get("building_analysis_2d")
+        if (
+            res2d_ref is None
+            or st.session_state.get("_p3_solved_2d_sig") != base_sig
+            or st.session_state.get("_p3_solved_2d_opts") != _cur_opts
+        ):
+            res2d_ref = _run_solve_2d(activate_if_selected=False)
+        res3d_new = analyze_full_building_3d(
+            info=info,
+            finishing_layers=layers,
+            include_wind=bool(include_wind),
+            use_wall_layout=bool(use_wall_layout),
+            rigid_diaphragm=bool(rigid_diaphragm),
+            res2d_ref=res2d_ref,
+        )
+        st.session_state["building_analysis_3d"] = res3d_new
+        st.session_state["_p3_solved_3d_sig"] = (base_sig, bool(rigid_diaphragm))
+        st.session_state["_p3_solved_3d_opts"] = _cur_opts
+        if activate_if_selected and str(getattr(info, "analysis_mode", "2D")).upper() == "3D":
+            _set_active_analysis_source("3D", res3d_new)
+            _invalidate_step4_to_6_caches()
+        return res3d_new
+
+    if (
+        st.session_state.get("building_analysis") is not None
+        and st.session_state.get("_p3_solved_sig") == cur_sig
+        and st.session_state.get("_p3_solved_opts") != _cur_opts
+    ):
+        _run_solve_2d(activate_if_selected=(active_mode == "2D"))
+        if active_mode == "3D" or st.session_state.get("building_analysis_3d") is not None:
+            _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=(active_mode == "3D"))
+        st.session_state["_p3_flash_msg"] = (
+            "🔄 Đã tự động cập nhật tổ hợp & giải lại nội lực toàn công trình "
+            + ("(CÓ kể đến tải trọng Gió)." if include_wind else "(ĐÃ LOẠI BỎ tải trọng Gió khỏi toàn bộ tổ hợp & bảng tổng hợp nội lực).")
+        )
+
+    _p3_msg = st.session_state.pop("_p3_flash_msg", None)
+    if _p3_msg:
+        st.success(_p3_msg)
+
+    res2d_cur: FullBuildingAnalysis | None = st.session_state.get("building_analysis_2d")
+    res3d_cur: FullBuildingAnalysis | None = st.session_state.get("building_analysis_3d")
+    is_2d_synced = (
+        res2d_cur is not None
+        and st.session_state.get("_p3_solved_2d_sig") == base_sig
+        and st.session_state.get("_p3_solved_2d_opts") == _cur_opts
+    )
+    is_3d_synced = (
+        res3d_cur is not None
+        and st.session_state.get("_p3_solved_3d_sig") == (base_sig, bool(getattr(info, "rigid_diaphragm_3d", True)))
+        and st.session_state.get("_p3_solved_3d_opts") == _cur_opts
+    )
+
+    main_tabs = [
+        "📐 1. Khung phẳng (2D)",
+        "🧊 2. Khung không gian (3D)",
+        "⚖️ 3. So sánh 2D vs 3D & Khuyến nghị",
+    ]
+    active_main_tab = render_lazy_tab_bar(main_tabs, key=f"p3_main_mode_tab_{ver}")
+
+    if active_main_tab == main_tabs[0]:
+        with st.expander("⚙️ Sơ đồ Mặt bằng – Khung phẳng – Tải trọng & Bảng Tổ hợp (2D)", expanded=True):
+            _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)
+
+            render_action_button_marker(is_2d_synced)
+            if st.button(
+                (
+                    "✅ Đã giải đồng bộ Nội lực Khung phẳng 2D (Đã khóa — tự mở khi dữ liệu thay đổi)"
+                    if is_2d_synced
+                    else "🚀 Chạy giải Khung phẳng 2D Toàn công trình (Tất cả Khung X + Khung Y + Dầm phụ + Kiểm chứng 6 lớp)"
+                ),
+                type="primary",
+                disabled=is_2d_synced,
+                use_container_width=True,
+                key=f"btn_p3_solve_all_{ver}",
+            ):
+                _r2 = _run_solve_2d(activate_if_selected=(active_mode == "2D"))
+                cnt = _r2.summary_counts
+                st.session_state["_p3_flash_msg"] = (
+                    f"Đã giải xong Khung phẳng 2D toàn nhà: **{cnt['n_frames_x']} khung ngang X**, **{cnt['n_frames_y']} khung dọc Y** "
+                    f"({cnt['n_main_beams']} dầm chính, {cnt['n_long_beams']} dầm dọc, {cnt['n_sec_beams']} dầm phụ, "
+                    f"{cnt['n_columns']} đoạn cột hợp nhất 2 phương) — Sai lệch Tab 2 ↔ FEM: **{_r2.lt_vs_fem_diff_pct:.2f}%**!"
+                )
+                st.rerun()
+
+        if res2d_cur is None:
+            st.info(
+                "Nhấn nút **🚀 Chạy giải Khung phẳng 2D Toàn công trình** ở trên (hoặc nút Xác nhận bên dưới) "
+                "để tính đồng bộ tất cả Dầm chính, Dầm dọc, Dầm phụ, Đà kiềng, Cột và chạy kiểm chứng FEM 6 lớp."
+            )
+        else:
+            if not is_2d_synced:
+                st.warning(
+                    "⚠️ Mô hình hình học, tiết diện/cầu thang ở **Bước 1** hoặc tải trọng sàn/tường/gió ở **Bước 2** vừa thay đổi sau lần giải 2D trước. "
+                    "Hãy nhấn lại nút **🚀 Chạy giải Khung phẳng 2D Toàn công trình** để cập nhật nội lực mới."
+                )
+            _render_p3_results_fragment(info, res2d_cur, ver)
+
+    elif active_main_tab == main_tabs[1]:
+        def _cb_solve_3d(rigid_diaph: bool) -> None:
+            with st.spinner("Đang dựng và giải mô hình FEM Khung không gian 3D (6 DOF/nút)..."):
+                _r3 = _run_solve_3d(rigid_diaph, activate_if_selected=(active_mode == "3D"))
+            sp = _r3.space_frame_summary or {}
+            st.session_state["_p3_flash_msg"] = (
+                f"✅ Đã giải xong **Khung không gian 3D** ({sp.get('n_nodes', 0)} nút · {sp.get('n_members', 0)} thanh · "
+                f"{sp.get('n_dofs', 0):,} DOF, Diaphragm={'BẬT' if rigid_diaph else 'TẮT'}) — "
+                f"Sai số cân bằng ΣF={sp.get('max_equilibrium_err_kN', 0.0):.4f} kN, đối chiếu Tab 2 ↔ FEM 3D: **{_r3.lt_vs_fem_diff_pct:.2f}%**!"
+            )
+            st.rerun()
+
+        render_space_frame_3d_tab(
+            info=info,
+            ver=ver,
+            include_wind=bool(include_wind),
+            use_wall_layout=bool(use_wall_layout),
+            res3d=res3d_cur,
+            is_3d_synced=is_3d_synced,
+            on_solve_3d=_cb_solve_3d,
+        )
+
+    else:
+        def _cb_solve_both() -> None:
+            with st.spinner("Đang giải song song đồng bộ cả Khung phẳng 2D & Khung không gian 3D..."):
+                _run_solve_2d(activate_if_selected=(active_mode == "2D"))
+                _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=(active_mode == "3D"))
+            st.session_state["_p3_flash_msg"] = (
+                "✅ Đã giải đồng bộ cả **Khung phẳng (2D)** và **Khung không gian (3D)** — sẵn sàng đối chiếu & chọn nguồn nội lực!"
+            )
+            st.rerun()
+
+        def _cb_select_mode(new_mode: str) -> None:
+            mode_u = "3D" if str(new_mode).upper() == "3D" else "2D"
+            info.analysis_mode = mode_u
+            st.session_state[f"p3_export_source_mode_{ver}"] = mode_u
+            target = st.session_state.get("building_analysis_3d") if mode_u == "3D" else st.session_state.get("building_analysis_2d")
+            if target is not None:
+                _set_active_analysis_source(mode_u, target)
+            _invalidate_step4_to_6_caches()
+            st.session_state["_p3_flash_msg"] = (
+                f"🎯 Đã chuyển nguồn nội lực sang **Khung {'không gian (3D)' if mode_u == '3D' else 'phẳng (2D)'}** cho Bước 4–5–6!"
+            )
+            st.rerun()
+
+        render_compare_2d_3d_tab(
+            info=info,
+            ver=ver,
+            res2d=res2d_cur,
+            res3d=res3d_cur,
+            is_2d_synced=is_2d_synced,
+            is_3d_synced=is_3d_synced,
+            on_solve_both=_cb_solve_both,
+            on_select_mode=_cb_select_mode,
+        )
+
+    st.markdown("---")
+    with st.container(border=True):
+        st.markdown("#### 🎯 Chọn Nguồn Nội lực chuyển sang Bước 4 (Cốt thép), Bước 5 (BOQ) & Bước 6 (Hồ sơ)")
+        src_key = f"p3_export_source_mode_{ver}"
+        if st.session_state.get(src_key) not in ("2D", "3D"):
+            st.session_state[src_key] = active_mode
+
+        chosen_mode = st.radio(
+            "✍️ Nguồn nội lực đầu ra của Bước 3:",
+            ["2D", "3D"],
+            horizontal=True,
+            format_func=lambda m: (
+                "📐 Dùng nội lực Khung phẳng (2D) — Mặc định, minh bạch kiểm tra tay từng trục khung"
+                if m == "2D"
+                else "🧊 Dùng nội lực Khung không gian (3D) — 6 DOF/nút + Sàn cứng Diaphragm + Xoắn không gian"
+            ),
+            key=src_key,
+        )
+
+        if chosen_mode != active_mode:
+            info.analysis_mode = chosen_mode
+            active_mode = chosen_mode
+            if chosen_mode == "2D" and is_2d_synced and res2d_cur is not None:
+                _set_active_analysis_source("2D", res2d_cur)
+                _invalidate_step4_to_6_caches()
+            elif chosen_mode == "3D" and is_3d_synced and res3d_cur is not None:
+                _set_active_analysis_source("3D", res3d_cur)
+                _invalidate_step4_to_6_caches()
+            else:
+                _invalidate_step4_to_6_caches()
+
+        cur_sig = _compute_structural_model_sig(info, layers)
+
+        _active_res = st.session_state.get("building_analysis")
+        if active_mode == "2D" and is_2d_synced and res2d_cur is not None:
+            if _active_res is not res2d_cur or st.session_state.get("_p3_solved_sig") != cur_sig:
+                _set_active_analysis_source("2D", res2d_cur)
+                _active_res = res2d_cur
+        elif active_mode == "3D" and is_3d_synced and res3d_cur is not None:
+            if _active_res is not res3d_cur or st.session_state.get("_p3_solved_sig") != cur_sig:
+                _set_active_analysis_source("3D", res3d_cur)
+                _active_res = res3d_cur
+
+        _target_ready = (active_mode == "2D" and is_2d_synced) or (active_mode == "3D" and is_3d_synced)
+        if _target_ready and _active_res is not None:
+            _mode_badge = (
+                "KHUNG KHÔNG GIAN 3D"
+                + f" (Rigid Diaphragm: {'BẬT' if getattr(info, 'rigid_diaphragm_3d', True) else 'TẮT'})"
+                if active_mode == "3D"
+                else "KHUNG PHẲNG 2D"
+            )
+            st.success(
+                f"📌 Nguồn nội lực đang sẵn sàng chuyển sang Bước 4–5–6: **{_mode_badge}** — "
+                f"{len(_active_res.all_beam_envelopes)} dầm · {len(_active_res.all_column_envelopes)} cột · "
+                f"{len(_active_res.all_support_envelopes)} móng | "
+                f"Δx = {_active_res.max_drift_x_mm:.1f} mm, Δy = {_active_res.max_drift_y_mm:.1f} mm."
+            )
+        else:
+            st.info(
+                f"ℹ️ Bạn đang chọn nguồn **Khung {'không gian (3D)' if active_mode == '3D' else 'phẳng (2D)'}** "
+                f"nhưng mô hình này chưa được giải đồng bộ. Nhấn nút xác nhận bên dưới để hệ thống tự giải và chuyển sang Bước 4."
+            )
+
+    _p3_wf_payload = {
+        "model_sig": cur_sig,
+        "include_wind": bool(include_wind),
+        "use_wall_layout": bool(use_wall_layout),
+        "analysis_mode": active_mode,
+        "rigid_diaphragm_3d": bool(getattr(info, "rigid_diaphragm_3d", True)) if active_mode == "3D" else False,
+    }
+    _cur_ba = st.session_state.get("building_analysis")
+    _p3_ready_to_confirm = (
+        _cur_ba is not None
+        and str(getattr(_cur_ba, "analysis_mode", "2D") or "2D").upper() == active_mode
+        and st.session_state.get("_p3_solved_sig") == cur_sig
+        and st.session_state.get("_p3_solved_opts") == _cur_opts
+    )
+
+    _mode_short = "3D" if active_mode == "3D" else "2D"
     if _p3_ready_to_confirm:
         render_confirm_and_nav_bar(
             node_id="step3",
             current_payload=_p3_wf_payload,
-            confirm_label="Xác nhận Nội lực & Đồng bộ sang Cốt thép",
+            confirm_label=f"Xác nhận Nội lực ({_mode_short}) & Đồng bộ sang Cốt thép",
             next_label="Tiếp tục: 4. Cốt thép",
             prev_label="◀ Quay lại: 2. Tải trọng",
             dirty_warning_text=(
-                "⚠️ <b>Nội lực hoặc thông số đầu vào vừa thay đổi!</b> "
-                "Vui lòng nhấn lại nút <b>«Xác nhận Nội lực & Đồng bộ sang Cốt thép»</b> "
+                "⚠️ <b>Nội lực, nguồn 2D/3D hoặc thông số đầu vào vừa thay đổi!</b> "
+                f"Vui lòng nhấn lại nút <b>«Xác nhận Nội lực ({_mode_short}) & Đồng bộ sang Cốt thép»</b> "
                 "để đồng bộ trước khi sang Bước 4."
             ),
             on_confirm=None,
@@ -1373,8 +1589,8 @@ def render() -> None:
         if _st3_status == "dirty" or st.session_state.get("building_analysis") is not None:
             st.markdown(
                 '<div class="ng-dirty-banner">'
-                "⚠️ <b>Mô hình hoặc tải trọng vừa thay đổi sau lần giải FEM trước!</b> "
-                "Vui lòng nhấn nút <b>«Chạy giải FEM & Xác nhận sang Cốt thép»</b> bên dưới để cập nhật nội lực mới."
+                "⚠️ <b>Mô hình, tải trọng hoặc nguồn nội lực (2D/3D) vừa thay đổi sau lần giải FEM trước!</b> "
+                f"Vui lòng nhấn nút <b>«Chạy giải FEM ({_mode_short}) & Xác nhận sang Cốt thép»</b> bên dưới để cập nhật nội lực mới."
                 "</div>",
                 unsafe_allow_html=True,
             )
@@ -1390,26 +1606,20 @@ def render() -> None:
         with _c3_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
-                "● Chạy giải FEM & Xác nhận sang Cốt thép",
+                f"● Chạy giải FEM ({_mode_short}) & Xác nhận sang Cốt thép",
                 key="confirm_solve_btn_step3",
                 use_container_width=True,
             ):
-                _solved_res = analyze_full_building(
-                    info=info,
-                    finishing_layers=layers,
-                    include_wind=bool(include_wind),
-                    use_wall_layout=bool(use_wall_layout),
-                )
-                st.session_state.building_analysis = _solved_res
-                st.session_state._p3_solved_sig = cur_sig
-                st.session_state._p3_solved_opts = _cur_opts
-                st.session_state.pop("_p3_eq_cache_id", None)
+                if active_mode == "3D":
+                    _solved_res = _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=True)
+                else:
+                    _solved_res = _run_solve_2d(activate_if_selected=True)
+                _set_active_analysis_source(active_mode, _solved_res)
                 _invalidate_step4_to_6_caches()
-                if _solved_res.frame_bundles:
-                    st.session_state.frame_bundle = next(iter(_solved_res.frame_bundles.values()))
+                _p3_wf_payload["model_sig"] = _compute_structural_model_sig(info, layers)
                 commit_node("step3", _p3_wf_payload, invalidate_downstream=True)
                 st.session_state["_p3_flash_msg"] = (
-                    "✅ Đã giải xong FEM toàn công trình và xác nhận đồng bộ — Bước **4. Cốt thép** đã mở khóa!"
+                    f"✅ Đã giải xong FEM **{_mode_short}** toàn công trình và xác nhận đồng bộ — Bước **4. Cốt thép** đã mở khóa!"
                 )
                 try:
                     st.rerun(scope="app")

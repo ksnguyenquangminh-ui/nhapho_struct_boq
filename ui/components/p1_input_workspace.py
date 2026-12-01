@@ -1401,9 +1401,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             get_workflow_state()["active_p1_subtab"] = "substructure"
             request_scroll_to_top()
 
-        def _cb_ov_next_step2() -> None:
+        def _go_to_step2_and_scroll() -> None:
             from ui.workflow_ui import apply_workflow_navigation
             apply_workflow_navigation("step2")
+            try:
+                st.rerun(scope="app")
+            except TypeError:
+                st.rerun()
 
         _ov_c1, _ov_c2, _ov_c3 = st.columns([1.0, 1.35, 1.0], gap="small")
         with _ov_c1:
@@ -1459,7 +1463,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red-locked"}" style="display:none"></span>',
                 unsafe_allow_html=True,
             )
-            st.button(
+            if st.button(
                 "Tiếp tục: 2. Tải trọng ▶" if is_fully_applied else "🔒 Tiếp tục: 2. Tải trọng",
                 key=f"ov_next_step2_{ver}",
                 disabled=not is_fully_applied,
@@ -1469,8 +1473,8 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     if is_fully_applied
                     else "Hãy nhấn nút Áp dụng toàn bộ cấu kiện (chuyển xanh) trước khi sang Bước 2."
                 ),
-                on_click=_cb_ov_next_step2,
-            )
+            ):
+                _go_to_step2_and_scroll()
 
     exp1, exp2 = st.columns(2, gap="small")
     with exp1:
@@ -1502,3 +1506,6 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 st.write(it.calc_memo)
             st.divider()
             st.markdown(build_preliminary_glossary_memo())
+
+    from ui.components.sidebar import render_scroll_to_top_if_needed as _flush_scroll_top
+    _flush_scroll_top(with_anchor=False)

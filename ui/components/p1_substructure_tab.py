@@ -678,11 +678,12 @@ def render_substructure_tie_plinth_editor(
         # 3️⃣ BÁN HẦM / TẦNG HẦM BTCT (P2.2 — TƯỜNG CHẮN ĐẤT & CHỐNG ĐẨY NỔI)
         # ==================================================================
         st.divider()
-        st.markdown("#### 3️⃣ Bán hầm / Tầng hầm BTCT (Tường chắn đất & Bản đáy chống thấm)")
+        st.markdown("#### 3️⃣ Bán hầm / Tầng hầm BTCT (Đồng bộ từ Tab Thông tin dự án — Tinh chỉnh địa chất & chống đẩy nổi)")
         bm = getattr(info, "basement", None)
         if bm is not None:
+            st.caption("ℹ️ Bật/tắt và hình học chính của Tầng hầm được khai báo chung với **Số tầng** tại Tab **1. Thông tin dự án** (có thể hiệu chỉnh chi tiết thêm ngay tại đây).")
             bm.enabled = st.checkbox(
-                "✍️ Công trình có Bán hầm / Tầng hầm BTCT (tự đồng bộ 3D, Bước 4, BOQ, BBS & DXF)",
+                "✍️ Công trình có Bán hầm / Tầng hầm BTCT (đồng bộ Tab Thông tin dự án, 3D, Bước 4, BOQ, BBS & DXF)",
                 value=bool(bm.enabled),
                 key=f"sub_bm_en_{ver}",
             )

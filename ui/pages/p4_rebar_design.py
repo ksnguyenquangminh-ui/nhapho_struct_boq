@@ -145,26 +145,51 @@ from ui.components.p4_found_stair_aux_tab import (
 def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: ProjectResults, ver: int) -> Dict[str, Any]:
     """Chạy đồng bộ 1 chạm toàn bộ chuỗi: (FEM Bước 3 nếu cũ) -> Sàn -> Dầm -> Cột -> Móng -> Cầu thang."""
     from core.analysis.building_analysis import analyze_full_building
+    from core.analysis.space_frame_analysis import analyze_full_building_3d
 
     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
     cur_sig = _compute_sync_sig(info, layers)
     struct_sig = _compute_structural_sig_p4(info, layers)
+    want_mode = str(getattr(info, "analysis_mode", "2D") or "2D").upper()
+    if want_mode not in ("2D", "3D"):
+        want_mode = "2D"
 
-    # 1. Đảm bảo nội lực FEM Bước 3 đã mới nhất
+    # 1. Đảm bảo nội lực FEM Bước 3 đã mới nhất & đúng nguồn 2D/3D đã chọn
     full_res = st.session_state.get("building_analysis")
+    cur_res_mode = str(getattr(full_res, "analysis_mode", "2D") or "2D").upper() if full_res is not None else ""
     fem_recomputed = False
-    if full_res is None or st.session_state.get("_p3_solved_sig") != struct_sig or _check_step3_sync_warnings(info, full_res):
+    if (
+        full_res is None
+        or cur_res_mode != want_mode
+        or st.session_state.get("_p3_solved_sig") != struct_sig
+        or _check_step3_sync_warnings(info, full_res)
+    ):
         inc_wind = bool(st.session_state.get(f"p3_inc_wind_{ver}", True))
         use_wall = bool(st.session_state.get(f"p3_use_wall_{ver}", True))
-        full_res = analyze_full_building(
+        res2d = analyze_full_building(
             info=info,
             finishing_layers=layers,
             include_wind=inc_wind,
             use_wall_layout=use_wall,
         )
+        st.session_state["building_analysis_2d"] = res2d
+        if want_mode == "3D":
+            rigid_diaph = bool(getattr(info, "rigid_diaphragm_3d", True))
+            full_res = analyze_full_building_3d(
+                info=info,
+                finishing_layers=layers,
+                include_wind=inc_wind,
+                use_wall_layout=use_wall,
+                rigid_diaphragm=rigid_diaph,
+                res2d_ref=res2d,
+            )
+            st.session_state["building_analysis_3d"] = full_res
+        else:
+            full_res = res2d
         st.session_state.building_analysis = full_res
         st.session_state._p3_solved_sig = struct_sig
         st.session_state._p3_solved_opts = (inc_wind, use_wall)
+        st.session_state._p3_active_mode = want_mode
         st.session_state.pop("_p3_eq_cache_id", None)
         if full_res.frame_bundles:
             st.session_state.frame_bundle = next(iter(full_res.frame_bundles.values()))
@@ -475,24 +500,18 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     else:
         results.stair_results = []
 
-    # 7. Thang máy, Bán hầm & Dầm chuyển / Cột cấy (tự đồng bộ từ Bước 1 vào aux_results)
-    others_aux = [x for x in (results.aux_results or []) if x.get("kind") not in ("elevator", "basement", "transfer_beam")]
-    if getattr(info, "elevator", None) is not None and info.elevator.enabled:
-        from core.design.elevator_design import design_elevator_system
-
-        ev_res = design_elevator_system(info)
-        others_aux.append(ev_res.to_dict())
+    # 7. Bán hầm / Tầng hầm BTCT (chỉ giữ tính cốt thép Tầng hầm ở Bước 4; bỏ Lanh tô, Bể ngầm, Thép hố thang, Dầm chuyển/Cột cấy)
+    bm_aux_list = []
     if getattr(info, "basement", None) is not None and info.basement.enabled:
         from core.design.basement_design import design_basement_system
 
-        bm_res = design_basement_system(info)
-        others_aux.append(bm_res.to_dict())
-    if getattr(info, "planted_columns", None):
-        from core.design.transfer_beam_design import design_all_transfer_systems
-
-        for tb_res in design_all_transfer_systems(info, full_res=full_res):
-            others_aux.append(tb_res.to_dict())
-    results.aux_results = others_aux
+        bm_res = design_basement_system(
+            info,
+            full_res=full_res,
+            lt_report=st.session_state.get("_lt_cache_report"),
+        )
+        bm_aux_list.append(bm_res.to_dict())
+    results.aux_results = bm_aux_list
 
     # Đánh dấu BOQ & cache xuất hồ sơ cần cập nhật lại theo kết quả mới
     st.session_state.pop("boq_sync_sig", None)
@@ -519,6 +538,13 @@ def render() -> None:
     inject_workflow_css()
     st.header("4. Thiết kế, Bố trí Cốt thép & Thuyết minh Toàn công trình")
     render_input_auto_legend()
+    _p4_want_mode = str(getattr(info, "analysis_mode", "2D") or "2D").upper()
+    _p4_mode_lbl = (
+        f"🧊 Khung không gian 3D (Sàn cứng Diaphragm: {'BẬT' if getattr(info, 'rigid_diaphragm_3d', True) else 'TẮT'})"
+        if _p4_want_mode == "3D"
+        else "📐 Khung phẳng 2D (Từng trục khung X–Y)"
+    )
+    st.caption(f"Nguồn nội lực Bước 3 đang truyền vào Thiết kế Cốt thép & Móng: **{_p4_mode_lbl}**")
 
     _p4_layers = st.session_state.get("slab_layers", get_default_finishing_layers())
     _p4_msig = _compute_sync_sig(info, _p4_layers)
@@ -534,6 +560,7 @@ def render() -> None:
         and bool(results.foundation_results)
         and _p4_stair_ok
         and st.session_state.get("_p3_solved_sig") == _p4_ssig
+        and str(getattr(st.session_state.get("building_analysis"), "analysis_mode", "2D") or "2D").upper() == _p4_want_mode
         and st.session_state.get("p4_slab_sync_sig") == _p4_msig
         and st.session_state.get("p4_beam_sync_sig") == _p4_msig
         and st.session_state.get("p4_col_sync_sig") == _p4_msig

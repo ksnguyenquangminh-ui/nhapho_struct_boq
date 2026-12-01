@@ -25,8 +25,11 @@ from ui.components.rebar_drawings_slab import (
 )
 from ui.components.rebar_drawings_sub_stair import (
     plot_stair_plan_schematic_2d,
+    plot_stair_rebar_plan_2d,
     plot_stair_section_2d,
     plot_foundation_detail_2d,
+    plot_basement_rebar_plan_2d,
+    plot_basement_section_2d,
 )
 
 __all__ = [
@@ -48,6 +51,9 @@ __all__ = [
     "plot_slab_cross_section_x_2d",
     "plot_slab_long_section_y_2d",
     "plot_stair_plan_schematic_2d",
+    "plot_stair_rebar_plan_2d",
     "plot_stair_section_2d",
     "plot_foundation_detail_2d",
+    "plot_basement_rebar_plan_2d",
+    "plot_basement_section_2d",
 ]

@@ -113,7 +113,7 @@ def render() -> None:
     render_zone_header(
         "Kiểm soát đồng bộ & Đóng gói bộ hồ sơ kỹ thuật hoàn chỉnh",
         "auto",
-        f"{info.project_name} • {info.num_stories} tầng ({info.total_floor_area_m2} m²) • {info.materials.concrete_grade}",
+        f"{info.project_name} • {info.num_stories} tầng ({info.total_floor_area_m2} m²) • {info.materials.concrete_grade} • Nội lực FEM {str(getattr(info, 'analysis_mode', '2D') or '2D').upper()}",
     )
 
     # Kiểm soát đồng bộ toàn tuyến Bước 1 -> Bước 4 (tách đúng chữ ký kết cấu Bước 3 & chữ ký Thang)

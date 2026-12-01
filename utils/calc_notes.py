@@ -564,22 +564,72 @@ def build_aux_calc_memo(info: ProjectInfo, item: Dict[str, Any]) -> str:
             ]
         )
     if item.get("kind") == "basement":
+        conc_g = info.materials.concrete_grade
+        reb_g = info.materials.main_rebar_grade
+        sup_src = item.get("superstructure_load_source") or "Ước tính sơ bộ theo quy mô tầng"
+        g_sup = float(item.get("superstructure_dead_std_kN", 0.0) or 0.0)
+        tot_n = float(item.get("total_building_N_des_kN", 0.0) or 0.0)
+        col_n = float(item.get("max_col_N_des_kN", 0.0) or 0.0)
+        n_wall = float(item.get("wall_axial_N_des_kN_m", 0.0) or 0.0)
+        sig_c = float(item.get("wall_sigma_c_MPa", 0.0) or 0.0)
+        r_top = float(item.get("wall_R_top_des_kN_m", 0.0) or 0.0)
+        pq_d = float(item.get("wall_p_surcharge_des_kPa", 0.0) or 0.0)
+        pe_d = float(item.get("wall_p_earth_des_kPa", 0.0) or 0.0)
+        pw_d = float(item.get("wall_p_water_des_kPa", 0.0) or 0.0)
+        as_wo_r = float(item.get("wall_As_outer_req_mm2_m", 0.0) or 0.0)
+        as_wo_p = float(item.get("wall_As_outer_prov_mm2_m", 0.0) or 0.0)
+        as_wi_r = float(item.get("wall_As_inner_req_mm2_m", 0.0) or 0.0)
+        as_wi_p = float(item.get("wall_As_inner_prov_mm2_m", 0.0) or 0.0)
+        m_sl_sp = float(item.get("slab_M_span_des_kNm_m", 0.0) or 0.0)
+        as_sl_r = float(item.get("slab_As_req_mm2_m", 0.0) or 0.0)
+        as_sl_p = float(item.get("slab_As_prov_mm2_m", 0.0) or 0.0)
+        p_soil_d = float(item.get("slab_soil_pressure_des_kPa", 0.0) or 0.0)
+        pf_kN = float(item.get("slab_punch_F_kN", 0.0) or 0.0)
+        pfb_kN = float(item.get("slab_punch_Fb_kN", 0.0) or 0.0)
+        p_ok = bool(item.get("slab_punch_ok", True))
+        k_const = float(item.get("buoyancy_sf_construction", 99.0) or 99.0)
+        ramp_m = float(item.get("ramp_M_des_kNm_m", 0.0) or 0.0)
         return "\n".join(
             [
-                f"**Thuyết minh tính Kết cấu {item['mode_label']} `{item['basement_id']}` ({item['plan_W_m']}×{item['plan_L_m']} m, cao thông thủy {item['clear_height_m']} m)**",
-                f"1. **Thông số địa chất & chôn hầm:** Chôn sâu dưới mặt đất tự nhiên $h_{{\\text{{chôn}}}} = {item['buried_depth_m']}\\text{{ m}}$ (phần nổi $+{item['above_ground_m']}\\text{{ m}}$), "
-                f"mực nước ngầm $-{item['water_table_depth_m']}\\text{{ m}}$, đất $\\gamma = {item['soil_gamma_kN_m3']}\\text{{ kN/m}}^3$, $\\varphi = {item['soil_phi_deg']}^\\circ$, hoạt tải mặt đất $q = {item['surcharge_q_kPa']}\\text{{ kPa}}$. "
-                f"Hệ số áp lực đất $K_a = {item['Ka']}$, $K_0 = {item['K0']} \\Rightarrow K_e = {item['Ke_used']}$.",
-                f"2. **Tường chắn đất BTCT (dày {item['wall_thick_mm']} mm):** Áp lực ngang cực đại ở chân vách $p_{{\\max,tc}} = {item['p_wall_std_max_kPa']}\\text{{ kPa}}$, $p_{{\\max,tt}} = {item['p_wall_des_max_kPa']}\\text{{ kPa}}$. "
-                f"Sơ đồ dầm đứng ngàm đáy – khớp đỉnh: $M_{{\\text{{gối,tt}}}} = {item['wall_M_sup_des_kNm_m']}\\text{{ kN·m/m}}$, $M_{{\\text{{nhịp,tt}}}} = {item['wall_M_mid_des_kNm_m']}\\text{{ kN·m/m}}$, "
-                f"lực cắt $V_{{\\max}} = {item['wall_V_max_des_kN_m']} {'\\le' if item['wall_shear_ok'] else '>'} Q_b = {item['wall_Qb_kN_m']}\\text{{ kN/m}}$. "
-                f"Chọn thép đứng mặt ngoài **{item['wall_rebar_v_outer']}**, mặt trong **{item['wall_rebar_v_inner']}**, thép ngang **{item['wall_rebar_h']}**; "
-                f"khe nứt chống thấm $a_{{crc}} = {item['wall_crack_a_crc_mm']:.3f}\\text{{ mm}} {'\\le' if item['wall_crack_ok'] else '>'} 0.20\\text{{ mm}}$.",
-                f"3. **Kiểm tra đẩy nổi & Bản đáy chống thấm (dày {item['bottom_slab_mm']} mm):** Giải pháp *{item['anti_uplift_label']}* — "
-                f"lực giữ $G_{{\\text{{giữ}}}} = {item['resisting_weight_kN']:,.1f}\\text{{ kN}}$ vs lực đẩy nổi $F_{{đn}} = {item['uplift_force_kN']:,.1f}\\text{{ kN}}$ $\\Rightarrow K_{{đn}} = {item['buoyancy_sf']} {'\\ge' if item['buoyancy_ok'] else '<'} 1.15$. "
-                f"Bản đáy ô lưới lớn nhất ${item['slab_span_lx_m']} \\times {item['slab_span_ly_m']}\\text{{ m}}$ chịu $p_{{\\text{{ngược,tt}}}} = {item['slab_net_up_des_kPa']}\\text{{ kPa}} \\Rightarrow M_{{\\text{{đáy,tt}}}} = {item['slab_M_des_kNm_m']}\\text{{ kN·m/m}}$. "
-                f"Chọn thép bản đáy **{item['slab_rebar_label']}**; khe nứt chống thấm $a_{{crc}} = {item['slab_crack_a_crc_mm']:.3f}\\text{{ mm}} {'\\le' if item['slab_crack_ok'] else '>'} 0.20\\text{{ mm}}$.",
-                f"4. **Kết luận:** **{item['overall_status']}** — {item['note']}.",
+                f"### Thuyết minh Tính toán Kết cấu {item['mode_label']} `{item['basement_id']}` (TCVN 5574:2018 • TCVN 2737:2023 • TCVN 9362:2012)",
+                "**1. Thông số Hình học, Vật liệu & Địa chất – Thủy văn:**",
+                f"- Mặt bằng hầm: $W \\times L = {item['plan_W_m']} \\times {item['plan_L_m']}\\text{{ m}}$; chiều cao thông thủy $H_{{\\text{{th}}}} = {item['clear_height_m']}\\text{{ m}}$; chiều sâu chôn đất $h_{{\\text{{chôn}}}} = {item['buried_depth_m']}\\text{{ m}}$ (phần nổi $+{item['above_ground_m']}\\text{{ m}}$).",
+                f"- Tiết diện kết cấu: Vách chắn đất dày $t_w = {item['wall_thick_mm']}\\text{{ mm}}$ (bảo vệ mặt ngoài $c = 40\\text{{ mm}}$, mặt trong $c = 30\\text{{ mm}}$); Bản đáy chống thấm dày $t_b = {item['bottom_slab_mm']}\\text{{ mm}}$ ($c = 40\\text{{ mm}}$); Bê tông **{conc_g} chống thấm W8**, cốt thép **{reb_g}**.",
+                f"- Địa chất & mực nước ngầm: $\\gamma = {item['soil_gamma_kN_m3']}\\text{{ kN/m}}^3$, $\\varphi = {item['soil_phi_deg']}^\\circ$, hoạt tải mặt đất ngoài $q = {item['surcharge_q_kPa']}\\text{{ kPa}}$, MNN ở độ sâu $-{item['water_table_depth_m']}\\text{{ m}}$ (cột nước trên vách $h_{{w,\\text{{vách}}}} = {item['water_head_wall_m']}\\text{{ m}}$, dưới đáy bản $h_{{w,\\text{{đn}}}} = {item['water_head_uplift_m']}\\text{{ m}}$).",
+                f"- Hệ số áp lực đất: $K_a = \\tan^2(45^\\circ - \\varphi/2) = {item['Ka']}$, $K_0 = 1 - \\sin\\varphi = {item['K0']}$. Do sàn Tầng 1 giằng cứng đỉnh vách $\\Rightarrow K_e = \\max(K_a, 0.85 K_0) = {item['Ke_used']}$.",
+                "",
+                f"**2. Tổng hợp Tải trọng & Nội lực từ Công trình truyền xuống Hầm (Nguồn: *{sup_src}*):**",
+                f"- Tổng tĩnh tải tiêu chuẩn phần thân (không kể hoạt tải, dùng chống đẩy nổi): $G_{{\\text{{thân,tc}}}} = {g_sup:,.1f}\\text{{ kN}}$.",
+                f"- Tổng tải đứng tính toán truyền xuống hệ móng/hầm: $\\sum N_{{tt}} = {tot_n:,.1f}\\text{{ kN}}$; lực nén chân cột lớn nhất: $N_{{\\text{{cột,max}}}} = {col_n:,.1f}\\text{{ kN}}$; áp lực nền quy đổi dưới đáy: $p_{{\\text{{nền,tt}}}} = {p_soil_d:.2f}\\text{{ kPa}}$.",
+                f"- Lực nén dọc truyền vào đầu vách chắn biên (tự trọng vách + tường bao tầng trệt + dải sàn biên): $N_{{\\text{{vách,tt}}}} = {n_wall:.1f}\\text{{ kN/m}}$ $\\Rightarrow$ ứng suất nén $\\sigma_c = {sig_c:.2f}\\text{{ MPa}}$; hoạt tải xe con gara trên sàn hầm $p_{{\\text{{xe}}}} = 4.0\\text{{ kPa}}$.",
+                "",
+                f"**3. Tường chắn đất BTCT (Dày {item['wall_thick_mm']} mm — Dầm đứng ngàm đáy, khớp đỉnh sàn Tầng 1):**",
+                f"- Áp lực ngang tính toán cực đại ở chân vách (tích phân đúng 2 vùng đất khô & đất ngập nước): $p_q = {pq_d:.2f}$, $p_{{\\text{{đất}}}} = {pe_d:.2f}$, $p_{{\\text{{nước}}}} = {pw_d:.2f}$ $\\Rightarrow p_{{\\max,tt}} = {item['p_wall_des_max_kPa']}\\text{{ kPa}}$ ($p_{{\\max,tc}} = {item['p_wall_std_max_kPa']}\\text{{ kPa}}$).",
+                f"- Nội lực uốn–cắt & phản lực đỉnh: $M_{{\\text{{gối đáy,tt}}}} = {item['wall_M_sup_des_kNm_m']}\\text{{ kN·m/m}}$ (căng mặt ngoài), $M_{{\\text{{nhịp,tt}}}} = {item['wall_M_mid_des_kNm_m']}\\text{{ kN·m/m}}$ (căng mặt trong), phản lực ngang truyền vào sàn Tầng 1 $R_{{\\text{{đỉnh,tt}}}} = {r_top:.2f}\\text{{ kN/m}}$.",
+                f"- Kiểm tra cắt không cốt đai (TCVN 5574 §8.1.3.1): $V_{{\\max}} = {item['wall_V_max_des_kN_m']} {'\\le' if item['wall_shear_ok'] else '>'} Q_b = 0.5 R_{{bt}} b h_0 = {item['wall_Qb_kN_m']}\\text{{ kN/m}}$ $\\Rightarrow$ **{'ĐẠT' if item['wall_shear_ok'] else 'KHÔNG ĐẠT'}**.",
+                f"- Bố trí cốt thép 2 lớp vách hầm: Thép đứng mặt ngoài **{item['wall_rebar_v_outer']}** ($A_{{s,\\text{{yc}}}} = {as_wo_r:.0f} \\le A_{{s,\\text{{chọn}}}} = {as_wo_p:.0f}\\text{{ mm}}^2/\\text{{m}}$), thép đứng mặt trong **{item['wall_rebar_v_inner']}** ($A_{{s,\\text{{yc}}}} = {as_wi_r:.0f} \\le A_{{s,\\text{{chọn}}}} = {as_wi_p:.0f}\\text{{ mm}}^2/\\text{{m}}$), thép ngang phân bố **{item['wall_rebar_h']}**.",
+                f"- Kiểm tra bề rộng khe nứt chống thấm (TCVN 5574 §8.2.2): $a_{{crc,\\text{{vách}}}} = {item['wall_crack_a_crc_mm']:.3f}\\text{{ mm}} {'\\le' if item['wall_crack_ok'] else '>'} [a_{{crc}}] = 0.20\\text{{ mm}}$ $\\Rightarrow$ **{'ĐẠT' if item['wall_crack_ok'] else 'KHÔNG ĐẠT'}**.",
+                "",
+                "**4. Kiểm tra Ổn định Chống đẩy nổi ($K_{đn} \\ge 1.15$):**",
+                f"- Giải pháp áp dụng: *{item['anti_uplift_label']}* (cọc neo chống nổi: {item['anchor_pile_count']} cọc, lực giữ neo $T_{{\\text{{neo}}}} = {item['anchor_resisting_kN']:,.1f}\\text{{ kN}}$).",
+                f"- Giai đoạn hoàn thiện: $G_{{\\text{{giữ}}}} = {item['resisting_weight_kN']:,.1f}\\text{{ kN}}$ vs $F_{{đn}} = {item['uplift_force_kN']:,.1f}\\text{{ kN}}$ $\\Rightarrow K_{{đn}} = {item['buoyancy_sf']} {'\\ge' if item['buoyancy_ok'] else '<'} 1.15$ $\\Rightarrow$ **{'ĐẠT' if item['buoyancy_ok'] else 'KHÔNG ĐẠT'}**.",
+                f"- Lưu ý giai đoạn thi công phần hầm (chưa xây phần thân trên): $K_{{đn,\\text{{tc}}}} = {k_const:.2f}$ — {'đảm bảo tự ổn định' if k_const >= 1.10 else 'bắt buộc duy trì bơm hạ mực nước ngầm liên tục cho đến khi thi công xong sàn Tầng 2–3'}.",
+                "",
+                f"**5. Thiết kế Bản đáy chống thấm (Dày {item['bottom_slab_mm']} mm) & Bản Ram dốc:**",
+                f"- Ô lưới cột bất lợi nhất: $l_1 \\times l_2 = {item['slab_span_lx_m']} \\times {item['slab_span_ly_m']}\\text{{ m}}$ (ngàm 4 cạnh Sơ đồ 9); áp lực thiết kế chi phối $p_{{\\text{{đáy,tt}}}} = {item['slab_net_up_des_kPa']}\\text{{ kPa}}$ $\\Rightarrow M_{{\\text{{gối,tt}}}} = {item['slab_M_des_kNm_m']}\\text{{ kN·m/m}}$, $M_{{\\text{{nhịp,tt}}}} = {m_sl_sp:.2f}\\text{{ kN·m/m}}$.",
+                f"- Cốt thép bản đáy 2 lớp 2 phương: **{item['slab_rebar_label']}** ($A_{{s,\\text{{yc}}}} = {as_sl_r:.0f} \\le A_{{s,\\text{{chọn}}}} = {as_sl_p:.0f}\\text{{ mm}}^2/\\text{{m}}$); khe nứt chống thấm $a_{{crc,\\text{{đáy}}}} = {item['slab_crack_a_crc_mm']:.3f}\\text{{ mm}} {'\\le' if item['slab_crack_ok'] else '>'} 0.20\\text{{ mm}}$.",
+                f"- Kiểm tra chọc thủng bản đáy tại chân cột (TCVN 5574 §8.1.4): $F_{{\\text{{ct}}}} = {pf_kN:.1f}\\text{{ kN}} {'\\le' if p_ok else '>'} F_{{b,\\text{{ct}}}} = R_{{bt}} u_m h_0 = {pfb_kN:.1f}\\text{{ kN}}$ $\\Rightarrow$ **{'ĐẠT' if p_ok else 'KHÔNG ĐẠT'}**.",
+                "- Bản Ram dốc xuống hầm: " + (
+                    f"Dài {item['ramp_length_m']} m × Rộng {item['ramp_width_m']} m, dày {item['ramp_slab_mm']} mm, $M_{{tt}} = {ramp_m:.2f}\\text{{ kN·m/m}}$, bố trí **{item['ramp_rebar_label']}**."
+                    if item.get("has_ramp")
+                    else "Không bố trí ram dốc."
+                ),
+                "",
+                "**6. Tổng hợp Khối lượng & Chỉ dẫn Thi công chống thấm:**",
+                f"- Đào đất hố hầm: **{item['excavation_m3']} m³** | BT lót 100mm: **{item['lean_concrete_m3']} m³** | BT chống thấm W8: **{item['total_concrete_m3']} m³** (Vách {item['wall_concrete_m3']} + Đáy {item['bottom_concrete_m3']} + Ram {item['ramp_concrete_m3']}) | Ván khuôn: **{item['total_formwork_m2']} m²**.",
+                "- Bắt buộc đặt băng cản nước **PVC Waterstop O200/V200** tại mạch ngừng thi công chân vách (nâng gờ chân vách cao 300 mm liền khối với bản đáy), sử dụng ty xuyên vách có đĩa chống thấm và thanh C giữ khoảng cách 2 lớp thép (a400×400 so le).",
+                "",
+                f"**7. Kết luận tổng thể:** **{item['overall_status']}** — {item['note']}.",
             ]
         )
     if item.get("kind") == "transfer_beam":

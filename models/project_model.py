@@ -504,6 +504,8 @@ class ProjectInfo:
     balcony_railing_kN_m: float = 0.0         # Tải đường tiêu chuẩn lan can đầu ban công (kN/m)
     use_live_load_reduction: bool = False     # Bật/tắt hệ số giảm hoạt tải theo số tầng ψ_n (TCVN 2737 §8.3.3)
     special_loads: List[SpecialLoadItem] = field(default_factory=list)
+    analysis_mode: str = "2D"                # Nguồn nội lực FEM chuyển sang Bước 4–5–6 ("2D" | "3D")
+    rigid_diaphragm_3d: bool = True           # Bật/tắt Sàn cứng (Master-Slave Rigid Diaphragm) cho mô hình 3D
     stories: List[StoryConfig] = field(
         default_factory=lambda: [
             StoryConfig("Tầng 1", 3.8, "A1_PHONG_O", False),
@@ -1297,6 +1299,12 @@ class ProjectInfo:
             planted_columns=planted_columns,
             finishing_presets=fin_presets,
             wind_gf=float(data.get("wind_gf", 0.85)),
+            analysis_mode=(
+                str(data.get("analysis_mode", "2D") or "2D").upper()
+                if str(data.get("analysis_mode", "2D") or "2D").upper() in ("2D", "3D")
+                else "2D"
+            ),
+            rigid_diaphragm_3d=bool(data.get("rigid_diaphragm_3d", True)),
             wind_side_exposure=str(data.get("wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)"),
             wind_neighbor_height_m=max(0.0, float(data.get("wind_neighbor_height_m", 0.0) or 0.0)),
             parapet_height_m=float(data.get("parapet_height_m", 1.0)),

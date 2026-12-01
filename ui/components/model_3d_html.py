@@ -637,8 +637,54 @@ def build_interactive_3d_html(
     let lastX = 0, lastY = 0, downX = 0, downY = 0;
     let lastPickX = -999, lastPickY = -999, lastPickTime = 0, lastPickUid = null;
 
+    let viewerActive3d = false;
+    const shield3d = document.createElement('div');
+    shield3d.id = 'nhapho-3d-shield';
+    shield3d.style.cssText = 'position:absolute;inset:0;z-index:40;cursor:pointer;display:flex;align-items:flex-start;justify-content:flex-end;padding:10px;background:transparent;';
+    shield3d.title = 'Click chuột trái để kích hoạt xoay / phóng to mô hình 3D';
+    const hint3d = document.createElement('span');
+    hint3d.textContent = '🖱️ Click chuột trái để xem / xoay 3D';
+    hint3d.style.cssText = 'font-family:system-ui,sans-serif;font-size:12px;font-weight:600;color:#0f172a;background:rgba(255,255,255,0.92);border:1px solid rgba(148,163,184,0.7);border-radius:999px;padding:4px 12px;box-shadow:0 2px 8px rgba(0,0,0,0.16);';
+    shield3d.appendChild(hint3d);
+
+    const exit3d = document.createElement('button');
+    exit3d.type = 'button';
+    exit3d.textContent = '🔒 Khóa 3D (Esc)';
+    exit3d.style.cssText = 'display:none;position:absolute;top:10px;right:10px;z-index:45;font-family:system-ui,sans-serif;font-size:11.5px;font-weight:600;color:#ffffff;background:rgba(37,99,235,0.92);border:none;border-radius:999px;padding:4px 11px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.22);';
+
+    const canvasHost = canvas.parentElement || document.body;
+    if (getComputedStyle(canvasHost).position === 'static') {
+      canvasHost.style.position = 'relative';
+    }
+    canvasHost.appendChild(shield3d);
+    canvasHost.appendChild(exit3d);
+
+    function setViewer3dActive(on) {
+      viewerActive3d = !!on;
+      shield3d.style.display = viewerActive3d ? 'none' : 'flex';
+      exit3d.style.display = viewerActive3d ? 'inline-flex' : 'none';
+      canvas.style.outline = viewerActive3d ? '2px solid rgba(37,99,235,0.7)' : 'none';
+    }
+    shield3d.addEventListener('click', e => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      setViewer3dActive(true);
+    });
+    exit3d.addEventListener('click', e => {
+      e.stopPropagation();
+      setViewer3dActive(false);
+    });
+    window.addEventListener('blur', () => setViewer3dActive(false));
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') setViewer3dActive(false);
+    });
+
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     canvas.addEventListener('pointerdown', e => {
+      if (!viewerActive3d) {
+        if (e.button === 0) setViewer3dActive(true);
+        return;
+      }
       canvas.setPointerCapture(e.pointerId);
       downX = lastX = e.clientX;
       downY = lastY = e.clientY;
@@ -699,6 +745,7 @@ def build_interactive_3d_html(
     });
 
     canvas.addEventListener('wheel', e => {
+      if (!viewerActive3d) return;
       e.preventDefault();
       const factor = e.deltaY > 0 ? 1.10 : 0.90;
       camState.radius = Math.max(2.5, Math.min(diag * 4.0, camState.radius * factor));

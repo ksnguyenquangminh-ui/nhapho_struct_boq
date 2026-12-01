@@ -1,6 +1,0 @@
-=== DIFF: AFTER_P3 -> ENTER_P4 ===
-(NO DIFF)
-
-=== DIFF: ENTER_P4 -> AFTER_CLICK_CONFIRM_P4 ===
-project.soil.tie_beam_rebar_count: 4 -> 8
-project.soil.tie_beam_rebar_diam_mm: 16 -> 25

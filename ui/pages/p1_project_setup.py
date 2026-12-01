@@ -219,6 +219,18 @@ def _build_p1_project_info_payload(info: ProjectInfo) -> Dict[str, Any]:
             }
             for s in getattr(info, "stories", [])
         ],
+        "basement_proj": (
+            {
+                "enabled": bool(getattr(info.basement, "enabled", False)),
+                "mode": str(getattr(info.basement, "mode", "ban_ham") or "ban_ham"),
+                "clear_height_m": round(float(getattr(info.basement, "clear_height_m", 2.4) or 2.4), 3),
+                "buried_depth_m": round(float(getattr(info.basement, "buried_depth_m", 1.6) or 1.6), 3),
+                "wall_thick_mm": int(getattr(info.basement, "wall_thick_mm", 250) or 250),
+                "bottom_slab_mm": int(getattr(info.basement, "bottom_slab_mm", 300) or 300),
+            }
+            if getattr(info, "basement", None) is not None
+            else {"enabled": False}
+        ),
         "soil_meta": soil_meta,
     }
 
@@ -409,10 +421,126 @@ def render() -> None:
                     f"theo TT 34/2026/TT-BXD ({info.num_stories} tầng, H = {info.total_height_m:.2f} m)."
                 )
             else:
+                _bm_obj = getattr(info, "basement", None)
+                _bm_tag_cap = (
+                    f" + **1 {'Bán hầm' if getattr(_bm_obj, 'mode', 'ban_ham') == 'ban_ham' else 'Tầng hầm'}** "
+                    f"(H={float(getattr(_bm_obj, 'clear_height_m', 2.4)):.2f}m)"
+                    if (_bm_obj is not None and bool(_bm_obj.enabled))
+                    else ""
+                )
                 st.caption(
-                    f"🤖 Quy mô: **{info.num_stories} tầng** | H = **{info.total_height_m:.2f} m** | "
+                    f"🤖 Quy mô: **{info.num_stories} tầng{_bm_tag_cap}** | H = **{info.total_height_m:.2f} m** | "
                     f"Tổng sàn = **{info.total_floor_area_m2:,.2f} m²** → **Cấp công trình: {eff_grade}**"
                 )
+
+            # Khai báo Tầng hầm / Bán hầm ngay cùng Số tầng (đồng bộ trực tiếp sang Phần ngầm, Bản vẽ & Bước 4–6)
+            bm_p1 = getattr(info, "basement", None)
+            if bm_p1 is not None:
+                with st.container(border=True):
+                    bm_en_old = bool(bm_p1.enabled)
+                    bm_en_new = st.checkbox(
+                        "✍️ Công trình có Tầng hầm / Bán hầm BTCT (hiển thị ngay trên Cao độ mặt đứng & Lưới mặt bằng)",
+                        value=bm_en_old,
+                        key=f"p1_proj_bm_enabled_{ver}",
+                    )
+                    if bm_en_new != bm_en_old:
+                        bm_p1.enabled = bool(bm_en_new)
+                        _invalidate_prelim_cache()
+                        st.session_state.layout_rev += 1
+                        st.rerun()
+
+                    if bm_p1.enabled:
+                        bm_modes = ["ban_ham", "ham_chim"]
+                        bm_mode_cur = bm_p1.mode if bm_p1.mode in bm_modes else "ban_ham"
+                        b1, b2, b3 = st.columns([1.25, 0.9, 0.9], gap="small")
+                        with b1:
+                            new_mode = st.selectbox(
+                                "✍️ Loại tầng hầm:",
+                                bm_modes,
+                                index=bm_modes.index(bm_mode_cur),
+                                format_func=lambda m: "Bán hầm (nổi 1 phần)" if m == "ban_ham" else "Tầng hầm chìm hoàn toàn",
+                                key=f"p1_proj_bm_mode_{ver}",
+                            )
+                        with b2:
+                            new_ch = float(
+                                st.number_input(
+                                    "✍️ Cao thông thủy (m)",
+                                    min_value=1.9,
+                                    max_value=4.0,
+                                    value=float(bm_p1.clear_height_m or 2.4),
+                                    step=0.1,
+                                    format="%.2f",
+                                    key=f"p1_proj_bm_ch_{ver}",
+                                )
+                            )
+                        with b3:
+                            if new_mode == "ham_chim":
+                                min_bur, max_bur = new_ch, 4.5
+                                def_bur = max(new_ch, float(bm_p1.buried_depth_m or new_ch))
+                            else:
+                                min_bur, max_bur = 0.8, new_ch
+                                def_bur = min(new_ch, max(0.8, float(bm_p1.buried_depth_m or 1.6)))
+                            new_bur = float(
+                                st.number_input(
+                                    "✍️ Sâu chôn đất (m)",
+                                    min_value=float(min_bur),
+                                    max_value=float(max(min_bur + 0.1, max_bur)),
+                                    value=float(min(max(min_bur, def_bur), max(min_bur + 0.1, max_bur))),
+                                    step=0.1,
+                                    format="%.2f",
+                                    key=f"p1_proj_bm_bd_{ver}_{new_mode}",
+                                )
+                            )
+
+                        b4, b5, b6 = st.columns([1.0, 1.0, 1.05], gap="small")
+                        with b4:
+                            w_opts = [200, 220, 250, 300, 350, 400]
+                            w_cur = int(bm_p1.wall_thick_mm or 250)
+                            if w_cur not in w_opts:
+                                w_cur = 250
+                            new_tw = int(
+                                st.selectbox("✍️ Dày vách hầm (mm)", w_opts, index=w_opts.index(w_cur), key=f"p1_proj_bm_tw_{ver}")
+                            )
+                        with b5:
+                            tb_opts = [250, 300, 350, 400, 450, 500]
+                            tb_cur = int(bm_p1.bottom_slab_mm or 300)
+                            if tb_cur not in tb_opts:
+                                tb_cur = 300
+                            new_tb = int(
+                                st.selectbox("✍️ Dày bản đáy (mm)", tb_opts, index=tb_opts.index(tb_cur), key=f"p1_proj_bm_tb_{ver}")
+                            )
+                        with b6:
+                            new_ramp = st.checkbox(
+                                "✍️ Có ram dốc xe xuống hầm",
+                                value=bool(bm_p1.has_ramp),
+                                key=f"p1_proj_bm_ramp_{ver}",
+                            )
+
+                        bm_changed = (
+                            new_mode != bm_p1.mode
+                            or abs(new_ch - float(bm_p1.clear_height_m or 2.4)) > 1e-4
+                            or abs(new_bur - float(bm_p1.buried_depth_m or 1.6)) > 1e-4
+                            or new_tw != int(bm_p1.wall_thick_mm or 250)
+                            or new_tb != int(bm_p1.bottom_slab_mm or 300)
+                            or bool(new_ramp) != bool(bm_p1.has_ramp)
+                        )
+                        bm_p1.mode = new_mode
+                        bm_p1.clear_height_m = round(new_ch, 2)
+                        bm_p1.buried_depth_m = round(new_bur, 2)
+                        bm_p1.wall_thick_mm = new_tw
+                        bm_p1.bottom_slab_mm = new_tb
+                        bm_p1.has_ramp = bool(new_ramp)
+
+                        above_p1 = 0.0 if new_mode == "ham_chim" else round(max(0.0, new_ch - new_bur), 2)
+                        st.caption(
+                            f"📌 Sàn hầm ở cos **-{new_ch:.2f} m** (đáy bản **-{new_ch + new_tb/1000.0:.2f} m**) • "
+                            f"Chôn đất **{new_bur:.2f} m**, nổi **+{above_p1:.2f} m** • "
+                            f"Thông số địa chất hầm / chống đẩy nổi tinh chỉnh tiếp ở mục **5. Phần ngầm**."
+                        )
+                        if bm_changed:
+                            _invalidate_prelim_cache()
+                            st.session_state.layout_rev += 1
+                            st.rerun()
 
             x_default = "; ".join(str(v) for v in info.grid.x_spans_m)
             y_default = "; ".join(str(v) for v in info.grid.y_spans_m)
@@ -544,6 +672,19 @@ def render() -> None:
             render_zone_header("Tổng hợp cao độ, diện tích sàn & số lượng dầm", "auto")
             summary_rows = []
             _neck_sum = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 2))
+            _bm_sum = getattr(info, "basement", None)
+            if _bm_sum is not None and bool(_bm_sum.enabled):
+                _bm_ch_s = float(_bm_sum.clear_height_m or 2.4)
+                _bm_tb_s = int(_bm_sum.bottom_slab_mm or 300) / 1000.0
+                _bm_lbl_s = "Bán hầm" if str(_bm_sum.mode) == "ban_ham" else "Tầng hầm"
+                summary_rows.append(
+                    {
+                        "🤖 Tầng / Mặt bằng": f"{_bm_lbl_s} (Vách {_bm_sum.wall_thick_mm} / Đáy {_bm_sum.bottom_slab_mm})",
+                        "🤖 Cao độ (m)": f"-{_bm_ch_s:.2f} → ±0.00 (đáy -{_bm_ch_s + _bm_tb_s:.2f})",
+                        "🤖 S sàn (m²)": f"{info.grid.footprint_area_m2:.2f}",
+                        "🤖 Số dầm": "Vách + Bản đáy",
+                    }
+                )
             if _neck_sum > 1e-4:
                 summary_rows.append(
                     {

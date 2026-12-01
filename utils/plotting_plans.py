@@ -483,6 +483,56 @@ def plot_master_grid_plan(
         layer="below",
     )
 
+    # Nếu công trình có Tầng hầm / Bán hầm: thể hiện chu vi vách hầm BTCT + ram dốc trên lưới mặt bằng
+    bm_cfg = getattr(info, "basement", None)
+    has_bm = bool(bm_cfg is not None and getattr(bm_cfg, "enabled", False))
+    if has_bm:
+        tw_m = max(0.20, float(getattr(bm_cfg, "wall_thick_mm", 250) or 250) / 1000.0)
+        tb_mm = int(getattr(bm_cfg, "bottom_slab_mm", 300) or 300)
+        ch_m = float(getattr(bm_cfg, "clear_height_m", 2.4) or 2.4)
+        bur_m = float(getattr(bm_cfg, "buried_depth_m", 1.6) or 1.6)
+        bm_line_c = "#A855F7" if dark_bg else "#7E22CE"
+        bm_fill_c = "rgba(168, 85, 247, 0.14)" if dark_bg else "rgba(147, 51, 234, 0.10)"
+        fig.add_shape(
+            type="rect",
+            x0=-tw_m, y0=-tw_m, x1=max_x + tw_m, y1=max_y + tw_m,
+            line=dict(color=bm_line_c, width=2.2),
+            fillcolor=bm_fill_c,
+            layer="below",
+        )
+        fig.add_shape(
+            type="rect",
+            x0=0.0, y0=0.0, x1=max_x, y1=max_y,
+            line=dict(color=bm_line_c, width=1.1, dash="dot"),
+            fillcolor="rgba(0,0,0,0)",
+            layer="below",
+        )
+        bm_name_p = "BÁN HẦM" if str(getattr(bm_cfg, "mode", "ban_ham")) == "ban_ham" else "TẦNG HẦM"
+        fig.add_annotation(
+            x=0.5 * max_x,
+            y=max_y + tw_m + pad * 0.22,
+            text=f"<b>[{bm_name_p} BTCT]</b> Vách {int(round(tw_m*1000))}mm • Đáy {tb_mm}mm • Cos -{ch_m:.2f}m (chôn -{bur_m:.2f}m)",
+            showarrow=False,
+            font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=bm_line_c),
+        )
+        if bool(getattr(bm_cfg, "has_ramp", False)):
+            rw_m = min(max_x * 0.65, max(1.8, float(getattr(bm_cfg, "ramp_width_m", 2.8) or 2.8)))
+            rl_m = min(max_y * 0.45, max(2.2, float(getattr(bm_cfg, "ramp_length_m", 5.5) or 5.5)))
+            fig.add_shape(
+                type="rect",
+                x0=0.08, y0=0.08, x1=0.08 + rw_m, y1=0.08 + rl_m,
+                line=dict(color=bm_line_c, width=1.2, dash="dash"),
+                fillcolor="rgba(168, 85, 247, 0.16)" if dark_bg else "rgba(126, 34, 206, 0.12)",
+                layer="below",
+            )
+            fig.add_annotation(
+                x=0.08 + 0.5 * rw_m,
+                y=0.08 + 0.5 * rl_m,
+                text="⬇ RAM DỐC HẦM",
+                showarrow=False,
+                font=dict(family="Consolas, Arial, sans-serif", size=8.5, color=bm_line_c),
+            )
+
     # Trace 1/2: Đường trục X & Y nét chấm gạch AutoCAD; vòng tròn trục vẽ bằng SVG shape
     gx: List[float | None] = []
     gy: List[float | None] = []
@@ -573,7 +623,13 @@ def plot_master_grid_plan(
     if dim_path:
         fig.add_shape(type="path", path=dim_path, line=dict(color=dim_c, width=0.95))
 
-    title_str = f"Hệ Lưới trục Chuẩn CAD ({int(round(max_x * 1000))} × {int(round(max_y * 1000))} mm = {info.grid.footprint_area_m2} m²)"
+    bm_ttl = (
+        f" • Có {'Bán hầm' if str(getattr(bm_cfg, 'mode', 'ban_ham')) == 'ban_ham' else 'Tầng hầm'} "
+        f"(Vách {int(getattr(bm_cfg, 'wall_thick_mm', 250))}mm)"
+        if has_bm
+        else ""
+    )
+    title_str = f"Hệ Lưới trục Chuẩn CAD ({int(round(max_x * 1000))} × {int(round(max_y * 1000))} mm = {info.grid.footprint_area_m2} m²{bm_ttl})"
     apply_high_contrast_theme(
         fig,
         title_str,
@@ -1200,11 +1256,28 @@ def plot_master_grid_elevation(
     max_h = max(h_coords[-1], 1.0) if h_coords else 4.5
     neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 3))
 
+    bm_cfg = getattr(info, "basement", None)
+    has_bm = bool(bm_cfg is not None and getattr(bm_cfg, "enabled", False))
+    bm_ch_m = max(1.8, float(getattr(bm_cfg, "clear_height_m", 2.4) or 2.4)) if has_bm else 0.0
+    bm_tb_m = max(0.20, float(getattr(bm_cfg, "bottom_slab_mm", 300) or 300) / 1000.0) if has_bm else 0.0
+    bm_tw_m = max(0.20, float(getattr(bm_cfg, "wall_thick_mm", 250) or 250) / 1000.0) if has_bm else 0.0
+    bm_mode = str(getattr(bm_cfg, "mode", "ban_ham") or "ban_ham") if has_bm else "ban_ham"
+    bm_bur_m = (
+        max(bm_ch_m, float(getattr(bm_cfg, "buried_depth_m", bm_ch_m) or bm_ch_m))
+        if (has_bm and bm_mode == "ham_chim")
+        else (min(bm_ch_m, max(0.8, float(getattr(bm_cfg, "buried_depth_m", 1.6) or 1.6))) if has_bm else 0.0)
+    )
+    bm_above_m = round(max(0.0, bm_ch_m - bm_bur_m), 3) if (has_bm and bm_mode == "ban_ham") else 0.0
+    z_bm_flr = -round(bm_ch_m, 3)
+    z_bm_bot = -round(bm_ch_m + bm_tb_m, 3)
+
     z_levels: List[float] = [0.0]
     for st_cfg in info.stories:
         z_levels.append(round(z_levels[-1] + float(st_cfg.height_m), 3))
     max_z = z_levels[-1]
     min_z = -neck_h_m if neck_h_m > 1e-4 else 0.0
+    if has_bm:
+        min_z = min(min_z, z_bm_bot)
     total_z = max(max_z - min_z, 1.0)
 
     span_ref = max(max_h, total_z, 3.0)
@@ -1263,7 +1336,58 @@ def plot_master_grid_elevation(
     first_st_name = info.stories[0].name if info.stories else "Tầng 1"
     level_specs: List[Tuple[float, str, str, str, float, str]] = []
     # Tuple: (z_m, cos_txt, short_name, line_color, line_width, hover_text)
-    if neck_h_m > 1e-4:
+    bm_line_c = "#C084FC" if dark_bg else "#7E22CE"
+    bm_ground_c = "#F59E0B" if dark_bg else "#B45309"
+    if has_bm:
+        bm_name_el = "Bán hầm" if bm_mode == "ban_ham" else "Tầng hầm"
+        # Vẽ khung vách 2 biên & bản đáy tầng hầm trên mặt đứng cao độ
+        bm_fill = "rgba(168, 85, 247, 0.14)" if dark_bg else "rgba(147, 51, 234, 0.09)"
+        bm_wall_fill = "rgba(192, 132, 252, 0.34)" if dark_bg else "rgba(126, 34, 206, 0.22)"
+        fig.add_shape(
+            type="rect",
+            x0=0.0, y0=z_bm_flr, x1=max_x_ref if False else max_h, y1=0.0,
+            line=dict(color=bm_line_c, width=1.2, dash="dot"),
+            fillcolor=bm_fill,
+            layer="below",
+        )
+        # Hai vách chắn đất biên trái / phải + bản đáy chống thấm
+        fig.add_shape(type="rect", x0=-bm_tw_m, y0=z_bm_flr, x1=0.0, y1=0.0, line=dict(color=bm_line_c, width=1.4), fillcolor=bm_wall_fill, layer="below")
+        fig.add_shape(type="rect", x0=max_h, y0=z_bm_flr, x1=max_h + bm_tw_m, y1=0.0, line=dict(color=bm_line_c, width=1.4), fillcolor=bm_wall_fill, layer="below")
+        fig.add_shape(type="rect", x0=-bm_tw_m, y0=z_bm_bot, x1=max_h + bm_tw_m, y1=z_bm_flr, line=dict(color=bm_line_c, width=1.5), fillcolor=bm_wall_fill, layer="below")
+
+        level_specs.append(
+            (
+                z_bm_bot,
+                f"{z_bm_bot:.2f}",
+                f"Đáy Bản {bm_name_el}",
+                bm_line_c,
+                1.25,
+                f"Đáy Bản chống thấm {bm_name_el} | Dày {int(round(bm_tb_m*1000))} mm | Cao độ: {z_bm_bot:.2f} m",
+            )
+        )
+        level_specs.append(
+            (
+                z_bm_flr,
+                f"{z_bm_flr:.2f}",
+                f"Sàn {bm_name_el}",
+                bm_line_c,
+                1.45,
+                f"Mặt sàn {bm_name_el} | Cao thông thủy H = {bm_ch_m:.2f} m | Chôn đất {bm_bur_m:.2f} m | Cao độ: {z_bm_flr:.2f} m",
+            )
+        )
+        if bm_mode == "ban_ham" and bm_above_m > 0.05:
+            z_gnd = -bm_above_m
+            level_specs.append(
+                (
+                    z_gnd,
+                    f"{z_gnd:.2f}",
+                    "Mặt đất TN",
+                    bm_ground_c,
+                    1.15,
+                    f"Mặt đất tự nhiên ngoài nhà | Bán hầm nổi +{bm_above_m:.2f} m, chôn sâu {bm_bur_m:.2f} m",
+                )
+            )
+    if neck_h_m > 1e-4 and (not has_bm or abs(neck_h_m - bm_ch_m) > 0.15):
         level_specs.append(
             (
                 -neck_h_m,
@@ -1346,7 +1470,16 @@ def plot_master_grid_elevation(
         fig.add_shape(type="path", path=tri_path, line=dict(color=datum_line_c, width=1.15))
 
     # Nhãn tên từng tầng nằm nhẹ ở tâm khoảng tầng để dễ đối chiếu trực quan
-    if neck_h_m > 1e-4:
+    if has_bm:
+        bm_name_b = "Bán hầm" if bm_mode == "ban_ham" else "Tầng hầm"
+        fig.add_annotation(
+            x=0.5 * max_h,
+            y=0.5 * z_bm_flr,
+            text=f"<b>{bm_name_b}</b> (H = {int(round(bm_ch_m * 1000))} • Chôn {int(round(bm_bur_m * 1000))} • Vách {int(round(bm_tw_m * 1000))})",
+            showarrow=False,
+            font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=bm_line_c),
+        )
+    elif neck_h_m > 1e-4:
         fig.add_annotation(
             x=0.5 * max_h,
             y=-0.5 * neck_h_m,
@@ -1390,7 +1523,12 @@ def plot_master_grid_elevation(
 
     x_dim1 = max_h + pad * 0.56
     x_dim2 = max_h + pad * 0.98
-    all_z_dim = ([-neck_h_m] if neck_h_m > 1e-4 else []) + z_levels
+    neg_z_dim: List[float] = []
+    if has_bm:
+        neg_z_dim.extend([z_bm_bot, z_bm_flr])
+    elif neck_h_m > 1e-4:
+        neg_z_dim.append(-neck_h_m)
+    all_z_dim = sorted(set(neg_z_dim)) + z_levels
     for j in range(len(all_z_dim) - 1):
         _append_cad_dim_v(dim_x, dim_y, fig, all_z_dim[j], all_z_dim[j + 1], x_dim1, max_h + 0.08, tick, dim_c, font_size=9.2)
     if len(z_levels) > 2:
@@ -1400,10 +1538,15 @@ def plot_master_grid_elevation(
     if dim_path:
         fig.add_shape(type="path", path=dim_path, line=dict(color=dim_c, width=0.95))
 
-    neck_lbl = f" • Cổ móng {int(round(neck_h_m * 1000))} mm" if neck_h_m > 1e-4 else ""
+    bm_el_lbl = (
+        f" • {'Bán hầm' if bm_mode == 'ban_ham' else 'Tầng hầm'} {int(round(bm_ch_m * 1000))} mm"
+        if has_bm
+        else ""
+    )
+    neck_lbl = f" • Cổ móng {int(round(neck_h_m * 1000))} mm" if (neck_h_m > 1e-4 and not has_bm) else ""
     title_str = (
         f"Lưới Cao độ Mặt đứng — {dir_title} "
-        f"({info.num_stories} tầng, H = {int(round(max_z * 1000))} mm{neck_lbl})"
+        f"({info.num_stories} tầng, H = {int(round(max_z * 1000))} mm{bm_el_lbl}{neck_lbl})"
     )
     apply_high_contrast_theme(
         fig,
