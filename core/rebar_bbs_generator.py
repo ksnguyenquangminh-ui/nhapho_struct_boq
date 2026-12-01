@@ -846,8 +846,12 @@ def generate_project_bbs_items(
         d_ts, s_ts = _resolve_mesh(ts, 10, 150)
         d_tl, s_tl = _resolve_mesh(tl_s, 10, 200)
 
+        area_sl_m2 = max(1e-6, (lx_mm / 1000.0) * (ly_mm / 1000.0))
+        unsub_v_m2 = float(sl.get("unsubtracted_void_m2", 0.0) or 0.0)
+        net_ratio = max(0.15, (area_sl_m2 - unsub_v_m2) / area_sl_m2) if unsub_v_m2 > 1e-6 else 1.0
+
         # Thép dưới lớp 1 (phương ngắn)
-        n_bs = int(math.ceil(l_long / max(80, s_bs))) + 1
+        n_bs = max(2, int(round((int(math.ceil(l_long / max(80, s_bs))) + 1) * net_ratio)))
         _add(
             "Bản sàn",
             f"{pid} ({st_name})",
@@ -862,7 +866,7 @@ def generate_project_bbs_items(
         )
 
         # Thép dưới lớp 2 (phương dài)
-        n_bl = int(math.ceil(l_short / max(80, s_bl))) + 1
+        n_bl = max(2, int(round((int(math.ceil(l_short / max(80, s_bl))) + 1) * net_ratio)))
         _add(
             "Bản sàn",
             f"{pid} ({st_name})",
@@ -908,7 +912,7 @@ def generate_project_bbs_items(
         else:
             # Thép mũ gối phương ngắn (2 biên dọc cạnh dài, vươn L/4 + neo 250mm)
             cap_s = max(800, int(round(l_short / 4.0)) + 250)
-            n_ts = 2 * (int(math.ceil(l_long / max(80, s_ts))) + 1)
+            n_ts = max(2, int(round(2 * (int(math.ceil(l_long / max(80, s_ts))) + 1) * net_ratio)))
             _add(
                 "Bản sàn",
                 f"{pid} ({st_name})",
@@ -924,7 +928,7 @@ def generate_project_bbs_items(
 
             # Thép mũ gối phương dài (2 biên dọc cạnh ngắn)
             cap_l = max(800, int(round(l_short / 4.0)) + 250)
-            n_tl = 2 * (int(math.ceil(l_short / max(80, s_tl))) + 1)
+            n_tl = max(2, int(round(2 * (int(math.ceil(l_short / max(80, s_tl))) + 1) * net_ratio)))
             _add(
                 "Bản sàn",
                 f"{pid} ({st_name})",
@@ -933,6 +937,23 @@ def generate_project_bbs_items(
                 "U_TOP_CAP",
                 {"a": cap_l, "b": leg_h, "c": leg_h},
                 n_tl,
+                1,
+                src,
+                g_slab,
+            )
+
+        # Thép gia cường mép lỗ mở cầu thang (2Ø12 mỗi mép cắt sàn, neo 40d = 480mm mỗi đầu)
+        for fe in (sl.get("opening_free_edges") or []):
+            len_gc_mm = max(800, int(round((float(fe.get("length_m", 1.0) or 1.0) + 0.96) * 1000)))
+            side_lbl = str(fe.get("side", "") or "").strip()
+            _add(
+                "Bản sàn",
+                f"{pid} ({st_name})",
+                f"Thép gia cường mép lỗ thang {side_lbl} (2Ø12)".replace("  ", " "),
+                12,
+                "STRAIGHT",
+                {"a": len_gc_mm},
+                2,
                 1,
                 src,
                 g_slab,

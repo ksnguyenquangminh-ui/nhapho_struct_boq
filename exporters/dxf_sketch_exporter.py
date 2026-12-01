@@ -1058,11 +1058,14 @@ def _draw_slab_rebar_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo, resu
             y0, y1 = y_coords[iy], y_coords[iy + 1]
             _add_rect(msp, x0, y0, x1, y1, "CONCRETE")
             mode = info.get_bay_mode(story, ix, iy) if story else "Sàn chính"
-            if mode in ("Trống", "Cầu thang"):
+            sw_geom = info.analyze_bay_stairwell_geometry(s_idx, ix, iy) if story else {"is_full_opening": mode in ("Trống", "Cầu thang"), "sw_rect": None, "rem_rect": None, "free_edges": []}
+            if sw_geom["is_full_opening"] or mode in ("Trống", "Cầu thang"):
                 msp.add_line((x0, y0), (x1, y1), dxfattribs={"layer": "STAIR"})
                 msp.add_line((x0, y1), (x1, y0), dxfattribs={"layer": "STAIR"})
-                _add_label(msp, mode.upper(), 0.5 * (x0 + x1), 0.5 * (y0 + y1), height=130.0, layer="STAIR")
+                lbl_op = "CAU THANG" if (mode == "Cầu thang" or sw_geom.get("sw_rect") is not None) else mode.upper()
+                _add_label(msp, lbl_op, 0.5 * (x0 + x1), 0.5 * (y0 + y1), height=130.0, layer="STAIR")
                 continue
+
             if mode == "Sân thượng":
                 roof_c += 1
                 pid = make_slab_panel_id(mode, roof_c)
@@ -1073,23 +1076,57 @@ def _draw_slab_rebar_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo, resu
             bx_lbl = rec["bot_short"]["label"] if rec else "D10a150"
             by_lbl = rec["bot_long"]["label"] if rec else "D10a200"
             tx_lbl = rec["top_short"]["label"] if rec else "D10a150"
-            h_s = int(rec.get("h_mm", info.preliminary.slab_h_mm)) if rec else int(info.preliminary.slab_h_mm)
+            h_s = int(rec.get("thickness_mm", rec.get("h_mm", info.preliminary.slab_h_mm))) if rec else int(info.preliminary.slab_h_mm)
 
-            cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
-            lx_mm, ly_mm = x1 - x0, y1 - y0
-            # Thanh lớp dưới phương X & Y (với mỏ 135° / vạch đầu)
-            msp.add_line((x0 + 180.0, cy - 160.0), (x1 - 180.0, cy - 160.0), dxfattribs={"layer": "SLAB_REBAR"})
-            msp.add_line((cx - 160.0, y0 + 180.0), (cx - 160.0, y1 - 180.0), dxfattribs={"layer": "SLAB_REBAR"})
-            # Mũ gối lớp trên L/4 (2 biên X & 2 biên Y)
+            # Vẽ lỗ cầu thang bán phần & thanh gia cường mép 2D12 nếu có
+            sw_rect = sw_geom.get("sw_rect")
+            sx0, sy0, sx1, sy1 = x0, y0, x1, y1
+            if sw_rect is not None:
+                rx0 = ox + round(sw_rect[0] * 1000.0, 1)
+                ry0 = oy + round(sw_rect[1] * 1000.0, 1)
+                rx1 = ox + round(sw_rect[2] * 1000.0, 1)
+                ry1 = oy + round(sw_rect[3] * 1000.0, 1)
+                _add_rect(msp, rx0, ry0, rx1, ry1, "STAIR")
+                msp.add_line((rx0, ry0), (rx1, ry1), dxfattribs={"layer": "STAIR"})
+                msp.add_line((rx0, ry1), (rx1, ry0), dxfattribs={"layer": "STAIR"})
+                _add_label(msp, "O THANG (GC 2D12)", 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1), height=100.0, layer="STAIR")
+                for fe in sw_geom.get("free_edges") or []:
+                    if fe["orientation"] == "Y":
+                        gx = ox + round((fe["x0"] + 0.07 * float(fe["outward_dir"])) * 1000.0, 1)
+                        gy0 = max(oy, oy + round((fe["y0"] - 0.45) * 1000.0, 1))
+                        gy1 = min(max_y, oy + round((fe["y1"] + 0.45) * 1000.0, 1))
+                        msp.add_line((gx, gy0), (gx, gy1), dxfattribs={"layer": "REBAR_EXTRA"})
+                    else:
+                        gy = oy + round((fe["y0"] + 0.07 * float(fe["outward_dir"])) * 1000.0, 1)
+                        gx0 = max(ox, ox + round((fe["x0"] - 0.45) * 1000.0, 1))
+                        gx1 = min(max_x, ox + round((fe["x1"] + 0.45) * 1000.0, 1))
+                        msp.add_line((gx0, gy), (gx1, gy), dxfattribs={"layer": "REBAR_EXTRA"})
+                rem_r = sw_geom.get("rem_rect")
+                if rem_r is not None:
+                    sx0 = ox + round(rem_r[0] * 1000.0, 1)
+                    sy0 = oy + round(rem_r[1] * 1000.0, 1)
+                    sx1 = ox + round(rem_r[2] * 1000.0, 1)
+                    sy1 = oy + round(rem_r[3] * 1000.0, 1)
+
+            cx, cy = 0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1)
+            lx_mm, ly_mm = max(400.0, sx1 - sx0), max(400.0, sy1 - sy0)
+            # Thanh lớp dưới phương X & Y vẽ gọn trong vùng bản sàn còn lại
+            msp.add_line((sx0 + min(180.0, 0.12 * lx_mm), cy - 160.0), (sx1 - min(180.0, 0.12 * lx_mm), cy - 160.0), dxfattribs={"layer": "SLAB_REBAR"})
+            msp.add_line((cx - 160.0, sy0 + min(180.0, 0.12 * ly_mm)), (cx - 160.0, sy1 - min(180.0, 0.12 * ly_mm)), dxfattribs={"layer": "SLAB_REBAR"})
+            # Mũ gối lớp trên L/4 (chỉ đặt tại các biên bản sàn không tiếp giáp lỗ mở)
             cap_x, cap_y = lx_mm * 0.25, ly_mm * 0.25
-            msp.add_lwpolyline([(x0, cy + 200.0), (x0 + cap_x, cy + 200.0), (x0 + cap_x, cy + 120.0)], dxfattribs={"layer": "REBAR_EXTRA"})
-            msp.add_lwpolyline([(x1, cy + 200.0), (x1 - cap_x, cy + 200.0), (x1 - cap_x, cy + 120.0)], dxfattribs={"layer": "REBAR_EXTRA"})
-            msp.add_lwpolyline([(cx + 220.0, y0), (cx + 220.0, y0 + cap_y), (cx + 140.0, y0 + cap_y)], dxfattribs={"layer": "REBAR_EXTRA"})
-            msp.add_lwpolyline([(cx + 220.0, y1), (cx + 220.0, y1 - cap_y), (cx + 140.0, y1 - cap_y)], dxfattribs={"layer": "REBAR_EXTRA"})
+            if abs(sx0 - x0) <= 50.0:
+                msp.add_lwpolyline([(sx0, cy + 200.0), (sx0 + cap_x, cy + 200.0), (sx0 + cap_x, cy + 120.0)], dxfattribs={"layer": "REBAR_EXTRA"})
+            if abs(sx1 - x1) <= 50.0:
+                msp.add_lwpolyline([(sx1, cy + 200.0), (sx1 - cap_x, cy + 200.0), (sx1 - cap_x, cy + 120.0)], dxfattribs={"layer": "REBAR_EXTRA"})
+            if abs(sy0 - y0) <= 50.0:
+                msp.add_lwpolyline([(cx + 220.0, sy0), (cx + 220.0, sy0 + cap_y), (cx + 140.0, sy0 + cap_y)], dxfattribs={"layer": "REBAR_EXTRA"})
+            if abs(sy1 - y1) <= 50.0:
+                msp.add_lwpolyline([(cx + 220.0, sy1), (cx + 220.0, sy1 - cap_y), (cx + 140.0, sy1 - cap_y)], dxfattribs={"layer": "REBAR_EXTRA"})
 
-            _add_label(msp, f"{pid} (h={h_s})", cx, cy + 40.0, height=120.0, layer="TITLE")
-            _add_label(msp, f"Duoi: {bx_lbl} / {by_lbl}", cx, cy - 280.0, height=95.0, layer="SLAB_REBAR")
-            _add_label(msp, f"Mu L/4: {tx_lbl}", cx, cy + 320.0, height=90.0, layer="REBAR_EXTRA")
+            _add_label(msp, f"{pid} (h={h_s})", cx, cy + 40.0, height=110.0, layer="TITLE")
+            _add_label(msp, f"Duoi: {bx_lbl} / {by_lbl}", cx, cy - 280.0, height=85.0, layer="SLAB_REBAR")
+            _add_label(msp, f"Mu L/4: {tx_lbl}", cx, cy + 320.0, height=85.0, layer="REBAR_EXTRA")
 
     for i in range(len(info.grid.x_spans_m)):
         _add_dim_h(msp, x_coords[i], x_coords[i + 1], oy - 550.0, oy - 120.0, tick=65.0, txt_h=120.0)

@@ -409,23 +409,34 @@ def get_story_slabs_detailed(
     for ix, lx in enumerate(info.grid.x_spans_m):
         for iy, ly in enumerate(info.grid.y_spans_m):
             mode = info.get_bay_mode(story, ix, iy)
-            sw_full_here = (
-                s_idx >= 0
-                and info.is_stairwell_on_story(s_idx)
-                and bool(info.stairwell.full_bay)
-                and info.stairwell.bay_ix == ix
-                and info.stairwell.bay_iy == iy
+            sw_geom = (
+                info.analyze_bay_stairwell_geometry(s_idx, ix, iy)
+                if s_idx >= 0
+                else {
+                    "is_full_opening": mode in ("Trống", "Cầu thang"),
+                    "design_lx_m": float(lx),
+                    "design_ly_m": float(ly),
+                    "sw_area_m2": 0.0,
+                    "opening_deducted_in_dims": False,
+                    "unsubtracted_void_m2": 0.0,
+                    "free_edges": [],
+                }
             )
-            if mode in ("Trống", "Cầu thang") or sw_full_here:
+            if sw_geom["is_full_opening"] or mode in ("Trống", "Cầu thang"):
                 continue
             panels.append(
                 {
                     "panel_id": f"Bay-{ix}-{iy}",
+                    "bay_key": f"{ix}-{iy}",
                     "story_name": story.name,
-                    "lx_m": float(lx),
-                    "ly_m": float(ly),
+                    "lx_m": round(float(sw_geom["design_lx_m"]), 3),
+                    "ly_m": round(float(sw_geom["design_ly_m"]), 3),
                     "thickness_mm": info.get_bay_thickness_mm(story, ix, iy),
                     "edge_condition": "4_ngam",
+                    "stair_opening_area_m2": round(float(sw_geom["sw_area_m2"]), 3),
+                    "opening_deducted_in_dims": bool(sw_geom["opening_deducted_in_dims"]),
+                    "unsubtracted_void_m2": round(float(sw_geom["unsubtracted_void_m2"]), 3),
+                    "opening_free_edges": list(sw_geom["free_edges"]),
                 }
             )
     if story.front_cantilever_m > 0:
@@ -451,6 +462,66 @@ def get_story_slabs_detailed(
             }
         )
     return panels, False
+
+
+def get_story_slab_unsubtracted_void_details(
+    info: ProjectInfo,
+    story: StoryConfig,
+    s_idx: int,
+    slabs_st: List[Dict[str, Any]],
+) -> Tuple[float, float, float]:
+    """
+    Trả về (unsubtracted_void_area_m2, unsubtracted_void_vol_m3, total_stair_void_m2)
+    đảm bảo CHỐNG TRỪ KÉP giữa Bước 4 và BOQ Bê tông/Ván khuôn:
+    - Nếu kích thước lx_m×ly_m của ô sàn đã trừ lỗ thang (opening_deducted_in_dims=True),
+      unsubtracted_void_area_m2 = 0.0 (chỉ giữ total_stair_void_m2 để hiển thị ghi chú).
+    - Nếu lỗ thang khoét góc (chưa trừ vào lx_m×ly_m) hoặc dữ liệu cũ, trừ đúng phần chưa trừ
+      với đúng chiều dày h_s của ô sàn chứa lỗ thang.
+    """
+    if not slabs_st or s_idx < 0 or s_idx >= len(info.stories):
+        return 0.0, 0.0, 0.0
+
+    has_meta = any("opening_deducted_in_dims" in p or "unsubtracted_void_m2" in p for p in slabs_st)
+    if has_meta:
+        void_area = 0.0
+        void_vol = 0.0
+        tot_sw = 0.0
+        for p in slabs_st:
+            tot_sw += float(p.get("stair_opening_area_m2", 0.0) or 0.0)
+            uv = float(p.get("unsubtracted_void_m2", 0.0) or 0.0)
+            if uv > 1e-6:
+                void_area += uv
+                void_vol += uv * (float(p.get("thickness_mm", info.preliminary.slab_h_mm)) / 1000.0)
+        return round(void_area, 4), round(void_vol, 5), round(tot_sw, 4)
+
+    # Fallback tương thích ngược cho dữ liệu slab_results cũ không có metadata lỗ mở
+    if info.is_stairwell_on_story(s_idx) and not info.stairwell.full_bay:
+        sw_g = info.analyze_bay_stairwell_geometry(s_idx, info.stairwell.bay_ix, info.stairwell.bay_iy)
+        sw_area = float(sw_g["sw_area_m2"])
+        if sw_area > 1e-6 and not sw_g["is_full_opening"]:
+            h_bay_m = info.get_bay_thickness_mm(story, info.stairwell.bay_ix, info.stairwell.bay_iy) / 1000.0
+            return round(sw_area, 4), round(sw_area * h_bay_m, 5), round(sw_area, 4)
+    return 0.0, 0.0, 0.0
+
+
+def get_story_slab_opening_free_edges(
+    info: ProjectInfo,
+    story: StoryConfig,
+    s_idx: int,
+) -> List[Dict[str, Any]]:
+    """Trả về danh sách các mép lỗ mở cầu thang cắt qua bản sàn cần gia cường 2Ø12 tại tầng s_idx."""
+    if s_idx < 0 or s_idx >= len(info.stories):
+        return []
+    edges: List[Dict[str, Any]] = []
+    for ix in range(len(info.grid.x_spans_m)):
+        for iy in range(len(info.grid.y_spans_m)):
+            sw_g = info.analyze_bay_stairwell_geometry(s_idx, ix, iy)
+            if not sw_g["is_full_opening"] and sw_g["free_edges"]:
+                for fe in sw_g["free_edges"]:
+                    item = dict(fe)
+                    item["bay_key"] = f"{ix}-{iy}"
+                    edges.append(item)
+    return edges
 
 
 def get_tie_beam_lengths(

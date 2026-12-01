@@ -235,15 +235,20 @@ def calc_concrete_boq(
                 for p in slabs_st
             )
             slab_area_gross = sum(float(p["lx_m"]) * float(p["ly_m"]) for p in slabs_st)
-            sw_void_m2 = 0.0
-            if info.is_stairwell_on_story(s_idx) and not info.stairwell.full_bay:
-                sw_r = info.get_stairwell_rect_in_bay(s_idx, info.stairwell.bay_ix, info.stairwell.bay_iy)
-                if sw_r is not None:
-                    sw_void_m2 = max(0.0, (sw_r[2] - sw_r[0]) * (sw_r[3] - sw_r[1]))
-            v_slab_net = max(0.0, v_slab_gross - (col_footprint_m2 + sw_void_m2) * h_slab_avg_m)
+            from core.boq import get_story_slab_unsubtracted_void_details
+
+            unsub_void_m2, unsub_void_m3, tot_sw_void_m2 = get_story_slab_unsubtracted_void_details(
+                info, story, s_idx, slabs_st
+            )
+            v_slab_net = max(0.0, v_slab_gross - col_footprint_m2 * h_slab_avg_m - unsub_void_m3)
             src_txt = "thiết kế Bước 4" if slab_from_des else "mặt bằng Tab 1 (trừ ô Trống + gồm BC)"
+            sw_txt = (
+                f" - đã trừ lỗ thang {tot_sw_void_m2:.2f}m²"
+                if tot_sw_void_m2 > 1e-4
+                else ""
+            )
             slab_note = (
-                f"{len(slabs_st)} ô ({src_txt}, S={slab_area_gross:.1f}m²) "
+                f"{len(slabs_st)} ô ({src_txt}, S_tịnh={max(0.0, slab_area_gross - unsub_void_m2):.1f}m²{sw_txt}) "
                 f"- trừ giao {len(cols_st)} cột ({col_footprint_m2:.2f}m²)"
             )
         else:

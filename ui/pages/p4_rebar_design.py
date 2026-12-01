@@ -239,6 +239,22 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         d_sl["full_panel_id"] = f"{d_sl['panel_id']}-{s_tag}" if s_tag and not d_sl["panel_id"].endswith(f"-{s_tag}") else d_sl["panel_id"]
         d_sl["finishing_preset"] = preset_lbl
         d_sl["partition_extra_gk_kN_m2"] = round(extra_part_gk + extra_dead_gk, 2)
+        if mapped is not None:
+            s_idx_m, b_key_m, eff_area_m = mapped
+            d_sl["bay_key"] = b_key_m
+            d_sl["net_area_m2"] = round(float(eff_area_m), 3)
+            if "-" in str(b_key_m) and not str(b_key_m).startswith("BC"):
+                try:
+                    _ix_m, _iy_m = [int(v) for v in str(b_key_m).split("-", 1)]
+                    _sw_g = info.analyze_bay_stairwell_geometry(s_idx_m, _ix_m, _iy_m)
+                    d_sl["stair_opening_area_m2"] = round(float(_sw_g["sw_area_m2"]), 3)
+                    d_sl["opening_deducted_in_dims"] = bool(_sw_g["opening_deducted_in_dims"])
+                    d_sl["unsubtracted_void_m2"] = round(float(_sw_g["unsubtracted_void_m2"]), 3)
+                    if _sw_g["sw_rect"] is not None:
+                        d_sl["stair_opening_rect_m"] = [round(float(v), 3) for v in _sw_g["sw_rect"]]
+                        d_sl["opening_free_edges"] = list(_sw_g["free_edges"])
+                except Exception:
+                    pass
         computed_slabs.append(d_sl)
 
     results.slab_results = computed_slabs

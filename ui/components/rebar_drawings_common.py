@@ -285,18 +285,18 @@ def _extract_slab_panels_map(
     for ix, lx in enumerate(x_spans):
         for iy, ly in enumerate(y_spans):
             mode = info.get_bay_mode(story, ix, iy)
-            sw_rect = info.get_stairwell_rect_in_bay(s_idx, ix, iy)
-            sw_area = (
-                max(0.0, (sw_rect[2] - sw_rect[0]) * (sw_rect[3] - sw_rect[1]))
-                if sw_rect is not None
-                else 0.0
-            )
-            rem_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, float(lx) * float(ly) - sw_area)
-            if rem_area <= 1e-6:
+            sw_geom = info.analyze_bay_stairwell_geometry(s_idx, ix, iy)
+            sw_rect = sw_geom["sw_rect"]
+            if sw_geom["is_full_opening"] or float(sw_geom["net_area_m2"]) <= 1e-6:
                 bay_map[(ix, iy)] = {
                     "has_slab": False,
                     "mode": mode,
                     "sw_rect": sw_rect,
+                    "rem_rect": None,
+                    "is_strip_cut": False,
+                    "free_edges": [],
+                    "design_lx_m": 0.0,
+                    "design_ly_m": 0.0,
                     "panel_id": "",
                     "h_mm": 0,
                 }
@@ -315,11 +315,18 @@ def _extract_slab_panels_map(
             ts_lbl = rec["top_short"]["label"] if rec else "Ø10a150"
             tl_lbl = rec["top_long"]["label"] if rec else "Ø10a200"
             h_s = int(rec["thickness_mm"]) if rec else int(info.get_bay_thickness_mm(story, ix, iy))
-            x_is_short = float(lx) <= float(ly)
+            des_lx = float(rec.get("lx_m", sw_geom["design_lx_m"])) if rec else float(sw_geom["design_lx_m"])
+            des_ly = float(rec.get("ly_m", sw_geom["design_ly_m"])) if rec else float(sw_geom["design_ly_m"])
+            x_is_short = des_lx <= des_ly
             bay_map[(ix, iy)] = {
                 "has_slab": True,
                 "mode": mode,
                 "sw_rect": sw_rect,
+                "rem_rect": sw_geom["rem_rect"],
+                "is_strip_cut": bool(sw_geom["is_strip_cut"]),
+                "free_edges": list(sw_geom["free_edges"]),
+                "design_lx_m": des_lx,
+                "design_ly_m": des_ly,
                 "panel_id": pid,
                 "h_mm": h_s,
                 "x_is_short": x_is_short,

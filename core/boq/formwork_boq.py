@@ -217,12 +217,12 @@ def calc_formwork_boq(
         # 3.3 Ván khuôn Đáy sàn & Ban công (trừ ô Trống, trừ diện tích đáy dầm & cột thực tế)
         col_footprint_m2 = sum((c["b_mm"] / 1000.0) * (c["h_mm"] / 1000.0) for c in cols_st)
         area_gross = sum(float(p["lx_m"]) * float(p["ly_m"]) for p in slabs_st)
-        sw_void_m2 = 0.0
-        if info.is_stairwell_on_story(s_idx) and not info.stairwell.full_bay:
-            sw_r = info.get_stairwell_rect_in_bay(s_idx, info.stairwell.bay_ix, info.stairwell.bay_iy)
-            if sw_r is not None:
-                sw_void_m2 = max(0.0, (sw_r[2] - sw_r[0]) * (sw_r[3] - sw_r[1]))
-        deduct_beams_cols = beam_bottom_area + col_footprint_m2 + sw_void_m2
+        from core.boq import get_story_slab_unsubtracted_void_details
+
+        unsub_void_m2, _, tot_sw_void_m2 = get_story_slab_unsubtracted_void_details(
+            info, story, s_idx, slabs_st
+        )
+        deduct_beams_cols = beam_bottom_area + col_footprint_m2 + unsub_void_m2
         fw_slab_edge = 0.0
         if slabs_st:
             fw_slab_edge += 2.0 * (info.grid.total_width_m + info.grid.total_length_m) * h_slab_avg_m
@@ -244,7 +244,11 @@ def calc_formwork_boq(
                 net_qty=ns,
                 waste_pct=waste,
                 gross_qty=gs,
-                formula_note=f"S_sàn ({area_gross:.1f}m², {src_txt}) - S_đáy dầm & cột ({deduct_beams_cols:.1f}m²)",
+                formula_note=(
+                    f"S_sàn ({area_gross:.1f}m², {src_txt}"
+                    + (f", đã trừ lỗ thang {tot_sw_void_m2:.1f}m²" if tot_sw_void_m2 > 1e-4 else "")
+                    + f") - S_đáy dầm & cột ({deduct_beams_cols:.1f}m²)"
+                ),
             )
         )
 

@@ -142,6 +142,37 @@ def plot_slab_rebar_plan_2d(
             )
         )
 
+    def _subtract_interval_1d(a: float, b: float, cut_a: float, cut_b: float, min_len: float = 0.22) -> List[Tuple[float, float]]:
+        if cut_b <= a or cut_a >= b:
+            return [(a, b)] if (b - a) >= min_len else []
+        out: List[Tuple[float, float]] = []
+        if cut_a - a >= min_len:
+            out.append((a, cut_a))
+        if b - cut_b >= min_len:
+            out.append((cut_b, b))
+        return out
+
+    def _intersect_intervals_1d(
+        segs_a: List[Tuple[float, float]], segs_b: List[Tuple[float, float]], min_len: float = 0.22
+    ) -> List[Tuple[float, float]]:
+        out: List[Tuple[float, float]] = []
+        for a0, a1 in segs_a:
+            for b0, b1 in segs_b:
+                lo, hi = max(a0, b0), min(a1, b1)
+                if hi - lo >= min_len:
+                    out.append((lo, hi))
+        return out
+
+    def _pick_coord_in_segs(segs: List[Tuple[float, float]], pref: float, frac: float = 0.62) -> Optional[float]:
+        if not segs:
+            return None
+        for s0, s1 in segs:
+            pad = min(0.14, 0.18 * (s1 - s0))
+            if (s0 + pad) <= pref <= (s1 - pad):
+                return pref
+        best = max(segs, key=lambda it: it[1] - it[0])
+        return best[0] + frac * (best[1] - best[0])
+
     # 3. Vẽ chi tiết từng ô sàn: tên ô, lỗ thang + thép gia cường mép, thép lớp dưới (①, ②)
     hook_bot = 0.14
     hook_top = 0.14
@@ -153,8 +184,9 @@ def plot_slab_rebar_plan_2d(
             binfo = bay_map[(ix, iy)]
             mode = binfo["mode"]
             sw_rect = binfo["sw_rect"]
+            free_edges = binfo.get("free_edges") or []
 
-            # Lỗ cầu thang + thép gia cường mép lỗ 2Ø12
+            # Lỗ cầu thang + thép gia cường mép lỗ 2Ø12 (chỉ vẽ tại các mép cắt qua bản sàn thực tế)
             if mode == "Cầu thang" or sw_rect is not None:
                 rx0, ry0, rx1, ry1 = sw_rect if sw_rect is not None else (x0 + 0.10, y0 + 0.10, x1 - 0.10, y1 - 0.10)
                 shapes.append(
@@ -170,17 +202,26 @@ def plot_slab_rebar_plan_2d(
                 )
                 shapes.append(dict(type="line", x0=rx0, y0=ry0, x1=rx1, y1=ry1, line=dict(color=p["warn"], width=0.95, dash="dot")))
                 shapes.append(dict(type="line", x0=rx0, y0=ry1, x1=rx1, y1=ry0, line=dict(color=p["warn"], width=0.95, dash="dot")))
-                # 4 thanh thép gia cường mép lỗ mở vươn qua góc >= 40d (~0.45m)
                 ov = 0.40
-                aux_x.extend([rx0 - ov, rx1 + ov, None, rx0 - ov, rx1 + ov, None])
-                aux_y.extend([ry0 - 0.08, ry0 - 0.08, None, ry1 + 0.08, ry1 + 0.08, None])
-                aux_x.extend([rx0 - 0.08, rx0 - 0.08, None, rx1 + 0.08, rx1 + 0.08, None])
-                aux_y.extend([ry0 - ov, ry1 + ov, None, ry0 - ov, ry1 + ov, None])
+                for fe in free_edges:
+                    if fe["orientation"] == "Y":
+                        gx = fe["x0"] + 0.07 * float(fe["outward_dir"])
+                        gy0 = max(0.0, fe["y0"] - ov)
+                        gy1 = min(l_tot, fe["y1"] + ov)
+                        aux_x.extend([gx, gx, None])
+                        aux_y.extend([gy0, gy1, None])
+                    else:
+                        gy = fe["y0"] + 0.07 * float(fe["outward_dir"])
+                        gx0 = max(0.0, fe["x0"] - ov)
+                        gx1 = min(w_tot, fe["x1"] + ov)
+                        aux_x.extend([gx0, gx1, None])
+                        aux_y.extend([gy, gy, None])
+                sw_lbl = "<b>Ô THANG</b><br>GC mép 2Ø12" if free_edges else "<b>Ô THANG</b>"
                 annots.append(
                     dict(
                         x=0.5 * (rx0 + rx1),
                         y=0.5 * (ry0 + ry1),
-                        text="<b>Ô THANG</b><br>GC mép 2Ø12",
+                        text=sw_lbl,
                         showarrow=False,
                         font=dict(size=8.6, color=p["warn"]),
                         bgcolor=p["label_bg"],
@@ -195,63 +236,93 @@ def plot_slab_rebar_plan_2d(
 
             pid = binfo["panel_id"]
             h_s = binfo["h_mm"]
-            # Nhãn ô sàn gọn chuẩn CAD (đặt hơi lệch phải trên tâm để không cắt thanh thép)
+            rem_rect = binfo.get("rem_rect") or (x0, y0, x1, y1)
+            sx0, sy0, sx1, sy1 = rem_rect
+            slx, sly = max(0.25, sx1 - sx0), max(0.25, sy1 - sy0)
+            scx, scy = 0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1)
+
+            # Nhãn ô sàn đặt tại tâm vùng bản sàn đặc còn lại (tránh đè lên Ô THANG)
             annots.append(
                 dict(
-                    x=cx,
-                    y=cy + 0.05,
+                    x=scx,
+                    y=scy + 0.05,
                     text=f"<b>{pid}</b> (h={h_s})",
                     showarrow=False,
-                    font=dict(size=9.4, color=p["txt"]),
+                    font=dict(size=9.2 if sw_rect else 9.4, color=p["txt"]),
                     bgcolor=p["label_bg"],
                     bordercolor=p["conc_line"],
                     borderwidth=0.7,
-                    borderpad=2.2,
+                    borderpad=2.0,
                 )
             )
 
-            # Thép lớp dưới: đặt lệch xuống dưới (thanh X) & sang trái (thanh Y) theo quy ước CAD TCVN
-            # Móc 45° hướng lên trên (thanh X) và hướng sang trái (thanh Y)
+            # Thép lớp dưới: cắt bỏ hoàn toàn khỏi vùng lỗ mở cầu thang sw_rect
             if show_bot:
-                y_bx = y0 + ly * 0.34
-                x_by = x0 + lx * 0.34
-                # Thanh phương X (neo vào tâm dầm 2 bên, móc 45° quay lên)
-                bot_x.extend([x0 + hook_bot * 0.85, x0, x1, x1 - hook_bot * 0.85, None])
-                bot_y.extend([y_bx + hook_bot * 0.85, y_bx, y_bx, y_bx + hook_bot * 0.85, None])
-                # Thanh phương Y (neo vào tâm dầm 2 đầu, móc 45° quay sang trái)
-                bot_x.extend([x_by - hook_bot * 0.85, x_by, x_by, x_by - hook_bot * 0.85, None])
-                bot_y.extend([y0 + hook_bot * 0.85, y0, y1, y1 - hook_bot * 0.85, None])
-
-                annots.append(
-                    dict(
-                        x=x0 + lx * 0.62,
-                        y=y_bx - 0.22,
-                        text=f"<b>① {binfo['bot_x']}</b>",
-                        showarrow=False,
-                        font=dict(size=8.6, color=p["main_bar"]),
-                        bgcolor=p["label_bg"],
-                        borderpad=1.0,
+                if sw_rect is not None and not binfo.get("is_strip_cut", False):
+                    rx0, ry0, rx1, ry1 = sw_rect
+                    y_free = _subtract_interval_1d(y0, y1, ry0, ry1, min_len=0.55)
+                    x_free = _subtract_interval_1d(x0, x1, rx0, rx1, min_len=0.55)
+                    y_bx = _pick_coord_in_segs(y_free, y0 + ly * 0.34, frac=0.45) or (sy0 + sly * 0.34)
+                    x_by = _pick_coord_in_segs(x_free, x0 + lx * 0.34, frac=0.45) or (sx0 + slx * 0.34)
+                    segs_x = (
+                        _subtract_interval_1d(x0, x1, rx0 - 0.04, rx1 + 0.04, min_len=0.30)
+                        if (ry0 - 0.05 <= y_bx <= ry1 + 0.05)
+                        else [(x0, x1)]
                     )
-                )
-                annots.append(
-                    dict(
-                        x=x_by - 0.24,
-                        y=y0 + ly * 0.64,
-                        text=f"<b>② {binfo['bot_y']}</b>",
-                        textangle=-90,
-                        showarrow=False,
-                        font=dict(size=8.6, color=p["main_bar"]),
-                        bgcolor=p["label_bg"],
-                        borderpad=1.0,
+                    segs_y = (
+                        _subtract_interval_1d(y0, y1, ry0 - 0.04, ry1 + 0.04, min_len=0.30)
+                        if (rx0 - 0.05 <= x_by <= rx1 + 0.05)
+                        else [(y0, y1)]
                     )
-                )
+                else:
+                    y_bx = sy0 + sly * 0.34
+                    x_by = sx0 + slx * 0.34
+                    segs_x = [(sx0, sx1)]
+                    segs_y = [(sy0, sy1)]
 
-    # 4. Vẽ Thép lớp trên — Mũ gối L/4 chuẩn TCVN (vắt liên tục qua gối giữa, bẻ chân 90° quay xuống/phải)
+                hk_x = min(hook_bot, slx * 0.22)
+                hk_y = min(hook_bot, sly * 0.22)
+                for ax0, ax1 in segs_x:
+                    bot_x.extend([ax0 + hk_x * 0.85, ax0, ax1, ax1 - hk_x * 0.85, None])
+                    bot_y.extend([y_bx + hk_x * 0.85, y_bx, y_bx, y_bx + hk_x * 0.85, None])
+                for ay0, ay1 in segs_y:
+                    bot_x.extend([x_by - hk_y * 0.85, x_by, x_by, x_by - hk_y * 0.85, None])
+                    bot_y.extend([ay0 + hk_y * 0.85, ay0, ay1, ay1 - hk_y * 0.85, None])
+
+                if segs_x:
+                    main_sx = max(segs_x, key=lambda it: it[1] - it[0])
+                    annots.append(
+                        dict(
+                            x=main_sx[0] + (main_sx[1] - main_sx[0]) * (0.52 if sw_rect else 0.62),
+                            y=y_bx - 0.22,
+                            text=f"<b>① {binfo['bot_x']}</b>",
+                            showarrow=False,
+                            font=dict(size=8.3 if sw_rect else 8.6, color=p["main_bar"]),
+                            bgcolor=p["label_bg"],
+                            borderpad=1.0,
+                        )
+                    )
+                if segs_y:
+                    main_sy = max(segs_y, key=lambda it: it[1] - it[0])
+                    annots.append(
+                        dict(
+                            x=x_by - 0.22,
+                            y=main_sy[0] + (main_sy[1] - main_sy[0]) * 0.64,
+                            text=f"<b>② {binfo['bot_y']}</b>",
+                            textangle=-90,
+                            showarrow=False,
+                            font=dict(size=8.3 if sw_rect else 8.6, color=p["main_bar"]),
+                            bgcolor=p["label_bg"],
+                            borderpad=1.0,
+                        )
+                    )
+
+    # 4. Vẽ Thép lớp trên — Mũ gối L/4 chuẩn TCVN (vắt liên tục qua gối giữa, cắt/dời tránh lỗ thang)
     if show_top:
         # 4a. Mũ gối phương X (nằm trên các dầm dọc tại x_coords[ix_ax])
         for iy, ly in enumerate(y_spans):
             y0, y1 = y_coords[iy], y_coords[iy + 1]
-            y_m = y0 + ly * 0.68
+            y_m_pref = y0 + ly * 0.68
             for ix_ax, xc in enumerate(x_coords):
                 left_b = bay_map.get((ix_ax - 1, iy)) if ix_ax > 0 else None
                 right_b = bay_map.get((ix_ax, iy)) if ix_ax < len(x_spans) else None
@@ -260,11 +331,69 @@ def plot_slab_rebar_plan_2d(
                 if not has_l and not has_r:
                     continue
 
+                segs_l = [(y0, y1)] if has_l else []
+                if has_l and left_b.get("sw_rect") is not None:
+                    rx0, ry0, rx1, ry1 = left_b["sw_rect"]
+                    if rx1 >= xc - 0.08:
+                        segs_l = _subtract_interval_1d(y0, y1, ry0, ry1, min_len=0.35)
+                segs_r = [(y0, y1)] if has_r else []
+                if has_r and right_b.get("sw_rect") is not None:
+                    rx0, ry0, rx1, ry1 = right_b["sw_rect"]
+                    if rx0 <= xc + 0.08:
+                        segs_r = _subtract_interval_1d(y0, y1, ry0, ry1, min_len=0.35)
+
+                has_l = bool(segs_l)
+                has_r = bool(segs_r)
+                if not has_l and not has_r:
+                    continue
+
+                common_y = _intersect_intervals_1d(segs_l, segs_r, min_len=0.30) if (has_l and has_r) else (segs_r if has_r else segs_l)
+                if not common_y:
+                    if segs_r and (not segs_l or max(b - a for a, b in segs_r) >= max(b - a for a, b in segs_l)):
+                        has_l = False
+                        common_y = segs_r
+                    else:
+                        has_r = False
+                        common_y = segs_l
+
+                y_m = _pick_coord_in_segs(common_y, y_m_pref, frac=0.65)
+                if y_m is None:
+                    continue
+
+                cap_l = 0.0
+                cap_l_mm = 0
+                if has_l:
+                    span_l_eff = float(left_b.get("design_lx_m") or x_spans[ix_ax - 1])
+                    cap_l_mm = _round_up_50_mm(span_l_eff / 4.0)
+                    cap_l = min(span_l_eff * 0.34, cap_l_mm / 1000.0)
+                    if left_b.get("sw_rect") is not None:
+                        rx0, ry0, rx1, ry1 = left_b["sw_rect"]
+                        if ry0 - 0.05 <= y_m <= ry1 + 0.05 and rx1 < xc - 0.08:
+                            max_l = max(0.0, xc - rx1 - 0.06)
+                            cap_l = min(cap_l, max_l)
+                            cap_l_mm = int(round(cap_l * 1000.0 / 50.0) * 50)
+                    if cap_l < 0.22:
+                        has_l = False
+
+                cap_r = 0.0
+                cap_r_mm = 0
+                if has_r:
+                    span_r_eff = float(right_b.get("design_lx_m") or x_spans[ix_ax])
+                    cap_r_mm = _round_up_50_mm(span_r_eff / 4.0)
+                    cap_r = min(span_r_eff * 0.34, cap_r_mm / 1000.0)
+                    if right_b.get("sw_rect") is not None:
+                        rx0, ry0, rx1, ry1 = right_b["sw_rect"]
+                        if ry0 - 0.05 <= y_m <= ry1 + 0.05 and rx0 > xc + 0.08:
+                            max_r = max(0.0, rx0 - xc - 0.06)
+                            cap_r = min(cap_r, max_r)
+                            cap_r_mm = int(round(cap_r * 1000.0 / 50.0) * 50)
+                    if cap_r < 0.22:
+                        has_r = False
+
+                if not has_l and not has_r:
+                    continue
+
                 if has_l and has_r:
-                    cap_l_mm = _round_up_50_mm(x_spans[ix_ax - 1] / 4.0)
-                    cap_r_mm = _round_up_50_mm(x_spans[ix_ax] / 4.0)
-                    cap_l = min(x_spans[ix_ax - 1] * 0.34, cap_l_mm / 1000.0)
-                    cap_r = min(x_spans[ix_ax] * 0.34, cap_r_mm / 1000.0)
                     top_x.extend([xc - cap_l, xc - cap_l, xc + cap_r, xc + cap_r, None])
                     top_y.extend([y_m - hook_top, y_m, y_m, y_m - hook_top, None])
                     dot_x.append(xc)
@@ -284,8 +413,6 @@ def plot_slab_rebar_plan_2d(
                         )
                     )
                 elif has_r:
-                    cap_r_mm = _round_up_50_mm(x_spans[ix_ax] / 4.0)
-                    cap_r = min(x_spans[ix_ax] * 0.34, cap_r_mm / 1000.0)
                     top_x.extend([xc, xc, xc + cap_r, xc + cap_r, None])
                     top_y.extend([y_m - hook_top, y_m, y_m, y_m - hook_top, None])
                     annots.append(
@@ -300,11 +427,8 @@ def plot_slab_rebar_plan_2d(
                         )
                     )
                 else:
-                    cap_l_mm = _round_up_50_mm(x_spans[ix_ax - 1] / 4.0)
-                    cap_l = min(x_spans[ix_ax - 1] * 0.34, cap_l_mm / 1000.0)
                     top_x.extend([xc - cap_l, xc - cap_l, xc, xc, None])
                     top_y.extend([y_m - hook_top, y_m, y_m, y_m - hook_top, None])
-                    # Ghi kích thước vươn mũ biên phải ngắn gọn
                     annots.append(
                         dict(
                             x=xc - cap_l * 0.50,
@@ -320,7 +444,7 @@ def plot_slab_rebar_plan_2d(
         # 4b. Mũ gối phương Y (nằm trên các dầm chính tại y_coords[iy_ax])
         for ix, lx in enumerate(x_spans):
             x0, x1 = x_coords[ix], x_coords[ix + 1]
-            x_m = x0 + lx * 0.72
+            x_m_pref = x0 + lx * 0.72
             for iy_ax, yc in enumerate(y_coords):
                 bot_b = bay_map.get((ix, iy_ax - 1)) if iy_ax > 0 else None
                 top_b = bay_map.get((ix, iy_ax)) if iy_ax < len(y_spans) else None
@@ -329,11 +453,69 @@ def plot_slab_rebar_plan_2d(
                 if not has_b and not has_t:
                     continue
 
+                segs_b = [(x0, x1)] if has_b else []
+                if has_b and bot_b.get("sw_rect") is not None:
+                    rx0, ry0, rx1, ry1 = bot_b["sw_rect"]
+                    if ry1 >= yc - 0.08:
+                        segs_b = _subtract_interval_1d(x0, x1, rx0, rx1, min_len=0.35)
+                segs_t = [(x0, x1)] if has_t else []
+                if has_t and top_b.get("sw_rect") is not None:
+                    rx0, ry0, rx1, ry1 = top_b["sw_rect"]
+                    if ry0 <= yc + 0.08:
+                        segs_t = _subtract_interval_1d(x0, x1, rx0, rx1, min_len=0.35)
+
+                has_b = bool(segs_b)
+                has_t = bool(segs_t)
+                if not has_b and not has_t:
+                    continue
+
+                common_x = _intersect_intervals_1d(segs_b, segs_t, min_len=0.30) if (has_b and has_t) else (segs_t if has_t else segs_b)
+                if not common_x:
+                    if segs_t and (not segs_b or max(b - a for a, b in segs_t) >= max(b - a for a, b in segs_b)):
+                        has_b = False
+                        common_x = segs_t
+                    else:
+                        has_t = False
+                        common_x = segs_b
+
+                x_m = _pick_coord_in_segs(common_x, x_m_pref, frac=0.62)
+                if x_m is None:
+                    continue
+
+                cap_b = 0.0
+                cap_b_mm = 0
+                if has_b:
+                    span_b_eff = float(bot_b.get("design_ly_m") or y_spans[iy_ax - 1])
+                    cap_b_mm = _round_up_50_mm(span_b_eff / 4.0)
+                    cap_b = min(span_b_eff * 0.32, cap_b_mm / 1000.0)
+                    if bot_b.get("sw_rect") is not None:
+                        rx0, ry0, rx1, ry1 = bot_b["sw_rect"]
+                        if rx0 - 0.05 <= x_m <= rx1 + 0.05 and ry1 < yc - 0.08:
+                            max_b = max(0.0, yc - ry1 - 0.06)
+                            cap_b = min(cap_b, max_b)
+                            cap_b_mm = int(round(cap_b * 1000.0 / 50.0) * 50)
+                    if cap_b < 0.22:
+                        has_b = False
+
+                cap_t = 0.0
+                cap_t_mm = 0
+                if has_t:
+                    span_t_eff = float(top_b.get("design_ly_m") or y_spans[iy_ax])
+                    cap_t_mm = _round_up_50_mm(span_t_eff / 4.0)
+                    cap_t = min(span_t_eff * 0.32, cap_t_mm / 1000.0)
+                    if top_b.get("sw_rect") is not None:
+                        rx0, ry0, rx1, ry1 = top_b["sw_rect"]
+                        if rx0 - 0.05 <= x_m <= rx1 + 0.05 and ry0 > yc + 0.08:
+                            max_t = max(0.0, ry0 - yc - 0.06)
+                            cap_t = min(cap_t, max_t)
+                            cap_t_mm = int(round(cap_t * 1000.0 / 50.0) * 50)
+                    if cap_t < 0.22:
+                        has_t = False
+
+                if not has_b and not has_t:
+                    continue
+
                 if has_b and has_t:
-                    cap_b_mm = _round_up_50_mm(y_spans[iy_ax - 1] / 4.0)
-                    cap_t_mm = _round_up_50_mm(y_spans[iy_ax] / 4.0)
-                    cap_b = min(y_spans[iy_ax - 1] * 0.32, cap_b_mm / 1000.0)
-                    cap_t = min(y_spans[iy_ax] * 0.32, cap_t_mm / 1000.0)
                     top_x.extend([x_m + hook_top, x_m, x_m, x_m + hook_top, None])
                     top_y.extend([yc - cap_b, yc - cap_b, yc + cap_t, yc + cap_t, None])
                     dot_x.append(x_m)
@@ -353,8 +535,6 @@ def plot_slab_rebar_plan_2d(
                         )
                     )
                 elif has_t:
-                    cap_t_mm = _round_up_50_mm(y_spans[iy_ax] / 4.0)
-                    cap_t = min(y_spans[iy_ax] * 0.32, cap_t_mm / 1000.0)
                     top_x.extend([x_m + hook_top, x_m, x_m, x_m + hook_top, None])
                     top_y.extend([yc, yc, yc + cap_t, yc + cap_t, None])
                     annots.append(
@@ -369,8 +549,6 @@ def plot_slab_rebar_plan_2d(
                         )
                     )
                 else:
-                    cap_b_mm = _round_up_50_mm(y_spans[iy_ax - 1] / 4.0)
-                    cap_b = min(y_spans[iy_ax - 1] * 0.32, cap_b_mm / 1000.0)
                     top_x.extend([x_m + hook_top, x_m, x_m, x_m + hook_top, None])
                     top_y.extend([yc - cap_b, yc - cap_b, yc, yc, None])
                     annots.append(
@@ -1044,6 +1222,16 @@ def _build_slab_section_2d_core(
         leg_z = -(hs_ref - cov_s - 0.006)
         anc_beam_z = -min(bh_m - 0.05, max(0.22, hs_ref * 1.9))
 
+        # Tránh vẽ mũ gối đâm vào lỗ mở cầu thang trên mặt cắt 2D
+        open_l = sp_l.get("opening_interval") if (has_l and sp_l) else None
+        open_r = sp_r.get("opening_interval") if (has_r and sp_r) else None
+        if open_l is not None and open_l[1] >= xc - 0.5 * bw_m - 0.18:
+            has_l = False
+        if open_r is not None and open_r[0] <= xc + 0.5 * bw_m + 0.18:
+            has_r = False
+        if not has_l and not has_r and not is_left_bc and not is_right_bc:
+            continue
+
         # Xác định đầu trái & đầu phải của thanh mũ qua gối ax_i
         if is_left_bc:
             x_left = -l_cant + 0.03
@@ -1053,6 +1241,9 @@ def _build_slab_section_2d_core(
             span_l = coords_m[ax_i] - coords_m[ax_i - 1]
             cap_l_mm = _round_up_50_mm(span_l / 4.0)
             x_left = max(coords_m[ax_i - 1] + 0.35 * span_l, xc - 0.5 * bw_m - cap_l_mm / 1000.0)
+            if open_l is not None and x_left < open_l[1] + 0.04:
+                x_left = open_l[1] + 0.04
+                cap_l_mm = max(0, int(round((xc - 0.5 * bw_m - x_left) * 1000.0 / 50.0) * 50))
             z_left_end = leg_z
         else:
             x_left = xc - 0.5 * bw_m + 0.035
@@ -1070,6 +1261,9 @@ def _build_slab_section_2d_core(
             else:
                 cap_r_mm = _round_up_50_mm(span_r / 4.0)
             x_right = min(coords_m[ax_i + 1] - 0.35 * span_r, xc + 0.5 * bw_m + cap_r_mm / 1000.0)
+            if open_r is not None and x_right > open_r[0] - 0.04:
+                x_right = open_r[0] - 0.04
+                cap_r_mm = max(0, int(round((x_right - (xc + 0.5 * bw_m)) * 1000.0 / 50.0) * 50))
             z_right_end = leg_z
         else:
             x_right = xc + 0.5 * bw_m - 0.035
@@ -1080,6 +1274,9 @@ def _build_slab_section_2d_core(
             span_l = coords_m[ax_i] - coords_m[ax_i - 1]
             cap_l_mm = _round_up_50_mm(max(r_cant * 1.5, span_l / 4.0), min_mm=1000)
             x_left = max(coords_m[ax_i - 1] + 0.35 * span_l, xc - 0.5 * bw_m - cap_l_mm / 1000.0)
+            if open_l is not None and x_left < open_l[1] + 0.04:
+                x_left = open_l[1] + 0.04
+                cap_l_mm = max(0, int(round((xc - 0.5 * bw_m - x_left) * 1000.0 / 50.0) * 50))
 
         top_line_x.extend([x_left, x_left, x_right, x_right, None])
         top_line_y.extend([sy(z_left_end), sy(z_top_bar), sy(z_top_bar), sy(z_right_end), None])

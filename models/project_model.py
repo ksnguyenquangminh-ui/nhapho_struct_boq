@@ -512,6 +512,173 @@ class ProjectInfo:
             return (bx0, by0, bx1, by1)
         return None
 
+    def analyze_bay_stairwell_geometry(
+        self, story_index: int, ix: int, iy: int
+    ) -> Dict[str, Any]:
+        """
+        Phân tích đồng bộ hình học lỗ mở cầu thang trong ô lưới (ix, iy) tại tầng story_index
+        cho toàn bộ Bước 4 (Thiết kế sàn), Bước 5 (BOQ & BBS) và Bản vẽ 2D/DXF.
+        - Trả về kích thước thiết kế thực tế của phần bản sàn còn lại (nếu lỗ cắt suốt 1 chiều ô),
+          cờ chống trừ kép BOQ (`opening_deducted_in_dims`, `unsubtracted_void_m2`),
+          hình chữ nhật sàn còn lại lớn nhất (`rem_rect`) và danh sách mép tự do cắt sàn (`free_edges`).
+        """
+        xs = self.grid.x_coords_m
+        ys = self.grid.y_coords_m
+        bx0, bx1 = float(xs[ix]), float(xs[ix + 1])
+        by0, by1 = float(ys[iy]), float(ys[iy + 1])
+        lx = max(0.0, bx1 - bx0)
+        ly = max(0.0, by1 - by0)
+        bay_area = lx * ly
+        story = self.stories[story_index] if 0 <= story_index < len(self.stories) else None
+        mode = self.get_bay_mode(story, ix, iy) if story is not None else "Sàn chính"
+        sw_rect = self.get_stairwell_rect_in_bay(story_index, ix, iy)
+
+        if mode in ("Trống", "Cầu thang"):
+            return {
+                "bay_rect": (bx0, by0, bx1, by1),
+                "sw_rect": sw_rect if mode == "Cầu thang" else None,
+                "bay_area_m2": round(bay_area, 4),
+                "sw_area_m2": round(bay_area if mode == "Cầu thang" else 0.0, 4),
+                "net_area_m2": 0.0,
+                "is_full_opening": True,
+                "is_strip_cut": False,
+                "rem_rect": None,
+                "design_lx_m": 0.0,
+                "design_ly_m": 0.0,
+                "opening_deducted_in_dims": False,
+                "unsubtracted_void_m2": 0.0,
+                "free_edges": [],
+            }
+
+        if sw_rect is None:
+            return {
+                "bay_rect": (bx0, by0, bx1, by1),
+                "sw_rect": None,
+                "bay_area_m2": round(bay_area, 4),
+                "sw_area_m2": 0.0,
+                "net_area_m2": round(bay_area, 4),
+                "is_full_opening": False,
+                "is_strip_cut": False,
+                "rem_rect": (bx0, by0, bx1, by1),
+                "design_lx_m": round(lx, 3),
+                "design_ly_m": round(ly, 3),
+                "opening_deducted_in_dims": False,
+                "unsubtracted_void_m2": 0.0,
+                "free_edges": [],
+            }
+
+        rx0 = max(bx0, min(bx1, float(sw_rect[0])))
+        ry0 = max(by0, min(by1, float(sw_rect[1])))
+        rx1 = max(rx0, min(bx1, float(sw_rect[2])))
+        ry1 = max(ry0, min(by1, float(sw_rect[3])))
+        sw_area = max(0.0, (rx1 - rx0) * (ry1 - ry0))
+        net_area = max(0.0, bay_area - sw_area)
+
+        if net_area <= 1e-4:
+            return {
+                "bay_rect": (bx0, by0, bx1, by1),
+                "sw_rect": (rx0, ry0, rx1, ry1),
+                "bay_area_m2": round(bay_area, 4),
+                "sw_area_m2": round(bay_area, 4),
+                "net_area_m2": 0.0,
+                "is_full_opening": True,
+                "is_strip_cut": False,
+                "rem_rect": None,
+                "design_lx_m": 0.0,
+                "design_ly_m": 0.0,
+                "opening_deducted_in_dims": False,
+                "unsubtracted_void_m2": 0.0,
+                "free_edges": [],
+            }
+
+        tol = 0.06
+        free_edges: List[Dict[str, Any]] = []
+        if rx0 - bx0 > tol and (ry1 - ry0) > 0.10:
+            free_edges.append({
+                "side": "trái",
+                "orientation": "Y",
+                "x0": rx0, "y0": ry0, "x1": rx0, "y1": ry1,
+                "length_m": round(ry1 - ry0, 3),
+                "outward_dir": -1,
+            })
+        if bx1 - rx1 > tol and (ry1 - ry0) > 0.10:
+            free_edges.append({
+                "side": "phải",
+                "orientation": "Y",
+                "x0": rx1, "y0": ry0, "x1": rx1, "y1": ry1,
+                "length_m": round(ry1 - ry0, 3),
+                "outward_dir": 1,
+            })
+        if ry0 - by0 > tol and (rx1 - rx0) > 0.10:
+            free_edges.append({
+                "side": "dưới",
+                "orientation": "X",
+                "x0": rx0, "y0": ry0, "x1": rx1, "y1": ry0,
+                "length_m": round(rx1 - rx0, 3),
+                "outward_dir": -1,
+            })
+        if by1 - ry1 > tol and (rx1 - rx0) > 0.10:
+            free_edges.append({
+                "side": "trên",
+                "orientation": "X",
+                "x0": rx0, "y0": ry1, "x1": rx1, "y1": ry1,
+                "length_m": round(rx1 - rx0, 3),
+                "outward_dir": 1,
+            })
+
+        # Kiểm tra lỗ mở chạy suốt 1 chiều (chừa đúng 1 dải bản sàn chữ nhật còn lại)
+        spans_full_y = (ry0 - by0 <= tol) and (by1 - ry1 <= tol)
+        spans_full_x = (rx0 - bx0 <= tol) and (bx1 - rx1 <= tol)
+        rem_candidates: List[Tuple[float, Tuple[float, float, float, float]]] = []
+        if rx0 - bx0 > tol:
+            r = (bx0, by0, rx0, by1)
+            rem_candidates.append(((r[2] - r[0]) * (r[3] - r[1]), r))
+        if bx1 - rx1 > tol:
+            r = (rx1, by0, bx1, by1)
+            rem_candidates.append(((r[2] - r[0]) * (r[3] - r[1]), r))
+        if ry0 - by0 > tol:
+            r = (bx0, by0, bx1, ry0)
+            rem_candidates.append(((r[2] - r[0]) * (r[3] - r[1]), r))
+        if by1 - ry1 > tol:
+            r = (bx0, ry1, bx1, by1)
+            rem_candidates.append(((r[2] - r[0]) * (r[3] - r[1]), r))
+
+        rem_rect = max(rem_candidates, key=lambda it: it[0])[1] if rem_candidates else (bx0, by0, bx1, by1)
+        is_strip_cut = False
+        if spans_full_y and ((rx0 - bx0 <= tol) ^ (bx1 - rx1 <= tol)):
+            is_strip_cut = True
+            rem_rect = (rx1, by0, bx1, by1) if (rx0 - bx0 <= tol) else (bx0, by0, rx0, by1)
+        elif spans_full_x and ((ry0 - by0 <= tol) ^ (by1 - ry1 <= tol)):
+            is_strip_cut = True
+            rem_rect = (bx0, ry1, bx1, by1) if (ry0 - by0 <= tol) else (bx0, by0, bx1, ry0)
+
+        if is_strip_cut:
+            des_lx = max(0.30, round(rem_rect[2] - rem_rect[0], 3))
+            des_ly = max(0.30, round(rem_rect[3] - rem_rect[1], 3))
+            opening_deducted = True
+            unsub_void = 0.0
+        else:
+            des_lx = round(lx, 3)
+            des_ly = round(ly, 3)
+            opening_deducted = False
+            unsub_void = round(sw_area, 4)
+
+        return {
+            "bay_rect": (bx0, by0, bx1, by1),
+            "sw_rect": (rx0, ry0, rx1, ry1),
+            "bay_area_m2": round(bay_area, 4),
+            "sw_area_m2": round(sw_area, 4),
+            "net_area_m2": round(net_area, 4),
+            "is_full_opening": False,
+            "is_strip_cut": is_strip_cut,
+            "rem_rect": rem_rect,
+            "design_lx_m": des_lx,
+            "design_ly_m": des_ly,
+            "opening_deducted_in_dims": opening_deducted,
+            "unsubtracted_void_m2": unsub_void,
+            "free_edges": free_edges,
+        }
+
     def get_column_section_mm(self, story: StoryConfig, axis_id: str) -> Tuple[int, int]:
         """Lấy tiết diện (b_mm, h_mm) riêng của cột tại nút axis_id trong tầng story."""
         if story.column_sections and axis_id in story.column_sections:

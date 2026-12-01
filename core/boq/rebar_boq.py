@@ -373,18 +373,23 @@ def calc_rebar_boq(
             "Cộng từng đoạn dầm đang bật (thép chủ + tăng cường gối 0.55L + nhịp 0.70L + neo 35d & đai)",
         )
 
-        # 3.3 Cốt thép Bản sàn & Ban công tầng (bỏ qua ô Trống, có tính ban công)
+        # 3.3 Cốt thép Bản sàn & Ban công tầng (bỏ qua ô Trống, trừ lỗ thang & cộng GC mép 2Ø12)
+        from core.boq import get_story_slab_opening_free_edges
+
         b_slab: Dict[int, float] = {}
+        gc_edges_st = get_story_slab_opening_free_edges(info, story, s_idx) if slabs_st else []
         if slabs_st and slab_from_des:
             for p in slabs_st:
                 lx, ly = float(p["lx_m"]), float(p["ly_m"])
                 l1, l2 = min(lx, ly), max(lx, ly)
-                area_p = lx * ly
+                area_p = max(1e-6, lx * ly)
+                unsub_v = float(p.get("unsubtracted_void_m2", 0.0) or 0.0)
+                net_ratio = max(0.0, (area_p - unsub_v) / area_p) if unsub_v > 1e-6 else 1.0
                 d_b1, sb1_mm = _parse_mesh_label(str(p["bot_short"].get("label", "")), int(p["bot_short"].get("diam_mm", p["bot_short"].get("diameter_mm", 10))), int(p["bot_short"].get("spacing_mm", 150)))
                 d_b2, sb2_mm = _parse_mesh_label(str(p["bot_long"].get("label", "")), int(p["bot_long"].get("diam_mm", p["bot_long"].get("diameter_mm", 10))), int(p["bot_long"].get("spacing_mm", 150)))
                 s_b1, s_b2 = max(0.05, sb1_mm / 1000.0), max(0.05, sb2_mm / 1000.0)
-                add_bar(d_b1, (l2 / s_b1) * (l1 + 0.40) * _lap_multiplier(d_b1, True), b_slab)
-                add_bar(d_b2, (l1 / s_b2) * (l2 + 0.40) * _lap_multiplier(d_b2, True), b_slab)
+                add_bar(d_b1, (l2 / s_b1) * (l1 + 0.40) * _lap_multiplier(d_b1, True) * net_ratio, b_slab)
+                add_bar(d_b2, (l1 / s_b2) * (l2 + 0.40) * _lap_multiplier(d_b2, True) * net_ratio, b_slab)
 
                 d_t1, st1_mm = _parse_mesh_label(str(p["top_short"].get("label", "")), int(p["top_short"].get("diam_mm", p["top_short"].get("diameter_mm", 10))), int(p["top_short"].get("spacing_mm", 150)))
                 d_t2, st2_mm = _parse_mesh_label(str(p["top_long"].get("label", "")), int(p["top_long"].get("diam_mm", p["top_long"].get("diameter_mm", 10))), int(p["top_long"].get("spacing_mm", 150)))
@@ -395,14 +400,18 @@ def calc_rebar_boq(
                 else:
                     len_hat_1 = 2.0 * (0.25 * l1 + 0.25)
                     len_hat_2 = 2.0 * (0.25 * l1 + 0.25)
-                    add_bar(d_t1, (l2 / s_t1) * len_hat_1, b_slab)
-                    add_bar(d_t2, (l1 / s_t2) * len_hat_2, b_slab)
-                    add_bar(8, 0.35 * (area_p / 0.20), b_slab)
-            slab_note = f"Bóc chi tiết từ {len(slabs_st)} ô sàn/BC Bước 4 (2 lớp dưới + thép mũ gối 0.25L + thép cấu tạo)"
+                    add_bar(d_t1, (l2 / s_t1) * len_hat_1 * net_ratio, b_slab)
+                    add_bar(d_t2, (l1 / s_t2) * len_hat_2 * net_ratio, b_slab)
+                    add_bar(8, 0.35 * (area_p * net_ratio / 0.20), b_slab)
+            for fe in gc_edges_st:
+                add_bar(12, 2.0 * (float(fe["length_m"]) + 0.96), b_slab)
+            gc_txt = f" + GC mép lỗ thang 2Ø12 ({len(gc_edges_st)} cạnh)" if gc_edges_st else ""
+            slab_note = f"Bóc chi tiết từ {len(slabs_st)} ô sàn/BC Bước 4 (đã trừ lỗ thang; 2 lớp dưới + mũ gối 0.25L + CT{gc_txt})"
         elif slabs_st:
             for p in slabs_st:
                 lx, ly = float(p["lx_m"]), float(p["ly_m"])
-                area_p = lx * ly
+                unsub_v = float(p.get("unsubtracted_void_m2", 0.0) or 0.0)
+                area_p = max(0.0, lx * ly - unsub_v)
                 if p.get("edge_condition") == "cong_xon":
                     add_bar(10, (ly / 0.15) * (2.0 * lx + 0.30), b_slab)
                     add_bar(10, (ly / 0.20) * (lx + 0.30), b_slab)
@@ -411,7 +420,10 @@ def calc_rebar_boq(
                     add_bar(10, 2.0 * (area_p / 0.15) * 1.10, b_slab)
                     add_bar(10, 1.0 * (area_p / 0.15) * 1.05, b_slab)
                     add_bar(8, 0.35 * (area_p / 0.20), b_slab)
-            slab_note = f"Ước tính từ {len(slabs_st)} ô sàn/BC mặt bằng Tab 1 (đã trừ ô Trống; Ø10a150 dưới + mũ 50%)"
+            for fe in gc_edges_st:
+                add_bar(12, 2.0 * (float(fe["length_m"]) + 0.96), b_slab)
+            gc_txt = f" + GC mép lỗ thang 2Ø12 ({len(gc_edges_st)} cạnh)" if gc_edges_st else ""
+            slab_note = f"Ước tính từ {len(slabs_st)} ô sàn/BC mặt bằng Tab 1 (đã trừ ô Trống & lỗ thang; Ø10a150 dưới + mũ 50%{gc_txt})"
         else:
             slab_note = "Tầng không có ô sàn bật (100% ô Trống)"
 

@@ -94,10 +94,9 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
         for ix, lx in enumerate(info.grid.x_spans_m):
             for iy, ly in enumerate(info.grid.y_spans_m):
                 mode = info.get_bay_mode(story, ix, iy)
-                sw_rect = info.get_stairwell_rect_in_bay(s_idx, ix, iy)
-                sw_area = max(0.0, (sw_rect[2] - sw_rect[0]) * (sw_rect[3] - sw_rect[1])) if sw_rect is not None else 0.0
-                rem_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, lx * ly - sw_area)
-                if rem_area <= 1e-6:
+                sw_geom = info.analyze_bay_stairwell_geometry(s_idx, ix, iy)
+                rem_area = float(sw_geom["net_area_m2"])
+                if sw_geom["is_full_opening"] or rem_area <= 1e-6:
                     continue
 
                 if mode == "Sân thượng":
@@ -118,17 +117,26 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                 else:
                     edge = "4_ngam"
 
+                # Khi ô sàn có lỗ mở cầu thang bán phần: hạ 1 bậc liên kết biên (do có cạnh tự do mép lỗ)
+                if sw_geom["sw_rect"] is not None:
+                    if edge == "4_ngam":
+                        edge = "3_ngam_1_khop"
+                    elif edge == "3_ngam_1_khop":
+                        edge = "2_ngam_ke"
+
                 bay_key = f"{ix}-{iy}"
                 bay_cfg = info.get_bay_load_config(story, bay_key)
                 eff_usage = bay_cfg.usage_code if bay_cfg.usage_code else ("I1_SAN_THUONG" if mode == "Sân thượng" else story.usage)
                 subpanels = build_bay_subpanels(info, story, ix, iy)
                 if len(subpanels) <= 1:
+                    des_lx = round(float(sw_geom["design_lx_m"]), 2)
+                    des_ly = round(float(sw_geom["design_ly_m"]), 2)
                     slabs.append(
                         SlabPanel(
                             id=base_panel_id,
                             story_name=slab_lvl_name,
-                            lx_m=lx,
-                            ly_m=ly,
+                            lx_m=des_lx,
+                            ly_m=des_ly,
                             thickness_mm=info.get_bay_thickness_mm(story, ix, iy),
                             usage=eff_usage,
                             edge_condition=edge,
