@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/components/p2_ground_loads.py
 Đồng bộ tải trọng Phần ngầm & Tầng 1 (Sàn Tầng 1 cốt ±0.000, Tường xây Tầng 1 trên
 Đà kiềng/Giằng móng, Trọng lượng bản thân Cổ móng – GM – ĐK theo substructure_v2)

@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/workflow_state.py
 Bộ điều phối quy trình thiết kế tuần tự 6 bước (Wizard State Machine)
 cho ứng dụng nhapho_struct_boq.

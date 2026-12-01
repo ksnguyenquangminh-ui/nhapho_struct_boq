@@ -4,9 +4,12 @@ from core.qa_qc_gatekeeper import evaluate_project_qa_qc
 """Xuất Thuyết minh tính toán kết cấu đầy đủ đồng bộ 100% (Tab 1 -> Tab 5) ra Word (.docx)."""
 
 import io
+import logging
 import re
 from datetime import datetime
 from typing import Sequence
+
+logger = logging.getLogger(__name__)
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -303,10 +306,23 @@ def export_report_to_word_bytes(
     building_analysis=None,
     k_col_eccentricity: float = 1.25,
     boq_settings=None,
+    warnings_out: list[str] | None = None,
 ) -> bytes:
     """Xuất Thuyết minh tính toán kết cấu đầy đủ (đồng bộ tải ô sàn, cầu thang, gió Gf 2 phương, FEM Audit & BOQ) sang .docx."""
     effective_layers = finishing_layers if finishing_layers is not None else get_default_finishing_layers()
     doc = Document()
+
+    def _record_export_warning(section_label: str, exc: Exception) -> None:
+        msg = f"Thiếu mục '{section_label}' khi xuất Word (.docx): {exc}"
+        logger.warning(msg, exc_info=True)
+        if warnings_out is not None:
+            warnings_out.append(msg)
+        _add_paragraph(
+            doc,
+            f"[Cảnh báo xuất hồ sơ] Không thể dựng {section_label} ({exc}). Vui lòng kiểm tra dữ liệu đầu vào trước khi phát hành.",
+            size_pt=9.0,
+            italic=True,
+        )
 
     for sec in doc.sections:
         sec.page_width = Cm(21.0)
@@ -553,8 +569,8 @@ def export_report_to_word_bytes(
             render_structural_plan_png(info),
             f"Hình 1.1. Mặt bằng kết cấu lưới trục, cột, dầm, ban công & cầu thang — {info.project_name}",
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        _record_export_warning("Hình 1.1 (Mặt bằng kết cấu)", exc)
 
     # --- CHƯƠNG 2: TẢI TRỌNG, GIÓ 2 PHƯƠNG & SƠ ĐỒ TRUYỀN TẢI 4 CẤP ---
     _add_chapter_heading(doc, "CHƯƠNG 2. TẢI TRỌNG TÁC DỤNG & TỔ HỢP TẢI TRỌNG (TCVN 2737:2023)")
@@ -905,8 +921,8 @@ def export_report_to_word_bytes(
                 render_frame_moment_envelope_png(audit_bundle),
                 f"Hình 3.1. Biểu đồ Bao Mô-men uốn khung phẳng 2D — {getattr(audit_bundle, 'frame_title', '')} ({len(audit_bundle.combo_solutions)} tổ hợp TTGH1)",
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_export_warning("Hình 3.1 (Biểu đồ bao mô-men khung)", exc)
 
         audit_c_u1 = "ULS-1" if "ULS-1" in audit_bundle.combo_solutions else next(iter(audit_bundle.combo_solutions.keys()), "")
         if audit_c_u1:
@@ -1179,8 +1195,8 @@ def export_report_to_word_bytes(
                 render_beam_elevation_png(info, results.beam_results),
                 "Hình 3.2. Mặt cắt dọc bố trí cốt thép tuyến Dầm liên tục / Dầm điển hình (TCVN 5574:2018)",
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_export_warning("Hình 3.2 (Mặt cắt dọc cốt thép dầm)", exc)
 
         _anch_list = check_beam_end_anchorage_tcvn5574(info, results.beam_results)
         if _anch_list:
@@ -1271,8 +1287,8 @@ def export_report_to_word_bytes(
                 render_column_nm_png(info, worst_col),
                 f"Hình 3.3. Biểu đồ Tương tác N–Mx & N–My kiểm tra nén lệch tâm xiên 2 phương — Cột {worst_col['col_id']}",
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_export_warning("Hình 3.3 (Biểu đồ tương tác N-Mx & N-My cột)", exc)
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế cột khung ở Bước 4.", size_pt=10.5, italic=True)
 
@@ -1373,8 +1389,8 @@ def export_report_to_word_bytes(
                     strap_h_mm=_gm_hw,
                 )
                 _add_memo_block(doc, strap_w["memo_md"])
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_export_warning("Bảng 4.1b (Kiểm tra lún TCVN 9362 & đà kiềng lệch tâm)", exc)
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế móng ở Bước 4.", size_pt=10.5, italic=True)
 
@@ -1480,8 +1496,8 @@ def export_report_to_word_bytes(
                         cut_rows,
                         font_size=8.8,
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            _record_export_warning("Mục 5.2 (Bảng BBS & tối ưu cắt thép 11.7m)", exc)
 
     _add_paragraph(
         doc,

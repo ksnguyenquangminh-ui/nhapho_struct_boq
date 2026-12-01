@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/components/p1_prelim_guides.py
 Thanh tiêu đề gọn (không còn dòng mô tả thừa) kèm nút '📖 Hướng dẫn sơ bộ TCVN'
 nằm cùng hàng với badge '🤖 TỰ TÍNH + ✍️ CHỌN' cho các tab Cột, Dầm, Sàn và Cầu thang.

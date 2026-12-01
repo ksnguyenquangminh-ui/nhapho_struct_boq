@@ -1,4 +1,4 @@
-﻿"""Danh mục chuẩn hóa tập trung toàn bộ Luật, Nghị định, Thông tư, QCVN và TCVN áp dụng trong nhapho_struct_boq (cập nhật 2026)."""
+"""Danh mục chuẩn hóa tập trung toàn bộ Luật, Nghị định, Thông tư, QCVN và TCVN áp dụng trong nhapho_struct_boq (cập nhật 2026)."""
 
 from typing import Any, Dict, List
 

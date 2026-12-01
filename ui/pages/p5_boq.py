@@ -162,7 +162,7 @@ def render() -> None:
     st.header("5. Bóc tách & Tổng hợp Khối lượng Kết cấu (BOQ)")
     render_input_auto_legend()
     render_zone_header(
-        "Thiết lập Hệ số hao hụt, Đà kiềng & Chạy bóc tách đồng bộ toàn công trình",
+        "Thiết lập Hệ số hao hụt, Đào đất & Chạy bóc tách đồng bộ toàn công trình",
         "mixed",
         f"{info.project_name} • Tổng sàn {info.total_floor_area_m2} m² • {info.materials.concrete_grade} • {info.soil.foundation_type}",
     )
@@ -185,32 +185,34 @@ def render() -> None:
             f"theo thông số chi tiết từ Bước 1. Nên chạy đủ Bước 3–4 để khối lượng khớp tuyệt đối với bản vẽ thép."
         )
 
-    saved_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings(
-        tie_beam_b_mm=int(getattr(info.soil, "tie_beam_b_mm", 200) or 200),
-        tie_beam_h_mm=int(getattr(info.soil, "tie_beam_h_mm", 350) or 350),
-        tie_beam_rebar_count=int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4),
-        tie_beam_rebar_diam_mm=int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16),
-    )
-    _s_dk_b = int(getattr(info.soil, "tie_beam_b_mm", saved_cfg.tie_beam_b_mm) or saved_cfg.tie_beam_b_mm)
-    _s_dk_h = int(getattr(info.soil, "tie_beam_h_mm", saved_cfg.tie_beam_h_mm) or saved_cfg.tie_beam_h_mm)
-    _s_dk_d = int(getattr(info.soil, "tie_beam_rebar_diam_mm", saved_cfg.tie_beam_rebar_diam_mm) or saved_cfg.tie_beam_rebar_diam_mm)
-    _s_dk_cnt = int(getattr(info.soil, "tie_beam_rebar_count", saved_cfg.tie_beam_rebar_count) or saved_cfg.tie_beam_rebar_count)
-    if st.session_state.get("_p5_last_soil_dk") != (_s_dk_b, _s_dk_h, _s_dk_d, _s_dk_cnt):
-        saved_cfg.tie_beam_b_mm = _s_dk_b
-        saved_cfg.tie_beam_h_mm = _s_dk_h
-        saved_cfg.tie_beam_rebar_diam_mm = _s_dk_d
-        saved_cfg.tie_beam_rebar_count = _s_dk_cnt
-        st.session_state["_p5_last_soil_dk"] = (_s_dk_b, _s_dk_h, _s_dk_d, _s_dk_cnt)
-        st.session_state[f"p5_dk_b_{ver}"] = _s_dk_b
-        st.session_state[f"p5_dk_h_{ver}"] = _s_dk_h
-        st.session_state[f"p5_dk_d_{ver}"] = _s_dk_d
+    saved_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
 
-    dk_b_opts = sorted({150, 200, 220, 250, 300, 350, int(saved_cfg.tie_beam_b_mm)})
-    dk_h_opts = sorted({250, 300, 350, 400, 450, 500, 600, int(saved_cfg.tie_beam_h_mm)})
-    dk_d_opts = sorted({14, 16, 18, 20, 22, int(saved_cfg.tie_beam_rebar_diam_mm)})
+    # Tự động đồng bộ thông số Giằng móng / Đà kiềng từ Bước 1 (Phần ngầm) & Bước 4 (Thiết kế thép)
+    _sync_dk_b = int(getattr(info.soil, "tie_beam_b_mm", 200) or 200)
+    _sync_dk_h = int(getattr(info.soil, "tie_beam_h_mm", 350) or 350)
+    _sync_dk_cnt = int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4)
+    _sync_dk_d = int(getattr(info.soil, "tie_beam_rebar_diam_mm", 16) or 16)
+    _dk_res_p5 = getattr(results, "tie_beam_results", None) or []
+    if _dk_res_p5:
+        _b0 = _dk_res_p5[0]
+        _sync_dk_b = int(_b0.get("b_mm") or _sync_dk_b)
+        _sync_dk_h = int(_b0.get("h_mm") or _sync_dk_h)
+        _best_c, _best_d = 0, 0
+        for _it in _dk_res_p5:
+            _tl = _it.get("top_left") or {}
+            _bm = _it.get("bot_mid") or {}
+            _tr = _it.get("top_right") or {}
+            _tc = max(int(_tl.get("main_count", 2) or 2) + int(_tl.get("add_count", 0) or 0), int(_tr.get("main_count", 2) or 2) + int(_tr.get("add_count", 0) or 0))
+            _bc = int(_bm.get("main_count", 2) or 2) + int(_bm.get("add_count", 0) or 0)
+            _tot_c = max(4, _tc + _bc)
+            _dm = max(int(_tl.get("main_diam_mm", 0) or 0), int(_bm.get("main_diam_mm", 0) or 0), int(_tr.get("main_diam_mm", 0) or 0))
+            if _dm >= 12 and _tot_c * (_dm ** 2) > _best_c * (_best_d ** 2):
+                _best_c, _best_d = _tot_c, _dm
+        if _best_d >= 12:
+            _sync_dk_cnt, _sync_dk_d = _best_c, _best_d
 
-    with st.expander("⚙️ Hiệu chỉnh Hệ số hao hụt & Thông số Đà kiềng / Đào đất", expanded=True):
-        c1, c2, c3, c4 = st.columns(4)
+    with st.expander("⚙️ Hiệu chỉnh Hệ số hao hụt & Đào đất", expanded=True):
+        c1, c2, c3 = st.columns(3)
         with c1:
             w_conc = st.number_input(
                 "✍️ Hao hụt Bê tông (%)",
@@ -246,25 +248,6 @@ def render() -> None:
                 key=f"p5_w_rebl_{ver}",
             )
         with c3:
-            dk_b = st.selectbox(
-                "✍️ Bề rộng Đà kiềng (mm)",
-                dk_b_opts,
-                index=dk_b_opts.index(int(saved_cfg.tie_beam_b_mm)) if int(saved_cfg.tie_beam_b_mm) in dk_b_opts else 1,
-                key=f"p5_dk_b_{ver}",
-            )
-            dk_h = st.selectbox(
-                "✍️ Chiều cao Đà kiềng (mm)",
-                dk_h_opts,
-                index=dk_h_opts.index(int(saved_cfg.tie_beam_h_mm)) if int(saved_cfg.tie_beam_h_mm) in dk_h_opts else 2,
-                key=f"p5_dk_h_{ver}",
-            )
-        with c4:
-            dk_d = st.selectbox(
-                "✍️ Thép dọc Đà kiềng (4 thanh)",
-                dk_d_opts,
-                index=dk_d_opts.index(int(saved_cfg.tie_beam_rebar_diam_mm)) if int(saved_cfg.tie_beam_rebar_diam_mm) in dk_d_opts else 1,
-                key=f"p5_dk_d_{ver}",
-            )
             exc_slope = st.number_input(
                 "✍️ Hệ số mái dốc hố đào k (0 = vách đứng)",
                 0.0,
@@ -273,6 +256,11 @@ def render() -> None:
                 0.05,
                 key=f"p5_exc_k_{ver}",
             )
+            _dk_src_lbl = "Bước 4 (Thiết kế thép)" if _dk_res_p5 else "Bước 1 (Phần ngầm)"
+            st.caption(
+                f"🤖 **Giằng móng / Đà kiềng** tự đồng bộ từ **{_dk_src_lbl}** "
+                f"(`{_sync_dk_b}×{_sync_dk_h} mm`, `{_sync_dk_cnt}Ø{_sync_dk_d}`)."
+            )
 
         cur_cfg = BOQSettings(
             waste_concrete_pct=float(w_conc),
@@ -280,10 +268,10 @@ def render() -> None:
             waste_rebar_large_pct=float(w_reb_l),
             waste_formwork_pct=float(w_fw),
             excavation_slope_k=float(exc_slope),
-            tie_beam_b_mm=int(dk_b),
-            tie_beam_h_mm=int(dk_h),
-            tie_beam_rebar_count=int(getattr(info.soil, "tie_beam_rebar_count", 4) or 4),
-            tie_beam_rebar_diam_mm=int(dk_d),
+            tie_beam_b_mm=int(_sync_dk_b),
+            tie_beam_h_mm=int(_sync_dk_h),
+            tie_beam_rebar_count=int(_sync_dk_cnt),
+            tie_beam_rebar_diam_mm=int(_sync_dk_d),
         )
         sync_bbs_rebar = st.checkbox(
             "✍️ Đồng bộ 100% khối lượng Cốt thép BOQ theo Bảng Số hiệu (BBS) & Cắt thép 11.7m (ưu tiên thép tự chọn Bước 4 & Dầm liên tục)",
@@ -294,7 +282,7 @@ def render() -> None:
 
         if st.session_state.get("boq_report") is not None and st.session_state.get("boq_sync_sig") != cur_sig:
             st.warning(
-                "⚠️ Mô hình Tab 1, kết quả thiết kế Bước 4, chế độ BBS hoặc thông số hao hụt/đà kiềng vừa thay đổi sau lần chạy BOQ gần nhất. "
+                "⚠️ Mô hình Tab 1, kết quả thiết kế Bước 4, chế độ BBS hoặc thông số hao hụt/đào đất vừa thay đổi sau lần chạy BOQ gần nhất. "
                 "Vui lòng nhấn nút chạy lại bên dưới để cập nhật số liệu đồng bộ."
             )
         p5_is_done = (

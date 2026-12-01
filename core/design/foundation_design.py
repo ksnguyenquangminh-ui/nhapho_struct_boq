@@ -76,6 +76,17 @@ class FoundationDesignResult:
     My_std_kNm: float = 0.0
     p_base_min_kPa: float = 0.0
     P_min_pile_kN: float = 0.0
+    # Mở rộng kiểm tra móng cọc nâng cao (TCVN 10304:2025): hiệu ứng nhóm, cọc chịu kéo/nhổ & tải ngang
+    pile_group_efficiency: float = 1.0
+    P_allow_pile_group_kN: float = 0.0
+    pile_group_ok: bool = True
+    P_uplift_max_kN: float = 0.0
+    P_uplift_allow_kN: float = 0.0
+    uplift_ok: bool = True
+    H_design_kN: float = 0.0
+    H_pile_max_kN: float = 0.0
+    H_pile_allow_kN: float = 0.0
+    lateral_ok: bool = True
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -471,6 +482,30 @@ def _pile_layout(n_piles: int, d_m: float) -> Tuple[float, float, List[Tuple[flo
     return L, B, coords
 
 
+def _calc_pile_group_efficiency(n_piles: int, spacing_ratio: float = 3.0) -> float:
+    """Hệ số hiệu ứng nhóm cọc ép (TCVN 10304:2025 — quy đổi Converse-Labarre cho phần ma sát thành + sức kháng mũi)."""
+    n = max(1, int(n_piles))
+    if n <= 1:
+        return 1.0
+    grid_dims = {
+        2: (2, 1),
+        3: (2, 2),
+        4: (2, 2),
+        5: (3, 2),
+        6: (3, 2),
+        7: (3, 3),
+        8: (3, 3),
+        9: (3, 3),
+    }
+    nx, ny = grid_dims.get(n, (3, 3))
+    s_over_d = max(2.0, float(spacing_ratio))
+    theta_deg = math.degrees(math.atan(1.0 / s_over_d))
+    eta_cl = 1.0 - (theta_deg / 90.0) * (((nx - 1) * ny + (ny - 1) * nx) / float(nx * ny))
+    # Cọc ép nhà phố làm việc kết hợp ma sát thành (~50%) và sức kháng mũi (~50%)
+    eta_eff = 1.0 - 0.50 * (1.0 - eta_cl)
+    return round(max(0.75, min(1.0, eta_eff)), 3)
+
+
 def design_pile_cap(
     foundation_id: str,
     axis_id: str,
@@ -489,6 +524,11 @@ def design_pile_cap(
     My_design_kNm: float = 0.0,
     gamma_tb_kN_m3: float = 20.0,
     N_min_design_kN: float | None = None,
+    H_design_kN: float = 0.0,
+    Hx_design_kN: float = 0.0,
+    Hy_design_kN: float = 0.0,
+    pile_uplift_capacity_kN: float | None = None,
+    pile_lateral_capacity_kN: float | None = None,
 ) -> FoundationDesignResult:
     """Thiết kế Đài cọc ép BTCT (2–9 cọc) chịu lệch tâm 1 phương hoặc 2 phương đồng thời (N, Mx, My) theo TCVN 10304:2025 & TCVN 5574:2018."""
     conc = get_concrete(concrete_grade)
@@ -666,14 +706,45 @@ def design_pile_cap(
 
     pd_d = 14 if pile_section_mm <= 200 else (16 if pile_section_mm <= 250 else 18)
     pd_cnt = 4
-    pd_lan = max(500, 35 * pd_d)
+    pd_lan = max(500, (40 if p_min < 0.0 else 35) * pd_d)
     pd_lbl = f"{pd_cnt}Ø{pd_d}/cọc (ngàm 100 + neo {pd_lan}mm)"
 
     ch_d = 12 if H_mm <= 800 else 14
     ch_cnt = max(4, int(math.ceil(L_m * B_m * 1.5)))
     ch_lbl = f"{ch_cnt} cái Ø{ch_d}"
 
-    all_ok = pile_ok and punch_ok and ok_x and ok_y and ok_tx and ok_ty
+    # 5. Kiểm tra nâng cao Móng cọc (TCVN 10304:2025): Hiệu ứng nhóm, Cọc chịu kéo/nhổ & Tải ngang chân cột
+    eta_group = _calc_pile_group_efficiency(n_piles, spacing_ratio=3.0)
+    p_allow_group = round(pile_capacity_kN * eta_group, 1)
+    pile_group_ok = (p_avg_final_chk <= p_allow_group) and (
+        p_max <= (1.2 * p_allow_group if has_moment_cap else p_allow_group)
+    )
+
+    # 5b. Cọc chịu kéo / nhổ (TCVN 10304:2025 §7.1.11)
+    p_uplift_max = round(max(0.0, -p_min), 1)
+    if pile_uplift_capacity_kN is not None and float(pile_uplift_capacity_kN) > 0.0:
+        p_uplift_allow = round(float(pile_uplift_capacity_kN), 1)
+    else:
+        # Ước tính SCT kéo từ ma sát thành đất (~25% P_tk nén + 0.9*W_cọc) và bị chặn bởi thép râu cọc ngàm đài
+        pile_self_wt_kN = (d_m ** 2) * max(4.0, float(pile_length_m)) * 25.0
+        p_uplift_soil = 0.25 * pile_capacity_kN + 0.9 * pile_self_wt_kN
+        as_dowel_mm2 = pd_cnt * (math.pi * (pd_d ** 2) / 4.0)
+        p_uplift_mat = (as_dowel_mm2 * rebar.Rs) / 1000.0
+        p_uplift_allow = round(min(p_uplift_soil, p_uplift_mat), 1)
+    uplift_ok = p_uplift_max <= p_uplift_allow + 1e-6
+
+    # 5c. Tải trọng ngang chân cột (TCVN 10304:2025 Phụ lục A)
+    h_des_tot = round(max(abs(float(H_design_kN or 0.0)), math.hypot(abs(float(Hx_design_kN or 0.0)), abs(float(Hy_design_kN or 0.0)))), 1)
+    h_pile_max = round(h_des_tot / max(n_piles, 1), 1)
+    if pile_lateral_capacity_kN is not None and float(pile_lateral_capacity_kN) > 0.0:
+        h_pile_allow = round(float(pile_lateral_capacity_kN), 1)
+    else:
+        # SCT ngang 1 cọc BTCT vuông ngàm cứng vào đài (giới hạn chuyển vị ngang <= 10mm & chịu cắt thân cọc)
+        h_base_sec = 35.0 * ((pile_section_mm / 250.0) ** 2)
+        h_pile_allow = round(min(h_base_sec, 0.12 * pile_capacity_kN) * max(0.80, eta_group), 1)
+    lateral_ok = h_pile_max <= h_pile_allow + 1e-6
+
+    all_ok = pile_ok and punch_ok and ok_x and ok_y and ok_tx and ok_ty and uplift_ok and lateral_ok
     notes = []
     if is_biaxial:
         if sum_y2_f <= 1e-6:
@@ -682,12 +753,18 @@ def design_pile_cap(
             notes.append(f"Lệch tâm 2P (Mx={mx_des:.1f}, My={my_des:.1f} kNm; P_min={p_min:.1f} kN)")
     if not pile_ok:
         notes.append(f"P_max ({p_max} kN) > P_tk ({pile_capacity_kN} kN): cần tăng sức chịu tải cọc hoặc số cọc")
+    if not pile_group_ok:
+        notes.append(f"Cảnh báo hiệu ứng nhóm cọc (η_g={eta_group:.2f}, P_tk,nhóm={p_allow_group} kN): cân nhắc tăng bước cọc 3.5d hoặc thêm cọc")
+    if not uplift_ok:
+        notes.append(f"KHÔNG ĐẠT chịu kéo/nhổ cọc (T_max={p_uplift_max} > P_nhổ={p_uplift_allow} kN) — tăng chiều dài cọc, số cọc hoặc giằng đài")
+    if not lateral_ok:
+        notes.append(f"KHÔNG ĐẠT tải ngang đầu cọc (H_1c={h_pile_max} > H_tk={h_pile_allow} kN) — tăng tiết diện/số cọc hoặc hệ giằng móng")
     if not punch_ok:
         notes.append("Không đạt chọc thủng đài — tăng chiều cao đài H")
     if not (ok_x and ok_y and ok_tx and ok_ty):
         notes.append("Thép chịu uốn đài vượt giới hạn — tăng H đài")
     if M_top_neg_1m > 1.0:
-        notes.append(f"Có lực nhổ cọc (M⁻ trên = {M_top_neg_1m} kNm/m) — đã tính chịu lực cho lưới lớp trên")
+        notes.append(f"Có lực nhổ cọc (T_max={p_uplift_max} kN, M⁻ trên = {M_top_neg_1m} kNm/m) — đã tính lưới trên & neo râu 40d")
 
     m_res_disp = round(math.hypot(mx_des, my_des) if is_biaxial else mx_des, 1)
     return FoundationDesignResult(
@@ -739,6 +816,16 @@ def design_pile_cap(
         Mx_design_kNm=round(mx_des, 1),
         My_design_kNm=round(my_des, 1),
         P_min_pile_kN=p_min,
+        pile_group_efficiency=eta_group,
+        P_allow_pile_group_kN=p_allow_group,
+        pile_group_ok=pile_group_ok,
+        P_uplift_max_kN=p_uplift_max,
+        P_uplift_allow_kN=p_uplift_allow,
+        uplift_ok=uplift_ok,
+        H_design_kN=h_des_tot,
+        H_pile_max_kN=h_pile_max,
+        H_pile_allow_kN=h_pile_allow,
+        lateral_ok=lateral_ok,
     )
 
 

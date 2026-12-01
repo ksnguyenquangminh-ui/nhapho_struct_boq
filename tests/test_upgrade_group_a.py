@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Gói Nâng cấp Nhóm A: Bối cảnh đô thị Tải Gió (A1) & Trợ lý 1-click Tăng tiết diện tự động (A2)."""
+"""Kiểm thử Gói Nâng cấp Nhóm A: Bối cảnh đô thị Tải Gió (A1) & Trợ lý 1-click Tăng tiết diện tự động (A2)."""
 
 from core.analysis.building_analysis import analyze_full_building
 from core.design.column_design import design_column

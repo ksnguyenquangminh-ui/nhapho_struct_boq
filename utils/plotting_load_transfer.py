@@ -1,5 +1,6 @@
 """Vẽ mặt bằng truyền tải 2D, mặt đứng truyền tải, sơ đồ lý thuyết và Sankey."""
 
+import logging
 from typing import Dict, List, Tuple
 import numpy as np
 import plotly.graph_objects as go
@@ -7,6 +8,8 @@ from models.project_model import ProjectInfo, get_story_slab_level_name
 
 from utils.plotting_common import _append_cad_axis_bubble, _append_cad_dim_h, _append_cad_dim_v, _append_stairwell_tread_lines, _calc_beam_label_outside, _label_center_avoiding_stairwell, _stair_short_tag, apply_high_contrast_theme
 from utils.plotting_plans import plot_master_grid_plan
+
+logger = logging.getLogger(__name__)
 
 
 def plot_load_transfer_sankey(
@@ -1132,7 +1135,7 @@ def plot_load_transfer_elevation(
                 sp_i = int(b_it.beam_id.rsplit("-", 1)[-1])
                 beam_map[(int(b_it.story_index), sp_i)] = b_it
             except ValueError:
-                pass
+                logger.debug("Bỏ qua mã dầm không có chỉ số nhịp hợp lệ khi vẽ mặt đứng truyền tải: %s", b_it.beam_id)
 
     col_map: Dict[Tuple[int, str], Any] = {
         (int(c.story_index), str(c.axis_id)): c for c in report.column_story_items

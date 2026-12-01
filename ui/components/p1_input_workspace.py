@@ -754,6 +754,84 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             draft[el_c.uid] = (nb, nh)
                             any_draft_changed = True
 
+                # --- MODULE P2.3: KHAI BÁO CỘT CẤY / DẦM CHUYỂN (BẮT ĐẦU TỪ TẦNG 2+) ---
+                if len(info.stories) >= 2:
+                    from models.project_model import PlantedColumnConfig
+
+                    pcs = info.planted_columns
+                    with st.expander(f"🏗️ Cột cấy / Dầm chuyển (bắt đầu từ Tầng 2+) — Đang có {len(pcs)} cột cấy", expanded=bool(pcs)):
+                        st.caption(
+                            "📌 Cột cấy đặt tại vị trí bất kỳ trên nhịp dầm chuyển; tải tập trung tự đồng bộ sang Truyền tải Tab 2, FEM Tab 3, 3D, Cốt treo/Vai bò Bước 4, BOQ/BBS & DXF."
+                        )
+                        pc_c1, pc_c2, pc_c3, pc_c4 = st.columns(4, gap="small")
+                        with pc_c1:
+                            new_dir = st.selectbox("✍️ Phương dầm chuyển", ["X", "Y"], key=f"pc_new_dir_{ver}")
+                        with pc_c2:
+                            ax_pool = info.grid.y_labels if new_dir == "X" else info.grid.x_labels
+                            new_ax = st.selectbox("✍️ Trục dầm chuyển", ax_pool, key=f"pc_new_ax_{ver}_{new_dir}")
+                        with pc_c3:
+                            sp_pool = list(range(len(info.grid.x_spans_m if new_dir == "X" else info.grid.y_spans_m)))
+                            new_sp = int(st.selectbox("✍️ Nhịp thứ", sp_pool, format_func=lambda i: f"Nhịp {i + 1}", key=f"pc_new_sp_{ver}_{new_dir}"))
+                        with pc_c4:
+                            new_pos = float(st.slider("✍️ Vị trí trên nhịp", 0.20, 0.80, 0.50, 0.05, key=f"pc_new_pos_{ver}"))
+
+                        pc_c5, pc_c6, pc_c7, pc_c8 = st.columns(4, gap="small")
+                        with pc_c5:
+                            new_ts = int(
+                                st.selectbox(
+                                    "✍️ Tầng dầm chuyển",
+                                    list(range(len(info.stories) - 1)),
+                                    format_func=lambda i: get_story_slab_level_name(info.stories, i),
+                                    key=f"pc_new_ts_{ver}",
+                                )
+                            )
+                        with pc_c6:
+                            new_cb = int(st.selectbox("✍️ b cột cấy (mm)", [200, 220, 250, 300, 350], index=0, key=f"pc_new_cb_{ver}"))
+                        with pc_c7:
+                            new_ch = int(st.selectbox("✍️ h cột cấy (mm)", [200, 250, 300, 350, 400], index=2, key=f"pc_new_ch_{ver}"))
+                        with pc_c8:
+                            new_trib = float(st.number_input("✍️ S sàn truyền tải/tầng (m²)", 2.0, 40.0, 12.0, 1.0, key=f"pc_new_tr_{ver}"))
+
+                        if st.button("➕ Thêm Cột cấy trên Dầm chuyển", use_container_width=True, key=f"pc_btn_add_{ver}"):
+                            next_no = len(pcs) + 1
+                            pcs.append(
+                                PlantedColumnConfig(
+                                    col_id=f"CC-{next_no}",
+                                    enabled=True,
+                                    transfer_story_index=new_ts,
+                                    end_story_index=len(info.stories) - 1,
+                                    beam_direction=new_dir,
+                                    axis_label=str(new_ax),
+                                    span_index=new_sp,
+                                    pos_ratio=new_pos,
+                                    b_mm=new_cb,
+                                    h_mm=new_ch,
+                                    trib_area_m2=new_trib,
+                                )
+                            )
+                            _invalidate_prelim_cache()
+                            invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+                            st.rerun()
+
+                        if pcs:
+                            for idx_pc, pc_item in enumerate(list(pcs)):
+                                pg = info.get_planted_column_geometry(pc_item)
+                                pl = info.calc_planted_column_base_loads(pc_item)
+                                r_l, r_r = st.columns([4.5, 1.0], gap="small")
+                                with r_l:
+                                    if pg:
+                                        st.caption(
+                                            f"**{pc_item.col_id}** ({pc_item.b_mm}×{pc_item.h_mm} mm) • {pg['story_range_label']} • "
+                                            f"Đặt trên **{pg['transfer_beam_label']}** tại {pg['pos_m']}m ({int(pg['pos_ratio']*100)}% nhịp) • "
+                                            f"P_tt ≈ **{pl['total_des_kN']} kN**"
+                                        )
+                                with r_r:
+                                    if st.button("🗑️ Xóa", key=f"pc_del_{ver}_{idx_pc}", use_container_width=True):
+                                        pcs.pop(idx_pc)
+                                        _invalidate_prelim_cache()
+                                        invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+                                        st.rerun()
+
             # --- SUB 4: CẦU THANG (ĐA DẠNG 5 LOẠI & ĐỒNG BỘ 2 CHIỀU VỚI BƯỚC 4) ---
             elif active_sub == sub_opts[3]:
                 sw = info.stairwell
@@ -845,6 +923,57 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     max_mf = max(3, min(8, int(sw.num_steps) - 8))
                     cur_mf = min(max_mf, max(2, int(getattr(sw, "middle_flight_steps", 3))))
                     sw.middle_flight_steps = int(st.slider("✍️ Số bậc Vế giữa (thang 3 vế):", 2, max_mf, cur_mf, key=f"sw_mf_p1_{ver}_{p1_sw_rev}"))
+
+                # --- MODULE P2.1: THANG MÁY GIA ĐÌNH (HỐ PIT + GIẾNG THANG + DẦM ĐỈNH) ---
+                ev = info.elevator
+                ev_before = (
+                    bool(ev.enabled), int(ev.capacity_kg), str(ev.shaft_type), bool(ev.inside_stair_u3),
+                    int(ev.bay_ix), int(ev.bay_iy), float(ev.shaft_w_m), float(ev.shaft_l_m),
+                    float(ev.pit_depth_m), int(ev.pit_wall_mm), int(ev.pit_slab_mm),
+                    int(ev.wall_thick_mm), int(ev.col_size_mm), int(ev.overhead_beam_h_mm),
+                    int(ev.start_story_index), int(ev.end_story_index),
+                )
+                with st.expander("🛗 Tích hợp Thang máy gia đình (Hố pit + Giếng thang + Dầm đỉnh móc treo)", expanded=bool(ev.enabled)):
+                    ev.enabled = st.checkbox("✍️ Có bố trí Thang máy gia đình", value=bool(ev.enabled), key=f"ev_en_{ver}_{p1_sw_rev}")
+                    if ev.enabled:
+                        ec1, ec2, ec3 = st.columns(3, gap="small")
+                        cap_opts = [300, 350, 450, 630]
+                        cap_idx = cap_opts.index(int(ev.capacity_kg)) if int(ev.capacity_kg) in cap_opts else 2
+                        ev.capacity_kg = int(ec1.selectbox("✍️ Tải trọng (kg)", cap_opts, index=cap_idx, key=f"ev_cap_{ver}_{p1_sw_rev}"))
+                        sh_opts = ["khung_btct", "vach_btct"]
+                        sh_idx = sh_opts.index(ev.shaft_type) if ev.shaft_type in sh_opts else 0
+                        ev.shaft_type = ec2.selectbox(
+                            "✍️ Kết cấu giếng",
+                            sh_opts,
+                            index=sh_idx,
+                            format_func=lambda k: "Khung cột + dầm giằng" if k == "khung_btct" else "Vách BTCT liền khối",
+                            key=f"ev_sht_{ver}_{p1_sw_rev}",
+                        )
+                        ev.inside_stair_u3 = ec3.checkbox("✍️ Lồng tâm thang bộ", value=bool(ev.inside_stair_u3 and sw.enabled), disabled=not sw.enabled, key=f"ev_u3_{ver}_{p1_sw_rev}")
+                        ec4, ec5, ec6 = st.columns(3, gap="small")
+                        ev.shaft_w_m = float(ec4.number_input("✍️ Rộng giếng X (m)", 1.1, 2.8, float(ev.shaft_w_m), 0.1, key=f"ev_w_{ver}_{p1_sw_rev}"))
+                        ev.shaft_l_m = float(ec5.number_input("✍️ Dài giếng Y (m)", 1.1, 2.8, float(ev.shaft_l_m), 0.1, key=f"ev_l_{ver}_{p1_sw_rev}"))
+                        ev.pit_depth_m = float(ec6.number_input("✍️ Sâu hố pit (m)", 0.6, 2.0, float(ev.pit_depth_m), 0.1, key=f"ev_pit_{ver}_{p1_sw_rev}"))
+                        ec7, ec8, ec9 = st.columns(3, gap="small")
+                        ev.pit_wall_mm = int(ec7.selectbox("✍️ Dày vách pit (mm)", [150, 200, 250], index=[150, 200, 250].index(int(ev.pit_wall_mm)) if int(ev.pit_wall_mm) in [150, 200, 250] else 1, key=f"ev_pw_{ver}_{p1_sw_rev}"))
+                        ev.pit_slab_mm = int(ec8.selectbox("✍️ Dày đáy pit (mm)", [200, 250, 300], index=[200, 250, 300].index(int(ev.pit_slab_mm)) if int(ev.pit_slab_mm) in [200, 250, 300] else 1, key=f"ev_ps_{ver}_{p1_sw_rev}"))
+                        ev.overhead_beam_h_mm = int(ec9.selectbox("✍️ Cao dầm đỉnh (mm)", [300, 350, 400, 450], index=[300, 350, 400, 450].index(int(ev.overhead_beam_h_mm)) if int(ev.overhead_beam_h_mm) in [300, 350, 400, 450] else 1, key=f"ev_ohh_{ver}_{p1_sw_rev}"))
+                        ev.start_story_index = 0
+                        ev.end_story_index = max(0, len(info.stories) - 1)
+                        if not (ev.inside_stair_u3 and sw.enabled):
+                            cur_ev_bay = next((i for i, (ix, iy, _) in enumerate(bay_choices) if ix == ev.bay_ix and iy == ev.bay_iy), 0)
+                            sel_ev_bay = st.selectbox("✍️ Ô lưới đặt giếng thang máy:", range(len(bay_choices)), index=cur_ev_bay, format_func=lambda i: bay_choices[i][2], key=f"ev_bay_{ver}_{p1_sw_rev}")
+                            ev.bay_ix, ev.bay_iy, _ = bay_choices[sel_ev_bay]
+                ev_after = (
+                    bool(ev.enabled), int(ev.capacity_kg), str(ev.shaft_type), bool(ev.inside_stair_u3),
+                    int(ev.bay_ix), int(ev.bay_iy), float(ev.shaft_w_m), float(ev.shaft_l_m),
+                    float(ev.pit_depth_m), int(ev.pit_wall_mm), int(ev.pit_slab_mm),
+                    int(ev.wall_thick_mm), int(ev.col_size_mm), int(ev.overhead_beam_h_mm),
+                    int(ev.start_story_index), int(ev.end_story_index),
+                )
+                if ev_after != ev_before:
+                    st.session_state["p4_sw_sync_rev"] = st.session_state.get("p4_sw_sync_rev", 0) + 1
+                    _invalidate_prelim_cache()
 
                 sw_after = (
                     bool(sw.enabled),
@@ -1113,19 +1242,24 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     _f_key = hashlib.md5(
                         json.dumps(_fig_sig_payload, sort_keys=True, default=str).encode("utf-8")
                     ).hexdigest()
+                    from utils.perf_cache import cached_layered_plan_figure
+
                     fig_layered = _fig_cache.get(_f_key)
                     if fig_layered is None:
-                        fig_layered = build_layered_plan_for_subtab(
-                            info=info,
-                            story_index=sel_s_idx,
-                            subtab_id=active_sub_id,
-                            floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
-                            pv_beam_dims=pv_beam_dims,
-                            pv_col_dims=pv_col_dims,
-                            pv_bay_h=pv_bay_h,
-                            pv_cant_h=pv_cant_h,
-                            highlight_stairwell=False,
-                            height=580,
+                        fig_layered = cached_layered_plan_figure(
+                            _f_key,
+                            lambda: build_layered_plan_for_subtab(
+                                info=info,
+                                story_index=sel_s_idx,
+                                subtab_id=active_sub_id,
+                                floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
+                                pv_beam_dims=pv_beam_dims,
+                                pv_col_dims=pv_col_dims,
+                                pv_bay_h=pv_bay_h,
+                                pv_cant_h=pv_cant_h,
+                                highlight_stairwell=False,
+                                height=580,
+                            ),
                         )
                         if len(_fig_cache) >= 24:
                             _fig_cache.pop(next(iter(_fig_cache)))

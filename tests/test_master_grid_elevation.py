@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Hệ lưới cao độ mặt đứng chuẩn CAD (phương X & Y, đồng bộ Cổ móng & Cos tầng)."""
+"""Kiểm thử Hệ lưới cao độ mặt đứng chuẩn CAD (phương X & Y, đồng bộ Cổ móng & Cos tầng)."""
 
 from models.project_model import ProjectInfo
 from utils.plotting import plot_master_grid_elevation

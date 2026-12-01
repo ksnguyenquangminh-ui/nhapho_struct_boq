@@ -363,5 +363,56 @@ def calc_concrete_boq(
                     formula_note=f"Phủ bì ({L_o:.2f}×{B_o:.2f}×{H_o:.2f}) - Lọt lòng ({aux['volume_m3']}m³)",
                 )
             )
+        elif aux.get("kind") == "elevator":
+            v_pit = float(aux.get("pit_concrete_m3", 0.0) or 0.0)
+            v_sh = float(aux.get("shaft_concrete_m3", 0.0) or 0.0)
+            v_oh = float(aux.get("overhead_beam_concrete_m3", 0.0) or 0.0)
+            submerged_concrete_net_m3 += v_pit
+            nev, gev = apply_waste(v_pit + v_sh + v_oh, waste)
+            items.append(
+                BOQLineItem(
+                    category="Bê tông",
+                    story_name="Cầu thang & Phụ",
+                    element_name=f"Bê tông {conc_grade} Thang máy {aux['capacity_kg']}kg (Hố pit + Giếng thang + Dầm đỉnh)",
+                    unit="m³",
+                    net_qty=nev,
+                    waste_pct=waste,
+                    gross_qty=gev,
+                    formula_note=f"Hố pit {v_pit:.2f} + Giếng ({aux['shaft_type_label']}) {v_sh:.2f} + Dầm đỉnh {v_oh:.2f} m³",
+                )
+            )
+        elif aux.get("kind") == "basement":
+            v_bw = float(aux.get("wall_concrete_m3", 0.0) or 0.0)
+            v_bb = float(aux.get("bottom_concrete_m3", 0.0) or 0.0)
+            v_br = float(aux.get("ramp_concrete_m3", 0.0) or 0.0)
+            submerged_concrete_net_m3 += (v_bw + v_bb)
+            nbm, gbm = apply_waste(v_bw + v_bb + v_br, waste)
+            items.append(
+                BOQLineItem(
+                    category="Bê tông",
+                    story_name="Phần Móng",
+                    element_name=f"Bê tông chống thấm {conc_grade}/W8 {aux['mode_label']} (Vách + Bản đáy + Ram dốc)",
+                    unit="m³",
+                    net_qty=nbm,
+                    waste_pct=waste,
+                    gross_qty=gbm,
+                    formula_note=f"Vách {aux['wall_thick_mm']}mm ({v_bw:.2f}) + Bản đáy {aux['bottom_slab_mm']}mm ({v_bb:.2f}) + Ram dốc ({v_br:.2f}) m³",
+                )
+            )
+        elif aux.get("kind") == "transfer_beam":
+            v_pc = float(aux.get("col_concrete_m3", 0.0) or 0.0)
+            npc, gpc = apply_waste(v_pc, waste)
+            items.append(
+                BOQLineItem(
+                    category="Bê tông",
+                    story_name="Cầu thang & Phụ",
+                    element_name=f"Bê tông {conc_grade} Cột cấy {aux['col_id']} ({aux['col_b_mm']}×{aux['col_h_mm']}, {aux['story_range_label']})",
+                    unit="m³",
+                    net_qty=npc,
+                    waste_pct=waste,
+                    gross_qty=gpc,
+                    formula_note=f"{aux['col_b_mm']/1000.0:.2f}×{aux['col_h_mm']/1000.0:.2f}×H={aux['total_col_height_m']}m trên {aux['transfer_beam_label']}",
+                )
+            )
 
     return items, round(submerged_concrete_net_m3, 3)

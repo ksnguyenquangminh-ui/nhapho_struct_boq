@@ -237,8 +237,11 @@ def build_slab_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         _slab_step("Thép mũ gối phương ngắn l₁", ts),
         f"   - *Phương dài l₂ (tương tự):* Lớp dưới chọn **{r['bot_long']['label']}** ($A_{{s,bt}} = {r['bot_long']['As_prov_mm2_m']:.1f}\\text{{ mm}}^2/\\text{{m}}$); "
         f"Thép mũ gối chọn **{r['top_long']['label']}** ($A_{{s,bt}} = {r['top_long']['As_prov_mm2_m']:.1f}\\text{{ mm}}^2/\\text{{m}}$).",
-        f"5. **Kiểm tra độ võng dài hạn (Phụ lục G — TCVN 2737:2023):** "
-        f"$f = {r['est_deflection_mm']}\\text{{ mm}} {'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$ "
+        f"5. **Kiểm tra TTGH2 — Võng (TCVN 2737:2023) & Bề rộng khe nứt $a_{{crc}}$ (TCVN 5574:2018 §8.2.2):** "
+        f"Võng dài hạn $f = {r['est_deflection_mm']}\\text{{ mm}} {'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$; "
+        f"Nứt dài hạn $a_{{crc,\\text{{dh}}}} = {float(r.get('a_crc_long_mm', 0.0)):.3f}\\text{{ mm}} {'\\le' if r.get('crack_ok', True) else '>'} {float(r.get('a_crc_allow_long_mm', 0.30)):.2f}\\text{{ mm}}$ "
+        f"(ngắn hạn $a_{{crc,\\text{{nh}}}} = {float(r.get('a_crc_short_mm', 0.0)):.3f}\\text{{ mm}} \\le {float(r.get('a_crc_allow_short_mm', 0.40)):.2f}\\text{{ mm}}$, "
+        f"$M_{{crc}} = {float(r.get('M_crc_kNm_m', 0.0)):.3f}\\text{{ kN·m/m}}$, vùng chi phối: {r.get('crack_governing_zone', 'Chưa nứt')}) "
         f"$\\Rightarrow$ Kết luận: **{r['overall_status']}**.",
         "**Giải thích ký hiệu & ý nghĩa thông số:**",
         "- $L_x, L_y$ (m): Kích thước 2 cạnh ô sàn; $l_1, l_2$ (m): Cạnh ngắn và cạnh dài; $r = l_2 / l_1$: Tỷ số cạnh (nếu $r \\le 2$ là sàn 2 phương chịu lực theo cả hai cạnh, nếu $r > 2$ là sàn 1 phương chịu lực chính theo cạnh ngắn).",
@@ -417,6 +420,11 @@ def build_foundation_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
                 f"   - Công thức phản lực đầu cọc 2 phương: $P_i = \\frac{{N_{{tt}} + G_{{\\text{{đài}}}}}}{{n}} \\pm \\frac{{|M_{{x,tt}}| \\cdot |x_i|}}{{\\sum x_j^2}} \\pm \\frac{{|M_{{y,tt}}| \\cdot |y_i|}}{{\\sum y_j^2}}$ "
                 f"(trung bình $\\approx {n_avg}\\text{{ kN/cọc}}$) $\\Rightarrow P_{{\\max}} = {r['P_max_pile_kN']}\\text{{ kN}} "
                 f"{'\\le' if r['P_max_pile_kN'] <= 1.1 * r['P_allow_pile_kN'] else '>'} P_{{tk}} = {r['P_allow_pile_kN']}\\text{{ kN}}${pmin_txt}",
+                f"   - *Kiểm tra nâng cao (TCVN 10304:2025):* Hiệu ứng nhóm $\\eta_g = {float(r.get('pile_group_efficiency', 1.0)):.2f}$ "
+                f"($P_{{tk,\\text{{nhóm}}}} = {float(r.get('P_allow_pile_group_kN', r['P_allow_pile_kN'])):.1f}\\text{{ kN}}$ — {'ĐẠT' if r.get('pile_group_ok', True) else 'CẢNH BÁO'}); "
+                f"Chịu kéo/nhổ $T_{{\\max}} = {float(r.get('P_uplift_max_kN', 0.0)):.1f}\\text{{ kN}} {'\\le' if r.get('uplift_ok', True) else '>'} P_{{tk,\\text{{nhổ}}}} = {float(r.get('P_uplift_allow_kN', 0.0)):.1f}\\text{{ kN}}$; "
+                f"Tải ngang $H_{{1c}} = {float(r.get('H_pile_max_kN', 0.0)):.1f}\\text{{ kN}} {'\\le' if r.get('lateral_ok', True) else '>'} H_{{tk}} = {float(r.get('H_pile_allow_kN', 0.0)):.1f}\\text{{ kN}}$ "
+                f"($H_{{\\text{{chân cột}}}} = {float(r.get('H_design_kN', 0.0)):.1f}\\text{{ kN}}$).",
                 f"3. **Kiểm tra chọc thủng đài cọc (Mục 8.1.5 — TCVN 5574:2018):** "
                 f"Điều kiện $F_{{ct}} \\le F_{{b,ct}} = \\sum \\beta_i R_{{bt}} b_i h_0$: "
                 f"$F_{{ct}} = {r['punch_force_kN']}\\text{{ kN}} {'\\le' if r['punch_ok'] else '>'} F_{{b,ct}} = {r['punch_capacity_kN']}\\text{{ kN}}$ "
@@ -498,8 +506,10 @@ def build_stair_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         f"$M_{{\\text{{nhịp}}}} = \\frac{{q_{{eq}} L_{{tt}}^2}}{{10}} = {r['M_span_kNm_m']}\\text{{ kN·m/m}}$ $\\Rightarrow$ Thép chịu lực lớp dưới **{r['main_bot_label']}**; "
         f"$M_{{\\text{{gối}}}} = \\frac{{q_{{eq}} L_{{tt}}^2}}{{12}} = {r['M_sup_kNm_m']}\\text{{ kN·m/m}}$ $\\Rightarrow$ Thép mũ gối **{r['top_sup_label']}**; "
         f"thép phân bố ngang **{r['dist_rebar_label']}**.",
-        f"4. **Kiểm tra độ võng & Dầm chiếu nghỉ:** Độ võng bản thang $f = {r['est_deflection_mm']}\\text{{ mm}} "
-        f"{'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$. "
+        f"4. **Kiểm tra Võng, Nứt $a_{{crc}}$ (TCVN 5574:2018) & Dầm chiếu nghỉ:** Độ võng bản thang $f = {r['est_deflection_mm']}\\text{{ mm}} "
+        f"{'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$; "
+        f"Bề rộng khe nứt $a_{{crc,\\text{{dh}}}} = {float(r.get('a_crc_long_mm', 0.0)):.3f}\\text{{ mm}} {'\\le' if r.get('crack_ok', True) else '>'} {float(r.get('a_crc_allow_long_mm', 0.30)):.2f}\\text{{ mm}}$ "
+        f"(ngắn hạn $a_{{crc,\\text{{nh}}}} = {float(r.get('a_crc_short_mm', 0.0)):.3f}\\text{{ mm}}$). "
         f"Dầm chiếu nghỉ **{r['landing_beam_size']} mm**: thép trên **{r['landing_beam_top']}**, thép dưới **{r['landing_beam_bot']}**, "
         f"đai **{r['landing_beam_stirrup']}** ({r['landing_beam_status']}).",
         *([f"   - *Cấu tạo đặc thù dạng thang:* {r['step_detail_note']}"] if r.get("step_detail_note") else []),
@@ -530,6 +540,62 @@ def build_aux_calc_memo(info: ProjectInfo, item: Dict[str, Any]) -> str:
                 "**Giải thích ký hiệu & ý nghĩa thông số:**",
                 "- $L_0$ (m): Bề rộng thông thủy lỗ cửa; $L_{tt}$ (m): Nhịp tính toán giữa tâm hai đầu gối tựa kê lên tường gạch; $q_{tt}$ (kN/m): Tổng tải phân bố tính toán của khối tường xây phía trên cửa và bản thân lanh tô.",
                 "- $M_{\\max}$ (kN·m), $V_{\\max}$ (kN): Mô men uốn lớn nhất giữa nhịp (quyết định thép chịu kéo lớp dưới) và lực cắt lớn nhất tại gối (quyết định bước cốt đai).",
+            ]
+        )
+    if item.get("kind") == "elevator":
+        return "\n".join(
+            [
+                f"**Thuyết minh tính Kết cấu Thang máy gia đình `{item['elevator_id']}` ({item['capacity_kg']} kg — {item['shaft_type_label']})**",
+                f"1. **Hố pit BTCT chống thấm ({item['shaft_w_m']}×{item['shaft_l_m']} m, sâu -{item['pit_depth_m']} m):** "
+                f"Vách dày {item['pit_wall_mm']} mm, đáy dày {item['pit_slab_mm']} mm; xung lực hãm phanh $R_{{buf}} = {item['pit_buffer_impact_kN']}\text{{ kN}}$; "
+                f"kiểm tra đẩy nổi $K_{{đn}} = {item['pit_buoyancy_sf']} {'\\ge' if item['pit_buoyancy_ok'] else '<'} 1.15$; "
+                f"khe nứt chống thấm $a_{{crc}} = {item['pit_crack_a_crc_mm']:.3f}\text{{ mm}} {'\\le' if item['pit_crack_ok'] else '>'} 0.20\text{{ mm}}$. "
+                f"Thép vách **{item['pit_wall_rebar_label']}**, bản đáy **{item['pit_slab_rebar_label']}**.",
+                f"2. **Hệ Giếng thang ({item['num_served_stories']} tầng dừng, cao {item['total_shaft_height_m']} m):** "
+                + (
+                    f"Vách BTCT liền khối dày {item['wall_thick_mm']} mm — thép đứng **{item['shaft_wall_rebar_v']}**, thép ngang **{item['shaft_wall_rebar_h']}**."
+                    if item.get("shaft_type") == "vach_btct"
+                    else f"4 cột góc {item['col_size_mm']}×{item['col_size_mm']} mm (**{item['shaft_col_rebar']}**, đai {item['shaft_col_stirrup']}) + Dầm giằng ray {item['shaft_tie_beam_size']} (**{item['shaft_tie_beam_rebar']}**)."
+                ),
+                f"3. **Dầm đỉnh móc treo / đỡ máy kéo ({item['overhead_beam_size']} mm, $L = {item['overhead_beam_span_m']}\text{{ m}}$):** "
+                f"Tải tập trung $P_{{tt}} = {item['overhead_point_load_des_kN']}\text{{ kN}}$ $\\Rightarrow M_{{\\max}} = {item['overhead_M_max_kNm']}\text{{ kN·m}}$, $V_{{\\max}} = {item['overhead_V_max_kN']}\text{{ kN}}$. "
+                f"Thép trên **{item['overhead_beam_top']}**, thép dưới **{item['overhead_beam_bot']}**, đai **{item['overhead_beam_stirrup']}**; {item['hook_hanger_label']}.",
+                f"4. **Kết luận:** **{item['overall_status']}** — {item['note']}.",
+            ]
+        )
+    if item.get("kind") == "basement":
+        return "\n".join(
+            [
+                f"**Thuyết minh tính Kết cấu {item['mode_label']} `{item['basement_id']}` ({item['plan_W_m']}×{item['plan_L_m']} m, cao thông thủy {item['clear_height_m']} m)**",
+                f"1. **Thông số địa chất & chôn hầm:** Chôn sâu dưới mặt đất tự nhiên $h_{{\\text{{chôn}}}} = {item['buried_depth_m']}\\text{{ m}}$ (phần nổi $+{item['above_ground_m']}\\text{{ m}}$), "
+                f"mực nước ngầm $-{item['water_table_depth_m']}\\text{{ m}}$, đất $\\gamma = {item['soil_gamma_kN_m3']}\\text{{ kN/m}}^3$, $\\varphi = {item['soil_phi_deg']}^\\circ$, hoạt tải mặt đất $q = {item['surcharge_q_kPa']}\\text{{ kPa}}$. "
+                f"Hệ số áp lực đất $K_a = {item['Ka']}$, $K_0 = {item['K0']} \\Rightarrow K_e = {item['Ke_used']}$.",
+                f"2. **Tường chắn đất BTCT (dày {item['wall_thick_mm']} mm):** Áp lực ngang cực đại ở chân vách $p_{{\\max,tc}} = {item['p_wall_std_max_kPa']}\\text{{ kPa}}$, $p_{{\\max,tt}} = {item['p_wall_des_max_kPa']}\\text{{ kPa}}$. "
+                f"Sơ đồ dầm đứng ngàm đáy – khớp đỉnh: $M_{{\\text{{gối,tt}}}} = {item['wall_M_sup_des_kNm_m']}\\text{{ kN·m/m}}$, $M_{{\\text{{nhịp,tt}}}} = {item['wall_M_mid_des_kNm_m']}\\text{{ kN·m/m}}$, "
+                f"lực cắt $V_{{\\max}} = {item['wall_V_max_des_kN_m']} {'\\le' if item['wall_shear_ok'] else '>'} Q_b = {item['wall_Qb_kN_m']}\\text{{ kN/m}}$. "
+                f"Chọn thép đứng mặt ngoài **{item['wall_rebar_v_outer']}**, mặt trong **{item['wall_rebar_v_inner']}**, thép ngang **{item['wall_rebar_h']}**; "
+                f"khe nứt chống thấm $a_{{crc}} = {item['wall_crack_a_crc_mm']:.3f}\\text{{ mm}} {'\\le' if item['wall_crack_ok'] else '>'} 0.20\\text{{ mm}}$.",
+                f"3. **Kiểm tra đẩy nổi & Bản đáy chống thấm (dày {item['bottom_slab_mm']} mm):** Giải pháp *{item['anti_uplift_label']}* — "
+                f"lực giữ $G_{{\\text{{giữ}}}} = {item['resisting_weight_kN']:,.1f}\\text{{ kN}}$ vs lực đẩy nổi $F_{{đn}} = {item['uplift_force_kN']:,.1f}\\text{{ kN}}$ $\\Rightarrow K_{{đn}} = {item['buoyancy_sf']} {'\\ge' if item['buoyancy_ok'] else '<'} 1.15$. "
+                f"Bản đáy ô lưới lớn nhất ${item['slab_span_lx_m']} \\times {item['slab_span_ly_m']}\\text{{ m}}$ chịu $p_{{\\text{{ngược,tt}}}} = {item['slab_net_up_des_kPa']}\\text{{ kPa}} \\Rightarrow M_{{\\text{{đáy,tt}}}} = {item['slab_M_des_kNm_m']}\\text{{ kN·m/m}}$. "
+                f"Chọn thép bản đáy **{item['slab_rebar_label']}**; khe nứt chống thấm $a_{{crc}} = {item['slab_crack_a_crc_mm']:.3f}\\text{{ mm}} {'\\le' if item['slab_crack_ok'] else '>'} 0.20\\text{{ mm}}$.",
+                f"4. **Kết luận:** **{item['overall_status']}** — {item['note']}.",
+            ]
+        )
+    if item.get("kind") == "transfer_beam":
+        return "\n".join(
+            [
+                f"**Thuyết minh tính Dầm chuyển `{item['transfer_beam_label']}` & Cột cấy `{item['col_id']}` ({item['story_range_label']})**",
+                f"1. **Vị trí & Tải tập trung chân cột cấy:** Cột cấy {item['col_b_mm']}×{item['col_h_mm']} mm đặt trên dầm chuyển {item['beam_b_mm']}×{item['beam_h_mm']} mm "
+                f"(nhịp $L = {item['span_m']}\\text{{ m}}$, vị trí $a = {item['pos_m']}\\text{{ m}}$). Lực tập trung chân cột $P_{{tc}} = {item['P_total_std_kN']}\\text{{ kN}}$, $P_{{tt}} = {item['P_total_des_kN']}\\text{{ kN}}$ "
+                f"(đã tự động nạp vào tải tập trung FEM Bước 3 & Truyền tải Bước 2).",
+                f"2. **Cốt thép Cột cấy:** Chọn **{item['col_rebar_label']}** (hàm lượng $\\mu = {item['col_mu_pct']}\\%$), đai **{item['col_stirrup_label']}** — **{item['col_status']}**.",
+                f"3. **Cốt treo chống giật đứt & Vai bò (TCVN 5574:2018 §10.3):** Vùng gia cường $b_{{\\text{{treo}}}} = {item['hanger_zone_width_mm']}\\text{{ mm}}$; "
+                f"$A_{{sw,\\text{{req}}}} = {item['Asw_hanger_req_mm2']}\\text{{ mm}}^2$, bố trí **{item['hanger_stirrup_label']}** + **{item['bentup_bar_label']}** "
+                f"($A_{{sw,\\text{{prov}}}} = {item['Asw_hanger_prov_mm2']}\\text{{ mm}}^2$).",
+                f"4. **Kiểm tra nén cục bộ & nén cắt dầm chuyển:** $\\sigma_{{\\text{{loc}}}} = {item['sigma_loc_MPa']} {'\\le' if item['local_bearing_ok'] else '>'} \\psi R_{{b,\\text{{loc}}}} = {item['Rb_loc_allow_MPa']}\\text{{ MPa}}$; "
+                f"lực cắt mép cột $V_{{\\text{{mép}}}} = {item['V_edge_des_kN']} {'\\le' if item['beam_shear_crush_ok'] else '>'} 0.3 R_b b h_0 = {item['Q_crush_limit_kN']}\\text{{ kN}}$.",
+                f"5. **Kết luận:** **{item['overall_status']}** — {item['note']}.",
             ]
         )
     return "\n".join(

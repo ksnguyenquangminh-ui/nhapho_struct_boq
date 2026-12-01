@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Mô hình 3D BIM-lite: đồng bộ Cổ móng (H_cổ), số tầng Tầng 1..N & Cos cao độ tầng."""
+"""Kiểm thử Mô hình 3D BIM-lite: đồng bộ Cổ móng (H_cổ), số tầng Tầng 1..N & Cos cao độ tầng."""
 
 from models.project_model import ProjectInfo
 from ui.components.model_3d_viewer import plot_building_3d_model

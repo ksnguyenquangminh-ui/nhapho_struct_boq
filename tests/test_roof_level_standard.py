@@ -1,4 +1,4 @@
-﻿"""Kiểm thử chuẩn hóa Tầng Mái tách riêng (Tầng 1 ±0.00 -> Tầng 2..N -> Tầng Mái) & tính thép sàn mái."""
+"""Kiểm thử chuẩn hóa Tầng Mái tách riêng (Tầng 1 ±0.00 -> Tầng 2..N -> Tầng Mái) & tính thép sàn mái."""
 
 from models.project_model import ProjectInfo, get_story_slab_level_name
 from ui.components.model_3d_viewer import plot_building_3d_model

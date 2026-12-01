@@ -209,7 +209,7 @@ def calc_rebar_boq(
     cnt_dk = int(settings.tie_beam_rebar_count)
     dk_src_tag = "mặc định"
     if dk_res_list:
-        best_c, best_d = cnt_dk, d_dk
+        best_c, best_d = 0, 0
         for dk_it in dk_res_list:
             tl = dk_it.get("top_left") or {}
             bm = dk_it.get("bot_mid") or {}
@@ -220,8 +220,9 @@ def calc_rebar_boq(
             d_max = max(int(tl.get("main_diam_mm", 0) or 0), int(bm.get("main_diam_mm", 0) or 0), int(tr.get("main_diam_mm", 0) or 0))
             if d_max >= 12 and tot_c * (d_max ** 2) > best_c * (best_d ** 2):
                 best_c, best_d = tot_c, d_max
-        cnt_dk, d_dk = best_c, best_d
-        dk_src_tag = "Bước 4 FEM"
+        if best_d >= 12:
+            cnt_dk, d_dk = best_c, best_d
+            dk_src_tag = "Bước 4 FEM"
 
     sub_boq = get_substructure_boq_details(info, t1_cols)
     if sub_boq.get("has_v2"):
@@ -523,6 +524,97 @@ def calc_rebar_boq(
                 f"Cốt thép Lanh tô cửa ({n_lin_tot} cấu kiện {aux['b_mm']}×{aux['h_mm']})",
                 b_lin,
                 f"{n_lin_tot} cái × L={l_full:.2f}m (Dưới {aux.get('bot_rebar', '2Ø12')}, Trên {aux.get('top_rebar', '2Ø12')}, Đai {aux.get('stirrup', 'Ø6a150')})",
+            )
+        elif aux.get("kind") == "elevator":
+            b_ev: Dict[int, float] = {}
+            w_e = float(aux.get("shaft_w_m", 1.6) or 1.6)
+            l_e = float(aux.get("shaft_l_m", 1.6) or 1.6)
+            pit_d = float(aux.get("pit_depth_m", 1.4) or 1.4)
+            h_sh = float(aux.get("total_shaft_height_m", 10.0) or 10.0)
+            perim_e = 2.0 * (w_e + l_e)
+            dw_p, sw_p = _parse_mesh_label(str(aux.get("pit_wall_rebar_label", "Ø10a150")), 10, 150)
+            db_p, sb_p = _parse_mesh_label(str(aux.get("pit_slab_rebar_label", "Ø12a150")), 12, 150)
+            add_bar(dw_p, 4.0 * (perim_e * pit_d / max(sw_p / 1000.0, 0.05)) * 1.15, b_ev)
+            add_bar(db_p, 4.0 * (w_e * l_e / max(sb_p / 1000.0, 0.05)) * 1.15, b_ev)
+            if aux.get("shaft_type") == "vach_btct":
+                dv_s, sv_s = _parse_mesh_label(str(aux.get("shaft_wall_rebar_v", "Ø10a150")), 10, 150)
+                add_bar(dv_s, 4.0 * (perim_e * h_sh * 0.80 / max(sv_s / 1000.0, 0.05)) * 1.12, b_ev)
+            else:
+                col_bars = _parse_bar_groups(str(aux.get("shaft_col_rebar", "4Ø16")), [(4, 16)])
+                for n_b, d_b in col_bars:
+                    add_bar(d_b, 4.0 * float(n_b) * (h_sh + 1.0), b_ev)
+                col_sz = int(aux.get("col_size_mm", 200) or 200)
+                add_bar(8, 4.0 * math.ceil(h_sh / 0.15) * _stirrup_unit_length_m(col_sz, col_sz, 25, 8), b_ev)
+                n_ties = int(aux.get("shaft_tie_beam_levels", 6) or 6)
+                add_bar(14, n_ties * 4.0 * perim_e * 1.10, b_ev)
+                add_bar(8, n_ties * math.ceil(perim_e / 0.15) * _stirrup_unit_length_m(col_sz, 200, 25, 8), b_ev)
+            oh_span = float(aux.get("overhead_beam_span_m", 1.8) or 1.8) + 0.4
+            oh_bars = _parse_bar_groups(str(aux.get("overhead_beam_top", "")) + " " + str(aux.get("overhead_beam_bot", "")), [(4, 16)])
+            for n_b, d_b in oh_bars:
+                add_bar(d_b, 2.0 * float(n_b) * (oh_span + 0.5), b_ev)
+            d_oh_st, s_oh_st, _ = _parse_stirrup_label(str(aux.get("overhead_beam_stirrup", "Ø8a150")), 8, 150, 150)
+            add_bar(d_oh_st, 2.0 * math.ceil(oh_span / max(s_oh_st / 1000.0, 0.05)) * _stirrup_unit_length_m(200, 350, 25, d_oh_st), b_ev)
+            commit_element_row(
+                "Cầu thang & Phụ",
+                f"Cốt thép Thang máy {aux['capacity_kg']}kg (Hố pit + Giếng thang + Dầm đỉnh)",
+                b_ev,
+                f"Hố pit (Vách {aux['pit_wall_rebar_label']}, Đáy {aux['pit_slab_rebar_label']}) + {aux['shaft_type_label']} + Dầm đỉnh {aux['overhead_beam_size']}",
+            )
+        elif aux.get("kind") == "basement":
+            b_bm: Dict[int, float] = {}
+            w_b = float(aux.get("plan_W_m", info.grid.total_width_m) or info.grid.total_width_m)
+            l_b = float(aux.get("plan_L_m", info.grid.total_length_m) or info.grid.total_length_m)
+            ch_b = float(aux.get("clear_height_m", 2.4) or 2.4)
+            perim_b = 2.0 * (w_b + l_b)
+            area_wall_b = perim_b * ch_b
+            area_slab_b = w_b * l_b
+            dw_o, sw_o = _parse_mesh_label(str(aux.get("wall_rebar_v_outer", "Ø12a150")), 12, 150)
+            dw_i, sw_i = _parse_mesh_label(str(aux.get("wall_rebar_v_inner", "Ø12a150")), 12, 150)
+            dh_w, sh_w = _parse_mesh_label(str(aux.get("wall_rebar_h", "Ø10a180")), 10, 180)
+            ds_b, ss_b = _parse_mesh_label(str(aux.get("slab_rebar_label", "Ø12a150")), 12, 150)
+            # Vách đứng mặt ngoài + mặt trong (mỗi mặt 1 lớp) & thép ngang 2 mặt
+            add_bar(dw_o, (area_wall_b / max(sw_o / 1000.0, 0.05)) * 1.18, b_bm)
+            add_bar(dw_i, (area_wall_b / max(sw_i / 1000.0, 0.05)) * 1.15, b_bm)
+            add_bar(dh_w, 2.0 * (area_wall_b / max(sh_w / 1000.0, 0.05)) * 1.12, b_bm)
+            # Bản đáy 2 phương 2 lớp
+            add_bar(ds_b, 4.0 * (area_slab_b / max(ss_b / 1000.0, 0.05)) * 1.15, b_bm)
+            if aux.get("has_ramp"):
+                r_area = float(aux.get("ramp_length_m", 5.5) or 5.5) * float(aux.get("ramp_width_m", 2.8) or 2.8)
+                dr_b, sr_b = _parse_mesh_label(str(aux.get("ramp_rebar_label", "Ø12a150")), 12, 150)
+                add_bar(dr_b, 4.0 * (r_area / max(sr_b / 1000.0, 0.05)) * 1.12, b_bm)
+            commit_element_row(
+                "Phần Móng",
+                f"Cốt thép {aux['mode_label']} (Vách {aux['wall_rebar_v_outer']} | Đáy {aux['slab_rebar_label']})",
+                b_bm,
+                f"Vách {area_wall_b:.1f} m² (ngoài/trong + ngang {aux['wall_rebar_h']}) + Bản đáy {area_slab_b:.1f} m² (2 lớp 2 phương)",
+            )
+        elif aux.get("kind") == "transfer_beam":
+            b_pc: Dict[int, float] = {}
+            h_pc_m = float(aux.get("total_col_height_m", 6.8) or 6.8)
+            cb_pc = int(aux.get("col_b_mm", 200) or 200)
+            ch_pc = int(aux.get("col_h_mm", 300) or 300)
+            bm_b_pc = int(aux.get("beam_b_mm", 250) or 250)
+            bm_h_pc = int(aux.get("beam_h_mm", 500) or 500)
+            for n_b, d_b in _parse_bar_groups(str(aux.get("col_rebar_label", "4Ø16")), [(4, 16)]):
+                add_bar(d_b, float(n_b) * (h_pc_m + 0.65) * _lap_multiplier(d_b, False), b_pc)
+            add_bar(8, (math.ceil(h_pc_m / 0.15) + 2) * _stirrup_unit_length_m(cb_pc, ch_pc, 25, 8), b_pc)
+            d_hg = int(aux.get("hanger_stirrup_diam_mm", 10) or 10)
+            legs_hg = int(aux.get("hanger_stirrup_legs", 2) or 2)
+            n_hg = int(aux.get("hanger_stirrup_count", 8) or 8)
+            u_hg = _stirrup_unit_length_m(bm_b_pc, bm_h_pc, 25, d_hg) + (
+                max(0, legs_hg - 2) * (max(150, bm_h_pc - 50) + 180) / 1000.0
+            )
+            add_bar(d_hg, float(n_hg) * u_hg, b_pc)
+            if aux.get("needs_bentup_bars") and int(aux.get("bentup_bar_count", 0) or 0) > 0:
+                nb_v = int(aux["bentup_bar_count"])
+                db_v = int(aux.get("bentup_bar_diam_mm", 16) or 16)
+                l_v_m = (ch_pc + 2 * bm_h_pc + 800) / 1000.0
+                add_bar(db_v, float(nb_v) * l_v_m, b_pc)
+            commit_element_row(
+                "Cầu thang & Phụ",
+                f"Cốt thép Cột cấy {aux['col_id']} + Cốt treo/Vai bò trên {aux['transfer_beam_label']}",
+                b_pc,
+                f"Cột {aux['col_rebar_label']} (H={h_pc_m}m) + Treo {aux['hanger_stirrup_label']} + {aux['bentup_bar_label']}",
             )
 
     # Tổng hợp khối lượng theo từng đường kính (đã cộng hao hụt tương ứng)

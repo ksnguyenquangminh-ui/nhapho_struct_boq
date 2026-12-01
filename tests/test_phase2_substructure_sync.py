@@ -1,4 +1,4 @@
-﻿"""tests/test_phase2_substructure_sync.py"""
+"""tests/test_phase2_substructure_sync.py"""
 
 from models.substructure_model import (
     SubstructureBeamConfig,

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Lõi Thống kê chi tiết Cốt thép theo Số hiệu (BBS - Bar Bending Schedule),
 sinh hình ảnh thanh thép SVG theo quy cách thi công Việt Nam và tối ưu cắt thép cây 11.7m.
 """

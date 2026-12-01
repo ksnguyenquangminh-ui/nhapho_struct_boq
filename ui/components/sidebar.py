@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from dataclasses import asdict
 from typing import Any, Dict, List, Mapping, Tuple
 
@@ -25,10 +26,14 @@ from utils.project_io import (
     is_cloud_runtime,
     list_saved_projects,
     load_project,
+    load_project_file_with_meta,
     load_project_from_bytes,
+    load_project_with_meta,
     save_project,
     serialize_project_bytes,
 )
+
+logger = logging.getLogger(__name__)
 
 STEPS = [
     "1. Thông Số",
@@ -151,8 +156,8 @@ def _set_nav_step(target_step: str) -> None:
         st.session_state["nav_step"] = target_step
         try:
             get_workflow_state()["active_step"] = f"step{STEPS.index(target_step) + 1}"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Không thể đồng bộ active_step (%s) vào workflow_state: %s", target_step, exc)
         request_scroll_to_top()
 
 
@@ -430,13 +435,13 @@ def render_step_nav_top(selected_step: str) -> None:
    - Khai báo bảng chiều cao: dòng **Cổ móng** là đoạn từ mặt đài/đế móng lên cốt nền `±0.00` *(đưa vào FEM Bước 3 & BOQ, không tính gió)*; các dòng **Tầng 1 → Tầng N** là chiều cao thông tầng từ sàn dưới đến sàn trên.
    - Chuyển qua các tab con để chọn **Vật liệu (Bê tông, Thép)**, **Địa chất & Giải pháp móng** (Móng đơn / Móng băng / Móng cọc ép theo TCVN 10304:2025), **Cầu thang**, **Bố trí Dầm – Sàn – Cột từng tầng** và bấm **Áp dụng tiết diện sơ bộ**.
 2. **Bước 2 — Tải trọng & Sơ đồ Truyền tải 4 cấp:**
-   - Kiểm tra/chỉnh **Lớp hoàn thiện sàn** (Mặc định + Preset WC, Ban công, Mái) và gán cho từng ô sàn; thêm **Tải đặc biệt** (bồn nước mái, thiết bị nặng) hoặc bật **Giảm hoạt tải $\psi_n$** nếu cần.
+   - Kiểm tra/chỉnh **Lớp hoàn thiện sàn** (Mặc định + Preset WC, Ban công, Mái) và gán cho từng ô sàn; thêm **Tải đặc biệt** (bồn nước mái, thiết bị nặng) hoặc bật **Giảm hoạt tải $\\psi_n$** nếu cần.
    - Khai báo **Tường xây trên dầm** và **Tường ngăn trên sàn** (Gạch ống, Gạch đặc, AAC, Vách nhẹ).
-   - Chọn **Vùng gió, Dạng địa hình, Cấp hậu quả ($\gamma_n$)** và **Che chắn gió hông nhà phố (Phương X)** theo TCVN 2737:2023.
-   - Đối chiếu **Tab Sơ đồ Truyền tải 4 cấp**: đảm bảo **Sai số bảo toàn $|\Delta| \approx 0$ kN**.
+   - Chọn **Vùng gió, Dạng địa hình, Cấp hậu quả ($\\gamma_n$)** và **Che chắn gió hông nhà phố (Phương X)** theo TCVN 2737:2023.
+   - Đối chiếu **Tab Sơ đồ Truyền tải 4 cấp**: đảm bảo **Sai số bảo toàn $|\\Delta| \\approx 0$ kN**.
 3. **Bước 3 — Tổ hợp & Phân tích Nội lực FEM 2D:**
    - Bấm nút **🚀 Chạy phân tích FEM toàn công trình** để giải đồng thời tất cả khung ngang X, khung dọc Y, dầm phụ DP, đốt cột **Cổ móng** và hệ **Đà kiềng**.
-   - Kiểm tra **Bảng Chuyển vị ngang đỉnh ($f \le H/500$) & Độ lệch tầng ($\Delta u_i \le h_i/300$)** dưới tải gió tiêu chuẩn ở cả 2 phương X–Y.
+   - Kiểm tra **Bảng Chuyển vị ngang đỉnh ($f \\le H/500$) & Độ lệch tầng ($\\Delta u_i \\le h_i/300$)** dưới tải gió tiêu chuẩn ở cả 2 phương X–Y.
    - Xem biểu đồ $M, Q, N$, bảng bao Dầm/Đà kiềng, bảng bao Cột/Cổ móng, Phản lực chân móng và **Tab Kiểm chứng FEM 6 lớp**.
 4. **Bước 4 — Thiết kế & Kiểm tra Cốt thép (TCVN 5574:2018):**
    - Bấm nút **⚡ Chạy thiết kế đồng bộ toàn bộ 5 hạng mục (Sàn – Dầm – Cột – Móng – Cầu thang)** để hệ thống tính toán tự động theo đúng nội lực từ Bước 3.
@@ -587,8 +592,10 @@ def render_sidebar() -> str:
             if up_file is not None:
                 if st.button("📥 Nạp file vừa chọn", use_container_width=True, type="primary", key=f"sb_cloud_load_btn_{up_rev}"):
                     try:
-                        loaded_info, geom, res = load_project_from_bytes(up_file.getvalue())
+                        loaded_info, geom, res, _pmeta = load_project_with_meta(up_file.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1
+                        if _pmeta.get("migrated") or _pmeta.get("is_future_version"):
+                            st.session_state["_sb_migration_notice"] = _pmeta
                         _apply_loaded_project(loaded_info, geom, res, up_file.name)
                         st.rerun()
                     except Exception as exc:
@@ -628,7 +635,9 @@ def render_sidebar() -> str:
                 chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()))
                 if st.button("Tải dự án", use_container_width=True):
                     try:
-                        loaded_info, geom, res = load_project(file_map[chosen_name])
+                        loaded_info, geom, res, _pmeta = load_project_file_with_meta(file_map[chosen_name])
+                        if _pmeta.get("migrated") or _pmeta.get("is_future_version"):
+                            st.session_state["_sb_migration_notice"] = _pmeta
                         _apply_loaded_project(loaded_info, geom, res, chosen_name)
                         st.rerun()
                     except Exception as exc:
@@ -652,12 +661,27 @@ def render_sidebar() -> str:
                 )
                 if up_local is not None and st.button("📥 Nạp file .json", use_container_width=True, key=f"sb_local_load_btn_{up_rev}"):
                     try:
-                        loaded_info, geom, res = load_project_from_bytes(up_local.getvalue())
+                        loaded_info, geom, res, _pmeta = load_project_with_meta(up_local.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1
+                        if _pmeta.get("migrated") or _pmeta.get("is_future_version"):
+                            st.session_state["_sb_migration_notice"] = _pmeta
                         _apply_loaded_project(loaded_info, geom, res, up_local.name)
                         st.rerun()
                     except Exception as exc:
                         st.error(f"Không đọc được file dự án: {exc}")
+
+        _mig_notice = st.session_state.pop("_sb_migration_notice", None)
+        if isinstance(_mig_notice, dict):
+            if _mig_notice.get("is_future_version"):
+                st.warning(
+                    f"⚠️ File dự án v{_mig_notice.get('source_schema_version')} mới hơn phiên bản ứng dụng "
+                    f"(v{_mig_notice.get('target_schema_version')}) — đã nạp an toàn."
+                )
+            elif _mig_notice.get("migrated"):
+                st.info(
+                    f"🔄 Đã tự động nâng cấp định dạng dự án v{_mig_notice.get('source_schema_version')} → "
+                    f"v{_mig_notice.get('target_schema_version')}."
+                )
 
         _eff_g = resolve_effective_building_grade(info)
         st.caption(

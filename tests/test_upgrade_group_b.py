@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Gói Nâng cấp Nhóm B: Bản đồ 3D kiểm tra Đạt / Sát ngưỡng / Không đạt trên Three.js."""
+"""Kiểm thử Gói Nâng cấp Nhóm B: Bản đồ 3D kiểm tra Đạt / Sát ngưỡng / Không đạt trên Three.js."""
 
 from core.analysis.building_analysis import analyze_full_building
 from core.design.beam_design import design_beam

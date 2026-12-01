@@ -313,6 +313,180 @@ def check_beam_sls_tcvn5574(
     }
 
 
+def _calc_strip_1m_crack_tcvn5574(
+    M_ser_kNm_m: float,
+    M_long_kNm_m: float,
+    h_mm: float,
+    As_mm2_m: float,
+    diam_mm: int,
+    rebar_grade: str,
+    Rb_ser: float,
+    Rbt_ser: float,
+    Eb: float,
+    a_cov_mm: float = 20.0,
+) -> Dict[str, Any]:
+    """Tính M_crc và bề rộng vết nứt a_crc (dài hạn/ngắn hạn) cho dải bản rộng b = 1000 mm (TCVN 5574:2018 §8.2.2)."""
+    b_mm = 1000.0
+    h_val = max(60.0, float(h_mm))
+    a_cov = max(12.0, min(0.40 * h_val, float(a_cov_mm)))
+    h0 = max(40.0, h_val - a_cov)
+    m_ser = abs(float(M_ser_kNm_m))
+    m_long = abs(float(M_long_kNm_m))
+    as_t = max(80.0, float(As_mm2_m))
+    d_s = max(6, int(diam_mm or 8))
+
+    alpha_s = _ES_MPA / max(Eb, 10000.0)
+    A_red = b_mm * h_val + alpha_s * as_t
+    S_red = b_mm * h_val * (0.5 * h_val) + alpha_s * as_t * h0
+    y_c = S_red / max(A_red, 1.0)
+    y_t = max(25.0, h_val - y_c)
+    I_red = (
+        b_mm * (h_val ** 3) / 12.0
+        + b_mm * h_val * ((0.5 * h_val - y_c) ** 2)
+        + alpha_s * as_t * ((h0 - y_c) ** 2)
+    )
+    W_pl = 1.3 * (I_red / y_t)
+    M_crc = round((Rbt_ser * W_pl) / 1e6, 3)
+
+    if m_ser <= M_crc + 1e-4 or m_ser <= 0.05:
+        return {
+            "cracked": False,
+            "M_ser_kNm_m": round(m_ser, 3),
+            "M_crc_kNm_m": M_crc,
+            "sigma_s_MPa": 0.0,
+            "l_s_mm": 0.0,
+            "psi_s": 0.0,
+            "a_crc_long_mm": 0.0,
+            "a_crc_short_mm": 0.0,
+        }
+
+    Eb1_long = Eb / (1.0 + 2.0)
+    a_eff = _ES_MPA / max(Eb1_long, 5000.0)
+    Aq = 0.5 * b_mm
+    Bq = a_eff * as_t
+    Cq = -a_eff * as_t * h0
+    x_m = (-Bq + math.sqrt(max(0.0, Bq * Bq - 4.0 * Aq * Cq))) / (2.0 * Aq)
+    x_m = max(0.08 * h0, min(0.75 * h0, x_m))
+    z_s = max(0.50 * h0, h0 - x_m / 3.0)
+
+    sigma_s_tot = (m_ser * 1e6) / (as_t * z_s)
+    sigma_s_long = (m_long * 1e6) / (as_t * z_s)
+    psi_s_tot = max(0.20, min(1.0, 1.0 - 0.8 * (M_crc / max(m_ser, 1e-6))))
+    psi_s_long = max(0.20, min(1.0, 1.0 - 0.8 * (M_crc / max(m_long, 1e-6)))) if m_long > M_crc else 0.35
+
+    h_bt = min(max(2.0 * a_cov, h_val - x_m), 0.5 * h_val)
+    A_bt = b_mm * h_bt
+    l_s_raw = 0.5 * (A_bt / as_t) * d_s
+    l_s = max(100.0, 10.0 * d_s, min(400.0, 40.0 * d_s, l_s_raw))
+
+    phi_2 = 0.8 if str(rebar_grade).endswith("-T") else 0.5
+    phi_3 = 1.0
+    a_1 = 1.0 * phi_2 * phi_3 * psi_s_tot * (sigma_s_tot / _ES_MPA) * l_s
+    a_2 = 1.0 * phi_2 * phi_3 * psi_s_long * (sigma_s_long / _ES_MPA) * l_s
+    a_3 = 1.4 * phi_2 * phi_3 * psi_s_long * (sigma_s_long / _ES_MPA) * l_s
+
+    a_crc_long = max(0.0, a_3)
+    a_crc_short = max(0.0, a_1 - a_2 + a_3)
+    return {
+        "cracked": True,
+        "M_ser_kNm_m": round(m_ser, 3),
+        "M_crc_kNm_m": M_crc,
+        "sigma_s_MPa": round(sigma_s_tot, 1),
+        "l_s_mm": round(l_s, 0),
+        "psi_s": round(psi_s_tot, 3),
+        "a_crc_long_mm": round(a_crc_long, 3),
+        "a_crc_short_mm": round(a_crc_short, 3),
+    }
+
+
+def check_slab_crack_tcvn5574(
+    thickness_mm: int,
+    concrete_grade: str,
+    rebar_grade: str,
+    zones: List[Dict[str, Any]],
+    gamma_f_avg: float = 1.18,
+    long_term_ratio: float = 0.82,
+    a_crc_allow_long_mm: float = 0.30,
+    a_crc_allow_short_mm: float = 0.40,
+) -> Dict[str, Any]:
+    """Kiểm tra bề rộng khe nứt a_crc (ngắn hạn & dài hạn) cho các dải mô-men của Bản sàn (TCVN 5574:2018 §8.2.2)."""
+    Rb_ser, Rbt_ser, Eb = _get_conc_sls(concrete_grade)
+    gf = max(1.05, float(gamma_f_avg or 1.18))
+    lt_r = max(0.60, min(0.95, float(long_term_ratio or 0.82)))
+
+    zone_results: Dict[str, Dict[str, Any]] = {}
+    worst_long = 0.0
+    worst_short = 0.0
+    worst_zone = "Chưa nứt"
+    m_crc_ref = 0.0
+
+    for z in zones:
+        z_name = str(z.get("name", "Dải sàn"))
+        m_u = abs(float(z.get("moment_kNm_m", 0.0) or 0.0))
+        as_p = float(z.get("As_prov_mm2_m", 0.0) or 0.0)
+        d_mm = int(z.get("diameter_mm", 8) or 8)
+        a_cov = float(z.get("a_cov_mm", 20.0) or 20.0)
+        res = _calc_strip_1m_crack_tcvn5574(
+            M_ser_kNm_m=m_u / gf,
+            M_long_kNm_m=(m_u / gf) * lt_r,
+            h_mm=float(thickness_mm),
+            As_mm2_m=as_p,
+            diam_mm=d_mm,
+            rebar_grade=rebar_grade,
+            Rb_ser=Rb_ser,
+            Rbt_ser=Rbt_ser,
+            Eb=Eb,
+            a_cov_mm=a_cov,
+        )
+        zone_results[z_name] = res
+        if m_crc_ref <= 0.0 or (res['M_crc_kNm_m'] > 0.0 and res['M_crc_kNm_m'] < m_crc_ref):
+            m_crc_ref = res['M_crc_kNm_m']
+        if (res['a_crc_long_mm'], res['a_crc_short_mm']) > (worst_long, worst_short):
+            worst_long = res['a_crc_long_mm']
+            worst_short = res['a_crc_short_mm']
+            worst_zone = z_name if res['cracked'] else 'Chưa nứt'
+
+    crack_ok = (worst_long <= a_crc_allow_long_mm + 1e-4) and (worst_short <= a_crc_allow_short_mm + 1e-4)
+    return {
+        "M_crc_kNm_m": round(m_crc_ref, 3),
+        "a_crc_long_mm": round(worst_long, 3),
+        "a_crc_short_mm": round(worst_short, 3),
+        "a_crc_allow_long_mm": round(float(a_crc_allow_long_mm), 2),
+        "a_crc_allow_short_mm": round(float(a_crc_allow_short_mm), 2),
+        "crack_ok": bool(crack_ok),
+        "governing_zone": worst_zone,
+        "zones": zone_results,
+    }
+
+
+def check_stair_crack_tcvn5574(
+    eff_waist_mm: int,
+    concrete_grade: str,
+    rebar_grade: str,
+    M_span_kNm_m: float,
+    M_sup_kNm_m: float,
+    bot_diam_mm: int,
+    bot_as_mm2_m: float,
+    top_diam_mm: int,
+    top_as_mm2_m: float,
+    gamma_f_avg: float = 1.20,
+    long_term_ratio: float = 0.80,
+    a_cov_mm: float = 21.0,
+) -> Dict[str, Any]:
+    """Kiểm tra bề rộng khe nứt a_crc (ngắn hạn & dài hạn) cho Bản thang bộ (TCVN 5574:2018 §8.2.2)."""
+    return check_slab_crack_tcvn5574(
+        thickness_mm=int(eff_waist_mm),
+        concrete_grade=concrete_grade,
+        rebar_grade=rebar_grade,
+        zones=[
+            {"name": "Nhịp bản thang", "moment_kNm_m": M_span_kNm_m, "As_prov_mm2_m": bot_as_mm2_m, "diameter_mm": bot_diam_mm, "a_cov_mm": a_cov_mm},
+            {"name": "Gối bản thang", "moment_kNm_m": M_sup_kNm_m, "As_prov_mm2_m": top_as_mm2_m, "diameter_mm": top_diam_mm, "a_cov_mm": a_cov_mm},
+        ],
+        gamma_f_avg=gamma_f_avg,
+        long_term_ratio=long_term_ratio,
+    )
+
+
 def check_beam_end_anchorage_tcvn5574(
     info: Any,
     beam_results: List[Dict[str, Any]],

@@ -52,8 +52,10 @@ def _render_foundation_subtab() -> None:
         f"Bê tông {info.materials.concrete_grade} • Thép móng {info.materials.main_rebar_grade} • Df = {info.soil.foundation_depth_m} m",
     )
 
-    lt_report = build_full_load_transfer_report(info, finishing_layers=layers)
-    base_loads = compute_all_column_base_loads(info=info, finishing_layers=layers)
+    from utils.perf_cache import cached_column_base_loads, cached_load_transfer_report
+
+    lt_report = cached_load_transfer_report(info, finishing_layers=layers)
+    base_loads = cached_column_base_loads(info, finishing_layers=layers)
     base_loads_dicts = [x.to_dict() for x in base_loads]
     st.session_state.all_column_base_loads = base_loads_dicts
 
@@ -158,6 +160,11 @@ def _render_foundation_subtab() -> None:
             if r["foundation_type"] == "Móng cọc ép":
                 row["🤖 Số cọc"] = f"{r['pile_count']} cọc {r['pile_section_mm']}×{r['pile_section_mm']}"
                 row["🤖 P_max / P_tk (kN)"] = f"{r['P_max_pile_kN']} / {r['P_allow_pile_kN']}"
+                _eta_g = float(r.get("pile_group_efficiency", 1.0) or 1.0)
+                _t_up = float(r.get("P_uplift_max_kN", 0.0) or 0.0)
+                _h_1c = float(r.get("H_pile_max_kN", 0.0) or 0.0)
+                _h_al = float(r.get("H_pile_allow_kN", 0.0) or 0.0)
+                row["🤖 Nhóm / Nhổ / Ngang"] = f"η={_eta_g:.2f} • Kéo={_t_up:.0f} • H={_h_1c:.1f}/{_h_al:.0f} kN"
             else:
                 row["🤖 p_đáy / R_gh (kPa)"] = f"{r['p_base_std_kPa']} / {r['R0_allow_kPa']}"
             row["🤖 Chọc thủng (kN)"] = f"{r['punch_force_kN']} / {r['punch_capacity_kN']}"
@@ -192,6 +199,14 @@ def _render_foundation_subtab() -> None:
                 if fr_cur["foundation_type"] == "Móng cọc ép":
                     ensure_pile_cap_cage_fields(fr_cur)
                     fnd_rows.insert(0, {"Hạng mục": "Số cọc & Tải cọc", "Bố trí": f"{fr_cur['pile_count']} cọc • Pmax={fr_cur['P_max_pile_kN']}/{fr_cur['P_allow_pile_kN']} kN"})
+                    fnd_rows.append({
+                        "Hạng mục": "TCVN 10304 (Nhóm/Nhổ/Ngang)",
+                        "Bố trí": (
+                            f"η_g={float(fr_cur.get('pile_group_efficiency', 1.0)):.2f} (P_nhóm={float(fr_cur.get('P_allow_pile_group_kN', fr_cur['P_allow_pile_kN'])):.0f} kN) • "
+                            f"Nhổ={float(fr_cur.get('P_uplift_max_kN', 0.0)):.1f}/{float(fr_cur.get('P_uplift_allow_kN', 0.0)):.0f} kN • "
+                            f"Ngang={float(fr_cur.get('H_pile_max_kN', 0.0)):.1f}/{float(fr_cur.get('H_pile_allow_kN', 0.0)):.0f} kN"
+                        ),
+                    })
                     fnd_rows.append({"Hạng mục": "Rọ lớp trên X / Y", "Bố trí": f"{fr_cur['top_rebar_x_label']} | {fr_cur['top_rebar_y_label']}"})
                     fnd_rows.append({"Hạng mục": "Đai hông & Râu cọc", "Bố trí": f"{fr_cur['side_hoop_label']} • {fr_cur['pile_dowel_label']}"})
                 else:
@@ -378,7 +393,11 @@ def _render_stair_subtab() -> None:
         k2.metric("🤖 Kích thước bậc", f"{r['step_rise_mm']}×{r['step_tread_mm']}", f"2h+b = {r['ergonomic_2h_b_mm']}mm")
         k3.metric("🤖 Nhịp tính bản", f"{r['calc_span_m']} m", f"Độ dốc {r['slope_deg']}°")
         k4.metric("🤖 Thép bản (Dưới/Mũ)", f"{r['main_bot_label']} / {r['top_sup_label']}", r["dist_rebar_label"])
-        k5.metric("🤖 Võng f / [f]", f"{r['est_deflection_mm']} / {r['allow_deflection_mm']}", r["overall_status"])
+        k5.metric(
+            "🤖 Võng & Nứt a_crc",
+            f"{r['est_deflection_mm']}/{r['allow_deflection_mm']}mm",
+            f"a_crc={float(r.get('a_crc_long_mm', 0.0)):.3f}/{float(r.get('a_crc_allow_long_mm', 0.30)):.2f}mm • {r['overall_status']}",
+        )
 
         if r.get("step_detail_note"):
             st.caption(f"📌 **Lưu ý cấu tạo thi công:** {r['step_detail_note']} | DCN: **{r.get('landing_beam_size', '—')}**")
@@ -402,6 +421,7 @@ def _render_stair_subtab() -> None:
                 st.caption(
                     f"Nguồn: **{r.get('rebar_source', '🤖 Mặc định')}** • "
                     f"Võng f/[f] = **{r['est_deflection_mm']}/{r['allow_deflection_mm']} mm** • "
+                    f"Nứt a_crc = **{float(r.get('a_crc_long_mm', 0.0)):.3f}/{float(r.get('a_crc_allow_long_mm', 0.30)):.2f} mm** • "
                     f"Kết luận: **{r['overall_status']}**"
                 )
         with st_usr_c:
@@ -509,6 +529,91 @@ def _render_aux_subtab() -> None:
         if _tm:
             st.success(_tm)
 
+    # --- 3. THANG MÁY GIA ĐÌNH (HỐ PIT + GIẾNG THANG + DẦM ĐỈNH MÓC TREO) ---
+    st.divider()
+    render_zone_header("3. Thang máy gia đình (Hố pit chống thấm + Giếng thang + Dầm đỉnh móc treo)", "mixed")
+    ev_cfg = getattr(info, 'elevator', None)
+    if ev_cfg is not None and ev_cfg.enabled:
+        from core.design.elevator_design import design_elevator_system
+
+        ev_existing = next((x for x in (results.aux_results or []) if x.get('kind') == 'elevator'), None)
+        render_action_button_marker(ev_existing is not None)
+        if st.button("🛗 Tính / Cập nhật Kết cấu Thang máy gia đình", type="primary", use_container_width=True, key=f"p4_run_elev_{ver}"):
+            ev_r = design_elevator_system(info)
+            others_e = [x for x in (results.aux_results or []) if x.get('kind') != 'elevator']
+            results.aux_results = others_e + [ev_r.to_dict()]
+            st.session_state["_p4_ev_msg"] = f"Hoàn tất thiết kế Thang máy {ev_r.capacity_kg}kg — {ev_r.overall_status}"
+            st.rerun()
+        _evm = st.session_state.pop("_p4_ev_msg", None)
+        if _evm:
+            st.success(_evm)
+        ev_cur = next((x for x in (results.aux_results or []) if x.get('kind') == 'elevator'), None)
+        if ev_cur:
+            em1, em2, em3, em4 = st.columns(4, gap="small")
+            em1.metric("🤖 Hố pit chống nổi", f"K = {ev_cur['pit_buoyancy_sf']}", f"Nứt a_crc={ev_cur['pit_crack_a_crc_mm']:.3f}/0.20mm")
+            em2.metric("🤖 Thép Hố pit (Đáy/Vách)", ev_cur["pit_slab_rebar_label"], ev_cur["pit_wall_rebar_label"])
+            em3.metric("🤖 Giếng thang", ev_cur["shaft_type_label"][:22], ev_cur["shaft_col_rebar"] if ev_cur["shaft_type"] == "khung_btct" else ev_cur["shaft_wall_rebar_v"])
+            em4.metric("🤖 Dầm đỉnh móc treo", ev_cur["overhead_beam_size"], f"{ev_cur['overhead_beam_bot']} • {ev_cur['overall_status']}")
+    else:
+        st.info("ℹ️ Hiện chưa bật Thang máy gia đình ở Bước 1 (mục Cầu thang → Tích hợp Thang máy gia đình).")
+
+    # --- 4. BÁN HẦM / TẦNG HẦM BTCT (TƯỜNG CHẮN ĐẤT & BẢN ĐÁY CHỐNG THẤM) ---
+    st.divider()
+    render_zone_header("4. Bán hầm / Tầng hầm BTCT (Tường chắn đất, Đẩy nổi & Nứt chống thấm a_crc <= 0.20mm)", "mixed")
+    bm_cfg = getattr(info, "basement", None)
+    if bm_cfg is not None and bm_cfg.enabled:
+        from core.design.basement_design import design_basement_system
+
+        bm_existing = next((x for x in (results.aux_results or []) if x.get("kind") == "basement"), None)
+        render_action_button_marker(bm_existing is not None)
+        if st.button("🏗️ Tính / Cập nhật Kết cấu Bán hầm / Tầng hầm BTCT", type="primary", use_container_width=True, key=f"p4_run_bsm_{ver}"):
+            bm_r = design_basement_system(info)
+            others_b = [x for x in (results.aux_results or []) if x.get("kind") != "basement"]
+            results.aux_results = others_b + [bm_r.to_dict()]
+            st.session_state["_p4_bm_msg"] = f"Hoàn tất thiết kế {bm_r.mode_label} (Vách {bm_r.wall_thick_mm}mm / Đáy {bm_r.bottom_slab_mm}mm) — {bm_r.overall_status}"
+            st.rerun()
+        _bmm = st.session_state.pop("_p4_bm_msg", None)
+        if _bmm:
+            st.success(_bmm)
+        bm_cur = next((x for x in (results.aux_results or []) if x.get("kind") == "basement"), None)
+        if bm_cur:
+            bm1, bm2, bm3, bm4 = st.columns(4, gap="small")
+            bm1.metric("🤖 Chống đẩy nổi", f"K = {bm_cur['buoyancy_sf']}", f"{'ĐẠT' if bm_cur['buoyancy_ok'] else 'KHÔNG ĐẠT'} (>= 1.15)")
+            bm2.metric("🤖 Tường chắn (Ngoại/Nội)", bm_cur["wall_rebar_v_outer"], f"Nứt a_crc={bm_cur['wall_crack_a_crc_mm']:.3f}/0.20mm")
+            bm3.metric("🤖 Bản đáy chống thấm", bm_cur["slab_rebar_label"], f"Nứt a_crc={bm_cur['slab_crack_a_crc_mm']:.3f}/0.20mm")
+            bm4.metric("🤖 Tổng hợp Hầm BTCT", bm_cur["overall_status"], f"BT {bm_cur['total_concrete_m3']} m³ • VK {bm_cur['total_formwork_m2']} m²")
+    else:
+        st.info("ℹ️ Hiện chưa bật Bán hầm / Tầng hầm ở Bước 1 (mục Phần ngầm → 3️⃣ Bán hầm / Tầng hầm BTCT).")
+
+    # --- 5. DẦM CHUYỂN / CỘT CẤY (CỐT TREO CHỐNG GIẬT ĐỨT, VAI BÒ & NÉN CỤC BỘ) ---
+    st.divider()
+    render_zone_header("5. Dầm chuyển / Cột cấy (Cốt treo chống giật đứt, Vai bò xiên 45° & Nén cục bộ)", "mixed")
+    pcs_cfg = [p for p in (getattr(info, "planted_columns", None) or []) if bool(getattr(p, "enabled", True))]
+    if pcs_cfg:
+        from core.design.transfer_beam_design import design_all_transfer_systems
+
+        tb_existing = [x for x in (results.aux_results or []) if x.get("kind") == "transfer_beam"]
+        render_action_button_marker(bool(tb_existing))
+        if st.button("🏗️ Tính / Cập nhật Cốt treo & Vai bò Dầm chuyển – Cột cấy", type="primary", use_container_width=True, key=f"p4_run_tb_{ver}"):
+            full_res_cur = st.session_state.get("building_analysis")
+            tb_list = design_all_transfer_systems(info, full_res=full_res_cur)
+            others_t = [x for x in (results.aux_results or []) if x.get("kind") != "transfer_beam"]
+            results.aux_results = others_t + [x.to_dict() for x in tb_list]
+            st.session_state["_p4_tb_msg"] = f"Hoàn tất thiết kế {len(tb_list)} nút Dầm chuyển / Cột cấy."
+            st.rerun()
+        _tbm = st.session_state.pop("_p4_tb_msg", None)
+        if _tbm:
+            st.success(_tbm)
+        tb_cur_list = [x for x in (results.aux_results or []) if x.get("kind") == "transfer_beam"]
+        for tb_cur in tb_cur_list:
+            tm1, tm2, tm3, tm4 = st.columns(4, gap="small")
+            tm1.metric(f"🤖 {tb_cur['col_id']} → {tb_cur['transfer_beam_label']}", f"P_tt = {tb_cur['P_total_des_kN']} kN", f"Cột {tb_cur['col_b_mm']}×{tb_cur['col_h_mm']} ({tb_cur['col_rebar_label']})")
+            tm2.metric("🤖 Cốt treo chống giật đứt", tb_cur["hanger_stirrup_label"][:28], f"Asw={tb_cur['Asw_hanger_prov_mm2']}/{tb_cur['Asw_hanger_req_mm2']} mm²")
+            tm3.metric("🤖 Vai bò & Nén cục bộ", tb_cur["bentup_bar_label"][:26], f"σ_loc={tb_cur['sigma_loc_MPa']}/{tb_cur['Rb_loc_allow_MPa']} MPa")
+            tm4.metric("🤖 Kết luận nút chuyển", tb_cur["overall_status"], f"V_mép={tb_cur['V_edge_des_kN']}/{tb_cur['Q_crush_limit_kN']} kN")
+    else:
+        st.info("ℹ️ Hiện chưa khai báo Cột cấy ở Bước 1 (mục Cột → 🏗️ Cột cấy / Dầm chuyển).")
+
     if results.aux_results:
         st.divider()
         with st.expander("📝 Thuyết minh tính toán chi tiết Cấu kiện phụ", expanded=True):
@@ -523,7 +628,7 @@ def _render_found_stair_aux_tab() -> None:
     sub_labels = [
         "⚓ Móng (Đơn / Băng / Cọc ép)",
         "🪜 Cầu thang bộ (5 dạng)",
-        "🧱 Lanh tô & Bể ngầm",
+        "🧱 Lanh tô, Bể ngầm, Thang máy & Hầm",
     ]
     active_sub = render_lazy_tab_bar(sub_labels, key=f"nhapho_p4_subnav_{ver}")
 

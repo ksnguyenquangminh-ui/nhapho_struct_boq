@@ -85,8 +85,10 @@ def render_unified_rebar_tab(
     ver: int,
 ) -> None:
     """Tab hợp nhất: Tổng hợp đặt hàng theo Ø & Cấu kiện + Số hiệu gia công (BBS SVG) + Tối ưu cắt cây 11.7m."""
+    from utils.perf_cache import cached_bbs_items, cached_rebar_cutting
+
     dk_b, dk_h, dk_d = _get_tie_beam_cfg()
-    items = generate_project_bbs_items(info, results, dk_b, dk_h, dk_d)
+    items = cached_bbs_items(info, results, dk_b, dk_h, dk_d)
     kpi = getattr(report, "kpi", {}) or {}
     rebar_items = getattr(report, "rebar_items", []) or []
     rebar_diam_tbl = getattr(report, "rebar_diameter_table", []) or []
@@ -128,7 +130,7 @@ def render_unified_rebar_tab(
     with p4:
         reus_min = st.number_input("✍️ Đề-xê tái dùng (m)", 0.5, 3.0, 1.0, 0.1, key=f"uni_cut_reus_{ver}")
 
-    cut_res = optimize_rebar_cutting(
+    cut_res = cached_rebar_cutting(
         items,
         stock_len_m=float(stock_len),
         kerf_m=float(kerf_mm) / 1000.0,

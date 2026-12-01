@@ -1,12 +1,15 @@
 """Thành phần giao diện dùng chung: Thương hiệu Nguyễn Gia, 8 bộ màu giao diện (mặc định Nguyễn Gia Dark), tối ưu tốc độ."""
 
 import base64
+import logging
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import streamlit as st
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_THEME_KEY = "nguyengia_dark"
 AUTHOR_COMPANY_LINE = "CTy TNHH Thiết Kế Và Thi Công Xây Dựng Nguyễn Gia"
@@ -849,8 +852,8 @@ def inject_plot_click_zoom_script() -> None:
             width=0,
         )
         st.session_state["_plot_zoom_js_injected"] = True
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Không thể chèn script hỗ trợ zoom biểu đồ Plotly: %s", exc)
 
 
 def render_brand_and_theme_sidebar() -> None:

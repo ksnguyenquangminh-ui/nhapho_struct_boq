@@ -1,4 +1,4 @@
-﻿"""Ánh xạ kết quả Thiết kế Bước 4 (Đạt / Sát ngưỡng / Không đạt + Cốt thép) lên danh mục cấu kiện 3D Three.js."""
+"""Ánh xạ kết quả Thiết kế Bước 4 (Đạt / Sát ngưỡng / Không đạt + Cốt thép) lên danh mục cấu kiện 3D Three.js."""
 
 import re
 from typing import Any, Dict, List, Optional, Tuple

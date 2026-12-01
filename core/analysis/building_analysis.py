@@ -143,7 +143,7 @@ def _analyze_secondary_beam(
         # Tải đặc biệt đặt trên ô sàn (nếu có)
         spec_gd_m2 = 0.0
         spec_qd_m2 = 0.0
-        for sp_ld in info.special_loads:
+        for sp_ld in info.get_effective_special_loads():
             if sp_ld.story_index == s_idx and sp_ld.bay_key == bay_key:
                 spec_gd_m2 += (max(0.0, float(sp_ld.gk_kN)) * float(sp_ld.gamma_f_g)) / bay_area
                 spec_qd_m2 += (max(0.0, float(sp_ld.qk_kN)) * float(sp_ld.gamma_f_q)) / bay_area

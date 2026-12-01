@@ -186,6 +186,18 @@ def evaluate_project_qa_qc(
             if _is_fail_text(st_r.get("overall_status")):
                 failed_ids.append(f"Thang {st_r.get('stair_id', 'CT')}")
 
+        aux_checked = [a for a in (results.aux_results or []) if a.get("kind") in ("basement", "elevator", "tank", "transfer_beam")]
+        for ax_r in aux_checked:
+            if _is_fail_text(ax_r.get("overall_status")):
+                lbl_ax = (
+                    ax_r.get("mode_label")
+                    or ax_r.get("col_id")
+                    or ax_r.get("elevator_id")
+                    or ax_r.get("tank_type")
+                    or ax_r.get("kind")
+                )
+                failed_ids.append(f"Phụ trợ {lbl_ax}")
+
         tot_el = (
             len(results.slab_results)
             + len(results.beam_results)
@@ -194,6 +206,7 @@ def evaluate_project_qa_qc(
             + len(getattr(results, "neck_column_results", None) or [])
             + len(results.foundation_results)
             + len(results.stair_results or [])
+            + len(aux_checked)
         )
         if not failed_ids:
             checks.append(

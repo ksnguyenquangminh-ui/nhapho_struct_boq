@@ -1,4 +1,4 @@
-﻿"""tests/test_phase3_layered_drawings.py"""
+"""tests/test_phase3_layered_drawings.py"""
 
 from models.substructure_model import (
     SubstructureBeamConfig,

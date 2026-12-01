@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Đợt 2: Khớp khối lượng thép BOQ <-> BBS (gồm Móng & Cổ cột dự phòng) và bảo toàn tổng theo tầng."""
+"""Kiểm thử Đợt 2: Khớp khối lượng thép BOQ <-> BBS (gồm Móng & Cổ cột dự phòng) và bảo toàn tổng theo tầng."""
 
 from core.analysis.building_analysis import analyze_full_building
 from core.boq.bbs_cost_sync import sync_boq_report_with_bbs

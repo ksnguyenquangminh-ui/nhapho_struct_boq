@@ -152,6 +152,7 @@ def _render_slab_design_tab() -> None:
                 "🤖 Thép mũ L1": r["top_short"]["label"],
                 "🤖 Thép mũ L2": r["top_long"]["label"],
                 "🤖 Võng f/[f] (mm)": f"{r['est_deflection_mm']} / {r['allow_deflection_mm']}",
+                "🤖 Nứt a_crc (mm)": f"{float(r.get('a_crc_long_mm', 0.0)):.3f} / {float(r.get('a_crc_allow_long_mm', 0.30)):.2f}",
                 "🤖 Nguồn thép": r.get("rebar_source", "🤖 Mặc định"),
                 "🤖 Kết luận": r["overall_status"],
             }

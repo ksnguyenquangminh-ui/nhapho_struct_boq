@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_UNIT_PRICE_STORE_PATH = os.path.join(_REPO_ROOT, "data", "default_unit_prices.json")
@@ -289,9 +292,9 @@ def load_saved_unit_price_book(
                                 book[k]["note"] = val["note"]
                         elif isinstance(val, (int, float)):
                             book[k]["unit_price_vnd"] = max(0, int(round(float(val))))
-        except Exception:
-            # Nếu file JSON hỏng, tự động hồi về bảng gốc an toàn
-            pass
+        except Exception as exc:
+            # Nếu file JSON hỏng, ghi cảnh báo và tự động hồi về bảng gốc an toàn
+            logger.warning("Không thể đọc file đơn giá '%s' (%s); hồi về bảng đơn giá mặc định.", path, exc)
     return book, updated_at
 
 

@@ -20,6 +20,7 @@ from core.loads.dead_live_load import get_default_finishing_layers
 from core.rebar_bbs_generator import export_bbs_cutting_excel_bytes, generate_project_bbs_items
 from exporters.dxf_sketch_exporter import export_sketches_to_dxf_bytes
 from exporters.excel_boq_exporter import export_boq_to_excel_bytes
+from exporters.pdf_report_exporter import export_qa_qc_onepage_pdf_bytes, export_report_to_pdf_bytes
 from exporters.word_report_exporter import export_report_to_word_bytes
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
@@ -102,7 +103,7 @@ def render() -> None:
     info.ensure_story_layouts()
 
     inject_workflow_css()
-    st.header("6. Xuất Hồ sơ Kỹ thuật (Excel BOQ • Thuyết minh Word • AutoCAD DXF)")
+    st.header("6. Xuất Hồ sơ Kỹ thuật (Excel BOQ • Word & PDF • AutoCAD DXF đa tầng)")
     render_zone_header(
         "Kiểm soát đồng bộ & Đóng gói bộ hồ sơ kỹ thuật hoàn chỉnh",
         "auto",
@@ -245,9 +246,16 @@ def render() -> None:
     frame_bundle = st.session_state.get("frame_bundle")
     k_ecc = float(st.session_state.get(f"prelim_k_ecc_{ver}", st.session_state.get("prelim_k_ecc", 1.25)))
 
-    # Đệm bộ file xuất theo chữ ký để không dựng lại Word/Excel/DXF/ZIP ở mỗi lần rerun trên Cloud
+    dxf_paper_size = st.radio(
+        "✍️ Khổ khung tên bản vẽ AutoCAD (.dxf — tách riêng từng tầng KC-02..KC-0N & KC-BBS):",
+        ["A3", "A2"],
+        horizontal=True,
+        key=f"p6_dxf_paper_{ver}",
+    )
+
+    # Đệm bộ file xuất theo chữ ký để không dựng lại Word/PDF/Excel/DXF/ZIP ở mỗi lần rerun trên Cloud
     export_cache_sig = hashlib.md5(
-        f"{expected_boq_sig}|{model_sig}|{id(full_res)}|{id(frame_bundle)}|{k_ecc:.4f}|{stamp}|{slug}|{int(sync_bbs_on)}".encode("utf-8")
+        f"{expected_boq_sig}|{model_sig}|{id(full_res)}|{id(frame_bundle)}|{k_ecc:.4f}|{stamp}|{slug}|{int(sync_bbs_on)}|{dxf_paper_size}".encode("utf-8")
     ).hexdigest()
 
     cached_bundle = (
@@ -258,6 +266,7 @@ def render() -> None:
 
     if cached_bundle is None:
         excel_bytes = export_boq_to_excel_bytes(info, boq_report)
+        word_warnings: list[str] = []
         word_bytes = export_report_to_word_bytes(
             info,
             results,
@@ -267,8 +276,33 @@ def render() -> None:
             building_analysis=full_res,
             k_col_eccentricity=k_ecc,
             boq_settings=boq_cfg,
+            warnings_out=word_warnings,
         )
-        dxf_bytes = export_sketches_to_dxf_bytes(info, results, boq_settings=boq_cfg)
+        pdf_bytes = export_report_to_pdf_bytes(
+            info,
+            results,
+            boq_report=boq_report,
+            frame_bundle=frame_bundle,
+            finishing_layers=layers,
+            building_analysis=full_res,
+            boq_settings=boq_cfg,
+            qa_report=qa_rep,
+        )
+        qa_pdf_bytes = export_qa_qc_onepage_pdf_bytes(
+            info,
+            results,
+            qa_report=qa_rep,
+            boq_report=boq_report,
+            building_analysis=full_res,
+            finishing_layers=layers,
+        )
+        dxf_bytes = export_sketches_to_dxf_bytes(
+            info,
+            results,
+            boq_settings=boq_cfg,
+            include_per_story_sheets=True,
+            paper_size=dxf_paper_size,
+        )
         bbs_items = generate_project_bbs_items(
             info,
             results,
@@ -282,27 +316,40 @@ def render() -> None:
         with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr(f"BOQ_{slug}_{stamp}.xlsx", excel_bytes)
             zf.writestr(f"ThuyetMinh_{slug}_{stamp}.docx", word_bytes)
-            zf.writestr(f"BanVeSoDo_{slug}_{stamp}.dxf", dxf_bytes)
+            zf.writestr(f"ThuyetMinh_{slug}_{stamp}.pdf", pdf_bytes)
+            zf.writestr(f"PhieuThamTra_QAQC_{slug}_{stamp}.pdf", qa_pdf_bytes)
+            zf.writestr(f"BanVeKetCau_{dxf_paper_size}_{slug}_{stamp}.dxf", dxf_bytes)
             zf.writestr(f"BBS_CatThep_{slug}_{stamp}.xlsx", bbs_excel_bytes)
         zip_bytes = zip_buf.getvalue()
 
         cached_bundle = {
             "excel_bytes": excel_bytes,
             "word_bytes": word_bytes,
+            "pdf_bytes": pdf_bytes,
+            "qa_pdf_bytes": qa_pdf_bytes,
             "dxf_bytes": dxf_bytes,
             "bbs_excel_bytes": bbs_excel_bytes,
             "zip_bytes": zip_bytes,
             "n_bbs_items": len(bbs_items),
+            "word_warnings": word_warnings,
         }
         st.session_state._p6_export_cache_sig = export_cache_sig
         st.session_state._p6_export_cache_bundle = cached_bundle
 
     excel_bytes = cached_bundle["excel_bytes"]
     word_bytes = cached_bundle["word_bytes"]
+    pdf_bytes = cached_bundle["pdf_bytes"]
+    qa_pdf_bytes = cached_bundle["qa_pdf_bytes"]
     dxf_bytes = cached_bundle["dxf_bytes"]
     bbs_excel_bytes = cached_bundle["bbs_excel_bytes"]
     zip_bytes = cached_bundle["zip_bytes"]
     n_bbs_items = cached_bundle["n_bbs_items"]
+    word_warnings = cached_bundle.get("word_warnings") or []
+    if word_warnings:
+        st.warning(
+            "⚠️ Phát hiện cảnh báo khi dựng Thuyết minh Word (.docx) — vui lòng kiểm tra trước khi phát hành:\n"
+            + "\n".join(f"- {w}" for w in word_warnings)
+        )
 
     def _is_dl_done(btn_id: str) -> bool:
         return (not export_disabled) and (
@@ -350,12 +397,36 @@ def render() -> None:
             args=(export_cache_sig, ver, "docx"),
             key=f"p6_dl_docx_{ver}",
         )
+        render_action_button_marker(_is_dl_done("pdf"))
+        st.download_button(
+            label="📕 Tải Thuyết minh PDF (.pdf)",
+            data=pdf_bytes,
+            file_name=f"ThuyetMinh_{slug}_{stamp}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+            disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "pdf"),
+            key=f"p6_dl_pdf_{ver}",
+        )
+        render_action_button_marker(_is_dl_done("qa_pdf"))
+        st.download_button(
+            label="🛡️ Tải Phiếu Thẩm tra 1 trang (.pdf)",
+            data=qa_pdf_bytes,
+            file_name=f"PhieuThamTra_QAQC_{slug}_{stamp}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+            disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "qa_pdf"),
+            key=f"p6_dl_qa_pdf_{ver}",
+        )
 
     with c3:
         st.subheader("📐 Bản vẽ AutoCAD (.dxf)")
         st.write(
-            "Xuất trực tiếp file DXF R2010 đơn vị mm phân lớp Layer chuẩn (`GRID`, `CONCRETE`, `REBAR`, `STIRRUP`, `TEXT`): "
-            "Mặt bằng lưới trục, Mặt cắt Dầm (Gối/Nhịp), Mặt cắt Cột và Sơ đồ Móng."
+            f"Xuất file DXF R2010 chuẩn khung tên **{dxf_paper_size} Nguyễn Gia** gồm Tờ tổng hợp `KC-01`, "
+            f"**{len(info.stories)} tờ tách riêng từng tầng** (`KC-02` → `KC-{len(info.stories) + 1:02d}`: Kết cấu & Thép sàn) và Tờ `KC-BBS` chi tiết."
         )
         render_action_button_marker(_is_dl_done("dxf"))
         st.download_button(
@@ -386,7 +457,7 @@ def render() -> None:
     )
     render_action_button_marker(_is_dl_done("zip"))
     st.download_button(
-        label="📦 TẢI TRỌN BỘ HỒ SƠ KỸ THUẬT (BOQ + BBS Cắt thép + Word + AutoCAD DXF dạng .zip)",
+        label="📦 TẢI TRỌN BỘ HỒ SƠ KỸ THUẬT (BOQ + BBS + Word + PDF + Phiếu QA/QC PDF + AutoCAD DXF .zip)",
         data=zip_bytes,
         file_name=f"HoSoKetCau_{slug}_{stamp}.zip",
         mime="application/zip",

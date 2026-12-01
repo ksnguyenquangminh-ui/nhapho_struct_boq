@@ -8,6 +8,7 @@ Sinh hình vẽ kỹ thuật độ phân giải cao (PNG, khử răng cưa 2x b�
 """
 
 import io
+import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -17,6 +18,8 @@ from PIL import Image, ImageDraw, ImageFont
 from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574
 from core.design.continuous_beam_design import group_beam_lines
 from models.project_model import ProjectInfo, make_column_axis_id
+
+logger = logging.getLogger(__name__)
 
 
 def _load_font(size_px: int, bold: bool = False) -> ImageFont.ImageFont:
@@ -37,8 +40,8 @@ def _load_font(size_px: int, bold: bool = False) -> ImageFont.ImageFont:
         if os.path.isfile(path):
             try:
                 return ImageFont.truetype(path, size=size_px)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Không thể nạp font '%s' cho hình minh họa (%s); thử font kế tiếp.", path, exc)
     return ImageFont.load_default()
 
 
@@ -73,6 +76,12 @@ def _draw_dashed_line(draw: ImageDraw.ImageDraw, p0: Tuple[float, float], p1: Tu
 # HÌNH 1: MẶT BẰNG KẾT CẤU LƯỚI TRỤC – CỘT – DẦM – BAN CÔNG – CẦU THANG
 # ==============================================================================
 def render_structural_plan_png(info: ProjectInfo) -> bytes:
+    from utils.perf_cache import cached_structural_plan_png
+
+    return cached_structural_plan_png(info, _render_structural_plan_png_impl)
+
+
+def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
     W, H = 2200, 1280
     img = Image.new("RGB", (W, H), "#FFFFFF")
     draw = ImageDraw.Draw(img)
@@ -195,6 +204,12 @@ def render_structural_plan_png(info: ProjectInfo) -> bytes:
 # HÌNH 2: BIỂU ĐỒ BAO MÔ-MEN UỐN KHUNG PHẲNG 2D (7 TỔ HỢP TTGH1)
 # ==============================================================================
 def render_frame_moment_envelope_png(bundle: Any) -> Optional[bytes]:
+    from utils.perf_cache import cached_frame_moment_envelope_png
+
+    return cached_frame_moment_envelope_png(bundle, _render_frame_moment_envelope_png_impl)
+
+
+def _render_frame_moment_envelope_png_impl(bundle: Any) -> Optional[bytes]:
     if bundle is None or not getattr(bundle, "combo_solutions", None):
         return None
     W, H = 2200, 1400
@@ -288,6 +303,12 @@ def render_frame_moment_envelope_png(bundle: Any) -> Optional[bytes]:
 # HÌNH 3: MẶT CẮT DỌC DẦM LIÊN TỤC NHIỀU NHỊP (HOẶC DẦM ĐƠN ĐIỂN HÌNH)
 # ==============================================================================
 def render_beam_elevation_png(info: ProjectInfo, beam_results: List[Dict[str, Any]]) -> Optional[bytes]:
+    from utils.perf_cache import cached_beam_elevation_png
+
+    return cached_beam_elevation_png(info, beam_results, _render_beam_elevation_png_impl)
+
+
+def _render_beam_elevation_png_impl(info: ProjectInfo, beam_results: List[Dict[str, Any]]) -> Optional[bytes]:
     if not beam_results:
         return None
     lines = group_beam_lines(info, beam_results)
@@ -408,6 +429,12 @@ def render_beam_elevation_png(info: ProjectInfo, beam_results: List[Dict[str, An
 # HÌNH 4: BIỂU ĐỒ TƯƠNG TÁC N - Mx & N - My CỘT BẤT LỢI NHẤT
 # ==============================================================================
 def render_column_nm_png(info: ProjectInfo, col_rec: Dict[str, Any]) -> Optional[bytes]:
+    from utils.perf_cache import cached_column_nm_png
+
+    return cached_column_nm_png(info, col_rec, _render_column_nm_png_impl)
+
+
+def _render_column_nm_png_impl(info: ProjectInfo, col_rec: Dict[str, Any]) -> Optional[bytes]:
     if not col_rec:
         return None
     bx = check_column_biaxial_tcvn5574(col_rec, info.materials.concrete_grade, info.materials.main_rebar_grade)

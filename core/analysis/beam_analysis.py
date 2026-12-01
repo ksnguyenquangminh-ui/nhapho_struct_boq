@@ -310,8 +310,28 @@ def analyze_townhouse_frame(
                 }
             )
 
+    if not (use_lt_sync and lt_report is not None):
+        for pc in getattr(info, "planted_columns", None) or []:
+            if not bool(getattr(pc, "enabled", True)):
+                continue
+            p_geom = info.get_planted_column_geometry(pc)
+            if p_geom is None:
+                continue
+            p_ld = info.calc_planted_column_base_loads(pc)
+            if p_ld["total_std_kN"] <= 1e-6:
+                continue
+            dp_pts_by_beam.setdefault((int(p_geom["transfer_s_idx"]), str(p_geom["grid_beam_id"])), []).append(
+                {
+                    "a_m": float(p_geom["a_m"]),
+                    "dead_des": float(p_ld["g_des_kN"]),
+                    "live_des": float(p_ld["q_des_kN"]),
+                    "dead_std": float(p_ld["g_std_kN"]),
+                    "live_std": float(p_ld["q_std_kN"]),
+                }
+            )
+
     special_by_story_bay: Dict[Tuple[int, str], Dict[str, float]] = {}
-    for sp_ld in info.special_loads:
+    for sp_ld in info.get_effective_special_loads():
         k_sp = (int(sp_ld.story_index), str(sp_ld.bay_key))
         bkt = special_by_story_bay.setdefault(k_sp, {"gk": 0.0, "gd": 0.0, "qk": 0.0, "qd": 0.0})
         g_k = max(0.0, float(sp_ld.gk_kN))

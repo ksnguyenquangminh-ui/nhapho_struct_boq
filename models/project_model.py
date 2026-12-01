@@ -197,6 +197,68 @@ class StairwellConfig:
 
 
 @dataclass
+class ElevatorConfig:
+    """Cấu hình Thang máy gia đình (Hố pit + Khung/Vách giếng thang + Dầm đỉnh móc treo) đồng bộ Bước 1 → 6."""
+    enabled: bool = False
+    capacity_kg: int = 450              # 300 / 350 / 450 / 630 kg
+    shaft_type: str = "khung_btct"      # "khung_btct" (4 cột + dầm giằng) | "vach_btct" (vách BTCT liền khối)
+    inside_stair_u3: bool = True        # Tự lồng vào tâm thang 3 vế chữ U khi bật cầu thang
+    bay_ix: int = 0
+    bay_iy: int = 1
+    shaft_w_m: float = 1.60             # Rộng giếng thang theo phương X (m)
+    shaft_l_m: float = 1.60             # Dài giếng thang theo phương Y (m)
+    pit_depth_m: float = 1.40           # Độ sâu hố pit âm dưới cốt ±0.000 (m)
+    pit_wall_mm: int = 200              # Chiều dày vách hố pit chống thấm (mm)
+    pit_slab_mm: int = 250              # Chiều dày bản đáy hố pit (mm)
+    wall_thick_mm: int = 180            # Chiều dày vách BTCT giếng thang (nếu shaft_type='vach_btct')
+    col_size_mm: int = 200              # Tiết diện 4 cột góc giếng thang (nếu shaft_type='khung_btct')
+    overhead_beam_b_mm: int = 200       # Bề rộng dầm đỉnh móc treo / máy kéo (mm)
+    overhead_beam_h_mm: int = 350       # Chiều cao dầm đỉnh móc treo / máy kéo (mm)
+    machine_roomless: bool = True       # True = Không phòng máy (MRL) | False = Có phòng máy (MR)
+    start_story_index: int = 0
+    end_story_index: int = 3
+
+
+@dataclass
+class BasementConfig:
+    """Cấu hình Bán hầm / Tầng hầm BTCT (Tường chắn đất + Bản đáy chống thấm + Chống đẩy nổi) đồng bộ Bước 1 → 6."""
+    enabled: bool = False
+    mode: str = "ban_ham"                         # "ban_ham" (Bán hầm nổi 1 phần) | "ham_chim" (Tầng hầm chìm hoàn toàn)
+    clear_height_m: float = 2.40                  # Chiều cao thông thủy tầng hầm (m)
+    buried_depth_m: float = 1.60                  # Chiều sâu chôn đất tính từ mặt đất tự nhiên đến mặt sàn hầm (m)
+    wall_thick_mm: int = 250                      # Chiều dày vách chắn đất BTCT chống thấm (mm)
+    bottom_slab_mm: int = 300                     # Chiều dày bản đáy chống thấm BTCT (mm)
+    surcharge_q_kPa: float = 10.0                 # Hoạt tải mặt đất ngoài hố hầm (kPa, tiêu chuẩn)
+    soil_phi_deg: float = 24.0                    # Góc ma sát trong đất nền/đất đắp φ (độ)
+    water_table_depth_m: float = -1.0             # < 0: tự đồng bộ theo info.soil.groundwater_depth_m; >= 0: nhập riêng (m)
+    anti_uplift_method: str = "tu_trong_ket_cau"  # "tu_trong_ket_cau" | "coc_neo_chong_noi" | "van_giam_ap"
+    anchor_pile_count: int = 0                    # 0 = tự lấy theo số nút trục cột; > 0 = chỉ định số cọc neo chống nổi
+    anchor_pile_tension_kN: float = 120.0         # Sức chịu nhổ tính toán 1 cọc neo (kN)
+    has_ramp: bool = True                         # Có ram dốc xe xuống hầm
+    ramp_length_m: float = 5.50                   # Chiều dài ram dốc (m)
+    ramp_width_m: float = 2.80                    # Bề rộng ram dốc (m)
+    ramp_slab_mm: int = 180                       # Chiều dày bản ram dốc BTCT (mm)
+
+
+@dataclass
+class PlantedColumnConfig:
+    """Cấu hình Cột cấy bắt đầu từ Tầng 2+ đặt trên Dầm chuyển (P2.3) đồng bộ Bước 1 → 6."""
+    col_id: str = "CC-1"
+    enabled: bool = True
+    transfer_story_index: int = 0          # Tầng chứa dầm chuyển đỡ chân cột cấy (0 = Đỉnh Tầng 1 / Sàn Tầng 2)
+    end_story_index: int = 3               # Tầng trên cùng của cột cấy
+    beam_direction: str = "X"              # "X" (Dầm chính BX) | "Y" (Dầm dọc BY)
+    axis_label: str = "A"                  # Nhãn trục dầm chuyển (VD: "A" cho phương X, "1" cho phương Y)
+    span_index: int = 0                    # Chỉ số nhịp trên trục đó (0, 1, ...)
+    pos_ratio: float = 0.50                # Tỷ lệ vị trí chân cột cấy trên nhịp dầm chuyển [0.15 .. 0.85]
+    b_mm: int = 200                        # Bề rộng cột cấy (mm)
+    h_mm: int = 300                        # Chiều cao cột cấy (mm)
+    trib_area_m2: float = 12.0             # Diện tích sàn truyền tải quy đổi mỗi tầng cho cột cấy (m²)
+    extra_gk_kN: float = 0.0               # Tĩnh tải tập trung bổ sung (tiêu chuẩn, kN)
+    extra_qk_kN: float = 0.0               # Hoạt tải tập trung bổ sung (tiêu chuẩn, kN)
+
+
+@dataclass
 class SpecialLoadItem:
     """Tải trọng đặc biệt đặt lên 1 ô sàn cụ thể (bồn nước mái, thiết bị thang máy, bể cảnh...)."""
     load_id: str
@@ -431,6 +493,9 @@ class ProjectInfo:
     preliminary: PreliminarySizingConfig = field(default_factory=PreliminarySizingConfig)
     foundation_prelim_dims: Dict[str, List[int]] = field(default_factory=dict)  # VD: {"DC-1-A": [n_coc, H_dai]}
     stairwell: StairwellConfig = field(default_factory=StairwellConfig)
+    elevator: ElevatorConfig = field(default_factory=ElevatorConfig)
+    basement: BasementConfig = field(default_factory=BasementConfig)
+    planted_columns: List[PlantedColumnConfig] = field(default_factory=list)
     finishing_presets: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     wind_gf: float = 0.85
     wind_side_exposure: str = "Độc lập (không che chắn)"
@@ -473,6 +538,245 @@ class ProjectInfo:
     def is_stairwell_on_story(self, story_index: int) -> bool:
         sw = self.stairwell
         return bool(sw.enabled and sw.start_story_index <= story_index <= sw.end_story_index)
+
+    def get_elevator_bay(self) -> Tuple[int, int]:
+        """Trả về ô lưới (ix, iy) chứa giếng thang máy (ưu tiên lồng trong ô cầu thang nếu bật inside_stair_u3)."""
+        ev = self.elevator
+        nx = max(1, len(self.grid.x_spans_m))
+        ny = max(1, len(self.grid.y_spans_m))
+        if ev.inside_stair_u3 and self.stairwell.enabled:
+            ix = max(0, min(int(self.stairwell.bay_ix), nx - 1))
+            iy = max(0, min(int(self.stairwell.bay_iy), ny - 1))
+            return ix, iy
+        ix = max(0, min(int(ev.bay_ix), nx - 1))
+        iy = max(0, min(int(ev.bay_iy), ny - 1))
+        return ix, iy
+
+    def is_elevator_on_story(self, story_index: int) -> bool:
+        ev = self.elevator
+        if not ev.enabled or not self.stories:
+            return False
+        s0 = max(0, min(int(ev.start_story_index), len(self.stories) - 1))
+        s1 = max(s0, min(int(ev.end_story_index), len(self.stories) - 1))
+        return s0 <= int(story_index) <= s1
+
+    def get_elevator_rect_in_bay(self, story_index: int) -> Tuple[float, float, float, float] | None:
+        """Trả về tọa độ (x0, y0, x1, y1) (m) của giếng thang máy tại tầng story_index, hoặc None nếu không bật."""
+        if not self.is_elevator_on_story(story_index):
+            return None
+        ev = self.elevator
+        ix, iy = self.get_elevator_bay()
+        xs = self.grid.x_coords_m
+        ys = self.grid.y_coords_m
+        bx0, bx1 = xs[ix], xs[ix + 1]
+        by0, by1 = ys[iy], ys[iy + 1]
+        w = max(1.0, float(ev.shaft_w_m or 1.6))
+        l = max(1.0, float(ev.shaft_l_m or 1.6))
+        sw_rect = self.get_stairwell_rect_in_bay(story_index, ix, iy) if (ev.inside_stair_u3 and self.stairwell.enabled) else None
+        if sw_rect is not None:
+            rx0, ry0, rx1, ry1 = sw_rect
+            w_use = min(w, max(0.9, (rx1 - rx0) * 0.62))
+            l_use = min(l, max(0.9, (ry1 - ry0) * 0.62))
+            cx = 0.5 * (rx0 + rx1)
+            cy = 0.5 * (ry0 + ry1)
+        else:
+            w_use = min(w, max(0.9, (bx1 - bx0) - 0.2))
+            l_use = min(l, max(0.9, (by1 - by0) - 0.2))
+            cx = 0.5 * (bx0 + bx1)
+            cy = 0.5 * (by0 + by1)
+        return (round(cx - 0.5 * w_use, 3), round(cy - 0.5 * l_use, 3), round(cx + 0.5 * w_use, 3), round(cy + 0.5 * l_use, 3))
+
+    def get_planted_column_geometry(self, pc: PlantedColumnConfig) -> Dict[str, Any] | None:
+        """Giải mã hình học & dầm chuyển đỡ 1 cột cấy theo hệ lưới và danh sách tầng hiện hành."""
+        if not bool(getattr(pc, "enabled", True)) or len(self.stories) < 2:
+            return None
+        n_st = len(self.stories)
+        t_idx = max(0, min(int(pc.transfer_story_index), n_st - 2))
+        s_start = t_idx + 1
+        s_end = max(s_start, min(int(pc.end_story_index), n_st - 1))
+
+        dir_u = str(pc.beam_direction or "X").upper()
+        if dir_u not in ("X", "Y"):
+            dir_u = "X"
+        x_spans = self.grid.x_spans_m
+        y_spans = self.grid.y_spans_m
+        x_labels = self.grid.x_labels
+        y_labels = self.grid.y_labels
+        x_coords = self.grid.x_coords_m
+        y_coords = self.grid.y_coords_m
+
+        if dir_u == "X":
+            ax_lbl = pc.axis_label if pc.axis_label in y_labels else y_labels[0]
+            iy = y_labels.index(ax_lbl)
+            sp_idx = max(0, min(int(pc.span_index), len(x_spans) - 1))
+            span_m = float(x_spans[sp_idx])
+            r_pos = max(0.15, min(0.85, float(pc.pos_ratio or 0.50)))
+            a_m = round(r_pos * span_m, 3)
+            x_m = round(x_coords[sp_idx] + a_m, 3)
+            y_m = round(y_coords[iy], 3)
+            grid_eid = f"BX-{ax_lbl}-{sp_idx}"
+            node_i = make_column_axis_id(x_labels[sp_idx], ax_lbl)
+            node_j = make_column_axis_id(x_labels[sp_idx + 1], ax_lbl)
+            def_b_lbl = f"DC-{ax_lbl}({x_labels[sp_idx]}-{x_labels[sp_idx + 1]})"
+            def_b, def_h = int(self.preliminary.main_beam_b_mm), int(self.preliminary.main_beam_h_mm)
+        else:
+            ax_lbl = pc.axis_label if pc.axis_label in x_labels else x_labels[0]
+            ix = x_labels.index(ax_lbl)
+            sp_idx = max(0, min(int(pc.span_index), len(y_spans) - 1))
+            span_m = float(y_spans[sp_idx])
+            r_pos = max(0.15, min(0.85, float(pc.pos_ratio or 0.50)))
+            a_m = round(r_pos * span_m, 3)
+            x_m = round(x_coords[ix], 3)
+            y_m = round(y_coords[sp_idx] + a_m, 3)
+            grid_eid = f"BY-{ax_lbl}-{sp_idx}"
+            node_i = make_column_axis_id(ax_lbl, y_labels[sp_idx])
+            node_j = make_column_axis_id(ax_lbl, y_labels[sp_idx + 1])
+            def_b_lbl = f"DD-{ax_lbl}({y_labels[sp_idx]}-{y_labels[sp_idx + 1]})"
+            def_b, def_h = int(self.preliminary.sec_beam_b_mm), int(self.preliminary.sec_beam_h_mm)
+
+        t_story = self.stories[t_idx]
+        bm_obj = self.find_grid_beam(t_story, dir_u, ax_lbl, sp_idx)
+        bm_b = int(bm_obj.b_mm) if bm_obj is not None else def_b
+        bm_h = int(bm_obj.h_mm) if bm_obj is not None else def_h
+        bm_lbl = (bm_obj.label if bm_obj is not None and bm_obj.label else def_b_lbl)
+        t_beam_full_id = make_beam_full_id(bm_lbl, t_idx)
+
+        range_lbl = (
+            self.stories[s_start].name
+            if s_start == s_end
+            else f"{self.stories[s_start].name} → {self.stories[s_end].name}"
+        )
+        return {
+            "grid_beam_id": grid_eid,
+            "transfer_beam_id": t_beam_full_id,
+            "transfer_beam_label": bm_lbl,
+            "transfer_s_idx": t_idx,
+            "transfer_story_name": get_story_slab_level_name(self.stories, t_idx),
+            "start_s_idx": s_start,
+            "end_s_idx": s_end,
+            "story_range_label": range_lbl,
+            "beam_direction": dir_u,
+            "axis_label": ax_lbl,
+            "span_index": sp_idx,
+            "span_m": span_m,
+            "pos_ratio": r_pos,
+            "a_m": a_m,
+            "pos_m": a_m,
+            "x_m": x_m,
+            "y_m": y_m,
+            "node_i": node_i,
+            "node_j": node_j,
+            "beam_b_mm": bm_b,
+            "beam_h_mm": bm_h,
+            "col_b_mm": max(180, int(pc.b_mm or 200)),
+            "col_h_mm": max(200, int(pc.h_mm or 300)),
+        }
+
+    def calc_planted_column_base_loads(self, pc: PlantedColumnConfig) -> Dict[str, float]:
+        """Tính thống nhất tải tập trung chân cột cấy (chưa nhân γ_n) dùng chung cho Tab 2, FEM Tab 3 & Bước 4."""
+        geom = self.get_planted_column_geometry(pc)
+        if geom is None:
+            return {
+                "g_std_kN": 0.0, "g_des_kN": 0.0, "q_std_kN": 0.0, "q_des_kN": 0.0,
+                "total_std_kN": 0.0, "total_des_kN": 0.0, "n_stories_above": 0, "total_height_m": 0.0,
+            }
+        s_start = int(geom["start_s_idx"])
+        s_end = int(geom["end_s_idx"])
+        cb_m = float(geom["col_b_mm"]) / 1000.0
+        ch_m = float(geom["col_h_mm"]) / 1000.0
+        trib_a = max(0.0, float(pc.trib_area_m2 or 0.0))
+        h_s_m = max(0.10, float(self.preliminary.slab_h_mm or 120) / 1000.0)
+
+        g_std = 0.0
+        g_des = 0.0
+        q_std = 0.0
+        q_des = 0.0
+        tot_h = 0.0
+
+        for si in range(s_start, s_end + 1):
+            st = self.stories[si]
+            h_m = max(2.2, float(st.height_m or 3.4))
+            tot_h += h_m
+            # Tự trọng đoạn cột cấy
+            g_col_k = cb_m * ch_m * h_m * 25.0
+            g_std += g_col_k
+            g_des += 1.10 * g_col_k
+            # Tải sàn + hoàn thiện + tường quy đổi trên diện tích truyền tải cột cấy
+            if trib_a > 1e-6:
+                g_flr_k = (h_s_m * 25.0 + 1.50 + (0.50 if st.is_roof else 2.20)) * trib_a
+                q_flr_k = (0.75 if st.is_roof else 1.50) * trib_a
+                g_std += g_flr_k
+                g_des += 1.15 * g_flr_k
+                q_std += q_flr_k
+                q_des += 1.30 * q_flr_k
+
+        ex_g = max(0.0, float(pc.extra_gk_kN or 0.0))
+        ex_q = max(0.0, float(pc.extra_qk_kN or 0.0))
+        g_std += ex_g
+        g_des += 1.15 * ex_g
+        q_std += ex_q
+        q_des += 1.30 * ex_q
+
+        return {
+            "g_std_kN": round(g_std, 2),
+            "g_des_kN": round(g_des, 2),
+            "q_std_kN": round(q_std, 2),
+            "q_des_kN": round(q_des, 2),
+            "total_std_kN": round(g_std + q_std, 2),
+            "total_des_kN": round(g_des + q_des, 2),
+            "n_stories_above": int(s_end - s_start + 1),
+            "total_height_m": round(tot_h, 2),
+        }
+
+    def get_effective_special_loads(self) -> List[SpecialLoadItem]:
+        """Trả về danh sách tải trọng đặc biệt người dùng khai báo + tải tự sinh từ Thang máy gia đình (nếu bật)."""
+        out = list(self.special_loads or [])
+        ev = self.elevator
+        if not ev.enabled or not self.stories:
+            return out
+        ix, iy = self.get_elevator_bay()
+        bay_key = f"{ix}-{iy}"
+        s0 = max(0, min(int(ev.start_story_index), len(self.stories) - 1))
+        s1 = max(s0, min(int(ev.end_story_index), len(self.stories) - 1))
+        w = max(1.0, float(ev.shaft_w_m or 1.6))
+        l = max(1.0, float(ev.shaft_l_m or 1.6))
+        perim = 2.0 * (w + l)
+        cap_kN = max(2.5, float(ev.capacity_kg or 450) * 0.01)
+        cabin_dead_kN = 5.5 + 0.85 * cap_kN
+        counterweight_kN = cabin_dead_kN + 0.45 * cap_kN
+        machine_dead_kN = (6.5 if ev.machine_roomless else 10.5) + 0.35 * cap_kN
+        for s_idx in range(s0, s1 + 1):
+            h_st = max(2.2, float(self.stories[s_idx].height_m))
+            if ev.shaft_type == "vach_btct":
+                tw = max(0.14, float(ev.wall_thick_mm or 180) / 1000.0)
+                # Trừ ~20% diện tích cửa tầng thang máy
+                g_shaft = (perim * h_st * tw * 0.80) * 25.0
+            else:
+                bc = max(0.18, float(ev.col_size_mm or 200) / 1000.0)
+                v_cols = 4.0 * (bc ** 2) * h_st
+                v_ties = 2.0 * perim * (bc * 0.20)
+                g_brick = max(0.0, (perim * h_st * 0.72) * 0.11 * 18.0)
+                g_shaft = (v_cols + v_ties) * 25.0 + g_brick
+            g_story = round(g_shaft + 1.5, 2)
+            q_story = 0.0
+            if s_idx == s1:
+                # Tầng đỉnh giếng chịu thêm dầm đỉnh + máy kéo + tải treo cabin & đối trọng
+                g_top = machine_dead_kN + cabin_dead_kN + counterweight_kN
+                g_story = round(g_story + g_top, 2)
+                q_story = round(cap_kN * 1.5, 2)
+            out.append(
+                SpecialLoadItem(
+                    load_id=f"EV-S{s_idx + 1}",
+                    name=f"Thang máy {ev.capacity_kg}kg ({self.stories[s_idx].name})",
+                    story_index=s_idx,
+                    bay_key=bay_key,
+                    gk_kN=g_story,
+                    qk_kN=q_story,
+                    gamma_f_g=1.1,
+                    gamma_f_q=1.3,
+                )
+            )
+        return out
 
     def get_stairwell_rect_in_bay(
         self, story_index: int, ix: int, iy: int
@@ -912,6 +1216,15 @@ class ProjectInfo:
         }
         sw_raw = data.get("stairwell", {})
         stairwell = cls._safe_dc(StairwellConfig, sw_raw)
+        ev_raw = data.get("elevator", {})
+        elevator = cls._safe_dc(ElevatorConfig, ev_raw)
+        bm_raw = data.get("basement", {})
+        basement = cls._safe_dc(BasementConfig, bm_raw)
+        planted_columns = [
+            cls._safe_dc(PlantedColumnConfig, pc)
+            for pc in (data.get("planted_columns") or [])
+            if isinstance(pc, dict)
+        ]
         fin_presets = data.get("finishing_presets", {})
         if not isinstance(fin_presets, dict):
             fin_presets = {}
@@ -979,6 +1292,9 @@ class ProjectInfo:
             preliminary=preliminary,
             foundation_prelim_dims=fnd_prelim,
             stairwell=stairwell,
+            elevator=elevator,
+            basement=basement,
+            planted_columns=planted_columns,
             finishing_presets=fin_presets,
             wind_gf=float(data.get("wind_gf", 0.85)),
             wind_side_exposure=str(data.get("wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)"),

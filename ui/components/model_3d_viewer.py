@@ -665,6 +665,164 @@ def _build_scene_core(
                 ramps=ramps_list,
             )
 
+    # 4D. CỘT CẤY TRÊN DẦM CHUYỂN (BẮT ĐẦU TỪ TẦNG 2 TRỞ LÊN)
+    if show_columns and getattr(info, "planted_columns", None):
+        for pc in info.planted_columns:
+            if not bool(getattr(pc, "enabled", True)):
+                continue
+            pg = info.get_planted_column_geometry(pc)
+            if pg is None:
+                continue
+            s_st_p = int(pg["start_s_idx"])
+            s_en_p = int(pg["end_s_idx"])
+            if s_st_p >= len(z_levels) or (s_en_p + 1) >= len(z_levels):
+                continue
+            z0_p = z_levels[s_st_p]
+            z1_p = z_levels[s_en_p + 1]
+            px_m = float(pg["x_m"])
+            py_m = float(pg["y_m"])
+            hx_p = max(0.10, (int(pg["col_h_mm"]) / 1000.0) / 2.0)
+            hy_p = max(0.10, (int(pg["col_b_mm"]) / 1000.0) / 2.0)
+            p_uid = f"PCOL-{pc.col_id}"
+            p_bb = (px_m - hx_p, py_m - hy_p, z0_p, px_m + hx_p, py_m + hy_p, z1_p)
+            _append_box(c_buf, ex, ey, ez, *p_bb, uid=p_uid)
+            _register_element(
+                catalog,
+                uid=p_uid,
+                group="col",
+                name=f"Cột cấy {pc.col_id} (trên {pg['transfer_beam_label']})",
+                category="Cột cấy BTCT trên Dầm chuyển",
+                dimensions=f"b×h = {pg['col_b_mm']}×{pg['col_h_mm']} mm • Cao {z1_p - z0_p:.2f} m",
+                location=f"Đặt trên {pg['transfer_beam_label']} tại {pg['pos_m']} m ({px_m:.2f}m, {py_m:.2f}m)",
+                level=f"{pg['story_range_label']} • Cos +{z0_p:.2f} → +{z1_p:.2f} m",
+                material=mat_frame,
+                note="Cột cấy bắt đầu từ tầng trên truyền lực tập trung xuống dầm chuyển (gia cường cốt treo / vai bò).",
+                bbox=p_bb,
+                boxes=[p_bb],
+            )
+
+    # 4C. BÁN HẦM / TẦNG HẦM BTCT (VÁCH CHẮN ĐẤT 4 BIÊN + BẢN ĐÁY CHỐNG THẤM)
+    if getattr(info, "basement", None) is not None and info.basement.enabled and xs and ys:
+        bm = info.basement
+        x_min_b, x_max_b = float(min(xs)), float(max(xs))
+        y_min_b, y_max_b = float(min(ys)), float(max(ys))
+        tw_b = max(0.20, float(getattr(bm, "wall_thick_mm", 250) or 250) / 1000.0)
+        tb_b = max(0.25, float(getattr(bm, "bottom_slab_mm", 300) or 300) / 1000.0)
+        ch_b = max(1.80, float(getattr(bm, "clear_height_m", 2.40) or 2.40))
+        z_bm_top = 0.0
+        z_bm_flr = -ch_b
+        z_bm_bot = z_bm_flr - tb_b
+        slab_bb = (x_min_b - tw_b, y_min_b - tw_b, z_bm_bot, x_max_b + tw_b, y_max_b + tw_b, z_bm_flr)
+        _append_box(f_buf, ex, ey, ez, *slab_bb, uid="BSM-SLAB")
+        _register_element(
+            catalog,
+            uid="BSM-SLAB",
+            group="fnd",
+            name="Bản đáy chống thấm Tầng hầm",
+            category="Bản đáy hầm BTCT chống thấm",
+            dimensions=f"{x_max_b - x_min_b + 2*tw_b:.2f}×{y_max_b - y_min_b + 2*tw_b:.2f} m • Dày {bm.bottom_slab_mm} mm",
+            location="Toàn mặt bằng tầng hầm",
+            level=f"Cos {z_bm_bot:.2f} → {z_bm_flr:.2f} m",
+            material=mat_slab,
+            note="Bản đáy BTCT chống thấm chịu áp lực đẩy nổi nước ngầm (a_crc <= 0.20 mm).",
+            bbox=slab_bb,
+            boxes=[slab_bb],
+        )
+        wall_defs = [
+            ("BSM-WALL-L", "Vách chắn đất Trái (Trục X đầu)", (x_min_b - tw_b, y_min_b - tw_b, z_bm_flr, x_min_b, y_max_b + tw_b, z_bm_top)),
+            ("BSM-WALL-R", "Vách chắn đất Phải (Trục X cuối)", (x_max_b, y_min_b - tw_b, z_bm_flr, x_max_b + tw_b, y_max_b + tw_b, z_bm_top)),
+            ("BSM-WALL-F", "Vách chắn đất Trước (Trục Y đầu)", (x_min_b, y_min_b - tw_b, z_bm_flr, x_max_b, y_min_b, z_bm_top)),
+            ("BSM-WALL-B", "Vách chắn đất Sau (Trục Y cuối)", (x_min_b, y_max_b, z_bm_flr, x_max_b, y_max_b + tw_b, z_bm_top)),
+        ]
+        for w_uid, w_name, w_bb in wall_defs:
+            _append_box(f_buf, ex, ey, ez, *w_bb, uid=w_uid)
+            _register_element(
+                catalog,
+                uid=w_uid,
+                group="fnd",
+                name=w_name,
+                category="Tường chắn đất hầm BTCT",
+                dimensions=f"Dày {bm.wall_thick_mm} mm • Cao {ch_b:.2f} m (Chôn -{bm.buried_depth_m:.2f} m)",
+                location="Chu vi biên tầng hầm",
+                level=f"Cos {z_bm_flr:.2f} → ±0.00 m",
+                material=mat_slab,
+                note="Vách BTCT chống thấm chịu áp lực đất + hoạt tải mặt đất + nước ngầm (a_crc <= 0.20 mm).",
+                bbox=w_bb,
+                boxes=[w_bb],
+            )
+
+    # 4B. THANG MÁY GIA ĐÌNH (HỐ PIT + GIẾNG THANG + DẦM ĐỈNH MÓC TREO)
+    if getattr(info, "elevator", None) is not None and info.elevator.enabled and info.stories:
+        ev = info.elevator
+        s0_ev = max(0, min(int(ev.start_story_index), len(info.stories) - 1))
+        s1_ev = max(s0_ev, min(int(ev.end_story_index), len(info.stories) - 1))
+        ev_rect = info.get_elevator_rect_in_bay(s0_ev)
+        if ev_rect is not None:
+            ex0, ey0, ex1, ey1 = ev_rect
+            pit_d = max(0.6, float(ev.pit_depth_m or 1.4))
+            tw_p = max(0.15, float(ev.pit_wall_mm or 200) / 1000.0)
+            tb_p = max(0.20, float(ev.pit_slab_mm or 250) / 1000.0)
+            z_ev_top = z_levels[s1_ev + 1]
+            # Hố pit âm dưới cốt ±0.000
+            pit_bb = (ex0 - tw_p, ey0 - tw_p, -pit_d - tb_p, ex1 + tw_p, ey1 + tw_p, 0.0)
+            _append_box(f_buf, ex, ey, ez, *pit_bb, uid="ELEV-PIT")
+            _register_element(
+                catalog,
+                uid="ELEV-PIT",
+                group="fnd",
+                name=f"Hố pit Thang máy {ev.capacity_kg}kg",
+                category="Hố pit BTCT chống thấm",
+                dimensions=f"Lọt lòng {ex1 - ex0:.2f}×{ey1 - ey0:.2f} m • Sâu -{pit_d:.2f} m (Đáy {ev.pit_slab_mm}mm / Vách {ev.pit_wall_mm}mm)",
+                location=f"Ô lưới {info.get_elevator_bay()}",
+                level=f"Cos -{pit_d + tb_p:.2f} → ±0.00 m",
+                material=mat_slab,
+                note="Kiểm tra chống đẩy nổi, xung lực phanh & nứt a_crc <= 0.20mm.",
+                bbox=pit_bb,
+                boxes=[pit_bb],
+            )
+            # 4 cột góc hoặc vách giếng thang
+            sh_boxes = []
+            bc_e = max(0.18, float(ev.col_size_mm or 200) / 1000.0)
+            for cx_e in (ex0, ex1):
+                for cy_e in (ey0, ey1):
+                    cb_e = (cx_e - 0.5 * bc_e, cy_e - 0.5 * bc_e, 0.0, cx_e + 0.5 * bc_e, cy_e + 0.5 * bc_e, z_ev_top)
+                    _append_box(c_buf, ex, ey, ez, *cb_e, uid="ELEV-SHAFT")
+                    sh_boxes.append(cb_e)
+            _register_element(
+                catalog,
+                uid="ELEV-SHAFT",
+                group="col",
+                name=f"Giếng Thang máy {ev.capacity_kg}kg",
+                category="Vách BTCT giếng thang" if ev.shaft_type == "vach_btct" else "Khung cột BTCT giếng thang",
+                dimensions=f"{ex1 - ex0:.2f}×{ey1 - ey0:.2f} m • Cao {z_ev_top:.2f} m",
+                location=f"Ô lưới {info.get_elevator_bay()}",
+                level=f"Cos ±0.00 → +{z_ev_top:.2f} m",
+                material=mat_slab,
+                note="Hệ giếng thang máy gia đình đồng bộ Truyền tải, BOQ & BBS.",
+                bbox=(ex0, ey0, 0.0, ex1, ey1, z_ev_top),
+                boxes=sh_boxes,
+            )
+            # Dầm đỉnh móc treo / đỡ máy kéo
+            oh_b_m = max(0.20, float(ev.overhead_beam_b_mm or 200) / 1000.0)
+            oh_h_m = max(0.25, float(ev.overhead_beam_h_mm or 350) / 1000.0)
+            cy_mid_e = 0.5 * (ey0 + ey1)
+            oh_bb = (ex0 - 0.15, cy_mid_e - 0.5 * oh_b_m, z_ev_top - oh_h_m, ex1 + 0.15, cy_mid_e + 0.5 * oh_b_m, z_ev_top)
+            _append_box(b_buf, ex, ey, ez, *oh_bb, uid="ELEV-OVERHEAD")
+            _register_element(
+                catalog,
+                uid="ELEV-OVERHEAD",
+                group="beam",
+                name="Dầm đỉnh móc treo Thang máy",
+                category="Dầm đỉnh đỡ máy kéo / palăng",
+                dimensions=f"{ev.overhead_beam_b_mm}×{ev.overhead_beam_h_mm} mm • L={ex1 - ex0:.2f} m",
+                location=f"Đỉnh giếng ô {info.get_elevator_bay()}",
+                level=f"Cos +{z_ev_top:.2f} m",
+                material=mat_slab,
+                note="Tính uốn-cắt TCVN 5574:2018 + móc treo chữ U.",
+                bbox=oh_bb,
+                boxes=[oh_bb],
+            )
+
     # 5. HỆ MÓNG & CỌC ÉP
     if show_foundations:
         if ftype == "Móng băng":
@@ -1706,29 +1864,17 @@ def render_building_3d_expander(
     )
     with st.expander(title_txt, expanded=expanded):
         if st.toggle(tgl_txt, value=(default_color_mode == "status" and expanded), key=f"tgl_3d_{key_prefix}"):
+            from utils.perf_cache import cached_building_3d_html
+
             dark_bg = bool(st.session_state.get("plan_dark_bg", True))
-            fig_3d, catalog, scene_payload = _build_scene_core(
+            html_3d = cached_building_3d_html(
                 info,
-                show_slabs=True,
-                show_beams=True,
-                show_columns=True,
-                show_foundations=True,
-                show_stairs=True,
-                show_level_markers=True,
-                show_wireframe=False,
-                show_pickers=False,
-                dark_bg=dark_bg,
-                height=520,
-            )
-            st_stats = enrich_3d_catalog_with_design_results(info, catalog, res_obj)
-            scene_payload["status_stats"] = st_stats
-            scene_payload["default_color_mode"] = default_color_mode
-            html_3d = build_interactive_3d_html(
-                fig_3d,
-                catalog,
+                results=res_obj,
                 dark_bg=dark_bg,
                 chart_height=520,
-                scene_payload=scene_payload,
+                default_color_mode=default_color_mode,
+                show_status_mode=True,
+                controls_bottom=False,
             )
             components.html(html_3d, height=890, scrolling=True)
 
@@ -1744,30 +1890,16 @@ def render_building_3d_inline(
     iframe_height: int = 790,
 ) -> None:
     """Nhúng trực tiếp Mô hình 3D Three.js (không expander/toggle), thanh công cụ dưới bản vẽ & ẩn Bản đồ Đạt/Không đạt ở Bước 1."""
+    from utils.perf_cache import cached_building_3d_html
+
     res_obj = results if results is not None else st.session_state.get("results")
     dark_bg = bool(st.session_state.get("plan_dark_bg", True))
-    fig_3d, catalog, scene_payload = _build_scene_core(
+    html_3d = cached_building_3d_html(
         info,
-        show_slabs=True,
-        show_beams=True,
-        show_columns=True,
-        show_foundations=True,
-        show_stairs=True,
-        show_level_markers=True,
-        show_wireframe=False,
-        show_pickers=False,
-        dark_bg=dark_bg,
-        height=chart_height,
-    )
-    st_stats = enrich_3d_catalog_with_design_results(info, catalog, res_obj)
-    scene_payload["status_stats"] = st_stats
-    scene_payload["default_color_mode"] = default_color_mode if show_status_mode else "type"
-    html_3d = build_interactive_3d_html(
-        fig_3d,
-        catalog,
+        results=res_obj,
         dark_bg=dark_bg,
         chart_height=chart_height,
-        scene_payload=scene_payload,
+        default_color_mode=default_color_mode,
         show_status_mode=show_status_mode,
         controls_bottom=controls_bottom,
     )

@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Phase 6: Đồng bộ substructure_v2 & Sàn Tầng 1 vào BOQ + Khóa tuần tự Bước 4 -> 5 -> 6."""
+"""Kiểm thử Phase 6: Đồng bộ substructure_v2 & Sàn Tầng 1 vào BOQ + Khóa tuần tự Bước 4 -> 5 -> 6."""
 
 from core.boq import BOQSettings, get_ground_slab_boq_details, get_substructure_boq_details
 from core.boq.concrete_boq import calc_concrete_boq

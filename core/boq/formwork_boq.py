@@ -347,5 +347,50 @@ def calc_formwork_boq(
                     formula_note=f"2 mặt thành + đáy nắp ({L_i}×{B_i}×{H_i}m)",
                 )
             )
+        elif aux.get("kind") == "elevator":
+            fw_ev = float(aux.get("total_formwork_m2", 0.0) or 0.0)
+            nev, gev = apply_waste(fw_ev, waste)
+            items.append(
+                BOQLineItem(
+                    category="Ván khuôn",
+                    story_name="Cầu thang & Phụ",
+                    element_name=f"Ván khuôn Thang máy {aux['capacity_kg']}kg (Hố pit + Giếng thang + Dầm đỉnh)",
+                    unit="m²",
+                    net_qty=nev,
+                    waste_pct=waste,
+                    gross_qty=gev,
+                    formula_note=f"Hố pit -{aux['pit_depth_m']}m + Giếng cao {aux['total_shaft_height_m']}m + Dầm đỉnh {aux['overhead_beam_size']}",
+                )
+            )
+        elif aux.get("kind") == "basement":
+            fw_bm = float(aux.get("total_formwork_m2", 0.0) or 0.0)
+            nbm, gbm = apply_waste(fw_bm, waste)
+            items.append(
+                BOQLineItem(
+                    category="Ván khuôn",
+                    story_name="Phần Móng",
+                    element_name=f"Ván khuôn {aux['mode_label']} (2 mặt vách chắn + thành đáy + ram dốc)",
+                    unit="m²",
+                    net_qty=nbm,
+                    waste_pct=waste,
+                    gross_qty=gbm,
+                    formula_note=f"Hầm {aux['plan_W_m']}×{aux['plan_L_m']}×{aux['clear_height_m']}m (Vách {aux['wall_thick_mm']}mm, Đáy {aux['bottom_slab_mm']}mm)",
+                )
+            )
+        elif aux.get("kind") == "transfer_beam":
+            fw_pc = float(aux.get("col_formwork_m2", 0.0) or 0.0)
+            npc, gpc = apply_waste(fw_pc, waste)
+            items.append(
+                BOQLineItem(
+                    category="Ván khuôn",
+                    story_name="Cầu thang & Phụ",
+                    element_name=f"Ván khuôn Cột cấy {aux['col_id']} ({aux['col_b_mm']}×{aux['col_h_mm']}, {aux['story_range_label']})",
+                    unit="m²",
+                    net_qty=npc,
+                    waste_pct=waste,
+                    gross_qty=gpc,
+                    formula_note=f"Chu vi {2*(aux['col_b_mm']+aux['col_h_mm'])/1000.0:.2f}m × H={aux['total_col_height_m']}m",
+                )
+            )
 
     return items

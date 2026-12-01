@@ -55,6 +55,14 @@ class SlabDesignResult:
     deflection_ok: bool
     overall_status: str
     gamma_n: float = 1.0
+    # Kiểm tra bề rộng vết nứt SLS (TCVN 5574:2018 §8.2.2)
+    M_crc_kNm_m: float = 0.0
+    a_crc_long_mm: float = 0.0
+    a_crc_short_mm: float = 0.0
+    a_crc_allow_long_mm: float = 0.30
+    a_crc_allow_short_mm: float = 0.40
+    crack_ok: bool = True
+    crack_governing_zone: str = "Chưa nứt"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -314,13 +322,39 @@ def design_slab_panel(
         cantilever_edge_line_load_std_kN_m=cantilever_edge_line_load_kN_m,
     )
 
+    from core.design.advanced_tcvn_checks import check_slab_crack_tcvn5574
+
+    q_std_tot = max(0.5, float(loads["total_std_kN_m2"]))
+    gf_eff = max(1.05, q_des_eff / q_std_tot)
+    qk_val = float(loads.get("qk", 0.0) or 0.0)
+    gk_val = max(0.0, q_std_tot - qk_val)
+    lt_ratio = max(0.65, min(0.95, (gk_val + 0.35 * qk_val) / q_std_tot))
+    crack_res = check_slab_crack_tcvn5574(
+        thickness_mm=panel.thickness_mm,
+        concrete_grade=concrete_grade,
+        rebar_grade=rebar_grade,
+        zones=[
+            {"name": "Nhịp L1", "moment_kNm_m": forces.M1_span_kNm_m, "As_prov_mm2_m": bot_short.As_prov_mm2_m, "diameter_mm": bot_short.diameter_mm, "a_cov_mm": cover + 5.0},
+            {"name": "Gối L1", "moment_kNm_m": forces.MI_sup_kNm_m, "As_prov_mm2_m": top_short.As_prov_mm2_m, "diameter_mm": top_short.diameter_mm, "a_cov_mm": cover + 5.0},
+            {"name": "Nhịp L2", "moment_kNm_m": forces.M2_span_kNm_m, "As_prov_mm2_m": bot_long.As_prov_mm2_m, "diameter_mm": bot_long.diameter_mm, "a_cov_mm": cover + 15.0},
+            {"name": "Gối L2", "moment_kNm_m": forces.MII_sup_kNm_m, "As_prov_mm2_m": top_long.As_prov_mm2_m, "diameter_mm": top_long.diameter_mm, "a_cov_mm": cover + 15.0},
+        ],
+        gamma_f_avg=gf_eff,
+        long_term_ratio=lt_ratio,
+    )
+    crack_ok = bool(crack_res["crack_ok"])
+
     all_rebar_ok = all([bot_short.ok, bot_long.ok, top_short.ok, top_long.ok])
-    if all_rebar_ok and defl_ok:
-        status = "ĐẠT"
-    elif not all_rebar_ok:
+    if not all_rebar_ok:
         status = "KHÔNG ĐẠT (Chịu lực)"
-    else:
+    elif not defl_ok and not crack_ok:
+        status = "CẢNH BÁO (Vượt võng & nứt)"
+    elif not defl_ok:
         status = "CẢNH BÁO (Vượt võng)"
+    elif not crack_ok:
+        status = "CẢNH BÁO (Vượt nứt a_crc)"
+    else:
+        status = "ĐẠT"
 
     return SlabDesignResult(
         panel_id=panel.id,
@@ -342,4 +376,11 @@ def design_slab_panel(
         deflection_ok=defl_ok,
         overall_status=status,
         gamma_n=round(gn, 3),
+        M_crc_kNm_m=crack_res["M_crc_kNm_m"],
+        a_crc_long_mm=crack_res["a_crc_long_mm"],
+        a_crc_short_mm=crack_res["a_crc_short_mm"],
+        a_crc_allow_long_mm=crack_res["a_crc_allow_long_mm"],
+        a_crc_allow_short_mm=crack_res["a_crc_allow_short_mm"],
+        crack_ok=crack_ok,
+        crack_governing_zone=crack_res["governing_zone"],
     )

@@ -1,4 +1,4 @@
-﻿"""tests/test_phase1_workflow_state.py"""
+"""tests/test_phase1_workflow_state.py"""
 
 from core.workflow_state import (
     commit_node,

@@ -674,6 +674,115 @@ def render_substructure_tie_plinth_editor(
                 cfg.plinth_beams[idx].b_mm = int(row["b (mm)"] or 200)
                 cfg.plinth_beams[idx].h_mm = int(row["h (mm)"] or 350)
 
+        # ==================================================================
+        # 3️⃣ BÁN HẦM / TẦNG HẦM BTCT (P2.2 — TƯỜNG CHẮN ĐẤT & CHỐNG ĐẨY NỔI)
+        # ==================================================================
+        st.divider()
+        st.markdown("#### 3️⃣ Bán hầm / Tầng hầm BTCT (Tường chắn đất & Bản đáy chống thấm)")
+        bm = getattr(info, "basement", None)
+        if bm is not None:
+            bm.enabled = st.checkbox(
+                "✍️ Công trình có Bán hầm / Tầng hầm BTCT (tự đồng bộ 3D, Bước 4, BOQ, BBS & DXF)",
+                value=bool(bm.enabled),
+                key=f"sub_bm_en_{ver}",
+            )
+            if bm.enabled:
+                bm_mode_opts = ["ban_ham", "ham_chim"]
+                bm_mode_cur = bm.mode if bm.mode in bm_mode_opts else "ban_ham"
+                bc1, bc2 = st.columns(2, gap="small")
+                with bc1:
+                    bm.mode = st.selectbox(
+                        "✍️ Loại tầng hầm:",
+                        bm_mode_opts,
+                        index=bm_mode_opts.index(bm_mode_cur),
+                        format_func=lambda k: "Bán hầm (nổi 1 phần)" if k == "ban_ham" else "Tầng hầm chìm hoàn toàn",
+                        key=f"sub_bm_mode_{ver}",
+                    )
+                with bc2:
+                    up_opts = ["tu_trong_ket_cau", "coc_neo_chong_noi", "van_giam_ap"]
+                    up_cur = bm.anti_uplift_method if bm.anti_uplift_method in up_opts else "tu_trong_ket_cau"
+                    bm.anti_uplift_method = st.selectbox(
+                        "✍️ Giải pháp chống đẩy nổi:",
+                        up_opts,
+                        index=up_opts.index(up_cur),
+                        format_func=lambda k: {
+                            "tu_trong_ket_cau": "Tự trọng kết cấu",
+                            "coc_neo_chong_noi": "Cọc neo chống nổi",
+                            "van_giam_ap": "Van giảm áp + bơm chìm",
+                        }[k],
+                        key=f"sub_bm_up_{ver}",
+                    )
+
+                bc3, bc4, bc5, bc6 = st.columns(4, gap="small")
+                with bc3:
+                    bm.clear_height_m = float(
+                        st.number_input("✍️ Cao thông thủy (m)", 1.9, 4.0, float(bm.clear_height_m or 2.4), 0.1, key=f"sub_bm_ch_{ver}")
+                    )
+                with bc4:
+                    max_bur = 4.2 if bm.mode == "ham_chim" else float(bm.clear_height_m)
+                    cur_bur = min(max_bur, max(0.8, float(bm.buried_depth_m or 1.6)))
+                    bm.buried_depth_m = float(
+                        st.number_input("✍️ Chiều sâu chôn (m)", 0.8, max(0.9, max_bur), cur_bur, 0.1, key=f"sub_bm_bd_{ver}")
+                    )
+                with bc5:
+                    w_opts = [200, 220, 250, 300, 350, 400]
+                    w_cur = int(bm.wall_thick_mm or 250)
+                    if w_cur not in w_opts:
+                        w_cur = 250
+                    bm.wall_thick_mm = int(st.selectbox("✍️ Dày vách (mm)", w_opts, index=w_opts.index(w_cur), key=f"sub_bm_tw_{ver}"))
+                with bc6:
+                    b_opts = [250, 300, 350, 400, 450, 500]
+                    b_cur = int(bm.bottom_slab_mm or 300)
+                    if b_cur not in b_opts:
+                        b_cur = 300
+                    bm.bottom_slab_mm = int(st.selectbox("✍️ Dày bản đáy (mm)", b_opts, index=b_opts.index(b_cur), key=f"sub_bm_tb_{ver}"))
+
+                bc7, bc8, bc9 = st.columns(3, gap="small")
+                with bc7:
+                    bm.surcharge_q_kPa = float(
+                        st.number_input("✍️ Hoạt tải mặt đất ngoài (kPa)", 0.0, 30.0, float(bm.surcharge_q_kPa or 10.0), 1.0, key=f"sub_bm_q_{ver}")
+                    )
+                with bc8:
+                    bm.soil_phi_deg = float(
+                        st.number_input("✍️ Góc ma sát trong φ (°)", 12.0, 38.0, float(bm.soil_phi_deg or 24.0), 1.0, key=f"sub_bm_phi_{ver}")
+                    )
+                with bc9:
+                    sync_zw = float(getattr(soil, "groundwater_depth_m", 3.0) or 3.0) if soil is not None else 3.0
+                    cur_zw = sync_zw if float(bm.water_table_depth_m) < 0 else float(bm.water_table_depth_m)
+                    bm.water_table_depth_m = float(
+                        st.number_input("✍️ Mực nước ngầm (m)", 0.0, 15.0, cur_zw, 0.2, key=f"sub_bm_zw_{ver}")
+                    )
+
+                if bm.anti_uplift_method == "coc_neo_chong_noi":
+                    ac1, ac2 = st.columns(2, gap="small")
+                    with ac1:
+                        bm.anchor_pile_count = int(
+                            st.number_input("✍️ Số cọc neo chống nổi (0=tự động)", 0, 60, int(bm.anchor_pile_count or 0), 1, key=f"sub_bm_anc_{ver}")
+                        )
+                    with ac2:
+                        bm.anchor_pile_tension_kN = float(
+                            st.number_input("✍️ Sức chịu nhổ 1 cọc (kN)", 40.0, 400.0, float(bm.anchor_pile_tension_kN or 120.0), 10.0, key=f"sub_bm_ant_{ver}")
+                        )
+
+                rc1, rc2, rc3 = st.columns([1.2, 1.0, 1.0], gap="small")
+                with rc1:
+                    bm.has_ramp = st.checkbox("☑️ Có ram dốc xe xuống hầm", value=bool(bm.has_ramp), key=f"sub_bm_ramp_{ver}")
+                if bm.has_ramp:
+                    with rc2:
+                        bm.ramp_length_m = float(
+                            st.number_input("✍️ Dài ram dốc (m)", 2.5, 12.0, float(bm.ramp_length_m or 5.5), 0.5, key=f"sub_bm_rl_{ver}")
+                        )
+                    with rc3:
+                        bm.ramp_width_m = float(
+                            st.number_input("✍️ Rộng ram dốc (m)", 2.0, 5.0, float(bm.ramp_width_m or 2.8), 0.1, key=f"sub_bm_rw_{ver}")
+                        )
+
+                above_preview = 0.0 if bm.mode == "ham_chim" else max(0.0, float(bm.clear_height_m) - float(bm.buried_depth_m))
+                st.caption(
+                    f"📌 Hầm **{bm.clear_height_m:.2f} m** (chôn **-{bm.buried_depth_m:.2f} m**, nổi **+{above_preview:.2f} m**) • "
+                    f"Vách **{bm.wall_thick_mm} mm** • Bản đáy **{bm.bottom_slab_mm} mm** • MNN **-{bm.water_table_depth_m:.2f} m**."
+                )
+
     # Lưu đồng bộ toàn bộ thay đổi trước khi dựng Bản vẽ Phần ngầm duy nhất bên phải
     resolved = save_substructure_config(info, cfg)
     summary = resolved.boq_summary()

@@ -4,6 +4,7 @@ Bộ sinh Bảng thống kê cốt thép chi tiết theo Số hiệu (SH1, SH2..
 """
 
 import io
+import logging
 import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -23,6 +24,8 @@ from core.rebar_bbs_cutting import (
 )
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -997,8 +1000,8 @@ def generate_project_bbs_items(
                         _ny_g = int(math.ceil(_lx_mm / 200.0)) + 1
                         _add("Bản sàn", _el_g, "Thép cấu tạo nền phương X (Ø8a200)", 8, "STRAIGHT", {"a": _lx_mm + 100}, _nx_g, 1, "🤖 Mặc định", g_stir)
                         _add("Bản sàn", _el_g, "Thép cấu tạo nền phương Y (Ø8a200)", 8, "STRAIGHT", {"a": _ly_mm + 100}, _ny_g, 1, "🤖 Mặc định", g_stir)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Không thể tạo số hiệu thép (BBS) cho Sàn Tầng 1: %s", exc, exc_info=True)
 
     # ==========================================================================
     # 6. CẦU THANG BỘ (5 DẠNG) & DẦM CHIẾU NGHỈ
@@ -1187,6 +1190,82 @@ def generate_project_bbs_items(
             _add("Cấu kiện phụ", tk_name, f"Thép đáy bể phương ngắn B 2 lớp (Ø{d_b}a{s_b})", d_b, "U_HOOK_2", {"a": tB + 2 * wt, "b": 150, "c": 150}, (int(math.ceil((tL + 2 * wt) / max(80, s_b))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
             _add("Cấu kiện phụ", tk_name, f"Thép nắp bể phương dài L 2 lớp (Ø{d_t}a{s_t})", d_t, "U_HOOK_2", {"a": tL + 2 * wt, "b": 120, "c": 120}, (int(math.ceil((tB + 2 * wt) / max(80, s_t))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
             _add("Cấu kiện phụ", tk_name, f"Thép nắp bể phương ngắn B 2 lớp (Ø{d_t}a{s_t})", d_t, "U_HOOK_2", {"a": tB + 2 * wt, "b": 120, "c": 120}, (int(math.ceil((tL + 2 * wt) / max(80, s_t))) + 1) * 2, 1, "🤖 Mặc định", g_slab)
+        elif kind == "elevator":
+            ev_name = f"Thang máy {aux.get('capacity_kg', 450)}kg"
+            w_mm = int(round(float(aux.get("shaft_w_m", 1.6) or 1.6) * 1000))
+            l_mm = int(round(float(aux.get("shaft_l_m", 1.6) or 1.6) * 1000))
+            pit_mm = int(round(float(aux.get("pit_depth_m", 1.4) or 1.4) * 1000))
+            h_sh_mm = int(round(float(aux.get("total_shaft_height_m", 10.0) or 10.0) * 1000))
+            pw_mm = int(aux.get("pit_wall_mm", 200) or 200)
+            dw_p, sw_p = parse_mesh_label(str(aux.get("pit_wall_rebar_label", "")), 10, 150)
+            db_p, sb_p = parse_mesh_label(str(aux.get("pit_slab_rebar_label", "")), 12, 150)
+            perim_mm = 2 * (w_mm + l_mm + 2 * pw_mm)
+            _add("Cấu kiện phụ", f"{ev_name} - Hố pit", f"Thép đứng vách hố pit 2 lớp (Ø{dw_p}a{sw_p})", dw_p, "U_HOOK_2", {"a": pit_mm + 350, "b": 250, "c": 250}, int(math.ceil(perim_mm / max(80, sw_p))) * 2, 1, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", f"{ev_name} - Hố pit", f"Thép ngang vách hố pit 2 lớp (Ø{dw_p}a{sw_p})", dw_p, "U_HOOK_2", {"a": w_mm + 2 * pw_mm, "b": 200, "c": 200}, (int(math.ceil(pit_mm / max(80, sw_p))) + 1) * 4, 2, "🤖 Mặc định", g_slab)
+            _add("Cấu kiện phụ", f"{ev_name} - Hố pit", f"Thép đáy hố pit 2 phương 2 lớp (Ø{db_p}a{sb_p})", db_p, "U_HOOK_2", {"a": max(w_mm, l_mm) + 2 * pw_mm, "b": 180, "c": 180}, (int(math.ceil(min(w_mm, l_mm) / max(80, sb_p))) + 1) * 4, 1, "🤖 Mặc định", g_slab)
+            if aux.get("shaft_type") == "vach_btct":
+                dv_s, sv_s = parse_mesh_label(str(aux.get("shaft_wall_rebar_v", "")), 10, 150)
+                _add("Cấu kiện phụ", f"{ev_name} - Vách giếng", f"Thép đứng vách giếng thang 2 lớp (Ø{dv_s}a{sv_s})", dv_s, "STRAIGHT", {"a": _with_lap_40d(h_sh_mm + 400, dv_s)}, int(math.ceil((perim_mm * 0.80) / max(80, sv_s))) * 2, 1, "🤖 Mặc định", g_slab)
+                _add("Cấu kiện phụ", f"{ev_name} - Vách giếng", f"Thép ngang vách giếng thang 2 lớp (Ø{dv_s}a{sv_s})", dv_s, "U_HOOK_2", {"a": w_mm + 200, "b": 150, "c": 150}, (int(math.ceil(h_sh_mm / max(80, sv_s))) + 1) * 4, 2, "🤖 Mặc định", g_slab)
+            else:
+                nc_e, dc_e = _extract_n_diam(str(aux.get("shaft_col_rebar", "4Ø16")), 4, 16)
+                col_sz = int(aux.get("col_size_mm", 200) or 200)
+                n_ties = int(aux.get("shaft_tie_beam_levels", 6) or 6)
+                _add("Cấu kiện phụ", f"{ev_name} - Khung giếng", f"Thép dọc 4 cột góc giếng thang ({nc_e}Ø{dc_e})", dc_e, "L_BEND", {"a": _with_lap_40d(h_sh_mm + 600, dc_e), "b": 300}, nc_e, 4, "🤖 Mặc định", g_main)
+                _add("Cấu kiện phụ", f"{ev_name} - Khung giếng", "Thép đai 4 cột góc giếng thang (Ø8a150)", 8, "STIRRUP_135", {"a": max(100, col_sz - 50), "b": max(100, col_sz - 50)}, int(math.ceil(h_sh_mm / 150.0)) + 1, 4, "🤖 Mặc định", g_stir)
+                _add("Cấu kiện phụ", f"{ev_name} - Khung giếng", f"Thép dọc dầm giằng ray ({n_ties} tầng giằng, 4Ø14)", 14, "U_HOOK_2", {"a": w_mm + 300, "b": 150, "c": 150}, 4, n_ties * 4, "🤖 Mặc định", g_main)
+                _add("Cấu kiện phụ", f"{ev_name} - Khung giếng", "Thép đai dầm giằng ray (Ø8a150)", 8, "STIRRUP_135", {"a": max(100, col_sz - 50), "b": 150}, int(math.ceil(perim_mm / 150.0)) + 1, n_ties, "🤖 Mặc định", g_stir)
+            oh_L_mm = int(round((float(aux.get("overhead_beam_span_m", 1.8) or 1.8) + 0.4) * 1000))
+            n_ot, d_ot = _extract_n_diam(str(aux.get("overhead_beam_top", "")), 2, 16)
+            n_ob, d_ob = _extract_n_diam(str(aux.get("overhead_beam_bot", "")), 2, 16)
+            sd_oh, sp_oh, _ = parse_stirrup_label(str(aux.get("overhead_beam_stirrup", "")), 8, 150, 150)
+            _add("Cấu kiện phụ", f"{ev_name} - Dầm đỉnh", f"Thép dọc trên dầm đỉnh ({n_ot}Ø{d_ot})", d_ot, "U_HOOK_2", {"a": oh_L_mm, "b": 220, "c": 220}, n_ot, 2, "🤖 Mặc định", g_main)
+            _add("Cấu kiện phụ", f"{ev_name} - Dầm đỉnh", f"Thép dọc dưới dầm đỉnh ({n_ob}Ø{d_ob})", d_ob, "U_HOOK_2", {"a": oh_L_mm, "b": 220, "c": 220}, n_ob, 2, "🤖 Mặc định", g_main)
+            _add("Cấu kiện phụ", f"{ev_name} - Dầm đỉnh", f"Thép đai dầm đỉnh (Ø{sd_oh}a{sp_oh})", sd_oh, "STIRRUP_135", {"a": 150, "b": 300}, int(math.ceil(oh_L_mm / max(80, sp_oh))) + 1, 2, "🤖 Mặc định", g_stir)
+            _add("Cấu kiện phụ", f"{ev_name} - Dầm đỉnh", "Móc treo palăng chữ U (Ø16)", 16, "U_HOOK_2", {"a": 450, "b": 380, "c": 380}, 2, 1, "🤖 Mặc định", g_main)
+        elif kind == "basement":
+            bm_name = str(aux.get("mode_label", "Tầng hầm BTCT"))
+            bw_mm = int(round(float(aux.get("plan_W_m", info.grid.total_width_m) or info.grid.total_width_m) * 1000))
+            bl_mm = int(round(float(aux.get("plan_L_m", info.grid.total_length_m) or info.grid.total_length_m) * 1000))
+            bh_mm = int(round(float(aux.get("clear_height_m", 2.4) or 2.4) * 1000))
+            tw_b_mm = int(aux.get("wall_thick_mm", 250) or 250)
+            tb_b_mm = int(aux.get("bottom_slab_mm", 300) or 300)
+            perim_b_mm = 2 * (bw_mm + bl_mm)
+            dw_o, sw_o = parse_mesh_label(str(aux.get("wall_rebar_v_outer", "")), 12, 150)
+            dw_i, sw_i = parse_mesh_label(str(aux.get("wall_rebar_v_inner", "")), 12, 150)
+            dh_w, sh_w = parse_mesh_label(str(aux.get("wall_rebar_h", "")), 10, 180)
+            ds_b, ss_b = parse_mesh_label(str(aux.get("slab_rebar_label", "")), 12, 150)
+            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép đứng mặt ngoài vách hầm (Ø{dw_o}a{sw_o})", dw_o, "U_HOOK_2", {"a": bh_mm + tb_b_mm, "b": 350, "c": 350}, int(math.ceil(perim_b_mm / max(80, sw_o))) + 4, 1, "🤖 Thiết kế Bước 4", g_main)
+            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép đứng mặt trong vách hầm (Ø{dw_i}a{sw_i})", dw_i, "U_HOOK_2", {"a": bh_mm + tb_b_mm, "b": 300, "c": 300}, int(math.ceil(perim_b_mm / max(80, sw_i))) + 4, 1, "🤖 Thiết kế Bước 4", g_main)
+            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép ngang vách hầm cạnh W 2 lớp (Ø{dh_w}a{sh_w})", dh_w, "U_HOOK_2", {"a": _with_lap_40d(bw_mm + 2 * tw_b_mm, dh_w), "b": 250, "c": 250}, (int(math.ceil(bh_mm / max(80, sh_w))) + 1) * 2, 2, "🤖 Thiết kế Bước 4", g_slab)
+            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép ngang vách hầm cạnh L 2 lớp (Ø{dh_w}a{sh_w})", dh_w, "U_HOOK_2", {"a": _with_lap_40d(bl_mm + 2 * tw_b_mm, dh_w), "b": 250, "c": 250}, (int(math.ceil(bh_mm / max(80, sh_w))) + 1) * 2, 2, "🤖 Thiết kế Bước 4", g_slab)
+            _add("Phần Móng", f"{bm_name} - Bản đáy", f"Thép bản đáy phương W 2 lớp (Ø{ds_b}a{ss_b})", ds_b, "U_HOOK_2", {"a": _with_lap_40d(bw_mm + 2 * tw_b_mm, ds_b), "b": 220, "c": 220}, (int(math.ceil(bl_mm / max(80, ss_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_main)
+            _add("Phần Móng", f"{bm_name} - Bản đáy", f"Thép bản đáy phương L 2 lớp (Ø{ds_b}a{ss_b})", ds_b, "U_HOOK_2", {"a": _with_lap_40d(bl_mm + 2 * tw_b_mm, ds_b), "b": 220, "c": 220}, (int(math.ceil(bw_mm / max(80, ss_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_main)
+            if aux.get("has_ramp"):
+                rL_mm = int(round(float(aux.get("ramp_length_m", 5.5) or 5.5) * 1000))
+                rW_mm = int(round(float(aux.get("ramp_width_m", 2.8) or 2.8) * 1000))
+                dr_b, sr_b = parse_mesh_label(str(aux.get("ramp_rebar_label", "")), 12, 150)
+                _add("Phần Móng", f"{bm_name} - Ram dốc", f"Thép dọc ram dốc 2 lớp (Ø{dr_b}a{sr_b})", dr_b, "U_HOOK_2", {"a": rL_mm + 400, "b": 200, "c": 200}, (int(math.ceil(rW_mm / max(80, sr_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_slab)
+                _add("Phần Móng", f"{bm_name} - Ram dốc", f"Thép ngang ram dốc 2 lớp (Ø{dr_b}a{sr_b})", dr_b, "U_HOOK_2", {"a": rW_mm + 200, "b": 150, "c": 150}, (int(math.ceil(rL_mm / max(80, sr_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_slab)
+        elif kind == "transfer_beam":
+            cid_t = str(aux.get("col_id", "CC-1"))
+            tbm_lbl = str(aux.get("transfer_beam_label", "Dầm chuyển"))
+            h_pc_mm = int(round(float(aux.get("total_col_height_m", 6.8) or 6.8) * 1000))
+            cb_t = int(aux.get("col_b_mm", 200) or 200)
+            ch_t = int(aux.get("col_h_mm", 300) or 300)
+            bb_t = int(aux.get("beam_b_mm", 250) or 250)
+            bh_t = int(aux.get("beam_h_mm", 500) or 500)
+            nc_t, dc_t = _extract_n_diam(str(aux.get("col_rebar_label", "4Ø16")), 4, 16)
+            _add("Cấu kiện phụ", f"Cột cấy {cid_t} ({cb_t}×{ch_t})", f"Thép dọc cột cấy neo dầm chuyển ({nc_t}Ø{dc_t})", dc_t, "L_BEND", {"a": _with_lap_40d(h_pc_mm + bh_t, dc_t), "b": 350}, nc_t, 1, "🤖 Thiết kế Bước 4", g_main)
+            _add("Cấu kiện phụ", f"Cột cấy {cid_t} ({cb_t}×{ch_t})", "Thép đai cột cấy (Ø8a150)", 8, "STIRRUP_135", {"a": max(100, cb_t - 50), "b": max(100, ch_t - 50)}, int(math.ceil(h_pc_mm / 150.0)) + 2, 1, "🤖 Thiết kế Bước 4", g_stir)
+            d_hg = int(aux.get("hanger_stirrup_diam_mm", 10) or 10)
+            n_hg = int(aux.get("hanger_stirrup_count", 8) or 8)
+            sp_hg = int(aux.get("hanger_stirrup_spacing_mm", 75) or 75)
+            _add("Cấu kiện phụ", f"Dầm chuyển {tbm_lbl} - Nút {cid_t}", f"Cốt đai treo chống giật đứt (Ø{d_hg}a{sp_hg})", d_hg, "STIRRUP_135", {"a": max(120, bb_t - 50), "b": max(180, bh_t - 50)}, n_hg, 1, "🤖 Thiết kế Bước 4", g_stir)
+            if aux.get("needs_bentup_bars") and int(aux.get("bentup_bar_count", 0) or 0) > 0:
+                nb_v = int(aux["bentup_bar_count"])
+                db_v = int(aux.get("bentup_bar_diam_mm", 16) or 16)
+                _add("Cấu kiện phụ", f"Dầm chuyển {tbm_lbl} - Nút {cid_t}", f"Cốt vai bò xiên 45° gia cường ({nb_v}Ø{db_v})", db_v, "U_HOOK_2", {"a": ch_t + 2 * bh_t, "b": 400, "c": 400}, nb_v, 1, "🤖 Thiết kế Bước 4", g_main)
 
     return items
 

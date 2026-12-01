@@ -12,11 +12,14 @@ from models.project_model import get_story_slab_level_name
 import hashlib
 import inspect
 import json
+import logging
 from dataclasses import asdict
 from typing import Any, Dict, List, Tuple
 
 import pandas as pd
 import streamlit as st
+
+logger = logging.getLogger(__name__)
 
 from config.load_standards import IMPORTANCE_FACTORS, LIVE_LOAD_PRESETS
 from core.analysis.load_transfer import build_bay_subpanels, build_full_load_transfer_report, compute_all_column_base_loads
@@ -253,8 +256,8 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                     if _sw_g["sw_rect"] is not None:
                         d_sl["stair_opening_rect_m"] = [round(float(v), 3) for v in _sw_g["sw_rect"]]
                         d_sl["opening_free_edges"] = list(_sw_g["free_edges"])
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Không thể phân tích hình học lỗ mở cầu thang cho ô sàn %s (tầng %s): %s", b_key_m, s_idx_m, exc)
         computed_slabs.append(d_sl)
 
     results.slab_results = computed_slabs
@@ -411,6 +414,9 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                 My_design_kNm=my_des_u,
                 gamma_tb_kN_m3=20.0,
                 N_min_design_kN=(float(getattr(fem_r, 'N_min_kN', n_des_use)) if fem_r is not None else None),
+                H_design_kN=(float(getattr(fem_r, 'H_max_kN', 0.0) or 0.0) if fem_r is not None else 0.0),
+                Hx_design_kN=(float(getattr(fem_r, 'Hx_max_kN', 0.0) or 0.0) if fem_r is not None else 0.0),
+                Hy_design_kN=(float(getattr(fem_r, 'Hy_max_kN', 0.0) or 0.0) if fem_r is not None else 0.0),
             ).to_dict()
             d_f["col_neck_label"] = f"{ax_b}×{ax_h}"
             d_f["load_source"] = "Tab 2 + M_FEM" if fem_r is not None else "Tab 2 + M/N"
@@ -468,6 +474,25 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         reapply_saved_overrides(info, results, "stair")
     else:
         results.stair_results = []
+
+    # 7. Thang máy, Bán hầm & Dầm chuyển / Cột cấy (tự đồng bộ từ Bước 1 vào aux_results)
+    others_aux = [x for x in (results.aux_results or []) if x.get("kind") not in ("elevator", "basement", "transfer_beam")]
+    if getattr(info, "elevator", None) is not None and info.elevator.enabled:
+        from core.design.elevator_design import design_elevator_system
+
+        ev_res = design_elevator_system(info)
+        others_aux.append(ev_res.to_dict())
+    if getattr(info, "basement", None) is not None and info.basement.enabled:
+        from core.design.basement_design import design_basement_system
+
+        bm_res = design_basement_system(info)
+        others_aux.append(bm_res.to_dict())
+    if getattr(info, "planted_columns", None):
+        from core.design.transfer_beam_design import design_all_transfer_systems
+
+        for tb_res in design_all_transfer_systems(info, full_res=full_res):
+            others_aux.append(tb_res.to_dict())
+    results.aux_results = others_aux
 
     # Đánh dấu BOQ & cache xuất hồ sơ cần cập nhật lại theo kết quả mới
     st.session_state.pop("boq_sync_sig", None)

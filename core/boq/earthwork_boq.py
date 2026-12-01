@@ -9,6 +9,7 @@ from core.boq import (
     get_effective_foundations,
     get_grid_counts_and_lengths,
     get_story_columns_detailed,
+    get_substructure_boq_details,
     get_tie_beam_lengths,
 )
 from models.project_model import ProjectInfo
@@ -89,9 +90,19 @@ def calc_earthwork_boq(
         )
     )
 
-    # 2. Đào rãnh đà kiềng & BT lót đà kiềng (chỉ tính phần nằm giữa các hố móng, không trùng Móng băng)
-    dk_b_m = settings.tie_beam_b_mm / 1000.0
-    dk_h_m = settings.tie_beam_h_mm / 1000.0
+    # 2. Đào rãnh đà kiềng & BT lót đà kiềng (đồng bộ tiết diện từ Bước 1 Phần ngầm, không trùng Móng băng)
+    sub_boq = get_substructure_boq_details(info, t1_cols)
+    if sub_boq.get("has_v2"):
+        sub_segs = list(sub_boq["plinth"]["segments"]) or list(sub_boq["tie"]["segments"])
+        if sub_segs:
+            dk_b_m = sum(float(s["b_mm"]) for s in sub_segs) / (len(sub_segs) * 1000.0)
+            dk_h_m = sum(float(s["h_mm"]) for s in sub_segs) / (len(sub_segs) * 1000.0)
+        else:
+            dk_b_m = float(getattr(info.soil, "tie_beam_b_mm", settings.tie_beam_b_mm) or settings.tie_beam_b_mm) / 1000.0
+            dk_h_m = float(getattr(info.soil, "tie_beam_h_mm", settings.tie_beam_h_mm) or settings.tie_beam_h_mm) / 1000.0
+    else:
+        dk_b_m = settings.tie_beam_b_mm / 1000.0
+        dk_h_m = settings.tie_beam_h_mm / 1000.0
     if info.soil.foundation_type == "Móng băng":
         avg_b_strip = (sum(float(f["B_m"]) for f in founds) / len(founds)) if founds else 1.2
         net_dk_len = max(0.0, tie_info["center_len_m"] - grid["n_x_beams"] * avg_b_strip)
@@ -115,10 +126,13 @@ def calc_earthwork_boq(
         )
     )
 
-    # 3. Đào đất & BT lót Bể ngầm / Bể tự hoại (nếu có trong aux_results)
+    # 3. Đào đất & BT lót Bể ngầm / Bể tự hoại / Hố pit / Bán hầm (nếu có trong aux_results)
     v_exc_tank = 0.0
     v_lean_tank = 0.0
     v_tank_outer = 0.0
+    v_exc_bsm = 0.0
+    v_lean_bsm = 0.0
+    v_bsm_outer = 0.0
     for aux in results.aux_results:
         if aux.get("kind") == "tank":
             tw = aux["wall_thick_mm"] / 1000.0
@@ -133,6 +147,32 @@ def calc_earthwork_boq(
             )
             ext = settings.lean_concrete_extend_m
             v_lean_tank += (L_o + 2.0 * ext) * (B_o + 2.0 * ext) * settings.lean_concrete_thick_m
+        elif aux.get("kind") == "elevator":
+            v_pit_exc = float(aux.get("pit_excavation_m3", 0.0) or 0.0)
+            v_pit_lean = float(aux.get("pit_lean_m3", 0.0) or 0.0)
+            v_pit_out = float(aux.get("pit_outer_vol_m3", 0.0) or 0.0)
+            v_exc_tank += v_pit_exc
+            v_lean_tank += v_pit_lean
+            v_tank_outer += v_pit_out
+        elif aux.get("kind") == "basement":
+            v_exc_bsm += float(aux.get("excavation_m3", 0.0) or 0.0)
+            v_lean_bsm += float(aux.get("lean_concrete_m3", 0.0) or 0.0)
+            v_bsm_outer += float(aux.get("outer_submerged_vol_m3", 0.0) or 0.0)
+
+    if v_exc_bsm > 0:
+        nb, gb = apply_waste(v_exc_bsm, 0.0)
+        items.append(
+            BOQLineItem(
+                category="Đào đắp & BT lót",
+                story_name="Phần Móng",
+                element_name="Đào đất hố Bán hầm / Tầng hầm BTCT",
+                unit="m³",
+                net_qty=nb,
+                waste_pct=0.0,
+                gross_qty=gb,
+                formula_note="Hình chóp cụt phủ bì vách hầm + mở rộng thi công 0.5m, ta-luy k=0.25",
+            )
+        )
 
     if v_exc_tank > 0:
         nt, gt = apply_waste(v_exc_tank, 0.0)
@@ -150,24 +190,28 @@ def calc_earthwork_boq(
         )
 
     # 4. Tổng hợp Bê tông lót B7.5 (M100)
-    total_lean_net = v_lean_found + v_lean_dk + v_lean_tank
+    total_lean_net = v_lean_found + v_lean_dk + v_lean_tank + v_lean_bsm
     n_lean, g_lean = apply_waste(total_lean_net, settings.waste_concrete_pct)
+    lean_note = f"Móng {v_lean_found:.2f} + Đà kiềng {v_lean_dk:.2f} + Bể/Pit {v_lean_tank:.2f}"
+    if v_lean_bsm > 0:
+        lean_note += f" + Hầm {v_lean_bsm:.2f}"
+    lean_note += " m³"
     items.append(
         BOQLineItem(
             category="Đào đắp & BT lót",
             story_name="Phần Móng",
-            element_name=f"Bê tông lót {info.materials.lean_concrete_grade} dày {int(settings.lean_concrete_thick_m * 1000)}mm (móng + đà kiềng + bể)",
+            element_name=f"Bê tông lót {info.materials.lean_concrete_grade} dày {int(settings.lean_concrete_thick_m * 1000)}mm (móng + đà kiềng + bể/hầm)",
             unit="m³",
             net_qty=n_lean,
             waste_pct=settings.waste_concrete_pct,
             gross_qty=g_lean,
-            formula_note=f"Móng {v_lean_found:.2f} + Đà kiềng {v_lean_dk:.2f} + Bể {v_lean_tank:.2f} m³",
+            formula_note=lean_note,
         )
     )
 
     # 5. Đắp đất hố móng hoàn trả & Vận chuyển đất thừa đổ bãi
-    total_exc_m3 = round(v_exc_found_capped + v_exc_dk + v_exc_tank, 2)
-    occupied_underground = submerged_concrete_m3 + total_lean_net + v_tank_outer
+    total_exc_m3 = round(v_exc_found_capped + v_exc_dk + v_exc_tank + v_exc_bsm, 2)
+    occupied_underground = submerged_concrete_m3 + total_lean_net + v_tank_outer + v_bsm_outer
     backfill_m3 = round(max(0.0, total_exc_m3 - occupied_underground), 2)
     disposal_m3 = round(max(0.0, total_exc_m3 - backfill_m3), 2)
 

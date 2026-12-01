@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Phase 5: Đồng bộ substructure_v2 & Tường/Sàn T1 vào FEM Bước 3 + Khóa Bước 3 -> Bước 4."""
+"""Kiểm thử Phase 5: Đồng bộ substructure_v2 & Tường/Sàn T1 vào FEM Bước 3 + Khóa Bước 3 -> Bước 4."""
 
 from core.analysis.building_analysis import analyze_full_building
 from core.analysis.verification import verify_global_equilibrium_all_combos

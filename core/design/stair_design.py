@@ -67,6 +67,13 @@ class StairDesignResult:
     middle_flight_steps: int = 0
     step_detail_note: str = "Tách thép chịu kéo góc lõm, neo sâu ≥ 40d vào vùng nén."
     gamma_n: float = 1.0
+    # Kiểm tra bề rộng vết nứt bản thang (TCVN 5574:2018 §8.2.2)
+    M_crc_kNm_m: float = 0.0
+    a_crc_long_mm: float = 0.0
+    a_crc_short_mm: float = 0.0
+    a_crc_allow_long_mm: float = 0.30
+    a_crc_allow_short_mm: float = 0.40
+    crack_ok: bool = True
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -280,6 +287,27 @@ def design_staircase(
     f_allow = round(L_mm * allow_lim, 2)
     defl_ok = f_est <= f_allow
 
+    # 4b. Kiểm tra bề rộng khe nứt bản thang (TCVN 5574:2018 §8.2.2)
+    from core.design.advanced_tcvn_checks import check_stair_crack_tcvn5574
+
+    gf_st = max(1.05, q_eq_des / max(q_eq_std, 0.5))
+    lt_st = max(0.65, min(0.92, (q_eq_std - 0.65 * q_live_k) / max(q_eq_std, 0.5)))
+    st_crack = check_stair_crack_tcvn5574(
+        eff_waist_mm=eff_waist,
+        concrete_grade=concrete_grade,
+        rebar_grade=slab_rebar_grade,
+        M_span_kNm_m=M_span,
+        M_sup_kNm_m=M_sup,
+        bot_diam_mm=db,
+        bot_as_mm2_m=get_slab_rebar_area_mm2_per_m(db, sb),
+        top_diam_mm=dt,
+        top_as_mm2_m=get_slab_rebar_area_mm2_per_m(dt, st_sp),
+        gamma_f_avg=gf_st,
+        long_term_ratio=lt_st,
+        a_cov_mm=float(MIN_CONCRETE_COVER_MM["slab"] + 6),
+    )
+    crack_ok = bool(st_crack["crack_ok"])
+
     # 5. Thiết kế Dầm chiếu nghỉ (nếu dạng thang có chiếu nghỉ)
     if has_dcn:
         # Thang 3 vế: mỗi DCN nhận thêm phản lực từ vế giữa (~1.25x tải chiếu nghỉ 2 vế)
@@ -327,10 +355,15 @@ def design_staircase(
         notes.append(f"Công thái học 2h+b = {ergo}mm (chuẩn khuyến nghị 600–640mm)")
     if not defl_ok:
         notes.append(f"Độ võng bản thang {f_est}mm > {f_allow}mm — tăng dày bản thang")
+    if not crack_ok:
+        notes.append(
+            f"Bề rộng khe nứt bản thang a_crc = {st_crack['a_crc_long_mm']:.3f}mm > {st_crack['a_crc_allow_long_mm']:.2f}mm "
+            "— tăng chiều dày bản thang hoặc giảm bước thép"
+        )
     if has_dcn and not dcn_ok:
         notes.append("Dầm chiếu nghỉ không đạt — tăng tiết diện DCN")
 
-    all_ok = ok_bot and ok_top and defl_ok and dcn_ok
+    all_ok = ok_bot and ok_top and defl_ok and crack_ok and dcn_ok
 
     return StairDesignResult(
         stair_id=stair_id,
@@ -376,6 +409,12 @@ def design_staircase(
         middle_flight_steps=int(mid_steps),
         step_detail_note=detail_note,
         gamma_n=round(gn, 3),
+        M_crc_kNm_m=st_crack["M_crc_kNm_m"],
+        a_crc_long_mm=st_crack["a_crc_long_mm"],
+        a_crc_short_mm=st_crack["a_crc_short_mm"],
+        a_crc_allow_long_mm=st_crack["a_crc_allow_long_mm"],
+        a_crc_allow_short_mm=st_crack["a_crc_allow_short_mm"],
+        crack_ok=crack_ok,
     )
 
 

@@ -583,6 +583,34 @@ def build_full_load_transfer_report(
     beam_items: List[BeamLoadTransferItem] = []
     dp_support_reactions: List[Dict[str, Any]] = []
     special_load_items: List[Dict[str, Any]] = []
+
+    # Chuẩn bị bản đồ lực tập trung chân Cột cấy -> Dầm chuyển (P2.3)
+    planted_pts_by_story_beam: Dict[Tuple[int, str], List[Dict[str, Any]]] = {}
+    for pc in getattr(info, "planted_columns", None) or []:
+        if not bool(getattr(pc, "enabled", True)):
+            continue
+        p_geom = info.get_planted_column_geometry(pc)
+        if p_geom is None:
+            continue
+        p_ld = info.calc_planted_column_base_loads(pc)
+        if p_ld["total_std_kN"] <= 1e-6:
+            continue
+        t_si = int(p_geom["transfer_s_idx"])
+        g_eid = str(p_geom["grid_beam_id"])
+        rec_pc = {
+            "col_id": pc.col_id,
+            "story_index": t_si,
+            "support_grid_beam_id": g_eid,
+            "dist_from_start_m": float(p_geom["a_m"]),
+            "pos_ratio": float(p_geom["pos_ratio"]),
+            "R_dead_std_kN": float(p_ld["g_std_kN"]),
+            "R_dead_des_kN": float(p_ld["g_des_kN"]),
+            "R_live_std_kN": float(p_ld["q_std_kN"]),
+            "R_live_des_kN": float(p_ld["q_des_kN"]),
+            "source": "planted_column",
+        }
+        planted_pts_by_story_beam.setdefault((t_si, g_eid), []).append(rec_pc)
+        dp_support_reactions.append(rec_pc)
     direct_slab_to_col_std = 0.0
     direct_slab_to_col_des = 0.0
     raw_beams_tot_std = 0.0
@@ -1122,8 +1150,8 @@ def build_full_load_transfer_report(
                 )
             )
 
-        # Tải trọng đặc biệt đặt lên ô sàn / ban công của tầng s_idx (bồn nước mái, thiết bị...)
-        for sp_ld in info.special_loads:
+        # Tải trọng đặc biệt đặt lên ô sàn / ban công của tầng s_idx (bồn nước mái, thang máy gia đình...)
+        for sp_ld in info.get_effective_special_loads():
             if sp_ld.story_index != s_idx:
                 continue
             g_s = max(0.0, float(sp_ld.gk_kN))
@@ -1340,10 +1368,42 @@ def build_full_load_transfer_report(
             p_spec_q_std = ed["q_spec_std"] if ed else 0.0
             p_spec_q_des = ed["q_spec_des"] if ed else 0.0
 
-            p_dead_std = p_self_std + p_wall_std + p_slab_g_std + p_spec_g_std
-            p_dead_des = p_self_des + p_wall_des + p_slab_g_des + p_spec_g_des
-            p_live_std = p_slab_q_std + p_spec_q_std
-            p_live_des = p_slab_q_des + p_spec_q_des
+            # Cộng tải tập trung Cột cấy đặt lên đúng đoạn dầm chuyển này (phân phối đòn bẩy về 2 gối khớp FEM)
+            pc_list = planted_pts_by_story_beam.get((s_idx, eid), [])
+            p_pc_g_std = p_pc_g_des = p_pc_q_std = p_pc_q_des = 0.0
+            pc_end_i_gd_s = pc_end_j_gd_s = pc_end_i_gd_d = pc_end_j_gd_d = 0.0
+            pc_end_i_q_s = pc_end_j_q_s = pc_end_i_q_d = pc_end_j_q_d = 0.0
+            for pc_rec in pc_list:
+                gs_pc = float(pc_rec["R_dead_std_kN"])
+                gd_pc = float(pc_rec["R_dead_des_kN"]) * gamma_n
+                qs_pc = float(pc_rec["R_live_std_kN"])
+                qd_pc = float(pc_rec["R_live_des_kN"]) * gamma_n
+                r_pc = max(0.0, min(1.0, float(pc_rec["pos_ratio"])))
+                wl_pc, wr_pc = 1.0 - r_pc, r_pc
+                p_pc_g_std += gs_pc
+                p_pc_g_des += gd_pc
+                p_pc_q_std += qs_pc
+                p_pc_q_des += qd_pc
+                pc_end_i_gd_s += gs_pc * wl_pc
+                pc_end_j_gd_s += gs_pc * wr_pc
+                pc_end_i_gd_d += gd_pc * wl_pc
+                pc_end_j_gd_d += gd_pc * wr_pc
+                pc_end_i_q_s += qs_pc * wl_pc
+                pc_end_j_q_s += qs_pc * wr_pc
+                pc_end_i_q_d += qd_pc * wl_pc
+                pc_end_j_q_d += qd_pc * wr_pc
+                _add_src(src_std, "Tải trọng đặc biệt", gs_pc + qs_pc)
+                _add_src(src_des, "Tải trọng đặc biệt", gd_pc + qd_pc)
+
+            p_dead_base_std = p_self_std + p_wall_std + p_slab_g_std + p_spec_g_std
+            p_dead_base_des = p_self_des + p_wall_des + p_slab_g_des + p_spec_g_des
+            p_live_base_std = p_slab_q_std + p_spec_q_std
+            p_live_base_des = p_slab_q_des + p_spec_q_des
+
+            p_dead_std = p_dead_base_std + p_pc_g_std
+            p_dead_des = p_dead_base_des + p_pc_g_des
+            p_live_std = p_live_base_std + p_pc_q_std
+            p_live_des = p_live_base_des + p_pc_q_des
             p_tot_std = p_dead_std + p_live_std
             p_tot_des = p_dead_des + p_live_des
 
@@ -1360,6 +1420,9 @@ def build_full_load_transfer_report(
             _add_flow(flow_des, "BT bản thân dầm", beam_group, p_self_des)
             _add_flow(flow_std, "Tường xây trên dầm", beam_group, p_wall_std)
             _add_flow(flow_des, "Tường xây trên dầm", beam_group, p_wall_des)
+            if p_pc_g_std + p_pc_q_std > 1e-9:
+                _add_flow(flow_std, "Tải trọng đặc biệt", beam_group, p_pc_g_std + p_pc_q_std)
+                _add_flow(flow_des, "Tải trọng đặc biệt", beam_group, p_pc_g_des + p_pc_q_des)
             if ed:
                 _add_flow(flow_std, "Sàn chính & Sân thượng", beam_group, ed["from_main_std"])
                 _add_flow(flow_des, "Sàn chính & Sân thượng", beam_group, ed["from_main_des"])
@@ -1368,13 +1431,16 @@ def build_full_load_transfer_report(
                 _add_flow(flow_std, "Cầu thang bộ", beam_group, ed["from_stair_std"])
                 _add_flow(flow_des, "Cầu thang bộ", beam_group, ed["from_stair_des"])
 
-            for end_ax in (node_i, node_j):
-                col_delta[end_ax]["beam_dead_std"] += 0.5 * p_dead_std
-                col_delta[end_ax]["beam_dead_des"] += 0.5 * p_dead_des
-                col_delta[end_ax]["beam_live_std"] += 0.5 * p_live_std
-                col_delta[end_ax]["beam_live_des"] += 0.5 * p_live_des
-                _add_flow(flow_std, beam_group, axis_pos_type[end_ax], 0.5 * p_tot_std)
-                _add_flow(flow_des, beam_group, axis_pos_type[end_ax], 0.5 * p_tot_des)
+            for end_ax, pc_gd_s, pc_gd_d, pc_q_s, pc_q_d in (
+                (node_i, pc_end_i_gd_s, pc_end_i_gd_d, pc_end_i_q_s, pc_end_i_q_d),
+                (node_j, pc_end_j_gd_s, pc_end_j_gd_d, pc_end_j_q_s, pc_end_j_q_d),
+            ):
+                col_delta[end_ax]["beam_dead_std"] += 0.5 * p_dead_base_std + pc_gd_s
+                col_delta[end_ax]["beam_dead_des"] += 0.5 * p_dead_base_des + pc_gd_d
+                col_delta[end_ax]["beam_live_std"] += 0.5 * p_live_base_std + pc_q_s
+                col_delta[end_ax]["beam_live_des"] += 0.5 * p_live_base_des + pc_q_d
+                _add_flow(flow_std, beam_group, axis_pos_type[end_ax], 0.5 * (p_dead_base_std + p_live_base_std) + pc_gd_s + pc_q_s)
+                _add_flow(flow_des, beam_group, axis_pos_type[end_ax], 0.5 * (p_dead_base_des + p_live_base_des) + pc_gd_d + pc_q_d)
 
             beam_items.append(
                 BeamLoadTransferItem(

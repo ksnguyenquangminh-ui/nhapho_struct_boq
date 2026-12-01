@@ -1,4 +1,4 @@
-﻿"""Trợ lý đề xuất & áp dụng tăng tiết diện tự động cho Cột / Dầm khi chuyển vị (Bước 3) hoặc chịu lực (Bước 4) không đạt."""
+"""Trợ lý đề xuất & áp dụng tăng tiết diện tự động cho Cột / Dầm khi chuyển vị (Bước 3) hoặc chịu lực (Bước 4) không đạt."""
 
 from dataclasses import dataclass, field
 import math

@@ -1,4 +1,4 @@
-﻿"""Kiểm thử Phase 4: Đồng bộ Bước 2 (Tải Trọng) với Phần ngầm, Sàn Tầng 1, Tường T1 & Dirty Check."""
+"""Kiểm thử Phase 4: Đồng bộ Bước 2 (Tải Trọng) với Phần ngầm, Sàn Tầng 1, Tường T1 & Dirty Check."""
 
 from core.analysis.load_transfer import build_full_load_transfer_report
 from core.loads.dead_live_load import get_default_finishing_layers

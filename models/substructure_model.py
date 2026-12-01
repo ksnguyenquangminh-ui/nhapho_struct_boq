@@ -1,4 +1,4 @@
-﻿"""
+"""
 models/substructure_model.py
 Mô hình dữ liệu tập trung cho Phần ngầm (Móng - Giằng móng theo cặp - Đà kiềng).
 
