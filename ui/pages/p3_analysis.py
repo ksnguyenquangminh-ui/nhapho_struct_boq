@@ -1360,7 +1360,7 @@ def render() -> None:
             on_invalidate_downstream=_invalidate_step4_to_6_caches,
         )
     else:
-        from ui.workflow_ui import jump_to_workflow_node
+        from ui.workflow_ui import apply_workflow_navigation
 
         _st3_status = evaluate_node_status("step3", _p3_wf_payload)
         st.markdown("---")
@@ -1374,8 +1374,13 @@ def render() -> None:
             )
         _c3_prev, _c3_conf, _c3_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c3_prev:
-            if st.button("◀ Quay lại: 2. Tải trọng", key="nav_prev_step3_unsolved", use_container_width=True):
-                jump_to_workflow_node("step2")
+            st.button(
+                "◀ Quay lại: 2. Tải trọng",
+                key="nav_prev_step3_unsolved",
+                use_container_width=True,
+                on_click=apply_workflow_navigation,
+                args=("step2",),
+            )
         with _c3_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(

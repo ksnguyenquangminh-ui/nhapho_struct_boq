@@ -783,10 +783,12 @@ def render_lazy_tab_bar(options: List[str], key: str, default_index: int = 0) ->
 
 def inject_plot_click_zoom_script() -> None:
     """
-    Cài đặt bộ điều khiển Click-chọn-khung cho toàn bộ khung bản vẽ Plotly:
+    Cài đặt bộ điều khiển Click-chọn-khung cho toàn bộ khung bản vẽ Plotly (chỉ nhúng 1 lần/phiên):
     - Chưa click chọn khung: chặn sự kiện lăn chuột đi vào Plotly để cuộn trang mượt mà.
     - Đã click chọn khung: mở khóa lăn chuột phóng to / thu nhỏ ngay tại vị trí con trỏ.
     """
+    if st.session_state.get("_plot_zoom_js_injected", False):
+        return
     try:
         import streamlit.components.v1 as components
 
@@ -846,6 +848,7 @@ def inject_plot_click_zoom_script() -> None:
             height=0,
             width=0,
         )
+        st.session_state["_plot_zoom_js_injected"] = True
     except Exception:
         pass
 
@@ -1125,58 +1128,58 @@ def evaluate_size_status(
 
 _ACTION_BTN_STATUS_CSS = """
 <style>
-div[data-testid="stElementContainer"]:has(.nhapho-act-marker):not(:has([data-testid="stElementContainer"])),
-div.element-container:has(.nhapho-act-marker):not(:has(.element-container)) {
+div.stElementContainer:has(.nhapho-act-marker),
+div.element-container:has(.nhapho-act-marker) {
     display: none !important;
     margin: 0 !important;
     padding: 0 !important;
     height: 0 !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button,
-div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button {
+div.stElementContainer:has(.nhapho-act-todo) + div.stElementContainer button,
+div.element-container:has(.nhapho-act-todo) + div.element-container button {
     background-color: #DC2626 !important;
     border: 1px solid #B91C1C !important;
     color: #FFFFFF !important;
     font-weight: 700 !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:hover,
-div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button:hover {
+div.stElementContainer:has(.nhapho-act-todo) + div.stElementContainer button:hover,
+div.element-container:has(.nhapho-act-todo) + div.element-container button:hover {
     background-color: #B91C1C !important;
     border-color: #991B1B !important;
     color: #FFFFFF !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button p,
-div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button span,
-div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button p,
-div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button span {
+div.stElementContainer:has(.nhapho-act-todo) + div.stElementContainer button p,
+div.stElementContainer:has(.nhapho-act-todo) + div.stElementContainer button span,
+div.element-container:has(.nhapho-act-todo) + div.element-container button p,
+div.element-container:has(.nhapho-act-todo) + div.element-container button span {
     color: #FFFFFF !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-todo):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:disabled,
-div.element-container:has(.nhapho-act-todo):not(:has(.element-container)) + div.element-container button:disabled {
+div.stElementContainer:has(.nhapho-act-todo) + div.stElementContainer button:disabled,
+div.element-container:has(.nhapho-act-todo) + div.element-container button:disabled {
     opacity: 0.55 !important;
     cursor: not-allowed !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button,
-div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button {
+div.stElementContainer:has(.nhapho-act-done) + div.stElementContainer button,
+div.element-container:has(.nhapho-act-done) + div.element-container button {
     background-color: #16A34A !important;
     border: 1px solid #15803D !important;
     color: #FFFFFF !important;
     font-weight: 700 !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:hover,
-div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button:hover {
+div.stElementContainer:has(.nhapho-act-done) + div.stElementContainer button:hover,
+div.element-container:has(.nhapho-act-done) + div.element-container button:hover {
     background-color: #15803D !important;
     border-color: #166534 !important;
     color: #FFFFFF !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button p,
-div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button span,
-div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button p,
-div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button span {
+div.stElementContainer:has(.nhapho-act-done) + div.stElementContainer button p,
+div.stElementContainer:has(.nhapho-act-done) + div.stElementContainer button span,
+div.element-container:has(.nhapho-act-done) + div.element-container button p,
+div.element-container:has(.nhapho-act-done) + div.element-container button span {
     color: #FFFFFF !important;
 }
-div[data-testid="stElementContainer"]:has(.nhapho-act-done):not(:has([data-testid="stElementContainer"])) + div[data-testid="stElementContainer"] button:disabled,
-div.element-container:has(.nhapho-act-done):not(:has(.element-container)) + div.element-container button:disabled {
+div.stElementContainer:has(.nhapho-act-done) + div.stElementContainer button:disabled,
+div.element-container:has(.nhapho-act-done) + div.element-container button:disabled {
     background-color: #15803D !important;
     border: 1px solid #22C55E !important;
     color: #FFFFFF !important;

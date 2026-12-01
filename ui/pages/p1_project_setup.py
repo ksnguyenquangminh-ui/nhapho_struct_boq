@@ -2298,6 +2298,11 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         "substructure": "⚓ Phần ngầm",
         "overview_3d": "📋 Sơ bộ toàn nhà",
     }
+    def _cb_select_p1_subtab(_target_sid: str) -> None:
+        _w = get_workflow_state()
+        if is_p1_subtab_unlocked(_target_sid):
+            _w["active_p1_subtab"] = _target_sid
+
     _sub_cols = st.columns(len(STEP1_INPUT_SUBTABS), gap="small")
     for _si, (_scol, (_sid, _)) in enumerate(zip(_sub_cols, STEP1_INPUT_SUBTABS), start=1):
         _s_unl = is_p1_subtab_unlocked(_sid)
@@ -2313,7 +2318,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             else:
                 _s_cls, _s_pref = "ng-tab-done", f"{_si}. "
             st.markdown(f'<span class="{_s_cls}" style="display:none"></span>', unsafe_allow_html=True)
-            if st.button(
+            st.button(
                 f"{_s_pref}{_sub_icons[_sid]}",
                 key=f"p1_seq_sub_{_sid}_{ver}",
                 disabled=not _s_unl,
@@ -2323,9 +2328,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     if _s_unl
                     else "Bị khóa — Hãy nhấn nút Xác nhận ở mục trước đó trước khi đi tiếp."
                 ),
-            ):
-                _wf_sub["active_p1_subtab"] = _sid
-                st.rerun()
+                on_click=_cb_select_p1_subtab,
+                args=(_sid,),
+            )
 
     active_sub_id = str(_wf_sub["active_p1_subtab"])
 
@@ -3233,33 +3238,85 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     "stair": f"Bản vẽ Định vị Cầu thang — {slab_lvl_lbl} (Khung dầm/sàn nền mờ, chỉ thông số thang)",
                 }
                 render_zone_header(_plan_titles.get(active_sub_id, "Bản vẽ Mặt bằng 2D tách lớp"), "auto")
+                _fig_cache: Dict[str, Any] = st.session_state.setdefault("_p1_layered_fig_cache", {})
                 if active_sub_id == "slab" and is_ground_floor_slab:
-                    fig_layered = plot_ground_slab_plan_2d(info, height=580)
+                    _g_cfg_sig = get_or_sync_ground_slab(info)
+                    _f_key = hashlib.md5(
+                        json.dumps(
+                            {
+                                "k": "gslab",
+                                "ver": ver,
+                                "gx": list(info.grid.x_spans_m),
+                                "gy": list(info.grid.y_spans_m),
+                                "xl": list(info.grid.x_labels),
+                                "yl": list(info.grid.y_labels),
+                                "cfg": _g_cfg_sig,
+                            },
+                            sort_keys=True,
+                            default=str,
+                        ).encode("utf-8")
+                    ).hexdigest()
+                    fig_layered = _fig_cache.get(_f_key)
+                    if fig_layered is None:
+                        fig_layered = plot_ground_slab_plan_2d(info, height=580)
+                        if len(_fig_cache) >= 24:
+                            _fig_cache.pop(next(iter(_fig_cache)))
+                        _fig_cache[_f_key] = fig_layered
                     _plan_chart_key = f"layered_plan_slab_g1_{ver}"
                 else:
-                    fig_layered = build_layered_plan_for_subtab(
-                        info=info,
-                        story_index=sel_s_idx,
-                        subtab_id=active_sub_id,
-                        floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
-                        pv_beam_dims=pv_beam_dims,
-                        pv_col_dims=pv_col_dims,
-                        pv_bay_h=pv_bay_h,
-                        pv_cant_h=pv_cant_h,
-                        highlight_stairwell=False,
-                        height=580,
-                    )
-                    if active_sub_id == "stair":
-                        _sw_k = info.stairwell
-                        _sw_sig = (
-                            f"{_sw_k.enabled}_{_sw_k.stair_type_code}_{_sw_k.span_direction}_"
-                            f"{_sw_k.bay_ix}_{_sw_k.bay_iy}_{_sw_k.full_bay}_{_sw_k.num_steps}_"
-                            f"{_sw_k.tread_mm}_{_sw_k.waist_mm}_{_sw_k.flight_width_m}_"
-                            f"{_sw_k.landing_width_m}_{_sw_k.landing_beam_h_mm}"
+                    _sw_k = info.stairwell
+                    _fig_sig_payload = {
+                        "sub": active_sub_id,
+                        "ver": ver,
+                        "s_idx": sel_s_idx,
+                        "fl": story.name if active_sub_id == "col" else slab_lvl_lbl,
+                        "h_m": round(float(story.height_m), 3),
+                        "cg": str(info.materials.concrete_grade),
+                        "gx": list(info.grid.x_spans_m),
+                        "gy": list(info.grid.y_spans_m),
+                        "xl": list(info.grid.x_labels),
+                        "yl": list(info.grid.y_labels),
+                        "pv_c": sorted(pv_col_dims.items()),
+                        "pv_b": sorted(pv_beam_dims.items()),
+                        "pv_s": sorted(pv_bay_h.items()),
+                        "pv_ct": sorted(pv_cant_h.items()),
+                        "bms": [(b.beam_id, b.label, b.beam_type, b.active, b.b_mm, b.h_mm, b.x1_m, b.y1_m, b.x2_m, b.y2_m) for b in story.beams],
+                        "modes": sorted((story.bay_modes or {}).items()),
+                        "fc": float(story.front_cantilever_m),
+                        "rc": float(story.rear_cantilever_m),
+                        "sw": (
+                            bool(_sw_k.enabled), str(_sw_k.stair_type_code), str(_sw_k.span_direction),
+                            int(_sw_k.bay_ix), int(_sw_k.bay_iy), bool(_sw_k.full_bay),
+                            float(_sw_k.width_m), float(_sw_k.length_m), str(_sw_k.anchor),
+                            int(_sw_k.start_story_index), int(_sw_k.end_story_index),
+                            int(_sw_k.num_steps), float(_sw_k.tread_mm), int(_sw_k.waist_mm),
+                            float(_sw_k.flight_width_m), float(_sw_k.landing_width_m),
+                            int(_sw_k.landing_beam_h_mm),
+                            int(getattr(_sw_k, "flight1_steps", 12)),
+                            int(getattr(_sw_k, "middle_flight_steps", 3)),
+                        ) if active_sub_id == "stair" else None,
+                    }
+                    _f_key = hashlib.md5(
+                        json.dumps(_fig_sig_payload, sort_keys=True, default=str).encode("utf-8")
+                    ).hexdigest()
+                    fig_layered = _fig_cache.get(_f_key)
+                    if fig_layered is None:
+                        fig_layered = build_layered_plan_for_subtab(
+                            info=info,
+                            story_index=sel_s_idx,
+                            subtab_id=active_sub_id,
+                            floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
+                            pv_beam_dims=pv_beam_dims,
+                            pv_col_dims=pv_col_dims,
+                            pv_bay_h=pv_bay_h,
+                            pv_cant_h=pv_cant_h,
+                            highlight_stairwell=False,
+                            height=580,
                         )
-                        _plan_chart_key = f"layered_plan_stair_{ver}_{sel_s_idx}_{hashlib.md5(_sw_sig.encode()).hexdigest()[:8]}"
-                    else:
-                        _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
+                        if len(_fig_cache) >= 24:
+                            _fig_cache.pop(next(iter(_fig_cache)))
+                        _fig_cache[_f_key] = fig_layered
+                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
                 st.plotly_chart(
                     fig_layered,
                     use_container_width=True,
@@ -3392,15 +3449,22 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 st.session_state["_scroll_top_nonce"] = int(st.session_state.get("_scroll_top_nonce", 0)) + 1
         from ui.components.sidebar import STEPS
 
+        def _cb_ov_back_sub() -> None:
+            get_workflow_state()["active_p1_subtab"] = "substructure"
+            request_scroll_to_top()
+
+        def _cb_ov_next_step2() -> None:
+            from ui.workflow_ui import apply_workflow_navigation
+            apply_workflow_navigation("step2")
+
         _ov_c1, _ov_c2, _ov_c3 = st.columns([1.0, 1.35, 1.0], gap="small")
         with _ov_c1:
-            if st.button("◀ Quay lại: 5. Phần ngầm", key=f"ov_back_sub_{ver}", use_container_width=True):
-                _wf_sub["active_p1_subtab"] = "substructure"
-                request_scroll_to_top()
-                try:
-                    st.rerun(scope="app")
-                except TypeError:
-                    st.rerun()
+            st.button(
+                "◀ Quay lại: 5. Phần ngầm",
+                key=f"ov_back_sub_{ver}",
+                use_container_width=True,
+                on_click=_cb_ov_back_sub,
+            )
         with _ov_c2:
             st.markdown(
                 f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
@@ -3447,7 +3511,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red-locked"}" style="display:none"></span>',
                 unsafe_allow_html=True,
             )
-            if st.button(
+            st.button(
                 "Tiếp tục: 2. Tải trọng ▶" if is_fully_applied else "🔒 Tiếp tục: 2. Tải trọng",
                 key=f"ov_next_step2_{ver}",
                 disabled=not is_fully_applied,
@@ -3457,15 +3521,8 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     if is_fully_applied
                     else "Hãy nhấn nút Áp dụng toàn bộ cấu kiện (chuyển xanh) trước khi sang Bước 2."
                 ),
-            ):
-                from core.workflow_state import navigate_to_node
-                navigate_to_node("step2")
-                st.session_state["nav_step"] = STEPS[1]
-                request_scroll_to_top()
-                try:
-                    st.rerun(scope="app")
-                except TypeError:
-                    st.rerun()
+                on_click=_cb_ov_next_step2,
+            )
 
     exp1, exp2 = st.columns(2, gap="small")
     with exp1:
@@ -3640,6 +3697,11 @@ def render() -> None:
     if not _p1_proj_confirmed:
         _wf_p1["active_p1_top_tab"] = "project_info"
 
+    def _cb_set_p1_top_tab(_tgt: str) -> None:
+        _w = get_workflow_state()
+        if _tgt == "project_info" or is_step1_project_info_confirmed():
+            _w["active_p1_top_tab"] = _tgt
+
     _tc1, _tc2 = st.columns(2, gap="small")
     with _tc1:
         _is_t0 = _wf_p1["active_p1_top_tab"] == "project_info"
@@ -3647,13 +3709,13 @@ def render() -> None:
             f'<span class="{"ng-tab-active" if _is_t0 else "ng-tab-done"}" style="display:none"></span>',
             unsafe_allow_html=True,
         )
-        if st.button(
+        st.button(
             ("▶ " if _is_t0 else "✓ ") + tab_labels[0],
             key=f"p1_top_btn_proj_{ver}",
             use_container_width=True,
-        ):
-            _wf_p1["active_p1_top_tab"] = "project_info"
-            st.rerun()
+            on_click=_cb_set_p1_top_tab,
+            args=("project_info",),
+        )
     with _tc2:
         _is_t1 = _wf_p1["active_p1_top_tab"] == "inputs"
         if not _p1_proj_confirmed:
@@ -3663,7 +3725,7 @@ def render() -> None:
         else:
             _cls_t1, _lbl_t1 = "ng-tab-done", tab_labels[1]
         st.markdown(f'<span class="{_cls_t1}" style="display:none"></span>', unsafe_allow_html=True)
-        if st.button(
+        st.button(
             _lbl_t1,
             key=f"p1_top_btn_inp_{ver}",
             disabled=not _p1_proj_confirmed,
@@ -3673,9 +3735,9 @@ def render() -> None:
                 if _p1_proj_confirmed
                 else "Bị khóa — Hãy nhấn nút 'Xác định thông tin dự án' ở cuối trang trước."
             ),
-        ):
-            _wf_p1["active_p1_top_tab"] = "inputs"
-            st.rerun()
+            on_click=_cb_set_p1_top_tab,
+            args=("inputs",),
+        )
 
     active_tab = tab_labels[0] if _wf_p1["active_p1_top_tab"] == "project_info" else tab_labels[1]
     st.session_state["_p1_active_tab_idx"] = 0 if active_tab == tab_labels[0] else 1

@@ -287,8 +287,8 @@ def render_design_feedback_banner() -> None:
             st.rerun()
 
 
-def jump_to_workflow_node(target_node: str) -> None:
-    """Chuyển sang node mục tiêu, đồng bộ nav_step sidebar và tự cuộn lên đầu trang."""
+def apply_workflow_navigation(target_node: str) -> None:
+    """Callback đổi node mục tiêu trước lượt render (1 lần render duy nhất, không double rerun)."""
     navigate_to_node(target_node)
     from ui.components.sidebar import STEPS
 
@@ -309,6 +309,11 @@ def jump_to_workflow_node(target_node: str) -> None:
     except Exception:
         st.session_state["_need_scroll_top"] = True
         st.session_state["_scroll_top_nonce"] = int(st.session_state.get("_scroll_top_nonce", 0)) + 1
+
+
+def jump_to_workflow_node(target_node: str) -> None:
+    """Chuyển sang node mục tiêu, đồng bộ nav_step sidebar và tự cuộn lên đầu trang."""
+    apply_workflow_navigation(target_node)
     try:
         st.rerun(scope="app")
     except TypeError:
@@ -349,11 +354,16 @@ def render_confirm_and_nav_bar(
 
     c_prev, c_confirm, c_next = st.columns([1.0, 1.35, 1.0], gap="small")
 
-    # 1. Nút Quay lại
+    # 1. Nút Quay lại (dùng on_click để chuyển mượt trong 1 lượt render)
     with c_prev:
         if prev_node is not None:
-            if st.button(prev_label, key=f"nav_prev_{node_id}", use_container_width=True):
-                jump_to_workflow_node(prev_node)
+            st.button(
+                prev_label,
+                key=f"nav_prev_{node_id}",
+                use_container_width=True,
+                on_click=apply_workflow_navigation,
+                args=(prev_node,),
+            )
 
     # 2. Nút Xác nhận (Đỏ -> Xanh)
     with c_confirm:
@@ -381,22 +391,24 @@ def render_confirm_and_nav_bar(
         if next_node is not None and next_label:
             _marker("ng-btn-green" if is_confirmed else "ng-btn-red-locked")
             nav_text = f"{next_label} ▶" if is_confirmed else f"🔒 {next_label}"
-            if st.button(
+            st.button(
                 nav_text,
                 key=f"nav_next_{node_id}",
                 disabled=not is_confirmed,
                 use_container_width=True,
-            ):
-                jump_to_workflow_node(next_node)
+                on_click=apply_workflow_navigation,
+                args=(next_node,),
+            )
         elif final_action_node and final_action_label:
             _marker("ng-btn-green" if is_confirmed else "ng-btn-red-locked")
             fin_text = final_action_label if is_confirmed else f"🔒 {final_action_label}"
-            if st.button(
+            st.button(
                 fin_text,
                 key=f"nav_final_{node_id}",
                 disabled=not is_confirmed,
                 use_container_width=True,
-            ):
-                jump_to_workflow_node(final_action_node)
+                on_click=apply_workflow_navigation,
+                args=(final_action_node,),
+            )
 
     return status

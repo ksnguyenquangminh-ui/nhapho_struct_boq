@@ -806,6 +806,34 @@ def _beam_cad_style(beam_dict: Dict[str, Any]) -> Tuple[str, str, str, float]:
     return CAD_BEAM_LINE, "rgba(255, 212, 59, 0.08)", "#FFF3BF", 1.85
 
 
+def _add_batched_polys(
+    fig: go.Figure,
+    xs: List[Optional[float]],
+    ys: List[Optional[float]],
+    line_color: str,
+    fill_color: str,
+    line_width: float = 1.6,
+    dash: str = "solid",
+    layer_tag: str = "",
+) -> None:
+    """Gộp nhiều hình chữ nhật/dầm cùng kiểu vào 1 trace duy nhất để giảm số lượng node SVG Plotly."""
+    if not xs:
+        return
+    fig.add_trace(
+        go.Scatter(
+            x=xs,
+            y=ys,
+            mode="lines",
+            fill="toself",
+            fillcolor=fill_color,
+            line=dict(color=line_color, width=line_width, dash=dash),
+            hoverinfo="skip",
+            showlegend=False,
+            meta={"layer": layer_tag},
+        )
+    )
+
+
 def plot_layered_story_plan(
     view_mode: str,
     x_spans: Sequence[float],
@@ -820,7 +848,8 @@ def plot_layered_story_plan(
     height: int = 540,
 ) -> go.Figure:
     """
-    Vẽ mặt bằng 2D tách lớp chuẩn AutoCAD / TCVN 5898:1995 cho từng sub-tab của Bước 1:
+    Vẽ mặt bằng 2D tách lớp chuẩn AutoCAD / TCVN 5898:1995 cho từng sub-tab của Bước 1
+    (đã gộp batch trace để chuyển tab nhanh & mượt):
     - 'column_only': Chỉ lưới trục + tiết diện, tên & kích thước cột.
     - 'beam_only'  : Mặt bằng kết cấu dầm (nét đôi chuẩn CAD, cột định vị không nhãn, nhãn dầm tách khỏi nét).
     - 'slab_only'  : Chỉ ô sàn + tên & bề dày sàn.
@@ -852,9 +881,11 @@ def plot_layered_story_plan(
     )
 
     # ------------------------------------------------------------------
-    # CHẾ ĐỘ 1: TAB CỘT (Chỉ cột + lưới trục)
+    # CHẾ ĐỘ 1: TAB CỘT (Chỉ cột + lưới trục) — Gộp toàn bộ cột vào 1 trace
     # ------------------------------------------------------------------
     if view_mode == "column_only":
+        col_px: List[Optional[float]] = []
+        col_py: List[Optional[float]] = []
         hit_x: List[float] = []
         hit_y: List[float] = []
         hit_t: List[str] = []
@@ -879,25 +910,17 @@ def plot_layered_story_plan(
                 h_lines.append(f"Bê tông: {c_grade}")
             c_hover = "<br>".join(h_lines)
 
-            _add_rect(
-                fig,
-                cx - bx / 2.0,
-                cy - hy / 2.0,
-                cx + bx / 2.0,
-                cy + hy / 2.0,
-                line_color=CAD_COL_LINE,
-                fill_color=CAD_COL_FILL,
-                line_width=1.8,
-                hover=c_hover,
-                layer_tag="column",
-            )
+            x0c, x1c = cx - bx / 2.0, cx + bx / 2.0
+            y0c, y1c = cy - hy / 2.0, cy + hy / 2.0
+            col_px.extend([x0c, x1c, x1c, x0c, x0c, None])
+            col_py.extend([y0c, y0c, y1c, y1c, y0c, None])
             hit_x.append(cx)
             hit_y.append(cy)
             hit_t.append(c_hover)
 
             fig.add_annotation(
-                x=cx + bx / 2.0 + 0.06,
-                y=cy + hy / 2.0 + 0.06,
+                x=x1c + 0.06,
+                y=y1c + 0.06,
                 xshift=4,
                 yshift=4,
                 text=f"<b>{cname}</b><br>{b_mm}x{h_mm}",
@@ -908,7 +931,8 @@ def plot_layered_story_plan(
                 bgcolor="rgba(0,0,0,0)",
             )
 
-        _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=22)
+        _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
+        _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=24)
 
         return _apply_cad_layout(
             fig,
@@ -918,9 +942,10 @@ def plot_layered_story_plan(
         )
 
     # ------------------------------------------------------------------
-    # CHẾ ĐỘ 2: TAB DẦM (Chuẩn AutoCAD TCVN 5898:1995 — nhãn tách hẳn nét dầm)
+    # CHẾ ĐỘ 2: TAB DẦM (Chuẩn AutoCAD TCVN 5898:1995 — Gộp batch theo loại dầm)
     # ------------------------------------------------------------------
     if view_mode == "beam_only":
+        beam_groups: Dict[Tuple[str, str, float], Tuple[List[Optional[float]], List[Optional[float]]]] = {}
         hit_x = []
         hit_y = []
         hit_t = []
@@ -930,15 +955,34 @@ def plot_layered_story_plan(
         for b in beams:
             x1, y1 = float(b["x1_m"]), float(b["y1_m"])
             x2, y2 = float(b["x2_m"]), float(b["y2_m"])
+            dx, dy = x2 - x1, y2 - y1
+            seg_len = math.hypot(dx, dy)
+            if seg_len <= 1e-6:
+                continue
+
             b_mm = int(b.get("b_mm", 200))
             h_mm = int(b.get("h_mm", 350))
             bname = str(b.get("name", "D1"))
             btype = str(b.get("beam_type", "") or ("Dầm phụ" if b.get("is_secondary") else "Dầm khung"))
             c_grade = str(b.get("concrete_grade", "") or "")
-            length_m = float(b.get("length_m") or math.hypot(x2 - x1, y2 - y1))
+            length_m = float(b.get("length_m") or seg_len)
 
             line_col, fill_col, txt_col, lw = _beam_cad_style(b)
             half_w = max((b_mm / 1000.0) / 2.0, 0.06)
+            nx, ny = -dy / seg_len, dx / seg_len
+
+            g_key = (line_col, fill_col, lw)
+            gx_b, gy_b = beam_groups.setdefault(g_key, ([], []))
+            gx_b.extend([
+                x1 + nx * half_w, x2 + nx * half_w,
+                x2 - nx * half_w, x1 - nx * half_w,
+                x1 + nx * half_w, None,
+            ])
+            gy_b.extend([
+                y1 + ny * half_w, y2 + ny * half_w,
+                y2 - ny * half_w, y1 - ny * half_w,
+                y1 + ny * half_w, None,
+            ])
 
             h_lines = [
                 f"<b>➖ Dầm {bname}</b> ({btype})",
@@ -949,33 +993,16 @@ def plot_layered_story_plan(
                 h_lines.append(f"Bê tông: {c_grade}")
             b_hover = "<br>".join(h_lines)
 
-            _add_beam_double_line(
-                fig,
-                x1,
-                y1,
-                x2,
-                y2,
-                width_m=b_mm / 1000.0,
-                line_color=line_col,
-                fill_color=fill_col,
-                line_width=lw,
-                hover=b_hover,
-                layer_tag="beam",
-            )
-
-            # Rải điểm bắt hover dọc theo thân dầm để đưa chuột gần là hiện ngay
             n_pts = max(5, int(math.ceil(length_m / 0.55)) + 1)
             for k in range(1, n_pts):
                 t = k / float(n_pts)
-                hit_x.append(x1 + (x2 - x1) * t)
-                hit_y.append(y1 + (y2 - y1) * t)
+                hit_x.append(x1 + dx * t)
+                hit_y.append(y1 + dy * t)
                 hit_t.append(b_hover)
 
-            # Đặt nhãn dầm tách hẳn khỏi nét biên dầm theo quy ước AutoCAD TCVN 5898:1995
             mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-            is_vert = abs(x2 - x1) < abs(y2 - y1)
+            is_vert = abs(dx) < abs(dy)
             if is_vert:
-                # Dầm dọc: đặt bên trái mép trái dầm, chữ xoay -90° (đọc từ dưới lên), KHÔNG nền che nét
                 fig.add_annotation(
                     x=mx - half_w - lbl_gap_m,
                     y=my,
@@ -989,7 +1016,6 @@ def plot_layered_story_plan(
                     bgcolor="rgba(0,0,0,0)",
                 )
             else:
-                # Dầm ngang: đặt phía trên mép trên dầm, căn đáy, KHÔNG nền che nét
                 fig.add_annotation(
                     x=mx,
                     y=my + half_w + lbl_gap_m,
@@ -1003,23 +1029,21 @@ def plot_layered_story_plan(
                     bgcolor="rgba(0,0,0,0)",
                 )
 
-        # Vẽ tiết diện cột định vị tại nút giao trục (không ghi nhãn cột) để ngắt giao dầm giống AutoCAD TCVN
+        for (lcol, fcol, lw), (gx_b, gy_b) in beam_groups.items():
+            _add_batched_polys(fig, gx_b, gy_b, lcol, fcol, lw, layer_tag="beam")
+
+        # Gộp toàn bộ cột định vị tại nút giao trục vào 1 trace duy nhất
+        ctx_cx: List[Optional[float]] = []
+        ctx_cy: List[Optional[float]] = []
         for c in columns:
             cx, cy = float(c["x_m"]), float(c["y_m"])
             cb = int(c.get("b_mm", 200)) / 1000.0
             ch = int(c.get("h_mm", 300)) / 1000.0
-            _add_rect(
-                fig,
-                cx - cb / 2.0,
-                cy - ch / 2.0,
-                cx + cb / 2.0,
-                cy + ch / 2.0,
-                line_color="#74C0FC",
-                fill_color="#1B2838",
-                line_width=1.4,
-                hover=None,
-                layer_tag="context_column",
-            )
+            x0c, x1c = cx - cb / 2.0, cx + cb / 2.0
+            y0c, y1c = cy - ch / 2.0, cy + ch / 2.0
+            ctx_cx.extend([x0c, x1c, x1c, x0c, x0c, None])
+            ctx_cy.extend([y0c, y0c, y1c, y1c, y0c, None])
+        _add_batched_polys(fig, ctx_cx, ctx_cy, "#74C0FC", "#1B2838", 1.4, layer_tag="context_column")
 
         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=16)
 
@@ -1031,9 +1055,15 @@ def plot_layered_story_plan(
         )
 
     # ------------------------------------------------------------------
-    # CHẾ ĐỘ 3: TAB SÀN (Chỉ ô sàn + tên & bề dày sàn)
+    # CHẾ ĐỘ 3: TAB SÀN (Gộp batch ô sàn + ban công + nét chéo)
     # ------------------------------------------------------------------
     if view_mode == "slab_only":
+        reg_sx: List[Optional[float]] = []
+        reg_sy: List[Optional[float]] = []
+        bc_sx: List[Optional[float]] = []
+        bc_sy: List[Optional[float]] = []
+        diag_x: List[Optional[float]] = []
+        diag_y: List[Optional[float]] = []
         hit_x = []
         hit_y = []
         hit_t = []
@@ -1063,32 +1093,16 @@ def plot_layered_story_plan(
                 h_lines.append(f"Giải pháp: {sys_note}")
             s_hover = "<br>".join(h_lines)
 
-            _add_rect(
-                fig,
-                x0,
-                y0,
-                x1,
-                y1,
-                line_color="#74C0FC" if is_balcony else CAD_SLAB_LINE,
-                fill_color="rgba(116, 192, 252, 0.16)" if is_balcony else CAD_SLAB_FILL,
-                line_width=1.6,
-                dash="dash" if is_balcony else "solid",
-                hover=s_hover,
-                layer_tag="slab",
-            )
-            # Nét chéo mảnh ký hiệu ô sàn
-            fig.add_trace(
-                go.Scatter(
-                    x=[x0, x1, None, x0, x1],
-                    y=[y0, y1, None, y1, y0],
-                    mode="lines",
-                    line=dict(color="rgba(99, 230, 190, 0.25)", width=0.8, dash="dot"),
-                    hoverinfo="skip",
-                    showlegend=False,
-                    meta={"layer": "slab_diag"},
-                )
-            )
-            # Rải lưới điểm bắt hover trong ô sàn
+            if is_balcony:
+                bc_sx.extend([x0, x1, x1, x0, x0, None])
+                bc_sy.extend([y0, y0, y1, y1, y0, None])
+            else:
+                reg_sx.extend([x0, x1, x1, x0, x0, None])
+                reg_sy.extend([y0, y0, y1, y1, y0, None])
+
+            diag_x.extend([x0, x1, None, x0, x1, None])
+            diag_y.extend([y0, y1, None, y1, y0, None])
+
             for fx in (0.22, 0.5, 0.78):
                 for fy in (0.22, 0.5, 0.78):
                     hit_x.append(x0 + (x1 - x0) * fx)
@@ -1106,6 +1120,20 @@ def plot_layered_story_plan(
                 borderwidth=1,
             )
 
+        _add_batched_polys(fig, reg_sx, reg_sy, CAD_SLAB_LINE, CAD_SLAB_FILL, 1.6, dash="solid", layer_tag="slab")
+        _add_batched_polys(fig, bc_sx, bc_sy, "#74C0FC", "rgba(116, 192, 252, 0.16)", 1.6, dash="dash", layer_tag="slab")
+        if diag_x:
+            fig.add_trace(
+                go.Scatter(
+                    x=diag_x,
+                    y=diag_y,
+                    mode="lines",
+                    line=dict(color="rgba(99, 230, 190, 0.25)", width=0.8, dash="dot"),
+                    hoverinfo="skip",
+                    showlegend=False,
+                    meta={"layer": "slab_diag"},
+                )
+            )
         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
 
         return _apply_cad_layout(
@@ -1116,34 +1144,31 @@ def plot_layered_story_plan(
         )
 
     # ------------------------------------------------------------------
-    # CHẾ ĐỘ 4: TAB CẦU THANG (Vẫn vẽ dầm & ô sàn mờ định vị, KHÔNG ghi nhãn dầm/sàn)
+    # CHẾ ĐỘ 4: TAB CẦU THANG (Gộp toàn bộ dầm & sàn nền mờ vào 2 trace)
     # ------------------------------------------------------------------
+    ctx_sx: List[Optional[float]] = []
+    ctx_sy: List[Optional[float]] = []
     for s in slabs:
-        _add_rect(
-            fig,
-            float(s["x0_m"]),
-            float(s["y0_m"]),
-            float(s["x1_m"]),
-            float(s["y1_m"]),
-            line_color="rgba(148, 163, 184, 0.30)",
-            fill_color="rgba(148, 163, 184, 0.05)",
-            line_width=1.0,
-            layer_tag="context_slab",
-        )
+        x0, y0 = float(s["x0_m"]), float(s["y0_m"])
+        x1, y1 = float(s["x1_m"]), float(s["y1_m"])
+        ctx_sx.extend([x0, x1, x1, x0, x0, None])
+        ctx_sy.extend([y0, y0, y1, y1, y0, None])
+    _add_batched_polys(fig, ctx_sx, ctx_sy, "rgba(148, 163, 184, 0.30)", "rgba(148, 163, 184, 0.05)", 1.0, layer_tag="context_slab")
 
+    ctx_bx: List[Optional[float]] = []
+    ctx_by: List[Optional[float]] = []
     for b in beams:
-        _add_beam_double_line(
-            fig,
-            float(b["x1_m"]),
-            float(b["y1_m"]),
-            float(b["x2_m"]),
-            float(b["y2_m"]),
-            width_m=int(b.get("b_mm", 200)) / 1000.0,
-            line_color="rgba(180, 195, 215, 0.32)",
-            fill_color="rgba(180, 195, 215, 0.04)",
-            line_width=1.0,
-            layer_tag="context_beam",
-        )
+        x1, y1 = float(b["x1_m"]), float(b["y1_m"])
+        x2, y2 = float(b["x2_m"]), float(b["y2_m"])
+        dx, dy = x2 - x1, y2 - y1
+        seg_len = math.hypot(dx, dy)
+        if seg_len <= 1e-6:
+            continue
+        nx, ny = -dy / seg_len, dx / seg_len
+        hw = max((int(b.get("b_mm", 200)) / 1000.0) / 2.0, 0.06)
+        ctx_bx.extend([x1 + nx * hw, x2 + nx * hw, x2 - nx * hw, x1 - nx * hw, x1 + nx * hw, None])
+        ctx_by.extend([y1 + ny * hw, y2 + ny * hw, y2 - ny * hw, y1 - ny * hw, y1 + ny * hw, None])
+    _add_batched_polys(fig, ctx_bx, ctx_by, "rgba(180, 195, 215, 0.32)", "rgba(180, 195, 215, 0.04)", 1.0, layer_tag="context_beam")
 
     if stair:
         _draw_stair_cad_plan(fig, stair)

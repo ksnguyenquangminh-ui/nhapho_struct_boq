@@ -118,9 +118,6 @@ def main() -> None:
         [data-testid="stAppViewContainer"] {
             scroll-behavior: auto !important;
         }
-        [data-testid="stMainBlockContainer"] {
-            will-change: contents;
-        }
         </style>""",
         unsafe_allow_html=True,
     )

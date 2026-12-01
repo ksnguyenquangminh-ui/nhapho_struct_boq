@@ -137,9 +137,7 @@ def render_scroll_to_top_if_needed() -> None:
   if (typeof requestAnimationFrame === 'function') {{
     requestAnimationFrame(scrollTopNow);
   }}
-  setTimeout(scrollTopNow, 50);
-  setTimeout(scrollTopNow, 180);
-  setTimeout(scrollTopNow, 350);
+  setTimeout(scrollTopNow, 80);
 }})();
 </script>""",
         height=0,
@@ -241,6 +239,8 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
         layers = get_default_finishing_layers()
 
     model_sig, struct_sig = _compute_sigs_light(info, layers)
+    if state is st.session_state:
+        st.session_state["_cur_model_sig"] = model_sig
     visited = set(state.get("_visited_steps") or ())
 
     # Bước 3: FEM
@@ -645,11 +645,36 @@ def render_sidebar() -> str:
         st.markdown('<div class="nhapho-sb-sec">💾 Quản lý Dự án</div>', unsafe_allow_html=True)
 
         cloud_mode = is_cloud_runtime()
-        proj_bytes = serialize_project_bytes(
-            st.session_state.project_info,
-            st.session_state.geometry,
-            st.session_state.results,
+        _res_obj = st.session_state.results
+        _sb_ser_key = (
+            st.session_state.get("_cur_model_sig"),
+            st.session_state.get("project_version", 0),
+            id(_res_obj),
+            len(getattr(_res_obj, "slab_results", None) or ()),
+            len(getattr(_res_obj, "beam_results", None) or ()),
+            len(getattr(_res_obj, "column_results", None) or ()),
+            len(getattr(_res_obj, "foundation_results", None) or ()),
+            len(getattr(_res_obj, "stair_results", None) or ()),
+            st.session_state.get("p4_slab_sync_sig"),
+            st.session_state.get("p4_beam_sync_sig"),
+            st.session_state.get("p4_col_sync_sig"),
+            st.session_state.get("p4_fnd_sync_sig"),
+            st.session_state.get("boq_sync_sig"),
+            int(get_workflow_state().get("sync_version", 0)),
         )
+        if (
+            st.session_state.get("_sb_proj_bytes_key") == _sb_ser_key
+            and st.session_state.get("_sb_proj_bytes_val") is not None
+        ):
+            proj_bytes = st.session_state["_sb_proj_bytes_val"]
+        else:
+            proj_bytes = serialize_project_bytes(
+                st.session_state.project_info,
+                st.session_state.geometry,
+                st.session_state.results,
+            )
+            st.session_state["_sb_proj_bytes_key"] = _sb_ser_key
+            st.session_state["_sb_proj_bytes_val"] = proj_bytes
         dl_fname = get_suggested_project_filename(st.session_state.project_info)
         up_rev = int(st.session_state.get("_sb_up_rev", 0))
 

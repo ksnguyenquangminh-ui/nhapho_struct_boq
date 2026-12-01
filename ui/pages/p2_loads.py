@@ -59,8 +59,9 @@ from ui.ui_helpers import (
 from utils.calc_notes import build_load_calc_memo, build_load_transfer_memo
 from utils.plotting import (
     apply_high_contrast_theme,
+    plot_load_transfer_elevation,
     plot_load_transfer_plan,
-    plot_load_transfer_sankey,
+    plot_load_transfer_theory_diagrams,
     plot_story_framing_plan,
 )
 
@@ -869,7 +870,23 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         "input",
         "Chuyển đổi tức thì giữa TTGH1 (ULS) / TTGH2 (SLS) và nền bản vẽ",
     )
-    ctrl1, ctrl2 = st.columns([1.3, 1.1])
+    def _render_uls_sls_guide_body() -> None:
+        st.markdown(
+            """
+#### 📘 Ý nghĩa & Hướng dẫn lựa chọn Trạng thái tải trọng (TCVN 2737:2023 & TCVN 5574:2018)
+
+| Tiêu chí | **Tính toán (TTGH1 — ULS)** | **Tiêu chuẩn (TTGH2 — SLS)** |
+| :--- | :--- | :--- |
+| **Tên đầy đủ** | Trạng thái giới hạn thứ nhất *(Ultimate Limit State)* | Trạng thái giới hạn thứ hai *(Serviceability Limit State)* |
+| **Công thức tải trọng** | $q_{tt} = \gamma_n \cdot (\gamma_{f,g}\, g_k + \gamma_{f,q}\, q_k)$ *(đã nhân hệ số vượt tải $\gamma_f = 1.1\text{–}1.3$ & tầm quan trọng $\gamma_n$)* | $q_{tc} = g_k + q_k$ *(hệ số vượt tải $\gamma_f = 1.0$, phản ánh tải sử dụng thực tế)* |
+| **Ý nghĩa kỹ thuật** | Kiểm tra **an toàn chịu lực cực hạn** — kết cấu không bị phá hoại, sập đổ, mất ổn định. | Kiểm tra **điều kiện sử dụng bình thường** — kết cấu không võng quá mức, không nứt rộng, không lún quá giới hạn. |
+| **Khi nào nên chọn xem?** | • Kiểm tra tải truyền để **tính cốt thép** Sàn, Dầm, Cột, Cầu thang.<br>• Kiểm tra **bền đài móng, chọc thủng** và **sức chịu tải vật liệu cọc**. | • Kiểm tra tải xuống móng để **sơ bộ kích thước đáy móng** theo $R_{net}$ (TCVN 9362) & **số lượng cọc** theo $P_{tk}$ (TCVN 10304).<br>• Kiểm tra **võng, nứt** sàn/dầm và **chuyển vị gió** $H/500$. |
+
+💡 **Gợi ý nhanh:** Hệ thống **luôn tính song song cả 2 trạng thái** và truyền đồng bộ sang Bước 3–4. Nút chọn ở đây giúp kỹ sư đối chiếu trực quan trị số trên sơ đồ theo đúng mục đích kiểm tra (chọn **ULS** để soát tải tính thép; chọn **SLS** để soát tải làm việc xuống nền đất/cọc).
+"""
+        )
+
+    ctrl1, ctrl_hd, ctrl2 = st.columns([1.35, 0.55, 1.05], gap="small")
     with ctrl1:
         state_choice = st.radio(
             "✍️ Trạng thái tải trọng hiển thị:",
@@ -878,6 +895,14 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             format_func=lambda s: "Tính toán (TTGH1 - ULS)" if s == "design" else "Tiêu chuẩn (TTGH2 - SLS)",
             key=f"lt_state_{ver}",
         )
+    with ctrl_hd:
+        st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+        _pop_uls = getattr(st, "popover", None)
+        if _pop_uls is not None:
+            with _pop_uls("📖 ULS / SLS", help="Thuyết minh ý nghĩa & hướng dẫn chọn TTGH1 (ULS) và TTGH2 (SLS)", use_container_width=True):
+                _render_uls_sls_guide_body()
+        elif st.button("📖 ULS / SLS", key=f"btn_uls_sls_hd_{ver}", use_container_width=True):
+            st.session_state[f"show_uls_sls_hd_{ver}"] = not st.session_state.get(f"show_uls_sls_hd_{ver}", False)
     with ctrl2:
         bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
         bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
@@ -890,6 +915,21 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         )
         dark_bg = chosen_bg.startswith("⬛")
         st.session_state.plan_dark_bg = dark_bg
+
+    if getattr(st, "popover", None) is None and st.session_state.get(f"show_uls_sls_hd_{ver}", False):
+        with st.container(border=True):
+            _render_uls_sls_guide_body()
+
+    if state_choice == "design":
+        st.caption(
+            "📌 **Đang xem TTGH1 — ULS (Tải Tính toán):** Đã nhân hệ số độ tin cậy vượt tải $\gamma_f$ và tầm quan trọng $\gamma_n$ "
+            "→ dùng để soát tải thiết kế **độ bền & cốt thép** Sàn, Dầm, Cột, Đài móng *(nhấn **📖 ULS / SLS** để xem hướng dẫn chi tiết)*."
+        )
+    else:
+        st.caption(
+            "📌 **Đang xem TTGH2 — SLS (Tải Tiêu chuẩn):** Tải làm việc thực tế ($\gamma_f = 1.0$) "
+            "→ dùng để soát tải kiểm tra **diện tích đáy móng, số lượng cọc, lún, võng & nứt** *(nhấn **📖 ULS / SLS** để xem hướng dẫn chi tiết)*."
+        )
 
     is_des = state_choice == "design"
     tot_src = report.total_source_des_kN if is_des else report.total_source_std_kN
@@ -930,48 +970,95 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         f"Sàn T1 ({'chịu lực trên ĐK' if _sub_sum['slab1_structural'] else 'tựa nền đất'}) = **{_s1_tot:.1f} kN**."
     )
 
-    render_zone_header("Sơ đồ dòng truyền tải toàn công trình (Sankey Flow Diagram)", "auto")
-    fig_sankey = plot_load_transfer_sankey(report, load_state=state_choice, dark_bg=dark_bg, height=450)
-    st.plotly_chart(fig_sankey, use_container_width=True, key=f"lt_sankey_chart_{ver}", config=_PLOTLY_CFG)
-
-    plan_col, src_col = st.columns([1.35, 1.0])
+    plan_col, src_col = st.columns([1.42, 1.0], gap="medium")
     with plan_col:
-        render_zone_header("Mặt bằng truyền tải 2D theo từng tầng (Chuẩn CAD)", "mixed")
-        story_names = [s.name for s in info.stories]
-        sel_s_idx = st.selectbox(
-            "✍️ Chọn mặt bằng xem sơ đồ truyền tải:",
-            range(len(story_names)),
-            format_func=lambda i: f"Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
-            key=f"lt_sel_story_{ver}",
+        render_zone_header("Sơ đồ Truyền tải 2D (Mặt bằng tầng & Mặt đứng khung — Chuẩn CAD)", "mixed")
+        plan_mode = st.radio(
+            "✍️ Chế độ hiển thị sơ đồ 2D:",
+            ["slab_to_beam", "tributary_to_col", "elevation_flow"],
+            horizontal=True,
+            format_func=lambda m: (
+                "Sàn → Dầm (45°)"
+                if m == "slab_to_beam"
+                else ("Diện truyền → Cột" if m == "tributary_to_col" else "📐 Mặt đứng truyền tải")
+            ),
+            key=f"lt_plan_mode_{ver}",
         )
-        pc1, pc2 = st.columns([1.55, 1.0], gap="small")
-        with pc1:
-            plan_mode = st.radio(
-                "✍️ Chế độ mặt bằng 2D:",
-                ["slab_to_beam", "tributary_to_col"],
-                horizontal=True,
-                format_func=lambda m: "Sàn → Dầm (45°)" if m == "slab_to_beam" else "Diện truyền → Cột",
-                key=f"lt_plan_mode_{ver}",
+
+        if plan_mode == "elevation_flow":
+            ec1, ec2 = st.columns([1.05, 1.25], gap="small")
+            with ec1:
+                elev_dir = st.radio(
+                    "✍️ Phương khung mặt đứng:",
+                    ["X", "Y"],
+                    horizontal=True,
+                    format_func=lambda d: "Khung ngang X" if d == "X" else "Khung dọc Y",
+                    key=f"lt_elev_dir_{ver}",
+                )
+            with ec2:
+                if elev_dir == "X":
+                    ax_opts = list(range(len(info.grid.y_labels)))
+                    ax_fmt = lambda i: f"Trục {info.grid.y_labels[i]} (Y = {info.grid.y_coords_m[i]:.2f} m)"
+                else:
+                    ax_opts = list(range(len(info.grid.x_labels)))
+                    ax_fmt = lambda i: f"Trục {info.grid.x_labels[i]} (X = {info.grid.x_coords_m[i]:.2f} m)"
+                elev_ax_idx = int(
+                    st.selectbox(
+                        "✍️ Chọn trục khung xem truyền tải đứng:",
+                        ax_opts,
+                        format_func=ax_fmt,
+                        key=f"lt_elev_ax_{elev_dir}_{ver}",
+                    )
+                )
+            fig_elev = plot_load_transfer_elevation(
+                info,
+                report,
+                direction=elev_dir,
+                axis_index=elev_ax_idx,
+                load_state=state_choice,
+                dark_bg=dark_bg,
+                height=620,
             )
-        with pc2:
-            st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-            show_load_vals = st.checkbox(
-                "✍️ Hiện trị số tải (kN/m)",
-                value=False,
-                disabled=(plan_mode != "slab_to_beam"),
-                key=f"lt_show_vals_{ver}",
+            st.plotly_chart(
+                fig_elev,
+                use_container_width=True,
+                key=f"lt_elev_chart_{ver}_{elev_dir}_{elev_ax_idx}",
+                config=_PLOTLY_CFG,
             )
-        fig_plan = plot_load_transfer_plan(
-            info,
-            report,
-            story_index=sel_s_idx,
-            view_mode=plan_mode,
-            load_state=state_choice,
-            dark_bg=dark_bg,
-            height=540,
-            show_load_values=show_load_vals,
-        )
-        st.plotly_chart(fig_plan, use_container_width=True, key=f"lt_plan_chart_{ver}_{sel_s_idx}", config=_PLOTLY_CFG)
+            st.caption(
+                "📌 **Mặt đứng truyền tải:** Khối mũi tên xanh dương = tải phân bố tác dụng lên dầm (kN/m); "
+                "mũi tên xanh lá đậm dần xuống chân = lực dọc cộng dồn trong cột (kN); "
+                "mũi tên đỏ dưới đáy = phản lực nền móng / cọc. Rê chuột vào từng cấu kiện để xem phân tích chi tiết."
+            )
+        else:
+            story_names = [s.name for s in info.stories]
+            pc1, pc2 = st.columns([1.65, 0.95], gap="small")
+            with pc1:
+                sel_s_idx = st.selectbox(
+                    "✍️ Chọn mặt bằng tầng:",
+                    range(len(story_names)),
+                    format_func=lambda i: f"Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
+                    key=f"lt_sel_story_{ver}",
+                )
+            with pc2:
+                st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                show_load_vals = st.checkbox(
+                    "✍️ Hiện trị số tải (kN/m)",
+                    value=False,
+                    disabled=(plan_mode != "slab_to_beam"),
+                    key=f"lt_show_vals_{ver}",
+                )
+            fig_plan = plot_load_transfer_plan(
+                info,
+                report,
+                story_index=sel_s_idx,
+                view_mode=plan_mode,
+                load_state=state_choice,
+                dark_bg=dark_bg,
+                height=620,
+                show_load_values=show_load_vals,
+            )
+            st.plotly_chart(fig_plan, use_container_width=True, key=f"lt_plan_chart_{ver}_{sel_s_idx}_{plan_mode}", config=_PLOTLY_CFG)
 
     with src_col:
         render_zone_header("Cơ cấu các nguồn tải trọng toàn nhà", "auto")
@@ -1124,6 +1211,11 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
     with st.expander("📝 Thuyết minh Chi tiết Quy trình Truyền Tải trọng & Giải thích ký hiệu", expanded=False):
+        st.markdown("#### 📐 Sơ đồ minh họa nguyên lý & chuỗi truyền tải trọng 4 cấp (TCVN 5574:2018 & TCVN 2737:2023)")
+        fig_th1, fig_th2 = plot_load_transfer_theory_diagrams(dark_bg=dark_bg)
+        st.plotly_chart(fig_th1, use_container_width=True, key=f"lt_theory_fig1_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+        st.plotly_chart(fig_th2, use_container_width=True, key=f"lt_theory_fig2_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+        st.divider()
         st.markdown(build_load_transfer_memo(info, report))
 
 
@@ -1502,7 +1594,7 @@ def render() -> None:
         is_p2_subtab_unlocked,
     )
     from ui.components.sidebar import request_scroll_to_top
-    from ui.workflow_ui import jump_to_workflow_node
+    from ui.workflow_ui import apply_workflow_navigation, jump_to_workflow_node
 
     inject_workflow_css()
 
@@ -1563,6 +1655,12 @@ def render() -> None:
         "transfer": "🔀 Sơ đồ Truyền tải (Sàn → Móng)",
     }
 
+    def _cb_set_p2_subtab(_target_sid: str) -> None:
+        _w = get_workflow_state()
+        if is_p2_subtab_unlocked(_target_sid):
+            _w["active_p2_subtab"] = _target_sid
+            request_scroll_to_top()
+
     _p2_cols = st.columns(len(STEP2_SUBTABS), gap="small")
     for _si, (_scol, (_sid, _)) in enumerate(zip(_p2_cols, STEP2_SUBTABS), start=1):
         _s_unl = is_p2_subtab_unlocked(_sid)
@@ -1579,7 +1677,7 @@ def render() -> None:
             else:
                 _s_cls, _s_pref = "ng-tab-done", f"{_si}. "
             st.markdown(f'<span class="{_s_cls}" style="display:none"></span>', unsafe_allow_html=True)
-            if st.button(
+            st.button(
                 f"{_s_pref}{_p2_sub_icons[_sid]}",
                 key=f"p2_seq_sub_{_sid}_{ver}",
                 disabled=not _s_unl,
@@ -1589,13 +1687,9 @@ def render() -> None:
                     if _s_unl
                     else "Bị khóa — Hãy nhấn nút Xác nhận ở mục trước đó trước khi đi tiếp."
                 ),
-            ):
-                _wf_p2["active_p2_subtab"] = _sid
-                request_scroll_to_top()
-                try:
-                    st.rerun(scope="app")
-                except TypeError:
-                    st.rerun()
+                on_click=_cb_set_p2_subtab,
+                args=(_sid,),
+            )
 
     active_p2_sub = str(_wf_p2["active_p2_subtab"])
 
@@ -1658,11 +1752,22 @@ def render() -> None:
 
         _c2_prev, _c2_conf, _c2_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c2_prev:
-            if st.button(_prev_lbl, key=f"p2_nav_prev_{active_p2_sub}_{ver}", use_container_width=True):
-                if _prev_sid is None:
-                    jump_to_workflow_node("step1_overview_3d")
-                else:
-                    _switch_p2_subtab(_prev_sid)
+            if _prev_sid is None:
+                st.button(
+                    _prev_lbl,
+                    key=f"p2_nav_prev_{active_p2_sub}_{ver}",
+                    use_container_width=True,
+                    on_click=apply_workflow_navigation,
+                    args=("step1_overview_3d",),
+                )
+            else:
+                st.button(
+                    _prev_lbl,
+                    key=f"p2_nav_prev_{active_p2_sub}_{ver}",
+                    use_container_width=True,
+                    on_click=_cb_set_p2_subtab,
+                    args=(_prev_sid,),
+                )
         with _c2_conf:
             st.markdown(
                 f'<span class="{"ng-btn-green" if _is_sub_conf else "ng-btn-red"}" style="display:none"></span>',
@@ -1685,13 +1790,14 @@ def render() -> None:
                 f'<span class="{"ng-btn-green" if _is_sub_conf else "ng-btn-red-locked"}" style="display:none"></span>',
                 unsafe_allow_html=True,
             )
-            if st.button(
+            st.button(
                 f"{_next_lbl} ▶" if _is_sub_conf else f"🔒 {_next_lbl}",
                 key=f"p2_nav_next_{active_p2_sub}_{ver}",
                 disabled=not _is_sub_conf,
                 use_container_width=True,
-            ):
-                _switch_p2_subtab(_next_sid)
+                on_click=_cb_set_p2_subtab,
+                args=(_next_sid,),
+            )
     else:
         # Tab cuối (4. Sơ đồ Truyền tải): Nút Xác nhận Tải trọng & Mở khóa Bước 3 (3. Nội lực)
         _st2_status = evaluate_node_status("step2", _p2_payload)
@@ -1708,8 +1814,13 @@ def render() -> None:
 
         _c2f_prev, _c2f_conf, _c2f_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c2f_prev:
-            if st.button("◀ Quay lại: 3. Tải Gió", key=f"p2_nav_prev_transfer_{ver}", use_container_width=True):
-                _switch_p2_subtab("wind")
+            st.button(
+                "◀ Quay lại: 3. Tải Gió",
+                key=f"p2_nav_prev_transfer_{ver}",
+                use_container_width=True,
+                on_click=_cb_set_p2_subtab,
+                args=("wind",),
+            )
         with _c2f_conf:
             st.markdown(
                 f'<span class="{"ng-btn-green" if _st2_conf else "ng-btn-red"}" style="display:none"></span>',
@@ -1741,10 +1852,11 @@ def render() -> None:
                 f'<span class="{"ng-btn-green" if _st2_conf else "ng-btn-red-locked"}" style="display:none"></span>',
                 unsafe_allow_html=True,
             )
-            if st.button(
+            st.button(
                 "Tiếp tục: 3. Nội lực ▶" if _st2_conf else "🔒 Tiếp tục: 3. Nội lực",
                 key=f"nav_next_step2_{ver}",
                 disabled=not _st2_conf,
                 use_container_width=True,
-            ):
-                jump_to_workflow_node("step3")
+                on_click=apply_workflow_navigation,
+                args=("step3",),
+            )
