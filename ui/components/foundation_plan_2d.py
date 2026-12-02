@@ -996,7 +996,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
             bg_opts,
             index=bg_idx,
             label_visibility="collapsed",
-            key=f"fnd_bg_sel_{ver}",
+            key=f"fnd_bg_sel_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù hợp in ấn thuyết minh."
         )
         st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
 
@@ -1022,7 +1022,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                     sdir_keys,
                     index=sdir_keys.index(cur_sdir) if cur_sdir in sdir_keys else 0,
                     format_func=lambda k: _STRIP_DIR_OPTS[k],
-                    key=f"fnd_strip_dir_{ver}_{rev}",
+                    key=f"fnd_strip_dir_{ver}_{rev}", help="Chọn phương đặt dải móng băng chính (dọc trục X hay dọc trục Y) tùy theo khoảng cách cột và tải trọng khung."
                 )
                 if new_sdir != cur_sdir:
                     layout["strip_direction"] = new_sdir
@@ -1040,7 +1040,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                         4.5,
                         float(layout.get("pile_spacing_d", 3.0)),
                         0.5,
-                        key=f"fnd_pile_spd_{ver}_{rev}",
+                        key=f"fnd_pile_spd_{ver}_{rev}", help="Khoảng cách tối thiểu giữa tim 2 cọc liền kề tính theo đường kính/cạnh cọc D (TCVN 10304:2025 quy định ≥ 3.0·D)."
                     )
                 with pc2:
                     new_ec = st.number_input(
@@ -1049,7 +1049,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                         0.50,
                         float(layout.get("pile_edge_clear_m", 0.25)),
                         0.05,
-                        key=f"fnd_pile_ec_{ver}_{rev}",
+                        key=f"fnd_pile_ec_{ver}_{rev}", help="Khoảng cách từ mép ngoài cọc đến mép đài cọc (m); TCVN 10304 khuyến nghị ≥ max(0.5·D, 0.20–0.25 m) để bảo vệ thép và chống cắt."
                     )
                 if abs(new_sp - float(layout.get("pile_spacing_d", 3.0))) > 1e-4 or abs(new_ec - float(layout.get("pile_edge_clear_m", 0.25))) > 1e-4:
                     layout["pile_spacing_d"] = float(new_sp)
@@ -1066,7 +1066,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                 layout["show_tie_beams"] = st.checkbox(
                     "Vẽ giằng móng / đà kiềng",
                     value=bool(getattr(info.soil, "tie_beam_enabled", layout.get("show_tie_beams", True))),
-                    key=f"fnd_show_tie_{ver}",
+                    key=f"fnd_show_tie_{ver}", help="Bật/tắt lớp hiển thị các đoạn giằng móng và đà kiềng trên mặt bằng phần ngầm 2D."
                 )
                 layout["tie_beam_b_mm"] = int(getattr(info.soil, "tie_beam_b_mm", layout.get("tie_beam_b_mm", 200)) or 200)
                 layout["tie_beam_h_mm"] = int(getattr(info.soil, "tie_beam_h_mm", layout.get("tie_beam_h_mm", 350)) or 350)
@@ -1074,7 +1074,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                 layout["show_boundary"] = st.checkbox(
                     "Vẽ ranh đất",
                     value=bool(layout.get("show_boundary", True)),
-                    key=f"fnd_show_bnd_{ver}",
+                    key=f"fnd_show_bnd_{ver}", help="Bật hiển thị đường bao ranh giới khu đất công trình để kiểm tra trực quan móng biên có bị lấn sang đất liền kề hay không."
                 )
             with g3:
                 layout["boundary_offset_m"] = st.number_input(
@@ -1097,22 +1097,22 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                     sel_lbl = st.selectbox(
                         "✍️ Chọn dải móng băng cần chỉnh",
                         list(strip_map.keys()),
-                        key=f"fnd_pick_strip_{ver}",
+                        key=f"fnd_pick_strip_{ver}", help="Chọn dải móng băng cụ thể để tinh chỉnh bề rộng cánh B, bề rộng dầm móng hoặc độ dịch tâm tránh ranh đất."
                     )
                     cur_s = strip_map[sel_lbl]
                     highlight_uid = cur_s["uid"]
                     sc_a, sc_b = st.columns(2, gap="small")
                     with sc_a:
-                        cur_s["active"] = st.checkbox("Bật dải móng này", value=bool(cur_s.get("active", True)), key=f"fs_act_{highlight_uid}_{rev}")
-                        cur_s["width_m"] = st.number_input("✍️ Bề rộng B (m)", 0.6, 3.5, float(cur_s.get("width_m", 1.2)), 0.1, key=f"fs_w_{highlight_uid}_{rev}")
+                        cur_s["active"] = st.checkbox("Bật dải móng này", value=bool(cur_s.get("active", True)), key=f"fs_act_{highlight_uid}_{rev}", help="Bật hoặc tắt dải móng băng đang chọn khỏi mô hình phần ngầm và bóc tách khối lượng.")
+                        cur_s["width_m"] = st.number_input("✍️ Bề rộng B (m)", 0.6, 3.5, float(cur_s.get("width_m", 1.2)), 0.1, key=f"fs_w_{highlight_uid}_{rev}", help="Bề rộng đáy bản móng băng B (m); điều chỉnh để áp lực nền p_tc ≤ R theo TCVN 9362:2012.")
                     with sc_b:
-                        cur_s["ecc_m"] = st.slider("✍️ Dịch vị trí / Lệch tâm e (m)", -1.5, 1.5, float(cur_s.get("ecc_m", 0.0)), 0.05, key=f"fs_e_{highlight_uid}_{rev}")
-                        cur_s["beam_w_m"] = st.number_input("✍️ Bề rộng dầm móng (m)", 0.20, 0.60, float(cur_s.get("beam_w_m", 0.30)), 0.05, key=f"fs_bw_{highlight_uid}_{rev}")
+                        cur_s["ecc_m"] = st.slider("✍️ Dịch vị trí / Lệch tâm e (m)", -1.5, 1.5, float(cur_s.get("ecc_m", 0.0)), 0.05, key=f"fs_e_{highlight_uid}_{rev}", help="Độ lệch tâm e (m) dịch bản móng băng vào trong ranh đất công trình.")
+                        cur_s["beam_w_m"] = st.number_input("✍️ Bề rộng dầm móng (m)", 0.20, 0.60, float(cur_s.get("beam_w_m", 0.30)), 0.05, key=f"fs_bw_{highlight_uid}_{rev}", help="Bề rộng sườn dầm móng băng (m), thường lấy ≥ bề rộng cổ cột + 50–100 mm.")
                     se1, se2 = st.columns(2, gap="small")
                     with se1:
-                        cur_s["ext_start_m"] = st.number_input("✍️ Vươn đầu (m)", 0.0, 1.5, float(cur_s.get("ext_start_m", 0.15)), 0.05, key=f"fs_es_{highlight_uid}_{rev}")
+                        cur_s["ext_start_m"] = st.number_input("✍️ Vươn đầu (m)", 0.0, 1.5, float(cur_s.get("ext_start_m", 0.15)), 0.05, key=f"fs_es_{highlight_uid}_{rev}", help="Đoạn dầm/bản móng băng vươn ra ngoài trục cột đầu dải (m) để phân bố đều ứng suất đáy móng.")
                     with se2:
-                        cur_s["ext_end_m"] = st.number_input("✍️ Vươn cuối (m)", 0.0, 1.5, float(cur_s.get("ext_end_m", 0.15)), 0.05, key=f"fs_ee_{highlight_uid}_{rev}")
+                        cur_s["ext_end_m"] = st.number_input("✍️ Vươn cuối (m)", 0.0, 1.5, float(cur_s.get("ext_end_m", 0.15)), 0.05, key=f"fs_ee_{highlight_uid}_{rev}", help="Đoạn dầm/bản móng băng vươn ra ngoài trục cột cuối dải (m).")
             else:
                 items = layout.get("items", [])
                 item_map = {f"{it['code']} — Trục {it['axis']} ({it['x_col']:.2f}, {it['y_col']:.2f})": it for it in items}
@@ -1120,14 +1120,14 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                     sel_lbl = st.selectbox(
                         "✍️ Chọn móng / đài cọc cần chỉnh",
                         list(item_map.keys()),
-                        key=f"fnd_pick_item_{ver}",
+                        key=f"fnd_pick_item_{ver}", help="Chọn từng móng đơn hoặc đài cọc tại nút trục để chỉnh kích thước B×L×H, số cọc hoặc độ lệch tâm ex/ey."
                     )
                     cur_it = item_map[sel_lbl]
                     highlight_uid = cur_it["uid"]
 
                     ic1, ic2 = st.columns(2, gap="small")
                     with ic1:
-                        cur_it["active"] = st.checkbox("Bật móng này", value=bool(cur_it.get("active", True)), key=f"fi_act_{highlight_uid}_{rev}")
+                        cur_it["active"] = st.checkbox("Bật móng này", value=bool(cur_it.get("active", True)), key=f"fi_act_{highlight_uid}_{rev}", help="Bật hoặc tắt móng tại nút trục đang chọn.")
                         orient_list = _ORIENT_PILE if is_pile else _ORIENT_FOOTING
                         cur_o = cur_it.get("orientation", "Phương X")
                         if cur_o not in orient_list:
@@ -1136,7 +1136,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                             "✍️ Hướng móng",
                             orient_list,
                             index=orient_list.index(cur_o),
-                            key=f"fi_ori_{highlight_uid}_{rev}",
+                            key=f"fi_ori_{highlight_uid}_{rev}", help="Xoay hướng cạnh dài của đế móng đơn hoặc cụm đài cọc (song song X hay song song Y) theo phương mô-men lớn."
                         )
                         if new_o != cur_it.get("orientation"):
                             cur_it["orientation"] = new_o
@@ -1159,7 +1159,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                                 6,
                                 int(cur_it.get("n_piles", 2)),
                                 1,
-                                key=f"fi_np_{highlight_uid}_{rev}",
+                                key=f"fi_np_{highlight_uid}_{rev}", help="Số lượng cọc bố trí trong đài cọc đang chọn (1–6 cọc); đảm bảo lực đầu cọc P_max ≤ P_tk theo TCVN 10304:2025."
                             )
                             if int(new_np) != int(cur_it.get("n_piles", 2)):
                                 cur_it["n_piles"] = int(new_np)
@@ -1179,7 +1179,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                             1.80,
                             float(cur_it.get("h_m", 0.70 if is_pile else 0.50)),
                             0.05,
-                            key=f"fi_h_{highlight_uid}_{rev}",
+                            key=f"fi_h_{highlight_uid}_{rev}", help="Chiều cao toàn phần của đế móng đơn hoặc đài cọc H (m); cần đủ dày để đạt kiểm tra chọc thủng theo TCVN 5574:2018 §8.1.4."
                         )
 
                     id1, id2 = st.columns(2, gap="small")
@@ -1190,7 +1190,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                             5.00,
                             float(cur_it.get("b_m", 1.2)),
                             0.05,
-                            key=f"fi_b_{highlight_uid}_{rev}",
+                            key=f"fi_b_{highlight_uid}_{rev}", help="Kích thước đế móng hoặc đài cọc theo phương X (m)."
                         )
                     with id2:
                         cur_it["l_m"] = st.number_input(
@@ -1199,7 +1199,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                             5.00,
                             float(cur_it.get("l_m", 1.4)),
                             0.05,
-                            key=f"fi_l_{highlight_uid}_{rev}",
+                            key=f"fi_l_{highlight_uid}_{rev}", help="Kích thước đế móng hoặc đài cọc theo phương Y (m)."
                         )
 
                     ie1, ie2 = st.columns(2, gap="small")
@@ -1210,7 +1210,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                             1.50,
                             float(cur_it.get("ecc_x_m", 0.0)),
                             0.05,
-                            key=f"fi_ex_{highlight_uid}_{rev}",
+                            key=f"fi_ex_{highlight_uid}_{rev}", help="Độ dịch tâm đế móng theo phương X so với tim cột (m) khi sát ranh đất."
                         )
                     with ie2:
                         cur_it["ecc_y_m"] = st.slider(
@@ -1219,7 +1219,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                             1.50,
                             float(cur_it.get("ecc_y_m", 0.0)),
                             0.05,
-                            key=f"fi_ey_{highlight_uid}_{rev}",
+                            key=f"fi_ey_{highlight_uid}_{rev}", help="Độ dịch tâm đế móng theo phương Y so với tim cột (m) khi sát ranh đất."
                         )
 
                 # Thêm móng bổ sung tại tọa độ bất kỳ (hố thang máy, cột phụ...)
@@ -1227,11 +1227,11 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                     x_coords, _, y_coords, _ = get_grid_coords_and_labels(info)
                     ax1, ax2, ax3 = st.columns([1.0, 1.0, 1.1], gap="small")
                     with ax1:
-                        add_x = st.number_input("Tọa độ X (m)", 0.0, float(x_coords[-1]), round(x_coords[-1] / 2.0, 2), 0.1, key=f"fnd_add_x_{ver}")
+                        add_x = st.number_input("Tọa độ X (m)", 0.0, float(x_coords[-1]), round(x_coords[-1] / 2.0, 2), 0.1, key=f"fnd_add_x_{ver}", help="Tọa độ tâm X (m) của móng bổ sung tùy chỉnh trên mặt bằng lưới trục.")
                     with ax2:
-                        add_y = st.number_input("Tọa độ Y (m)", 0.0, float(y_coords[-1]), round(y_coords[-1] / 2.0, 2), 0.1, key=f"fnd_add_y_{ver}")
+                        add_y = st.number_input("Tọa độ Y (m)", 0.0, float(y_coords[-1]), round(y_coords[-1] / 2.0, 2), 0.1, key=f"fnd_add_y_{ver}", help="Tọa độ tâm Y (m) của móng bổ sung tùy chỉnh trên mặt bằng lưới trục.")
                     with ax3:
-                        add_code = st.text_input("Ký hiệu", value=f"{'ĐC' if is_pile else 'M'}_PHU{len(items) + 1}", key=f"fnd_add_code_{ver}")
+                        add_code = st.text_input("Ký hiệu", value=f"{'ĐC' if is_pile else 'M'}_PHU{len(items) + 1}", key=f"fnd_add_code_{ver}", help="Tên ký hiệu nhận diện của cấu kiện móng bổ sung trên bản vẽ CAD và bảng BOQ.")
                     if st.button("➕ Thêm móng vào mặt bằng", key=f"btn_add_fnd_{ver}", width="stretch"):
                         bx0, ly0 = (
                             calc_auto_pile_cap_dims(2, "Phương X", int(info.soil.pile_section_mm or 250), float(layout.get("pile_spacing_d", 3.0)), float(layout.get("pile_edge_clear_m", 0.25)))

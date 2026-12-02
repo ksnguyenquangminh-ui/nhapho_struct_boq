@@ -496,7 +496,7 @@ def render_ground_slab_loads_editor(
         new_tf = st.checkbox(
             "☑️ Truyền tải trọng Sàn Tầng 1 xuống Đà kiềng & Móng trong Sơ đồ truyền tải",
             value=cur_tf,
-            key=f"p2_gslab_tf_{ver}",
+            key=f"p2_gslab_tf_{ver}", help="Bật để truyền tải trọng sàn BTCT tầng 1 xuống đà kiềng & móng trong sơ đồ truyền tải 4 cấp và FEM (tắt nếu nền trệt đặt trên đất)."
         )
         if new_tf != cur_tf:
             gcfg["transfer_to_foundation"] = new_tf
@@ -511,7 +511,7 @@ def render_ground_slab_loads_editor(
 
     c_b1, c_b2, c_b3 = st.columns([1.4, 1.0, 1.0])
     with c_b1:
-        bulk_p = st.selectbox("✍️ Áp nhanh Preset cho Sàn Tầng 1:", preset_opts, key=f"p2_gslab_bulkp_{ver}")
+        bulk_p = st.selectbox("✍️ Áp nhanh Preset cho Sàn Tầng 1:", preset_opts, key=f"p2_gslab_bulkp_{ver}", help="Áp dụng nhanh bộ lớp hoàn thiện sàn tiêu chuẩn (Phòng ở, WC chống thấm, Ban công, Mái lát gạch...) cho toàn bộ ô sàn tầng đang chọn.")
     with c_b2:
         st.write("")
         if st.button("⚡ Áp cả Sàn T1", width="stretch", key=f"p2_gslab_bulkbtn_{ver}"):

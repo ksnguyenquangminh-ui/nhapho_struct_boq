@@ -60,12 +60,16 @@ def evaluate_project_qa_qc(
             }
         )
 
-    # 2. Cân bằng tĩnh học mô hình FEM 2D (Bước 3)
-    if full_res is None or not getattr(full_res, "frame_bundles", None):
+    # 2. Cân bằng tĩnh học mô hình FEM (2D hoặc 3D theo analysis_mode ở Bước 3)
+    _qc2_mode = str(getattr(full_res, "analysis_mode", "2D") or "2D").upper() if full_res is not None else "2D"
+    _sf_sum = getattr(full_res, "space_frame_summary", None) if full_res is not None else None
+    _has_3d_eq = (_qc2_mode == "3D") and isinstance(_sf_sum, dict) and int(_sf_sum.get("n_combos", 0) or 0) > 0
+    _has_2d_eq = bool(full_res is not None and getattr(full_res, "frame_bundles", None))
+    if full_res is None or (not _has_3d_eq and not _has_2d_eq):
         checks.append(
             {
                 "code": "QC-02",
-                "criterion": "Cân bằng tĩnh học FEM 2D & đối chiếu Tab 2 ↔ Bước 3",
+                "criterion": f"Cân bằng tĩnh học FEM {_qc2_mode} & đối chiếu Tab 2 ↔ Bước 3",
                 "status": "PENDING",
                 "status_label": "⚪ CHƯA CHẠY",
                 "detail": "Chưa có kết quả phân tích FEM toàn công trình ở Bước 3.",
@@ -73,10 +77,16 @@ def evaluate_project_qa_qc(
             }
         )
     else:
-        first_bundle = next(iter(full_res.frame_bundles.values()))
-        eq_list = verify_global_equilibrium_all_combos(first_bundle)
-        eq_ok = bool(eq_list) and all(c.ok for c in eq_list)
-        max_ef = max((max(abs(c.err_Fx_kN), abs(c.err_Fy_kN)) for c in eq_list), default=0.0)
+        if _has_3d_eq:
+            max_ef = float(_sf_sum.get("max_equilibrium_err_kN", 0.0) or 0.0)
+            n_eq_combos = int(_sf_sum.get("n_combos", 0) or 0)
+            eq_ok = (n_eq_combos > 0) and (abs(max_ef) <= 0.15)
+        else:
+            first_bundle = next(iter(full_res.frame_bundles.values()))
+            eq_list = verify_global_equilibrium_all_combos(first_bundle)
+            eq_ok = bool(eq_list) and all(c.ok for c in eq_list)
+            max_ef = max((max(abs(c.err_Fx_kN), abs(c.err_Fy_kN)) for c in eq_list), default=0.0)
+            n_eq_combos = len(eq_list)
         diff_pct = float(getattr(full_res, "lt_vs_fem_diff_pct", 0.0) or 0.0)
         sync_ok = diff_pct <= 1.5
         st_qc2 = "PASS" if (eq_ok and sync_ok) else ("WARN" if eq_ok else "FAIL")
@@ -84,17 +94,17 @@ def evaluate_project_qa_qc(
         checks.append(
             {
                 "code": "QC-02",
-                "criterion": "Cân bằng tĩnh học FEM 2D & đối chiếu Tab 2 ↔ Bước 3",
+                "criterion": f"Cân bằng tĩnh học FEM {_qc2_mode} & đối chiếu Tab 2 ↔ Bước 3",
                 "status": st_qc2,
                 "status_label": lbl_qc2,
                 "detail": (
-                    f"Sai số cân bằng ΣF ≤ {max_ef:.3f} kN ({len(eq_list)} tổ hợp) | "
+                    f"Sai số cân bằng ΣF ≤ {max_ef:.3f} kN ({n_eq_combos} tổ hợp {_qc2_mode}) | "
                     f"Chênh lệch Tab 2 ↔ FEM = {diff_pct:.2f}%"
                 ),
                 "action_hint": (
-                    "Mô hình FEM cân bằng và đồng bộ."
+                    f"Mô hình FEM {_qc2_mode} cân bằng và đồng bộ."
                     if st_qc2 == "PASS"
-                    else "Kiểm tra Tab Kiểm chứng FEM 6 lớp ở Bước 3."
+                    else "Kiểm tra Tab Kiểm chứng FEM ở Bước 3."
                 ),
             }
         )

@@ -233,7 +233,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     _sel_lbl,
                     _valid_opts,
                     format_func=_fmt_fn,
-                    key=_per_tab_story_key,
+                    key=_per_tab_story_key, help="Chọn tầng mặt bằng kết cấu cần xem bản vẽ 2D và chỉnh sửa tiết diện dầm, sàn, cột."
                 )
             )
         is_ground_floor_slab = (active_sub_id == "slab" and raw_tab_sel == -1)
@@ -251,7 +251,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     "✍️ Chép thông số từ tầng:",
                     copy_src_opts,
                     format_func=_fmt_fn,
-                    key=f"copy_src_{active_sub_id}_{ver}_{raw_tab_sel}",
+                    key=f"copy_src_{active_sub_id}_{ver}_{raw_tab_sel}", help="Chọn tầng nguồn để sao chép nhanh toàn bộ tiết diện dầm, chiều dày sàn, công năng hoặc cột sang tầng đang chỉnh sửa."
                 )
                 if copy_src_opts
                 else None
@@ -356,7 +356,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     1.65,
                     float(st.session_state.get("prelim_k_ecc", 1.25)),
                     0.05,
-                    key=f"prelim_k_slider_{ver}",
+                    key=f"prelim_k_slider_{ver}", help="Hệ số xét đến uốn lệch tâm khi chọn sơ bộ diện tích cột Ac ≥ k·N/Rb: cột giữa 1.15–1.20, cột biên 1.25–1.35, cột góc 1.40–1.50."
                 )
                 st.session_state.prelim_k_ecc = k_ecc
             with _sel_bar[4]:
@@ -479,9 +479,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     def_b = str(sug.main_beam_b_mm) if str(sug.main_beam_b_mm) in b_opts else b_opts[0]
                     def_h = str(sug.main_beam_h_mm) if str(sug.main_beam_h_mm) in h_opts else h_opts[0]
                     with gb1:
-                        qb_b = st.selectbox("b (mm)", b_opts, index=b_opts.index(def_b), key=f"qb_b_{ver}_{sel_s_idx}")
+                        qb_b = st.selectbox("b (mm)", b_opts, index=b_opts.index(def_b), key=f"qb_b_{ver}_{sel_s_idx}", help="Bề rộng tiết diện dầm (mm), nhà phố thường chọn 200–250 mm (≥ 1/3·h và phù hợp bề dày tường/cột đỡ).")
                     with gb2:
-                        qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}")
+                        qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}", help="Chiều cao tiết diện dầm (mm), sơ bộ theo TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp đối với dầm chính.")
                     with gb3:
                         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                         if st.button("⚡ Gán dầm tầng này", width="stretch", key=f"qb_ap_{ver}_{sel_s_idx}"):
@@ -559,15 +559,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 with st.expander("➕ Thêm / Xóa Dầm phụ trên tầng này", expanded=False):
                     sb1, sb2 = st.columns(2, gap="small")
                     with sb1:
-                        sel_bay_i = st.selectbox("✍️ Ô sàn đặt dầm phụ:", range(len(bay_choices)), format_func=lambda i: bay_choices[i][2], key=f"sb_bay_{ver}_{sel_s_idx}")
-                        sb_dir = st.radio("✍️ Phương:", ["X", "Y"], horizontal=True, format_func=lambda d: "Ngang X" if d == "X" else "Dọc Y", key=f"sb_dir_{ver}_{sel_s_idx}")
+                        sel_bay_i = st.selectbox("✍️ Ô sàn đặt dầm phụ:", range(len(bay_choices)), format_func=lambda i: bay_choices[i][2], key=f"sb_bay_{ver}_{sel_s_idx}", help="Chọn ô lưới trục cần chia nhỏ bằng dầm phụ DP (giúp giảm nhịp tính toán và độ võng bản sàn hoặc đỡ tường xây giữa ô).")
+                        sb_dir = st.radio("✍️ Phương:", ["X", "Y"], horizontal=True, format_func=lambda d: "Ngang X" if d == "X" else "Dọc Y", key=f"sb_dir_{ver}_{sel_s_idx}", help="Chọn phương đặt cấu kiện song song trục X (ngang nhà) hay trục Y (dọc nhà).")
                     b_ix, b_iy, _ = bay_choices[sel_bay_i]
                     span_perp = info.grid.y_spans_m[b_iy] if sb_dir == "X" else info.grid.x_spans_m[b_ix]
                     with sb2:
-                        sb_offset = st.number_input(f"✍️ Cách mép đầu ô (m, ≤ {max(0.4, span_perp - 0.3):.1f})", 0.3, max(0.4, round(span_perp - 0.3, 2)), round(span_perp / 2.0, 2), 0.1, key=f"sb_off_{ver}_{sel_s_idx}_{b_ix}_{b_iy}_{sb_dir}")
+                        sb_offset = st.number_input(f"✍️ Cách mép đầu ô (m, ≤ {max(0.4, span_perp - 0.3):.1f})", 0.3, max(0.4, round(span_perp - 0.3, 2)), round(span_perp / 2.0, 2), 0.1, key=f"sb_off_{ver}_{sel_s_idx}_{b_ix}_{b_iy}_{sb_dir}", help="Khoảng cách từ trục lưới đầu ô sàn đến tim dầm phụ DP (m), tự động giới hạn nằm trong lòng ô sàn.")
                         sz1, sz2 = st.columns(2, gap="small")
-                        sb_b = sz1.selectbox("b phụ", [150, 200, 220, 250], index=1, key=f"sb_b_{ver}_{sel_s_idx}")
-                        sb_h = sz2.selectbox("h phụ", [250, 300, 350, 400], index=1, key=f"sb_h_{ver}_{sel_s_idx}")
+                        sb_b = sz1.selectbox("b phụ", [150, 200, 220, 250], index=1, key=f"sb_b_{ver}_{sel_s_idx}", help="Bề rộng dầm phụ DP (mm), thường chọn 150–200 mm (≥ bề dày tường xây lên dầm nếu có).")
+                        sb_h = sz2.selectbox("h phụ", [250, 300, 350, 400], index=1, key=f"sb_h_{ver}_{sel_s_idx}", help="Chiều cao tiết diện dầm phụ DP (mm), sơ bộ chọn h ≈ (1/12 ÷ 1/16)·L_nhịp phụ và nhỏ hơn chiều cao dầm chính đỡ nó.")
                     a_dp1, a_dp2 = st.columns(2, gap="small")
                     with a_dp1:
                         if st.button("➕ Thêm Dầm phụ", type="primary", width="stretch", key=f"btn_add_dp_{ver}_{sel_s_idx}"):
@@ -613,7 +613,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 with st.expander("⚡ Gán nhanh chiều dày cho tất cả ô sàn tầng này", expanded=False):
                     qs1, qs2, qs3 = st.columns([1.0, 1.3, 1.3], gap="small")
                     def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
-                    qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}")
+                    qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}", help="Chiều dày bản sàn BTCT (mm); sơ bộ chọn h ≈ (1/35 ÷ 1/40)·L_ngắn và không nhỏ hơn 100 mm với sàn nhà ở.")
                     qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                     if qs2.button("⚡ Gán sàn tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}"):
                         for el in story_slab_els:
@@ -635,7 +635,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 ):
                     with col_bc:
                         old_m = float(getattr(story, attr_m))
-                        new_m = st.number_input(f"✍️ {lbl_bc} (m)", 0.0, 2.5, old_m, 0.1, key=f"uni_{side}_m_{ver}_{sel_s_idx}_{lrev}")
+                        new_m = st.number_input(f"✍️ {lbl_bc} (m)", 0.0, 2.5, old_m, 0.1, key=f"uni_{side}_m_{ver}_{sel_s_idx}_{lrev}", help="Độ vươn ban công công xôn ra ngoài trục biên (m); nhà phố thường 0.9–1.5 m (nếu > 1.5 m cần kiểm tra kỹ võng & cốt thép mũ).")
                         if abs(new_m - old_m) > 1e-4:
                             setattr(story, attr_m, float(new_m))
                             _invalidate_prelim_cache()
@@ -648,7 +648,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 f"✍️ Dày h{rec_hint}",
                                 h_slab_opts,
                                 index=h_slab_opts.index(str(cur_h)) if str(cur_h) in h_slab_opts else 0,
-                                key=f"uni_{side}_h_{ver}_{sel_s_idx}_{prev_rev}",
+                                key=f"uni_{side}_h_{ver}_{sel_s_idx}_{prev_rev}", help="Chiều dày bản sàn ban công công xôn (mm); nên chọn ≥ 120 mm (≥ L_vươn / 10) để chống võng và nứt mép ngàm."
                             )
                             if int(h_sel) != cur_h:
                                 if el_c is not None:
@@ -756,8 +756,8 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
                         def_cb = str(sug.col_b_mm) if str(sug.col_b_mm) in cb_opts else cb_opts[0]
                         def_ch = str(sug.col_h_mm) if str(sug.col_h_mm) in ch_opts else ch_opts[0]
-                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{col_sel_idx}")
-                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{col_sel_idx}")
+                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{col_sel_idx}", help="Cạnh tiết diện cột phương X (mm); tối thiểu ≥ 200 mm (TCVN 5574:2018) và nên ≥ 250 mm tại cột biên neo thép gối dầm Ø≥16.")
+                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{col_sel_idx}", help="Cạnh tiết diện cột phương Y (mm); tăng theo phương có mô-men uốn lớn hoặc phương chịu gió yếu để đảm bảo chuyển vị ≤ H/500.")
                         qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                         if qc3.button("⚡ Gán cột tầng này", width="stretch", key=f"qc_ap_{ver}_{col_sel_idx}"):
                             for _, el_c in col_el_list:
@@ -802,15 +802,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         )
                         pc_c1, pc_c2, pc_c3, pc_c4 = st.columns(4, gap="small")
                         with pc_c1:
-                            new_dir = st.selectbox("✍️ Phương dầm chuyển", ["X", "Y"], key=f"pc_new_dir_{ver}")
+                            new_dir = st.selectbox("✍️ Phương dầm chuyển", ["X", "Y"], key=f"pc_new_dir_{ver}", help="Chọn phương của dầm chuyển đỡ cột cấy (Dầm chính phương X hay Dầm dọc phương Y).")
                         with pc_c2:
                             ax_pool = info.grid.y_labels if new_dir == "X" else info.grid.x_labels
-                            new_ax = st.selectbox("✍️ Trục dầm chuyển", ax_pool, key=f"pc_new_ax_{ver}_{new_dir}")
+                            new_ax = st.selectbox("✍️ Trục dầm chuyển", ax_pool, key=f"pc_new_ax_{ver}_{new_dir}", help="Chọn trục lưới chứa dầm chuyển nơi đặt chân cột cấy (cột không xuống thẳng móng).")
                         with pc_c3:
                             sp_pool = list(range(len(info.grid.x_spans_m if new_dir == "X" else info.grid.y_spans_m)))
-                            new_sp = int(st.selectbox("✍️ Nhịp thứ", sp_pool, format_func=lambda i: f"Nhịp {i + 1}", key=f"pc_new_sp_{ver}_{new_dir}"))
+                            new_sp = int(st.selectbox("✍️ Nhịp thứ", sp_pool, format_func=lambda i: f"Nhịp {i + 1}", key=f"pc_new_sp_{ver}_{new_dir}", help="Chọn số thứ tự nhịp trên trục dầm chuyển nơi đặt vị trí chân cột cấy."))
                         with pc_c4:
-                            new_pos = float(st.slider("✍️ Vị trí trên nhịp", 0.20, 0.80, 0.50, 0.05, key=f"pc_new_pos_{ver}"))
+                            new_pos = float(st.slider("✍️ Vị trí trên nhịp", 0.20, 0.80, 0.50, 0.05, key=f"pc_new_pos_{ver}", help="Tỷ lệ vị trí đặt cột cấy dọc theo nhịp dầm chuyển (0.50 = ngay giữa nhịp, gây mô-men uốn lớn nhất)."))
 
                         pc_c5, pc_c6, pc_c7, pc_c8 = st.columns(4, gap="small")
                         with pc_c5:
@@ -819,15 +819,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                     "✍️ Tầng dầm chuyển",
                                     list(range(len(info.stories) - 1)),
                                     format_func=lambda i: get_story_slab_level_name(info.stories, i),
-                                    key=f"pc_new_ts_{ver}",
+                                    key=f"pc_new_ts_{ver}", help="Chọn tầng đặt dầm chuyển đỡ toàn bộ các tầng cột cấy phía trên (tự động truyền lực tập trung vào FEM Bước 3 & Bước 4)."
                                 )
                             )
                         with pc_c6:
-                            new_cb = int(st.selectbox("✍️ b cột cấy (mm)", [200, 220, 250, 300, 350], index=0, key=f"pc_new_cb_{ver}"))
+                            new_cb = int(st.selectbox("✍️ b cột cấy (mm)", [200, 220, 250, 300, 350], index=0, key=f"pc_new_cb_{ver}", help="Cạnh tiết diện cột phương X (mm); tối thiểu ≥ 200 mm (TCVN 5574:2018) và nên ≥ 250 mm tại cột biên neo thép gối dầm Ø≥16."))
                         with pc_c7:
-                            new_ch = int(st.selectbox("✍️ h cột cấy (mm)", [200, 250, 300, 350, 400], index=2, key=f"pc_new_ch_{ver}"))
+                            new_ch = int(st.selectbox("✍️ h cột cấy (mm)", [200, 250, 300, 350, 400], index=2, key=f"pc_new_ch_{ver}", help="Cạnh tiết diện cột phương Y (mm); tăng theo phương có mô-men uốn lớn hoặc phương chịu gió yếu để đảm bảo chuyển vị ≤ H/500."))
                         with pc_c8:
-                            new_trib = float(st.number_input("✍️ S sàn truyền tải/tầng (m²)", 2.0, 40.0, 12.0, 1.0, key=f"pc_new_tr_{ver}"))
+                            new_trib = float(st.number_input("✍️ S sàn truyền tải/tầng (m²)", 2.0, 40.0, 12.0, 1.0, key=f"pc_new_tr_{ver}", help="Diện truyền tải sàn trung bình mỗi tầng dồn về cột cấy (m²) dùng tính lực tập trung truyền lên dầm chuyển."))
 
                         if st.button("➕ Thêm Cột cấy trên Dầm chuyển", width="stretch", key=f"pc_btn_add_{ver}"):
                             next_no = len(pcs) + 1
@@ -895,7 +895,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 sw.enabled = st.checkbox(
                     "✍️ Bật Ô Cầu thang bộ đồng bộ toàn công trình (Bước 1 → Bước 5)",
                     value=bool(sw.enabled),
-                    key=f"sw_en_{ver}_{p1_sw_rev}",
+                    key=f"sw_en_{ver}_{p1_sw_rev}", help="Kích hoạt lỗ mở & kết cấu cầu thang bộ đồng bộ toàn nhà (tự trừ sàn trong BOQ, gán tải thang lên dầm, nhận diện cột ngắn chiếu nghỉ)."
                 )
 
                 st_codes_p1 = list(STAIR_TYPE_OPTIONS.keys())
@@ -908,7 +908,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     index=st_codes_p1.index(cur_stc_p1),
                     format_func=lambda k: STAIR_TYPE_OPTIONS[k],
                     disabled=not sw.enabled,
-                    key=f"sw_type_p1_{ver}_{p1_sw_rev}",
+                    key=f"sw_type_p1_{ver}_{p1_sw_rev}", help="Chọn hình dạng cầu thang (2 vế chữ U, 3 vế chữ U, chữ L, 1 vế thẳng) — nguồn hình học duy nhất cho 2D/3D, tải trọng và tính thép Bước 4."
                 )
                 no_dcn_p1 = sw.stair_type_code == "1_ve_thang"
 
@@ -918,48 +918,48 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 )
                 sc1, sc2 = st.columns(2, gap="small")
                 with sc1:
-                    sel_sw_bay = st.selectbox("✍️ Ô lưới đặt cầu thang:", range(len(bay_choices)), index=cur_sw_bay_idx, format_func=lambda i: bay_choices[i][2], disabled=not sw.enabled, key=f"sw_bay_{ver}_{p1_sw_rev}")
+                    sel_sw_bay = st.selectbox("✍️ Ô lưới đặt cầu thang:", range(len(bay_choices)), index=cur_sw_bay_idx, format_func=lambda i: bay_choices[i][2], disabled=not sw.enabled, key=f"sw_bay_{ver}_{p1_sw_rev}", help="Chọn ô lưới trục (X–Y) chứa giếng cầu thang bộ trên mặt bằng kết cấu.")
                     sw.bay_ix, sw.bay_iy, _ = bay_choices[sel_sw_bay]
-                    sw.full_bay = st.checkbox("✍️ Chiếm trọn ô lưới trục", value=bool(sw.full_bay), disabled=not sw.enabled, key=f"sw_full_{ver}_{p1_sw_rev}")
+                    sw.full_bay = st.checkbox("✍️ Chiếm trọn ô lưới trục", value=bool(sw.full_bay), disabled=not sw.enabled, key=f"sw_full_{ver}_{p1_sw_rev}", help="Bật nếu ô thang bộ phủ hết kích thước ô lưới; tắt để nhập chính xác kích thước lỗ thang nhỏ hơn ô lưới.")
                 with sc2:
-                    sw.span_direction = st.radio("✍️ Phương vế thang:", ["Y", "X"], index=0 if str(sw.span_direction).upper() != "X" else 1, horizontal=True, format_func=lambda d: "Dọc Y" if d == "Y" else "Ngang X", disabled=not sw.enabled, key=f"sw_dir_{ver}_{p1_sw_rev}")
+                    sw.span_direction = st.radio("✍️ Phương vế thang:", ["Y", "X"], index=0 if str(sw.span_direction).upper() != "X" else 1, horizontal=True, format_func=lambda d: "Dọc Y" if d == "Y" else "Ngang X", disabled=not sw.enabled, key=f"sw_dir_{ver}_{p1_sw_rev}", help="Hướng chạy của bản thang nghiêng (song song X hoặc song song Y) — quyết định cặp dầm đỡ vế thang và vị trí dầm chiếu nghỉ.")
                     n_st = len(info.stories)
                     st_r1, st_r2 = st.columns(2, gap="small")
-                    sw.start_story_index = st_r1.selectbox("Từ tầng:", range(n_st), index=min(int(sw.start_story_index), n_st - 1), format_func=lambda i: info.stories[i].name, disabled=not sw.enabled, key=f"sw_st0_{ver}_{p1_sw_rev}")
+                    sw.start_story_index = st_r1.selectbox("Từ tầng:", range(n_st), index=min(int(sw.start_story_index), n_st - 1), format_func=lambda i: info.stories[i].name, disabled=not sw.enabled, key=f"sw_st0_{ver}_{p1_sw_rev}", help="Tầng bắt đầu có vế cầu thang bộ đi lên (thường là Tầng 1 hoặc tầng hầm nếu đi từ hầm).")
                     end_opts = list(range(sw.start_story_index, n_st))
                     cur_end = max(sw.start_story_index, min(int(sw.end_story_index), n_st - 1))
-                    sw.end_story_index = st_r2.selectbox("Đến tầng:", end_opts, index=end_opts.index(cur_end), format_func=lambda i: info.stories[i].name, disabled=not sw.enabled, key=f"sw_st1_{ver}_{p1_sw_rev}")
+                    sw.end_story_index = st_r2.selectbox("Đến tầng:", end_opts, index=end_opts.index(cur_end), format_func=lambda i: info.stories[i].name, disabled=not sw.enabled, key=f"sw_st1_{ver}_{p1_sw_rev}", help="Tầng cao nhất có lỗ mở cầu thang bộ (ví dụ tầng áp mái hoặc sân thượng có tum).")
 
                 bay_lx = info.grid.x_spans_m[sw.bay_ix]
                 bay_ly = info.grid.y_spans_m[sw.bay_iy]
                 if sw.enabled and not sw.full_bay:
                     sd1, sd2, sd3 = st.columns(3, gap="small")
-                    sw.width_m = sd1.number_input(f"Rộng X (≤{bay_lx:.1f})", 0.8, max(0.9, float(bay_lx)), min(max(0.8, float(sw.width_m)), float(bay_lx)), 0.1, key=f"sw_w_{ver}_{p1_sw_rev}")
-                    sw.length_m = sd2.number_input(f"Dài Y (≤{bay_ly:.1f})", 0.8, max(0.9, float(bay_ly)), min(max(0.8, float(sw.length_m)), float(bay_ly)), 0.1, key=f"sw_l_{ver}_{p1_sw_rev}")
+                    sw.width_m = sd1.number_input(f"Rộng X (≤{bay_lx:.1f})", 0.8, max(0.9, float(bay_lx)), min(max(0.8, float(sw.width_m)), float(bay_lx)), 0.1, key=f"sw_w_{ver}_{p1_sw_rev}", help="Chiều rộng lọt lòng lỗ cầu thang theo phương X (m), không vượt quá nhịp ô lưới đang chọn.")
+                    sw.length_m = sd2.number_input(f"Dài Y (≤{bay_ly:.1f})", 0.8, max(0.9, float(bay_ly)), min(max(0.8, float(sw.length_m)), float(bay_ly)), 0.1, key=f"sw_l_{ver}_{p1_sw_rev}", help="Chiều dài lọt lòng lỗ cầu thang theo phương Y (m), không vượt quá nhịp ô lưới đang chọn.")
                     anc_idx = STAIR_ANCHORS.index(sw.anchor) if sw.anchor in STAIR_ANCHORS else 0
-                    sw.anchor = sd3.selectbox("Neo về phía:", STAIR_ANCHORS, index=anc_idx, key=f"sw_anc_{ver}_{p1_sw_rev}")
+                    sw.anchor = sd3.selectbox("Neo về phía:", STAIR_ANCHORS, index=anc_idx, key=f"sw_anc_{ver}_{p1_sw_rev}", help="Chọn góc/mép ô lưới mà ô thang bộ áp sát vào để định vị chính xác trên bản vẽ mặt bằng CAD và 3D.")
 
                 sg1, sg2, sg3 = st.columns(3, gap="small")
                 with sg1:
-                    sw.num_steps = int(st.number_input("✍️ Số bậc/tầng", 13, 31, int(sw.num_steps), 2, disabled=not sw.enabled, key=f"sw_ns_{ver}_{p1_sw_rev}"))
-                    sw.flight_width_m = float(st.number_input("✍️ Rộng 1 vế (m)", 0.8, 1.8, float(sw.flight_width_m), 0.05, disabled=not sw.enabled, key=f"sw_fw_{ver}_{p1_sw_rev}"))
+                    sw.num_steps = int(st.number_input("✍️ Số bậc/tầng", 13, 31, int(sw.num_steps), 2, disabled=not sw.enabled, key=f"sw_ns_{ver}_{p1_sw_rev}", help="Tổng số bậc thang cho 1 tầng (nhà phố thường chọn 21 hoặc 25 bậc theo quy tắc Sinh–Lão–Bệnh–Tử, chiều cao bậc 150–175 mm)."))
+                    sw.flight_width_m = float(st.number_input("✍️ Rộng 1 vế (m)", 0.8, 1.8, float(sw.flight_width_m), 0.05, disabled=not sw.enabled, key=f"sw_fw_{ver}_{p1_sw_rev}", help="Bề rộng thông thủy 1 vế thang (m); nhà ở dân dụng thường chọn 0.90–1.20 m theo QCVN 06 / TCVN 13967."))
                 with sg2:
-                    sw.tread_mm = float(st.number_input("✍️ Mặt bậc (mm)", 220, 320, int(sw.tread_mm), 10, disabled=not sw.enabled, key=f"sw_tr_{ver}_{p1_sw_rev}"))
-                    sw.landing_width_m = float(st.number_input("✍️ Chiếu nghỉ (m)", 0.9, 2.2, min(2.2, max(0.9, float(sw.landing_width_m))), 0.05, disabled=(not sw.enabled or no_dcn_p1), key=f"sw_lw_{ver}_{p1_sw_rev}"))
+                    sw.tread_mm = float(st.number_input("✍️ Mặt bậc (mm)", 220, 320, int(sw.tread_mm), 10, disabled=not sw.enabled, key=f"sw_tr_{ver}_{p1_sw_rev}", help="Chiều rộng mặt bậc b (mm); tiêu chuẩn nhân trắc học nhà ở chọn 250–280 mm."))
+                    sw.landing_width_m = float(st.number_input("✍️ Chiếu nghỉ (m)", 0.9, 2.2, min(2.2, max(0.9, float(sw.landing_width_m))), 0.05, disabled=(not sw.enabled or no_dcn_p1), key=f"sw_lw_{ver}_{p1_sw_rev}", help="Chiều rộng bản chiếu nghỉ (m), tối thiểu không nhỏ hơn bề rộng 1 vế thang (≥ 1.0–1.2 m)."))
                 with sg3:
-                    sw.waist_mm = int(st.number_input("✍️ Bản thang (mm)", 100, 220, min(220, max(100, int(sw.waist_mm))), 10, disabled=not sw.enabled, key=f"sw_hs_{ver}_{p1_sw_rev}"))
+                    sw.waist_mm = int(st.number_input("✍️ Bản thang (mm)", 100, 220, min(220, max(100, int(sw.waist_mm))), 10, disabled=not sw.enabled, key=f"sw_hs_{ver}_{p1_sw_rev}", help="Chiều dày bản thang nghiêng BTCT h_s (mm), sơ bộ chọn L_thang/25 ÷ L_thang/30 (thường 120–150 mm)."))
                     dcn_opts = [250, 300, 350, 400]
                     dcn_idx = dcn_opts.index(int(sw.landing_beam_h_mm)) if int(sw.landing_beam_h_mm) in dcn_opts else 1
-                    sw.landing_beam_h_mm = int(st.selectbox("✍️ Cao DCN (mm)", dcn_opts, index=dcn_idx, disabled=(not sw.enabled or no_dcn_p1), key=f"sw_dcnh_{ver}_{p1_sw_rev}"))
+                    sw.landing_beam_h_mm = int(st.selectbox("✍️ Cao DCN (mm)", dcn_opts, index=dcn_idx, disabled=(not sw.enabled or no_dcn_p1), key=f"sw_dcnh_{ver}_{p1_sw_rev}", help="Chiều cao dầm chiếu nghỉ (mm) đỡ bản chiếu nghỉ giữa tầng (thường chọn 200×300 hoặc 200×350 mm)."))
 
                 if sw.enabled and sw.stair_type_code == "2_ve_chu_L":
                     max_f1 = max(5, int(sw.num_steps) - 4)
                     cur_f1 = min(max_f1, max(4, int(getattr(sw, "flight1_steps", round(sw.num_steps * 0.55)))))
-                    sw.flight1_steps = int(st.slider("✍️ Số bậc Vế 1 (thang chữ L):", 4, max_f1, cur_f1, key=f"sw_f1_p1_{ver}_{p1_sw_rev}"))
+                    sw.flight1_steps = int(st.slider("✍️ Số bậc Vế 1 (thang chữ L):", 4, max_f1, cur_f1, key=f"sw_f1_p1_{ver}_{p1_sw_rev}", help="Phân bổ số bậc cho Vế 1 của thang chữ L; số bậc Vế 2 sẽ tự tính bằng Tổng bậc trừ Vế 1."))
                 elif sw.enabled and sw.stair_type_code == "3_ve_chu_U":
                     max_mf = max(3, min(8, int(sw.num_steps) - 8))
                     cur_mf = min(max_mf, max(2, int(getattr(sw, "middle_flight_steps", 3))))
-                    sw.middle_flight_steps = int(st.slider("✍️ Số bậc Vế giữa (thang 3 vế):", 2, max_mf, cur_mf, key=f"sw_mf_p1_{ver}_{p1_sw_rev}"))
+                    sw.middle_flight_steps = int(st.slider("✍️ Số bậc Vế giữa (thang 3 vế):", 2, max_mf, cur_mf, key=f"sw_mf_p1_{ver}_{p1_sw_rev}", help="Số bậc nằm ở đoạn giữa của cầu thang 3 vế (chữ U có vế giữa, thường dùng khi lồng thang máy ở lõi giữa)."))
 
                 # --- MODULE P2.1: THANG MÁY GIA ĐÌNH (HỐ PIT + GIẾNG THANG + DẦM ĐỈNH) ---
                 ev = info.elevator
@@ -971,12 +971,12 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     int(ev.start_story_index), int(ev.end_story_index),
                 )
                 with st.expander("🛗 Tích hợp Thang máy gia đình (Hố pit + Giếng thang + Dầm đỉnh móc treo)", expanded=bool(ev.enabled)):
-                    ev.enabled = st.checkbox("✍️ Có bố trí Thang máy gia đình", value=bool(ev.enabled), key=f"ev_en_{ver}_{p1_sw_rev}")
+                    ev.enabled = st.checkbox("✍️ Có bố trí Thang máy gia đình", value=bool(ev.enabled), key=f"ev_en_{ver}_{p1_sw_rev}", help="Bật nếu công trình có thang máy gia đình để tự động tính hố pit, dầm đỉnh móc treo, tải trọng thang máy và BOQ/BBS.")
                     if ev.enabled:
                         ec1, ec2, ec3 = st.columns(3, gap="small")
                         cap_opts = [300, 350, 450, 630]
                         cap_idx = cap_opts.index(int(ev.capacity_kg)) if int(ev.capacity_kg) in cap_opts else 2
-                        ev.capacity_kg = int(ec1.selectbox("✍️ Tải trọng (kg)", cap_opts, index=cap_idx, key=f"ev_cap_{ver}_{p1_sw_rev}"))
+                        ev.capacity_kg = int(ec1.selectbox("✍️ Tải trọng (kg)", cap_opts, index=cap_idx, key=f"ev_cap_{ver}_{p1_sw_rev}", help="Tải trọng định mức cabin thang máy gia đình (350–630 kg tương ứng 4–8 người), quyết định lực hãm phanh bảo hiểm hố pit & dầm đỉnh."))
                         sh_opts = ["khung_btct", "vach_btct"]
                         sh_idx = sh_opts.index(ev.shaft_type) if ev.shaft_type in sh_opts else 0
                         ev.shaft_type = ec2.selectbox(
@@ -984,22 +984,22 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             sh_opts,
                             index=sh_idx,
                             format_func=lambda k: "Khung cột + dầm giằng" if k == "khung_btct" else "Vách BTCT liền khối",
-                            key=f"ev_sht_{ver}_{p1_sw_rev}",
+                            key=f"ev_sht_{ver}_{p1_sw_rev}", help="Chọn khung 4 cột + dầm giằng BTCT (nhà 3–5 tầng) hoặc lõi vách BTCT liền khối (tăng độ cứng ngang trong FEM 3D)."
                         )
-                        ev.inside_stair_u3 = ec3.checkbox("✍️ Lồng tâm thang bộ", value=bool(ev.inside_stair_u3 and sw.enabled), disabled=not sw.enabled, key=f"ev_u3_{ver}_{p1_sw_rev}")
+                        ev.inside_stair_u3 = ec3.checkbox("✍️ Lồng tâm thang bộ", value=bool(ev.inside_stair_u3 and sw.enabled), disabled=not sw.enabled, key=f"ev_u3_{ver}_{p1_sw_rev}", help="Bật nếu giếng thang máy nằm gọn trong lõi giữa của cầu thang bộ 3 vế.")
                         ec4, ec5, ec6 = st.columns(3, gap="small")
-                        ev.shaft_w_m = float(ec4.number_input("✍️ Rộng giếng X (m)", 1.1, 2.8, float(ev.shaft_w_m), 0.1, key=f"ev_w_{ver}_{p1_sw_rev}"))
-                        ev.shaft_l_m = float(ec5.number_input("✍️ Dài giếng Y (m)", 1.1, 2.8, float(ev.shaft_l_m), 0.1, key=f"ev_l_{ver}_{p1_sw_rev}"))
-                        ev.pit_depth_m = float(ec6.number_input("✍️ Sâu hố pit (m)", 0.6, 2.0, float(ev.pit_depth_m), 0.1, key=f"ev_pit_{ver}_{p1_sw_rev}"))
+                        ev.shaft_w_m = float(ec4.number_input("✍️ Rộng giếng X (m)", 1.1, 2.8, float(ev.shaft_w_m), 0.1, key=f"ev_w_{ver}_{p1_sw_rev}", help="Kích thước lọt lòng giếng thang máy theo phương X (m), phổ biến 1.4–1.8 m cho thang gia đình."))
+                        ev.shaft_l_m = float(ec5.number_input("✍️ Dài giếng Y (m)", 1.1, 2.8, float(ev.shaft_l_m), 0.1, key=f"ev_l_{ver}_{p1_sw_rev}", help="Kích thước lọt lòng giếng thang máy theo phương Y (m), phổ biến 1.5–1.9 m."))
+                        ev.pit_depth_m = float(ec6.number_input("✍️ Sâu hố pit (m)", 0.6, 2.0, float(ev.pit_depth_m), 0.1, key=f"ev_pit_{ver}_{p1_sw_rev}", help="Chiều sâu hố pit thang máy tính từ cốt sàn dừng thấp nhất (m); thang gia đình thường sâu 0.8–1.4 m."))
                         ec7, ec8, ec9 = st.columns(3, gap="small")
-                        ev.pit_wall_mm = int(ec7.selectbox("✍️ Dày vách pit (mm)", [150, 200, 250], index=[150, 200, 250].index(int(ev.pit_wall_mm)) if int(ev.pit_wall_mm) in [150, 200, 250] else 1, key=f"ev_pw_{ver}_{p1_sw_rev}"))
-                        ev.pit_slab_mm = int(ec8.selectbox("✍️ Dày đáy pit (mm)", [200, 250, 300], index=[200, 250, 300].index(int(ev.pit_slab_mm)) if int(ev.pit_slab_mm) in [200, 250, 300] else 1, key=f"ev_ps_{ver}_{p1_sw_rev}"))
-                        ev.overhead_beam_h_mm = int(ec9.selectbox("✍️ Cao dầm đỉnh (mm)", [300, 350, 400, 450], index=[300, 350, 400, 450].index(int(ev.overhead_beam_h_mm)) if int(ev.overhead_beam_h_mm) in [300, 350, 400, 450] else 1, key=f"ev_ohh_{ver}_{p1_sw_rev}"))
+                        ev.pit_wall_mm = int(ec7.selectbox("✍️ Dày vách pit (mm)", [150, 200, 250], index=[150, 200, 250].index(int(ev.pit_wall_mm)) if int(ev.pit_wall_mm) in [150, 200, 250] else 1, key=f"ev_pw_{ver}_{p1_sw_rev}", help="Chiều dày vách chắn đất BTCT tầng hầm (TCVN 5574:2018: thường chọn 200–300 mm để chống thấm và chịu uốn/cắt áp lực đất)."))
+                        ev.pit_slab_mm = int(ec8.selectbox("✍️ Dày đáy pit (mm)", [200, 250, 300], index=[200, 250, 300].index(int(ev.pit_slab_mm)) if int(ev.pit_slab_mm) in [200, 250, 300] else 1, key=f"ev_ps_{ver}_{p1_sw_rev}", help="Chiều dày bản đáy BTCT hố pit chịu xung lực hãm phanh & đẩy nổi nước ngầm (thường 250–300 mm)."))
+                        ev.overhead_beam_h_mm = int(ec9.selectbox("✍️ Cao dầm đỉnh (mm)", [300, 350, 400, 450], index=[300, 350, 400, 450].index(int(ev.overhead_beam_h_mm)) if int(ev.overhead_beam_h_mm) in [300, 350, 400, 450] else 1, key=f"ev_ohh_{ver}_{p1_sw_rev}", help="Chiều cao tiết diện dầm (mm), sơ bộ theo TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp đối với dầm chính."))
                         ev.start_story_index = 0
                         ev.end_story_index = max(0, len(info.stories) - 1)
                         if not (ev.inside_stair_u3 and sw.enabled):
                             cur_ev_bay = next((i for i, (ix, iy, _) in enumerate(bay_choices) if ix == ev.bay_ix and iy == ev.bay_iy), 0)
-                            sel_ev_bay = st.selectbox("✍️ Ô lưới đặt giếng thang máy:", range(len(bay_choices)), index=cur_ev_bay, format_func=lambda i: bay_choices[i][2], key=f"ev_bay_{ver}_{p1_sw_rev}")
+                            sel_ev_bay = st.selectbox("✍️ Ô lưới đặt giếng thang máy:", range(len(bay_choices)), index=cur_ev_bay, format_func=lambda i: bay_choices[i][2], key=f"ev_bay_{ver}_{p1_sw_rev}", help="Chọn ô lưới trục chứa giếng thang máy khi không đặt lồng trong lòng cầu thang bộ.")
                             ev.bay_ix, ev.bay_iy, _ = bay_choices[sel_ev_bay]
                 ev_after = (
                     bool(ev.enabled), int(ev.capacity_kg), str(ev.shaft_type), bool(ev.inside_stair_u3),
@@ -1516,7 +1516,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     exp1, exp2 = st.columns(2, gap="small")
     with exp1:
         with st.expander("🗺️ Xem song song Mặt bằng CAD tất cả các tầng", expanded=False):
-            if st.toggle("👁️ Tải song song tất cả các tầng", value=False, key=f"tgl_all_plans_{ver}"):
+            if st.toggle("👁️ Tải song song tất cả các tầng", value=False, key=f"tgl_all_plans_{ver}", help="Bật để dựng sẵn mặt bằng CAD của tất cả các tầng cùng lúc; tắt để chỉ dựng tầng đang chọn giúp thao tác nhanh mượt hơn."):
                 for row_start in range(0, len(info.stories), 2):
                     gcols = st.columns(2)
                     for off in range(2):

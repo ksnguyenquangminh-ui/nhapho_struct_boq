@@ -121,14 +121,14 @@ def render_unified_rebar_tab(
             12.0,
             float(STANDARD_BAR_LENGTH_M),
             0.1,
-            key=f"uni_cut_len_{ver}",
+            key=f"uni_cut_len_{ver}", help="Chiều dài thương mại tiêu chuẩn của thép cây tại Việt Nam (mặc định 11.7 m cho thép Hòa Phát, Việt Nhật, Pomina...)."
         )
     with p2:
-        kerf_mm = st.number_input("✍️ Mạch cắt (mm)", 0, 15, 5, 1, key=f"uni_cut_kerf_{ver}")
+        kerf_mm = st.number_input("✍️ Mạch cắt (mm)", 0, 15, 5, 1, key=f"uni_cut_kerf_{ver}", help="Chiều rộng hao hụt cho mỗi nhát cắt lưỡi cưa/máy cắt sắt (mm), thường lấy 2–4 mm.")
     with p3:
-        lap_mult = st.selectbox("✍️ Nối chồng (×d)", [35, 40, 45, 50], index=1, key=f"uni_cut_lap_{ver}")
+        lap_mult = st.selectbox("✍️ Nối chồng (×d)", [35, 40, 45, 50], index=1, key=f"uni_cut_lap_{ver}", help="Chiều dài nối chồng thép cây theo TCVN 5574:2018 §10.3.3 (vùng nén ~30d, vùng kéo ~40d–45d).")
     with p4:
-        reus_min = st.number_input("✍️ Đề-xê tái dùng (m)", 0.5, 3.0, 1.0, 0.1, key=f"uni_cut_reus_{ver}")
+        reus_min = st.number_input("✍️ Đề-xê tái dùng (m)", 0.5, 3.0, 1.0, 0.1, key=f"uni_cut_reus_{ver}", help="Ngưỡng chiều dài đoạn thép thừa tối thiểu (m) có thể tận dụng lại làm thép râu/thép cấu tạo thay vì tính vào phế liệu.")
 
     cut_res = cached_rebar_cutting(
         items,
@@ -212,13 +212,13 @@ def render_unified_rebar_tab(
         f3 = None
 
     with f1:
-        sel_groups = st.multiselect("✍️ Nhóm cấu kiện:", groups, default=groups, key=f"uni_bbs_grp_{ver}")
+        sel_groups = st.multiselect("✍️ Nhóm cấu kiện:", groups, default=groups, key=f"uni_bbs_grp_{ver}", help="Lọc bảng thống kê cốt thép (BBS) theo nhóm cấu kiện (Móng, Đà kiềng, Cột, Dầm, Sàn, Cầu thang, Tầng hầm).")
     with f2:
-        sel_diams = st.multiselect("✍️ Đường kính:", diams, default=diams, key=f"uni_bbs_diam_{ver}")
+        sel_diams = st.multiselect("✍️ Đường kính:", diams, default=diams, key=f"uni_bbs_diam_{ver}", help="Lọc bảng thống kê thép theo đường kính danh nghĩa (Ø6 đến Ø25).")
     if f3 is not None and story_col is not None:
         stories_opt = list(dict.fromkeys(df_all[story_col].astype(str).tolist()))
         with f3:
-            sel_stories = st.multiselect("✍️ Tầng:", stories_opt, default=stories_opt, key=f"uni_bbs_st_{ver}")
+            sel_stories = st.multiselect("✍️ Tầng:", stories_opt, default=stories_opt, key=f"uni_bbs_st_{ver}", help="Lọc dữ liệu theo tầng công trình.")
     else:
         sel_stories = None
     with f4:
@@ -226,11 +226,11 @@ def render_unified_rebar_tab(
             "🔎 Tìm nhanh mã CK / số hiệu:",
             value="",
             placeholder="VD: DC-B, C1-B, SH1...",
-            key=f"uni_bbs_q_{ver}",
+            key=f"uni_bbs_q_{ver}", help="Nhập từ khóa mã cấu kiện hoặc số hiệu thanh (ví dụ DC1, C1, M1, SH-05) để lọc nhanh trong bảng BBS."
         ).strip().lower()
 
     if len(sources) > 1:
-        sel_srcs = st.multiselect("✍️ Nguồn chọn thép:", sources, default=sources, key=f"uni_bbs_src_{ver}")
+        sel_srcs = st.multiselect("✍️ Nguồn chọn thép:", sources, default=sources, key=f"uni_bbs_src_{ver}", help="Lọc giữa các cấu kiện dùng thép hệ thống tự tính và cấu kiện kỹ sư tự chọn/ghi đè.")
     else:
         sel_srcs = sources
 
@@ -290,10 +290,10 @@ def render_unified_rebar_tab(
     )
     cp1, cp2 = st.columns([1.4, 1.0], gap="small")
     with cp1:
-        sel_d = st.selectbox("✍️ Chọn đường kính xem sơ đồ cắt trực quan:", avail_d, key=f"uni_cut_sel_d_{ver}")
+        sel_d = st.selectbox("✍️ Chọn đường kính xem sơ đồ cắt trực quan:", avail_d, key=f"uni_cut_sel_d_{ver}", help="Chọn 1 đường kính thép thanh (Ø12–Ø25) để xem sơ đồ tối ưu cắt từng cây 11.7m.")
     with cp2:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        show_all_pat = st.checkbox("✍️ Hiện bảng cắt cho tất cả đường kính", value=False, key=f"uni_cut_all_pat_{ver}")
+        show_all_pat = st.checkbox("✍️ Hiện bảng cắt cho tất cả đường kính", value=False, key=f"uni_cut_all_pat_{ver}", help="Bật để liệt kê bảng tổ hợp phương án cắt 11.7m của đồng loạt mọi đường kính trong công trình.")
 
     dark_bg = bool(st.session_state.get("plan_dark_bg", False))
     fig = plot_cutting_patterns_chart(

@@ -399,8 +399,9 @@ def _design_column_two_directions(c_env: Any, info: ProjectInfo, psi_val: float)
     if n_min_env < n_max - 1e-3 and (mx_max > 1e-3 or my_max > 1e-3 or m_c_nmin > 1e-3):
         mx_at_nmin = min(mx_max, max(m_c_nmin, 0.7 * mx_max)) if mx_max > 1e-3 else 0.0
         my_at_nmin = min(my_max, max(m_c_nmin, 0.7 * my_max)) if my_max > 1e-3 else 0.0
-        triplets.append((max(1.0, n_min_env), mx_at_nmin, 0.7 * my_max))
-        triplets.append((max(1.0, n_min_env), 0.7 * mx_max, my_at_nmin))
+        n_min_use = n_min_env if n_min_env < -1e-3 else max(1.0, n_min_env)
+        triplets.append((n_min_use, mx_at_nmin, 0.7 * my_max))
+        triplets.append((n_min_use, 0.7 * mx_max, my_at_nmin))
 
     if triplets and any(mx > 1e-3 and my > 1e-3 for _, mx, my in triplets):
         b_mm = int(d_uni.get("b_mm", 200))
@@ -500,25 +501,48 @@ def _design_column_two_directions(c_env: Any, info: ProjectInfo, psi_val: float)
         )
         # Hệ số khuếch đại lực cắt cột ngắn k_V = 1.50 (do dầm chiếu nghỉ chia đôi nhịp cột làm tăng độ cứng cắt)
         _v_short_des = round(1.50 * _v_env, 2)
-        from config.materials import get_concrete as _get_conc_sc
+        from config.materials import get_concrete as _get_conc_sc, get_rebar as _get_reb_sc
+        from config.rebar_catalog import REBAR_CATALOG as _RC_SC
+        from core.design.beam_design import _calc_beam_shear_qu_kN as _calc_sc_qu_kN
+
         _conc_sc = _get_conc_sc(info.materials.concrete_grade)
-        _h0_sc = max(120.0, float(min(_b_sc, _h_sc)) - 40.0)
-        _q_lim_sc = round(0.30 * _conc_sc.Rb * float(max(_b_sc, _h_sc)) * _h0_sc / 1000.0, 1)
-        _d_stir_sc = 10 if (_v_short_des > 0.65 * _q_lim_sc or int(d_uni.get("rebar_diam_mm", 16) or 16) >= 22) else 8
+        _rstir_sc = _get_reb_sc(info.materials.stirrup_rebar_grade)
+        _b_sh = min(_b_sc, _h_sc)
+        _h_sh = max(_b_sc, _h_sc)
+        _h0_sc = max(120.0, float(_h_sh) - 40.0)
+        _q_crush_sc = round(0.30 * _conc_sc.Rb * float(_b_sh) * _h0_sc / 1000.0, 1)
+        _d_init_sc = 10 if (_v_short_des > 0.65 * _q_crush_sc or int(d_uni.get("rebar_diam_mm", 16) or 16) >= 22) else 8
+        _d_stir_sc = _d_init_sc
+        _qu_sc = 0.0
+        for _d_try in ([10] if _d_init_sc == 10 else [8, 10]):
+            _asw_sc = 2.0 * float(_RC_SC[_d_try].area_mm2)
+            _qsw_sc = (_rstir_sc.Rsw * _asw_sc) / 100.0
+            _qu_try = float(_calc_sc_qu_kN(_b_sh, _h0_sc, _conc_sc.Rbt, _qsw_sc))
+            _d_stir_sc = _d_try
+            _qu_sc = _qu_try
+            if _qu_try >= _v_short_des - 1e-4:
+                break
+        _q_cap_sc = round(min(_q_crush_sc, _qu_sc), 1)
         d_uni["short_column_stair"] = True
         d_uni["V_short_col_kN"] = _v_short_des
-        d_uni["Q_short_col_cap_kN"] = _q_lim_sc
+        d_uni["Q_short_col_cap_kN"] = _q_cap_sc
         d_uni["stirrup_label"] = f"Ø{_d_stir_sc}a100 (suốt chiều cao — cột ngắn chiếu nghỉ)"
-        if _v_short_des > _q_lim_sc + 1e-4:
+        if _v_short_des > _q_crush_sc + 1e-4:
             d_uni["overall_status"] = "KHÔNG ĐẠT"
             _sc_note = (
                 f"Cột ngắn chiếu nghỉ (H_ngắn/h={_slend_short:.1f}): "
-                f"1.5·V={_v_short_des:.1f} > 0.3·Rb·b·h0={_q_lim_sc:.1f} kN — tăng tiết diện cột"
+                f"1.5·V={_v_short_des:.1f} > 0.3·Rb·b·h0={_q_crush_sc:.1f} kN — tăng tiết diện cột"
+            )
+        elif _v_short_des > _qu_sc + 1e-4:
+            d_uni["overall_status"] = "KHÔNG ĐẠT"
+            _sc_note = (
+                f"Cột ngắn chiếu nghỉ (H_ngắn/h={_slend_short:.1f}): "
+                f"1.5·V={_v_short_des:.1f} > Qu(Ø{_d_stir_sc}a100)={_qu_sc:.1f} kN — tăng tiết diện cột"
             )
         else:
             _sc_note = (
                 f"Cột ngắn chiếu nghỉ cầu thang (H_ngắn/h={_slend_short:.1f}, "
-                f"1.5·V={_v_short_des:.1f} ≤ {_q_lim_sc:.1f} kN): đã thắt đai dày Ø{_d_stir_sc}a100 suốt thân cột"
+                f"1.5·V={_v_short_des:.1f} ≤ Qu={_q_cap_sc:.1f} kN): đã thắt đai dày Ø{_d_stir_sc}a100 suốt thân cột"
             )
         d_uni["note"] = f"{d_uni.get('note', '')}; {_sc_note}".strip("; ")
 

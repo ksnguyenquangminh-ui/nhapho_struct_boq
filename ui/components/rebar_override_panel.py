@@ -196,9 +196,9 @@ def render_slab_override_panel(info: ProjectInfo, results: ProjectResults, sel_i
                 st.markdown(f"**{zlbl}**")
                 c_d, c_s = st.columns(2, gap="small")
                 with c_d:
-                    d_sel = st.selectbox("Ø", d_opts, index=d_opts.index(d0), format_func=lambda x: f"Ø{x}", key=f"ov_s_d_{uid}_{zk}_{ver}_{rev}")
+                    d_sel = st.selectbox("Ø", d_opts, index=d_opts.index(d0), format_func=lambda x: f"Ø{x}", key=f"ov_s_d_{uid}_{zk}_{ver}_{rev}", help="Đường kính thanh cốt thép (mm) theo TCVN 5574:2018 (bản sàn thường dùng Ø8–Ø12).")
                 with c_s:
-                    s_sel = st.selectbox("a (mm)", s_opts, index=s_opts.index(s0), key=f"ov_s_s_{uid}_{zk}_{ver}_{rev}")
+                    s_sel = st.selectbox("a (mm)", s_opts, index=s_opts.index(s0), key=f"ov_s_s_{uid}_{zk}_{ver}_{rev}", help="Khoảng cách rải thanh thép sàn (mm); TCVN 5574:2018 khuyến nghị 100–200 mm (không quá 1.5·h và 200 mm cho thép chịu lực).")
                 chosen_zones[zk] = (int(d_sel), int(s_sel))
 
         b1, b2, b3 = st.columns([1.3, 1.4, 1.0], gap="small")
@@ -272,12 +272,12 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
                     st.markdown(f"**{zlbl}**")
                     r1a, r1b = st.columns(2, gap="small")
                     with r1a:
-                        mc_sel = st.number_input("SL chạy suốt", 2, 6, mc0, 1, key=f"ov_b_mc_{uid}_{zk}_{ver}_{rev}")
+                        mc_sel = st.number_input("SL chạy suốt", 2, 6, mc0, 1, key=f"ov_b_mc_{uid}_{zk}_{ver}_{rev}", help="Số thanh thép dọc chạy suốt toàn nhịp dầm (tối thiểu 2 thanh neo qua gối theo TCVN 5574:2018 §10.3).")
                     with r1b:
-                        md_sel = st.selectbox("Ø chạy suốt", md_opts, index=md_opts.index(md0), format_func=lambda x: f"Ø{x}", key=f"ov_b_md_{uid}_{zk}_{ver}_{rev}")
+                        md_sel = st.selectbox("Ø chạy suốt", md_opts, index=md_opts.index(md0), format_func=lambda x: f"Ø{x}", key=f"ov_b_md_{uid}_{zk}_{ver}_{rev}", help="Đường kính thép dọc chạy suốt dầm (mm); lưu ý cột biên mỏng 200 mm nên ưu tiên ≤ Ø16 để đảm bảo chiều dài neo.")
                     r2a, r2b = st.columns(2, gap="small")
                     with r2a:
-                        ac_sel = st.number_input("SL tăng cường", 0, 4, ac0, 1, key=f"ov_b_ac_{uid}_{zk}_{ver}_{rev}")
+                        ac_sel = st.number_input("SL tăng cường", 0, 4, ac0, 1, key=f"ov_b_ac_{uid}_{zk}_{ver}_{rev}", help="Số thanh thép tăng cường cục bộ tại gối (L/4) hoặc bụng nhịp (0.75L) bổ sung cùng thép chạy suốt.")
                     with r2b:
                         default_ad = ad0 if (ac_sel > 0 and ad0 > 0) else (md_sel if ac_sel > 0 else 0)
                         ad_opts2 = _ensure_opt(ad_opts, default_ad)
@@ -287,7 +287,7 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
                             index=ad_opts2.index(default_ad),
                             format_func=lambda x: "—" if x == 0 else f"Ø{x}",
                             disabled=(int(ac_sel) == 0),
-                            key=f"ov_b_ad_{uid}_{zk}_{ver}_{rev}",
+                            key=f"ov_b_ad_{uid}_{zk}_{ver}_{rev}", help="Đường kính thanh thép tăng cường dầm (mm); nên chênh lệch không quá 1–2 cấp so với thép chạy suốt."
                         )
                     chosen_flex[zk] = (int(mc_sel), int(md_sel), int(ac_sel), int(ad_sel) if int(ac_sel) > 0 else 0)
 
@@ -306,13 +306,13 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
         sm_opts = _ensure_opt(_STIR_SPACINGS_MID, sm0)
         leg_opts = _ensure_opt([2, 3, 4], nleg0)
         with st1:
-            sd_sel = st.selectbox("✍️ Đường kính đai", sd_opts, index=sd_opts.index(sd0), format_func=lambda x: f"Ø{x}", key=f"ov_b_sd_{uid}_{ver}_{rev}")
+            sd_sel = st.selectbox("✍️ Đường kính đai", sd_opts, index=sd_opts.index(sd0), format_func=lambda x: f"Ø{x}", key=f"ov_b_sd_{uid}_{ver}_{rev}", help="Đường kính cốt đai dầm (mm): thường dùng Ø6 cho h ≤ 400 mm, Ø8 cho h > 400 mm hoặc lực cắt/xoắn lớn.")
         with st2:
-            ss_sel = st.selectbox("✍️ Bước đai gối (mm)", ss_opts, index=ss_opts.index(ss0), key=f"ov_b_ss_{uid}_{ver}_{rev}")
+            ss_sel = st.selectbox("✍️ Bước đai gối (mm)", ss_opts, index=ss_opts.index(ss0), key=f"ov_b_ss_{uid}_{ver}_{rev}", help="Khoảng cách cốt đai vùng đầu dầm L/4 gần cột (mm); TCVN 5574:2018 quy định ≤ min(h/2, 150 mm), thường chọn 100–150 mm.")
         with st3:
-            sm_sel = st.selectbox("✍️ Bước đai nhịp (mm)", sm_opts, index=sm_opts.index(sm0), key=f"ov_b_sm_{uid}_{ver}_{rev}")
+            sm_sel = st.selectbox("✍️ Bước đai nhịp (mm)", sm_opts, index=sm_opts.index(sm0), key=f"ov_b_sm_{uid}_{ver}_{rev}", help="Khoảng cách cốt đai vùng giữa nhịp L/2 (mm); TCVN 5574:2018 quy định ≤ min(3h/4, 300 mm), thường chọn 150–200 mm.")
         with st4:
-            leg_sel = st.selectbox("✍️ Số nhánh đai", leg_opts, index=leg_opts.index(nleg0), key=f"ov_b_leg_{uid}_{ver}_{rev}")
+            leg_sel = st.selectbox("✍️ Số nhánh đai", leg_opts, index=leg_opts.index(nleg0), key=f"ov_b_leg_{uid}_{ver}_{rev}", help="Số nhánh cốt đai cắt qua tiết diện dầm (n=2 cho dầm b ≤ 350 mm; n=3–4 cho dầm rộng hoặc chịu cắt lớn).")
 
         is_cont_line = bool(sel_b.get("is_continuous", False)) and bool(sel_b.get("beam_line_id"))
         if is_cont_line:
@@ -469,15 +469,15 @@ def render_column_override_panel(info: ProjectInfo, results: ProjectResults, sel
 
         c1, c2, c3, c4, c5 = st.columns(5, gap="small")
         with c1:
-            cnt_sel = st.selectbox("✍️ Số thanh dọc", cnt_opts, index=cnt_opts.index(cnt0), key=f"ov_c_cnt_{uid}_{ver}_{rev}")
+            cnt_sel = st.selectbox("✍️ Số thanh dọc", cnt_opts, index=cnt_opts.index(cnt0), key=f"ov_c_cnt_{uid}_{ver}_{rev}", help="Tổng số thanh thép chủ đối xứng bố trí chu vi tiết diện cột (tối thiểu 4 thanh, hàm lượng μ trong 0.4%–4.0% theo TCVN 5574:2018).")
         with c2:
-            d_sel = st.selectbox("✍️ Đường kính dọc", d_opts, index=d_opts.index(d0), format_func=lambda x: f"Ø{x}", key=f"ov_c_d_{uid}_{ver}_{rev}")
+            d_sel = st.selectbox("✍️ Đường kính dọc", d_opts, index=d_opts.index(d0), format_func=lambda x: f"Ø{x}", key=f"ov_c_d_{uid}_{ver}_{rev}", help="Đường kính thép chủ cột (mm), tối thiểu Ø12 theo TCVN 5574:2018 (nhà phố phổ biến Ø16–Ø22).")
         with c3:
-            sd_sel = st.selectbox("✍️ Đai Ø", sd_opts, index=sd_opts.index(sd0), format_func=lambda x: f"Ø{x}", key=f"ov_c_sd_{uid}_{ver}_{rev}")
+            sd_sel = st.selectbox("✍️ Đai Ø", sd_opts, index=sd_opts.index(sd0), format_func=lambda x: f"Ø{x}", key=f"ov_c_sd_{uid}_{ver}_{rev}", help="Đường kính cốt đai cột (mm), tối thiểu ≥ max(6 mm, d_max/4) theo TCVN 5574:2018 §10.3.4.")
         with c4:
-            ss_sel = st.selectbox("✍️ Bước đai đầu (mm)", ss_opts, index=ss_opts.index(ss0), key=f"ov_c_ss_{uid}_{ver}_{rev}")
+            ss_sel = st.selectbox("✍️ Bước đai đầu (mm)", ss_opts, index=ss_opts.index(ss0), key=f"ov_c_ss_{uid}_{ver}_{rev}", help="Bước đai vùng nối chồng/đầu cột H/6 (mm); thường chọn 100 mm (cột ngắn chiếu nghỉ bắt buộc a100 suốt thân).")
         with c5:
-            sm_sel = st.selectbox("✍️ Bước đai giữa (mm)", sm_opts, index=sm_opts.index(sm0), key=f"ov_c_sm_{uid}_{ver}_{rev}")
+            sm_sel = st.selectbox("✍️ Bước đai giữa (mm)", sm_opts, index=sm_opts.index(sm0), key=f"ov_c_sm_{uid}_{ver}_{rev}", help="Bước đai vùng giữa thân cột (mm); TCVN 5574:2018 quy định ≤ min(15·d_min, 500 mm), thường chọn 150–200 mm.")
 
         cfg_payload = {
             "rebar_count": int(cnt_sel),
@@ -566,20 +566,20 @@ def render_foundation_override_panel(info: ProjectInfo, results: ProjectResults,
 
         f1, f2, f3, f4 = st.columns(4, gap="small")
         with f1:
-            dx_sel = st.selectbox("✍️ Thép đáy X — Ø", dx_opts, index=dx_opts.index(dx0), format_func=lambda x: f"Ø{x}", key=f"ov_f_dx_{uid}_{ver}_{rev}")
+            dx_sel = st.selectbox("✍️ Thép đáy X — Ø", dx_opts, index=dx_opts.index(dx0), format_func=lambda x: f"Ø{x}", key=f"ov_f_dx_{uid}_{ver}_{rev}", help="Đường kính thanh thép lưới đáy móng phương X (mm), thường chọn Ø12–Ø16 theo TCVN 5574:2018.")
         with f2:
-            sx_sel = st.selectbox("✍️ Bước a_X (mm)", sx_opts, index=sx_opts.index(sx0), key=f"ov_f_sx_{uid}_{ver}_{rev}")
+            sx_sel = st.selectbox("✍️ Bước a_X (mm)", sx_opts, index=sx_opts.index(sx0), key=f"ov_f_sx_{uid}_{ver}_{rev}", help="Khoảng cách rải thép lưới đáy móng phương X (mm), thường chọn 100–200 mm.")
         with f3:
-            dy_sel = st.selectbox("✍️ Thép đáy Y — Ø", dy_opts, index=dy_opts.index(dy0), format_func=lambda x: f"Ø{x}", key=f"ov_f_dy_{uid}_{ver}_{rev}")
+            dy_sel = st.selectbox("✍️ Thép đáy Y — Ø", dy_opts, index=dy_opts.index(dy0), format_func=lambda x: f"Ø{x}", key=f"ov_f_dy_{uid}_{ver}_{rev}", help="Đường kính thanh thép lưới đáy móng phương Y (mm), thường chọn Ø12–Ø16.")
         with f4:
-            sy_sel = st.selectbox("✍️ Bước a_Y (mm)", sy_opts, index=sy_opts.index(sy0), key=f"ov_f_sy_{uid}_{ver}_{rev}")
+            sy_sel = st.selectbox("✍️ Bước a_Y (mm)", sy_opts, index=sy_opts.index(sy0), key=f"ov_f_sy_{uid}_{ver}_{rev}", help="Khoảng cách rải thép lưới đáy móng phương Y (mm), thường chọn 100–200 mm.")
 
         extra_bm_sel = None
         if r.get("foundation_type") == "Móng băng" or r.get("extra_beam_rebar"):
             extra_bm_sel = st.text_input(
                 "✍️ Thép dọc & đai Dầm móng băng (tùy chỉnh ghi chú)",
                 value=str(r.get("extra_beam_rebar", "")),
-                key=f"ov_f_ex_{uid}_{ver}_{rev}",
+                key=f"ov_f_ex_{uid}_{ver}_{rev}", help="Ghi chú tùy chỉnh bố trí thép dọc trên/dưới và đai cho sườn dầm móng băng (cập nhật vào thuyết minh)."
             )
 
         cfg_payload = {
@@ -666,22 +666,22 @@ def render_stair_override_panel(info: ProjectInfo, results: ProjectResults, r: D
             a, b = st.columns(2, gap="small")
             bd_opts = _ensure_opt(SLAB_BAR_DIAMS, bd0)
             bs_opts = _ensure_opt(STANDARD_SPACINGS_MM, bs0)
-            bd_sel = a.selectbox("Ø dưới", bd_opts, index=bd_opts.index(bd0), format_func=lambda x: f"Ø{x}", key=f"ov_st_bd_{ver}_{rev}")
-            bs_sel = b.selectbox("a dưới", bs_opts, index=bs_opts.index(bs0), key=f"ov_st_bs_{ver}_{rev}")
+            bd_sel = a.selectbox("Ø dưới", bd_opts, index=bd_opts.index(bd0), format_func=lambda x: f"Ø{x}", key=f"ov_st_bd_{ver}_{rev}", help="Đường kính thép chịu kéo lớp dưới bản thang nghiêng (mm), thường chọn Ø10–Ø12.")
+            bs_sel = b.selectbox("a dưới", bs_opts, index=bs_opts.index(bs0), key=f"ov_st_bs_{ver}_{rev}", help="Khoảng cách rải thép lớp dưới bản thang (mm), thường chọn 100–150 mm.")
         with sc2:
             st.markdown("**Thép mũ gối chiếu nghỉ**")
             a, b = st.columns(2, gap="small")
             td_opts = _ensure_opt(SLAB_BAR_DIAMS, td0)
             ts_opts = _ensure_opt(STANDARD_SPACINGS_MM, ts0)
-            td_sel = a.selectbox("Ø mũ", td_opts, index=td_opts.index(td0), format_func=lambda x: f"Ø{x}", key=f"ov_st_td_{ver}_{rev}")
-            ts_sel = b.selectbox("a mũ", ts_opts, index=ts_opts.index(ts0), key=f"ov_st_ts_{ver}_{rev}")
+            td_sel = a.selectbox("Ø mũ", td_opts, index=td_opts.index(td0), format_func=lambda x: f"Ø{x}", key=f"ov_st_td_{ver}_{rev}", help="Đường kính thép mũ gối lớp trên bản thang (mm), thường chọn Ø10–Ø12.")
+            ts_sel = b.selectbox("a mũ", ts_opts, index=ts_opts.index(ts0), key=f"ov_st_ts_{ver}_{rev}", help="Khoảng cách rải thép mũ gối bản thang (mm), thường chọn 120–180 mm.")
         with sc3:
             st.markdown("**Thép phân bố ngang**")
             a, b = st.columns(2, gap="small")
             dd_opts = _ensure_opt([6, 8, 10, 12], dd0)
             ds_opts = _ensure_opt(STANDARD_SPACINGS_MM, ds0)
-            dd_sel = a.selectbox("Ø pb", dd_opts, index=dd_opts.index(dd0), format_func=lambda x: f"Ø{x}", key=f"ov_st_dd_{ver}_{rev}")
-            ds_sel = b.selectbox("a pb", ds_opts, index=ds_opts.index(ds0), key=f"ov_st_ds_{ver}_{rev}")
+            dd_sel = a.selectbox("Ø pb", dd_opts, index=dd_opts.index(dd0), format_func=lambda x: f"Ø{x}", key=f"ov_st_dd_{ver}_{rev}", help="Đường kính thép phân bố vuông góc phương chịu lực bản thang (mm), thường chọn Ø8–Ø10.")
+            ds_sel = b.selectbox("a pb", ds_opts, index=ds_opts.index(ds0), key=f"ov_st_ds_{ver}_{rev}", help="Khoảng cách rải thép phân bố bản thang (mm), thường chọn 180–200 mm.")
 
         sb1, sb2 = st.columns([1.6, 1.0], gap="small")
         with sb1:

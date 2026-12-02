@@ -222,7 +222,7 @@ def render_foundation_settlement_and_strap_panel(
         if len(results.foundation_results) >= 2 and st.checkbox(
             f"📋 Quét kiểm tra Lún & Độ lún lệch tương đối (ΔS/L ≤ 0.002) cho toàn bộ {len(results.foundation_results)} móng",
             value=False,
-            key=f"p4_fnd_settle_all_{ver}",
+            key=f"p4_fnd_settle_all_{ver}", help="Bật để chạy kiểm tra lún cộng tầng theo TCVN 9362:2012 và kiểm tra độ lún lệch tương đối ΔS/L ≤ 0.002 giữa các móng."
         ):
             all_s = [calc_foundation_settlement_tcvn9362(info, fr, s_allow_mm=80.0) for fr in results.foundation_results]
             s_max = max(x["S_total_mm"] for x in all_s)
@@ -276,7 +276,7 @@ def render_foundation_settlement_and_strap_panel(
                     tie_choices,
                     index=0,
                     label_visibility="collapsed",
-                    key=f"p4_settle_pick_gm_{fid}_{ver}",
+                    key=f"p4_settle_pick_gm_{fid}_{ver}", help="Chọn tiết diện nâng cấp cho hệ Giằng móng để áp dụng đồng bộ ngược về Bước 1."
                 )
                 r1c4.caption("Tăng chiều cao h_GM để tăng độ cứng chống lún lệch giữa các trục cột.")
 
@@ -288,7 +288,7 @@ def render_foundation_settlement_and_strap_panel(
                     dk_choices,
                     index=len(dk_choices) - 1,
                     label_visibility="collapsed",
-                    key=f"p4_settle_pick_dk_{fid}_{ver}",
+                    key=f"p4_settle_pick_dk_{fid}_{ver}", help="Chọn tiết diện nâng cấp cho hệ Đà kiềng / Dầm nắp hầm để áp dụng đồng bộ ngược về Bước 1."
                 )
                 r2c4.caption("Tùy chọn tăng thêm độ cứng hệ Đà kiềng cốt ±0.000 (hoặc chỉnh đáy móng/cọc ở Tab 5).")
 
@@ -359,7 +359,7 @@ def render_foundation_settlement_and_strap_panel(
                 max_value=1.20,
                 value=float(def_e),
                 step=0.05,
-                key=f"p4_strap_e_{fid}_{ver}",
+                key=f"p4_strap_e_{fid}_{ver}", help="Khoảng lệch tâm e (m) từ tim cột biên vào tâm đế móng sát ranh đất dùng tính mô-men lệch tâm M = N·e truyền vào giằng móng."
             )
         with i2:
             l_in = st.number_input(
@@ -368,12 +368,12 @@ def render_foundation_settlement_and_strap_panel(
                 max_value=8.0,
                 value=float(def_l_strap),
                 step=0.1,
-                key=f"p4_strap_l_{fid}_{ver}",
+                key=f"p4_strap_l_{fid}_{ver}", help="Khoảng cách L_đk (m) từ tim cột biên đến cột trục trong nối bởi thanh giằng móng cân bằng."
             )
         with i3:
-            b_in = st.selectbox("✍️ Rộng giằng móng b (mm)", _b_opts_s, index=_b_opts_s.index(int(_gm_b_def)), key=f"p4_strap_b_{fid}_{ver}")
+            b_in = st.selectbox("✍️ Rộng giằng móng b (mm)", _b_opts_s, index=_b_opts_s.index(int(_gm_b_def)), key=f"p4_strap_b_{fid}_{ver}", help="Bề rộng tiết diện dầm (mm), nhà phố thường chọn 200–250 mm (≥ 1/3·h và phù hợp bề dày tường/cột đỡ).")
         with i4:
-            h_in = st.selectbox("✍️ Cao giằng móng h (mm)", _h_opts_s, index=_h_opts_s.index(int(_gm_h_def)), key=f"p4_strap_h_{fid}_{ver}")
+            h_in = st.selectbox("✍️ Cao giằng móng h (mm)", _h_opts_s, index=_h_opts_s.index(int(_gm_h_def)), key=f"p4_strap_h_{fid}_{ver}", help="Chiều cao tiết diện dầm (mm), sơ bộ theo TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp đối với dầm chính.")
 
         if e_in <= 0.01:
             st.info("ℹ️ Độ lệch tâm `e = 0.00 m` (móng đặt đúng tâm). Tăng `e > 0` nếu cần kiểm tra dịch tâm móng tránh lấn ranh đất.")
@@ -441,7 +441,7 @@ def render_foundation_settlement_and_strap_panel(
                                 range(len(opt_labels)),
                                 format_func=lambda idx_o: opt_labels[idx_o],
                                 label_visibility="collapsed",
-                                key=f"p4_strap_up_pick_{fid}_{int(b_in)}_{int(h_in)}_{ver}",
+                                key=f"p4_strap_up_pick_{fid}_{int(b_in)}_{int(h_in)}_{ver}", help="Chọn tiết diện giằng móng đủ khả năng chịu uốn/cắt do móng biên lệch tâm ranh đất."
                             )
                             chosen_opt = up_opts[sel_opt_idx]
                             new_b_pick, new_h_pick = int(chosen_opt["b_mm"]), int(chosen_opt["h_mm"])
@@ -460,7 +460,7 @@ def render_foundation_settlement_and_strap_panel(
                             [x[0] for x in scope_opts],
                             format_func=lambda k: dict(scope_opts)[k],
                             label_visibility="collapsed",
-                            key=f"p4_strap_up_scope_{fid}_{ver}",
+                            key=f"p4_strap_up_scope_{fid}_{ver}", help="Chọn áp dụng tiết diện giằng móng mới cho riêng đoạn đang xét hay toàn bộ phương giằng móng tương ứng."
                         )
 
                     st.caption(

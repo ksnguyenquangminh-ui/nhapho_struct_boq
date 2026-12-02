@@ -345,7 +345,7 @@ def verify_global_equilibrium_all_combos(bundle, include_sls: bool = False) -> L
                 sum_fy_load += fy_p
                 sum_mo_load += xp * fy_p
 
-        # 3. Cộng toàn bộ phản lực tại các nút ngàm chân cột
+        # 3. Cộng toàn bộ phản lực tại các nút ngàm chân cột & gối lò xo vách hầm (nếu có)
         sum_rx = 0.0
         sum_ry = 0.0
         sum_mo_react = 0.0
@@ -354,6 +354,12 @@ def verify_global_equilibrium_all_combos(bundle, include_sls: bool = False) -> L
             sum_rx += rx
             sum_ry += ry
             sum_mo_react += n.x_m * ry - n.y_m * rx + mz
+        for nid, (rx_s, ry_s, mz_s) in (getattr(sol, "spring_reactions", None) or {}).items():
+            if nid in node_map:
+                n = node_map[nid]
+                sum_rx += rx_s
+                sum_ry += ry_s
+                sum_mo_react += n.x_m * ry_s - n.y_m * rx_s + mz_s
 
         err_fx = round(sum_fx_load + sum_rx, 3)
         err_fy = round(sum_fy_load + sum_ry, 3)

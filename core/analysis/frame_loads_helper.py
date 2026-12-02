@@ -44,6 +44,7 @@ class BeamEnvelope:
     active: bool = True
     M_left_pos_kNm: float = 0.0
     M_right_pos_kNm: float = 0.0
+    T_max_kNm: float = 0.0
 
 
 @dataclass

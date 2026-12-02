@@ -82,7 +82,19 @@ def _solve_symmetrical_as_one_face(
     Es_MPa: float,
     xi_R: float,
 ) -> Tuple[float, float, float, str, bool]:
-    """Giải diện tích cốt thép một phía As = As' (mm2) cho cặp nội lực (N, M)."""
+    """Giải diện tích cốt thép một phía As = As' (mm2) cho cặp nội lực (N, M), kể cả trường hợp kéo N < 0."""
+    if N_kN < -1e-3:
+        # Kéo lệch tâm theo TCVN 5574:2018 §8.1.2.3 (không xét uốn dọc: eta = 1.0)
+        N_t = abs(float(N_kN)) * 1000.0
+        M_Nmm = abs(float(M_kNm)) * 1e6
+        ea_mm = max(l0_mm / 600.0, h_mm / 30.0, 10.0)
+        e0_t = max(M_Nmm / N_t, ea_mm)
+        z_ss = max(50.0, h0_mm - a_mm)
+        lam_t = round(l0_mm / (0.288 * h_mm), 1)
+        as_face_t = (N_t * (e0_t + 0.5 * h_mm - a_mm)) / (max(Rs_MPa, 1.0) * z_ss)
+        case_t = "Kéo lệch tâm bé" if e0_t <= (0.5 * h_mm - a_mm) else "Kéo lệch tâm lớn"
+        return round(max(0.0, as_face_t), 1), lam_t, 1.0, case_t, True
+
     N_N = max(N_kN, 1.0) * 1000.0
     M_Nmm = abs(M_kNm) * 1e6
 
@@ -306,18 +318,20 @@ def design_column_biaxial(
     max_m_score = -1.0
 
     for n_val, mx_val, my_val in triplets_N_Mx_My:
-        n_pos = max(float(n_val), 1.0)
+        n_raw = float(n_val)
+        n_pos = max(n_raw, 1.0)
         mx = abs(float(mx_val))
         my = abs(float(my_val))
-        x1_ratio_x = (n_pos * 1000.0) / max(conc.Rb * b_mm * h0_x, 1.0)
-        x1_ratio_y = (n_pos * 1000.0) / max(conc.Rb * h_mm * h0_y, 1.0)
+        x1_ratio_x = (max(n_raw, 0.0) * 1000.0) / max(conc.Rb * b_mm * h0_x, 1.0)
+        x1_ratio_y = (max(n_raw, 0.0) * 1000.0) / max(conc.Rb * h_mm * h0_y, 1.0)
         m0_x = max(0.4, min(1.0, 1.0 - 0.6 * x1_ratio_x))
         m0_y = max(0.4, min(1.0, 1.0 - 0.6 * x1_ratio_y))
 
         m_eq_x = mx + m0_x * my * (h0_x / max(h0_y, 1.0))
         m_eq_y = my + m0_y * mx * (h0_y / max(h0_x, 1.0))
-        pairs_eq_x.append((n_pos, round(m_eq_x, 2)))
-        pairs_eq_y.append((n_pos, round(m_eq_y, 2)))
+        n_pass = n_raw if n_raw < -1e-3 else n_pos
+        pairs_eq_x.append((n_pass, round(m_eq_x, 2)))
+        pairs_eq_y.append((n_pass, round(m_eq_y, 2)))
 
         score = max(m_eq_x / max(h0_x, 1.0), m_eq_y / max(h0_y, 1.0))
         if score > max_m_score:

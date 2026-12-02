@@ -69,7 +69,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
                 "✍️ Lọc nhanh nhóm vật liệu:",
                 grp_opts,
                 horizontal=True,
-                key=f"p5_price_grp_filter_{ver}",
+                key=f"p5_price_grp_filter_{ver}", help="Lọc bảng đơn giá vật tư – nhân công theo từng nhóm (Bê tông, Cốt thép, Ván khuôn, Cọc ép, Đào đắp)."
             )
         with f_col2:
             st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
@@ -193,7 +193,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
     show_zero = st.checkbox(
         "Hiển thị cả các hạng mục có khối lượng = 0 (ví dụ Cọc ép khi chọn Móng đơn/băng)",
         value=False,
-        key=f"p5_show_zero_cost_{ver}",
+        key=f"p5_show_zero_cost_{ver}", help="Bật để hiện cả những công tác không phát sinh khối lượng ở phương án hiện tại (giúp đối chiếu danh mục định mức đầy đủ)."
     )
     visible_cost_rows = [
         (idx, r) for idx, r in enumerate(cost_now["rows"]) if show_zero or float(r["Khối lượng"] or 0.0) > 1e-6
@@ -327,7 +327,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
     def_pa_name = f"PA{len(saved_scenarios) + 1}: {info.soil.foundation_type} • {info.materials.concrete_grade}"
     sc1, sc2, sc3 = st.columns([1.8, 1.1, 0.8], gap="small")
     with sc1:
-        pa_name = st.text_input("✍️ Tên phương án cần lưu:", value=def_pa_name, key=f"p5_pa_name_{ver}_{len(saved_scenarios)}")
+        pa_name = st.text_input("✍️ Tên phương án cần lưu:", value=def_pa_name, key=f"p5_pa_name_{ver}_{len(saved_scenarios)}", help="Đặt tên ngắn gọn cho phương án kết cấu hiện tại (ví dụ: PA1 - Móng băng B25) để lưu và so sánh chi phí với phương án khác.")
     with sc2:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         if st.button("📌 Lưu phương án này", type="primary", width="stretch", key=f"p5_save_pa_{ver}"):

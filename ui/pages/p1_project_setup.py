@@ -340,13 +340,13 @@ def render() -> None:
         )
         pi1, pi2, pi3, pi4 = st.columns(4, gap="small")
         with pi1:
-            info.project_name = st.text_input("✍️ Tên công trình", value=info.project_name, key=f"t1_proj_name_{ver}")
+            info.project_name = st.text_input("✍️ Tên công trình", value=info.project_name, key=f"t1_proj_name_{ver}", help="Tên dự án hiển thị trên khung tên bản vẽ AutoCAD (.dxf), bìa thuyết minh Word/PDF và bảng BOQ Excel.")
         with pi2:
-            info.location = st.text_input("✍️ Địa điểm xây dựng", value=info.location, key=f"t1_proj_loc_{ver}")
+            info.location = st.text_input("✍️ Địa điểm xây dựng", value=info.location, key=f"t1_proj_loc_{ver}", help="Địa chỉ xây dựng công trình dùng ghi hồ sơ thuyết minh và đối chiếu phân vùng gió theo TCVN 2737:2023.")
         with pi3:
-            info.client_name = st.text_input("✍️ Chủ đầu tư", value=info.client_name, key=f"t1_proj_client_{ver}")
+            info.client_name = st.text_input("✍️ Chủ đầu tư", value=info.client_name, key=f"t1_proj_client_{ver}", help="Tên chủ đầu tư in trong khung tên bản vẽ và trang bìa thuyết minh thiết kế kết cấu.")
         with pi4:
-            info.engineer_name = st.text_input("✍️ Kỹ sư thiết kế", value=info.engineer_name, key=f"t1_proj_eng_{ver}")
+            info.engineer_name = st.text_input("✍️ Kỹ sư thiết kế", value=info.engineer_name, key=f"t1_proj_eng_{ver}", help="Họ tên kỹ sư chủ trì thiết kế kết cấu hiển thị ở khung tên bản vẽ và mục ký duyệt thuyết minh.")
 
         _render_project_standards_block(info)
 
@@ -374,7 +374,7 @@ def render() -> None:
                     max_value=7,
                     value=cur_n_stories,
                     step=1,
-                    key=f"p1_num_stories_{ver}_{cur_n_stories}",
+                    key=f"p1_num_stories_{ver}_{cur_n_stories}", help="Tổng số tầng nổi của nhà phố (1–7 tầng). Tự động tham gia phân cấp công trình theo TT 34/2026/TT-BXD và tính chiều cao đón gió."
                 )
                 if int(new_n_stories) != cur_n_stories:
                     _resize_stories_count(info, int(new_n_stories))
@@ -390,7 +390,7 @@ def render() -> None:
                     BUILDING_GRADE_OPTIONS,
                     index=BUILDING_GRADE_OPTIONS.index(cur_grade_opt),
                     format_func=lambda opt: f"Tự động ({auto_grade})" if opt == "Tự động theo quy mô" else opt,
-                    key=f"p1_bldg_grade_{ver}",
+                    key=f"p1_bldg_grade_{ver}", help="Phân cấp công trình theo Bảng 2 Phụ lục II — TT 34/2026/TT-BXD; quyết định hệ số tầm quan trọng γn và yêu cầu thẩm tra."
                 )
                 info.building_grade = chosen_grade
 
@@ -441,7 +441,7 @@ def render() -> None:
                     bm_en_new = st.checkbox(
                         "✍️ Công trình có Tầng hầm / Bán hầm BTCT (hiển thị ngay trên Cao độ mặt đứng & Lưới mặt bằng)",
                         value=bm_en_old,
-                        key=f"p1_proj_bm_enabled_{ver}",
+                        key=f"p1_proj_bm_enabled_{ver}", help="Bật khi công trình có bán hầm hoặc tầng hầm BTCT: tự chuyển Cổ móng (CM) thành Cột tầng hầm (CH), thêm sàn nắp hầm ±0.000 và lò xo cản ngang vách hầm."
                     )
                     if bm_en_new != bm_en_old:
                         bm_p1.enabled = bool(bm_en_new)
@@ -459,7 +459,7 @@ def render() -> None:
                                 bm_modes,
                                 index=bm_modes.index(bm_mode_cur),
                                 format_func=lambda m: "Bán hầm (nổi 1 phần)" if m == "ban_ham" else "Tầng hầm chìm hoàn toàn",
-                                key=f"p1_proj_bm_mode_{ver}",
+                                key=f"p1_proj_bm_mode_{ver}", help="Bán hầm: một phần nổi trên cốt vỉa hè (tính thêm tải gió phần nổi theo TCVN 2737:2023); Hầm chìm: chôn hoàn toàn dưới mặt đất tự nhiên."
                             )
                         with b2:
                             new_ch = float(
@@ -470,7 +470,7 @@ def render() -> None:
                                     value=float(bm_p1.clear_height_m or 2.4),
                                     step=0.1,
                                     format="%.2f",
-                                    key=f"p1_proj_bm_ch_{ver}",
+                                    key=f"p1_proj_bm_ch_{ver}", help="Chiều cao thông thủy tầng hầm từ mặt sàn đáy hầm đến đáy dầm/sàn nắp hầm (nhà phố gara thường chọn 2.2–2.6 m)."
                                 )
                             )
                         with b3:
@@ -488,7 +488,7 @@ def render() -> None:
                                     value=float(min(max(min_bur, def_bur), max(min_bur + 0.1, max_bur))),
                                     step=0.1,
                                     format="%.2f",
-                                    key=f"p1_proj_bm_bd_{ver}_{new_mode}",
+                                    key=f"p1_proj_bm_bd_{ver}_{new_mode}", help="Chiều sâu chôn đất từ mặt đất tự nhiên xung quanh xuống đáy bản sàn hầm (m) — quyết định áp lực ngang đất & lực đẩy nổi thủy tĩnh."
                                 )
                             )
 
@@ -499,7 +499,7 @@ def render() -> None:
                             if w_cur not in w_opts:
                                 w_cur = 250
                             new_tw = int(
-                                st.selectbox("✍️ Dày vách hầm (mm)", w_opts, index=w_opts.index(w_cur), key=f"p1_proj_bm_tw_{ver}")
+                                st.selectbox("✍️ Dày vách hầm (mm)", w_opts, index=w_opts.index(w_cur), key=f"p1_proj_bm_tw_{ver}", help="Chiều dày vách chắn đất BTCT tầng hầm (TCVN 5574:2018: thường chọn 200–300 mm để chống thấm và chịu uốn/cắt áp lực đất).")
                             )
                         with b5:
                             tb_opts = [250, 300, 350, 400, 450, 500]
@@ -507,13 +507,13 @@ def render() -> None:
                             if tb_cur not in tb_opts:
                                 tb_cur = 300
                             new_tb = int(
-                                st.selectbox("✍️ Dày bản đáy (mm)", tb_opts, index=tb_opts.index(tb_cur), key=f"p1_proj_bm_tb_{ver}")
+                                st.selectbox("✍️ Dày bản đáy (mm)", tb_opts, index=tb_opts.index(tb_cur), key=f"p1_proj_bm_tb_{ver}", help="Chiều dày bản đáy BTCT tầng hầm (thường 250–400 mm để chống thấm, chống chọc thủng chân cột và tăng trọng lượng chống đẩy nổi).")
                             )
                         with b6:
                             new_ramp = st.checkbox(
                                 "✍️ Có ram dốc xe xuống hầm",
                                 value=bool(bm_p1.has_ramp),
-                                key=f"p1_proj_bm_ramp_{ver}",
+                                key=f"p1_proj_bm_ramp_{ver}", help="Bật nếu có đường dốc xe xuống bán hầm/tầng hầm để tự động tính bê tông, ván khuôn, cốt thép ram dốc vào BOQ/BBS."
                             )
 
                         bm_changed = (
@@ -545,8 +545,8 @@ def render() -> None:
             x_default = "; ".join(str(v) for v in info.grid.x_spans_m)
             y_default = "; ".join(str(v) for v in info.grid.y_spans_m)
 
-            x_str = st.text_input("✍️ Các nhịp phương X — Mặt tiền (m)", value=x_default, key=f"grid_x_{ver}")
-            y_str = st.text_input("✍️ Các nhịp phương Y — Chiều sâu (m)", value=y_default, key=f"grid_y_{ver}")
+            x_str = st.text_input("✍️ Các nhịp phương X — Mặt tiền (m)", value=x_default, key=f"grid_x_{ver}", help="Bước nhịp các trục phương ngang mặt tiền (m), ngăn cách bằng dấu ';' (ví dụ 4.5 hoặc 4.0; 4.2).")
+            y_str = st.text_input("✍️ Các nhịp phương Y — Chiều sâu (m)", value=y_default, key=f"grid_y_{ver}", help="Bước nhịp các trục phương dọc chiều sâu nhà (m), ngăn cách bằng dấu ';' (thường 3.5–5.5 m để tối ưu dầm/sàn nhà phố).")
 
             new_x = _parse_spans(x_str, info.grid.x_spans_m)
             new_y = _parse_spans(y_str, info.grid.y_spans_m)
@@ -730,7 +730,7 @@ def render() -> None:
                     ["📐 Lưới mặt bằng", "📏 Lưới cao độ mặt đứng"],
                     index=0,
                     horizontal=True,
-                    key=f"master_grid_mode_{ver}",
+                    key=f"master_grid_mode_{ver}", help="Chuyển đổi xem Mặt bằng lưới trục X–Y hoặc Mặt đứng cao độ các tầng (gồm cả tầng hầm/bán hầm nếu bật)."
                 )
             with c_bg:
                 bg_opts = ["⬛ Nền Đen (AutoCAD)", "⬜ Nền Trắng"]
@@ -740,7 +740,7 @@ def render() -> None:
                     bg_opts,
                     index=bg_idx,
                     horizontal=True,
-                    key=f"plan_bg_t3_{ver}",
+                    key=f"plan_bg_t3_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù hợp in ấn thuyết minh."
                 )
                 st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
 
@@ -754,7 +754,7 @@ def render() -> None:
                     ["Trục Y — Chiều sâu (A, B, ...)", "Trục X — Mặt tiền (1, 2, ...)"],
                     index=0,
                     horizontal=True,
-                    key=f"master_grid_elev_dir_{ver}",
+                    key=f"master_grid_elev_dir_{ver}", help="Chọn hướng nhìn mặt đứng công trình dọc phương X (mặt tiền) hoặc phương Y (mặt bên)."
                 )
                 elev_dir = "X" if "Trục X" in elev_dir_lbl else "Y"
                 fig_grid = cached_plotly_figure(

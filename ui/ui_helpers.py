@@ -775,7 +775,7 @@ def render_lazy_tab_bar(options: List[str], key: str, default_index: int = 0) ->
             index=def_idx,
             horizontal=True,
             label_visibility="collapsed",
-            key=key,
+            key=key, help="Chuyển đổi nhanh giữa các tab con chức năng trong cùng trang làm việc."
         )
     )
     st.session_state[last_key] = chosen
@@ -886,7 +886,7 @@ def render_brand_and_theme_sidebar() -> None:
                 theme_keys,
                 index=theme_keys.index(cur_theme) if cur_theme in theme_keys else theme_keys.index(DEFAULT_THEME_KEY),
                 format_func=lambda k: THEME_PRESETS[k]["label"],
-                key="sel_ui_theme_full",
+                key="sel_ui_theme_full", help="Chọn 1 trong 8 chủ đề giao diện màu sáng/tối (mặc định Nguyễn Gia Dark) áp dụng toàn ứng dụng."
             )
             if chosen_theme != cur_theme:
                 st.session_state.ui_theme_mode = chosen_theme
@@ -895,7 +895,7 @@ def render_brand_and_theme_sidebar() -> None:
             st.session_state.ui_use_custom_accent = st.toggle(
                 "Tự phối màu nhấn (Accent)",
                 value=bool(st.session_state.ui_use_custom_accent),
-                key="tgl_ui_custom_accent",
+                key="tgl_ui_custom_accent", help="Bật để tùy chỉnh màu nhấn (Accent) riêng cho nút bấm và thanh trạng thái."
             )
             active_preset = THEME_PRESETS[st.session_state.ui_theme_mode]
             if st.session_state.ui_use_custom_accent:
@@ -928,12 +928,12 @@ def render_brand_and_theme_sidebar() -> None:
                 "Cỡ chữ hiển thị",
                 font_keys,
                 index=font_keys.index(cur_font) if cur_font in font_keys else 1,
-                key="sel_ui_font_scale",
+                key="sel_ui_font_scale", help="Điều chỉnh cỡ chữ giao diện cho phù hợp độ phân giải màn hình laptop hoặc màn hình lớn."
             )
             st.session_state.ui_compact_mode = st.toggle(
                 "Thu gọn lề (tối ưu màn hình laptop)",
                 value=bool(st.session_state.ui_compact_mode),
-                key="tgl_ui_compact",
+                key="tgl_ui_compact", help="Bật để thu gọn lề hai bên giúp mở rộng không gian hiển thị bảng số liệu và bản vẽ trên màn hình laptop."
             )
 
             if st.button("🔄 Khôi phục giao diện mặc định", width="stretch", key="btn_reset_ui_theme"):

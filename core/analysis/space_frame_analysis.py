@@ -862,19 +862,23 @@ def analyze_full_building_3d(
         ("ULS-1g", gamma_n, gamma_n, 0.0, 0.0, "HT_KE_GOI"),
     ]
     if include_wind:
+        # Chuẩn hóa tổ hợp tải trọng theo Điều 7.1 & Điều 5.1 TCVN 2737:2023 (đồng nhất 100% với Khung 2D):
+        # - ULS-2/3: Hoạt tải chủ đạo (psi_1 = 1.0) + Gió kết hợp (psi_2 = 0.9)
+        # - ULS-4/5: Gió chủ đạo (psi_1 = 1.0) + Hoạt tải kết hợp (psi_2 = 0.9)
+        # - ULS-6/7: Tĩnh tải có lợi 0.9 * TT_tc (tiêu chuẩn, không nhân gamma_f/gamma_n) + 1.0 * gamma_n * Gió
         combo_defs.extend([
-            ("ULS-2X", gamma_n, 0.9 * gamma_n, +0.9 * gamma_n, 0.0, None),
-            ("ULS-3X", gamma_n, 0.9 * gamma_n, -0.9 * gamma_n, 0.0, None),
-            ("ULS-2Y", gamma_n, 0.9 * gamma_n, 0.0, +0.9 * gamma_n, None),
-            ("ULS-3Y", gamma_n, 0.9 * gamma_n, 0.0, -0.9 * gamma_n, None),
-            ("ULS-4X", gamma_n, 0.0, +1.0 * gamma_n, 0.0, None),
-            ("ULS-5X", gamma_n, 0.0, -1.0 * gamma_n, 0.0, None),
-            ("ULS-4Y", gamma_n, 0.0, 0.0, +1.0 * gamma_n, None),
-            ("ULS-5Y", gamma_n, 0.0, 0.0, -1.0 * gamma_n, None),
-            ("ULS-6X", 0.9 * gamma_n, 0.0, +1.0 * gamma_n, 0.0, None),
-            ("ULS-7X", 0.9 * gamma_n, 0.0, -1.0 * gamma_n, 0.0, None),
-            ("ULS-6Y", 0.9 * gamma_n, 0.0, 0.0, +1.0 * gamma_n, None),
-            ("ULS-7Y", 0.9 * gamma_n, 0.0, 0.0, -1.0 * gamma_n, None),
+            ("ULS-2X", gamma_n, 1.0 * gamma_n, +0.9 * gamma_n, 0.0, None),
+            ("ULS-3X", gamma_n, 1.0 * gamma_n, -0.9 * gamma_n, 0.0, None),
+            ("ULS-2Y", gamma_n, 1.0 * gamma_n, 0.0, +0.9 * gamma_n, None),
+            ("ULS-3Y", gamma_n, 1.0 * gamma_n, 0.0, -0.9 * gamma_n, None),
+            ("ULS-4X", gamma_n, 0.9 * gamma_n, +1.0 * gamma_n, 0.0, None),
+            ("ULS-5X", gamma_n, 0.9 * gamma_n, -1.0 * gamma_n, 0.0, None),
+            ("ULS-4Y", gamma_n, 0.9 * gamma_n, 0.0, +1.0 * gamma_n, None),
+            ("ULS-5Y", gamma_n, 0.9 * gamma_n, 0.0, -1.0 * gamma_n, None),
+            ("ULS-6X", 0.9, 0.0, +1.0 * gamma_n, 0.0, None),
+            ("ULS-7X", 0.9, 0.0, -1.0 * gamma_n, 0.0, None),
+            ("ULS-6Y", 0.9, 0.0, 0.0, +1.0 * gamma_n, None),
+            ("ULS-7Y", 0.9, 0.0, 0.0, -1.0 * gamma_n, None),
         ])
 
     _COMBO_3D_DESC: Dict[str, str] = {
@@ -886,31 +890,34 @@ def analyze_full_building_3d(
         "ULS-1e": "TT + Hoạt tải cách tầng (Tầng lẻ T1, T3, T5...)",
         "ULS-1f": "TT + Hoạt tải cách tầng (Tầng chẵn T2, T4, T6...)",
         "ULS-1g": "TT + Hoạt tải 2 ô sàn kề dầm/gối giữa (tối đa M⁻ gối)",
-        "ULS-2X": "TT + 0.9 HT + 0.9 Gió (+X) — hông trái sang phải",
-        "ULS-3X": "TT + 0.9 HT + 0.9 Gió (-X) — hông phải sang trái",
-        "ULS-2Y": "TT + 0.9 HT + 0.9 Gió (+Y) — mặt tiền ra sau",
-        "ULS-3Y": "TT + 0.9 HT + 0.9 Gió (-Y) — mặt sau ra trước",
-        "ULS-4X": "TT + Gió (+X) chủ đạo",
-        "ULS-5X": "TT + Gió (-X) chủ đạo",
-        "ULS-4Y": "TT + Gió (+Y) chủ đạo",
-        "ULS-5Y": "TT + Gió (-Y) chủ đạo",
-        "ULS-6X": "0.9 TT + Gió (+X) — kiểm tra nhổ / lật phương X",
-        "ULS-7X": "0.9 TT + Gió (-X) — kiểm tra nhổ / lật phương X",
-        "ULS-6Y": "0.9 TT + Gió (+Y) — kiểm tra nhổ / lật phương Y",
-        "ULS-7Y": "0.9 TT + Gió (-Y) — kiểm tra nhổ / lật phương Y",
+        "ULS-2X": "TT + HT (chủ đạo) + 0.9 Gió (+X) — hông trái sang phải",
+        "ULS-3X": "TT + HT (chủ đạo) + 0.9 Gió (-X) — hông phải sang trái",
+        "ULS-2Y": "TT + HT (chủ đạo) + 0.9 Gió (+Y) — mặt tiền ra sau",
+        "ULS-3Y": "TT + HT (chủ đạo) + 0.9 Gió (-Y) — mặt sau ra trước",
+        "ULS-4X": "TT + 0.9 HT + Gió (+X) chủ đạo — hông trái sang phải",
+        "ULS-5X": "TT + 0.9 HT + Gió (-X) chủ đạo — hông phải sang trái",
+        "ULS-4Y": "TT + 0.9 HT + Gió (+Y) chủ đạo — mặt tiền ra sau",
+        "ULS-5Y": "TT + 0.9 HT + Gió (-Y) chủ đạo — mặt sau ra trước",
+        "ULS-6X": "0.9 TT_tc + Gió (+X) — kiểm tra nhổ / lật phương X (Đ.5.1 TCVN 2737:2023)",
+        "ULS-7X": "0.9 TT_tc + Gió (-X) — kiểm tra nhổ / lật phương X (Đ.5.1 TCVN 2737:2023)",
+        "ULS-6Y": "0.9 TT_tc + Gió (+Y) — kiểm tra nhổ / lật phương Y (Đ.5.1 TCVN 2737:2023)",
+        "ULS-7Y": "0.9 TT_tc + Gió (-Y) — kiểm tra nhổ / lật phương Y (Đ.5.1 TCVN 2737:2023)",
     }
 
     combo_solutions: Dict[str, FrameSolution3D] = {}
     combo_member_loads: Dict[str, Tuple[Dict[str, float], Dict[str, List[Tuple[float, float]]]]] = {}
+    combo_nodal_loads: Dict[str, Dict[int, Tuple[float, float, float, float, float, float]]] = {}
     combo_table_rows: List[Dict[str, Any]] = []
     for code, f_tt, f_ht, f_wx, f_wy, lp_key in combo_defs:
+        # Điều 5.1 TCVN 2737:2023: ULS-6/7 lấy tĩnh tải có lợi = 0.9 * TT_tc (tiêu chuẩn)
+        use_fav_dead = code in ("ULS-6X", "ULS-7X", "ULS-6Y", "ULS-7Y")
         if lp_key is not None:
             lp_case = live_pattern_cases[lp_key]
             c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False, custom_u_ht=lp_case["udls"], custom_p_ht=lp_case["points"])
             c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False, custom_nodal_ht=lp_case["nodal"])
         else:
-            c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False)
-            c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False)
+            c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=use_fav_dead)
+            c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=use_fav_dead)
         sol_c = solve_space_frame_3d(
             nodes=solve_nodes,
             members=solve_members,
@@ -923,7 +930,8 @@ def analyze_full_building_3d(
         )
         combo_solutions[code] = sol_c
         combo_member_loads[code] = (c_u, c_p)
-        factors_parts = [f"TT: {f_tt:.2f}"]
+        combo_nodal_loads[code] = c_n
+        factors_parts = [f"TT_tc: {f_tt:.2f}" if use_fav_dead else f"TT: {f_tt:.2f}"]
         if abs(f_ht) > 1e-6:
             factors_parts.append(f"{lp_key or 'HT'}: {f_ht:.2f}")
         if abs(f_wx) > 1e-6:
@@ -1095,6 +1103,7 @@ def analyze_full_building_3d(
             active=True,
             M_left_pos_kNm=round(m_left_pos, 2),
             M_right_pos_kNm=round(m_right_pos, 2),
+            T_max_kNm=round(t_max, 3),
         )
 
     all_beams_3d: List[BeamEnvelope] = [_build_beam_env(mid) for mid in beam_ids]
@@ -1287,6 +1296,7 @@ def analyze_full_building_3d(
     all_visual_solutions: Dict[str, FrameSolution3D] = dict(combo_solutions)
     all_visual_solutions["SLS-1"] = sol_sls1
     combo_member_loads["SLS-1"] = (sls1_u, sls1_p)
+    combo_nodal_loads["SLS-1"] = sls1_n
     combo_table_rows.append(
         {
             "code": "SLS-1",
@@ -1304,6 +1314,7 @@ def analyze_full_building_3d(
     if sol_sls_wx is not None:
         all_visual_solutions["SLS-WX"] = sol_sls_wx
         combo_member_loads["SLS-WX"] = ({}, {})
+        combo_nodal_loads["SLS-WX"] = nodal_wx_sls
         combo_table_rows.append(
             {
                 "code": "SLS-WX",
@@ -1321,6 +1332,7 @@ def analyze_full_building_3d(
     if sol_sls_wy is not None:
         all_visual_solutions["SLS-WY"] = sol_sls_wy
         combo_member_loads["SLS-WY"] = ({}, {})
+        combo_nodal_loads["SLS-WY"] = nodal_wy_sls
         combo_table_rows.append(
             {
                 "code": "SLS-WY",
@@ -1358,15 +1370,20 @@ def analyze_full_building_3d(
     space_model_bundle: Dict[str, Any] = {
         "nodes": nodes,
         "members": members,
+        "solve_nodes": solve_nodes,
+        "solve_members": solve_members,
         "diaphragm_levels": diaph_lvls,
         "level_z": level_z,
         "rigid_diaphragm": bool(rigid_diaphragm),
         "include_wind": bool(include_wind),
+        "gamma_n": gamma_n,
+        "nodal_springs": dict(nodal_springs_3d),
         "basic_load_cases": basic_load_cases_3d,
         "combo_table": combo_table_rows,
         "combo_solutions": all_visual_solutions,
         "uls_combo_codes": list(combo_solutions.keys()),
         "combo_member_loads": combo_member_loads,
+        "combo_nodal_loads": combo_nodal_loads,
     }
 
     return FullBuildingAnalysis(

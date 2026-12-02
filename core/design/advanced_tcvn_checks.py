@@ -815,17 +815,20 @@ def check_column_biaxial_tcvn5574(
     psi_len = max(0.7, min(1.5, float(col_rec.get("psi_length_factor", 0.8) or 0.8)))
     l0_mm = psi_len * H_m * 1000.0
 
-    def _calc_eta_dir(m_kNm: float, b_w: float, h_d: float) -> float:
+    pts = _column_bar_coords(b_mm, h_mm, cnt, cover_a=40.0)
+
+    def _calc_eta_dir(m_kNm: float, b_w: float, h_d: float, bar_depths: List[float]) -> float:
         lam = l0_mm / max(0.288 * h_d, 1.0)
         if lam <= 14.0 or N_d <= 1e-3:
             return 1.0
-        ea_d = max(H_m * 1000.0 / 600.0, h_d / 30.0, 10.0)
+        ea_d = max(l0_mm / 600.0, h_d / 30.0, 10.0)
         e0_d = max((m_kNm * 1e6) / max(N_d * 1e3, 1.0), ea_d)
-        delta_e = max(0.15, min(1.5, e0_d / h_d))
-        kb = 0.15 / (2.0 * (0.3 + delta_e))
+        delta_e_min = max(0.15, 0.5 - 0.01 * (l0_mm / max(h_d, 1.0)) - 0.01 * Rb)
+        delta_e = max(delta_e_min, min(1.5, e0_d / h_d))
+        phi_l = 1.5  # Đồng bộ với column_design._calc_eta_factor (TCVN 5574:2018 §8.1.2.4.3)
+        kb = 0.15 / (phi_l * (0.3 + delta_e))
         I_c = b_w * (h_d ** 3) / 12.0
-        a_c = min(40.0, 0.25 * h_d)
-        I_s = as_tot * ((0.5 * h_d - a_c) ** 2)
+        I_s = sum(a_each * ((y_i - 0.5 * h_d) ** 2) for y_i in bar_depths)
         D_st = kb * Eb * I_c + 0.7 * _ES_MPA * I_s
         N_cr_kN = (math.pi ** 2 * D_st) / (l0_mm ** 2) / 1000.0
         if N_d >= 0.92 * N_cr_kN:
@@ -835,16 +838,14 @@ def check_column_biaxial_tcvn5574(
     gov_dir_str = str(col_rec.get("governing_dir", ""))
     gov_is_x = "Phương X" in gov_dir_str
     gov_is_y = "Phương Y" in gov_dir_str
-    eta_x = max(_calc_eta_dir(Mx_raw, b_mm, h_mm), eta_rec if gov_is_x else 1.0)
-    eta_y = max(_calc_eta_dir(My_raw, h_mm, b_mm), eta_rec if gov_is_y else 1.0)
+    eta_x = max(_calc_eta_dir(Mx_raw, b_mm, h_mm, [p[1] for p in pts]), eta_rec if gov_is_x else 1.0)
+    eta_y = max(_calc_eta_dir(My_raw, h_mm, b_mm, [p[0] for p in pts]), eta_rec if gov_is_y else 1.0)
 
     # Độ lệch tâm ngẫu nhiên độc lập 2 phương (TCVN 5574:2018 §8.1.2.4)
     ea_x_m = max(H_m / 600.0, (h_mm / 1000.0) / 30.0, 0.010)
     ea_y_m = max(H_m / 600.0, (b_mm / 1000.0) / 30.0, 0.010)
     Mx_design = round(eta_x * max(Mx_raw, N_d * ea_x_m), 2)
     My_design = round(eta_y * max(My_raw, N_d * ea_y_m), 2)
-
-    pts = _column_bar_coords(b_mm, h_mm, cnt, cover_a=40.0)
     mx_curve, nx_curve, N_u0, N_t0 = _compute_uniaxial_nm_curve(
         width_mm=b_mm,
         depth_mm=h_mm,

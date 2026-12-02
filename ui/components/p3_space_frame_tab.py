@@ -10,6 +10,18 @@ import streamlit as st
 
 from config.load_standards import IMPORTANCE_FACTORS
 from core.analysis.building_analysis import FullBuildingAnalysis
+from core.analysis.space_frame_audit_report import (
+    build_3d_joint_equilibrium_check,
+    build_3d_members_audit_rows,
+    build_3d_nodes_audit_rows,
+    build_3d_stiffness_summary_rows,
+    build_space_frame_calc_memo,
+    export_space_frame_audit_word_bytes,
+    pick_default_3d_combo,
+    pick_default_3d_wind_combo,
+    pick_governing_3d_beam_id,
+    pick_governing_3d_col_id,
+)
 from models.project_model import ProjectInfo
 from ui.ui_helpers import (
     render_action_button_marker,
@@ -63,7 +75,7 @@ def render_space_frame_3d_tab(
         dark_bg_3d = st.checkbox(
             "⬛ Nền đen CAD 3D",
             value=bool(st.session_state.get("plan_dark_bg", True)),
-            key=f"p3_3d_dark_bg_{ver}",
+            key=f"p3_3d_dark_bg_{ver}", help="Chuyển nền biểu đồ khung không gian 3D giữa nền tối phong cách AutoCAD và nền sáng phục vụ in ấn."
         )
     with c_info:
         st.caption(
@@ -108,7 +120,7 @@ def render_space_frame_3d_tab(
                 lc_keys,
                 index=lc_keys.index(st.session_state[lc_state_key]),
                 format_func=lambda k: lc_labels.get(k, k),
-                key=lc_state_key,
+                key=lc_state_key, help="Chọn trường hợp tải cơ bản 3D (TT, HT ô sàn toàn phần/cách nhịp/bàn cờ, Gió ±X/±Y) để kiểm tra tải đặt lên mô hình 3D."
             )
 
             fig_sf_geom = cached_plotly_figure(
@@ -366,6 +378,7 @@ def render_space_frame_3d_tab(
         "📊 Bao Cột 3D (N, Mx, My)",
         "⬇️ Phản lực Móng 3D",
         f"🧱 {(info.get_sub_column_role_labels()['plinth_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Đà kiềng')} & {(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')} 3D",
+        "📑 Thuyết minh Tính toán 3D (Thẩm tra)",
     ]
     active_sub = render_lazy_tab_bar(sub_tabs, key=f"nhapho_p3_3d_sub_{ver}")
     t_map = res3d.beam_torsion_kNm or {}
@@ -389,20 +402,20 @@ def render_space_frame_3d_tab(
                 c_key = f"p3_3d_diag_combo_{ver}"
                 if st.session_state.get(c_key) not in combo_opts:
                     st.session_state[c_key] = combo_opts[0]
-                sel_combo = st.selectbox("✍️ Chế độ tổ hợp 3D:", combo_opts, key=c_key)
+                sel_combo = st.selectbox("✍️ Chế độ tổ hợp 3D:", combo_opts, key=c_key, help="Chọn hiển thị Biểu đồ Bao toàn bộ tổ hợp ULS 3D hoặc soi riêng 1 tổ hợp 3D cụ thể (ULS-1..7Y, SLS-1, SLS-WX/WY).")
             with d2:
                 sel_dtype = st.radio(
                     "✍️ Loại biểu đồ nội lực 3D:",
                     ["M", "V", "N", "T"],
                     horizontal=True,
                     format_func=lambda x: {"M": "Mô-men (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)", "T": "Xoắn (T)"}[x],
-                    key=f"p3_3d_diag_type_{ver}",
+                    key=f"p3_3d_diag_type_{ver}", help="Chọn thành phần nội lực hiển thị trên khung: Mô-men uốn (M), Lực cắt (Q), Lực dọc (N) hoặc Biến dạng khung."
                 )
             with d3:
                 sc_key = f"p3_3d_diag_scope_{ver}"
                 if st.session_state.get(sc_key) not in scope_opts:
                     st.session_state[sc_key] = scope_opts[0]
-                sel_scope = st.selectbox("✍️ Lọc phạm vi hiển thị:", scope_opts, key=sc_key)
+                sel_scope = st.selectbox("✍️ Lọc phạm vi hiển thị:", scope_opts, key=sc_key, help="Lọc hiển thị biểu đồ 3D cho toàn nhà, riêng 1 trục khung X/Y hoặc riêng 1 tầng để tránh chồng chéo đường nét.")
 
             _combo_arg = "BAO" if sel_combo.startswith("BAO") else sel_combo
             fig_diag_3d, top_rows = cached_plotly_figure(
@@ -432,14 +445,14 @@ def render_space_frame_3d_tab(
                 "✍️ Lọc loại dầm (3D):",
                 ["Dầm chính", "Dầm dọc", "Dầm phụ"],
                 default=["Dầm chính", "Dầm dọc", "Dầm phụ"],
-                key=f"p3_3d_bm_tp_{ver}",
+                key=f"p3_3d_bm_tp_{ver}", help="Lọc bảng hiển thị theo loại dầm (Dầm chính, Dầm dọc, Dầm phụ)."
             )
         with f2:
             flt_st = st.multiselect(
                 "✍️ Lọc tầng (3D):",
                 all_st_names,
                 default=all_st_names,
-                key=f"p3_3d_bm_st_{ver}",
+                key=f"p3_3d_bm_st_{ver}", help="Lọc dữ liệu hiển thị theo các tầng đã chọn."
             )
         rows_b = [
             {
@@ -466,7 +479,7 @@ def render_space_frame_3d_tab(
             "✍️ Lọc cột 3D theo tầng:",
             all_st_names,
             default=all_st_names,
-            key=f"p3_3d_col_st_{ver}",
+            key=f"p3_3d_col_st_{ver}", help="Lọc danh sách cột hiển thị theo từng tầng công trình."
         )
         rows_c = [
             {
@@ -505,7 +518,7 @@ def render_space_frame_3d_tab(
         ]
         st.dataframe(pd.DataFrame(rows_r), width="stretch", hide_index=True)
 
-    else:
+    elif active_sub == sub_tabs[4]:
         tie_envs = getattr(res3d, "all_tie_beam_envelopes", []) or []
         neck_envs = getattr(res3d, "all_neck_column_envelopes", []) or []
         if tie_envs:
@@ -557,4 +570,110 @@ def render_space_frame_3d_tab(
                 ),
                 width="stretch",
                 hide_index=True,
+            )
+
+    else:
+        st.subheader("📑 Thuyết minh Chi tiết Tính toán Nội lực Khung không gian 3D (Chuẩn Thẩm tra)")
+        st.caption(
+            "Minh bạch toàn bộ ma trận độ cứng 12×12 (A, Iy, Iz, J xoắn St. Venant), chuyển vị 6 DOF từng nút (ux, uy, uz, rx, ry, rz), "
+            "phép thay số tính tay từ chuyển vị ra đúng nội lực (N, Mx, My, Vx, Vy, T) và kiểm chứng cân bằng nút / Sàn cứng Diaphragm."
+        )
+        if not sf_model or not sf_model.get("combo_solutions"):
+            st.info("Hãy nhấn nút **🚀 Chạy phân tích Khung không gian 3D** ở trên để dựng thuyết minh tính toán chi tiết 3D.")
+        else:
+            sols_m3d = sf_model["combo_solutions"]
+            combo_list_3d = list(sols_m3d.keys())
+            mems_3d = list(sf_model.get("solve_members") or sf_model.get("members") or [])
+            beam_ids_3d = [m.id for m in mems_3d if m.member_type == "beam"]
+            col_ids_3d = [m.id for m in mems_3d if m.member_type in ("column", "wall")]
+
+            def_c_main = pick_default_3d_combo(sf_model, "ULS-1")
+            def_c_wind = pick_default_3d_wind_combo(sf_model, def_c_main)
+            def_b_id = pick_governing_3d_beam_id(sf_model, def_c_main)
+            def_c_id = pick_governing_3d_col_id(sf_model, def_c_wind)
+
+            mc1, mc2, mc3, mc4 = st.columns([1.0, 1.15, 1.15, 1.1], gap="small")
+            with mc1:
+                sel_c_main_3d = st.selectbox(
+                    "✍️ Tổ hợp kiểm tra chính (Dầm & Nút 3D):",
+                    combo_list_3d,
+                    index=combo_list_3d.index(def_c_main) if def_c_main in combo_list_3d else 0,
+                    key=f"p3_3d_memo_combo_{ver}",
+                    help="Chọn tổ hợp tải trọng 3D (ưu tiên ULS-1) để kiểm chứng thay số dầm, danh mục nút/phần tử và cân bằng nút 6 DOF.",
+                )
+            with mc2:
+                sel_bm_3d = (
+                    st.selectbox(
+                        "✍️ Chọn Dầm 3D thay số tính tay:",
+                        beam_ids_3d,
+                        index=beam_ids_3d.index(def_b_id) if def_b_id in beam_ids_3d else 0,
+                        key=f"p3_3d_memo_bm_{ver}",
+                        help="Chọn bất kỳ dầm chính/dầm dọc/đà kiềng nào trong mô hình 3D để kiểm tra phép nhân ma trận 12×12 ra M, V, T.",
+                    )
+                    if beam_ids_3d
+                    else None
+                )
+            with mc3:
+                sel_col_3d = (
+                    st.selectbox(
+                        "✍️ Chọn Cột 3D thay số tính tay:",
+                        col_ids_3d,
+                        index=col_ids_3d.index(def_c_id) if def_c_id in col_ids_3d else 0,
+                        key=f"p3_3d_memo_col_{ver}",
+                        help="Chọn bất kỳ đoạn cột hoặc cổ móng/cột hầm nào để kiểm tra nén lệch tâm xiên 2 phương (N, Mx, My, Vx, Vy, T).",
+                    )
+                    if col_ids_3d
+                    else None
+                )
+            with mc4:
+                sel_c_col_3d = st.selectbox(
+                    "✍️ Tổ hợp kiểm tra Cột 3D (nên chọn có gió):",
+                    combo_list_3d,
+                    index=combo_list_3d.index(def_c_wind) if def_c_wind in combo_list_3d else 0,
+                    key=f"p3_3d_memo_col_c_{ver}",
+                    help="Nên chọn tổ hợp có gió (ULS-4X / ULS-2X / ULS-4Y) để thấy rõ mô-men uốn 2 phương và lực cắt thân cột 3D.",
+                )
+
+            docx_3d_bytes = export_space_frame_audit_word_bytes(
+                info=info,
+                res3d=res3d,
+                combo_code=sel_c_main_3d,
+                beam_id=sel_bm_3d,
+                col_id=sel_col_3d,
+                col_combo_code=sel_c_col_3d,
+            )
+            st.download_button(
+                label=f"⬇️ Tải riêng Hồ sơ Thuyết minh & Kiểm chứng Nội lực Khung không gian 3D (.docx — {sel_c_main_3d})",
+                data=docx_3d_bytes,
+                file_name=f"ThuyetMinh_Khung3D_ThamTra_{sel_c_main_3d}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                width="stretch",
+                type="primary",
+                key=f"p3_3d_dl_audit_docx_{ver}",
+            )
+
+            with st.expander("📐 Bảng 1 — Tóm tắt Đặc trưng Độ cứng 3D (A, Iy, Iz, J xoắn, EA, EIy, EIz, GJ)", expanded=True):
+                st.dataframe(pd.DataFrame(build_3d_stiffness_summary_rows(sf_model)), width="stretch", hide_index=True)
+
+            with st.expander(f"📋 Bảng 2 — Minh bạch toàn bộ Nút 3D, Chuyển vị 6 DOF & Phản lực gối ({sel_c_main_3d})", expanded=False):
+                st.dataframe(pd.DataFrame(build_3d_nodes_audit_rows(sf_model, sel_c_main_3d)), width="stretch", hide_index=True)
+
+            with st.expander(f"📋 Bảng 3 — Minh bạch toàn bộ Phần tử 3D, Độ cứng & Nội lực N-V-M-T ({sel_c_main_3d})", expanded=False):
+                st.dataframe(pd.DataFrame(build_3d_members_audit_rows(sf_model, sel_c_main_3d)), width="stretch", hide_index=True)
+
+            j3_hc = build_3d_joint_equilibrium_check(sf_model, sel_c_main_3d)
+            if j3_hc.get("rows"):
+                with st.expander(f"⚖️ Bảng 4 — Kiểm chứng cân bằng 6 DOF tại Nút khung 3D `{j3_hc['node_label']}` ({sel_c_main_3d})", expanded=False):
+                    st.dataframe(pd.DataFrame(j3_hc["rows"]), width="stretch", hide_index=True)
+
+            st.divider()
+            st.markdown(
+                build_space_frame_calc_memo(
+                    info=info,
+                    res3d=res3d,
+                    combo_code=sel_c_main_3d,
+                    beam_id=sel_bm_3d,
+                    col_id=sel_col_3d,
+                    col_combo_code=sel_c_col_3d,
+                )
             )

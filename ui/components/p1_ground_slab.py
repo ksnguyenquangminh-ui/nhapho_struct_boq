@@ -129,7 +129,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             GROUND_SLAB_SYSTEM_OPTIONS,
             index=0,
             disabled=True,
-            key=f"gslab_sys_{ver}",
+            key=f"gslab_sys_{ver}", help="Khi có bán hầm/tầng hầm, sàn cốt ±0.000 bắt buộc là bản sàn BTCT chịu lực tựa lên hệ dầm nắp hầm và tự động truyền tải vào FEM."
         )
     else:
         st.markdown("**1. Giải pháp kết cấu — Sàn Tầng 1 (Cốt ±0.000)**")
@@ -138,7 +138,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             "✍️ Dạng Sàn Tầng 1:",
             GROUND_SLAB_SYSTEM_OPTIONS,
             index=cur_sys_idx,
-            key=f"gslab_sys_{ver}",
+            key=f"gslab_sys_{ver}", help="Chọn nền trệt đặt trực tiếp trên đất đầm chặt (không truyền tải sàn xuống đà kiềng) hoặc sàn BTCT chịu lực kê lên đà kiềng (dùng cho nền đất yếu)."
         )
 
     with st.expander("⚡ Gán nhanh bề dày cho tất cả ô Sàn Tầng 1", expanded=False):
@@ -149,7 +149,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
                     "Bề dày h (mm):",
                     [80, 100, 110, 120, 130, 140, 150, 160, 180, 200],
                     index=1,
-                    key=f"gslab_qh_{ver}",
+                    key=f"gslab_qh_{ver}", help="Chiều dày bản sàn BTCT (mm) theo TCVN 5574:2018: nhịp ≤ 3.5 m thường chọn 100 mm; 3.5–4.5 m chọn 120 mm; > 4.5 m chọn 130–150 mm."
                 )
             )
         with q2:

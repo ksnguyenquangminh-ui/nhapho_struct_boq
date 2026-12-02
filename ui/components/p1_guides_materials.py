@@ -317,27 +317,27 @@ def _render_materials_section(info: ProjectInfo, ver: int) -> None:
             "✍️ Bê tông kết cấu chính",
             concrete_keys,
             index=concrete_keys.index(info.materials.concrete_grade),
-            key=f"mat_conc_{ver}",
+            key=f"mat_conc_{ver}", help="Cấp độ bền chịu nén của bê tông theo TCVN 5574:2018 (nhà phố 2–4 tầng thường dùng B20–B25; 5–7 tầng hoặc có hầm dùng B25–B30)."
         )
     with c2:
         info.materials.main_rebar_grade = st.selectbox(
             "✍️ Thép dọc chịu lực (Dầm, Cột, Móng)",
             rebar_keys,
             index=rebar_keys.index(info.materials.main_rebar_grade),
-            key=f"mat_main_rebar_{ver}",
+            key=f"mat_main_rebar_{ver}", help="Mác thép thanh vằn chịu lực chính cho dầm, cột, móng theo TCVN 5574:2018 (phổ biến CB400-V, Rs = 350 MPa hoặc CB300-V, Rs = 260 MPa)."
         )
         info.materials.slab_rebar_grade = st.selectbox(
             "✍️ Thép bản sàn & Cầu thang",
             rebar_keys,
             index=rebar_keys.index(info.materials.slab_rebar_grade),
-            key=f"mat_slab_rebar_{ver}",
+            key=f"mat_slab_rebar_{ver}", help="Mác cốt thép cho bản sàn và cầu thang (thường dùng CB300-V cho Ø10–Ø12 hoặc CB240-T cho thép trơn Ø6–Ø8)."
         )
     with c3:
         info.materials.stirrup_rebar_grade = st.selectbox(
             "✍️ Thép đai (Dầm, Cột)",
             rebar_keys,
             index=rebar_keys.index(info.materials.stirrup_rebar_grade),
-            key=f"mat_stirrup_{ver}",
+            key=f"mat_stirrup_{ver}", help="Mác thép dùng làm cốt đai chống cắt cho dầm và cột theo TCVN 5574:2018 (phổ biến CB240-T cho Ø6–Ø8 hoặc CB300-T/V cho Ø8–Ø10)."
         )
 
     conc = get_concrete(info.materials.concrete_grade)
@@ -434,7 +434,7 @@ def _render_project_standards_block(info: ProjectInfo) -> None:
             "✍️ Lọc theo nhóm văn bản / tiêu chuẩn:",
             groups,
             default=groups,
-            key=f"p1_std_grp_flt_{st.session_state.get('project_version', 0)}",
+            key=f"p1_std_grp_flt_{st.session_state.get('project_version', 0)}", help="Lọc nhanh danh mục tiêu chuẩn TCVN và Thông tư hiện hành áp dụng cho hồ sơ thiết kế."
         )
         shown = [
             {

@@ -334,7 +334,7 @@ def render_substructure_tie_plinth_editor(
                     sdir_keys,
                     index=sdir_keys.index(cur_sdir) if cur_sdir in sdir_keys else 0,
                     format_func=lambda k: _STRIP_DIR_LABELS[k],
-                    key=f"sub_fnd_strip_dir_{ver}_{fnd_rev}",
+                    key=f"sub_fnd_strip_dir_{ver}_{fnd_rev}", help="Chọn phương đặt dải móng băng chính (dọc trục X hay dọc trục Y) tùy theo khoảng cách cột và tải trọng khung."
                 )
                 if new_sdir != cur_sdir:
                     layout["strip_direction"] = new_sdir
@@ -352,7 +352,7 @@ def render_substructure_tie_plinth_editor(
                         4.5,
                         float(layout.get("pile_spacing_d", 3.0) or 3.0),
                         0.5,
-                        key=f"sub_fnd_pile_spd_{ver}_{fnd_rev}",
+                        key=f"sub_fnd_pile_spd_{ver}_{fnd_rev}", help="Khoảng cách tối thiểu giữa tim 2 cọc liền kề tính theo đường kính/cạnh cọc D (TCVN 10304:2025 quy định ≥ 3.0·D)."
                     )
                 with pc2:
                     new_ec = st.number_input(
@@ -361,7 +361,7 @@ def render_substructure_tie_plinth_editor(
                         0.50,
                         float(layout.get("pile_edge_clear_m", 0.25) or 0.25),
                         0.05,
-                        key=f"sub_fnd_pile_ec_{ver}_{fnd_rev}",
+                        key=f"sub_fnd_pile_ec_{ver}_{fnd_rev}", help="Khoảng cách từ mép ngoài cọc đến mép đài cọc (m); TCVN 10304 khuyến nghị ≥ max(0.5·D, 0.20–0.25 m) để bảo vệ thép và chống cắt."
                     )
                 if abs(new_sp - float(layout.get("pile_spacing_d", 3.0) or 3.0)) > 1e-4 or abs(new_ec - float(layout.get("pile_edge_clear_m", 0.25) or 0.25)) > 1e-4:
                     layout["pile_spacing_d"] = float(new_sp)
@@ -379,7 +379,7 @@ def render_substructure_tie_plinth_editor(
                 layout["show_boundary"] = st.checkbox(
                     "Vẽ đường ranh đất",
                     value=bool(layout.get("show_boundary", True)),
-                    key=f"sub_fnd_show_bnd_{ver}",
+                    key=f"sub_fnd_show_bnd_{ver}", help="Bật hiển thị đường bao ranh giới khu đất công trình để kiểm soát móng biên không vượt ranh đất."
                 )
             with b2:
                 layout["boundary_offset_m"] = float(
@@ -406,43 +406,43 @@ def render_substructure_tie_plinth_editor(
                 strips = layout.get("strips", [])
                 strip_map = {f"{s['code']} — {s['axis_label']} (Phương {s['axis_dir']})": s for s in strips}
                 if strip_map:
-                    sel_lbl = st.selectbox("✍️ Chọn dải móng băng cần chỉnh:", list(strip_map.keys()), key=f"sub_pick_strip_{ver}")
+                    sel_lbl = st.selectbox("✍️ Chọn dải móng băng cần chỉnh:", list(strip_map.keys()), key=f"sub_pick_strip_{ver}", help="Chọn dải móng băng cụ thể để tinh chỉnh bề rộng cánh B, bề rộng dầm móng hoặc độ dịch tâm tránh ranh đất.")
                     cur_s = strip_map[sel_lbl]
                     highlight_uid = str(cur_s["uid"])
                     sc1, sc2 = st.columns(2, gap="small")
                     with sc1:
-                        cur_s["active"] = st.checkbox("Bật dải móng này", value=bool(cur_s.get("active", True)), key=f"sub_fs_act_{highlight_uid}_{fnd_rev}")
-                        cur_s["width_m"] = float(st.number_input("✍️ Bề rộng B (m)", 0.6, 3.5, float(cur_s.get("width_m", 1.2)), 0.1, key=f"sub_fs_w_{highlight_uid}_{fnd_rev}"))
+                        cur_s["active"] = st.checkbox("Bật dải móng này", value=bool(cur_s.get("active", True)), key=f"sub_fs_act_{highlight_uid}_{fnd_rev}", help="Bật hoặc tắt dải móng băng đang chọn khỏi mô hình phần ngầm và bóc tách khối lượng.")
+                        cur_s["width_m"] = float(st.number_input("✍️ Bề rộng B (m)", 0.6, 3.5, float(cur_s.get("width_m", 1.2)), 0.1, key=f"sub_fs_w_{highlight_uid}_{fnd_rev}", help="Bề rộng đáy bản móng băng B (m); điều chỉnh để áp lực nền p_tc ≤ R theo TCVN 9362:2012."))
                     with sc2:
-                        cur_s["ecc_m"] = float(st.slider("✍️ Dịch tâm / Lệch tâm e (m)", -1.5, 1.5, float(cur_s.get("ecc_m", 0.0)), 0.05, key=f"sub_fs_e_{highlight_uid}_{fnd_rev}"))
-                        cur_s["beam_w_m"] = float(st.number_input("✍️ Bề rộng dầm móng (m)", 0.20, 0.60, float(cur_s.get("beam_w_m", 0.30)), 0.05, key=f"sub_fs_bw_{highlight_uid}_{fnd_rev}"))
+                        cur_s["ecc_m"] = float(st.slider("✍️ Dịch tâm / Lệch tâm e (m)", -1.5, 1.5, float(cur_s.get("ecc_m", 0.0)), 0.05, key=f"sub_fs_e_{highlight_uid}_{fnd_rev}", help="Độ lệch tâm e (m) dịch chuyển bản móng vào trong khi móng biên bị vướng ranh đất hàng xóm (cần giằng móng cân bằng mô-men lệch tâm)."))
+                        cur_s["beam_w_m"] = float(st.number_input("✍️ Bề rộng dầm móng (m)", 0.20, 0.60, float(cur_s.get("beam_w_m", 0.30)), 0.05, key=f"sub_fs_bw_{highlight_uid}_{fnd_rev}", help="Bề rộng sườn dầm móng băng (m), thường lấy ≥ bề rộng cổ cột + 50–100 mm."))
             else:
                 items = layout.get("items", [])
                 item_map = {f"{it['code']} — Trục {it['axis']} ({it['x_col']:.2f}, {it['y_col']:.2f})": it for it in items}
                 if item_map:
-                    sel_lbl = st.selectbox("✍️ Chọn móng / đài cọc cần chỉnh:", list(item_map.keys()), key=f"sub_pick_item_{ver}")
+                    sel_lbl = st.selectbox("✍️ Chọn móng / đài cọc cần chỉnh:", list(item_map.keys()), key=f"sub_pick_item_{ver}", help="Chọn từng móng đơn hoặc đài cọc tại nút trục để chỉnh kích thước B×L×H, số cọc hoặc độ lệch tâm ex/ey.")
                     cur_it = item_map[sel_lbl]
                     highlight_uid = str(cur_it["uid"])
 
                     ic1, ic2 = st.columns(2, gap="small")
                     with ic1:
-                        cur_it["active"] = st.checkbox("Bật móng này", value=bool(cur_it.get("active", True)), key=f"sub_fi_act_{highlight_uid}_{fnd_rev}")
+                        cur_it["active"] = st.checkbox("Bật móng này", value=bool(cur_it.get("active", True)), key=f"sub_fi_act_{highlight_uid}_{fnd_rev}", help="Bật hoặc tắt móng tại nút trục đang chọn.")
                         orient_opts = ["Phương X", "Phương Y"]
                         cur_or = str(cur_it.get("orientation", "Phương X"))
                         new_or = st.selectbox(
                             "✍️ Hướng móng:",
                             orient_opts,
                             index=orient_opts.index(cur_or) if cur_or in orient_opts else 0,
-                            key=f"sub_fi_or_{highlight_uid}_{fnd_rev}",
+                            key=f"sub_fi_or_{highlight_uid}_{fnd_rev}", help="Xoay hướng cạnh dài của đế móng đơn hoặc cụm đài cọc (song song X hay song song Y) theo phương mô-men lớn."
                         )
                     with ic2:
                         if is_pile:
                             old_np = int(cur_it.get("n_piles", 2) or 2)
-                            new_np = int(st.number_input("✍️ Số lượng cọc (1–6)", 1, 6, old_np, 1, key=f"sub_fi_np_{highlight_uid}_{fnd_rev}"))
+                            new_np = int(st.number_input("✍️ Số lượng cọc (1–6)", 1, 6, old_np, 1, key=f"sub_fi_np_{highlight_uid}_{fnd_rev}", help="Số lượng cọc bố trí trong đài cọc đang chọn (1–6 cọc); đảm bảo lực đầu cọc P_max ≤ P_tk theo TCVN 10304:2025."))
                         else:
                             old_np = 0
                             new_np = 0
-                        cur_it["h_m"] = float(st.number_input("✍️ Chiều cao móng H (m)", 0.30, 1.80, float(cur_it.get("h_m", 0.70 if is_pile else 0.50)), 0.05, key=f"sub_fi_h_{highlight_uid}_{fnd_rev}"))
+                        cur_it["h_m"] = float(st.number_input("✍️ Chiều cao móng H (m)", 0.30, 1.80, float(cur_it.get("h_m", 0.70 if is_pile else 0.50)), 0.05, key=f"sub_fi_h_{highlight_uid}_{fnd_rev}", help="Chiều cao toàn phần của đế móng đơn hoặc đài cọc H (m); cần đủ dày để đạt kiểm tra chọc thủng theo TCVN 5574:2018 §8.1.4."))
 
                     # Nếu đổi hướng hoặc số cọc -> tự tính lại kích thước đài cọc theo thiết lập chung
                     if is_pile and (new_np != old_np or new_or != cur_or):
@@ -464,15 +464,15 @@ def render_substructure_tie_plinth_editor(
 
                     id1, id2 = st.columns(2, gap="small")
                     with id1:
-                        cur_it["b_m"] = float(st.number_input("✍️ Cạnh B / X (m)", 0.60, 5.00, float(cur_it.get("b_m", 1.40)), 0.05, key=f"sub_fi_b_{highlight_uid}_{fnd_rev}"))
+                        cur_it["b_m"] = float(st.number_input("✍️ Cạnh B / X (m)", 0.60, 5.00, float(cur_it.get("b_m", 1.40)), 0.05, key=f"sub_fi_b_{highlight_uid}_{fnd_rev}", help="Kích thước đế móng hoặc đài cọc theo phương X (m)."))
                     with id2:
-                        cur_it["l_m"] = float(st.number_input("✍️ Cạnh L / Y (m)", 0.60, 5.00, float(cur_it.get("l_m", 1.40)), 0.05, key=f"sub_fi_l_{highlight_uid}_{fnd_rev}"))
+                        cur_it["l_m"] = float(st.number_input("✍️ Cạnh L / Y (m)", 0.60, 5.00, float(cur_it.get("l_m", 1.40)), 0.05, key=f"sub_fi_l_{highlight_uid}_{fnd_rev}", help="Kích thước đế móng hoặc đài cọc theo phương Y (m)."))
 
                     ie1, ie2 = st.columns(2, gap="small")
                     with ie1:
-                        cur_it["ecc_x_m"] = float(st.slider("✍️ Lệch tâm e_x (m)", -1.50, 1.50, float(cur_it.get("ecc_x_m", 0.0)), 0.05, key=f"sub_fi_ex_{highlight_uid}_{fnd_rev}"))
+                        cur_it["ecc_x_m"] = float(st.slider("✍️ Lệch tâm e_x (m)", -1.50, 1.50, float(cur_it.get("ecc_x_m", 0.0)), 0.05, key=f"sub_fi_ex_{highlight_uid}_{fnd_rev}", help="Độ dịch tâm đế móng theo phương X so với tim cột (m) để móng nằm gọn trong ranh đất."))
                     with ie2:
-                        cur_it["ecc_y_m"] = float(st.slider("✍️ Lệch tâm e_y (m)", -1.50, 1.50, float(cur_it.get("ecc_y_m", 0.0)), 0.05, key=f"sub_fi_ey_{highlight_uid}_{fnd_rev}"))
+                        cur_it["ecc_y_m"] = float(st.slider("✍️ Lệch tâm e_y (m)", -1.50, 1.50, float(cur_it.get("ecc_y_m", 0.0)), 0.05, key=f"sub_fi_ey_{highlight_uid}_{fnd_rev}", help="Độ dịch tâm đế móng theo phương Y so với tim cột (m) để móng nằm gọn trong ranh đất."))
 
         # --- 1.4. GIẰNG MÓNG (TỰ LỌC BẢNG THEO PHƯƠNG ĐÃ CHỌN — BỎ NÚT ÁP PHƯƠNG) ---
         st.markdown("**🔗 Giằng móng — Chọn phương bố trí & Kích thước từng cặp móng**")
@@ -484,7 +484,7 @@ def render_substructure_tie_plinth_editor(
             options=dir_keys,
             index=dir_keys.index(cur_dir_mode),
             format_func=lambda k: TIE_DIRECTION_MODES[k],
-            key=f"sub_tie_dir_mode_{ver}",
+            key=f"sub_tie_dir_mode_{ver}", help="Chọn bố trí hệ giằng móng/đà kiềng theo 1 phương hay cả 2 phương (khuyến nghị cả 2 phương với móng cọc hoặc đất yếu theo TCVN 10304)."
         )
 
         # Tự động áp dụng ngay khi đổi phương (không cần nút 'Áp phương cho các cặp')
@@ -521,7 +521,7 @@ def render_substructure_tie_plinth_editor(
                         "Rộng b_GM (mm)",
                         [150, 200, 220, 250, 300, 350, 400],
                         index=1,
-                        key=f"sub_q_tie_b_{ver}",
+                        key=f"sub_q_tie_b_{ver}", help="Bề rộng tiết diện giằng móng nối các đài/đế móng (mm), thường chọn 250–300 mm."
                     )
                 )
             with qb2:
@@ -530,7 +530,7 @@ def render_substructure_tie_plinth_editor(
                         "Cao h_GM (mm)",
                         [250, 300, 350, 400, 450, 500, 600, 700],
                         index=3,
-                        key=f"sub_q_tie_h_{ver}",
+                        key=f"sub_q_tie_h_{ver}", help="Chiều cao tiết diện giằng móng (mm), thường chọn 400–600 mm để đủ độ cứng khử lún lệch và mô-men lệch tâm móng biên."
                     )
                 )
             with qb3:
@@ -596,7 +596,7 @@ def render_substructure_tie_plinth_editor(
                     "Rộng b_ĐK (mm)",
                     [150, 200, 220, 250, 300],
                     index=1,
-                    key=f"sub_q_dk_b_{ver}",
+                    key=f"sub_q_dk_b_{ver}", help="Bề rộng tiết diện đà kiềng / dầm nắp hầm tại cốt ±0.000 (mm), thường 200–250 mm (≥ dày tường tầng 1)."
                 )
             )
         with qp2:
@@ -605,7 +605,7 @@ def render_substructure_tie_plinth_editor(
                     "Cao h_ĐK (mm)",
                     [200, 250, 300, 350, 400, 450, 500],
                     index=3,
-                    key=f"sub_q_dk_h_{ver}",
+                    key=f"sub_q_dk_h_{ver}", help="Chiều cao tiết diện đà kiềng / dầm nắp hầm cốt ±0.000 (mm), sơ bộ chọn 350–500 mm tùy nhịp cột và tải sàn/tường."
                 )
             )
         with qp3:
@@ -637,7 +637,7 @@ def render_substructure_tie_plinth_editor(
                     max_value=40.0,
                     value=float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
                     step=0.5,
-                    key=f"sub_dk_wall_load_{ver}",
+                    key=f"sub_dk_wall_load_{ver}", help="Tải trọng tường xây tiêu chuẩn tầng 1 đặt lên hệ đà kiềng/giằng móng (kN/m) — tự đồng bộ sang Bước 2, FEM Bước 3 và thiết kế thép ĐK Bước 4."
                 )
             )
 
@@ -695,7 +695,7 @@ def render_substructure_tie_plinth_editor(
             bm.enabled = st.checkbox(
                 "✍️ Công trình có Bán hầm / Tầng hầm BTCT (đồng bộ Tab Thông tin dự án, 3D, Bước 4, BOQ, BBS & DXF)",
                 value=bool(bm.enabled),
-                key=f"sub_bm_en_{ver}",
+                key=f"sub_bm_en_{ver}", help="Bật để kích hoạt đồng bộ kết cấu Bán hầm / Tầng hầm BTCT (vách chắn đất, bản đáy, chống đẩy nổi, lò xo FEM, BOQ/BBS và tờ KC-HAM)."
             )
             if bm.enabled:
                 bm_mode_opts = ["ban_ham", "ham_chim"]
@@ -707,7 +707,7 @@ def render_substructure_tie_plinth_editor(
                         bm_mode_opts,
                         index=bm_mode_opts.index(bm_mode_cur),
                         format_func=lambda k: "Bán hầm (nổi 1 phần)" if k == "ban_ham" else "Tầng hầm chìm hoàn toàn",
-                        key=f"sub_bm_mode_{ver}",
+                        key=f"sub_bm_mode_{ver}", help="Bán hầm: một phần nổi trên cốt vỉa hè (tính thêm tải gió phần nổi theo TCVN 2737:2023); Hầm chìm: chôn hoàn toàn dưới mặt đất tự nhiên."
                     )
                 with bc2:
                     up_opts = ["tu_trong_ket_cau", "coc_neo_chong_noi", "van_giam_ap"]
@@ -721,71 +721,71 @@ def render_substructure_tie_plinth_editor(
                             "coc_neo_chong_noi": "Cọc neo chống nổi",
                             "van_giam_ap": "Van giảm áp + bơm chìm",
                         }[k],
-                        key=f"sub_bm_up_{ver}",
+                        key=f"sub_bm_up_{ver}", help="Chọn phương án chống đẩy nổi (K_đn ≥ 1.15): dùng tự trọng kết cấu + bản đáy dày, hoặc bổ sung cọc neo chịu nhổ theo TCVN 10304:2025."
                     )
 
                 bc3, bc4, bc5, bc6 = st.columns(4, gap="small")
                 with bc3:
                     bm.clear_height_m = float(
-                        st.number_input("✍️ Cao thông thủy (m)", 1.9, 4.0, float(bm.clear_height_m or 2.4), 0.1, key=f"sub_bm_ch_{ver}")
+                        st.number_input("✍️ Cao thông thủy (m)", 1.9, 4.0, float(bm.clear_height_m or 2.4), 0.1, key=f"sub_bm_ch_{ver}", help="Chiều cao thông thủy tầng hầm từ mặt sàn đáy hầm đến đáy dầm/sàn nắp hầm (nhà phố gara thường chọn 2.2–2.6 m).")
                     )
                 with bc4:
                     max_bur = 4.2 if bm.mode == "ham_chim" else float(bm.clear_height_m)
                     cur_bur = min(max_bur, max(0.8, float(bm.buried_depth_m or 1.6)))
                     bm.buried_depth_m = float(
-                        st.number_input("✍️ Chiều sâu chôn (m)", 0.8, max(0.9, max_bur), cur_bur, 0.1, key=f"sub_bm_bd_{ver}")
+                        st.number_input("✍️ Chiều sâu chôn (m)", 0.8, max(0.9, max_bur), cur_bur, 0.1, key=f"sub_bm_bd_{ver}", help="Chiều sâu chôn đất từ mặt đất tự nhiên xung quanh xuống đáy bản sàn hầm (m) — quyết định áp lực ngang đất & lực đẩy nổi thủy tĩnh.")
                     )
                 with bc5:
                     w_opts = [200, 220, 250, 300, 350, 400]
                     w_cur = int(bm.wall_thick_mm or 250)
                     if w_cur not in w_opts:
                         w_cur = 250
-                    bm.wall_thick_mm = int(st.selectbox("✍️ Dày vách (mm)", w_opts, index=w_opts.index(w_cur), key=f"sub_bm_tw_{ver}"))
+                    bm.wall_thick_mm = int(st.selectbox("✍️ Dày vách (mm)", w_opts, index=w_opts.index(w_cur), key=f"sub_bm_tw_{ver}", help="Chiều dày vách chắn đất BTCT tầng hầm (TCVN 5574:2018: thường chọn 200–300 mm để chống thấm và chịu uốn/cắt áp lực đất)."))
                 with bc6:
                     b_opts = [250, 300, 350, 400, 450, 500]
                     b_cur = int(bm.bottom_slab_mm or 300)
                     if b_cur not in b_opts:
                         b_cur = 300
-                    bm.bottom_slab_mm = int(st.selectbox("✍️ Dày bản đáy (mm)", b_opts, index=b_opts.index(b_cur), key=f"sub_bm_tb_{ver}"))
+                    bm.bottom_slab_mm = int(st.selectbox("✍️ Dày bản đáy (mm)", b_opts, index=b_opts.index(b_cur), key=f"sub_bm_tb_{ver}", help="Chiều dày bản đáy BTCT tầng hầm (thường 250–400 mm để chống thấm, chống chọc thủng chân cột và tăng trọng lượng chống đẩy nổi)."))
 
                 bc7, bc8, bc9 = st.columns(3, gap="small")
                 with bc7:
                     bm.surcharge_q_kPa = float(
-                        st.number_input("✍️ Hoạt tải mặt đất ngoài (kPa)", 0.0, 30.0, float(bm.surcharge_q_kPa or 10.0), 1.0, key=f"sub_bm_q_{ver}")
+                        st.number_input("✍️ Hoạt tải mặt đất ngoài (kPa)", 0.0, 30.0, float(bm.surcharge_q_kPa or 10.0), 1.0, key=f"sub_bm_q_{ver}", help="Hoạt tải phân bố trên mặt đất kề ngoài vách hầm (kPa): vỉa hè/nhà kề thường lấy 5–10 kPa; đường xe cơ giới lấy 10–20 kPa.")
                     )
                 with bc8:
                     bm.soil_phi_deg = float(
-                        st.number_input("✍️ Góc ma sát trong φ (°)", 12.0, 38.0, float(bm.soil_phi_deg or 24.0), 1.0, key=f"sub_bm_phi_{ver}")
+                        st.number_input("✍️ Góc ma sát trong φ (°)", 12.0, 38.0, float(bm.soil_phi_deg or 24.0), 1.0, key=f"sub_bm_phi_{ver}", help="Góc ma sát trong φ (°) của đất đắp sau lưng vách hầm dùng tính hệ số áp lực đất chủ động Ka = tan²(45° - φ/2) theo TCVN 9362:2012.")
                     )
                 with bc9:
                     sync_zw = float(getattr(soil, "groundwater_depth_m", 3.0) or 3.0) if soil is not None else 3.0
                     cur_zw = sync_zw if float(bm.water_table_depth_m) < 0 else float(bm.water_table_depth_m)
                     bm.water_table_depth_m = float(
-                        st.number_input("✍️ Mực nước ngầm (m)", 0.0, 15.0, cur_zw, 0.2, key=f"sub_bm_zw_{ver}")
+                        st.number_input("✍️ Mực nước ngầm (m)", 0.0, 15.0, cur_zw, 0.2, key=f"sub_bm_zw_{ver}", help="Độ sâu mực nước ngầm tính từ mặt đất tự nhiên (m); nhập < 0 nếu bỏ qua áp lực thủy tĩnh/đẩy nổi nước ngầm.")
                     )
 
                 if bm.anti_uplift_method == "coc_neo_chong_noi":
                     ac1, ac2 = st.columns(2, gap="small")
                     with ac1:
                         bm.anchor_pile_count = int(
-                            st.number_input("✍️ Số cọc neo chống nổi (0=tự động)", 0, 60, int(bm.anchor_pile_count or 0), 1, key=f"sub_bm_anc_{ver}")
+                            st.number_input("✍️ Số cọc neo chống nổi (0=tự động)", 0, 60, int(bm.anchor_pile_count or 0), 1, key=f"sub_bm_anc_{ver}", help="Số lượng cọc neo chịu kéo chống đẩy nổi cho bản đáy hầm (nhập 0 để hệ thống tự tính theo lưới cột & lực đẩy nổi dư).")
                         )
                     with ac2:
                         bm.anchor_pile_tension_kN = float(
-                            st.number_input("✍️ Sức chịu nhổ 1 cọc (kN)", 40.0, 400.0, float(bm.anchor_pile_tension_kN or 120.0), 10.0, key=f"sub_bm_ant_{ver}")
+                            st.number_input("✍️ Sức chịu nhổ 1 cọc (kN)", 40.0, 400.0, float(bm.anchor_pile_tension_kN or 120.0), 10.0, key=f"sub_bm_ant_{ver}", help="Sức chịu kéo/nhổ thiết kế của 1 cọc neo (kN) xác định theo ma sát thành cọc giảm trừ theo TCVN 10304:2025.")
                         )
 
                 rc1, rc2, rc3 = st.columns([1.2, 1.0, 1.0], gap="small")
                 with rc1:
-                    bm.has_ramp = st.checkbox("☑️ Có ram dốc xe xuống hầm", value=bool(bm.has_ramp), key=f"sub_bm_ramp_{ver}")
+                    bm.has_ramp = st.checkbox("☑️ Có ram dốc xe xuống hầm", value=bool(bm.has_ramp), key=f"sub_bm_ramp_{ver}", help="Bật nếu có đường dốc xe xuống bán hầm/tầng hầm để tự động tính bê tông, ván khuôn, cốt thép ram dốc vào BOQ/BBS.")
                 if bm.has_ramp:
                     with rc2:
                         bm.ramp_length_m = float(
-                            st.number_input("✍️ Dài ram dốc (m)", 2.5, 12.0, float(bm.ramp_length_m or 5.5), 0.5, key=f"sub_bm_rl_{ver}")
+                            st.number_input("✍️ Dài ram dốc (m)", 2.5, 12.0, float(bm.ramp_length_m or 5.5), 0.5, key=f"sub_bm_rl_{ver}", help="Chiều dài chiếu bằng của đoạn ram dốc xe xuống hầm (m); độ dốc khuyến nghị ≤ 15–18% cho ô tô nhà phố.")
                         )
                     with rc3:
                         bm.ramp_width_m = float(
-                            st.number_input("✍️ Rộng ram dốc (m)", 2.0, 5.0, float(bm.ramp_width_m or 2.8), 0.1, key=f"sub_bm_rw_{ver}")
+                            st.number_input("✍️ Rộng ram dốc (m)", 2.0, 5.0, float(bm.ramp_width_m or 2.8), 0.1, key=f"sub_bm_rw_{ver}", help="Chiều rộng thông thủy của ram dốc xe (m); nhà phố thường chọn 2.6–3.2 m cho xe con.")
                         )
 
                 above_preview = 0.0 if bm.mode == "ham_chim" else max(0.0, float(bm.clear_height_m) - float(bm.buried_depth_m))
@@ -816,17 +816,17 @@ def render_substructure_tie_plinth_editor(
             "✍️ Chế độ bản vẽ 2D:",
             ["📐 Mặt bằng 2D (AutoCAD TCVN)", "🏗️ Mặt đứng 2D (Cao độ)"],
             horizontal=True,
-            key=f"sub_cad_view_mode_{ver}",
+            key=f"sub_cad_view_mode_{ver}", help="Chuyển nhanh giữa Mặt bằng Phần ngầm và Mặt cắt đứng Móng – Cổ móng/Hầm – Giằng móng – Đà kiềng."
         )
         is_elev_mode = "Mặt đứng" in view_mode
 
         t1, t2, t3 = st.columns(3, gap="small")
         with t1:
-            show_fnd = st.checkbox("☑️ Hiện Móng", value=True, key=f"sub_show_fnd_{ver}")
+            show_fnd = st.checkbox("☑️ Hiện Móng", value=True, key=f"sub_show_fnd_{ver}", help="Bật/tắt hiển thị lớp đế móng hoặc đài cọc trên bản vẽ phần ngầm 2D.")
         with t2:
-            show_tie = st.checkbox("☑️ Hiện Giằng móng", value=True, key=f"sub_show_tie_{ver}")
+            show_tie = st.checkbox("☑️ Hiện Giằng móng", value=True, key=f"sub_show_tie_{ver}", help="Bật/tắt hiển thị hệ giằng móng (cốt đỉnh móng) trên bản vẽ phần ngầm 2D.")
         with t3:
-            show_dk = st.checkbox(f"☑️ Hiện {_dk_lbl_ui}", value=True, key=f"sub_show_dk_{ver}")
+            show_dk = st.checkbox(f"☑️ Hiện {_dk_lbl_ui}", value=True, key=f"sub_show_dk_{ver}", help="Bật/tắt hiển thị hệ Đà kiềng / Dầm nắp hầm tại cốt ±0.000 trên bản vẽ phần ngầm 2D.")
 
         cut_dir = "X"
         cut_axis = grid.y_labels[0] if grid.y_labels else "A"
@@ -836,7 +836,7 @@ def render_substructure_tie_plinth_editor(
                 cut_dir_lbl = st.selectbox(
                     "✍️ Phương mặt cắt đứng:",
                     ["Cắt dọc Phương X (theo trục A, B...)", "Cắt dọc Phương Y (theo trục 1, 2...)"],
-                    key=f"sub_elev_dir_{ver}",
+                    key=f"sub_elev_dir_{ver}", help="Chọn phương cắt đứng phần ngầm dọc trục X (mặt tiền) hoặc dọc trục Y (chiều sâu)."
                 )
                 cut_dir = "X" if "Phương X" in cut_dir_lbl else "Y"
             with ec2:
@@ -844,7 +844,7 @@ def render_substructure_tie_plinth_editor(
                 cut_axis = st.selectbox(
                     "✍️ Chọn trục cắt:",
                     axis_opts,
-                    key=f"sub_elev_axis_{ver}_{cut_dir}",
+                    key=f"sub_elev_axis_{ver}_{cut_dir}", help="Chọn trục lưới cụ thể để trích mặt cắt đứng phần ngầm thể hiện rõ cao độ móng, cổ cột/hầm và đà kiềng."
                 )
 
         _bm_el_info = None

@@ -504,6 +504,12 @@ def _append_chapter_3(
             italic=True,
         )
         _add_memo_block(doc, build_frame_calc_memo(info, audit_bundle, full_building=building_analysis))
+        if _is_3d_w and building_analysis is not None and getattr(building_analysis, "space_frame_model", None):
+            try:
+                from core.analysis.space_frame_audit_report import append_space_frame_3d_word_section
+                append_space_frame_3d_word_section(doc, info, building_analysis, _add_paragraph, _add_memo_block, _add_styled_table)
+            except Exception as exc:
+                _record_export_warning("Thuyết minh chi tiết Khung không gian 3D", exc)
 
         try:
             _add_figure_png(

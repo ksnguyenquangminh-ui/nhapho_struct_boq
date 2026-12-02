@@ -152,7 +152,7 @@ def render() -> None:
         allow_stale_export = st.checkbox(
             "✍️ Tôi đã biết có hạng mục chưa tính lại, vẫn mở khóa tải bản nháp",
             value=False,
-            key=f"p6_allow_stale_{ver}",
+            key=f"p6_allow_stale_{ver}", help="Xác nhận bạn đã biết có hạng mục chưa tính lại đồng bộ nhưng vẫn muốn xuất bộ hồ sơ nháp để tham khảo."
         )
     export_disabled = bool(stale_parts) and not allow_stale_export
 
@@ -257,7 +257,7 @@ def render() -> None:
         "✍️ Khổ khung tên bản vẽ AutoCAD (.dxf — tách riêng từng tầng KC-02..KC-0N & KC-BBS):",
         ["A3", "A2"],
         horizontal=True,
-        key=f"p6_dxf_paper_{ver}",
+        key=f"p6_dxf_paper_{ver}", help="Chọn khổ giấy khung tên tiêu chuẩn (A3 / A2 / A1) khi xuất file bản vẽ AutoCAD (.dxf) tách riêng từng tầng & KC-BBS."
     )
 
     # Đệm bộ file xuất theo chữ ký để không dựng lại Word/PDF/Excel/DXF/ZIP ở mỗi lần rerun trên Cloud

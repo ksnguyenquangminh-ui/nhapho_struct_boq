@@ -65,7 +65,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
             if m == "quick_tcvn"
             else "📑 Hồ sơ Khảo sát Địa chất chi tiết (Nhập bảng cơ lý / Tải file ngoài)"
         ),
-        key=f"soil_mode_{ver}",
+        key=f"soil_mode_{ver}", help="Chọn tra nhanh theo loại đất Phụ lục B TCVN 9362:2012 (khi chưa có khảo sát) hoặc nhập chi tiết các lớp đất từ hồ sơ khoan địa chất."
     )
 
     active_memo_md = ""
@@ -85,7 +85,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 preset_keys,
                 index=preset_keys.index(cur_pkey),
                 format_func=lambda k: TCVN9362_SOIL_PRESETS[k]["label"],
-                key=f"soil_preset_sel_{ver}",
+                key=f"soil_preset_sel_{ver}", help="Chọn loại đất điển hình theo Phụ lục B — TCVN 9362:2012 để tự động gợi ý cường độ tiêu chuẩn quy ước R0 (kPa)."
             )
             if new_pkey != cur_pkey:
                 soil.soil_preset_key = new_pkey
@@ -103,7 +103,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 max_value=500.0,
                 value=float(getattr(soil, "quick_R0_kPa", preset["R0_kPa"])),
                 step=10.0,
-                key=f"soil_r0_q_{ver}_{r0_rev}",
+                key=f"soil_r0_q_{ver}_{r0_rev}", help="Cường độ tính toán quy ước R0 (kPa) của nền đất tại đáy móng theo TCVN 9362:2012 (dùng kiểm tra áp lực đáy móng nông)."
             )
 
         soil.soil_gamma_avg_kN_m3 = float(preset["gamma"])
@@ -177,7 +177,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 "Nạp nhanh mẫu",
                 ["— Nạp địa tầng mẫu —", "Nền đất tốt (Sét dẻo cứng)", "Nền đất yếu (Bùn sét TP.HCM)"],
                 label_visibility="collapsed",
-                key=f"geo_preset_load_{ver}",
+                key=f"geo_preset_load_{ver}", help="Nạp bộ địa tầng khảo sát địa chất mẫu điển hình (đất yếu ven sông, đất sét pha trung bình, đất cát chặt...) để tham khảo hoặc chỉnh sửa."
             )
             if sample_choice == "Nền đất tốt (Sét dẻo cứng)":
                 soil.soil_layers = get_default_geotech_layers(soft_soil=False)
@@ -264,23 +264,23 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
         gb1, gb2, gb3, gb4, gb5 = st.columns(5, gap="small")
         with gb1:
             soil.groundwater_depth_m = st.number_input(
-                "✍️ Mực nước ngầm (m)", 0.0, 20.0, float(getattr(soil, "groundwater_depth_m", 3.0)), 0.2, key=f"geo_gwl_t1_{ver}"
+                "✍️ Mực nước ngầm (m)", 0.0, 20.0, float(getattr(soil, "groundwater_depth_m", 3.0)), 0.2, key=f"geo_gwl_t1_{ver}", help="Độ sâu mực nước ngầm tính từ mặt đất tự nhiên (m); nhập < 0 nếu bỏ qua áp lực thủy tĩnh/đẩy nổi nước ngầm."
             )
         with gb2:
             soil.assumed_footing_b_m = st.number_input(
-                "✍️ Bề rộng móng b (m)", 0.8, 4.0, float(getattr(soil, "assumed_footing_b_m", 1.4)), 0.1, key=f"geo_b_t1_{ver}"
+                "✍️ Bề rộng móng b (m)", 0.8, 4.0, float(getattr(soil, "assumed_footing_b_m", 1.4)), 0.1, key=f"geo_b_t1_{ver}", help="Bề rộng sơ bộ đáy móng nông b (m) dùng tính sức chịu tải tính toán R của nền đất theo công thức (15) TCVN 9362:2012."
             )
         with gb3:
             soil.soil_m1 = st.number_input(
-                "✍️ Hệ số m₁", 0.90, 1.40, float(getattr(soil, "soil_m1", 1.05)), 0.05, key=f"geo_m1_t1_{ver}"
+                "✍️ Hệ số m₁", 0.90, 1.40, float(getattr(soil, "soil_m1", 1.05)), 0.05, key=f"geo_m1_t1_{ver}", help="Hệ số điều kiện làm việc m1 của nền đất theo Bảng 14 — TCVN 9362:2012 (cát chặt/sét cứng ~1.2–1.4; đất sét dẻo ~1.0–1.1)."
             )
         with gb4:
             soil.soil_m2 = st.number_input(
-                "✍️ Hệ số m₂", 0.90, 1.30, float(getattr(soil, "soil_m2", 1.00)), 0.05, key=f"geo_m2_t1_{ver}"
+                "✍️ Hệ số m₂", 0.90, 1.30, float(getattr(soil, "soil_m2", 1.00)), 0.05, key=f"geo_m2_t1_{ver}", help="Hệ số điều kiện làm việc m2 của nhà có tương tác nền theo Bảng 14 — TCVN 9362:2012 (nhà khung cứng/lịch sử lún nhỏ lấy 1.0–1.2)."
             )
         with gb5:
             soil.soil_ktc = st.number_input(
-                "✍️ Hệ số k_tc", 1.00, 1.20, float(getattr(soil, "soil_ktc", 1.00)), 0.05, key=f"geo_ktc_t1_{ver}"
+                "✍️ Hệ số k_tc", 1.00, 1.20, float(getattr(soil, "soil_ktc", 1.00)), 0.05, key=f"geo_ktc_t1_{ver}", help="Hệ số tin cậy k_tc theo TCVN 9362:2012 §4.6.9: lấy 1.0 khi chỉ tiêu cơ lý c, φ xác định trực tiếp từ thí nghiệm; lấy 1.1 khi tra bảng."
             )
 
         geo_bearing = calc_bearing_from_geotech(
@@ -377,7 +377,7 @@ def _render_foundation_workspace(
             "✍️ Giải pháp móng dự kiến",
             f_types,
             index=f_types.index(soil.foundation_type) if soil.foundation_type in f_types else 1,
-            key=f"soil_ftype_{ver}",
+            key=f"soil_ftype_{ver}", help="Chọn loại móng phù hợp địa chất & tải trọng: Móng đơn (đất tốt, 1–3T), Móng băng (đất trung bình, 3–4T), Móng cọc ép (đất yếu hoặc ≥4T)."
         )
     with c2:
         st.number_input(
@@ -418,7 +418,7 @@ def _render_foundation_workspace(
                     "✍️ Tiết diện cọc vuông (mm)",
                     p_sec_opts,
                     index=p_sec_opts.index(soil.pile_section_mm) if soil.pile_section_mm in p_sec_opts else 1,
-                    key=f"pile_sec_{ver}",
+                    key=f"pile_sec_{ver}", help="Kích thước cạnh cọc BTCT đúc sẵn (mm): 200×200 (tải nhẹ), 250×250 (phổ biến nhà phố 3–5T), 300×300 (nhà 5–7T/tải lớn)."
                 )
             with pc2:
                 soil.pile_length_m = st.number_input(
@@ -427,7 +427,7 @@ def _render_foundation_workspace(
                     max_value=40.0,
                     value=float(getattr(soil, "pile_length_m", 12.0)),
                     step=1.0,
-                    key=f"geo_pile_len_{ver}",
+                    key=f"geo_pile_len_{ver}", help="Chiều dài cọc ép dự kiến Lp (m) từ mũi đài xuống tầng đất chịu lực (dùng tính sức chịu tải cọc và khối lượng BOQ cọc)."
                 )
             with pc3:
                 soil.pile_safety_factor = st.number_input(
@@ -436,7 +436,7 @@ def _render_foundation_workspace(
                     max_value=3.5,
                     value=float(getattr(soil, "pile_safety_factor", 2.5)),
                     step=0.1,
-                    key=f"geo_pile_fs_{ver}",
+                    key=f"geo_pile_fs_{ver}", help="Hệ số an toàn tổng FS khi xác định sức chịu tải cho phép của cọc theo TCVN 10304:2025 (thường lấy 2.0 khi có nén tĩnh/ép tải, 2.5–3.0 khi tính theo SPT/CPT)."
                 )
 
             conc_pile = get_concrete(info.materials.concrete_grade)
@@ -460,7 +460,7 @@ def _render_foundation_workspace(
                     "✍️ Cọc vuông (mm)",
                     p_sec_opts,
                     index=p_sec_opts.index(soil.pile_section_mm) if soil.pile_section_mm in p_sec_opts else 1,
-                    key=f"pile_sec_{ver}",
+                    key=f"pile_sec_{ver}", help="Kích thước cạnh cọc BTCT đúc sẵn (mm) theo TCVN 10304:2025 (250×250 mm là phổ biến nhất cho nhà phố)."
                 )
             with pc2:
                 soil.pile_length_m = st.number_input(
@@ -469,7 +469,7 @@ def _render_foundation_workspace(
                     max_value=40.0,
                     value=float(getattr(soil, "pile_length_m", 12.0)),
                     step=1.0,
-                    key=f"pile_len_q_{ver}",
+                    key=f"pile_len_q_{ver}", help="Chiều dài cọc ép dự kiến Lp (m) từ mũi đài xuống tầng đất chịu lực theo TCVN 10304:2025."
                 )
             with pc3:
                 soil.quick_pile_capacity_kN = st.number_input(
@@ -478,7 +478,7 @@ def _render_foundation_workspace(
                     max_value=1200.0,
                     value=float(getattr(soil, "quick_pile_capacity_kN", soil.pile_capacity_kN)),
                     step=25.0,
-                    key=f"pile_cap_q_{ver}",
+                    key=f"pile_cap_q_{ver}", help="Sức chịu tải thiết kế P_tk của 1 cọc (kN) theo TCVN 10304:2025; thường bằng P_ép,min / (1.8 ÷ 2.0) và không vượt sức chịu tải vật liệu cọc."
                 )
                 soil.pile_capacity_kN = float(soil.quick_pile_capacity_kN)
             with pc_hd:

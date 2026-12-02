@@ -292,7 +292,14 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     # 3. Toàn bộ Dầm (DC + DD + DP) + Quy tắc Dầm liên tục
     designed_beams: List[Dict[str, Any]] = []
     for b_env in full_res.all_beam_envelopes:
-        _t_kNm, _t_ctx = _calc_beam_balcony_torsion_kNm(info, b_env, layers, railing_line_load_kN_m=bc_railing_load)
+        _t_bc, _t_bc_ctx = _calc_beam_balcony_torsion_kNm(info, b_env, layers, railing_line_load_kN_m=bc_railing_load)
+        _t_3d = abs(float(getattr(b_env, "T_max_kNm", 0.0) or 0.0))
+        if _t_3d > _t_bc + 1e-4:
+            _t_kNm = round(_t_3d, 3)
+            _t_ctx = f"Xoắn khung không gian 3D FEM (T={_t_3d:.2f} kNm)" + (f" | {_t_bc_ctx}" if _t_bc_ctx else "")
+        else:
+            _t_kNm = _t_bc
+            _t_ctx = _t_bc_ctx + (f" | 3D FEM T={_t_3d:.2f} kNm" if (_t_3d > 0.05 and _t_bc_ctx) else "")
         d_bm = design_beam(
             beam_id=b_env.member_id,
             story_name=b_env.story_name,

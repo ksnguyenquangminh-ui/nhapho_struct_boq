@@ -903,7 +903,7 @@ def render_step4_failure_advisor_panel(
                 "✍️ Lọc theo nhóm cấu kiện không đạt:",
                 groups,
                 default=groups,
-                key=f"p4_fail_grp_flt_{ver}_{res_sig[:8]}",
+                key=f"p4_fail_grp_flt_{ver}_{res_sig[:8]}", help="Chọn nhóm cấu kiện (Sàn, Dầm, Cột, Móng, Cầu thang) để tập trung xử lý các mục đang báo không đạt."
             )
             shown_items = [it for it in failed_items if it["group"] in sel_groups]
         else:
@@ -932,7 +932,7 @@ def render_step4_failure_advisor_panel(
                     opts,
                     index=def_idx,
                     label_visibility="collapsed",
-                    key=f"p4_fail_pick_{ver}_{res_sig[:8]}_{idx}",
+                    key=f"p4_fail_pick_{ver}_{res_sig[:8]}_{idx}", help="Chọn kích thước tiết diện nâng cấp cho cấu kiện không đạt (mặc định là phương án đạt chuẩn nhỏ nhất hệ thống đề xuất)."
                 )
             with c4:
                 st.markdown(

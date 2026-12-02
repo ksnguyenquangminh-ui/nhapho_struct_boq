@@ -220,7 +220,7 @@ def render() -> None:
                 10.0,
                 float(saved_cfg.waste_concrete_pct),
                 0.5,
-                key=f"p5_w_conc_{ver}",
+                key=f"p5_w_conc_{ver}", help="Tỷ lệ hao hụt bê tông thương phẩm/trộn tại chỗ (%) theo Định mức TT 12/2021/TT-BXD (thường lấy 2.5%–3.0%)."
             )
             w_fw = st.number_input(
                 "✍️ Hao hụt Ván khuôn (%)",
@@ -228,7 +228,7 @@ def render() -> None:
                 15.0,
                 float(saved_cfg.waste_formwork_pct),
                 0.5,
-                key=f"p5_w_fw_{ver}",
+                key=f"p5_w_fw_{ver}", help="Tỷ lệ hao hụt vật liệu ván khuôn thi công (%) (thường lấy 5%–10% tùy số lần luân chuyển)."
             )
         with c2:
             w_reb_s = st.number_input(
@@ -237,7 +237,7 @@ def render() -> None:
                 10.0,
                 float(saved_cfg.waste_rebar_small_pct),
                 0.5,
-                key=f"p5_w_rebs_{ver}",
+                key=f"p5_w_rebs_{ver}", help="Tỷ lệ hao hụt thép cuộn đường kính ≤ Ø10 (%) theo Định mức TT 12/2021/TT-BXD (mặc định 0.5%–2.0%)."
             )
             w_reb_l = st.number_input(
                 "✍️ Hao hụt Thép > Ø10 (%)",
@@ -245,7 +245,7 @@ def render() -> None:
                 10.0,
                 float(saved_cfg.waste_rebar_large_pct),
                 0.5,
-                key=f"p5_w_rebl_{ver}",
+                key=f"p5_w_rebl_{ver}", help="Tỷ lệ hao hụt thép cây đường kính > Ø10 (%) (khi bật đồng bộ BBS 11.7m, phần đề-xê cắt thực tế được thống kê riêng minh bạch)."
             )
         with c3:
             exc_slope = st.number_input(
@@ -254,7 +254,7 @@ def render() -> None:
                 0.75,
                 float(saved_cfg.excavation_slope_k),
                 0.05,
-                key=f"p5_exc_k_{ver}",
+                key=f"p5_exc_k_{ver}", help="Hệ số taluy mái dốc hố đào k = B_mái / H_đào: nhập 0 nếu đào vách đứng ép cừ/cọc vây sát nhà phố, nhập 0.25–0.50 nếu đào mở."
             )
             _dk_src_lbl = "Bước 4 (Thiết kế thép)" if _dk_res_p5 else "Bước 1 (Phần ngầm)"
             st.caption(
@@ -276,7 +276,7 @@ def render() -> None:
         sync_bbs_rebar = st.checkbox(
             "✍️ Đồng bộ 100% khối lượng Cốt thép BOQ theo Bảng Số hiệu (BBS) & Cắt thép 11.7m (ưu tiên thép tự chọn Bước 4 & Dầm liên tục)",
             value=True,
-            key=f"p5_sync_bbs_chk_{ver}",
+            key=f"p5_sync_bbs_chk_{ver}", help="Bật để lấy khối lượng cốt thép BOQ trực tiếp từ tổng bảng BBS & sơ đồ cắt cây 11.7m (ưu tiên các thanh thép đã tự chọn ở Bước 4)."
         )
         cur_sig = compute_boq_sync_sig(info, results, cur_cfg, sync_bbs_rebar=sync_bbs_rebar)
 

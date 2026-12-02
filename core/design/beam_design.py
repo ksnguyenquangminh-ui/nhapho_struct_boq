@@ -315,7 +315,7 @@ def _design_beam_shear(
     qb_min_kN = round(0.5 * Rbt_MPa * b_mm * h0_mm / 1000.0, 2)
     qb_max_kN = 2.5 * Rbt_MPa * b_mm * h0_mm / 1000.0
 
-    s_sup_max = min(int(h_mm / 2), 300) if h_mm <= 450 else min(int(h_mm / 3), 300)
+    s_sup_max = min(int(h_mm / 2), 150) if h_mm <= 450 else min(int(h_mm / 3), 300)
     s_mid_max = min(int(0.75 * h_mm), 500)
     s_mid_std = 200 if s_mid_max >= 200 else 150
 

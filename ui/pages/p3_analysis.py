@@ -277,7 +277,7 @@ def _render_p3_preview_fragment(
             ["X", "Y"],
             horizontal=True,
             format_func=lambda d: "Khung ngang (X)" if d == "X" else "Khung dọc (Y)",
-            key=f"p3_preview_dir_{ver}",
+            key=f"p3_preview_dir_{ver}", help="Chọn phương khung phẳng (Khung ngang X hoặc Khung dọc Y) để kiểm tra sơ đồ hình học, độ cứng và tải trọng trước khi chạy FEM."
         )
     perp_labels = info.grid.y_labels if preview_dir == "X" else info.grid.x_labels
     with pv2:
@@ -285,7 +285,7 @@ def _render_p3_preview_fragment(
             "✍️ Trục khung xem trước:",
             perp_labels,
             index=min(1, len(perp_labels) - 1),
-            key=f"p3_preview_axis_{ver}",
+            key=f"p3_preview_axis_{ver}", help="Chọn trục khung cụ thể để đối chiếu 3 sơ đồ: Hình học nút–thanh, Mặt bằng sàn liên quan và Sơ đồ tải trọng tác dụng."
         )
         pv_axis_idx = perp_labels.index(pv_axis_lbl)
     with pv3:
@@ -295,7 +295,7 @@ def _render_p3_preview_fragment(
             range(len(info.stories)),
             index=0,
             format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
-            key=f"p3_plan_story_sel_{ver}",
+            key=f"p3_plan_story_sel_{ver}", help="Chọn tầng mặt bằng dầm–sàn để đối chiếu vị trí trục khung đang xem trước."
         )
     sample_ax = (
         make_column_axis_id(info.grid.x_labels[0], pv_axis_lbl)
@@ -333,7 +333,7 @@ def _render_p3_preview_fragment(
             case_keys,
             index=case_keys.index(st.session_state[lc_state_key]),
             format_func=lambda k: case_lbl_map.get(k, k),
-            key=lc_state_key,
+            key=lc_state_key, help="Chọn trường hợp tải cơ bản (TT, HT toàn phần, HT cách nhịp/bàn cờ, Gió trái/phải) để kiểm tra tải gán lên Sơ đồ 3."
         )
 
     from utils.perf_cache import cached_plotly_figure
@@ -437,7 +437,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
     sel_frame_key = st.selectbox(
         "✍️ Chọn khung phẳng cần xem Biểu đồ Nội lực, Kiểm chứng 6 lớp & Thuyết minh chi tiết:",
         frame_keys,
-        key=f"p3_active_frame_key_{ver}",
+        key=f"p3_active_frame_key_{ver}", help="Chọn khung phẳng X hoặc Y bất kỳ đã giải để xem biểu đồ M-Q-N, kiểm chứng FEM 6 lớp và thuyết minh thay số chi tiết."
     )
     bundle = full_res.frame_bundles[sel_frame_key]
     st.session_state.frame_bundle = bundle
@@ -748,7 +748,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "✍️ Chọn chế độ hiển thị:",
                 combo_opts,
                 format_func=_format_combo_option,
-                key=diag_state_key,
+                key=diag_state_key, help="Chọn xem Biểu đồ Bao nội lực toàn bộ tổ hợp TTGH1 hoặc soi riêng từng tổ hợp đơn lẻ (ULS-1..7, SLS-1..3)."
             )
         with d2:
             sel_type = st.radio(
@@ -756,7 +756,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 ["M", "V", "N"],
                 horizontal=True,
                 format_func=lambda x: {"M": "Mô men uốn (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)"}[x],
-                key=f"p3_diag_type_{ver}",
+                key=f"p3_diag_type_{ver}", help="Chọn thành phần nội lực hiển thị trên khung: Mô-men uốn (M), Lực cắt (Q), Lực dọc (N) hoặc Biến dạng khung."
             )
         _b_fp = {
             "fkey": sel_frame_key,
@@ -787,7 +787,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         story_names = list(dict.fromkeys(b.story_name for b in bundle.beam_envelopes))
         if story_names:
             benv_box = st.container()
-            sel_story = st.selectbox("✍️ Chọn tầng hiển thị biểu đồ bao dầm:", story_names, key=f"p3_benv_story_{ver}")
+            sel_story = st.selectbox("✍️ Chọn tầng hiển thị biểu đồ bao dầm:", story_names, key=f"p3_benv_story_{ver}", help="Chọn tầng cụ thể để phóng to biểu đồ bao mô-men và lực cắt dọc theo tuyến dầm liên tục.")
             fig_benv = cached_plotly_figure(
                 "p3_beam_env",
                 {**_b_fp, "st": sel_story},
@@ -811,7 +811,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "✍️ Lọc theo loại dầm:",
                 ["Dầm chính", "Dầm dọc", "Dầm phụ"],
                 default=["Dầm chính", "Dầm dọc", "Dầm phụ"],
-                key=f"p3_bm_flt_tp_{ver}",
+                key=f"p3_bm_flt_tp_{ver}", help="Lọc bảng hiển thị theo loại dầm (Dầm chính, Dầm dọc, Dầm phụ, Đà kiềng)."
             )
         with f2:
             all_st_names = [s.name for s in info.stories]
@@ -819,7 +819,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "✍️ Lọc theo tầng:",
                 all_st_names,
                 default=all_st_names,
-                key=f"p3_bm_flt_st_{ver}",
+                key=f"p3_bm_flt_st_{ver}", help="Lọc bảng hiển thị theo một hoặc nhiều tầng cụ thể."
             )
 
         filtered_beams = [
@@ -884,7 +884,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
             "✍️ Lọc cột theo tầng:",
             all_st_names,
             default=all_st_names,
-            key=f"p3_col_flt_st_{ver}",
+            key=f"p3_col_flt_st_{ver}", help="Lọc danh sách cột hiển thị theo từng tầng công trình."
         )
         df_c = pd.DataFrame(
             [
@@ -962,7 +962,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
             "✍️ Chọn tổ hợp kiểm chứng sâu (Lớp 3, Lớp 4, Lớp 5a):",
             list(bundle.combo_solutions.keys()),
             format_func=_format_combo_option,
-            key=f"p3_audit_combo_{ver}",
+            key=f"p3_audit_combo_{ver}", help="Chọn tổ hợp tải trọng dùng kiểm tra cân bằng nút (Lớp 3), tĩnh học từng nhịp dầm (Lớp 4) và tổng lực dọc cột theo tầng (Lớp 5a)."
         )
         wind_combo = pick_wind_audit_combo(bundle)
 
@@ -1201,17 +1201,17 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "✍️ Tổ hợp kiểm tra chính (Dầm & Nút):",
                 combo_list,
                 index=combo_list.index("ULS-1") if "ULS-1" in combo_list else 0,
-                key=f"p3_memo_combo_{ver}",
+                key=f"p3_memo_combo_{ver}", help="Chọn tổ hợp tải trọng (khuyến nghị ULS-1) để xuất phép thay số tính tay chi tiết cho dầm và cân bằng nút trong thuyết minh thẩm tra."
             )
         with m_c2:
             sel_beam_hc = (
-                st.selectbox("✍️ Chọn Dầm thay số tính tay:", beam_ids, key=f"p3_memo_bm_{ver}")
+                st.selectbox("✍️ Chọn Dầm thay số tính tay:", beam_ids, key=f"p3_memo_bm_{ver}", help="Chọn nhịp dầm cụ thể để trình bày chi tiết phép tính tay từ chuyển vị nút (ux, uy, θz) ra đúng mô-men M và lực cắt V.")
                 if beam_ids
                 else None
             )
         with m_c3:
             sel_col_hc = (
-                st.selectbox("✍️ Chọn Cột thay số tính tay:", col_ids, key=f"p3_memo_col_{ver}")
+                st.selectbox("✍️ Chọn Cột thay số tính tay:", col_ids, key=f"p3_memo_col_{ver}", help="Chọn đoạn cột cụ thể để kiểm chứng tính tay lực dọc N, mô-men M và lực cắt V từ chuyển vị 2 đầu cột.")
                 if col_ids
                 else None
             )
@@ -1220,7 +1220,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 "✍️ Tổ hợp kiểm tra Cột (nên chọn có gió):",
                 combo_list,
                 index=combo_list.index(wind_c_def) if wind_c_def in combo_list else 0,
-                key=f"p3_memo_col_c_{ver}",
+                key=f"p3_memo_col_c_{ver}", help="Chọn tổ hợp kiểm chứng tính tay cho cột (nên chọn tổ hợp có gió như ULS-4/ULS-2 để thấy rõ mô-men uốn & lực cắt)."
             )
 
         audit_docx_bytes = export_analysis_audit_word_bytes(
@@ -1311,13 +1311,13 @@ def render() -> None:
             use_wall_layout = st.checkbox(
                 "✍️ Đồng bộ tải tường, tải ô sàn & thang từ Bước 2",
                 value=True,
-                key=f"p3_use_wall_{ver}",
+                key=f"p3_use_wall_{ver}", help="Bật để đưa đầy đủ tải tường xây, ô sàn, ban công và cầu thang từ Bước 2 vào bộ giải FEM 2D & 3D (khuyến nghị luôn bật)."
             )
         with opt2:
             include_wind = st.checkbox(
                 "✍️ Kể đến tải trọng Gió (TCVN 2737:2023)",
                 value=True,
-                key=f"p3_inc_wind_{ver}",
+                key=f"p3_inc_wind_{ver}", help="Bật để giải đầy đủ các tổ hợp gió TCVN 2737:2023 (ULS-2..7 và kiểm tra chuyển vị SLS H/500, h_i/300)."
             )
         with opt3:
             st.caption(
@@ -1555,7 +1555,7 @@ def render() -> None:
                 if m == "2D"
                 else "🧊 Dùng nội lực Khung không gian (3D) — 6 DOF/nút + Sàn cứng Diaphragm + Xoắn không gian"
             ),
-            key=src_key,
+            key=src_key, help="Chọn nguồn nội lực chính thức (Khung phẳng 2D hoặc Khung không gian 3D) truyền sang thiết kế cốt thép Bước 4, BOQ Bước 5 và Xuất hồ sơ Bước 6."
         )
 
         if chosen_mode != active_mode:

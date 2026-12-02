@@ -113,7 +113,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             ["design", "standard"],
             horizontal=True,
             format_func=lambda s: "Tính toán (TTGH1 - ULS)" if s == "design" else "Tiêu chuẩn (TTGH2 - SLS)",
-            key=f"lt_state_{ver}",
+            key=f"lt_state_{ver}", help="Chuyển đổi xem số liệu Sơ đồ truyền tải ở TTGH1 (Tính toán ULS — đã nhân γ_f, γ_n) hoặc TTGH2 (Tiêu chuẩn SLS)."
         )
     with ctrl_hd:
         st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
@@ -131,7 +131,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             bg_opts,
             index=bg_idx,
             horizontal=True,
-            key=f"lt_bg_{ver}",
+            key=f"lt_bg_{ver}", help="Chuyển nền sơ đồ 2D giữa nền đen AutoCAD và nền trắng in ấn."
         )
         dark_bg = chosen_bg.startswith("⬛")
         st.session_state.plan_dark_bg = dark_bg
@@ -203,7 +203,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                 if m == "slab_to_beam"
                 else ("Diện truyền → Cột" if m == "tributary_to_col" else "📐 Mặt đứng truyền tải")
             ),
-            key=f"lt_plan_mode_{ver}",
+            key=f"lt_plan_mode_{ver}", help="Chọn xem Mặt bằng chia tải sàn 45°, Mặt bằng diện truyền tải cột hoặc Mặt đứng dòng truyền tải từ mái xuống móng."
         )
 
         if plan_mode == "elevation_flow":
@@ -214,7 +214,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                     ["X", "Y"],
                     horizontal=True,
                     format_func=lambda d: "Khung ngang X" if d == "X" else "Khung dọc Y",
-                    key=f"lt_elev_dir_{ver}",
+                    key=f"lt_elev_dir_{ver}", help="Chọn phương khung mặt đứng (Khung ngang X hoặc Khung dọc Y) để quan sát dòng truyền tải trọng xuống từng trục cột."
                 )
             with ec2:
                 if elev_dir == "X":
@@ -228,7 +228,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                         "✍️ Chọn trục khung xem truyền tải đứng:",
                         ax_opts,
                         format_func=ax_fmt,
-                        key=f"lt_elev_ax_{elev_dir}_{ver}",
+                        key=f"lt_elev_ax_{elev_dir}_{ver}", help="Chọn trục lưới cụ thể để hiển thị mặt đứng truyền tải tường, sàn, dầm và cộng dồn lực dọc cột."
                     )
                 )
             from utils.perf_cache import cached_plotly_figure, compute_info_sig
@@ -273,7 +273,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                     "✍️ Chọn mặt bằng tầng:",
                     range(len(story_names)),
                     format_func=lambda i: f"Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)",
-                    key=f"lt_sel_story_{ver}",
+                    key=f"lt_sel_story_{ver}", help="Chọn tầng cần soi sơ đồ chia tải hình thang/tam giác 45° từ ô sàn lên các dầm biên."
                 )
             with pc2:
                 st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
@@ -281,7 +281,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                     "✍️ Hiện trị số tải (kN/m)",
                     value=False,
                     disabled=(plan_mode != "slab_to_beam"),
-                    key=f"lt_show_vals_{ver}",
+                    key=f"lt_show_vals_{ver}", help="Bật/tắt nhãn trị số tải trọng quy đổi (kN/m) hiển thị trực tiếp dọc theo các nhịp dầm."
                 )
             from utils.perf_cache import cached_plotly_figure, compute_info_sig
 
@@ -370,7 +370,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
 
     if active_tbl == tbl_opts[0]:
         st_tags = ["Tất cả"] + list(dict.fromkeys(x.story_tag for x in report.slab_items))
-        flt_st = st.selectbox("✍️ Lọc tầng (Sàn / Thang):", st_tags, key=f"lt_flt_slab_{ver}")
+        flt_st = st.selectbox("✍️ Lọc tầng (Sàn / Thang):", st_tags, key=f"lt_flt_slab_{ver}", help="Lọc dữ liệu hiển thị theo các tầng đã chọn.")
         rows = [
             {
                 "🤖 Ký hiệu": s.panel_id,
@@ -395,9 +395,9 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         st_tags = ["Tất cả"] + list(dict.fromkeys(x.story_tag for x in report.beam_items))
         bt_tags = ["Tất cả"] + list(dict.fromkeys(x.beam_type for x in report.beam_items))
         with c_f1:
-            flt_st = st.selectbox("✍️ Lọc tầng (Dầm):", st_tags, key=f"lt_flt_bm_st_{ver}")
+            flt_st = st.selectbox("✍️ Lọc tầng (Dầm):", st_tags, key=f"lt_flt_bm_st_{ver}", help="Lọc dữ liệu hiển thị theo các tầng đã chọn.")
         with c_f2:
-            flt_bt = st.selectbox("✍️ Lọc loại dầm:", bt_tags, key=f"lt_flt_bm_tp_{ver}")
+            flt_bt = st.selectbox("✍️ Lọc loại dầm:", bt_tags, key=f"lt_flt_bm_tp_{ver}", help="Lọc bảng hiển thị theo loại dầm (Dầm chính, Dầm dọc, Dầm phụ).")
         rows = [
             {
                 "🤖 Ký hiệu": b.full_id,
@@ -423,9 +423,9 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         st_tags = ["Tất cả"] + list(dict.fromkeys(x.story_tag for x in report.column_story_items))
         ax_tags = ["Tất cả"] + list(dict.fromkeys(x.axis_id for x in report.column_story_items))
         with c_f1:
-            flt_st = st.selectbox("✍️ Lọc tầng (Cột):", st_tags, key=f"lt_flt_col_st_{ver}")
+            flt_st = st.selectbox("✍️ Lọc tầng (Cột):", st_tags, key=f"lt_flt_col_st_{ver}", help="Lọc dữ liệu hiển thị theo các tầng đã chọn.")
         with c_f2:
-            flt_ax = st.selectbox("✍️ Lọc trục cột:", ax_tags, key=f"lt_flt_col_ax_{ver}")
+            flt_ax = st.selectbox("✍️ Lọc trục cột:", ax_tags, key=f"lt_flt_col_ax_{ver}", help="Lọc danh sách cột theo trục lưới (A-1, B-2...) để dễ theo dõi cộng dồn tải từ mái xuống móng.")
         rows = [
             {
                 "🤖 Ký hiệu": c.col_full_id,
@@ -598,7 +598,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 "✍️ Vùng gió (TCVN 2737:2023)",
                 wind_zones,
                 index=wind_zones.index(info.wind_zone) if info.wind_zone in wind_zones else 1,
-                key=f"p2_wind_zone_{ver}",
+                key=f"p2_wind_zone_{ver}", help="Chọn Vùng áp lực gió I–V theo Bảng 7 & Phụ lục A TCVN 2737:2023 (TP.HCM, Hà Nội thuộc Vùng II: W_3s,10 = 95 daN/m²)."
             )
             if new_wz != info.wind_zone:
                 info.wind_zone = new_wz
@@ -623,7 +623,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 terrains,
                 index=terrains.index(info.terrain_category) if info.terrain_category in terrains else 2,
                 format_func=lambda k: f"Dạng {k} — {TERRAIN_DESCRIPTIONS[k]}",
-                key=f"p2_terrain_{ver}",
+                key=f"p2_terrain_{ver}", help="Chọn dạng địa hình theo Mục 10.2.5 TCVN 2737:2023: A (trống trải ven biển), B (ngoại ô/thưa nhà), C (đô thị đông đúc, nhà phố san sát)."
             )
             if new_tr != info.terrain_category:
                 info.terrain_category = new_tr
@@ -648,7 +648,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 "✍️ Cấp hậu quả / Hệ số tầm quan trọng (γn)",
                 imp_keys,
                 index=imp_idx,
-                key=f"p2_imp_class_{ver}",
+                key=f"p2_imp_class_{ver}", help="Hệ số tầm quan trọng γn theo Phụ lục H TCVN 2737:2023: C1 = 0.87 (nhà tạm/nhỏ), C2 = 1.00 (nhà ở riêng lẻ thông thường), C3 = 1.15 (công trình đông người/quan trọng)."
             )
             if new_imp != info.importance_class:
                 info.importance_class = new_imp
@@ -683,7 +683,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 1.20,
                 float(info.wind_gf),
                 0.01,
-                key=f"p2_wind_gf_{ver}",
+                key=f"p2_wind_gf_{ver}", help="Hệ số hiệu ứng giật gió Gf theo Mục 10.2.7 TCVN 2737:2023: lấy 0.85 đối với kết cấu cứng (nhà phố < 7 tầng có chu kỳ dao động riêng T1 < 1 s)."
             )
             if new_gf != info.wind_gf:
                 info.wind_gf = float(new_gf)
@@ -695,7 +695,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 2.0,
                 float(info.parapet_height_m),
                 0.1,
-                key=f"p2_wind_parapet_{ver}",
+                key=f"p2_wind_parapet_{ver}", help="Chiều cao thực tế H (m) của đoạn tường (từ mặt sàn đến đáy trần/sàn tầng trên)."
             )
             if new_parapet != info.parapet_height_m:
                 info.parapet_height_m = float(new_parapet)
@@ -746,7 +746,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0),
                 0.5,
                 disabled=is_indep,
-                key=f"p2_wind_nb_h_{ver}",
+                key=f"p2_wind_nb_h_{ver}", help="Chiều cao trung bình nhà phố liền kề che chắn mặt hông (m) để xét mức độ giảm tải gió hông phương X sát thực tế đô thị."
             )
             if not is_indep and abs(new_nb_h - float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0)) > 1e-4:
                 info.wind_neighbor_height_m = float(new_nb_h)
@@ -763,7 +763,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             ["Y", "X"],
             horizontal=True,
             format_func=lambda d: "Phương Y (Thổi vào mặt tiền)" if d == "Y" else "Phương X (Thổi vào hông nhà)",
-            key=f"p2_wind_dir_{ver}",
+            key=f"p2_wind_dir_{ver}", help="Chọn xem bảng tính chi tiết áp lực gió TCVN 2737:2023 theo Phương Y (thổi vào mặt tiền) hoặc Phương X (thổi vào hông nhà)."
         )
 
     wind_rows = calc_wind_loads_by_story(

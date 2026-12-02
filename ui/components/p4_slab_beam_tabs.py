@@ -165,7 +165,7 @@ def _render_slab_design_tab() -> None:
             "✍️ Chọn ô sàn để đối chiếu, tùy chỉnh cốt thép hoặc xem thuyết minh:",
             range(len(slab_opts)),
             format_func=lambda i: slab_opts[i],
-            key=f"p4_slab_memo_sel_{ver}",
+            key=f"p4_slab_memo_sel_{ver}", help="Chọn 1 ô sàn hoặc ban công để xem thuyết minh tính toán uốn/võng/nứt TCVN 5574:2018 và tùy chỉnh thép nếu cần."
         )
         sr_cur = results.slab_results[sel_idx]
         sl_sys_col, sl_usr_col = st.columns([1.05, 1.15], gap="medium")
@@ -201,28 +201,28 @@ def _render_slab_design_tab() -> None:
                     range(len(info.stories)),
                     index=min(1, len(info.stories) - 1),
                     format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
-                    key=f"p4_slab_plan_st_{ver}",
+                    key=f"p4_slab_plan_st_{ver}", help="Chọn mặt bằng tầng để dựng bản vẽ bố trí cốt thép sàn 2D (lớp dưới, mũ gối và mặt cắt 1–1, 2–2)."
                 )
             with sp_c2:
                 sl_layer = st.radio(
                     "✍️ Lớp cốt thép mặt bằng:",
                     ["Tổng hợp (2 lớp)", "Lớp dưới (Nhịp)", "Lớp trên (Mũ gối)"],
                     horizontal=True,
-                    key=f"p4_slab_plan_ly_{ver}",
+                    key=f"p4_slab_plan_ly_{ver}", help="Chuyển đổi hiển thị thép lớp dưới chịu mô-men dương, thép lớp trên mũ gối hoặc gộp cả 2 lớp trên mặt bằng sàn."
                 )
             with sp_c3:
                 cut_x_iy = st.selectbox(
                     "✍️ Vị trí MC ngang 1–1:",
                     range(len(info.grid.y_spans_m)),
                     format_func=lambda iy: f"Nhịp {info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}",
-                    key=f"p4_slab_cut11_iy_{ver}",
+                    key=f"p4_slab_cut11_iy_{ver}", help="Chọn dải ô sàn dọc phương Y để đặt đường cắt mặt cắt ngang sàn 1–1."
                 )
             with sp_c4:
                 cut_y_ix = st.selectbox(
                     "✍️ Vị trí MC dọc 2–2:",
                     range(len(info.grid.x_spans_m)),
                     format_func=lambda ix: f"Nhịp {info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}",
-                    key=f"p4_slab_cut22_ix_{ver}",
+                    key=f"p4_slab_cut22_ix_{ver}", help="Chọn dải ô sàn dọc phương X để đặt đường cắt mặt cắt dọc sàn 2–2."
                 )
 
             from utils.perf_cache import cached_plotly_figure, compute_info_sig
@@ -421,11 +421,11 @@ def _render_beam_design_tab() -> None:
         avail_stories = list(dict.fromkeys(r["story_name"] for r in results.beam_results))
         avail_schemes = list(dict.fromkeys("Dầm liên tục" if r.get("is_continuous") else "Dầm đơn (1 nhịp)" for r in results.beam_results))
         with f1:
-            sel_types = st.multiselect("✍️ Lọc loại dầm:", avail_types, default=avail_types, key=f"p4_beam_type_f_{ver}")
+            sel_types = st.multiselect("✍️ Lọc loại dầm:", avail_types, default=avail_types, key=f"p4_beam_type_f_{ver}", help="Lọc bảng hiển thị theo loại dầm (Dầm chính, Dầm dọc, Dầm phụ).")
         with f2:
-            sel_stories = st.multiselect("✍️ Lọc tầng:", avail_stories, default=avail_stories, key=f"p4_beam_story_f_{ver}")
+            sel_stories = st.multiselect("✍️ Lọc tầng:", avail_stories, default=avail_stories, key=f"p4_beam_story_f_{ver}", help="Lọc dữ liệu hiển thị theo các tầng đã chọn.")
         with f3:
-            sel_schemes = st.multiselect("✍️ Lọc sơ đồ dầm:", avail_schemes, default=avail_schemes, key=f"p4_beam_sch_f_{ver}")
+            sel_schemes = st.multiselect("✍️ Lọc sơ đồ dầm:", avail_schemes, default=avail_schemes, key=f"p4_beam_sch_f_{ver}", help="Lọc giữa các dầm liên tục nhiều nhịp và dầm đơn 1 nhịp độc lập.")
 
         shown_beams = [
             r
@@ -516,7 +516,7 @@ def _render_beam_design_tab() -> None:
                 (f"{r['beam_id']} — {r['story_name']} • {r.get('continuity_type', 'Dầm đơn')}" for r in shown_beams if r["beam_id"] == bid),
                 bid,
             ),
-            key=f"p4_sel_beam_id_{ver}",
+            key=f"p4_sel_beam_id_{ver}", help="Chọn 1 nhịp dầm để xem mặt cắt dọc/ngang cốt thép 2D, kiểm tra nứt–võng SLS, thuyết minh và tùy chỉnh thép."
         )
         sel_b = next(r for r in shown_beams if r["beam_id"] == sel_id)
 
@@ -573,7 +573,7 @@ def _render_beam_design_tab() -> None:
                 "✍️ Chế độ bản vẽ mặt cắt dọc:",
                 ["Toàn tuyến Dầm liên tục (tất cả các nhịp)", "Trích chi tiết riêng nhịp đang chọn"],
                 horizontal=True,
-                key=f"p4_bm_draw_mode_{ver}",
+                key=f"p4_bm_draw_mode_{ver}", help="Xem liên tục toàn tuyến dầm xuyên qua nhiều cột (chuẩn thi công) hoặc trích riêng 1 nhịp đang chọn."
             )
             from utils.perf_cache import cached_plotly_figure
 
@@ -706,7 +706,7 @@ def _render_beam_design_tab() -> None:
             )
             st.markdown(sls_b["memo_md"])
 
-            if st.checkbox(f"📋 Quét kiểm tra Nứt & Võng cho toàn bộ {len(shown_beams)} dầm đang lọc", value=False, key=f"p4_bm_sls_all_{ver}"):
+            if st.checkbox(f"📋 Quét kiểm tra Nứt & Võng cho toàn bộ {len(shown_beams)} dầm đang lọc", value=False, key=f"p4_bm_sls_all_{ver}", help="Chạy kiểm tra bề rộng vết nứt a_crc và độ võng dài hạn TTGH2 (TCVN 5574:2018) cho toàn bộ dầm đang lọc."):
                 all_sls_rows = []
                 for br in shown_beams:
                     sr = check_beam_sls_tcvn5574(br, info.materials.concrete_grade, info.materials.main_rebar_grade)

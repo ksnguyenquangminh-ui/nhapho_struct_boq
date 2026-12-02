@@ -190,9 +190,8 @@ def _estimate_deflection_mm(
     if edge_condition == "cong_xon":
         p_tip_N = max(0.0, float(cantilever_edge_line_load_std_kN_m)) * 1000.0
         f_mm = (q_N_mm * (L_mm ** 4)) / (8.0 * B_eff_Nmm2) + (p_tip_N * (L_mm ** 3)) / (3.0 * B_eff_Nmm2)
-        cx_ratio = float(DEFLECTION_LIMITS["cong_xon_ban_cong"])
-        # TCVN 2737:2023 Phụ lục G: [f] = 2L/200 = L/100 (tránh nhân đôi nếu bảng đã lưu 1/100)
-        allow_mm = (2.0 * L_mm * cx_ratio) if cx_ratio <= 0.006 else (L_mm * cx_ratio)
+        # TCVN 2737:2023 Phụ lục G: công-xôn tính theo nhịp quy đổi 2*L_cx với giới hạn 1/200 => [f] = 2*L/200 = L/100
+        allow_mm = round((2.0 * L_mm) / 200.0, 2)
     else:
         if edge_condition == "4_khop":
             k_def = 5.0 / 384.0

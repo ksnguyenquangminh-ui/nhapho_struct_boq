@@ -678,61 +678,82 @@ def render_step_nav_top(selected_step: str) -> None:
         text=f"Tiến độ thiết kế công trình: {done_steps}/{len(STEPS)} bước hoàn tất & đồng bộ  •  Đang ở: {selected_step}",
     )
 
+    if st.session_state.get("_auto_test_mode"):
+        _at_sum = st.session_state.get("_auto_test_summary") or {}
+        _at_c1, _at_c2 = st.columns([3.2, 1.1], gap="small")
+        with _at_c1:
+            st.info(
+                f"🧪 **Đang ở Chế độ Test tự động 6 bước** ({_at_sum.get('scenario_label', 'Mẫu 3D')}) — "
+                f"ΣN_3D = {_at_sum.get('fem_3d_base_kN', 0):,.1f} kN • "
+                f"BT = {_at_sum.get('concrete_m3', 0):.1f} m³ • Thép = {_at_sum.get('rebar_kg', 0):,.0f} kg • "
+                f"Đã mở khóa đủ 6 bước để kiểm tra tự do."
+            )
+        with _at_c2:
+            if st.button(
+                "🔄 Tắt Test / Trở về ban đầu",
+                type="primary",
+                width="stretch",
+                key="top_btn_exit_auto_test",
+                help="Tắt chế độ Test tự động và khôi phục sạch toàn bộ ứng dụng về trạng thái trống ban đầu ở Bước 1.",
+            ):
+                from core.auto_test_runner import reset_auto_test_to_initial
+                reset_auto_test_to_initial(st.session_state, STEPS[0])
+                request_scroll_to_top()
+                st.rerun()
     flash_msg = st.session_state.pop("_workflow_flash_msg", None)
     if flash_msg:
         st.success(flash_msg)
 
     # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước & Quy trình xử lý cấu kiện không đạt (mặc định cuộn đóng)
     if cur_idx == 0:
-        with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước & Xử lý cấu kiện không đạt)", expanded=False):
+        with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước 2D/3D, Tầng hầm, QA/QC & Xử lý không đạt)", expanded=False):
             st.markdown(
                 """
-#### 1️⃣ Quy ước ký hiệu & Quản lý file dự án
+#### 1️⃣ Quy ước giao diện, Thao tác bản vẽ & Quản lý dự án
 - **Ký hiệu màu sắc:** `✍️` **Người dùng nhập / chọn** • `🤖` **Hệ thống tự tính** • `📌` **Đối chiếu TCVN**.
-- **Trạng thái thanh quy trình:** `✅` Đã tính xong & đồng bộ • `🔵` Bước đang mở • `⚠️` Dữ liệu đầu vào vừa thay đổi, cần bấm chạy lại bước đó để cập nhật.
-- **Lưu & Mở dự án (`.json`):** Dùng mục **💾 Quản lý Dự án** ở thanh bên trái để tải file `.json` về máy cá nhân (trên Web hoàn toàn riêng tư) hoặc nạp lại file đã lưu để tiếp tục thiết kế.
+- **Trạng thái thanh quy trình:** `✅` Đã tính xong & đồng bộ • `🔵` Bước đang mở • `⚠️` Thông số bước trước vừa đổi, cần bấm xác nhận/chạy lại để đồng bộ • `🔒` Chưa mở khóa (hoàn tất bước trước).
+- **Khóa khung nhìn 2D/3D & Bảng dữ liệu:** Mọi biểu đồ Plotly, mô hình 3D Three.js và bảng dữ liệu mặc định **khóa cuộn** để cuộn trang mượt mà — **Click / Double-click** vào khung để mở zoom/xoay, nhấn **`Esc`** hoặc click ra ngoài để khóa lại.
+- **Lưu / Mở dự án (`.json`) & Chế độ Test tự động:** Dùng thanh bên trái (**💾 Quản lý Dự án**) để lưu/mở file `.json`, tạo dự án mới hoặc bấm **🧪 Chạy Test tự động 6 bước** để kiểm chứng trọn quy trình bằng bộ giải thật rồi **Tắt Test / Trở về ban đầu** khi xong.
 
 ---
 
-#### 2️⃣ Hướng dẫn thao tác từng bước (Bước 1 → Bước 6)
-1. **Bước 1 — Thiết lập Công trình & Sơ bộ tiết diện:**
-   - Nhập **Số tầng cao (1–7)**, **Cấp công trình (TT 34/2026/TT-BXD)**, **Nhịp trục X (mặt tiền) & Y (chiều sâu)** cách nhau bằng dấu `;`.
-   - Khai báo bảng chiều cao: dòng **Cổ móng** là đoạn từ mặt đài/đế móng lên cốt nền `±0.00` *(đưa vào FEM Bước 3 & BOQ, không tính gió)*; các dòng **Tầng 1 → Tầng N** là chiều cao thông tầng từ sàn dưới đến sàn trên.
-   - Chuyển qua các tab con để chọn **Vật liệu (Bê tông, Thép)**, **Địa chất & Giải pháp móng** (Móng đơn / Móng băng / Móng cọc ép theo TCVN 10304:2025), **Cầu thang**, **Bố trí Dầm – Sàn – Cột từng tầng** và bấm **Áp dụng tiết diện sơ bộ**.
+#### 2️⃣ Quy trình thiết kế chuẩn 6 bước (TCVN 5574:2018 • 2737:2023 • 9362:2012 • 10304:2025 • TT 34/2026)
+1. **Bước 1 — Thông tin Dự án, Địa chất, Mặt bằng từng tầng & Phần ngầm:**
+   - **Tab 1.1 Thông tin & Lưới trục:** Nhập số tầng cao (1–7), Cấp công trình (tự phân cấp theo **TT 34/2026/TT-BXD**), bước nhịp trục `X; Y`, chiều cao tầng và bật **Tầng hầm / Bán hầm BTCT** (nếu có — tự đồng bộ đốt cột hầm `CH-...` thay cho Cổ móng `CM-...` và Sàn nắp hầm `±0.000`).
+   - **Tab 1.2–1.3 Vật liệu & Địa chất – Móng:** Chọn cấp bê tông/thép (TCVN 5574:2018), nền đất (TCVN 9362:2012) và giải pháp **Móng đơn / Móng băng / Móng cọc ép** (TCVN 10304:2025).
+   - **Tab 1.4 Mặt bằng Dầm – Sàn – Cột – Cầu thang – Thang máy – Dầm chuyển:** Bố trí tiết diện từng tầng, dầm phụ `DP`, ban công, **Ô cầu thang bộ** (2/3 vế, chữ L — tự nhận diện **Cột ngắn chiếu nghỉ**), **Thang máy gia đình** (`khung_btct` hoặc lõi `vach_btct`), **Cột cấy trên dầm chuyển**.
+   - **Tab 1.5–1.6 Phần ngầm & Sơ bộ toàn nhà:** Chỉnh mặt bằng móng/lệch tâm ranh đất, giằng móng, đà kiềng/dầm nắp hầm `DK-...`, vách hầm/chống đẩy nổi, kiểm tra mô hình **3D Three.js** và bấm xác nhận sang Bước 2.
 2. **Bước 2 — Tải trọng & Sơ đồ Truyền tải 4 cấp:**
-   - Kiểm tra/chỉnh **Lớp hoàn thiện sàn** (Mặc định + Preset WC, Ban công, Mái) và gán cho từng ô sàn; thêm **Tải đặc biệt** (bồn nước mái, thiết bị nặng) hoặc bật **Giảm hoạt tải $\\psi_n$** nếu cần.
-   - Khai báo **Tường xây trên dầm** và **Tường ngăn trên sàn** (Gạch ống, Gạch đặc, AAC, Vách nhẹ).
-   - Chọn **Vùng gió, Dạng địa hình, Cấp hậu quả ($\\gamma_n$)** và **Che chắn gió hông nhà phố (Phương X)** theo TCVN 2737:2023.
-   - Đối chiếu **Tab Sơ đồ Truyền tải 4 cấp**: đảm bảo **Sai số bảo toàn $|\\Delta| \\approx 0$ kN**.
-3. **Bước 3 — Tổ hợp & Phân tích Nội lực FEM 2D:**
-   - Bấm nút **🚀 Chạy phân tích FEM toàn công trình** để giải đồng thời tất cả khung ngang X, khung dọc Y, dầm phụ DP, đốt cột **Cổ móng** và hệ **Đà kiềng**.
-   - Kiểm tra **Bảng Chuyển vị ngang đỉnh ($f \\le H/500$) & Độ lệch tầng ($\\Delta u_i \\le h_i/300$)** dưới tải gió tiêu chuẩn ở cả 2 phương X–Y.
-   - Xem biểu đồ $M, Q, N$, bảng bao Dầm/Đà kiềng, bảng bao Cột/Cổ móng, Phản lực chân móng và **Tab Kiểm chứng FEM 6 lớp**.
+   - Khai báo lớp hoàn thiện (Preset chuẩn/WC/Ban công/Mái), Sàn Tầng 1 / Sàn nắp hầm `±0.000`, tường xây trên dầm & tường ngăn trên sàn, tải tập trung đặc biệt và hệ số giảm hoạt tải theo số tầng $\\psi_n$.
+   - Thiết lập **Tải trọng Gió TCVN 2737:2023** (Vùng gió, Địa hình, $\\gamma_n$, hệ số giật $G_f$, tường chắn mái, che chắn gió hông nhà phố và tự cộng tải gió **phần nổi bán hầm**).
+   - Soi **Sơ đồ Truyền tải 4 cấp** (mặt bằng 45°, diện truyền cột, mặt đứng truyền tải) đảm bảo **sai số bảo toàn $|\\Delta| \\approx 0$ kN**.
+3. **Bước 3 — Phân tích Nội lực FEM (2D & 3D) + So sánh chọn Phương án:**
+   - **Tab 3.1 Khung phẳng 2D:** Giải toàn bộ khung X, khung Y, dầm phụ DP, đốt `CM/CH` và `DK`; xem biểu đồ $M, Q, N$, chuyển vị tầng (độ cứng sau nứt $0.5I_b / 0.7I_c$), **Kiểm chứng FEM 6 lớp** & **Thuyết minh thay số 2D**.
+   - **Tab 3.2 Khung không gian 3D (6 DOF/nút, 12×12):** Liên kết toàn nhà trong 1 ma trận độ cứng không gian có **Sàn cứng Rigid Diaphragm**, **xoắn St. Venant $GJ/L$**, lò xo vách hầm 2 phương, lõi vách `vach_btct`, đầy đủ tổ hợp **TCVN 2737:2023** (`ULS-1a..1g`, `ULS-2..5`, `ULS-6/7 = 0.9·TT_tc + Gió`, `SLS-WX/WY`) và **Sub-tab Thuyết minh Tính toán 3D (Thẩm tra)** (bảng nút/thanh 3D, phép thay số 12×12 cho dầm/cột, cân bằng 6 DOF & tải file Word 3D riêng).
+   - **Tab 3.3 Đối chiếu 2D vs 3D & Chọn nguồn nội lực:** So sánh biểu đồ % sai khác, đường cong chuyển vị 2D vs 3D, Top 8 cấu kiện lệch lớn nhất, đọc giải thích cơ học & **chọn nguồn nội lực (2D hoặc 3D)** truyền sang Bước 4–6.
 4. **Bước 4 — Thiết kế & Kiểm tra Cốt thép (TCVN 5574:2018):**
-   - Bấm nút **⚡ Chạy thiết kế đồng bộ toàn bộ 5 hạng mục (Sàn – Dầm – Cột – Móng – Cầu thang)** để hệ thống tính toán tự động theo đúng nội lực từ Bước 3.
-   - Kiểm tra các bảng hậu kiểm chuyên sâu: **Nứt & Võng dài hạn TTGH2 (SLS) dầm**, **Cảnh báo neo thép gối dầm vào cột biên mỏng (200mm)**, **Nén lệch tâm xiên 2 phương ($N - M_x - M_y$) cột** và **Chọc thủng đài móng**.
+   - Chạy đồng bộ 1 chạm cho **Bản sàn**, **Dầm khung/liên tục/đà kiềng (`DK-...`)**, **Cột khung (nén lệch tâm xiên 2 phương & kiểm soát Cột ngắn chiếu nghỉ $1.5V$, đai `a100` suốt thân)**, **Cổ móng / Cột hầm (`CM-...`/`CH-...`)**, **Móng đơn/băng/cọc ép (kiểm tra lún cộng tầng, lệch tâm giằng móng, chọc thủng, nhóm/nhổ/ngang TCVN 10304)**, **Cầu thang**, **Tầng hầm/Vách chắn đất/Chống đẩy nổi**, **Dầm chuyển – Cột cấy** và **Hố pit/Dầm đỉnh Thang máy**.
+   - Hỗ trợ **ghi đè tự chọn thép** và kiểm tra lại trực tiếp (kèm bản vẽ mặt cắt 2D & thuyết minh từng cấu kiện).
 5. **Bước 5 — Bóc tách Khối lượng (BOQ), Bảng Thống kê Thép (BBS) & Cắt thép 11.7m:**
-   - Cài đặt hệ số hao hụt, tiết diện đà kiềng, đơn giá (nếu cần) rồi bấm chạy để nhận trọn bộ **BOQ Bê tông – Ván khuôn – Cốt thép – Đào đắp**, **Bảng BBS từng thanh thép** và **Sơ đồ tối ưu cắt thép cây 11.7m** giảm tối đa đề-xê.
-6. **Bước 6 — Xuất Hồ sơ Thiết kế hoàn chỉnh:**
-   - Tải trực tiếp bộ hồ sơ đồng bộ: **Thuyết minh tính toán Word (`.docx`)**, **Bảng tính BOQ & BBS Excel (`.xlsx`)** và **Bản vẽ mặt bằng/mặt cắt AutoCAD (`.dxf`)**.
+   - Tổng hợp đồng bộ Bê tông, Ván khuôn, Cốt thép (đã trừ lỗ cầu thang/thang máy, khử chồng lấn hố hầm/BT lót, tách sạch đà kiềng/giằng móng không trùng lặp) và **tối ưu cắt thép cây 11.7m** kèm dự toán so sánh phương án.
+6. **Bước 6 — Cổng QA/QC Gatekeeper & Xuất Hồ sơ Thiết kế hoàn chỉnh:**
+   - Kiểm tra **Cổng thẩm tra QA/QC** trước khi xuất đồng bộ 4 định dạng chuẩn bàn giao: **Thuyết minh Word (`.docx` — gồm cả thuyết minh 3D nếu dùng nguồn 3D)**, **Báo cáo PDF (`.pdf`)**, **Bảng tính BOQ & BBS Excel (`.xlsx`)** và **Bản vẽ AutoCAD (`.dxf` — tách tờ từng tầng `KC-02..KC-0N`, tờ `KC-HAM` và `KC-BBS`)**.
 
 ---
 
-#### 3️⃣ Quy trình xử lý khi hệ thống báo cấu kiện KHÔNG ĐẠT (`❌` / `⚠️`)
-Khi có bất kỳ cấu kiện nào không đạt bền (TTGH1) hoặc không đạt võng/nứt (TTGH2), thực hiện đúng **vòng lặp khép kín 4 bước**:
-1. **Đọc chẩn đoán tại Bảng Cảnh báo đầu Bước 4:** Hệ thống tự gom toàn bộ Sàn, Dầm (kể cả lỗi võng/nứt SLS), Cột, Móng, Cầu thang không đạt kèm **nguyên nhân cụ thể** và **kích thước đề xuất**.
-2. **Chọn kích thước nâng cấp & Đồng bộ ngược về Bước 1:** Chấp nhận kích thước hệ thống đề xuất (hoặc chọn kích thước khác trong danh sách) rồi bấm nút **🔄 Áp dụng nâng kích thước & Đồng bộ về Bước 1**.
-3. **Giải lại nội lực Bước 3:** Quay lại **Bước 3** bấm chạy lại FEM *(vì khi đổi tiết diện, độ cứng và phân phối mô-men của khung sẽ thay đổi)*.
-4. **Chạy lại Bước 4 xác nhận 100% ĐẠT:** Sang **Bước 4** bấm chạy lại đồng bộ 1 chạm; lặp lại nếu vẫn còn cấu kiện báo đỏ, sau đó mới sang **Bước 5–6** xuất hồ sơ.
+#### 3️⃣ Vòng lặp xử lý khi hệ thống báo cấu kiện KHÔNG ĐẠT (`❌` / `⚠️`)
+1. **Đọc chẩn đoán đầu Bước 4:** Xem danh sách cấu kiện không đạt (TTGH1 bền hoặc TTGH2 võng/nứt/chuyển vị) kèm nguyên nhân và tiết diện đề xuất.
+2. **Đồng bộ ngược về Bước 1:** Chấp nhận kích thước đề xuất (hoặc chọn kích thước mới) và bấm **🔄 Áp dụng nâng kích thước & Đồng bộ về Bước 1**.
+3. **Giải lại Bước 3 (2D/3D) → Chạy lại Bước 4:** Cập nhật độ cứng/nội lực mới cho đến khi đạt **100% ĐẠT**, sau đó sang **Bước 5–6** xuất hồ sơ.
 
 | Tình huống cảnh báo thường gặp | Cách xử lý kỹ thuật khuyến nghị |
 | :--- | :--- |
-| **Bản sàn võng > L/250** | Tăng chiều dày sàn thêm `10–20 mm` hoặc thêm **dầm phụ DP** chia nhỏ ô sàn ở Bước 1. |
-| **Dầm không đạt uốn / cắt / võng-nứt SLS** | Tăng chiều cao dầm $h$ thêm `50–100 mm` (nếu thiếu cắt/xoắn thì tăng thêm bề rộng $b$ lên `250 mm`). |
-| **Cảnh báo neo thép gối dầm vào cột biên 200mm** | Hạ đường kính thanh thép gối xuống `≤ Ø16` (tăng số thanh), hoặc mở rộng mặt cột biên theo phương dầm lên `≥ 250 mm`. |
-| **Cột vượt nén $\nu > 0.65$ hoặc lệch tâm xiên** | Tăng tiết diện cột ở tầng tương ứng (ưu tiên tăng cạnh theo phương mô-men lớn) hoặc nâng mác bê tông (`B25 → B30`). |
-| **Chuyển vị ngang vượt $H/500$ hoặc $h_i/300$** | Tăng độ cứng khung (tăng tiết diện cột biên/dầm chính theo phương yếu) và kiểm tra lại điều kiện che chắn gió hông ở Bước 2. |
-| **Móng đơn / cọc không đạt sức chịu tải hoặc chọc thủng** | Mở rộng kích thước đế móng / tăng số lượng cọc / tăng chiều cao đài $H$, hoặc chuyển từ Móng đơn sang Móng băng / Móng cọc ép ở Bước 1. |
+| **Bản sàn võng > L/250 hoặc nứt** | Tăng chiều dày sàn `10–20 mm` hoặc chèn thêm **dầm phụ DP** ở Bước 1. |
+| **Dầm thiếu bền uốn/cắt/xoắn hoặc võng-nứt SLS** | Tăng chiều cao $h$ thêm `50–100 mm`; nếu cắt/xoắn 3D lớn thì tăng bề rộng $b$ lên `250–300 mm`. |
+| **Cảnh báo neo thép gối dầm vào cột biên 200mm** | Hạ đường kính thanh gối xuống `≤ Ø16` (tăng số thanh) hoặc mở rộng cạnh cột biên lên `≥ 250 mm`. |
+| **Cột vượt nén $\\nu > 0.65$, lệch tâm xiên hoặc Cột ngắn chiếu nghỉ** | Tăng tiết diện cột theo phương mô-men lớn / nâng mác bê tông (`B25 → B30`); cột ngắn chiếu nghỉ giữ đai `a100` suốt chiều cao thân. |
+| **Chuyển vị đỉnh > $H/500$ hoặc xoắn tầng > 1.20** | Tăng độ cứng khung theo phương yếu, kiểm tra che chắn gió hông (Bước 2) và cân đối bố trí cột/vách để giảm lệch tâm xoắn 3D. |
+| **Móng / Bán hầm không đạt chọc thủng hoặc đẩy nổi ($K_{\\text{đn}} < 1.15$)** | Mở rộng đài/tăng chiều cao $H$, thêm cọc ép hoặc bật **cọc neo chống nổi / tăng dày bản đáy hầm** tại Tab 1.5. |
 """
             )
 def render_step_nav_bottom(selected_step: str) -> None:
@@ -869,7 +890,7 @@ def render_sidebar() -> str:
             saved_files = list_saved_projects()
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
-                chosen_name = st.selectbox("📋 Dự án mẫu (chỉ đọc):", list(file_map.keys()), key="sb_tpl_sel")
+                chosen_name = st.selectbox("📋 Dự án mẫu (chỉ đọc):", list(file_map.keys()), key="sb_tpl_sel", help="Chọn 1 hồ sơ công trình nhà phố mẫu có sẵn để nạp nhanh và trải nghiệm quy trình thiết kế.")
                 if st.button("Mở dự án mẫu", width="stretch", key="sb_tpl_load_btn"):
                     try:
                         loaded_info, geom, res = load_project(file_map[chosen_name])
@@ -897,7 +918,7 @@ def render_sidebar() -> str:
             saved_files = list_saved_projects()
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
-                chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()))
+                chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()), help="Chọn file dự án (.json) đã lưu cục bộ trong thư mục data/projects/ để tiếp tục thiết kế.")
                 if st.button("Tải dự án", width="stretch"):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_file_with_meta(file_map[chosen_name])
@@ -947,6 +968,59 @@ def render_sidebar() -> str:
                     f"🔄 Đã tự động nâng cấp định dạng dự án v{_mig_notice.get('source_schema_version')} → "
                     f"v{_mig_notice.get('target_schema_version')}."
                 )
+
+        st.markdown('<div class="nhapho-sb-sep-lg"></div>', unsafe_allow_html=True)
+        st.markdown('<div class="nhapho-sb-sec">🧪 Chế độ Test tự động 6 bước</div>', unsafe_allow_html=True)
+        from core.auto_test_runner import (
+            AUTO_TEST_SCENARIOS,
+            reset_auto_test_to_initial,
+            run_auto_test_6_steps,
+        )
+        if not st.session_state.get("_auto_test_mode"):
+            _at_keys = list(AUTO_TEST_SCENARIOS.keys())
+            _sel_at = st.selectbox(
+                "Kịch bản Test tự động:",
+                _at_keys,
+                format_func=lambda k: AUTO_TEST_SCENARIOS[k],
+                key="sb_auto_test_scenario",
+                help="Chọn kịch bản công trình mẫu để chạy tự động toàn bộ 6 bước bằng bộ giải thật (FEM 2D+3D, thiết kế thép, BOQ/BBS 11.7m, QA/QC).",
+            )
+            if st.button(
+                "🧪 Chạy Test tự động 6 bước",
+                type="secondary",
+                width="stretch",
+                key="sb_btn_run_auto_test",
+                help="Tự động chạy trọn vẹn Bước 1 → Bước 6 bằng bộ giải thật để kiểm chứng và trải nghiệm toàn bộ tính năng.",
+            ):
+                with st.spinner("Đang chạy bộ giải thật trọn quy trình 6 bước (2D + 3D + Thiết kế + BOQ/BBS + QA/QC)..."):
+                    _sum = run_auto_test_6_steps(st.session_state, scenario_key=_sel_at)
+                st.session_state["nav_step"] = STEPS[5]
+                st.session_state["_visited_steps"] = list(STEPS)
+                st.session_state["_workflow_flash_msg"] = (
+                    f"✅ Đã chạy Test tự động xong trọn 6 bước ({_sum['scenario_label']}): "
+                    f"{_sum['n_slabs']} sàn, {_sum['n_beams']} dầm, {_sum['n_cols']} cột, {_sum['n_fnds']} móng • "
+                    f"BT {_sum['concrete_m3']:.1f} m³ • Thép {_sum['rebar_kg']:,.0f} kg ({_sum['bbs_marks']} SH). "
+                    "Hãy tự do chuyển xem Bước 1 → Bước 6 hoặc bấm «Tắt Test / Trở về ban đầu»."
+                )
+                request_scroll_to_top()
+                st.rerun()
+        else:
+            _at_s = st.session_state.get("_auto_test_summary") or {}
+            st.success(
+                f"✅ **Đang chạy chế độ Test 6 bước**\n\n"
+                f"• {_at_s.get('n_beams', 0)} dầm · {_at_s.get('n_cols', 0)} cột · {_at_s.get('n_fnds', 0)} móng\n\n"
+                f"• BT: {_at_s.get('concrete_m3', 0):.1f} m³ · Thép: {_at_s.get('rebar_kg', 0):,.0f} kg"
+            )
+            if st.button(
+                "🔄 Tắt Test / Trở về ban đầu",
+                type="primary",
+                width="stretch",
+                key="sb_btn_exit_auto_test",
+                help="Xóa sạch kết quả Test và khôi phục ứng dụng về trạng thái ban đầu ở Bước 1 để tự nhập liệu.",
+            ):
+                reset_auto_test_to_initial(st.session_state, STEPS[0])
+                request_scroll_to_top()
+                st.rerun()
 
         _eff_g = resolve_effective_building_grade(info)
         st.caption(

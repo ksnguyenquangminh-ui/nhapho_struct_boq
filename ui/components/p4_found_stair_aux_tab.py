@@ -90,7 +90,7 @@ def _render_foundation_subtab() -> None:
         "✍️ Kết hợp phản lực & mô-men chân cột thực từ FEM Bước 3 (khuyến nghị — thiên an toàn lấy max(Tab 2, FEM))",
         value=bool(fem_sup_map),
         disabled=not bool(fem_sup_map),
-        key=f"f_use_fem_m_{ver}",
+        key=f"f_use_fem_m_{ver}", help="Khuyến nghị bật: lấy giá trị bất lợi max(Truyền tải Bước 2, FEM Bước 3) kèm mô-men chân cột M_x, M_y để thiết kế móng thiên về an toàn."
     )
     red_txt = (
         f" • Giảm HT ψ_n: -{lt_report.live_load_reduction_des_kN:,.1f} kN"
@@ -116,7 +116,7 @@ def _render_foundation_subtab() -> None:
     sync_t1_cols = st.checkbox(
         _col_sync_lbl,
         value=True,
-        key=f"f_sync_t1_cols_{ver}",
+        key=f"f_sync_t1_cols_{ver}", help="Tự động lấy đúng tiết diện cổ cột riêng của từng trục tại tầng thấp nhất (từ Bước 1) để kiểm tra chọc thủng móng chính xác."
     )
 
     c1, c2, c3, c4 = st.columns(4)
@@ -128,7 +128,7 @@ def _render_foundation_subtab() -> None:
             cb_opts,
             index=cb_opts.index(int(pre.col_b_mm)) if int(pre.col_b_mm) in cb_opts else 0,
             disabled=sync_t1_cols,
-            key=f"f_col_b_{ver}",
+            key=f"f_col_b_{ver}", help="Chiều cao tiết diện dầm (mm), sơ bộ theo TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp đối với dầm chính."
         )
     with c2:
         col_h = st.selectbox(
@@ -136,7 +136,7 @@ def _render_foundation_subtab() -> None:
             ch_opts,
             index=ch_opts.index(int(pre.col_h_mm)) if int(pre.col_h_mm) in ch_opts else 0,
             disabled=sync_t1_cols,
-            key=f"f_col_h_{ver}",
+            key=f"f_col_h_{ver}", help="Chiều cao tiết diện dầm (mm), sơ bộ theo TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp đối với dầm chính."
         )
     with c3:
         m_ratio = st.number_input(
@@ -157,7 +157,7 @@ def _render_foundation_subtab() -> None:
             def_pile_len,
             1.0,
             disabled=(info.soil.foundation_type != "Móng cọc ép"),
-            key=f"f_pile_len_{ver}",
+            key=f"f_pile_len_{ver}", help="Chiều dài cọc ép dự kiến Lp (m) từ mũi đài xuống tầng đất chịu lực (dùng tính sức chịu tải cọc và khối lượng BOQ cọc)."
         )
         if info.soil.foundation_type == "Móng cọc ép":
             info.soil.pile_length_m = float(pile_len)
@@ -205,7 +205,7 @@ def _render_foundation_subtab() -> None:
             "✍️ Chọn móng để đối chiếu, tùy chỉnh cốt thép hoặc xem thuyết minh:",
             range(len(f_opts)),
             format_func=lambda i: f_opts[i],
-            key=f"p4_fnd_memo_sel_{ver}",
+            key=f"p4_fnd_memo_sel_{ver}", help="Chọn 1 móng đơn/băng/đài cọc để xem bản vẽ cốt thép 2D, kiểm tra lún/chọc thủng/TCVN 10304, thuyết minh hoặc ghi đè cốt thép."
         )
         fr_cur = results.foundation_results[sel_fi]
         fnd_sys_c, fnd_usr_c = st.columns([1.05, 1.15], gap="medium")
@@ -309,7 +309,7 @@ def _render_foundation_subtab() -> None:
             "✍️ Chọn đoạn Giằng móng / Đà kiềng để xem bản vẽ cốt thép chi tiết 2D:",
             range(len(_dk_fnd_list)),
             format_func=lambda i: f"{_dk_fnd_list[i]['beam_id']} — {_dk_fnd_list[i].get('axis_label', '')} (L={_dk_fnd_list[i]['span_m']}m, {_dk_fnd_list[i]['b_mm']}×{_dk_fnd_list[i]['h_mm']})",
-            key=f"p4_fnd_dk_sel_{ver}",
+            key=f"p4_fnd_dk_sel_{ver}", help="Chọn đoạn đà kiềng hoặc giằng móng cụ thể để xem mặt cắt dọc & ngang bố trí cốt thép 2D."
         )
         sel_dk = _dk_fnd_list[sel_dk_i]
         from utils.perf_cache import cached_plotly_figure

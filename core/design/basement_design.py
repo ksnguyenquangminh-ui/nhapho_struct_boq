@@ -588,7 +588,7 @@ def design_basement_system(
 
     p_garage_live_std = 4.0  # TCVN 2737:2023 - Gara xe con <= 2.5 tấn
     p_garage_finish_std = 1.5
-    p_garage_des = 1.20 * p_garage_live_std + 1.15 * p_garage_finish_std
+    p_garage_des = 1.30 * p_garage_live_std + 1.15 * p_garage_finish_std
 
     p_w_up_k = (gamma_w * h_w_uplift) * (0.35 if anti_method == "van_giam_ap" else 1.0)
     # TH1: Áp lực đẩy ngược ròng (nước ngầm đẩy lên - 0.9 tự trọng bản đáy)
@@ -637,7 +637,7 @@ def design_basement_system(
     # 4. THIẾT KẾ BẢN RAM DỐC (NẾU CÓ) THEO MÔ-MEN THỰC TẾ (TỰ TRỌNG + HOẠT TẢI XE CON 4.0 kPa)
     ramp_M_des = 0.0
     if has_ramp:
-        q_ramp_des = 1.10 * 25.0 * (ramp_t_mm / 1000.0) + 1.20 * 1.5 + 1.20 * p_garage_live_std
+        q_ramp_des = 1.10 * 25.0 * (ramp_t_mm / 1000.0) + 1.20 * 1.5 + 1.30 * p_garage_live_std
         L_ramp_span = min(ramp_W, 3.2)  # bản ram dốc kê 2 dầm/vách dọc 2 bên chiều rộng ram
         ramp_M_des = round(q_ramp_des * (L_ramp_span ** 2) / 10.0, 2)
         ramp_M_std = round(ramp_M_des / 1.18, 2)

@@ -128,7 +128,7 @@ def _render_column_design_tab() -> None:
             1.2,
             0.8,
             0.05,
-            key=f"p4_col_psi_{ver}",
+            key=f"p4_col_psi_{ver}", help="Hệ số chiều dài tính toán cột ψ (l0 = ψ·H) theo TCVN 5574:2018 §8.1.2.4.4: khung nhà phố nhiều nhịp cứng lấy 0.7–0.8; tầng trệt cao/shophouse lấy 1.0–1.2."
         )
     with psi_c2:
         st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
@@ -192,7 +192,7 @@ def _render_column_design_tab() -> None:
             "✍️ Lọc cột theo tầng:",
             avail_col_stories,
             default=avail_col_stories,
-            key=f"p4_col_story_f_{ver}",
+            key=f"p4_col_story_f_{ver}", help="Lọc danh sách cột hiển thị theo từng tầng công trình."
         )
         shown_cols = [r for r in results.column_results if r["story_name"] in sel_col_stories]
 
@@ -271,7 +271,7 @@ def _render_column_design_tab() -> None:
 
         st.divider()
         col_ids = [r["col_id"] for r in shown_cols]
-        sel_cid = st.selectbox("✍️ Chọn cột để đối chiếu, tùy chỉnh thép, xem mặt cắt & thuyết minh:", col_ids, key=f"p4_sel_col_id_{ver}")
+        sel_cid = st.selectbox("✍️ Chọn cột để đối chiếu, tùy chỉnh thép, xem mặt cắt & thuyết minh:", col_ids, key=f"p4_sel_col_id_{ver}", help="Chọn 1 đoạn cột hoặc cổ móng/cột hầm để xem biểu đồ tương tác N–M, mặt cắt 2D, thuyết minh chi tiết hoặc tùy chỉnh bố trí thép.")
         sel_c = next(r for r in shown_cols if r["col_id"] == sel_cid)
         col_sys_c, col_usr_c = st.columns([1.05, 1.15], gap="medium")
         with col_sys_c:
@@ -359,7 +359,7 @@ def _render_column_design_tab() -> None:
             )
             st.markdown(biax_c["memo_md"])
 
-            if st.checkbox(f"📋 Quét kiểm tra Lệch tâm xiên cho toàn bộ {len(shown_cols)} đoạn cột đang lọc", value=False, key=f"p4_col_bx_all_{ver}"):
+            if st.checkbox(f"📋 Quét kiểm tra Lệch tâm xiên cho toàn bộ {len(shown_cols)} đoạn cột đang lọc", value=False, key=f"p4_col_bx_all_{ver}", help="Chạy kiểm tra nén lệch tâm xiên 2 phương (N–Mx–My) theo TCVN 5574:2018 cho toàn bộ các đoạn cột đang lọc."):
                 bx_rows = []
                 for cr in shown_cols:
                     br = check_column_biaxial_tcvn5574(cr, info.materials.concrete_grade, info.materials.main_rebar_grade)

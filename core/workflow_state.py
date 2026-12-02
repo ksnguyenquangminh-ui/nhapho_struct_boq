@@ -78,6 +78,7 @@ STEP_ENTRY_NODE: Dict[str, str] = {
 }
 
 SESSION_KEY = "ng_workflow_state"
+AUTO_TEST_HASH_SENTINEL = "__AUTO_TEST_CONFIRMED__"
 
 
 def compute_payload_hash(payload: Any) -> str:
@@ -135,6 +136,11 @@ def evaluate_node_status(
     if committed_hash is None:
         state["dirty_flags"][node_id] = False
         return "unconfirmed"
+
+    if committed_hash == AUTO_TEST_HASH_SENTINEL:
+        state["committed_hashes"][node_id] = current_hash
+        state["dirty_flags"][node_id] = False
+        return "confirmed"
 
     if committed_hash != current_hash:
         state["dirty_flags"][node_id] = True
@@ -424,3 +430,18 @@ def unlock_all_nodes_for_loaded_project(
     state["committed_hashes"] = {}
     state["dirty_flags"] = {}
     state["design_feedback_alerts"] = []
+
+
+def mark_all_nodes_confirmed_for_auto_test(store: Optional[Dict[str, Any]] = None) -> None:
+    """Mở khóa và đánh dấu đã xác nhận toàn bộ 6 bước (12 node + subtab Bước 2) cho Chế độ Test tự động."""
+    state = get_workflow_state(store)
+    all_nodes = list(ORDERED_NODES) + [n for n in STEP2_SUBTAB_NODES if n not in ORDERED_NODES]
+    for nid in all_nodes:
+        state["committed_hashes"][nid] = AUTO_TEST_HASH_SENTINEL
+        state["dirty_flags"][nid] = False
+    state["active_step"] = "step6"
+    state["active_p1_top_tab"] = "inputs"
+    state["active_p1_subtab"] = "overview_3d"
+    state["active_p2_subtab"] = "transfer"
+    state["design_feedback_alerts"] = []
+    state["sync_version"] = int(state.get("sync_version", 0)) + 1

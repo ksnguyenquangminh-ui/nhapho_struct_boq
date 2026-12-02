@@ -105,13 +105,13 @@ def _render_prelim_category_tab(
             flt_story = st.selectbox(
                 "✍️ Lọc theo tầng",
                 story_opts,
-                key=f"pre_flt_st_{cat_key}_{ver}",
+                key=f"pre_flt_st_{cat_key}_{ver}", help="Lọc bảng hiển thị theo một hoặc nhiều tầng cụ thể."
             )
         with fc2:
             flt_sub = st.selectbox(
                 "✍️ Lọc theo loại cấu kiện",
                 sub_opts,
-                key=f"pre_flt_sub_{cat_key}_{ver}",
+                key=f"pre_flt_sub_{cat_key}_{ver}", help="Lọc bảng hiển thị theo nhóm cấu kiện (Sàn, Dầm chính, Dầm dọc, Cột, Móng...)."
             )
         filtered = [
             el
@@ -184,7 +184,7 @@ def _render_prelim_category_tab(
                         h_col_label,
                         h_opts,
                         index=h_opts.index(def_h) if def_h in h_opts else 0,
-                        key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}",
+                        key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}", help="Chọn chiều cao/chiều dày h (mm) để gán đồng loạt cho tất cả cấu kiện đang lọc trong nhóm."
                     )
                 with bc2:
                     st.write("")
@@ -217,14 +217,14 @@ def _render_prelim_category_tab(
                         b_col_label,
                         b_opts,
                         index=b_opts.index(def_b) if def_b in b_opts else 0,
-                        key=f"batch_b_{cat_key}_{ver}_{flt_story}_{flt_sub}",
+                        key=f"batch_b_{cat_key}_{ver}_{flt_story}_{flt_sub}", help="Chọn bề rộng b (mm) để gán đồng loạt cho tất cả cấu kiện đang lọc trong nhóm."
                     )
                 with bc2:
                     batch_h = st.selectbox(
                         h_col_label,
                         h_opts,
                         index=h_opts.index(def_h) if def_h in h_opts else 0,
-                        key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}",
+                        key=f"batch_h_{cat_key}_{ver}_{flt_story}_{flt_sub}", help="Chọn chiều cao/chiều dày h (mm) để gán đồng loạt cho tất cả cấu kiện đang lọc trong nhóm."
                     )
                 with bc3:
                     st.write("")

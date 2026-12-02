@@ -118,7 +118,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     "✍️ Chọn cấu hình hoàn thiện để xem / chỉnh sửa:",
                     preset_opts,
                     format_func=lambda p: "⭐ Mặc định (Toàn nhà)" if p == "Mặc định" else f"📌 {p}",
-                    key=f"p2_unified_preset_sel_{ver}",
+                    key=f"p2_unified_preset_sel_{ver}", help="Chọn tên Preset hoàn thiện sàn để xem hoặc tinh chỉnh chiều dày, trọng lượng riêng từng lớp vữa/gạch/trần."
                 )
                 preset_summary_rows = []
                 for p_name in preset_opts:
@@ -239,7 +239,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     if i == -1
                     else f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]} • {info.stories[i].usage})"
                 ),
-                key=f"p2_bl_st_{ver}",
+                key=f"p2_bl_st_{ver}", help="Chọn mặt bằng sàn tầng cần gán Preset hoàn thiện, công năng hoạt tải và tường ngăn quy đổi."
             )
 
         if sel_s_idx == -1:
@@ -263,7 +263,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 bulk_preset = st.selectbox(
                     "✍️ Áp nhanh Preset:",
                     preset_opts,
-                    key=f"p2_bl_bulk_p_{ver}_{sel_s_idx}",
+                    key=f"p2_bl_bulk_p_{ver}_{sel_s_idx}", help="Áp dụng nhanh bộ lớp hoàn thiện sàn tiêu chuẩn (Phòng ở, WC chống thấm, Ban công, Mái lát gạch...) cho toàn bộ ô sàn tầng đang chọn."
                 )
             with bulk_btn_col:
                 st.write("")
@@ -296,7 +296,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                         "✍️ Chép từ mặt bằng sàn:",
                         copy_opts,
                         format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
-                        key=f"p2_bl_cp_src_{ver}_{sel_s_idx}",
+                        key=f"p2_bl_cp_src_{ver}_{sel_s_idx}", help="Sao chép nhanh toàn bộ cấu hình tải hoàn thiện và công năng các ô sàn từ một tầng khác sang tầng hiện tại."
                     )
                     if copy_opts
                     else None
@@ -441,7 +441,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
         new_red = st.checkbox(
             "✍️ Áp dụng hệ số giảm hoạt tải theo số tầng ψ_n cho Cột & Móng (TCVN 2737:2023)",
             value=bool(info.use_live_load_reduction),
-            key=f"p2_use_psi_n_{ver}",
+            key=f"p2_use_psi_n_{ver}", help="Áp dụng hệ số chiết giảm hoạt tải theo số tầng ψ_n theo Mục 8.3.3 TCVN 2737:2023 khi tính cột nhiều tầng và nền móng (không giảm cho sàn/dầm)."
         )
         if new_red != info.use_live_load_reduction:
             info.use_live_load_reduction = bool(new_red)
@@ -475,23 +475,23 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
 
         sp1, sp2, sp3, sp4 = st.columns([1.4, 1.1, 0.9, 1.0])
         with sp1:
-            sp_name = st.text_input("✍️ Tên tải đặc biệt", value="Bồn nước Inox 2000L", key=f"p2_sp_name_{ver}")
+            sp_name = st.text_input("✍️ Tên tải đặc biệt", value="Bồn nước Inox 2000L", key=f"p2_sp_name_{ver}", help="Tên mô tả tải trọng tập trung đặc biệt đặt trên sàn (ví dụ: Bồn nước inox 2000L, Máy năng lượng mặt trời, Két sắt...).")
         with sp2:
             sp_st_idx = st.selectbox(
                 "✍️ Mặt bằng sàn tác dụng",
                 range(len(info.stories)),
                 index=len(info.stories) - 1,
                 format_func=lambda i: f"Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {info.stories[i].name})",
-                key=f"p2_sp_st_{ver}",
+                key=f"p2_sp_st_{ver}", help="Chọn tầng sàn nơi đặt tải trọng tập trung đặc biệt."
             )
         with sp3:
-            sp_bk = st.selectbox("✍️ Ô sàn đặt tải", bay_opts, key=f"p2_sp_bk_{ver}")
+            sp_bk = st.selectbox("✍️ Ô sàn đặt tải", bay_opts, key=f"p2_sp_bk_{ver}", help="Chọn ô sàn cụ thể chịu tác dụng của tải trọng tập trung đặc biệt.")
         with sp4:
-            sp_gk = st.number_input("✍️ Tĩnh tải gk (kN)", 0.0, 200.0, 22.0, 1.0, key=f"p2_sp_gk_{ver}")
+            sp_gk = st.number_input("✍️ Tĩnh tải gk (kN)", 0.0, 200.0, 22.0, 1.0, key=f"p2_sp_gk_{ver}", help="Giá trị tĩnh tải tiêu chuẩn gk (kN) của thiết bị/bồn chứa (trọng lượng vỏ + thiết bị cố định, hệ số vượt tải γ_f = 1.1–1.2).")
 
         sp5, sp6, sp7 = st.columns([1.0, 1.1, 1.1])
         with sp5:
-            sp_qk = st.number_input("✍️ Hoạt tải qk (kN)", 0.0, 100.0, 0.0, 1.0, key=f"p2_sp_qk_{ver}")
+            sp_qk = st.number_input("✍️ Hoạt tải qk (kN)", 0.0, 100.0, 0.0, 1.0, key=f"p2_sp_qk_{ver}", help="Giá trị hoạt tải tiêu chuẩn qk (kN) của vật chứa thay đổi (ví dụ nước trong bồn, hệ số vượt tải γ_f = 1.3 theo TCVN 2737:2023).")
         with sp6:
             st.write("")
             if st.button("➕ Thêm tải đặc biệt", type="primary", width="stretch", key=f"p2_sp_add_{ver}"):
@@ -536,7 +536,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                 if i == -1
                 else f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)"
             ),
-            key=f"p2_w_sel_st_{ver}",
+            key=f"p2_w_sel_st_{ver}", help="Chọn tầng dầm–sàn cần khai báo tường xây trên dầm khung/dầm phụ và tường ngăn xây trực tiếp trên sàn."
         )
     if sel_s_idx == -1:
         render_ground_walls_editor(info, ver, on_change=_invalidate_load_caches, plotly_cfg=_PLOTLY_CFG)
@@ -550,7 +550,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                 "✍️ Sao chép tường từ mặt bằng:",
                 cp_opts,
                 format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
-                key=f"p2_w_cp_src_{ver}_{sel_s_idx}",
+                key=f"p2_w_cp_src_{ver}_{sel_s_idx}", help="Sao chép nhanh toàn bộ bố trí tường xây từ một tầng điển hình sang tầng đang chỉnh sửa."
             )
             if cp_opts
             else None
@@ -711,27 +711,27 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                         "✍️ Ô sàn đặt tường ngăn:",
                         range(len(bay_choices)),
                         format_func=lambda i: bay_choices[i][1],
-                        key=f"p2_pw_bay_{ver}_{sel_s_idx}",
+                        key=f"p2_pw_bay_{ver}_{sel_s_idx}", help="Chọn ô sàn chịu tác dụng của đoạn tường ngăn xây trực tiếp trên bản sàn (không nằm trùng lên tim dầm)."
                     )
-                    pw_name = st.text_input("✍️ Tên đoạn tường", value="Tường ngăn phòng / WC", key=f"p2_pw_name_{ver}_{sel_s_idx}")
+                    pw_name = st.text_input("✍️ Tên đoạn tường", value="Tường ngăn phòng / WC", key=f"p2_pw_name_{ver}_{sel_s_idx}", help="Tên nhận diện đoạn tường ngăn trên sàn (ví dụ: Tường ngăn WC, Tường ngăn phòng ngủ).")
                     pw_mat = st.selectbox(
                         "✍️ Vật liệu tường",
                         WALL_BRICK_TYPES,
                         format_func=lambda k: WALL_MATERIAL_LABELS.get(k, k),
-                        key=f"p2_pw_mat_{ver}_{sel_s_idx}",
+                        key=f"p2_pw_mat_{ver}_{sel_s_idx}", help="Chọn loại gạch/vách (Gạch ống 8×8×18, Gạch đặc, Bê tông khí AAC, Vách thạch cao) để tự tính trọng lượng riêng chuẩn TCVN 2737:2023."
                     )
                 with p2:
-                    pw_len = st.number_input("✍️ Chiều dài tường (m)", 0.5, 12.0, 2.5, 0.1, key=f"p2_pw_len_{ver}_{sel_s_idx}")
+                    pw_len = st.number_input("✍️ Chiều dài tường (m)", 0.5, 12.0, 2.5, 0.1, key=f"p2_pw_len_{ver}_{sel_s_idx}", help="Chiều dài thực tế L (m) của đoạn tường ngăn xây trên ô sàn.")
                     sel_bk_pw = bay_choices[pw_bay_i][0]
                     ix_pw, iy_pw = (int(v) for v in sel_bk_pw.split("-"))
                     hs_pw_m = info.get_bay_thickness_mm(story, ix_pw, iy_pw) / 1000.0
                     room_h_m = float(info.stories[sel_s_idx + 1].height_m) if (not story.is_roof and sel_s_idx + 1 < len(info.stories)) else float(story.height_m)
-                    pw_h = st.number_input("✍️ Chiều cao tường (m)", 0.5, 5.0, round(max(1.0, room_h_m - hs_pw_m), 2), 0.1, key=f"p2_pw_h_{ver}_{sel_s_idx}")
+                    pw_h = st.number_input("✍️ Chiều cao tường (m)", 0.5, 5.0, round(max(1.0, room_h_m - hs_pw_m), 2), 0.1, key=f"p2_pw_h_{ver}_{sel_s_idx}", help="Chiều cao thực tế H (m) của đoạn tường (từ mặt sàn đến đáy trần/sàn tầng trên).")
                     pc_a, pc_b = st.columns(2)
                     with pc_a:
-                        pw_th = st.selectbox("✍️ Dày (mm)", [100, 200], key=f"p2_pw_th_{ver}_{sel_s_idx}")
+                        pw_th = st.selectbox("✍️ Dày (mm)", [100, 200], key=f"p2_pw_th_{ver}_{sel_s_idx}", help="Chiều dày tường xây hoàn thiện (mm): tường ngăn phòng thường 100 mm, tường bao/cách âm thường 200 mm.")
                     with pc_b:
-                        pw_op = st.number_input("✍️ Cửa (%)", 0, 60, 15, 5, key=f"p2_pw_op_{ver}_{sel_s_idx}") / 100.0
+                        pw_op = st.number_input("✍️ Cửa (%)", 0, 60, 15, 5, key=f"p2_pw_op_{ver}_{sel_s_idx}", help="Tỷ lệ diện tích lỗ mở cửa đi/cửa sổ (%) trên mảng tường để chiết giảm chính xác tải trọng tường xây.") / 100.0
 
                 pb_add, pb_del = st.columns(2)
                 with pb_add:
@@ -765,7 +765,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         with bg_c1:
             bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
             bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
-            chosen_bg = st.radio("🎨 Nền bản vẽ:", bg_opts, index=bg_idx, horizontal=True, key=f"p2_w_bg_{ver}")
+            chosen_bg = st.radio("🎨 Nền bản vẽ:", bg_opts, index=bg_idx, horizontal=True, key=f"p2_w_bg_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù hợp in ấn thuyết minh.")
             st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
         hl_w_now = st.session_state[hl_w_key]
         with bg_c2:

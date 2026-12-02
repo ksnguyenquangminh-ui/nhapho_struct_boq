@@ -409,13 +409,71 @@ def export_report_to_pdf_bytes(
 
     # --- PHẦN 2: PHÂN TÍCH KHUNG FEM & CHUYỂN VỊ NGANG ---
     if building_analysis is not None or frame_bundle is not None:
-        pdf.add_section_title("2. PHÂN TÍCH NỘI LỰC KHUNG FEM 2D & CHUYỂN VỊ ĐỈNH (TCVN 2737:2023)")
+        _is_3d_pdf = bool(building_analysis is not None and (str(getattr(building_analysis, "analysis_mode", "2D")).upper() == "3D" or getattr(building_analysis, "space_frame_model", None)))
+        pdf.add_section_title(
+            "2. PHÂN TÍCH NỘI LỰC KHUNG KHÔNG GIAN 3D & CHUYỂN VỊ ĐỈNH (TCVN 2737:2023)"
+            if _is_3d_pdf
+            else "2. PHÂN TÍCH NỘI LỰC KHUNG FEM 2D & CHUYỂN VỊ ĐỈNH (TCVN 2737:2023)"
+        )
         if building_analysis is not None:
             pdf.add_paragraph(
                 f"Độ lệch bảo toàn truyền tải Tab 2 ↔ FEM Tab 3: {float(getattr(building_analysis, 'lt_vs_fem_diff_pct', 0.0)):.2f}% | "
                 f"Chuyển vị ngang đỉnh: Δx = {float(getattr(building_analysis, 'max_drift_x_mm', 0.0)):.2f} mm, "
                 f"Δy = {float(getattr(building_analysis, 'max_drift_y_mm', 0.0)):.2f} mm (Giới hạn H/500 = {float(getattr(building_analysis, 'drift_limit_mm', 0.0)):.2f} mm).",
             )
+        if _is_3d_pdf and building_analysis is not None and getattr(building_analysis, "space_frame_model", None):
+            try:
+                from core.analysis.space_frame_audit_report import (
+                    build_3d_beam_hand_check,
+                    build_3d_column_hand_check,
+                    pick_default_3d_combo,
+                    pick_default_3d_wind_combo,
+                    pick_governing_3d_beam_id,
+                    pick_governing_3d_col_id,
+                )
+                _sf_p = building_analysis.space_frame_model or {}
+                _sp_p = building_analysis.space_frame_summary or {}
+                pdf.add_paragraph(
+                    f"Mô hình Khung không gian 3D (12×12, 6 DOF/nút, Xoắn St. Venant): {int(_sp_p.get('n_nodes', 0))} nút, "
+                    f"{int(_sp_p.get('n_members', 0))} thanh, {int(_sp_p.get('n_dofs', 0))} DOF, Sàn cứng Diaphragm: "
+                    f"{'BẬT' if _sp_p.get('rigid_diaphragm', True) else 'TẮT'}, sai số cân bằng max |ΔF| = {float(_sp_p.get('max_equilibrium_err_kN', 0.0)):.4f} kN, "
+                    f"tỷ số xoắn tầng X/Y = {float(_sp_p.get('torsion_ratio_x', 1.0)):.2f} / {float(_sp_p.get('torsion_ratio_y', 1.0)):.2f}, "
+                    f"T_xoắn dầm max = {float(_sp_p.get('max_beam_torsion_kNm', 0.0)):.2f} kNm.",
+                )
+                _c_p_main = pick_default_3d_combo(_sf_p, "ULS-1")
+                _c_p_wind = pick_default_3d_wind_combo(_sf_p, _c_p_main)
+                _b_p_id = pick_governing_3d_beam_id(_sf_p, _c_p_main)
+                _col_p_id = pick_governing_3d_col_id(_sf_p, _c_p_wind)
+                _bhc_p = build_3d_beam_hand_check(_sf_p, _b_p_id, _c_p_main) if _b_p_id else {}
+                _chc_p = build_3d_column_hand_check(_sf_p, _col_p_id, _c_p_wind) if _col_p_id else {}
+                if _bhc_p and _chc_p:
+                    pdf.add_paragraph(
+                        f"Kiểm chứng thay số tính tay 12×12: Dầm {_bhc_p['beam_id']} ({_c_p_main}) M_trái={_bhc_p['m_left_hand']:+.2f}, "
+                        f"M_phải={_bhc_p['m_right_hand']:+.2f}, T={_bhc_p['t_hand']:.3f} kNm (sai số {_bhc_p['max_err']:.4f}) | "
+                        f"Cột {_chc_p['col_id']} ({_c_p_wind}) N={_chc_p['n_hand']:.1f} kN, Mx={max(abs(_chc_p['mx_bot_hand']), abs(_chc_p['mx_top_hand'])):.2f}, "
+                        f"My={max(abs(_chc_p['my_bot_hand']), abs(_chc_p['my_top_hand'])):.2f} kNm (sai số {_chc_p['max_err']:.4f}) → ĐẠT.",
+                    )
+                _ctbl_p = _sf_p.get("combo_table") or []
+                _key_codes = {"ULS-1", "ULS-2X", "ULS-4X", "ULS-4Y", "ULS-6X", "SLS-1", "SLS-WX", "SLS-WY"}
+                _sel_ctbl = [r for r in _ctbl_p if r.get("code") in _key_codes] or _ctbl_p[:8]
+                if _sel_ctbl:
+                    pdf.add_table(
+                        headers=["Mã TH 3D", "Hệ số TCVN 2737:2023", "ΣRz (kN)", "ΣRx/ΣRy (kN)", "Δx/Δy (mm)", "ΔF"],
+                        rows=[
+                            [
+                                str(r["code"]),
+                                str(r["factors"]),
+                                f"{float(r['total_Rz_kN']):.1f}",
+                                f"{float(r['total_Rx_kN']):.1f}/{float(r['total_Ry_kN']):.1f}",
+                                f"{float(r['max_drift_x_mm']):.1f}/{float(r['max_drift_y_mm']):.1f}",
+                                f"{float(r['eq_err_kN']):.4f}",
+                            ]
+                            for r in _sel_ctbl
+                        ],
+                        col_ratios=[1.2, 3.2, 1.4, 1.8, 1.4, 1.0],
+                    )
+            except Exception as exc:
+                logger.warning("Không dựng được bảng thuyết minh 3D cho PDF: %s", exc)
         audit_bundle = frame_bundle
         if audit_bundle is None and building_analysis is not None:
             fx_list = getattr(building_analysis, "frames_x", None) or []

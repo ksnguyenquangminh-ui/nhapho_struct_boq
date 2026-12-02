@@ -75,6 +75,7 @@ class FrameSolution:
     reactions: Dict[int, Tuple[float, float, float]]         # node_id -> (Rx_kN, Ry_kN, Mz_kNm)
     member_forces: Dict[str, MemberForceResult]
     max_drift_mm: float
+    spring_reactions: Dict[int, Tuple[float, float, float]] = field(default_factory=dict)
 
 
 def _local_stiffness_matrix(E: float, A: float, I: float, L: float) -> np.ndarray:
@@ -244,6 +245,7 @@ def solve_frame_2d(
     R_vec = K_global @ U - F_global
     displacements: Dict[int, Tuple[float, float, float]] = {}
     reactions: Dict[int, Tuple[float, float, float]] = {}
+    spring_reactions: Dict[int, Tuple[float, float, float]] = {}
     max_ux = 0.0
 
     for idx, n in enumerate(nodes):
@@ -256,6 +258,20 @@ def solve_frame_2d(
                 round(float(R_vec[3 * idx + 1]), 2),
                 round(float(R_vec[3 * idx + 2]), 2),
             )
+
+    if nodal_springs:
+        for nid, sp in nodal_springs.items():
+            if nid not in node_map:
+                continue
+            idx = node_map[nid]
+            n = nodes[idx]
+            r_sp = [0.0, 0.0, 0.0]
+            for k_dir in range(3):
+                k_val = float(sp[k_dir])
+                if k_val > 0.0 and not n.restraints[k_dir]:
+                    r_sp[k_dir] = round(-k_val * float(U[3 * idx + k_dir]), 3)
+            if any(abs(v) > 1e-6 for v in r_sp):
+                spring_reactions[nid] = (r_sp[0], r_sp[1], r_sp[2])
 
     member_forces: Dict[str, MemberForceResult] = {}
     for m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, w_axial, loc_pts, dofs in elem_cache:
@@ -320,4 +336,5 @@ def solve_frame_2d(
         reactions=reactions,
         member_forces=member_forces,
         max_drift_mm=round(max_ux * 1000.0, 2),
+        spring_reactions=spring_reactions,
     )
