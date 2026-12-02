@@ -188,7 +188,8 @@ def render() -> None:
     _n_nk = len(getattr(results, "neck_column_results", None) or [])
     _n_dk = len(getattr(results, "tie_beam_results", None) or [])
     if _n_nk or _n_dk:
-        st.caption(f"🧱 Đã thiết kế đồng bộ kết cấu ngầm Bước 4: **{_n_nk} đốt Cổ móng (CM)** · **{_n_dk} đoạn Đà kiềng (DK)**.")
+        _sub_role_p6 = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM", "plinth_label": "Đà kiềng"}
+        st.caption(f"🧱 Đã thiết kế đồng bộ kết cấu ngầm Bước 4: **{_n_nk} đốt {_sub_role_p6['col_label']} ({_sub_role_p6['code_prefix']})** · **{_n_dk} đoạn {_sub_role_p6['plinth_label']} (DK)**.")
 
     # Bảng Kiểm soát Chất lượng Hồ sơ trước khi xuất (QA/QC Gatekeeper — 8 tiêu chí TCVN)
     qa_rep = evaluate_project_qa_qc(

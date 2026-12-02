@@ -347,7 +347,8 @@ def analyze_full_building(
 
     max_drift_x = 0.0
     max_drift_y = 0.0
-    drift_limit = round((info.total_height_m * 1000.0) / 500.0, 2)
+    _above_g_ba = float(info.get_basement_above_ground_m()) if hasattr(info, 'get_basement_above_ground_m') else 0.0
+    drift_limit = round(((info.total_height_m + _above_g_ba) * 1000.0) / 500.0, 2)
     tot_fem_x_uls1 = 0.0
     tot_fem_y_uls1 = 0.0
 

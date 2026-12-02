@@ -853,6 +853,13 @@ def render_substructure_tie_plinth_editor(
         cad_sig = hashlib.md5(json.dumps(sig_payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
 
         if is_elev_mode:
+            _bm_el_info = None
+            if hasattr(info, "get_basement_elevations"):
+                _bm_raw_e = info.get_basement_elevations()
+                if _bm_raw_e.get("enabled"):
+                    _bm_el_info = dict(_bm_raw_e)
+                    _bm_el_info["wall_thick_m"] = max(0.20, float(getattr(info.basement, "wall_thick_mm", 250) or 250) / 1000.0)
+                    _bm_el_info["above_ground_m"] = float(info.get_basement_above_ground_m()) if hasattr(info, "get_basement_above_ground_m") else 0.0
             fig_cad = plot_substructure_elevation_2d(
                 x_spans=grid.x_spans_m,
                 y_spans=grid.y_spans_m,
@@ -866,6 +873,7 @@ def render_substructure_tie_plinth_editor(
                 show_tie_beams=show_tie,
                 show_plinth_beams=show_dk,
                 height=640,
+                basement_info=_bm_el_info,
             )
         else:
             fig_cad = plot_substructure_cad_tcvn(

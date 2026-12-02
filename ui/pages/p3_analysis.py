@@ -858,15 +858,16 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         )
         st.dataframe(df_c, use_container_width=True, hide_index=True)
 
+        _sub_role_p3 = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM", "height_sym": "H_cổ", "plinth_label": "Đà kiềng"}
         neck_envs = getattr(full_res, "all_neck_column_envelopes", []) or []
         if neck_envs:
-            st.subheader("🧱 Bảng Nội lực Bao Cổ móng (CM-... — Móng → Tầng 1)")
+            st.subheader(f"🧱 Bảng Nội lực Bao {_sub_role_p3['col_label']} ({_sub_role_p3['code_prefix']}-... — Móng → Tầng 1)")
             df_nk = pd.DataFrame(
                 [
                     {
-                        "🤖 Ký hiệu cổ móng": c.member_id,
+                        f"🤖 Ký hiệu {_sub_role_p3['col_label'].lower()}": c.member_id,
                         "🤖 Trục": c.axis_label,
-                        "🤖 Cao H_cổ (m)": c.height_m,
+                        f"🤖 Cao {_sub_role_p3['height_sym']} (m)": c.height_m,
                         "🤖 Tiết diện (b×h)": f"{c.b_mm}×{c.h_mm}",
                         "🤖 N_max (kN)": c.N_max_kN,
                         "🤖 Mx_max (kNm)": c.Mx_max_kNm,
@@ -887,7 +888,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
         if _nk_h > 1e-4:
             st.caption(
                 f"📌 Phản lực lấy tại ngàm mặt đài/đế móng (cao độ **-{_nk_h:.2f} m**), "
-                "đã tính đủ đốt cột **Cổ móng**, hệ **Đà kiềng** tại cốt ±0.00 và bảo toàn cân bằng tải 4 cấp."
+                f"đã tính đủ đốt cột **{(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')}**, hệ **{(info.get_sub_column_role_labels()['plinth_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Đà kiềng')}** tại cốt ±0.00 và bảo toàn cân bằng tải 4 cấp."
             )
         df_r = pd.DataFrame(
             [
@@ -1245,7 +1246,9 @@ def render() -> None:
     )
     psi_tag = " | Giảm HT ψ_n: Bật" if info.use_live_load_reduction else ""
     _sub_p3 = resolve_substructure_for_project(info)
-    _sub_tag = f" | Phần ngầm: H_cổ={_sub_p3.neck_column_height_m:.2f}m ({len(_sub_p3.active_tie_beams)} GM + {len(_sub_p3.active_plinth_beams)} ĐK)"
+    _sr_p3_hdr = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"height_sym": "H_cổ", "is_basement": False, "height_m": _sub_p3.neck_column_height_m}
+    _sub_h_p3 = _sr_p3_hdr["height_m"] if _sr_p3_hdr.get("is_basement") else _sub_p3.neck_column_height_m
+    _sub_tag = f" | Phần ngầm: {_sr_p3_hdr['height_sym']}={_sub_h_p3:.2f}m ({len(_sub_p3.active_tie_beams)} GM + {len(_sub_p3.active_plinth_beams)} ĐK)"
     st.caption(
         f"Công trình: **{info.project_name}** | Bê tông **{info.materials.concrete_grade}** | "
         f"{info.num_stories} tầng (H = {info.total_height_m} m) | "

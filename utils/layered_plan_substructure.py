@@ -491,6 +491,7 @@ def plot_substructure_elevation_2d(
     show_tie_beams: bool = True,
     show_plinth_beams: bool = True,
     height: int = 580,
+    basement_info: Optional[Dict[str, Any]] = None,
 ) -> go.Figure:
     """
     Vẽ Mặt đứng 2D Phần ngầm chuẩn AutoCAD / TCVN thể hiện rõ cao độ:
@@ -523,9 +524,19 @@ def plot_substructure_elevation_2d(
     span_total = max(s_max - s_min, 3.0)
 
     z_lvl1 = float(resolved.z_plinth_m)          # ±0.000
-    neck_h = float(resolved.neck_column_height_m) # = Df
-    z_top_fnd = float(resolved.z_tie_m)          # -H_cổ = -Df
+    neck_h = float(resolved.neck_column_height_m) # = Df (hoặc H_hầm + t_đáy khi bật hầm)
+    z_top_fnd = float(resolved.z_tie_m)          # -H_cổ = -Df (hoặc -(H_hầm + t_đáy))
     col_stub_top = z_lvl1 + 0.85
+
+    has_bm = bool(isinstance(basement_info, dict) and basement_info.get("enabled"))
+    bm_lbl = str((basement_info or {}).get("label", "Tầng hầm")) if has_bm else "Cổ cột"
+    bm_clear_h = float((basement_info or {}).get("clear_height_m", 2.40) or 2.40) if has_bm else 0.0
+    bm_bot_t = float((basement_info or {}).get("bottom_slab_m", 0.30) or 0.30) if has_bm else 0.0
+    bm_wall_t = max(0.20, float((basement_info or {}).get("wall_thick_m", 0.25) or 0.25)) if has_bm else 0.0
+    bm_above_g = max(0.0, float((basement_info or {}).get("above_ground_m", 0.0) or 0.0)) if has_bm else 0.0
+    z_bm_floor = round(z_lvl1 - bm_clear_h, 4) if has_bm else z_top_fnd
+    z_bm_bot = round(z_bm_floor - bm_bot_t, 4) if has_bm else z_top_fnd
+    z_gl_natural = round(z_lvl1 - bm_above_g, 4) if (has_bm and bm_above_g > 0.05) else z_lvl1
 
     # Lọc móng nằm trên trục cắt
     fnd_on_cut: List[Dict[str, Any]] = []
@@ -665,18 +676,24 @@ def plot_substructure_elevation_2d(
             hm = float(f.get("hm_m", 0.70 if ft == "pile" else 0.50) or (0.70 if ft == "pile" else 0.50))
             fname = str(f.get("name", "M1"))
 
-            # Cổ cột từ đỉnh móng (-H_cổ) lên cốt ±0.000
+            # Cột Tầng hầm (từ mặt sàn hầm lên ±0.000) HOẶC Cổ cột (từ đỉnh móng lên ±0.000)
             if neck_h > 1e-6:
+                _col_z_bot = z_bm_floor if has_bm else z_top_fnd
+                _col_hover = (
+                    f"Cột {bm_lbl} (CH) tại {fname}: H_hầm = {bm_clear_h:.2f} m ({_fmt_elev(_col_z_bot)} → ±0.000 m)"
+                    if has_bm
+                    else f"Cổ cột {fname}: H_cổ = Df = {neck_h:.2f} m"
+                )
                 _add_rect(
                     fig,
                     sc - cw / 2.0,
-                    z_top_fnd,
+                    _col_z_bot,
                     sc + cw / 2.0,
                     z_lvl1,
-                    line_color="#A5D8FF",
-                    fill_color="rgba(77, 171, 247, 0.45)",
-                    line_width=1.6,
-                    hover=f"Cổ cột {fname}: H_cổ = Df = {neck_h:.2f} m",
+                    line_color="#F472B6" if has_bm else "#A5D8FF",
+                    fill_color="rgba(244, 114, 182, 0.35)" if has_bm else "rgba(77, 171, 247, 0.45)",
+                    line_width=1.7 if has_bm else 1.6,
+                    hover=_col_hover,
                     layer_tag="neck_column",
                 )
 
@@ -762,6 +779,81 @@ def plot_substructure_elevation_2d(
                 bgcolor="rgba(11,15,20,0.80)",
             )
 
+    # 4b. VẼ TƯỜNG CHẮN ĐẤT BTCT + BẢN ĐÁY HẦM + MẶT ĐẤT TỰ NHIÊN (KHI BẬT BÁN HẦM / TẦNG HẦM)
+    if has_bm:
+        # Bản đáy hầm chống thấm trải suốt từ mép ngoài vách trái sang mép ngoài vách phải
+        _add_rect(
+            fig,
+            s_min - bm_wall_t,
+            z_bm_bot,
+            s_max + bm_wall_t,
+            z_bm_floor,
+            line_color="#C084FC",
+            fill_color="rgba(168, 85, 247, 0.28)",
+            line_width=2.0,
+            name=f"Bản đáy {bm_lbl} (dày {int(round(bm_bot_t * 1000))}mm)",
+            hover=f"Bản đáy {bm_lbl} BTCT chống thấm dày {int(round(bm_bot_t * 1000))} mm | Cos {_fmt_elev(z_bm_bot)} → {_fmt_elev(z_bm_floor)} m",
+            layer_tag="basement_bottom_slab",
+            showlegend=True,
+            legendgroup="basement_slab",
+        )
+        # 2 tường chắn đất biên trái & phải
+        _wall_leg = False
+        for _wx0, _wx1, _wside in (
+            (s_min - bm_wall_t, s_min, "trái"),
+            (s_max, s_max + bm_wall_t, "phải"),
+        ):
+            _add_rect(
+                fig,
+                _wx0,
+                z_bm_floor,
+                _wx1,
+                z_lvl1,
+                line_color="#E879F9",
+                fill_color="rgba(217, 70, 239, 0.30)",
+                line_width=2.0,
+                name=f"Tường chắn đất {bm_lbl} (dày {int(round(bm_wall_t * 1000))}mm)",
+                hover=f"Tường chắn đất biên {_wside} dày {int(round(bm_wall_t * 1000))} mm | H = {bm_clear_h:.2f} m",
+                layer_tag="basement_retaining_wall",
+                showlegend=not _wall_leg,
+                legendgroup="basement_wall",
+            )
+            _wall_leg = True
+        fig.add_annotation(
+            x=(s_min + s_max) / 2.0,
+            y=(z_bm_floor + z_bm_bot) / 2.0,
+            text=f"<b>BẢN ĐÁY {bm_lbl.upper()} (t={int(round(bm_bot_t * 1000))}mm)</b>",
+            showarrow=False,
+            font=dict(size=9.5, color="#F3E8FF", family="Consolas, monospace"),
+            bgcolor="rgba(11,15,20,0.82)",
+        )
+        # Đường nét đứt mặt sàn hầm
+        fig.add_trace(
+            go.Scatter(
+                x=[left_ext, right_ext],
+                y=[z_bm_floor, z_bm_floor],
+                mode="lines",
+                line=dict(color="rgba(217, 70, 239, 0.55)", width=1.1, dash="dash"),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": "level_line"},
+            )
+        )
+        # Đường mặt đất tự nhiên cho Bán hầm nổi
+        if bm_above_g > 0.05:
+            fig.add_trace(
+                go.Scatter(
+                    x=[left_ext, s_min - bm_wall_t, None, s_max + bm_wall_t, right_ext],
+                    y=[z_gl_natural, z_gl_natural, None, z_gl_natural, z_gl_natural],
+                    mode="lines",
+                    line=dict(color="#86EFAC", width=1.6, dash="longdashdot"),
+                    name=f"Mặt đất tự nhiên ({_fmt_elev(z_gl_natural)} m)",
+                    hoverinfo="skip",
+                    showlegend=True,
+                    meta={"layer": "ground_line"},
+                )
+            )
+
     # 5. VẼ GIẰNG MÓNG TRÊN MẶT ĐỨNG (Đỉnh tại z_tie = -H_cổ)
     if show_tie_beams:
         tie_leg = False
@@ -816,7 +908,7 @@ def plot_substructure_elevation_2d(
                 fill_color="rgba(255, 169, 77, 0.25)",
                 line_width=1.9,
                 dash="dash",
-                name=f"Đà kiềng ({_fmt_elev(z_lvl1)})",
+                name=f"{'Dầm nắp hầm / ĐK' if has_bm else 'Đà kiềng'} ({_fmt_elev(z_lvl1)})",
                 hover=f"{p.name}: {p.b_mm}×{p.h_mm} mm | Đỉnh {_fmt_elev(z_lvl1)} m",
                 layer_tag="plinth_beam",
                 showlegend=not dk_leg,
@@ -832,18 +924,55 @@ def plot_substructure_elevation_2d(
                 bgcolor="rgba(11,15,20,0.85)",
             )
 
-    # 7. MỐC CAO ĐỘ TAM GIÁC TCVN (BÊN PHẢI) & DIM CHIỀU SÂU CHÔN MÓNG Df = H_cổ (BÊN TRÁI)
+    # 7. MỐC CAO ĐỘ TAM GIÁC TCVN (BÊN PHẢI) & DIM CHIỀU SÂU (BÊN TRÁI)
     x_mark = s_max + max(0.75, span_total * 0.08)
-    _add_elev_triangle_marker(fig, x_mark, z_lvl1, f"{_fmt_elev(z_lvl1)} (Tầng 1 / ĐK)", "#FFA94D", align_left=True)
+    _add_elev_triangle_marker(
+        fig,
+        x_mark,
+        z_lvl1,
+        f"{_fmt_elev(z_lvl1)} ({'Nắp hầm / Tầng 1' if has_bm else 'Tầng 1 / ĐK'})",
+        "#FFA94D",
+        align_left=True,
+    )
+    if has_bm:
+        _add_elev_triangle_marker(fig, x_mark, z_bm_floor, f"{_fmt_elev(z_bm_floor)} (Mặt sàn {bm_lbl})", "#E879F9", align_left=True)
     if neck_h > 1e-6:
-        _add_elev_triangle_marker(fig, x_mark, z_top_fnd, f"{_fmt_elev(z_top_fnd)} (Đỉnh Móng / GM)", "#38D9A9", align_left=True)
+        _add_elev_triangle_marker(
+            fig,
+            x_mark,
+            z_top_fnd,
+            f"{_fmt_elev(z_top_fnd)} ({'Đáy hầm / Đỉnh Móng' if has_bm else 'Đỉnh Móng / GM'})",
+            "#38D9A9",
+            align_left=True,
+        )
     if show_foundations:
         _add_elev_triangle_marker(fig, x_mark, z_bot_fnd_ref, f"{_fmt_elev(z_bot_fnd_ref)} (Đáy Móng)", "#CED4DA", align_left=True)
 
-    # Dim đứng bên trái: Df = H_cổ và Hm
+    # Dim đứng bên trái: H_hầm + t_đáy (khi có hầm) HOẶC Df = H_cổ, và Hm
     x_dim_v = s_min - max(0.95, span_total * 0.11)
     vx_d, vy_d = [], []
-    if neck_h > 1e-6:
+    if has_bm:
+        vx_d.extend([
+            x_dim_v, x_dim_v, None,
+            x_dim_v - tick, x_dim_v + tick, None,
+            x_dim_v - tick, x_dim_v + tick, None,
+            x_dim_v - tick, x_dim_v + tick, None,
+        ])
+        vy_d.extend([
+            z_bm_bot, z_lvl1, None,
+            z_lvl1 - tick, z_lvl1 + tick, None,
+            z_bm_floor - tick, z_bm_floor + tick, None,
+            z_bm_bot - tick, z_bm_bot + tick, None,
+        ])
+        fig.add_annotation(
+            x=x_dim_v - 0.18,
+            y=(z_lvl1 + z_bm_floor) / 2.0,
+            text=f"H_hầm={int(round(bm_clear_h * 1000))}",
+            textangle=-90,
+            showarrow=False,
+            font=dict(size=9.5, color="#F472B6", family="Consolas, monospace"),
+        )
+    elif neck_h > 1e-6:
         vx_d.extend([x_dim_v, x_dim_v, None, x_dim_v - tick, x_dim_v + tick, None, x_dim_v - tick, x_dim_v + tick, None])
         vy_d.extend([z_top_fnd, z_lvl1, None, z_lvl1 - tick, z_lvl1 + tick, None, z_top_fnd - tick, z_top_fnd + tick, None])
         fig.add_annotation(
@@ -878,7 +1007,11 @@ def plot_substructure_elevation_2d(
             )
         )
 
-    title_elev = f"MẶT ĐỨNG PHẦN NGẦM — TRỤC {axis_label} (PHƯƠNG {cut_dir}) | Df = H_cổ = {neck_h:.2f} m"
+    title_elev = (
+        f"MẶT ĐỨNG PHẦN NGẦM & {bm_lbl.upper()} — TRỤC {axis_label} (PHƯƠNG {cut_dir}) | H_hầm = {bm_clear_h:.2f} m • Đáy hầm = {_fmt_elev(z_bm_bot)} m"
+        if has_bm
+        else f"MẶT ĐỨNG PHẦN NGẦM — TRỤC {axis_label} (PHƯƠNG {cut_dir}) | Df = H_cổ = {neck_h:.2f} m"
+    )
     bounds = (
         left_ext - 0.4,
         right_ext + max(1.6, span_total * 0.18),

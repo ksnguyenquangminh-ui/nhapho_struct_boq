@@ -147,7 +147,18 @@ def design_elevator_system(
     s1 = max(s0, min(int(ev.end_story_index), n_st_all - 1))
     served_stories = info.stories[s0 : s1 + 1] if info.stories else []
     n_served = max(1, len(served_stories))
-    total_h_shaft = round(sum(float(s.height_m) for s in served_stories) if served_stories else 10.2, 2)
+
+    # Đồng bộ cao độ khi bật Bán hầm / Tầng hầm: hố pit hạ dưới mặt sàn hầm & giếng kéo dài qua tầng hầm
+    bm_cfg = getattr(info, "basement", None)
+    has_bm = bool(bm_cfg is not None and getattr(bm_cfg, "enabled", False))
+    bm_clear_h = max(1.80, min(4.20, float(getattr(bm_cfg, "clear_height_m", 2.40) or 2.40))) if has_bm else 0.0
+    bm_mode = str(getattr(bm_cfg, "mode", "ban_ham") or "ban_ham") if has_bm else "ban_ham"
+    bm_raw_buried = max(0.80, float(getattr(bm_cfg, "buried_depth_m", 1.60) or 1.60)) if has_bm else 0.0
+    bm_buried_d = (max(bm_raw_buried, bm_clear_h) if bm_mode == "ham_chim" else min(bm_raw_buried, bm_clear_h)) if has_bm else 0.0
+    bm_shaft_extra_h = bm_clear_h if (has_bm and s0 == 0) else 0.0
+
+    base_h_shaft = sum(float(s.height_m) for s in served_stories) if served_stories else 10.2
+    total_h_shaft = round(base_h_shaft + bm_shaft_extra_h, 2)
 
     # 1. HỐ PIT THANG MÁY (Chống thấm, Đẩy nổi, Xung lực hãm phanh & Áp lực đất/nước)
     tw_m = pit_tw / 1000.0
@@ -158,27 +169,46 @@ def design_elevator_system(
     perim_in = 2.0 * (w_in + l_in)
     perim_out = 2.0 * (W_out + L_out)
 
-    # Trọng lượng bản thân hố pit & kiểm tra đẩy nổi
+    # Trọng lượng bản thân hố pit & phần tải giếng đứng thực tế góp phần giữ chống nổi
     v_pit_slab = W_out * L_out * tb_m
     v_pit_walls = (W_out * L_out - w_in * l_in) * pit_d
     v_pit_conc = round(v_pit_slab + v_pit_walls, 3)
-    # Tải khung/vách giếng đứng trên thành hố pit góp phần giữ chống nổi (~45% tải tường/khung tầng 1)
-    g_pit_self = round(v_pit_conc * 25.0 + 0.45 * perim_in * 0.20 * 3.2 * 25.0, 1)
+    if shaft_type == "vach_btct":
+        g_shaft_per_m = perim_in * (wall_t / 1000.0) * 0.80 * 25.0
+    else:
+        bc_tmp = col_sz / 1000.0
+        g_shaft_per_m = (4.0 * (bc_tmp ** 2) + (perim_in * bc_tmp * 0.20) / 1.7) * 25.0 + (perim_in * 0.72 * 0.11 * 18.0)
+    # Lấy tối thiểu phần giếng tầng sát hố pit (hoặc 45% phần thân giếng dưới, an toàn cả khi thi công & sử dụng)
+    h_resist_shaft = min(total_h_shaft, max(3.2, bm_shaft_extra_h + 3.2))
+    g_pit_self = round(v_pit_conc * 25.0 + 0.45 * g_shaft_per_m * h_resist_shaft, 1)
 
-    gw_m = (
-        float(groundwater_depth_m)
-        if groundwater_depth_m is not None
-        else float(getattr(info.soil, "groundwater_depth_m", 3.0) or 3.0)
-    )
-    h_submerged = max(0.0, H_out - max(0.0, gw_m))
+    if groundwater_depth_m is not None:
+        gw_m = float(groundwater_depth_m)
+    else:
+        bm_zw = float(getattr(bm_cfg, "water_table_depth_m", -1.0)) if has_bm else -1.0
+        gw_m = bm_zw if bm_zw >= 0.0 else float(getattr(info.soil, "groundwater_depth_m", 3.0) or 3.0)
+    gw_m = max(0.0, gw_m)
+
+    # Chiều sâu ngập nước & áp lực đất/nước tính từ MẶT ĐẤT TỰ NHIÊN (cộng thêm bm_buried_d khi đặt dưới tầng hầm)
+    z_pit_slab_bot_m = bm_buried_d + H_out
+    h_submerged = max(0.0, z_pit_slab_bot_m - gw_m)
     f_buoy = round(W_out * L_out * h_submerged * 10.0, 1)
     buoy_sf = round(g_pit_self / f_buoy, 2) if f_buoy > 0.1 else 9.99
     buoy_ok = buoy_sf >= 1.15
 
-    # Áp lực ngang cực đại chân vách hố pit (đất chủ động Ka=0.45 + hoạt tải q=10 kPa + nước ngầm)
+    # Áp lực ngang cực đại chân vách hố pit (phân tầng đất khô / đất đẩy nổi + hoạt tải + nước ngầm)
     gamma_s = float(getattr(info.soil, "soil_gamma_avg_kN_m3", 18.5) or 18.5)
-    p_earth_std = 0.45 * (gamma_s * pit_d + 10.0)
-    p_water_std = 10.0 * max(0.0, pit_d - max(0.0, gw_m))
+    z_pit_wall_bot_m = bm_buried_d + pit_d
+    if has_bm:
+        h_w_pit = max(0.0, z_pit_wall_bot_m - gw_m)
+        h_dry_pit = max(0.0, z_pit_wall_bot_m - h_w_pit)
+        gamma_sub_pit = max(8.0, gamma_s - 10.0)
+        q_sur_pit = max(0.0, float(getattr(bm_cfg, "surcharge_q_kPa", 10.0) or 10.0))
+        p_earth_std = 0.45 * (gamma_s * h_dry_pit + gamma_sub_pit * h_w_pit + q_sur_pit)
+        p_water_std = 10.0 * h_w_pit
+    else:
+        p_earth_std = 0.45 * (gamma_s * pit_d + 10.0)
+        p_water_std = 10.0 * max(0.0, pit_d - gw_m)
     p_wall_des = round(1.2 * p_earth_std + 1.1 * p_water_std, 1)
 
     # Bản vách làm việc bản ngàm đáy – tựa đỉnh (nhịp H_pit hoặc cạnh dài l_in)
@@ -201,13 +231,24 @@ def design_elevator_system(
         M_pit_slab, pit_tb, conc.Rb, r_slab.Rs, alpha_r_slab, min_diam=12, mu_min_per_face=0.0015
     )
 
-    # Kiểm tra bề rộng khe nứt chống thấm cho hố pit (giới hạn chặt a_crc <= 0.20mm)
-    pit_crack = check_slab_crack_tcvn5574(
+    # Kiểm tra bề rộng khe nứt chống thấm riêng theo đúng bề dày vách pit_tw và đáy pit_tb (giới hạn chặt a_crc <= 0.20mm)
+    pit_crack_wall = check_slab_crack_tcvn5574(
         thickness_mm=pit_tw,
         concrete_grade=info.materials.concrete_grade,
         rebar_grade=info.materials.slab_rebar_grade,
         zones=[
             {"name": "Vách hố pit", "moment_kNm_m": M_pit_wall, "As_prov_mm2_m": as_w, "diameter_mm": dw, "a_cov_mm": 40.0},
+        ],
+        gamma_f_avg=1.18,
+        long_term_ratio=0.85,
+        a_crc_allow_long_mm=0.20,
+        a_crc_allow_short_mm=0.25,
+    )
+    pit_crack_slab = check_slab_crack_tcvn5574(
+        thickness_mm=pit_tb,
+        concrete_grade=info.materials.concrete_grade,
+        rebar_grade=info.materials.slab_rebar_grade,
+        zones=[
             {"name": "Đáy hố pit", "moment_kNm_m": M_pit_slab, "As_prov_mm2_m": as_b, "diameter_mm": db, "a_cov_mm": 42.0},
         ],
         gamma_f_avg=1.18,
@@ -215,6 +256,10 @@ def design_elevator_system(
         a_crc_allow_long_mm=0.20,
         a_crc_allow_short_mm=0.25,
     )
+    pit_crack = {
+        "a_crc_long_mm": max(float(pit_crack_wall["a_crc_long_mm"]), float(pit_crack_slab["a_crc_long_mm"])),
+        "crack_ok": bool(pit_crack_wall["crack_ok"]) and bool(pit_crack_slab["crack_ok"]),
+    }
     pit_crack_ok = bool(pit_crack["crack_ok"])
 
     # 2. KHUNG / VÁCH GIẾNG THANG

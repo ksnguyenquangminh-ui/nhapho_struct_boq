@@ -690,11 +690,65 @@ def apply_waste(net_qty: float, waste_pct: float) -> Tuple[float, float]:
 
 
 def get_effective_neck_height_m(info: ProjectInfo, avg_H_found: float = 0.5) -> float:
-    """Chiều cao Cổ móng hiệu lực (m): lấy trực tiếp từ thông số Cổ móng ở Bước 1 (tương thích ngược file cũ)."""
+    """Chiều cao đốt cột phần ngầm hiệu lực (m): Cột Tầng hầm (clear_height_m) khi bật hầm, hoặc Cổ móng khi không hầm."""
+    bm = getattr(info, "basement", None)
+    if bm is not None and bool(getattr(bm, "enabled", False)):
+        if hasattr(info, "get_basement_elevations"):
+            return max(1.8, round(float(info.get_basement_elevations().get("fem_sub_col_height_m", 2.40) or 2.40), 2))
+        return max(1.8, round(float(getattr(bm, "clear_height_m", 2.40) or 2.40), 2))
     raw_neck = getattr(getattr(info, "soil", None), "foundation_neck_height_m", None)
     if raw_neck is not None:
         return max(0.0, round(float(raw_neck), 2))
     return max(0.3, round(float(info.soil.foundation_depth_m) - float(avg_H_found), 2))
+
+
+def get_sub_columns_detailed(
+    info: ProjectInfo,
+    results: ProjectResults,
+    settings: BOQSettings,
+) -> Tuple[List[Dict[str, Any]], bool, str]:
+    """
+    Trích xuất danh sách chi tiết Cột Tầng hầm / Bán hầm (CH-...) khi bật hầm, hoặc Cổ móng (CM-...) khi không hầm.
+    Trả về: (list_cols, is_basement, role_label).
+    Ưu tiên tiết diện CH-... từ Tab 1 và cốt thép thực thiết kế từ results.neck_column_results Bước 4.
+    """
+    bm = getattr(info, "basement", None)
+    has_bm = bool(bm is not None and getattr(bm, "enabled", False))
+    bm_lbl = ("Bán hầm" if str(getattr(bm, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if has_bm else "Cổ cột"
+
+    t1_cols = (
+        get_story_columns_detailed(info, info.stories[0], 0, results, settings)
+        if info.stories
+        else []
+    )
+    nk_res_map: Dict[str, Dict[str, Any]] = {}
+    for nk in getattr(results, "neck_column_results", None) or []:
+        ax_k = str(nk.get("axis_label", "") or "")
+        if ax_k:
+            nk_res_map[ax_k] = nk
+
+    out: List[Dict[str, Any]] = []
+    for c in t1_cols:
+        ax = str(c["axis_id"])
+        rec = dict(c)
+        if has_bm and hasattr(info, "get_basement_column_section_mm"):
+            cb, ch = info.get_basement_column_section_mm(ax)
+            rec["b_mm"] = int(cb)
+            rec["h_mm"] = int(ch)
+        nk_r = nk_res_map.get(ax)
+        if nk_r is not None:
+            if has_bm and int(nk_r.get("b_mm", 0) or 0) > 0 and int(nk_r.get("h_mm", 0) or 0) > 0:
+                rec["b_mm"] = int(nk_r["b_mm"])
+                rec["h_mm"] = int(nk_r["h_mm"])
+            nk_cnt = int(nk_r.get("rebar_count", 0) or 0)
+            nk_d = int(nk_r.get("rebar_diam_mm", 0) or 0)
+            if nk_cnt >= 4 and nk_d >= 12:
+                rec["rebar_count"] = nk_cnt
+                rec["rebar_diam_mm"] = nk_d
+            if nk_r.get("stirrup_label"):
+                rec["stirrup_label"] = str(nk_r["stirrup_label"])
+        out.append(rec)
+    return out, has_bm, bm_lbl
 
 
 def get_substructure_boq_details(
@@ -779,8 +833,10 @@ def get_ground_slab_boq_details(info: ProjectInfo) -> Dict[str, Any]:
     - Sàn nền BTCT cấu tạo trên nền đầm chặt: tính BTCT + 0 m² ván khuôn đáy + 1 lớp Ø8a200.
     - Nền lát trên đất đầm chặt (không đổ BTCT): không cộng BTCT / ván khuôn / thép sàn.
     """
+    bm_gs = getattr(info, "basement", None)
+    has_bm_gs = bool(bm_gs is not None and getattr(bm_gs, "enabled", False))
     soil_lay = getattr(getattr(info, "soil", None), "foundation_layout", None)
-    if not isinstance(soil_lay, dict) or not isinstance(soil_lay.get("ground_floor_slab"), dict):
+    if not has_bm_gs and (not isinstance(soil_lay, dict) or not isinstance(soil_lay.get("ground_floor_slab"), dict)):
         return {"has_ground_slab": False}
 
     from ui.components.p1_ground_slab import GROUND_SLAB_SYSTEM_OPTIONS, get_or_sync_ground_slab

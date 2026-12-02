@@ -119,7 +119,7 @@ def render_building_3d_expander(
     tgl_txt = (
         "👁️ Hiển thị Bản đồ màu 3D Đạt / Sát ngưỡng / Không đạt toàn công trình"
         if default_color_mode == "status"
-        else "👁️ Dựng mô hình khối 3D (Cổ móng, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, Cầu thang & Móng)"
+        else f"👁️ Dựng mô hình khối 3D ({(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')}, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, Cầu thang & Móng)"
     )
     with st.expander(title_txt, expanded=expanded):
         if st.toggle(tgl_txt, value=(default_color_mode == "status" and expanded), key=f"tgl_3d_{key_prefix}"):

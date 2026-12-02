@@ -49,10 +49,22 @@ def _render_foundation_subtab() -> None:
     full_res = st.session_state.get("building_analysis")
     cur_sig = _compute_sync_sig(info, layers)
 
+    _bm_fnd_ui = getattr(info, "basement", None)
+    _has_bm_ui = bool(_bm_fnd_ui is not None and getattr(_bm_fnd_ui, "enabled", False))
+    _df_eff_ui = (
+        float(info.get_effective_foundation_embedment_m())
+        if hasattr(info, "get_effective_foundation_embedment_m")
+        else float(info.soil.foundation_depth_m)
+    )
+    _df_lbl_ui = (
+        f"Df_eff = {_df_eff_ui:.2f} m (từ nền hầm)"
+        if _has_bm_ui
+        else f"Df = {info.soil.foundation_depth_m} m"
+    )
     render_zone_header(
         f"Thiết kế Nền Móng — Giải pháp: {info.soil.foundation_type}",
         "mixed",
-        f"Bê tông {info.materials.concrete_grade} • Thép móng {info.materials.main_rebar_grade} • Df = {info.soil.foundation_depth_m} m",
+        f"Bê tông {info.materials.concrete_grade} • Thép móng {info.materials.main_rebar_grade} • {_df_lbl_ui}",
     )
 
     from utils.perf_cache import cached_column_base_loads, cached_load_transfer_report
@@ -96,8 +108,13 @@ def _render_foundation_subtab() -> None:
             f"ΣN_tt = {lt_report.total_at_foundations_des_kN:,.1f} kN{red_txt}) + mô-men ước tính M = N·(M/N). Chạy Bước 3 để lấy mô-men FEM thực."
         )
 
+    _col_sync_lbl = (
+        "✍️ Tự động lấy tiết diện Cột Tầng hầm / Bán hầm (CH-...) riêng từng trục (Tab 1)"
+        if _has_bm_ui
+        else "✍️ Tự động lấy kích thước cổ cột riêng từng trục tại Tầng Trệt (Tab 1 / Tab 6)"
+    )
     sync_t1_cols = st.checkbox(
-        "✍️ Tự động lấy kích thước cổ cột riêng từng trục tại Tầng Trệt (Tab 1 / Tab 6)",
+        _col_sync_lbl,
         value=True,
         key=f"f_sync_t1_cols_{ver}",
     )
@@ -263,7 +280,8 @@ def _render_foundation_subtab() -> None:
         _max_m_dk = max((max(_dk_m_vals(x)) for x in _dk_fnd_list), default=0.0)
         _max_n_dk = max((float(x.get("N_tie_kN", 0.0) or 0.0) for x in _dk_fnd_list), default=0.0)
         dk_m3.metric("🤖 Mô-men max", f"{_max_m_dk:.1f} kNm", _tb_meta_p4["level_desc"])
-        dk_m4.metric("🤖 Lực kéo giằng max", f"{_max_n_dk:.1f} kN", f"Cao cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m")
+        _sub_role_p4f = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "height_m": float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0)}
+        dk_m4.metric("🤖 Lực kéo giằng max", f"{_max_n_dk:.1f} kN", f"{_sub_role_p4f['col_label']} {_sub_role_p4f['height_m']:.2f} m")
 
         df_dk_fnd = pd.DataFrame(
             [

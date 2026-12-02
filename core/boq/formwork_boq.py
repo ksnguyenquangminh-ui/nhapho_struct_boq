@@ -14,6 +14,7 @@ from core.boq import (
     get_story_slabs_detailed,
     get_effective_neck_height_m,
     get_ground_slab_boq_details,
+    get_sub_columns_detailed,
     get_substructure_boq_details,
     get_tie_beam_lengths,
 )
@@ -60,32 +61,34 @@ def calc_formwork_boq(
         )
     )
 
-    # --- 2. VÁN KHUÔN CỔ CỘT (đúng tiết diện từng trục T1) & ĐÀ KIỀNG (không trùng Móng băng) ---
-    t1_cols = (
-        get_story_columns_detailed(info, info.stories[0], 0, results, settings)
-        if info.stories
-        else []
-    )
+    # --- 2. VÁN KHUÔN CỘT TẦNG HẦM (CH-...) HOẶC CỔ CỘT & GIẰNG MÓNG / ĐÀ KIỀNG ---
+    sub_cols, has_bm_fw, sub_col_lbl = get_sub_columns_detailed(info, results, settings)
     h_neck_m = get_effective_neck_height_m(info, avg_H_found)
     fw_neck = sum(
         2.0 * (c["b_mm"] / 1000.0 + c["h_mm"] / 1000.0) * h_neck_m
-        for c in t1_cols
+        for c in sub_cols
     )
     nn, gn = apply_waste(fw_neck, waste)
+    if has_bm_fw:
+        _fw_col_nm = f"Ván khuôn Cột {sub_col_lbl} ({len(sub_cols)} cột CH theo tiết diện Tab 1)"
+        _fw_col_nt = f"Cộng chu vi từng cột {sub_col_lbl} (CH-...) × H_hầm={h_neck_m:.2f}m"
+    else:
+        _fw_col_nm = f"Ván khuôn Cổ cột ({len(sub_cols)} cổ cột theo tiết diện trục T1)"
+        _fw_col_nt = f"Cộng chu vi từng cổ cột T1 × cao cổ {h_neck_m:.2f}m"
     items.append(
         BOQLineItem(
             category="Ván khuôn",
             story_name="Phần Móng",
-            element_name=f"Ván khuôn Cổ cột ({len(t1_cols)} cổ cột theo tiết diện trục T1)",
+            element_name=_fw_col_nm,
             unit="m²",
             net_qty=nn,
             waste_pct=waste,
             gross_qty=gn,
-            formula_note=f"Cộng chu vi từng cổ cột T1 × cao cổ {h_neck_m:.2f}m",
+            formula_note=_fw_col_nt,
         )
     )
 
-    sub_boq = get_substructure_boq_details(info, t1_cols)
+    sub_boq = get_substructure_boq_details(info, sub_cols)
     if sub_boq.get("has_v2"):
         gm_d = sub_boq["tie"]
         dk_d = sub_boq["plinth"]
@@ -104,51 +107,75 @@ def calc_formwork_boq(
                 )
             )
         if dk_d["count"] > 0 and dk_d["formwork_m2"] > 0:
-            ndk, gdk = apply_waste(dk_d["formwork_m2"], waste)
+            # Khi bật hầm: dầm nắp hầm ở cốt ±0.00 lơ lửng trên khoảng rỗng hầm -> cộng thêm ván khuôn mặt đáy b*L_net
+            _fw_dk_bot = (
+                sum((float(sg["b_mm"]) / 1000.0) * float(sg["net_len_m"]) for sg in dk_d["segments"])
+                if has_bm_fw
+                else 0.0
+            )
+            ndk, gdk = apply_waste(dk_d["formwork_m2"] + _fw_dk_bot, waste)
             items.append(
                 BOQLineItem(
                     category="Ván khuôn",
                     story_name="Phần Móng",
-                    element_name=f"Ván khuôn 2 thành Đà kiềng ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})",
+                    element_name=(
+                        f"Ván khuôn 2 thành + đáy Dầm nắp hầm / Đà kiềng ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})"
+                        if has_bm_fw
+                        else f"Ván khuôn 2 thành Đà kiềng ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})"
+                    ),
                     unit="m²",
                     net_qty=ndk,
                     waste_pct=waste,
                     gross_qty=gdk,
-                    formula_note=f"2 thành × h thực từng đoạn × L_net={dk_d['net_len_m']:.2f}m (Cốt ±0.00)",
+                    formula_note=(
+                        f"(2 thành + đáy dầm) × L_net={dk_d['net_len_m']:.2f}m (Cốt ±0.00 trên tầng hầm)"
+                        if has_bm_fw
+                        else f"2 thành × h thực từng đoạn × L_net={dk_d['net_len_m']:.2f}m (Cốt ±0.00)"
+                    ),
                 )
             )
     else:
-        tie_info = get_tie_beam_lengths(info, t1_cols)
+        tie_info = get_tie_beam_lengths(info, sub_cols)
+        dk_b_m = settings.tie_beam_b_mm / 1000.0
         dk_h_m = settings.tie_beam_h_mm / 1000.0
         len_dk_net = tie_info["net_len_m"]
-        fw_dk = 2.0 * dk_h_m * len_dk_net
+        fw_dk = (2.0 * dk_h_m + (dk_b_m if has_bm_fw else 0.0)) * len_dk_net
         ndk, gdk = apply_waste(fw_dk, waste)
         items.append(
             BOQLineItem(
                 category="Ván khuôn",
                 story_name="Phần Móng",
-                element_name=f"Ván khuôn 2 thành Đà kiềng (h={settings.tie_beam_h_mm}mm)",
+                element_name=(
+                    f"Ván khuôn 2 thành + đáy Dầm nắp hầm / Đà kiềng ({settings.tie_beam_b_mm}×{settings.tie_beam_h_mm}mm)"
+                    if has_bm_fw
+                    else f"Ván khuôn 2 thành Đà kiềng (h={settings.tie_beam_h_mm}mm)"
+                ),
                 unit="m²",
                 net_qty=ndk,
                 waste_pct=waste,
                 gross_qty=gdk,
-                formula_note=f"2 thành × {dk_h_m:.2f}m × L_net={len_dk_net:.2f}m ({tie_info['mode_note']})",
+                formula_note=f"{'(2 thành + đáy)' if has_bm_fw else '2 thành'} × {dk_h_m:.2f}m × L_net={len_dk_net:.2f}m ({tie_info['mode_note']})",
             )
         )
 
     gslab_boq = get_ground_slab_boq_details(info)
     if gslab_boq.get("has_ground_slab") and gslab_boq.get("formwork_m2", 0.0) > 0:
         ns1, gs1 = apply_waste(gslab_boq["formwork_m2"], waste)
+        _s1_fw_nm = (
+            f"Ván khuôn đáy Sàn Nắp hầm / Sàn Tầng 1 ({gslab_boq['active_bays']} ô)"
+            if has_bm_fw
+            else f"Ván khuôn đáy Sàn Tầng 1 trên đà kiềng ({gslab_boq['active_bays']} ô)"
+        )
         items.append(
             BOQLineItem(
                 category="Ván khuôn",
                 story_name="Tầng 1 (Cốt ±0.00)",
-                element_name=f"Ván khuôn đáy Sàn Tầng 1 trên đà kiềng ({gslab_boq['active_bays']} ô)",
+                element_name=_s1_fw_nm,
                 unit="m²",
                 net_qty=ns1,
                 waste_pct=waste,
                 gross_qty=gs1,
-                formula_note=f"S={gslab_boq['area_m2']:.2f}m² • Sàn BTCT chịu lực trên đà kiềng",
+                formula_note=f"S={gslab_boq['area_m2']:.2f}m² • Sàn BTCT chịu lực cốt ±0.00",
             )
         )
 

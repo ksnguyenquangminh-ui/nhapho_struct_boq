@@ -483,7 +483,77 @@ def _design_column_two_directions(c_env: Any, info: ProjectInfo, psi_val: float)
                 extra_n = f"Không đạt nén lệch tâm xiên 2P (D/C={bx_now['dc_bresler']:.2f} > 1.00 ở μ ≤ 3.5%) — cần tăng tiết diện cột"
                 d_uni["note"] = f"{d_uni.get('note', '')}; {extra_n}".strip("; ")
 
+    # Kiểm tra hiệu ứng Cột ngắn (Short Column) tại các cột biên ôm dầm chiếu nghỉ ô Cầu thang
+    _sc_axes, _sc_stories = _get_stair_short_column_axes(info)
+    _ax_cur = str(d_uni.get("axis_label", "") or "")
+    _st_cur = str(d_uni.get("story_name", "") or "")
+    if _ax_cur in _sc_axes and _st_cur in _sc_stories:
+        _h_st_m = max(2.2, float(d_uni.get("height_m", 3.4) or 3.4))
+        _h_short_mm = 0.5 * _h_st_m * 1000.0
+        _b_sc = int(d_uni.get("b_mm", 200) or 200)
+        _h_sc = int(d_uni.get("h_mm", 300) or 300)
+        _slend_short = _h_short_mm / max(float(max(_b_sc, _h_sc)), 100.0)
+        _v_env = max(
+            abs(float(getattr(c_env, "V_max_kN", 0.0) or 0.0)),
+            abs(float(getattr(c_env, "Vx_max_kN", 0.0) or 0.0)),
+            abs(float(getattr(c_env, "Vy_max_kN", 0.0) or 0.0)),
+        )
+        # Hệ số khuếch đại lực cắt cột ngắn k_V = 1.50 (do dầm chiếu nghỉ chia đôi nhịp cột làm tăng độ cứng cắt)
+        _v_short_des = round(1.50 * _v_env, 2)
+        from config.materials import get_concrete as _get_conc_sc
+        _conc_sc = _get_conc_sc(info.materials.concrete_grade)
+        _h0_sc = max(120.0, float(min(_b_sc, _h_sc)) - 40.0)
+        _q_lim_sc = round(0.30 * _conc_sc.Rb * float(max(_b_sc, _h_sc)) * _h0_sc / 1000.0, 1)
+        _d_stir_sc = 10 if (_v_short_des > 0.65 * _q_lim_sc or int(d_uni.get("rebar_diam_mm", 16) or 16) >= 22) else 8
+        d_uni["short_column_stair"] = True
+        d_uni["V_short_col_kN"] = _v_short_des
+        d_uni["Q_short_col_cap_kN"] = _q_lim_sc
+        d_uni["stirrup_label"] = f"Ø{_d_stir_sc}a100 (suốt chiều cao — cột ngắn chiếu nghỉ)"
+        if _v_short_des > _q_lim_sc + 1e-4:
+            d_uni["overall_status"] = "KHÔNG ĐẠT"
+            _sc_note = (
+                f"Cột ngắn chiếu nghỉ (H_ngắn/h={_slend_short:.1f}): "
+                f"1.5·V={_v_short_des:.1f} > 0.3·Rb·b·h0={_q_lim_sc:.1f} kN — tăng tiết diện cột"
+            )
+        else:
+            _sc_note = (
+                f"Cột ngắn chiếu nghỉ cầu thang (H_ngắn/h={_slend_short:.1f}, "
+                f"1.5·V={_v_short_des:.1f} ≤ {_q_lim_sc:.1f} kN): đã thắt đai dày Ø{_d_stir_sc}a100 suốt thân cột"
+            )
+        d_uni["note"] = f"{d_uni.get('note', '')}; {_sc_note}".strip("; ")
+
     return d_uni
+
+
+def _get_stair_short_column_axes(info: ProjectInfo) -> Tuple[set, set]:
+    """Trả về (tập trục cột biên ôm dầm chiếu nghỉ, tập tên tầng có cầu thang) để kiểm soát cột ngắn."""
+    sw = getattr(info, "stairwell", None)
+    if sw is None or not bool(getattr(sw, "enabled", False)) or not info.stories:
+        return set(), set()
+    x_lbls = list(info.grid.x_labels or [])
+    y_lbls = list(info.grid.y_labels or [])
+    ix = int(getattr(sw, "bay_ix", 0) or 0)
+    iy = int(getattr(sw, "bay_iy", 0) or 0)
+    if not (0 <= ix < len(x_lbls) - 1 and 0 <= iy < len(y_lbls) - 1):
+        return set(), set()
+    s0 = max(0, min(int(getattr(sw, "start_story_index", 0) or 0), len(info.stories) - 1))
+    s1 = max(s0, min(int(getattr(sw, "end_story_index", len(info.stories) - 1)), len(info.stories) - 1))
+    st_names = {info.stories[i].name for i in range(s0, s1 + 1)}
+    span_dir = str(getattr(sw, "span_direction", "Y") or "Y").upper()
+    full_bay = bool(getattr(sw, "full_bay", True))
+    anchor = str(getattr(sw, "anchor", "Trái") or "Trái")
+    # Các trục cột biên của ô thang mà dầm chiếu nghỉ gối vào
+    c_bl = make_column_axis_id(x_lbls[ix], y_lbls[iy])
+    c_br = make_column_axis_id(x_lbls[ix + 1], y_lbls[iy])
+    c_tl = make_column_axis_id(x_lbls[ix], y_lbls[iy + 1])
+    c_tr = make_column_axis_id(x_lbls[ix + 1], y_lbls[iy + 1])
+    if full_bay:
+        axes = {c_bl, c_br, c_tl, c_tr}
+    elif span_dir == "Y":
+        axes = {c_bl, c_tl} if anchor == "Trái" else ({c_br, c_tr} if anchor == "Phải" else {c_bl, c_br, c_tl, c_tr})
+    else:
+        axes = {c_bl, c_br} if anchor == "Dưới" else ({c_tl, c_tr} if anchor == "Trên" else {c_bl, c_br, c_tl, c_tr})
+    return axes, st_names
 
 
 def _compute_stairwell_sync_sig(sw: Any) -> str:

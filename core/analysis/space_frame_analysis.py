@@ -32,7 +32,7 @@ from core.analysis.space_frame_solver_3d import (
     solve_space_frame_3d,
 )
 from core.loads.dead_live_load import SlabLayer
-from core.loads.wind_load import calc_wind_loads_by_story
+from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
 from models.project_model import (
     ProjectInfo,
     get_effective_tie_beam_dims,
@@ -606,7 +606,165 @@ def analyze_full_building_3d(
             nodal_wy_neg[n_b] = (0.0, -fw_d * sh, 0.0, 0.0, 0.0, 0.0)
             nodal_wy_sls[n_f] = (0.0, fw_k * sh, 0.0, 0.0, 0.0, 0.0)
 
-    diaph_lvls = [lv for lv in all_levels if lv >= 1] if rigid_diaphragm else []
+    # 5b. Gió phần nổi Bán hầm tại cốt nắp hầm ±0.00 (level 0)
+    if include_wind and has_neck:
+        w_bm_x = calc_semi_basement_wind_load(info, direction="X", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+        if w_bm_x is not None:
+            fw_k0 = float(w_bm_x.force_k_kN)
+            fw_d0 = fw_k0 * WIND_GAMMA_F
+            for iy, sh in enumerate(y_shares):
+                n_l0 = node_grid[(0, 0, iy)]
+                n_r0 = node_grid[(0, nx - 1, iy)]
+                nodal_wx_pos[n_l0] = (fw_d0 * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+                nodal_wx_neg[n_r0] = (-fw_d0 * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+                nodal_wx_sls[n_l0] = (fw_k0 * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+        w_bm_y = calc_semi_basement_wind_load(info, direction="Y", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+        if w_bm_y is not None:
+            fw_k0 = float(w_bm_y.force_k_kN)
+            fw_d0 = fw_k0 * WIND_GAMMA_F
+            for ix, sh in enumerate(x_shares):
+                n_f0 = node_grid[(0, ix, 0)]
+                n_b0 = node_grid[(0, ix, ny - 1)]
+                nodal_wy_pos[n_f0] = (0.0, fw_d0 * sh, 0.0, 0.0, 0.0, 0.0)
+                nodal_wy_neg[n_b0] = (0.0, -fw_d0 * sh, 0.0, 0.0, 0.0, 0.0)
+                nodal_wy_sls[n_f0] = (0.0, fw_k0 * sh, 0.0, 0.0, 0.0, 0.0)
+
+    # 5c. Độ cứng vách chắn đất Tầng hầm / Bán hầm (lò xo ngang tại level 0) & áp lực đất đỉnh vách cân bằng 2 biên
+    nodal_springs_3d: Dict[int, Tuple[float, float, float, float, float, float]] = {}
+    bm_kx_tot = 0.0
+    bm_ky_tot = 0.0
+    bm_r_top_kN_m = 0.0
+    if _has_bm_sf and has_neck:
+        _tw_3d = max(0.20, float(getattr(_bm_sf, "wall_thick_mm", 250) or 250) / 1000.0)
+        _ch_3d = max(1.80, float(getattr(_bm_sf, "clear_height_m", 2.40) or 2.40))
+        _mode_3d = str(getattr(_bm_sf, "mode", "ban_ham") or "ban_ham")
+        _raw_bur_3d = max(0.80, float(getattr(_bm_sf, "buried_depth_m", 1.60) or 1.60))
+        _bur_3d = max(_raw_bur_3d, _ch_3d) if _mode_3d == "ham_chim" else min(_raw_bur_3d, _ch_3d)
+        _bur_ratio_3d = min(1.0, _bur_3d / _ch_3d)
+        _g_3d = (E_MPa * 1000.0) / 2.4
+        _wx_len = max(2.0, float(xs[-1] - xs[0]))
+        _wy_len = max(2.0, float(ys[-1] - ys[0]))
+        # 2 vách biên song song X (dài W) + 2 vách biên song song Y (dài L), hệ số 0.65 kể nứt & cửa ram dốc
+        bm_kx_tot = 0.65 * (_g_3d * _tw_3d * (2.0 * _wx_len)) / (1.2 * _ch_3d) * (0.55 + 0.45 * _bur_ratio_3d)
+        bm_ky_tot = 0.65 * (_g_3d * _tw_3d * (2.0 * _wy_len)) / (1.2 * _ch_3d) * (0.55 + 0.45 * _bur_ratio_3d)
+        _n0_cnt = max(nx * ny, 1)
+        _kx_n0 = bm_kx_tot / _n0_cnt
+        _ky_n0 = bm_ky_tot / _n0_cnt
+        for iy in range(ny):
+            for ix in range(nx):
+                nodal_springs_3d[node_grid[(0, ix, iy)]] = (_kx_n0, _ky_n0, 0.0, 0.0, 0.0, 0.0)
+        # Phản lực ngang đỉnh vách chắn đất (kN/m) cân bằng 2 biên đối diện -> gây lực nén thực tế cho dầm nắp hầm
+        try:
+            _phi_3d = max(10.0, min(42.0, float(getattr(_bm_sf, "soil_phi_deg", 24.0) or 24.0)))
+            _ka_3d = math.tan(math.radians(45.0 - 0.5 * _phi_3d)) ** 2
+            _k0_3d = max(_ka_3d, 1.0 - math.sin(math.radians(_phi_3d)))
+            _ke_3d = max(_ka_3d, 0.85 * _k0_3d)
+            _gam_3d = max(15.0, float(getattr(info.soil, "soil_gamma_avg_kN_m3", 18.5) or 18.5))
+            _q_sur_3d = max(0.0, float(getattr(_bm_sf, "surcharge_q_kPa", 10.0) or 10.0))
+            # Phản lực đỉnh khớp (≈ 0.25 * p_e * h_soil + 0.375 * p_q * h_soil cho dầm ngàm đáy khớp đỉnh)
+            bm_r_top_kN_m = round(1.15 * (0.25 * _ke_3d * _gam_3d * (_bur_3d ** 2) + 0.375 * _ke_3d * _q_sur_3d * _bur_3d), 2)
+            if bm_r_top_kN_m > 0.1 and nx >= 2 and ny >= 2:
+                _tot_fx_earth = bm_r_top_kN_m * _wy_len
+                _tot_fy_earth = bm_r_top_kN_m * _wx_len
+                for iy, sh in enumerate(y_shares):
+                    nl0 = node_grid[(0, 0, iy)]
+                    nr0 = node_grid[(0, nx - 1, iy)]
+                    t_l = nodal_tt[nl0]
+                    t_r = nodal_tt[nr0]
+                    nodal_tt[nl0] = (t_l[0] + _tot_fx_earth * sh, t_l[1], t_l[2], t_l[3], t_l[4], t_l[5])
+                    nodal_tt[nr0] = (t_r[0] - _tot_fx_earth * sh, t_r[1], t_r[2], t_r[3], t_r[4], t_r[5])
+                for ix, sh in enumerate(x_shares):
+                    nf0 = node_grid[(0, ix, 0)]
+                    nb0 = node_grid[(0, ix, ny - 1)]
+                    t_f = nodal_tt[nf0]
+                    t_b = nodal_tt[nb0]
+                    nodal_tt[nf0] = (t_f[0], t_f[1] + _tot_fy_earth * sh, t_f[2], t_f[3], t_f[4], t_f[5])
+                    nodal_tt[nb0] = (t_b[0], t_b[1] - _tot_fy_earth * sh, t_b[2], t_b[3], t_b[4], t_b[5])
+        except Exception:
+            bm_r_top_kN_m = 0.0
+
+    # 5d. Lõi vách Thang máy BTCT (vach_btct) đặt tại đúng tâm ô giếng thang (tạo độ cứng ngang + xoắn lệch tâm cứng)
+    solve_nodes: List[FrameNode3D] = list(nodes)
+    solve_members: List[FrameMember3D] = list(members)
+    elev_core_modeled = False
+    elev_core_ix_m4 = 0.0
+    elev_core_iy_m4 = 0.0
+    elev_core_base_nid: Optional[int] = None
+    _ev_sf = getattr(info, "elevator", None)
+    if (
+        _ev_sf is not None
+        and bool(getattr(_ev_sf, "enabled", False))
+        and str(getattr(_ev_sf, "shaft_type", "khung_btct")) == "vach_btct"
+        and n_stories >= 1
+    ):
+        _ev_ix, _ev_iy = info.get_elevator_bay() if hasattr(info, "get_elevator_bay") else (0, 0)
+        if 0 <= _ev_ix < nx - 1 and 0 <= _ev_iy < ny - 1:
+            _cx_ev = 0.5 * (xs[_ev_ix] + xs[_ev_ix + 1])
+            _cy_ev = 0.5 * (ys[_ev_iy] + ys[_ev_iy + 1])
+            _ev_w = max(1.1, float(getattr(_ev_sf, "shaft_w_m", 1.6) or 1.6))
+            _ev_l = max(1.1, float(getattr(_ev_sf, "shaft_l_m", 1.6) or 1.6))
+            _ev_tw = max(0.14, float(getattr(_ev_sf, "wall_thick_mm", 180) or 180) / 1000.0)
+            # Mô-men quán tính hộp vách lõi (giảm 20% mặt mở cửa, hệ số hữu hiệu 0.70)
+            elev_core_ix_m4 = round(
+                0.70 * 0.80 * (2.0 * (_ev_tw * (_ev_w ** 3) / 12.0) + 2.0 * (_ev_l * _ev_tw * ((0.5 * _ev_w) ** 2))),
+                5,
+            )
+            elev_core_iy_m4 = round(
+                0.70 * 0.80 * (2.0 * (_ev_tw * (_ev_l ** 3) / 12.0) + 2.0 * (_ev_w * _ev_tw * ((0.5 * _ev_l) ** 2))),
+                5,
+            )
+            _j_core = round(0.50 * (elev_core_ix_m4 + elev_core_iy_m4), 5)
+            _ev_s0 = max(0, min(int(getattr(_ev_sf, "start_story_index", 0) or 0), n_stories - 1))
+            _ev_s1 = max(_ev_s0, min(int(getattr(_ev_sf, "end_story_index", n_stories - 1)), n_stories - 1))
+            _lv_lo = base_level if (_ev_s0 == 0) else _ev_s0
+            _ev_lvls = [lv for lv in all_levels if _lv_lo <= lv <= (_ev_s1 + 1)]
+            if len(_ev_lvls) >= 2:
+                _ev_node_by_lvl: Dict[int, int] = {}
+                _next_nid = max(n.id for n in solve_nodes) + 1
+                for _elv in _ev_lvls:
+                    _is_ev_base = (_elv == _lv_lo)
+                    _ev_rest = (True, True, True, True, True, True) if _is_ev_base else (False, False, False, False, False, False)
+                    solve_nodes.append(
+                        FrameNode3D(
+                            id=_next_nid,
+                            x_m=float(_cx_ev),
+                            y_m=float(_cy_ev),
+                            z_m=float(level_z[_elv]),
+                            label=f"EV-CORE-L{_elv}",
+                            level_idx=_elv,
+                            restraints=_ev_rest,
+                        )
+                    )
+                    _ev_node_by_lvl[_elv] = _next_nid
+                    if _is_ev_base:
+                        elev_core_base_nid = _next_nid
+                    # Khởi tạo ngoại lực nút = 0 cho nút lõi ảo
+                    for _nmap in (nodal_tt, nodal_tt_std, nodal_ht, nodal_ht_std, nodal_wx_pos, nodal_wx_neg, nodal_wy_pos, nodal_wy_neg, nodal_wx_sls, nodal_wy_sls):
+                        _nmap[_next_nid] = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+                    _next_nid += 1
+
+                for _k in range(len(_ev_lvls) - 1):
+                    _l_i, _l_j = _ev_lvls[_k], _ev_lvls[_k + 1]
+                    solve_members.append(
+                        FrameMember3D(
+                            id=f"WALL-EV-L{_l_i}",
+                            node_i=_ev_node_by_lvl[_l_i],
+                            node_j=_ev_node_by_lvl[_l_j],
+                            member_type="wall",
+                            story_name="Lõi thang máy",
+                            b_mm=int(round(_ev_tw * 1000)),
+                            h_mm=int(round(max(_ev_w, _ev_l) * 1000)),
+                            E_MPa=E_MPa,
+                            axis_dir="Z",
+                            # A_axial rất nhỏ (1e-5 m²) để không hút tải đứng cột khung, chỉ chịu lực ngang + xoắn lệch tâm
+                            custom_props=(1e-5, elev_core_ix_m4, elev_core_iy_m4, _j_core),
+                        )
+                    )
+                elev_core_modeled = True
+
+    # Khi bật Tầng hầm: sàn nắp hầm (level 0) cũng là Sàn cứng Diaphragm truyền lực cắt vào 4 vách chắn biên
+    _min_diaph_lvl = 0 if (_has_bm_sf and has_neck) else 1
+    diaph_lvls = [lv for lv in all_levels if lv >= _min_diaph_lvl] if rigid_diaphragm else []
 
     # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
     def _combine_nodal(
@@ -620,10 +778,11 @@ def analyze_full_building_3d(
         src_tt = nodal_tt_std if std_mode else nodal_tt
         src_ht = custom_nodal_ht if custom_nodal_ht is not None else (nodal_ht_std if std_mode else nodal_ht)
         out_n: Dict[int, Tuple[float, float, float, float, float, float]] = {}
-        for n in nodes:
+        _z6 = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        for n in solve_nodes:
             nid = n.id
-            t = src_tt[nid]
-            h = src_ht[nid]
+            t = src_tt.get(nid, _z6)
+            h = src_ht.get(nid, _z6)
             wx = nodal_wx_pos[nid] if f_wx > 0 else (nodal_wx_neg[nid] if f_wx < 0 else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
             wy = nodal_wy_pos[nid] if f_wy > 0 else (nodal_wy_neg[nid] if f_wy < 0 else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
             ax_w = abs(f_wx)
@@ -753,13 +912,14 @@ def analyze_full_building_3d(
             c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False)
             c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False)
         sol_c = solve_space_frame_3d(
-            nodes=nodes,
-            members=members,
+            nodes=solve_nodes,
+            members=solve_members,
             nodal_loads=c_n,
             member_udls=c_u,
             combo_code=code,
             member_point_loads=c_p,
             diaphragm_levels=diaph_lvls,
+            nodal_springs=nodal_springs_3d or None,
         )
         combo_solutions[code] = sol_c
         combo_member_loads[code] = (c_u, c_p)
@@ -788,9 +948,11 @@ def analyze_full_building_3d(
     # Tổ hợp SLS tải đứng (cho phản lực tiêu chuẩn N_std)
     sls1_u, sls1_p = _combine_member_loads(1.0, 1.0, std_mode=True)
     sls1_n = _combine_nodal(1.0, 1.0, 0.0, 0.0, std_mode=True)
-    sol_sls1 = solve_space_frame_3d(nodes, members, sls1_n, sls1_u, "SLS-1", sls1_p, diaph_lvls)
+    sol_sls1 = solve_space_frame_3d(
+        solve_nodes, solve_members, sls1_n, sls1_u, "SLS-1", sls1_p, diaph_lvls, nodal_springs=nodal_springs_3d or None
+    )
 
-    # Tổ hợp SLS gió chiết giảm độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột — giống hệt 2D TCVN 5574:2018)
+    # Tổ hợp SLS gió chiết giảm độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột/vách — giống hệt 2D TCVN 5574:2018)
     members_cracked = [
         FrameMember3D(
             id=m.id,
@@ -806,17 +968,23 @@ def analyze_full_building_3d(
             iy_scale=0.5 if m.member_type == "beam" else 0.7,
             iz_scale=0.5 if m.member_type == "beam" else 0.7,
             j_scale=0.5 if m.member_type == "beam" else 0.7,
+            custom_props=m.custom_props,
         )
-        for m in members
+        for m in solve_members
     ]
+    _springs_cracked_3d = (
+        {nid: tuple(0.7 * float(v) for v in sp) for nid, sp in nodal_springs_3d.items()}  # type: ignore[misc]
+        if nodal_springs_3d
+        else None
+    )
 
     sol_sls_wx = (
-        solve_space_frame_3d(nodes, members_cracked, nodal_wx_sls, {}, "SLS-WX", {}, diaph_lvls)
+        solve_space_frame_3d(solve_nodes, members_cracked, nodal_wx_sls, {}, "SLS-WX", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
         if include_wind
         else None
     )
     sol_sls_wy = (
-        solve_space_frame_3d(nodes, members_cracked, nodal_wy_sls, {}, "SLS-WY", {}, diaph_lvls)
+        solve_space_frame_3d(solve_nodes, members_cracked, nodal_wy_sls, {}, "SLS-WY", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
         if include_wind
         else None
     )
@@ -827,19 +995,22 @@ def analyze_full_building_3d(
         tt_u_s, tt_p_s = _combine_member_loads(1.0, 0.0, std_mode=True)
         for code_s, w_src, sgn in (("SLS-3XP", nodal_wx_sls, +1.0), ("SLS-3XN", nodal_wx_sls, -1.0), ("SLS-3YP", nodal_wy_sls, +1.0), ("SLS-3YN", nodal_wy_sls, -1.0)):
             n_s3 = {
-                n.id: tuple(nodal_tt_std[n.id][d] + sgn * w_src[n.id][d] for d in range(6))  # type: ignore[misc]
-                for n in nodes
+                n.id: tuple(nodal_tt_std.get(n.id, (0.0,) * 6)[d] + sgn * w_src.get(n.id, (0.0,) * 6)[d] for d in range(6))  # type: ignore[misc]
+                for n in solve_nodes
             }
-            sls3_sols.append(solve_space_frame_3d(nodes, members, n_s3, tt_u_s, code_s, tt_p_s, diaph_lvls))
+            sls3_sols.append(solve_space_frame_3d(solve_nodes, solve_members, n_s3, tt_u_s, code_s, tt_p_s, diaph_lvls, nodal_springs=nodal_springs_3d or None))
 
     # 7. Kiểm tra chuyển vị đỉnh & tỷ số xoắn mặt bằng (torsional irregularity delta_max / delta_avg)
-    drift_limit_mm = round((info.total_height_m * 1000.0) / 500.0, 2)
+    _above_g_3d = float(info.get_basement_above_ground_m()) if hasattr(info, "get_basement_above_ground_m") else 0.0
+    drift_limit_mm = round(((info.total_height_m + _above_g_3d) * 1000.0) / 500.0, 2)
 
     def _build_story_drifts(sol_w: Optional[FrameSolution3D], dir_idx: int) -> Tuple[float, List[StoryDriftCheck], float]:
         if sol_w is None:
             return 0.0, [], 1.0
         checks: List[StoryDriftCheck] = []
-        prev_u = 0.0
+        # Khởi tạo mốc đáy Tầng 1 đúng bằng chuyển vị ngang tại cốt ±0.00 (level 0), không cộng dồn cổ móng/tầng hầm vào Δu1!
+        vals_lvl0 = [abs(sol_w.displacements[node_grid[(0, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx)]
+        prev_u = float(max(vals_lvl0)) if vals_lvl0 else 0.0
         max_top = 0.0
         max_torsion_ratio = 1.0
         for s_idx, st_cfg in enumerate(info.stories):
@@ -850,7 +1021,8 @@ def analyze_full_building_3d(
             if u_avg > 1e-4:
                 max_torsion_ratio = max(max_torsion_ratio, u_max / u_avg)
             du = max(0.0, u_max - prev_u)
-            lim_st = round((float(st_cfg.height_m) * 1000.0) / 500.0, 2)
+            # Thống nhất giới hạn độ lệch tầng h_i/300 đồng bộ 100% với FEM 2D (chuyển vị đỉnh toàn nhà dùng H/500)
+            lim_st = round((float(st_cfg.height_m) * 1000.0) / 300.0, 2)
             ratio_inv = round((float(st_cfg.height_m) * 1000.0) / max(du, 1e-6), 0) if du > 1e-4 else 99999.0
             checks.append(
                 StoryDriftCheck(
@@ -1103,6 +1275,12 @@ def analyze_full_building_3d(
         "base_shear_wx_kN": round(abs(combo_solutions["ULS-4X"].total_base_Rx_kN), 2) if "ULS-4X" in combo_solutions else 0.0,
         "base_shear_wy_kN": round(abs(combo_solutions["ULS-4Y"].total_base_Ry_kN), 2) if "ULS-4Y" in combo_solutions else 0.0,
         "combo_codes": list(combo_solutions.keys()),
+        "basement_wall_springs_kx_kN_m": round(bm_kx_tot, 1),
+        "basement_wall_springs_ky_kN_m": round(bm_ky_tot, 1),
+        "basement_R_top_earth_kN_m": round(bm_r_top_kN_m, 2),
+        "elevator_core_modeled": bool(elev_core_modeled),
+        "elevator_core_Ix_m4": elev_core_ix_m4,
+        "elevator_core_Iy_m4": elev_core_iy_m4,
     }
 
     # Bổ sung các tổ hợp SLS vào bảng tổ hợp 3D & tập nghiệm trực quan

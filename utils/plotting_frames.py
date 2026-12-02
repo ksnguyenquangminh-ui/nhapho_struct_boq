@@ -157,8 +157,9 @@ def plot_frame_geometry_preview(
     for st in info.stories:
         y_coords.append(round(y_coords[-1] + float(st.height_m), 3))
 
+    _sub_role_pf = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"is_basement": False, "col_label": "Cổ móng", "code_prefix": "CM", "height_sym": "H_cổ", "height_m": 0.0}
     resolved_sub = resolve_substructure_for_project(info)
-    neck_h_m = max(0.0, float(resolved_sub.neck_column_height_m))
+    neck_h_m = float(_sub_role_pf["height_m"]) if _sub_role_pf.get("is_basement") else max(0.0, float(resolved_sub.neck_column_height_m))
     has_neck = neck_h_m > 1e-4
     y_base = round(-neck_h_m, 3) if has_neck else 0.0
 
@@ -230,7 +231,7 @@ def plot_frame_geometry_preview(
             x=max_x + lbl_gap_x,
             y=0.5 * y_base,
             xanchor="left",
-            text=f"<b>H_cổ={neck_h_m:.2f}m</b>",
+            text=f"<b>{_sub_role_pf['height_sym']}={neck_h_m:.2f}m</b>",
             showarrow=False,
             bgcolor="#FFF1F2",
             bordercolor="#FB7185",
@@ -253,9 +254,9 @@ def plot_frame_geometry_preview(
                     y=[y_base, 0.0],
                     mode="lines",
                     line=dict(color="#E11D48", width=6),
-                    name="Cổ móng" if not first_neck_drawn else None,
+                    name=_sub_role_pf["col_label"] if not first_neck_drawn else None,
                     showlegend=(not first_neck_drawn),
-                    hovertext=f"Cổ móng CM-{ax_id} ({y_base:+.2f} → ±0.00m) — {cb0}×{ch0} mm",
+                    hovertext=f"{_sub_role_pf['col_label']} {_sub_role_pf['code_prefix']}-{ax_id} ({y_base:+.2f} → ±0.00m) — {cb0}×{ch0} mm",
                     hoverinfo="text",
                 )
             )

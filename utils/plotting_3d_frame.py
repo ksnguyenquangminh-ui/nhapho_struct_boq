@@ -83,13 +83,16 @@ def build_preview_space_frame_geometry(info: ProjectInfo, rigid_diaphragm: bool 
                 nid += 1
 
     members: List[FrameMember3D] = []
+    _has_bm_pv = bool(_bm_pv is not None and getattr(_bm_pv, "enabled", False))
+    _bm_st_pv = ("Bán hầm" if str(getattr(_bm_pv, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_pv else "Cổ móng"
     if has_neck and info.stories:
         st0 = info.stories[0]
         for iy in range(ny):
             for ix in range(nx):
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
-                cb, ch = info.get_column_section_mm(st0, ax)
-                members.append(FrameMember3D(f"CM-{ax}", ng[(-1, ix, iy)], ng[(0, ix, iy)], "column", "Cổ móng", cb, ch, 30000.0, axis_dir="Z"))
+                cb, ch = info.get_basement_column_section_mm(ax) if (_has_bm_pv and hasattr(info, "get_basement_column_section_mm")) else info.get_column_section_mm(st0, ax)
+                _nk_pv_id = f"CH-{ax}" if _has_bm_pv else f"CM-{ax}"
+                members.append(FrameMember3D(_nk_pv_id, ng[(-1, ix, iy)], ng[(0, ix, iy)], "column", _bm_st_pv, cb, ch, 30000.0, axis_dir="Z"))
         dk_b = int(getattr(info.soil, "tie_beam_b_mm", 200) or 200)
         dk_h = int(getattr(info.soil, "tie_beam_h_mm", 350) or 350)
         for iy in range(ny):
@@ -125,7 +128,7 @@ def build_preview_space_frame_geometry(info: ProjectInfo, rigid_diaphragm: bool 
 def _classify_member_group(m: Any) -> str:
     mid = str(m.id)
     if m.member_type == "column":
-        return "neck" if (mid.startswith("CM-") or m.story_name == "Cổ móng") else "col"
+        return "neck" if (mid.startswith("CM-") or mid.startswith("CH-") or m.story_name in ("Cổ móng", "Tầng hầm", "Bán hầm")) else "col"
     if mid.startswith("DK") or "Đà kiềng" in str(m.story_name):
         return "tie"
     return "beam_x" if str(getattr(m, "axis_dir", "X")).upper() == "X" else "beam_y"
@@ -146,12 +149,15 @@ def plot_space_frame_geometry_3d(
 
     fig = go.Figure()
 
+    _ch_bm_m = next((m for m in members if str(m.id).startswith("CH-") or str(m.story_name) in ("Tầng hầm", "Bán hầm")), None)
+    _nk_leg_3d = f"Cột {_ch_bm_m.story_name} (CH)" if _ch_bm_m is not None else "Cổ móng (CM)"
+    _dk_leg_3d = "Dầm nắp hầm / Đà kiềng cốt ±0.00 (DK)" if _ch_bm_m is not None else "Đà kiềng cốt ±0.00 (DK)"
     groups: Dict[str, Tuple[str, str, float]] = {
         "col": ("Cột khung BTCT", "#38BDF8" if dark_bg else "#0284C7", 4.2),
-        "neck": ("Cổ móng (CM)", "#C084FC" if dark_bg else "#7E22CE", 4.6),
+        "neck": (_nk_leg_3d, "#C084FC" if dark_bg else "#7E22CE", 4.6),
         "beam_x": ("Dầm chính phương X (DC)", "#F59E0B" if dark_bg else "#D97706", 3.4),
         "beam_y": ("Dầm dọc phương Y (DD)", "#10B981" if dark_bg else "#059669", 3.0),
-        "tie": ("Đà kiềng cốt ±0.00 (DK)", "#FB7185" if dark_bg else "#E11D48", 3.2),
+        "tie": (_dk_leg_3d, "#FB7185" if dark_bg else "#E11D48", 3.2),
     }
 
     for gkey, (gname, gcol, gwid) in groups.items():

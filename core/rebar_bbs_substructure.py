@@ -219,42 +219,96 @@ def _append_substructure_bbs_items(
                     g_main,
                 )
 
-            # Thép chờ cổ cột cắm vào đế móng / đài cọc
+            # Thép dọc Cột Tầng hầm (CH-...) HOẶC Thép chờ cổ cột cắm vào đế móng / đài cọc
+            _bm_bbs = getattr(info, "basement", None)
+            _has_bm_bbs = bool(_bm_bbs is not None and getattr(_bm_bbs, "enabled", False))
+            _bm_lbl_bbs = ("Bán hầm" if str(getattr(_bm_bbs, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_bbs else "Cổ cột"
             c_cnt, c_d, c_src = ground_col_map.get(ax_id, (4, 16, src))
+            _nk_match = None
             for _nk_r in getattr(results, "neck_column_results", None) or []:
                 if str(_nk_r.get("axis_label", "")) == str(ax_id):
+                    _nk_match = _nk_r
                     _nk_cnt = int(_nk_r.get("rebar_count", 0) or 0)
                     _nk_d = int(_nk_r.get("rebar_diam_mm", 0) or 0)
                     if _nk_cnt * (_nk_d ** 2) >= c_cnt * (c_d ** 2) and _nk_cnt >= 4 and _nk_d >= 12:
                         c_cnt, c_d, c_src = _nk_cnt, _nk_d, "🤖 Mặc định"
                     break
-            df_mm = int(round(float(info.soil.foundation_depth_m or 1.5) * 1000))
-            neck_cfg_m = getattr(info.soil, "foundation_neck_height_m", None)
-            if neck_cfg_m is not None:
-                _h_raw = (r.get("H_m") or r.get("H_cap_m") or 0.5) if isinstance(r, dict) else 0.5
-                h_embed_mm = max(350, int(round(float(_h_raw) * 1000)) - 100)
-                neck_tot_mm = int(round(max(0.0, float(neck_cfg_m)) * 1000)) + h_embed_mm
-                vert_mm = max(1000, neck_tot_mm + 40 * c_d)
+            _h_raw = (r.get("H_m") or r.get("H_cap_m") or 0.5) if isinstance(r, dict) else 0.5
+            h_embed_mm = max(350, int(round(float(_h_raw) * 1000)) - 100)
+            if _has_bm_bbs:
+                _el_bbs = info.get_basement_elevations() if hasattr(info, "get_basement_elevations") else {}
+                _ch_mm = int(round(float(_el_bbs.get("clear_height_m", 2.40) or 2.40) * 1000))
+                _tb_mm = int(round(float(_el_bbs.get("bottom_slab_m", 0.30) or 0.30) * 1000))
+                vert_mm = max(1800, h_embed_mm + _tb_mm + _ch_mm + 40 * c_d)
+                bend_mm = max(250, 20 * c_d)
+                _cb_ch, _ch_ch = (
+                    info.get_basement_column_section_mm(ax_id)
+                    if hasattr(info, "get_basement_column_section_mm")
+                    else (250, 300)
+                )
+                if _nk_match is not None and int(_nk_match.get("b_mm", 0) or 0) > 0:
+                    _cb_ch = int(_nk_match["b_mm"])
+                    _ch_ch = int(_nk_match["h_mm"])
+                _add(
+                    "Móng",
+                    f"Cột {_bm_lbl_bbs} CH-{ax_id} ({_cb_ch}×{_ch_ch})",
+                    f"Thép dọc Cột {_bm_lbl_bbs} & chờ móng ({c_cnt}Ø{c_d}, H={_ch_mm}mm + nối 40d)",
+                    c_d,
+                    "L_HOOK_1",
+                    {"a": vert_mm, "b": bend_mm},
+                    c_cnt,
+                    1,
+                    c_src,
+                    g_main,
+                )
+                _st_lbl_ch = str((_nk_match or {}).get("stirrup_label", "Ø8a150") or "Ø8a150")
+                _d_st_ch, _s_st_ch, _ = parse_stirrup_label(_st_lbl_ch, 8, 150, 150)
+                _n_st_ch = max(6, int(math.ceil((_ch_mm + _tb_mm + 300) / max(80, _s_st_ch))) + 1)
+                _add(
+                    "Móng",
+                    f"Cột {_bm_lbl_bbs} CH-{ax_id} ({_cb_ch}×{_ch_ch})",
+                    f"Thép đai Cột {_bm_lbl_bbs} (Ø{_d_st_ch}a{_s_st_ch})",
+                    _d_st_ch,
+                    "STIRRUP_135",
+                    {"a": max(100, _cb_ch - 60), "b": max(100, _ch_ch - 60)},
+                    _n_st_ch,
+                    1,
+                    c_src,
+                    g_stir,
+                )
             else:
-                vert_mm = max(1200, df_mm + 40 * c_d)
-            bend_mm = max(250, 20 * c_d)
-            _add(
-                "Móng",
-                f"{fid} ({ax_id})",
-                f"Thép chờ cổ cột ({c_cnt}Ø{c_d}, nối 40d)",
-                c_d,
-                "L_HOOK_1",
-                {"a": vert_mm, "b": bend_mm},
-                c_cnt,
-                1,
-                c_src,
-                g_main,
-            )
+                df_mm = int(round(float(info.soil.foundation_depth_m or 1.5) * 1000))
+                neck_cfg_m = getattr(info.soil, "foundation_neck_height_m", None)
+                if neck_cfg_m is not None:
+                    neck_tot_mm = int(round(max(0.0, float(neck_cfg_m)) * 1000)) + h_embed_mm
+                    vert_mm = max(1000, neck_tot_mm + 40 * c_d)
+                else:
+                    vert_mm = max(1200, df_mm + 40 * c_d)
+                bend_mm = max(250, 20 * c_d)
+                _add(
+                    "Móng",
+                    f"{fid} ({ax_id})",
+                    f"Thép chờ cổ cột ({c_cnt}Ø{c_d}, nối 40d)",
+                    c_d,
+                    "L_HOOK_1",
+                    {"a": vert_mm, "b": bend_mm},
+                    c_cnt,
+                    1,
+                    c_src,
+                    g_main,
+                )
 
     # Dự phòng Móng & Thép chờ Cổ cột khi đã thiết kế phần thân nhưng chưa chạy Móng Bước 4
     # (đảm bảo BBS không bị thiếu ~1.3 tấn so với BOQ phần móng và đồng bộ đúng chiều cao cổ móng)
     if (not results.foundation_results) and (results.column_results or results.beam_results or results.slab_results):
-        _neck_h_mm = int(round(max(0.0, float(info.soil.foundation_neck_height_m or 0.0)) * 1000))
+        _bm_fb = getattr(info, "basement", None)
+        _has_bm_fb = bool(_bm_fb is not None and getattr(_bm_fb, "enabled", False))
+        _bm_lbl_fb = ("Bán hầm" if str(getattr(_bm_fb, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_fb else "Cổ cột"
+        if _has_bm_fb and hasattr(info, "get_basement_elevations"):
+            _el_fb = info.get_basement_elevations()
+            _neck_h_mm = int(round((float(_el_fb.get("clear_height_m", 2.40) or 2.40) + float(_el_fb.get("bottom_slab_m", 0.30) or 0.30)) * 1000))
+        else:
+            _neck_h_mm = int(round(max(0.0, float(info.soil.foundation_neck_height_m or 0.0)) * 1000))
         _n_fnd_ax = max(1, len(info.grid.x_labels) * len(info.grid.y_labels))
         _ftype_def = str(info.soil.foundation_type or "Móng đơn")
         _f_L_mm = 1600 if _ftype_def == "Móng cọc ép" else 1400
@@ -328,10 +382,18 @@ def _append_substructure_bbs_items(
             _hc = int(_gc.get("h_mm", 300) or 300)
             _c_src = str(_gc.get("rebar_source", _f_src))
             _v_len = max(600, _f_H_mm - 100 + _neck_h_mm + 40 * _d_c)
+            if _has_bm_fb and hasattr(info, "get_basement_column_section_mm"):
+                _bc, _hc = info.get_basement_column_section_mm(_ax_g)
+            _el_fb_nm = f"Cột {_bm_lbl_fb} CH-{_ax_g} ({_bc}×{_hc})" if _has_bm_fb else f"Cổ cột {_ax_g} ({_bc}×{_hc})"
+            _pos_fb_m = (
+                f"Thép dọc Cột {_bm_lbl_fb} & chờ móng ({_n_c}Ø{_d_c}, H={_neck_h_mm}mm + nối 40d)"
+                if _has_bm_fb
+                else f"Thép chờ cổ cột ({_n_c}Ø{_d_c}, cổ {_neck_h_mm}mm + nối 40d)"
+            )
             _add(
                 "Móng",
-                f"Cổ cột {_ax_g} ({_bc}×{_hc})",
-                f"Thép chờ cổ cột ({_n_c}Ø{_d_c}, cổ {_neck_h_mm}mm + nối 40d)",
+                _el_fb_nm,
+                _pos_fb_m,
                 _d_c,
                 "L_BEND",
                 {"a": _v_len, "b": 300},
@@ -343,8 +405,8 @@ def _append_substructure_bbs_items(
             _n_st_nk = max(4, int(math.ceil((_neck_h_mm + 400) / 100)) + 1)
             _add(
                 "Móng",
-                f"Cổ cột {_ax_g} ({_bc}×{_hc})",
-                "Thép đai cổ cột (Ø8a100)",
+                _el_fb_nm,
+                f"Thép đai Cột {_bm_lbl_fb} (Ø8a100)" if _has_bm_fb else "Thép đai cổ cột (Ø8a100)",
                 8,
                 "STIRRUP_135",
                 {"a": max(100, _bc - 60), "b": max(100, _hc - 60)},
@@ -408,9 +470,10 @@ def _append_substructure_bbs_items(
         _sub_cfg_bbs = get_or_sync_substructure_config(info)
         _neck_h_bbs = sync_foundation_depth_with_neck(info)
         _res_sub_bbs = resolve_substructure_beams(_sub_cfg_bbs, neck_column_height_m=_neck_h_bbs, level1_z_m=0.0)
+        _has_bm_sg = bool(getattr(getattr(info, "basement", None), "enabled", False))
         _sub_groups = [
             ("Giằng móng", _res_sub_bbs.active_tie_beams),
-            ("Đà kiềng", _res_sub_bbs.active_plinth_beams),
+            ("Dầm nắp hầm / Đà kiềng" if _has_bm_sg else "Đà kiềng", _res_sub_bbs.active_plinth_beams),
         ]
         if any(segs for _, segs in _sub_groups):
             _used_sub_v2 = True

@@ -219,14 +219,14 @@ def enrich_3d_catalog_with_design_results(
                     st_code, rebar_sum, metric = _eval_column_record(rec)
 
             elif grp == "neck":
-                m = re.search(r"CM-([^\s]+)", name)
+                m = re.search(r"(?:CM|CH)-([^\s]+)", name)
                 ax = m.group(1) if m else ""
                 rec = neck_by_ax.get(ax) or col_by_id.get(f"C{ax}-T1")
                 if rec:
                     st_code, rebar_sum, metric = _eval_column_record(rec)
 
             elif grp == "beam":
-                if name.startswith("Đà kiềng"):
+                if name.startswith("Đà kiềng") or name.startswith("Dầm nắp hầm"):
                     m_ax = re.search(r"Trục\s+([^\)\s]+)", name)
                     ax_lbl = m_ax.group(1) if m_ax else ""
                     dir_tag = "DK-X" if "DK-X" in name else "DK-Y"

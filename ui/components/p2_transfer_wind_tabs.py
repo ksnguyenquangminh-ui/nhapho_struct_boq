@@ -185,7 +185,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
     _nk_tot = _sub_sum["tot_neck_sw_des"] if is_des else _sub_sum["tot_neck_sw_std"]
     st.caption(
         f"🔩 **Đồng bộ Phần ngầm & Tầng 1 ({'TTGH1' if is_des else 'TTGH2'}):** "
-        f"BT Cổ móng (H={_sub_sum['neck_h_m']:.2f}m) + {_sub_sum['n_tie_beams']} GM + {_sub_sum['n_plinth_beams']} ĐK = **{_nk_tot:.1f} kN** • "
+        f"BT {(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')} (H={_sub_sum['neck_h_m']:.2f}m) + {_sub_sum['n_tie_beams']} GM + {_sub_sum['n_plinth_beams']} ĐK = **{_nk_tot:.1f} kN** • "
         f"Tường T1 trên ĐK/GM = **{_w1_tot:.1f} kN** • "
         f"Sàn T1 ({'chịu lực trên ĐK' if _sub_sum['slab1_structural'] else 'tựa nền đất'}) = **{_s1_tot:.1f} kN**."
     )
@@ -546,8 +546,11 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
     with _wc_info1:
         st.caption(
             f"📌 **Đồng bộ Bước 1 (TT 34/2026/TT-BXD):** Công trình **{_eff_grade}** • "
-            f"Mốc tính cao độ đón gió $z_e$ đo từ cốt **±0.000 m** lên đỉnh mái **+{info.total_height_m:.2f} m** "
-            f"*(không cộng chiều dài cổ cột âm H_cổ = {_neck_h_wind:.2f} m dưới đất)*."
+            (
+                f"Mốc tính cao độ đón gió $z_e$ đo từ mặt đất tự nhiên (gồm phần nổi Bán hầm **+{info.get_basement_above_ground_m():.2f} m** + phần thân **+{info.total_height_m:.2f} m**)."
+                if (hasattr(info, "get_basement_above_ground_m") and info.get_basement_above_ground_m() > 0.05)
+                else f"Mốc tính cao độ đón gió $z_e$ đo từ cốt **±0.000 m** lên đỉnh mái **+{info.total_height_m:.2f} m** *(không cộng phần ngầm âm H = {_neck_h_wind:.2f} m dưới đất)*."
+            )
         )
     with _wc_info2:
         if _rec_imp != info.importance_class:

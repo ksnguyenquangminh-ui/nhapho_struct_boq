@@ -149,8 +149,12 @@ def export_boq_to_excel_bytes(info: ProjectInfo, report: BOQReport) -> bytes:
         (
             "Kỹ sư thiết kế:",
             info.engineer_name or "-",
-            "Móng & Cổ móng:",
-            f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m | Cổ móng = {_neck_h_ex:.2f} m)",
+            f"Móng & {info.get_sub_column_role_labels()['col_label']}:" if hasattr(info, "get_sub_column_role_labels") else "Móng & Cổ móng:",
+            (
+                f"{info.soil.foundation_type} (Df_eff = {info.get_effective_foundation_embedment_m():.2f} m | {info.get_sub_column_role_labels()['col_label']} = {info.get_sub_column_role_labels()['height_m']:.2f} m)"
+                if (hasattr(info, "get_sub_column_role_labels") and info.get_sub_column_role_labels().get("is_basement"))
+                else f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m | Cổ móng = {_neck_h_ex:.2f} m)"
+            ),
         ),
         (
             "Vật liệu chính:",

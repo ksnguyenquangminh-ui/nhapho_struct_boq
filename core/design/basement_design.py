@@ -546,9 +546,15 @@ def design_basement_system(
     uplift_raw = gamma_w * h_w_uplift * A_out
     uplift_eff = uplift_raw * 0.35 if anti_method == "van_giam_ap" else uplift_raw
 
-    g_basement = 25.0 * (v_wall_conc + v_bot_conc) + 22.0 * v_lean
+    g_wall_std = 25.0 * v_wall_conc
+    g_bot_lean_std = 25.0 * v_bot_conc + 22.0 * v_lean
+    g_basement = g_wall_std + g_bot_lean_std
+    # Nếu nguồn tải đến từ FEM Bước 3 / Truyền tải Bước 2 (đã cộng trọng lượng 4 vách chắn biên từ p2_ground_loads),
+    # tách phần vách đã có sẵn ra khỏi g_super_dead_std để tuyệt đối không cộng trùng chống đẩy nổi (thiên an toàn).
+    _src_has_bm_wall = load_src_lbl != "Ước tính sơ bộ theo quy mô tầng"
+    _g_super_dead_net = max(0.0, g_super_dead_std - 0.78 * g_wall_std) if _src_has_bm_wall else g_super_dead_std
     # Tĩnh tải phần thân (hệ số chiết giảm tin cậy 0.85 khi chống đẩy nổi)
-    g_super_eff = 0.85 * g_super_dead_std
+    g_super_eff = 0.85 * _g_super_dead_net
 
     n_anchor_cfg = int(getattr(bm, "anchor_pile_count", 0) or 0)
     t_pile_kN = max(30.0, float(getattr(bm, "anchor_pile_tension_kN", 120.0) or 120.0))
@@ -589,9 +595,10 @@ def design_basement_system(
     p_up_net_std = max(10.0, p_w_up_k - 25.0 * tb_m)
     p_up_net_des = max(12.0, 1.15 * max(0.0, p_w_up_k - 0.90 * 25.0 * tb_m), 1.20 * 10.0, p_garage_des)
 
-    # TH2: Áp lực phản lực nền trung bình dưới bản đáy (đặc biệt khi dùng móng nông/băng; với móng cọc tải cột đi vào đài cọc)
+    # TH2: Áp lực phản lực nền trung bình dưới bản đáy (khử cộng trùng vách biên nếu tot_bldg_N_des đã lấy từ FEM/LT)
     fnd_type = str(getattr(info.soil, "foundation_type", "Móng cọc ép") or "Móng cọc ép")
-    p_soil_avg_des = round((tot_bldg_N_des + 1.10 * g_basement) / max(A_out, 1.0), 2)
+    _extra_bm_soil_des = 1.10 * (g_bot_lean_std if _src_has_bm_wall else g_basement)
+    p_soil_avg_des = round((tot_bldg_N_des + _extra_bm_soil_des) / max(A_out, 1.0), 2)
     # Nếu là móng đơn/móng băng kết hợp bản đáy chống thấm thì bản đáy tiếp nhận phần phản lực đất phân phối lại (~25% p_soil)
     p_soil_slab_des = 0.25 * p_soil_avg_des if "cọc" not in fnd_type.lower() else 0.0
     p_slab_gov_des = max(p_up_net_des, p_soil_slab_des)
@@ -607,9 +614,19 @@ def design_basement_system(
         conc.Rb, rebar_use.Rs, alpha_r, min_diam=12, mu_min_per_face=0.0015, a_crc_limit_mm=0.20,
     )
 
-    # Kiểm tra chọc thủng bản đáy tại chân cột (TCVN 5574:2018 §8.1.4)
-    col_b_m = max(0.20, float(info.preliminary.col_b_mm or 250) / 1000.0)
-    col_h_m = max(0.20, float(info.preliminary.col_h_mm or 300) / 1000.0)
+    # Kiểm tra chọc thủng bản đáy tại chân cột (ưu tiên tiết diện cột tầng hầm CH-... nhỏ nhất)
+    _bm_secs_punch = [
+        info.get_basement_column_section_mm(f"{xl}-{yl}")
+        for xl in (info.grid.x_labels or [])
+        for yl in (info.grid.y_labels or [])
+    ] if hasattr(info, "get_basement_column_section_mm") else []
+    if _bm_secs_punch:
+        _min_sec = min(_bm_secs_punch, key=lambda bh: int(bh[0]) + int(bh[1]))
+        col_b_m = max(0.20, float(_min_sec[0]) / 1000.0)
+        col_h_m = max(0.20, float(_min_sec[1]) / 1000.0)
+    else:
+        col_b_m = max(0.20, float(info.preliminary.col_b_mm or 250) / 1000.0)
+        col_h_m = max(0.20, float(info.preliminary.col_h_mm or 300) / 1000.0)
     h0_slab_m = max(0.15, (tb_mm - 40.0 - 0.5 * ds_pick) / 1000.0)
     u_m = 2.0 * ((col_b_m + h0_slab_m) + (col_h_m + h0_slab_m))
     # Lực gây chọc thủng ròng lên bản đáy (trừ phần lực đi trực tiếp vào đài móng/cọc dưới cột)

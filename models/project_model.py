@@ -643,6 +643,63 @@ class ProjectInfo:
             "z_pit_top_m": -ch_m,
         }
 
+    def get_basement_above_ground_m(self) -> float:
+        """Chiều cao phần nổi trên mặt đất tự nhiên của Bán hầm (m); bằng 0 khi không hầm hoặc hầm chìm."""
+        bm = getattr(self, "basement", None)
+        if bm is None or not getattr(bm, "enabled", False):
+            return 0.0
+        mode = str(getattr(bm, "mode", "ban_ham") or "ban_ham")
+        if mode == "ham_chim":
+            return 0.0
+        ch_m = max(1.80, min(4.20, float(getattr(bm, "clear_height_m", 2.40) or 2.40)))
+        raw_buried = max(0.80, float(getattr(bm, "buried_depth_m", 1.60) or 1.60))
+        buried_d = min(raw_buried, ch_m)
+        return round(max(0.0, ch_m - buried_d), 3)
+
+    def get_effective_foundation_embedment_m(self) -> float:
+        """
+        Chiều sâu chôn móng hiệu lực Df_eff (m) tính từ mặt sàn chịu tải ngay trên móng
+        (mặt đất tự nhiên khi không hầm; mặt sàn tầng hầm khi bật hầm vì đất trong lòng hầm đã đào bỏ).
+        """
+        df_raw = max(0.50, round(float(getattr(self.soil, "foundation_depth_m", 1.50) or 1.50), 3))
+        elevs = self.get_basement_elevations()
+        if not elevs.get("enabled"):
+            return df_raw
+        ch_m = float(elevs.get("clear_height_m", 2.40) or 2.40)
+        tb_m = float(elevs.get("bottom_slab_m", 0.30) or 0.30)
+        if df_raw > ch_m + 0.40:
+            return max(0.60, round(df_raw - ch_m, 3))
+        return round(min(max(0.60, df_raw), max(0.90, tb_m + 0.65)), 3)
+
+    def get_sub_column_role_labels(self) -> Dict[str, Any]:
+        """Trả về bộ nhãn chuẩn đồng bộ giữa Cổ móng (khi không hầm) và Cột Tầng hầm / Bán hầm (khi bật hầm)."""
+        elevs = self.get_basement_elevations()
+        if elevs.get("enabled"):
+            mode_lbl = str(elevs.get("label", "Tầng hầm"))
+            ch_m = float(elevs.get("clear_height_m", 2.40) or 2.40)
+            tb_m = float(elevs.get("bottom_slab_m", 0.30) or 0.30)
+            return {
+                "is_basement": True,
+                "mode_label": mode_lbl,
+                "col_label": f"Cột {mode_lbl}",
+                "code_prefix": "CH",
+                "height_sym": "H_hầm",
+                "height_m": ch_m,
+                "bottom_slab_m": tb_m,
+                "plinth_label": "Dầm nắp hầm / Đà kiềng",
+            }
+        nh_m = max(0.0, round(float(getattr(self.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+        return {
+            "is_basement": False,
+            "mode_label": "Cổ móng",
+            "col_label": "Cổ móng",
+            "code_prefix": "CM",
+            "height_sym": "H_cổ",
+            "height_m": nh_m,
+            "bottom_slab_m": 0.0,
+            "plinth_label": "Đà kiềng",
+        }
+
     def get_basement_column_section_mm(self, axis_id: str) -> Tuple[int, int]:
         """Lấy tiết diện (b_mm, h_mm) của cột tầng hầm tại nút axis_id (mặc định đồng bộ theo cột Tầng 1)."""
         bm = getattr(self, "basement", None)

@@ -326,7 +326,7 @@ def render_space_frame_3d_tab(
         "📊 Bao Dầm 3D (+ Xoắn T)",
         "📊 Bao Cột 3D (N, Mx, My)",
         "⬇️ Phản lực Móng 3D",
-        "🧱 Đà kiềng & Cổ móng 3D",
+        f"🧱 {(info.get_sub_column_role_labels()['plinth_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Đà kiềng')} & {(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')} 3D",
     ]
     active_sub = render_lazy_tab_bar(sub_tabs, key=f"nhapho_p3_3d_sub_{ver}")
     t_map = res3d.beam_torsion_kNm or {}
@@ -488,8 +488,9 @@ def render_space_frame_3d_tab(
         else:
             st.info("Công trình hiện không có đà kiềng kích hoạt trong mô hình 3D.")
 
+        _sub_role_3d_tab = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM"}
         if neck_envs:
-            st.subheader("🧱 Bao Nội lực Đốt Cổ móng 3D (CM-...)")
+            st.subheader(f"🧱 Bao Nội lực Đốt {_sub_role_3d_tab['col_label']} 3D ({_sub_role_3d_tab['code_prefix']}-...)")
             st.dataframe(
                 pd.DataFrame(
                     [

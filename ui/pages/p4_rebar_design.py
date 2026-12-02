@@ -344,6 +344,12 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     gamma_tb = 20.0  # Dung trọng trung bình khối bê tông móng + đất đắp (TCVN 9362:2012)
     t1_story = info.stories[0] if info.stories else None
     pre = info.preliminary
+    _has_bm_fnd = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    _df_fnd_eff = (
+        float(info.get_effective_foundation_embedment_m())
+        if hasattr(info, "get_effective_foundation_embedment_m")
+        else float(info.soil.foundation_depth_m)
+    )
 
     f_results: List[Dict[str, Any]] = []
     if info.soil.foundation_type == "Móng băng":
@@ -371,7 +377,7 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                 round(tot_n_std, 1),
                 round(tot_n_des, 1),
                 info.soil.soil_bearing_R0_kPa,
-                info.soil.foundation_depth_m,
+                _df_fnd_eff,
                 info.materials.concrete_grade,
                 info.materials.main_rebar_grade,
                 info.materials.stirrup_rebar_grade,
@@ -385,7 +391,15 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         for col in base_loads_dicts:
             ax_id = col["axis_id"]
             f_id = make_foundation_id("Móng đơn", ax_id)
-            ax_b, ax_h = info.get_column_section_mm(t1_story, ax_id) if (sync_t1_cols_all and t1_story is not None) else (def_col_b_all, def_col_h_all)
+            if sync_t1_cols_all:
+                if _has_bm_fnd and hasattr(info, "get_basement_column_section_mm"):
+                    ax_b, ax_h = info.get_basement_column_section_mm(ax_id)
+                elif t1_story is not None:
+                    ax_b, ax_h = info.get_column_section_mm(t1_story, ax_id)
+                else:
+                    ax_b, ax_h = (def_col_b_all, def_col_h_all)
+            else:
+                ax_b, ax_h = (def_col_b_all, def_col_h_all)
             fem_r = fem_sup_map.get(ax_id)
             n_std_use = round(max(col["N_std_total_kN"], float(getattr(fem_r, "N_std_kN", 0.0))), 1) if fem_r else col["N_std_total_kN"]
             n_des_use = round(max(col["N_design_total_kN"], float(fem_r.N_max_kN)), 1) if fem_r else col["N_design_total_kN"]
@@ -399,7 +413,7 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                 ax_b,
                 ax_h,
                 info.soil.soil_bearing_R0_kPa,
-                info.soil.foundation_depth_m,
+                _df_fnd_eff,
                 info.materials.concrete_grade,
                 info.materials.main_rebar_grade,
                 gamma_tb_kN_m3=gamma_tb,
@@ -416,7 +430,15 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         for col in base_loads_dicts:
             ax_id = col["axis_id"]
             f_id = make_foundation_id("Móng cọc ép", ax_id)
-            ax_b, ax_h = info.get_column_section_mm(t1_story, ax_id) if (sync_t1_cols_all and t1_story is not None) else (def_col_b_all, def_col_h_all)
+            if sync_t1_cols_all:
+                if _has_bm_fnd and hasattr(info, "get_basement_column_section_mm"):
+                    ax_b, ax_h = info.get_basement_column_section_mm(ax_id)
+                elif t1_story is not None:
+                    ax_b, ax_h = info.get_column_section_mm(t1_story, ax_id)
+                else:
+                    ax_b, ax_h = (def_col_b_all, def_col_h_all)
+            else:
+                ax_b, ax_h = (def_col_b_all, def_col_h_all)
             fem_r = fem_sup_map.get(ax_id)
             n_std_use = round(max(col["N_std_total_kN"], float(getattr(fem_r, "N_std_kN", 0.0))), 1) if fem_r else col["N_std_total_kN"]
             n_des_use = round(max(col["N_design_total_kN"], float(fem_r.N_max_kN)), 1) if fem_r else col["N_design_total_kN"]
@@ -431,7 +453,7 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                 ax_h,
                 info.soil.pile_section_mm,
                 info.soil.pile_capacity_kN,
-                info.soil.foundation_depth_m,
+                _df_fnd_eff,
                 info.materials.concrete_grade,
                 info.materials.main_rebar_grade,
                 pile_len,

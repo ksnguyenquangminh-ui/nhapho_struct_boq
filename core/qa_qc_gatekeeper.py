@@ -173,10 +173,11 @@ def evaluate_project_qa_qc(
             if _is_fail_text(c.get("overall_status")) or not bool(bx.get("ok", True)):
                 failed_ids.append(f"Cột {c.get('col_id')}")
 
+        _sub_role_qa = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "plinth_label": "Đà kiềng"}
         for nk in getattr(results, "neck_column_results", None) or []:
             bx_nk = check_column_biaxial_tcvn5574(nk, info.materials.concrete_grade, info.materials.main_rebar_grade)
             if _is_fail_text(nk.get("overall_status")) or not bool(bx_nk.get("ok", True)):
-                failed_ids.append(f"Cổ móng {nk.get('col_id')}")
+                failed_ids.append(f"{_sub_role_qa['col_label']} {nk.get('col_id')}")
 
         for f in results.foundation_results:
             if _is_fail_text(f.get("overall_status")):
@@ -215,7 +216,7 @@ def evaluate_project_qa_qc(
                     "criterion": "Khả năng chịu tải (ULS) & Võng/Nứt (SLS) toàn bộ cấu kiện",
                     "status": "PASS",
                     "status_label": "✅ ĐẠT 100%",
-                    "detail": f"Toàn bộ {tot_el}/{tot_el} cấu kiện (gồm cả Cổ móng & Đà kiềng) đạt ULS & SLS.",
+                    "detail": f"Toàn bộ {tot_el}/{tot_el} cấu kiện (gồm cả {_sub_role_qa['col_label']} & {_sub_role_qa['plinth_label']}) đạt ULS & SLS.",
                     "action_hint": "Đủ điều kiện triển khai bản vẽ & bóc khối lượng.",
                 }
             )

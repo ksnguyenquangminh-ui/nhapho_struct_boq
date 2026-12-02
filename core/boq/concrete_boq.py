@@ -14,6 +14,7 @@ from core.boq import (
     get_story_slabs_detailed,
     get_effective_neck_height_m,
     get_ground_slab_boq_details,
+    get_sub_columns_detailed,
     get_substructure_boq_details,
     get_tie_beam_lengths,
 )
@@ -70,35 +71,40 @@ def calc_concrete_boq(
         )
     )
 
-    # --- 2. CỔ CỘT (đọc đúng tiết diện từng trục cột Tầng Trệt) ---
-    t1_cols = (
-        get_story_columns_detailed(info, info.stories[0], 0, results, settings)
-        if info.stories
-        else []
-    )
+    # --- 2. CỘT TẦNG HẦM (CH-...) HOẶC CỔ CỘT (đọc đúng tiết diện & chiều cao thực) ---
+    sub_cols, has_bm_boq, sub_col_lbl = get_sub_columns_detailed(info, results, settings)
+    has_bm_aux = any(aux.get("kind") == "basement" for aux in (getattr(results, "aux_results", None) or []))
     h_neck_m = get_effective_neck_height_m(info, avg_H_found)
     v_neck_net = sum(
         (c["b_mm"] / 1000.0) * (c["h_mm"] / 1000.0) * h_neck_m
-        for c in t1_cols
+        for c in sub_cols
     )
-    submerged_concrete_net_m3 += v_neck_net
-    uniq_t1_secs = sorted({f"{c['b_mm']}×{c['h_mm']}" for c in t1_cols})
+    if not (has_bm_boq and has_bm_aux):
+        submerged_concrete_net_m3 += v_neck_net
+    uniq_sub_secs = sorted({f"{c['b_mm']}×{c['h_mm']}" for c in sub_cols})
     nn, gn = apply_waste(v_neck_net, waste)
+    if has_bm_boq:
+        _col_el_name = f"Bê tông {conc_grade} Cột {sub_col_lbl} ({len(sub_cols)} cột CH: {', '.join(uniq_sub_secs)})"
+        _col_el_note = f"Cộng từng cột {sub_col_lbl} (CH-...) theo tiết diện Tab 1 × H_hầm={h_neck_m:.2f}m"
+    else:
+        _col_el_name = f"Bê tông {conc_grade} Cổ cột ({len(sub_cols)} cổ cột: {', '.join(uniq_sub_secs)})"
+        _col_el_note = f"Cộng từng cổ cột theo tiết diện trục T1 × cao cổ {h_neck_m:.2f}m"
     items.append(
         BOQLineItem(
             category="Bê tông",
             story_name="Phần Móng",
-            element_name=f"Bê tông {conc_grade} Cổ cột ({len(t1_cols)} cổ cột: {', '.join(uniq_t1_secs)})",
+            element_name=_col_el_name,
             unit="m³",
             net_qty=nn,
             waste_pct=waste,
             gross_qty=gn,
-            formula_note=f"Cộng từng cổ cột theo tiết diện trục T1 × cao cổ {h_neck_m:.2f}m",
+            formula_note=_col_el_note,
         )
     )
 
-    # --- 3. GIẰNG MÓNG, ĐÀ KIỀNG (substructure_v2 đã khử trùng) & SÀN TẦNG 1 ---
-    sub_boq = get_substructure_boq_details(info, t1_cols)
+    # --- 3. GIẰNG MÓNG, ĐÀ KIỀNG / DẦM NẮP HẦM (substructure_v2 đã khử trùng) & SÀN TẦNG 1 / NẮP HẦM ---
+    _dk_title = "Dầm nắp hầm / Đà kiềng" if has_bm_boq else "Đà kiềng"
+    sub_boq = get_substructure_boq_details(info, sub_cols)
     if sub_boq.get("has_v2"):
         gm_d = sub_boq["tie"]
         dk_d = sub_boq["plinth"]
@@ -114,18 +120,19 @@ def calc_concrete_boq(
                     net_qty=ngm,
                     waste_pct=waste,
                     gross_qty=ggm,
-                    formula_note=f"Đồng bộ Tab Phần ngầm • L_net={gm_d['net_len_m']:.2f}m (đã trừ giao cổ cột, H_cổ={sub_boq['neck_h_m']:.2f}m)",
+                    formula_note=f"Đồng bộ Tab Phần ngầm • L_net={gm_d['net_len_m']:.2f}m (đã trừ giao cột, H={sub_boq['neck_h_m']:.2f}m)",
                 )
             )
         if dk_d["count"] > 0 and dk_d["concrete_m3"] > 0:
-            submerged_concrete_net_m3 += dk_d["concrete_m3"]
+            if not (has_bm_boq and has_bm_aux):
+                submerged_concrete_net_m3 += dk_d["concrete_m3"]
             ndk, gdk = apply_waste(dk_d["concrete_m3"], waste)
             dedup_note = f"; đã khử trùng {sub_boq['suppressed_plinth_count']} đoạn do H_cổ=0" if sub_boq["suppressed_plinth_count"] > 0 else ""
             items.append(
                 BOQLineItem(
                     category="Bê tông",
                     story_name="Phần Móng",
-                    element_name=f"Bê tông {conc_grade} Đà kiềng ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})",
+                    element_name=f"Bê tông {conc_grade} {_dk_title} ({dk_d['count']} đoạn: {', '.join(dk_d['sections'])})",
                     unit="m³",
                     net_qty=ndk,
                     waste_pct=waste,
@@ -134,19 +141,20 @@ def calc_concrete_boq(
                 )
             )
     else:
-        tie_info = get_tie_beam_lengths(info, t1_cols)
+        tie_info = get_tie_beam_lengths(info, sub_cols)
         dk_b_m = settings.tie_beam_b_mm / 1000.0
         dk_h_m = settings.tie_beam_h_mm / 1000.0
         len_dk_net = tie_info["net_len_m"]
         v_dk_net = len_dk_net * dk_b_m * dk_h_m
-        submerged_concrete_net_m3 += v_dk_net
+        if not (has_bm_boq and has_bm_aux):
+            submerged_concrete_net_m3 += v_dk_net
 
         ndk, gdk = apply_waste(v_dk_net, waste)
         items.append(
             BOQLineItem(
                 category="Bê tông",
                 story_name="Phần Móng",
-                element_name=f"Bê tông {conc_grade} Đà kiềng ({settings.tie_beam_b_mm}×{settings.tie_beam_h_mm})",
+                element_name=f"Bê tông {conc_grade} {_dk_title} ({settings.tie_beam_b_mm}×{settings.tie_beam_h_mm})",
                 unit="m³",
                 net_qty=ndk,
                 waste_pct=waste,
@@ -159,11 +167,12 @@ def calc_concrete_boq(
     if gslab_boq.get("has_ground_slab") and gslab_boq.get("has_concrete"):
         ns1, gs1 = apply_waste(gslab_boq["concrete_m3"], waste)
         th_lbl = "/".join(str(t) for t in gslab_boq["thicknesses_mm"])
+        _s1_lbl = "Sàn Nắp hầm / Sàn Tầng 1" if has_bm_boq else "Sàn Tầng 1"
         items.append(
             BOQLineItem(
                 category="Bê tông",
                 story_name="Tầng 1 (Cốt ±0.00)",
-                element_name=f"Bê tông {conc_grade} Sàn Tầng 1 ({gslab_boq['active_bays']} ô, h={th_lbl}mm)",
+                element_name=f"Bê tông {conc_grade} {_s1_lbl} ({gslab_boq['active_bays']} ô, h={th_lbl}mm)",
                 unit="m³",
                 net_qty=ns1,
                 waste_pct=waste,
@@ -385,7 +394,7 @@ def calc_concrete_boq(
             v_bw = float(aux.get("wall_concrete_m3", 0.0) or 0.0)
             v_bb = float(aux.get("bottom_concrete_m3", 0.0) or 0.0)
             v_br = float(aux.get("ramp_concrete_m3", 0.0) or 0.0)
-            submerged_concrete_net_m3 += (v_bw + v_bb)
+            # Lưu ý: v_bw + v_bb đã nằm trọn trong khối tích phủ bì v_bsm_outer ở earthwork_boq -> không cộng trùng vào submerged_concrete_net_m3
             nbm, gbm = apply_waste(v_bw + v_bb + v_br, waste)
             items.append(
                 BOQLineItem(

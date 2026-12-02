@@ -117,7 +117,11 @@ def export_report_to_word_bytes(
         ("Định vị Cầu thang bộ", sw_desc),
         (
             "Địa chất & Giải pháp móng",
-            f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m; Cổ móng = {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m) | "
+            (
+                f"{info.soil.foundation_type} (Df_eff = {info.get_effective_foundation_embedment_m():.2f} m; {info.get_sub_column_role_labels()['col_label']} = {info.get_sub_column_role_labels()['height_m']:.2f} m) | "
+                if (hasattr(info, "get_sub_column_role_labels") and info.get_sub_column_role_labels().get("is_basement"))
+                else f"{info.soil.foundation_type} (Df = {info.soil.foundation_depth_m} m; Cổ móng = {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m) | "
+            )
             + (
                 f"Cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm}, P_tk = {info.soil.pile_capacity_kN:.0f} kN"
                 if info.soil.foundation_type == "Móng cọc ép"
@@ -141,15 +145,16 @@ def export_report_to_word_bytes(
     _add_styled_table(doc, ["Thông số", "Nội dung chi tiết"], meta_table_rows, font_size=10.2)
 
     # Bảng Quy mô chiều cao tầng & Cổ móng (chuẩn Tầng 1..N)
-    _neck_h_doc = max(0.0, float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0))
+    _sub_role_wre = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"is_basement": False, "col_label": "Cổ móng", "height_m": 1.0}
+    _neck_h_doc = float(_sub_role_wre["height_m"]) if _sub_role_wre.get("is_basement") else max(0.0, float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0))
     _first_st = info.stories[0].name if info.stories else "Tầng 1"
     _st_scale_rows = []
     if _neck_h_doc > 1e-4:
         _st_scale_rows.append(
             [
-                "Cổ móng",
+                _sub_role_wre["col_label"],
                 f"{_neck_h_doc:.2f}",
-                f"Móng → {_first_st}",
+                f"{'Đáy hầm' if _sub_role_wre.get('is_basement') else 'Móng'} → {_first_st}",
                 f"-{_neck_h_doc:.2f} → ±0.00",
                 "Ngầm (đưa vào FEM & BOQ; không tính gió)",
             ]
@@ -177,7 +182,7 @@ def export_report_to_word_bytes(
             ]
         )
     if _st_scale_rows:
-        _add_paragraph(doc, "Bảng 0.1. Quy mô chiều cao Cổ móng & các tầng công trình:", size_pt=10.5, bold=True, space_before=6)
+        _add_paragraph(doc, f"Bảng 0.1. Quy mô chiều cao {_sub_role_wre['col_label']} & các tầng công trình:", size_pt=10.5, bold=True, space_before=6)
         _add_styled_table(
             doc,
             ["Tên tầng", "Chiều cao (m)", "Ghi chú phạm vi", "Cao độ đỉnh (m)", "Công năng / Ghi chú"],

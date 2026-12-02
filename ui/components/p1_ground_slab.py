@@ -46,15 +46,17 @@ def get_or_sync_ground_slab(info: ProjectInfo) -> Dict[str, Any]:
 
     lay = soil.foundation_layout if soil is not None else {}
     cfg = lay.get("ground_floor_slab")
+    _bm_gs = getattr(info, "basement", None)
+    _has_bm_gs = bool(_bm_gs is not None and getattr(_bm_gs, "enabled", False))
     if not isinstance(cfg, dict):
         cfg = {
             "system": GROUND_SLAB_SYSTEM_OPTIONS[0],
-            "default_h_mm": 100,
+            "default_h_mm": 120 if _has_bm_gs else 100,
             "bay_modes": {},
             "bay_thickness_mm": {},
         }
 
-    if cfg.get("system") not in GROUND_SLAB_SYSTEM_OPTIONS:
+    if _has_bm_gs or cfg.get("system") not in GROUND_SLAB_SYSTEM_OPTIONS:
         cfg["system"] = GROUND_SLAB_SYSTEM_OPTIONS[0]
 
     def_h = int(cfg.get("default_h_mm", 100) or 100)
@@ -116,14 +118,28 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
     rev_key = f"gslab_ed_rev_{ver}"
     g_rev = int(st.session_state.get(rev_key, 0))
 
-    st.markdown("**1. Giải pháp kết cấu — Sàn Tầng 1 (Cốt ±0.000)**")
-    cur_sys_idx = GROUND_SLAB_SYSTEM_OPTIONS.index(cfg["system"])
-    cfg["system"] = st.selectbox(
-        "✍️ Dạng Sàn Tầng 1:",
-        GROUND_SLAB_SYSTEM_OPTIONS,
-        index=cur_sys_idx,
-        key=f"gslab_sys_{ver}",
-    )
+    _bm_ed = getattr(info, "basement", None)
+    _has_bm_ed = bool(_bm_ed is not None and getattr(_bm_ed, "enabled", False))
+    if _has_bm_ed:
+        st.markdown("**1. Giải pháp kết cấu — Sàn Nắp hầm / Sàn Tầng 1 (Cốt ±0.000)**")
+        st.info("🏗️ Công trình đang bật Bán hầm / Tầng hầm: sàn cốt ±0.000 bắt buộc là **Sàn BTCT chịu lực (Nắp hầm)**, tự động đồng bộ tải trọng, ván khuôn đáy và thép 2 lớp.")
+        cfg["system"] = GROUND_SLAB_SYSTEM_OPTIONS[0]
+        st.selectbox(
+            "🤖 Dạng Sàn Nắp hầm (khóa chịu lực):",
+            GROUND_SLAB_SYSTEM_OPTIONS,
+            index=0,
+            disabled=True,
+            key=f"gslab_sys_{ver}",
+        )
+    else:
+        st.markdown("**1. Giải pháp kết cấu — Sàn Tầng 1 (Cốt ±0.000)**")
+        cur_sys_idx = GROUND_SLAB_SYSTEM_OPTIONS.index(cfg["system"])
+        cfg["system"] = st.selectbox(
+            "✍️ Dạng Sàn Tầng 1:",
+            GROUND_SLAB_SYSTEM_OPTIONS,
+            index=cur_sys_idx,
+            key=f"gslab_sys_{ver}",
+        )
 
     with st.expander("⚡ Gán nhanh bề dày cho tất cả ô Sàn Tầng 1", expanded=False):
         q1, q2 = st.columns([1.1, 1.3], gap="small")

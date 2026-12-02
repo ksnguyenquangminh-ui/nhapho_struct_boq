@@ -383,7 +383,11 @@ def export_report_to_pdf_bytes(
     pdf.add_section_title("1. THÔNG SỐ CÔNG TRÌNH, VẬT LIỆU & CỔNG THẨM TRA QA/QC")
     pdf.add_paragraph(
         f"Công trình: {info.project_name} ({info.location}) | Chủ đầu tư: {info.client_name or '—'} | "
-        f"Quy mô: {info.num_stories} tầng ({grade}), tổng cao H = {info.total_height_m:.2f} m, cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m.",
+        (
+            f"Quy mô: {info.num_stories} tầng + {info.get_sub_column_role_labels()['mode_label']} ({grade}), tổng cao H = {info.total_height_m:.2f} m, H_hầm = {info.get_sub_column_role_labels()['height_m']:.2f} m."
+            if (hasattr(info, "get_sub_column_role_labels") and info.get_sub_column_role_labels().get("is_basement"))
+            else f"Quy mô: {info.num_stories} tầng ({grade}), tổng cao H = {info.total_height_m:.2f} m, cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m."
+        ),
     )
     pdf.add_paragraph(
         "Tiêu chuẩn áp dụng: TCVN 5574:2018 (BTCT), TCVN 2737:2023 (Tải trọng & gió), TCVN 9362:2012 (Nền móng), "

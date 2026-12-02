@@ -550,6 +550,79 @@ def build_3d_slab_live_panels(
                             g_panel.beam_udls_des[m3_id] = g_panel.beam_udls_des.get(m3_id, 0.0) + (p_g_des * frac) / L_m
                     panels.append(g_panel)
 
+    # -------------------------------------------------------------------------
+    # C. HOẠT TẢI TẬP TRUNG CỘT CẤY / DẦM CHUYỂN (planted_columns)
+    #    Bảo toàn 100% lực tập trung hoạt tải cột cấy truyền lên dầm chuyển trong FEM 3D
+    # -------------------------------------------------------------------------
+    planted_list = getattr(info, "planted_columns", None) or []
+    if planted_list:
+        node_by_id_loc = {n.id: n for n in nodes}
+        x_lbls_pc = list(info.grid.x_labels)
+        y_lbls_pc = list(info.grid.y_labels)
+        for pc in planted_list:
+            if not bool(getattr(pc, "enabled", True)):
+                continue
+            p_geom = info.get_planted_column_geometry(pc) if hasattr(info, "get_planted_column_geometry") else None
+            if not p_geom:
+                continue
+            p_ld = info.calc_planted_column_base_loads(pc) if hasattr(info, "calc_planted_column_base_loads") else None
+            if not p_ld:
+                continue
+            q_std_pc = max(0.0, float(p_ld.get("q_std_kN", 0.0) or 0.0))
+            q_des_raw = max(0.0, float(p_ld.get("q_des_kN", 0.0) or 0.0))
+            if q_std_pc <= 1e-6 and q_des_raw <= 1e-6:
+                continue
+            # Đảm bảo q_des chưa nhân trước gamma_n (vì combo_defs 3D nhân gamma_n)
+            if gamma_n > 1.0 + 1e-6 and q_std_pc > 1e-6 and abs((q_des_raw / q_std_pc) - 1.3 * gamma_n) < 0.06:
+                q_des_pc = q_des_raw / gamma_n
+            else:
+                q_des_pc = q_des_raw
+
+            tr_s_idx = int(p_geom.get("transfer_s_idx", getattr(pc, "transfer_story_index", 0)) or 0)
+            a_m_pc = float(p_geom.get("a_m", 0.0) or 0.0)
+            b_dir_pc = str(getattr(pc, "beam_direction", "X") or "X").upper()
+            ax_lbl_pc = str(getattr(pc, "axis_label", "") or "")
+            sp_idx_pc = int(getattr(pc, "span_index", 0) or 0)
+            if b_dir_pc == "X":
+                ax_idx_pc = y_lbls_pc.index(ax_lbl_pc) if ax_lbl_pc in y_lbls_pc else 0
+            else:
+                ax_idx_pc = x_lbls_pc.index(ax_lbl_pc) if ax_lbl_pc in x_lbls_pc else 0
+
+            entry_pc = beam_3d_lookup.get((tr_s_idx + 1, b_dir_pc, ax_idx_pc, sp_idx_pc))
+            if entry_pc is None:
+                continue
+            m3_id_pc, L_m_pc, ni_id_pc, nj_id_pc = entry_pc
+            ni_n = node_by_id_loc.get(ni_id_pc)
+            nj_n = node_by_id_loc.get(nj_id_pc)
+            frac_pc = max(0.0, min(1.0, a_m_pc / max(L_m_pc, 1e-6)))
+            px_pc = float(ni_n.x_m + frac_pc * (nj_n.x_m - ni_n.x_m)) if (ni_n and nj_n) else 0.0
+            py_pc = float(ni_n.y_m + frac_pc * (nj_n.y_m - ni_n.y_m)) if (ni_n and nj_n) else 0.0
+            z_pc = float(ni_n.z_m) if ni_n else float(level_z.get(tr_s_idx + 1, 0.0))
+            ix_pc = min(max(0, sp_idx_pc if b_dir_pc == "X" else min(ax_idx_pc, len(x_spans) - 1)), len(x_spans) - 1)
+            iy_pc = min(max(0, sp_idx_pc if b_dir_pc == "Y" else min(ax_idx_pc, len(y_spans) - 1)), len(y_spans) - 1)
+            st_nm_pc = info.stories[tr_s_idx].name if 0 <= tr_s_idx < len(info.stories) else f"Tầng {tr_s_idx + 1}"
+            pc_panel = SlabLivePanel3D(
+                story_index=tr_s_idx,
+                story_name=st_nm_pc,
+                ix=ix_pc,
+                iy=iy_pc,
+                bay_key=f"PC-{getattr(pc, 'col_id', 'CC')}",
+                sub_type="Cột cấy",
+                x0=round(px_pc - 0.25, 3),
+                y0=round(py_pc - 0.25, 3),
+                x1=round(px_pc + 0.25, 3),
+                y1=round(py_pc + 0.25, 3),
+                z_m=z_pc,
+                area_m2=0.25,
+                qk_kN_m2=round(q_std_pc / 0.25, 2),
+                qd_kN_m2=round(q_des_pc / 0.25, 2),
+                total_live_std_kN=q_std_pc,
+                total_live_des_kN=q_des_pc,
+                beam_pts_des={m3_id_pc: [(round(a_m_pc, 4), q_des_pc)]},
+                beam_pts_std={m3_id_pc: [(round(a_m_pc, 4), q_std_pc)]},
+            )
+            panels.append(pc_panel)
+
     return panels
 
 

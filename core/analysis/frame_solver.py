@@ -26,13 +26,19 @@ class FrameMember:
     h_mm: int
     E_MPa: float
     udl_kN_m: float = 0.0  # Tải phân bố đều hướng thẳng đứng xuống dưới trên dầm (kN/m)
+    custom_area_m2: float | None = None
+    custom_inertia_m4: float | None = None
 
     @property
     def area_m2(self) -> float:
+        if self.custom_area_m2 is not None:
+            return float(self.custom_area_m2)
         return (self.b_mm / 1000.0) * (self.h_mm / 1000.0)
 
     @property
     def inertia_m4(self) -> float:
+        if self.custom_inertia_m4 is not None:
+            return float(self.custom_inertia_m4)
         return (self.b_mm / 1000.0) * ((self.h_mm / 1000.0) ** 3) / 12.0
 
     @property
@@ -140,6 +146,7 @@ def solve_frame_2d(
     combo_code: str = "CASE",
     n_samples: int = 21,
     member_point_loads: Dict[str, List[Tuple[float, float]]] | None = None,
+    nodal_springs: Dict[int, Tuple[float, float, float]] | None = None,
 ) -> FrameSolution:
     """
     Giải hệ khung phẳng 2D bằng phương pháp độ cứng trực tiếp.
@@ -209,6 +216,16 @@ def solve_frame_2d(
                 K_global[dofs[a], dofs[b]] += k_glob[a, b]
 
         elem_cache.append((m, L, c, s, k_loc, T, f_fix_loc, w_perp_down, w_axial, loc_pts, dofs))
+
+    if nodal_springs:
+        for nid, sp in nodal_springs.items():
+            if nid not in node_map:
+                continue
+            idx = node_map[nid]
+            for k_dir in range(3):
+                k_val = float(sp[k_dir])
+                if k_val > 0.0:
+                    K_global[3 * idx + k_dir, 3 * idx + k_dir] += k_val
 
     fixed_dofs = []
     for idx, n in enumerate(nodes):

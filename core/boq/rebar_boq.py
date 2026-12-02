@@ -17,6 +17,7 @@ from core.boq import (
     get_story_slabs_detailed,
     get_effective_neck_height_m,
     get_ground_slab_boq_details,
+    get_sub_columns_detailed,
     get_substructure_boq_details,
     get_tie_beam_lengths,
 )
@@ -178,30 +179,38 @@ def calc_rebar_boq(
         "Lưới thép đáy 2 phương + bẻ mỏ đầu + lưới trên đài cọc / thép dầm móng băng theo Bước 4",
     )
 
-    # --- 2. CỐT THÉP CỔ CỘT (đọc từng trục cột T1) & ĐÀ KIỀNG (không trùng Móng băng) ---
-    t1_cols = (
-        get_story_columns_detailed(info, info.stories[0], 0, results, settings)
-        if info.stories
-        else []
-    )
+    # --- 2. CỐT THÉP CỘT TẦNG HẦM (CH-...) HOẶC CỔ CỘT & ĐÀ KIỀNG ---
+    sub_cols, has_bm_rb, sub_col_lbl = get_sub_columns_detailed(info, results, settings)
+    t1_cols = sub_cols
     b_neck: Dict[int, float] = {}
     avg_H_found = (sum((float(f.get("beam_h_mm", 600)) / 1000.0) if f.get("foundation_type") == "Móng băng" else float(f["H_m"]) for f in founds) / len(founds)) if founds else 0.6
     h_neck_m = get_effective_neck_height_m(info, avg_H_found)
-    for c in t1_cols:
+    _tb_bm_m = (
+        float(info.get_basement_elevations().get("bottom_slab_m", 0.0) or 0.0)
+        if (has_bm_rb and hasattr(info, "get_basement_elevations"))
+        else 0.0
+    )
+    for c in sub_cols:
         d_c0 = int(c["rebar_diam_mm"])
         n_c0 = int(c["rebar_count"])
-        len_starter = 0.35 + max(0.25, avg_H_found - 0.1) + h_neck_m + (40.0 * d_c0 / 1000.0)
+        len_starter = 0.35 + max(0.25, avg_H_found - 0.1) + _tb_bm_m + h_neck_m + (40.0 * d_c0 / 1000.0)
         add_bar(d_c0, n_c0 * len_starter, b_neck)
         d_st_n, s_n_1, _ = _parse_stirrup_label(c["stirrup_label"], 8, 150, 150)
-        n_st_neck = math.ceil((h_neck_m + 0.3) / max(s_n_1 / 1000.0, 0.05))
+        n_st_neck = math.ceil((h_neck_m + _tb_bm_m + 0.3) / max(s_n_1 / 1000.0, 0.05))
         add_bar(d_st_n, n_st_neck * _stirrup_unit_length_m(c["b_mm"], c["h_mm"], 30, d_st_n), b_neck)
 
-    uniq_t1_reb = sorted({f"{c['rebar_count']}Ø{c['rebar_diam_mm']}" for c in t1_cols})
+    uniq_sub_reb = sorted({f"{c['rebar_count']}Ø{c['rebar_diam_mm']}" for c in sub_cols})
+    if has_bm_rb:
+        _rb_col_nm = f"Cốt thép Cột {sub_col_lbl} & Thép chờ móng ({len(sub_cols)} cột CH: {', '.join(uniq_sub_reb)})"
+        _rb_col_nt = f"Cộng riêng từng cột {sub_col_lbl} (CH-...: chân vịt + ngàm móng + bản đáy {_tb_bm_m:.2f}m + H_hầm {h_neck_m:.2f}m + chờ nối 40d) + đai"
+    else:
+        _rb_col_nm = f"Cốt thép Cổ cột & Thép chờ móng ({len(sub_cols)} vị trí: {', '.join(uniq_sub_reb)})"
+        _rb_col_nt = f"Cộng riêng từng cổ cột T1 (chân vịt + ngàm móng + cao cổ {h_neck_m:.2f}m + chờ nối 40d) + đai"
     commit_element_row(
         "Phần Móng",
-        f"Cốt thép Cổ cột & Thép chờ móng ({len(t1_cols)} vị trí: {', '.join(uniq_t1_reb)})",
+        _rb_col_nm,
         b_neck,
-        f"Cộng riêng từng cổ cột T1 (chân vịt + ngàm móng + cao cổ {h_neck_m:.2f}m + chờ nối 40d) + đai",
+        _rb_col_nt,
     )
 
     dk_res_list = getattr(results, "tie_beam_results", None) or []
@@ -226,7 +235,8 @@ def calc_rebar_boq(
 
     sub_boq = get_substructure_boq_details(info, t1_cols)
     if sub_boq.get("has_v2"):
-        for _g_key, _g_lbl in (("tie", "Giằng móng"), ("plinth", "Đà kiềng")):
+        _pl_lbl_rb = "Dầm nắp hầm / Đà kiềng" if has_bm_rb else "Đà kiềng"
+        for _g_key, _g_lbl in (("tie", "Giằng móng"), ("plinth", _pl_lbl_rb)):
             _gd = sub_boq[_g_key]
             if _gd["count"] > 0 and _gd["center_len_m"] > 0:
                 _b_sub: Dict[int, float] = {}
@@ -268,7 +278,7 @@ def calc_rebar_boq(
             # Sàn BTCT chịu lực trên đà kiềng: 2 lớp Ø10a150 cả 2 phương
             len_m_per_m2 = 2.0 * (2.0 / 0.15)
             add_bar(10, area_s1 * len_m_per_m2 * _lap_multiplier(10, True), b_s1)
-            s1_desc = "Cốt thép Sàn Tầng 1 chịu lực trên ĐK (2 lớp Ø10a150)"
+            s1_desc = "Cốt thép Sàn Nắp hầm / Sàn Tầng 1 chịu lực (2 lớp Ø10a150)" if has_bm_rb else "Cốt thép Sàn Tầng 1 chịu lực trên ĐK (2 lớp Ø10a150)"
         else:
             # Sàn nền BTCT cấu tạo trên nền đầm chặt: 1 lớp Ø8a200 cả 2 phương
             len_m_per_m2 = 2.0 / 0.20

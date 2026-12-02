@@ -307,6 +307,30 @@ def compute_substructure_nodal_loads(
                     if ax_e in neck_sw_std:
                         neck_sw_std[ax_e] += 0.5 * p_seg
                         neck_sw_des[ax_e] += 0.5 * p_seg * 1.1 * gamma_n
+        # 1b. Tự trọng đoạn giếng thang máy đi qua tầng hầm (khi bật đồng thời Hầm + Thang máy từ tầng 1)
+        ev_gl = getattr(info, "elevator", None)
+        if ev_gl is not None and bool(getattr(ev_gl, "enabled", False)) and int(getattr(ev_gl, "start_story_index", 0) or 0) == 0:
+            ev_ix, ev_iy = info.get_elevator_bay() if hasattr(info, "get_elevator_bay") else (0, 0)
+            ev_w = max(1.0, float(getattr(ev_gl, "shaft_w_m", 1.6) or 1.6))
+            ev_l = max(1.0, float(getattr(ev_gl, "shaft_l_m", 1.6) or 1.6))
+            ev_perim = 2.0 * (ev_w + ev_l)
+            if str(getattr(ev_gl, "shaft_type", "khung_btct")) == "vach_btct":
+                ev_tw = max(0.14, float(getattr(ev_gl, "wall_thick_mm", 180) or 180) / 1000.0)
+                g_ev_bm_std = (ev_perim * ch_bm_gl * ev_tw * 0.80) * 25.0
+            else:
+                ev_bc = max(0.18, float(getattr(ev_gl, "col_size_mm", 200) or 200) / 1000.0)
+                g_ev_bm_std = (4.0 * (ev_bc ** 2) * ch_bm_gl + 2.0 * ev_perim * ev_bc * 0.20) * 25.0 + (ev_perim * ch_bm_gl * 0.72 * 0.11 * 18.0)
+            if 0 <= ev_ix < len(x_labels) - 1 and 0 <= ev_iy < len(y_labels) - 1:
+                ev_corners = [
+                    make_column_axis_id(x_labels[ev_ix], y_labels[ev_iy]),
+                    make_column_axis_id(x_labels[ev_ix + 1], y_labels[ev_iy]),
+                    make_column_axis_id(x_labels[ev_ix], y_labels[ev_iy + 1]),
+                    make_column_axis_id(x_labels[ev_ix + 1], y_labels[ev_iy + 1]),
+                ]
+                for ax_ev in ev_corners:
+                    if ax_ev in neck_sw_std:
+                        neck_sw_std[ax_ev] += 0.25 * g_ev_bm_std
+                        neck_sw_des[ax_ev] += 0.25 * g_ev_bm_std * 1.1 * gamma_n
     elif neck_h_m > 1e-4 and info.stories:
         st0 = info.stories[0]
         for ax in all_axes:

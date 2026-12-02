@@ -358,13 +358,14 @@ def _append_chapter_3(
         ]
         _nk_cnt = int(cnt.get("n_neck_columns", 0) or 0)
         _dk_cnt = int(cnt.get("n_tie_beams", 0) or 0)
+        _sub_role_wrc = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM", "height_sym": "H_cổ", "plinth_label": "Đà kiềng"}
         _nk_h_ba = float(getattr(building_analysis, "foundation_neck_height_m", 0.0) or 0.0)
         if _nk_cnt > 0 or _dk_cnt > 0:
             bldg_rows.insert(
                 3,
                 (
-                    "Hệ Cổ móng & Đà kiềng (FEM ngầm)",
-                    f"{_nk_cnt} đốt Cổ móng (H_cổ = {_nk_h_ba:.2f} m) • {_dk_cnt} đoạn Đà kiềng tại cốt ±0.00",
+                    f"Hệ {_sub_role_wrc['col_label']} & {_sub_role_wrc['plinth_label']} (FEM ngầm)",
+                    f"{_nk_cnt} đốt {_sub_role_wrc['col_label']} ({_sub_role_wrc['height_sym']} = {_nk_h_ba:.2f} m) • {_dk_cnt} đoạn {_sub_role_wrc['plinth_label']} tại cốt ±0.00",
                 ),
             )
         _add_styled_table(doc, ["Chỉ tiêu tổng hợp toàn nhà", "Kết quả phân tích & đối chiếu TCVN"], bldg_rows, font_size=9.2)
@@ -412,7 +413,7 @@ def _append_chapter_3(
         if _nk_envs:
             _add_paragraph(
                 doc,
-                f"Bảng 3.0c. Nội lực Bao đốt cột Cổ móng (CM-... — Móng → {info.stories[0].name if info.stories else 'Tầng 1'}):",
+                f"Bảng 3.0c. Nội lực Bao đốt cột {_sub_role_wrc['col_label']} ({_sub_role_wrc['code_prefix']}-... — Móng → {info.stories[0].name if info.stories else 'Tầng 1'}):",
                 size_pt=10.5,
                 bold=True,
                 space_before=5,
@@ -859,9 +860,10 @@ def _append_chapter_3(
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế cột khung ở Bước 4.", size_pt=10.5, italic=True)
 
+    _sub_role_wrc3 = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM"}
     _nk_des_rows = getattr(results, "neck_column_results", None) or []
     if _nk_des_rows:
-        _add_paragraph(doc, "Bảng 3.3b. Thiết kế Cốt thép đốt cột Cổ móng (CM-... — đồng bộ ≥ thép cột Tầng 1):", size_pt=10.5, bold=True, space_before=5)
+        _add_paragraph(doc, f"Bảng 3.3b. Thiết kế Cốt thép đốt cột {_sub_role_wrc3['col_label']} ({_sub_role_wrc3['code_prefix']}-... — đồng bộ ≥ thép cột Tầng 1):", size_pt=10.5, bold=True, space_before=5)
         _add_styled_table(
             doc,
             ["Ký hiệu", "Trục", "b×h", "N_tt (kN)", "Mx/My (kNm)", "As yc/bt (mm²)", "Thép chờ chọn", "μ (%)", "KL"],

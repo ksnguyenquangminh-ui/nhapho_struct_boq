@@ -34,6 +34,7 @@ class FrameMember3D:
     iy_scale: float = 1.0  # Hệ số chiết giảm độ cứng uốn mặt phẳng x'-z' (0.5 dầm, 0.7 cột cho SLS gió)
     iz_scale: float = 1.0  # Hệ số chiết giảm độ cứng uốn mặt phẳng x'-y'
     j_scale: float = 1.0   # Hệ số chiết giảm độ cứng xoắn
+    custom_props: Optional[Tuple[float, float, float, float]] = None  # (A, Iy, Iz, J) cho lõi vách tương đương
 
     @property
     def area_m2(self) -> float:
@@ -49,15 +50,21 @@ class FrameMember3D:
 
     def section_properties(self) -> Tuple[float, float, float, float]:
         """Trả về (A, Iy_local, Iz_local, J) tính theo đơn vị m^2 và m^4."""
+        if self.custom_props is not None:
+            a_c, iy_c, iz_c, j_c = self.custom_props
+            return (
+                float(a_c),
+                float(iy_c) * self.iy_scale,
+                float(iz_c) * self.iz_scale,
+                float(j_c) * self.j_scale,
+            )
         b = self.b_mm / 1000.0
         h = self.h_mm / 1000.0
         A = b * h
-        if self.member_type == "column":
-            # Cột thẳng đứng (x' = +Z, y' = +Y, z' = -X):
-            # - Uốn phương X (trong mặt phẳng x'-z', xoay quanh y') có chiều cao tiết diện b (dọc X), bề rộng h (dọc Y)
-            #   -> Iy = h * b^3 / 12
-            # - Uốn phương Y (trong mặt phẳng x'-y', xoay quanh z') có chiều cao tiết diện h (dọc Y), bề rộng b (dọc X)
-            #   -> Iz = b * h^3 / 12
+        if self.member_type in ("column", "wall"):
+            # Cột thẳng đứng (x' = +Z, y' = +Y, z' = -X), quy ước đồng bộ khung 2D X/Y:
+            # - Uốn phương X (trong mặt phẳng x'-z', xoay quanh y'): cạnh h nằm dọc X, cạnh b nằm dọc Y -> Iy = b * h^3 / 12
+            # - Uốn phương Y (trong mặt phẳng x'-y', xoay quanh z'): cạnh b nằm dọc Y, cạnh h nằm dọc X -> Iz = h * b^3 / 12
             Iy = (b * (h ** 3) / 12.0) * self.iy_scale
             Iz = (h * (b ** 3) / 12.0) * self.iz_scale
         else:
@@ -229,6 +236,7 @@ def solve_space_frame_3d(
     combo_code: str = "ULS-1",
     member_point_loads: Optional[Dict[str, List[Tuple[float, float]]]] = None,
     diaphragm_levels: Optional[List[int]] = None,
+    nodal_springs: Optional[Dict[int, Tuple[float, float, float, float, float, float]]] = None,
 ) -> FrameSolution3D:
     """
     Giải hệ khung không gian 3D bằng phương pháp độ cứng trực tiếp (6 DOF/nút).
@@ -279,6 +287,17 @@ def solve_space_frame_3d(
                 K[a_glob, b_glob] += k_glob[a_loc, b_loc]
 
         elem_cache.append((m, L, k_loc, T, f_fix_loc, w_down, m_pts, dofs))
+
+    # Lắp độ cứng gối đàn hồi (vách chắn đất tầng hầm / liên kết nền) vào đường chéo K
+    if nodal_springs:
+        for nid, sp in nodal_springs.items():
+            if nid not in node_map:
+                continue
+            idx = node_map[nid]
+            for d in range(6):
+                kv = float(sp[d])
+                if kv > 0.0:
+                    K[6 * idx + d, 6 * idx + d] += kv
 
     # Xác định bậc tự do bị ngàm (fixed)
     fixed_set = set()
@@ -374,6 +393,26 @@ def solve_space_frame_3d(
             tot_Rx += r_tup[0]
             tot_Ry += r_tup[1]
             tot_Rz += r_tup[2]
+
+    # Cộng phản lực gối đàn hồi (lò xo vách chắn đất) vào cân bằng tổng phản lực toàn hệ (bảo toàn 100% cân bằng lực)
+    tot_spring_Rx = 0.0
+    tot_spring_Ry = 0.0
+    tot_spring_Rz = 0.0
+    if nodal_springs:
+        for nid, sp in nodal_springs.items():
+            if nid not in node_map:
+                continue
+            idx = node_map[nid]
+            n_obj = nodes[idx]
+            if not n_obj.restraints[0] and float(sp[0]) > 0.0:
+                tot_spring_Rx -= float(sp[0]) * float(U[6 * idx + 0])
+            if not n_obj.restraints[1] and float(sp[1]) > 0.0:
+                tot_spring_Ry -= float(sp[1]) * float(U[6 * idx + 1])
+            if not n_obj.restraints[2] and float(sp[2]) > 0.0:
+                tot_spring_Rz -= float(sp[2]) * float(U[6 * idx + 2])
+    tot_Rx += tot_spring_Rx
+    tot_Ry += tot_spring_Ry
+    tot_Rz += tot_spring_Rz
 
     # Kiểm tra cân bằng tổng lực ngoài vs phản lực đáy
     ext_Fx = sum(float(v[0]) for v in nodal_loads.values())
