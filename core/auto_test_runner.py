@@ -161,7 +161,7 @@ def run_auto_test_6_steps(state: Dict[str, Any], scenario_key: str = "standard_3
         results.boq_summary.total_formwork_m2 = round(float(boq_report.kpi.get("total_formwork_gross_m2", 0.0)), 2)
 
     # 6. Bước 6 — Chạy QA/QC Gatekeeper thật & mở khóa đủ 6 bước
-    qa = evaluate_project_qa_qc(info, results, full_res=res3d, stale_parts=[], finishing_layers=layers)
+    qa = evaluate_project_qa_qc(info, results, full_res=res3d, stale_parts=[], finishing_layers=layers, boq_settings=boq_cfg)
     mark_all_nodes_confirmed_for_auto_test(store=state)
 
     summary = {

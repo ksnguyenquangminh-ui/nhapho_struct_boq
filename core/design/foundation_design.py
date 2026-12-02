@@ -338,8 +338,13 @@ def design_strip_footing(
 
     net_allow = max(25.0, R0_kPa - gamma_tb_kN_m3 * Df_m)
     B_m = max(1.0, _round_up_step((1.05 * q_std_kN_m) / net_allow, 0.1))
+    for _ in range(15):
+        p_std = round(q_std_kN_m / B_m + gamma_tb_kN_m3 * Df_m, 1)
+        if p_std <= R0_kPa + 1e-4:
+            break
+        B_m = round(B_m + 0.1, 2)
     p_std = round(q_std_kN_m / B_m + gamma_tb_kN_m3 * Df_m, 1)
-    soil_ok = p_std <= R0_kPa
+    soil_ok = p_std <= R0_kPa + 1e-4
 
     beam_b = 300
     beam_h = max(600, int(_round_up_step(avg_span_m / 6.0, 0.1) * 1000))
@@ -348,14 +353,17 @@ def design_strip_footing(
     l_wing = max(0.0, (B_m - beam_b / 1000.0) / 2.0)
     p_net_tt = q_des_kN_m / B_m
     M_wing = 0.5 * p_net_tt * (l_wing ** 2)
-    h0_wing = H_wing_m * 1000.0 - cover - 8.0
-    dx, sx, lbl_wing, ok_wing = _select_footing_rebar_1m(
-        M_wing, h0_wing, conc.Rb, rebar.Rs, alpha_r, min_diam=12
-    )
-
     V_wing = round(p_net_tt * l_wing, 1)
-    Qb_wing = round((0.5 * conc.Rbt * 1000.0 * h0_wing) / 1000.0, 1)
-    shear_wing_ok = V_wing <= Qb_wing
+    for _ in range(10):
+        h0_wing = H_wing_m * 1000.0 - cover - 8.0
+        dx, sx, lbl_wing, ok_wing = _select_footing_rebar_1m(
+            M_wing, h0_wing, conc.Rb, rebar.Rs, alpha_r, min_diam=12
+        )
+        Qb_wing = round((0.5 * conc.Rbt * 1000.0 * h0_wing) / 1000.0, 1)
+        shear_wing_ok = V_wing <= Qb_wing + 1e-4
+        if ok_wing and shear_wing_ok:
+            break
+        H_wing_m = round(H_wing_m + 0.05, 2)
 
     M_beam_sup = round(q_des_kN_m * (avg_span_m ** 2) / 10.0, 1)
     M_beam_mid = round(q_des_kN_m * (avg_span_m ** 2) / 12.0, 1)

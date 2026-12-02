@@ -131,12 +131,12 @@ def build_load_calc_memo(
         rw = wind_rows[-1]
         c_tot = round(rw.c_windward + abs(rw.c_leeward), 2)
         b_face = info.grid.total_width_m if wind_dir.upper() == "Y" else info.grid.total_length_m
-        wk_tot = getattr(rw, "wk_total_kN_m2", round(rw.wd_total_kN_m2 / max(WIND_GAMMA_F * gamma_n, 1e-6), 3))
-        gf_eff = round(wk_tot / max(w3s_10 * rw.k_ze * c_tot, 1e-6), 2)
+        wk_tot = round(float(rw.wk_windward_kN_m2) + float(rw.wk_leeward_kN_m2), 4)
+        k_h_val = float(getattr(rw, "k_h", 0.0) or rw.k_ze)
         sample_wind_line = (
             f"   - *Thay số kiểm tra tại tầng cao nhất ({rw.story_name}, $z = {rw.elevation_m}\\text{{ m}}, z_e = {rw.ze_m}\\text{{ m}}$):* "
-            f"$k(z_e) = {rw.k_ze:.4f}$, $c_D + |c_E| = {rw.c_windward} + {abs(rw.c_leeward)} = {c_tot}$ "
-            f"$\\Rightarrow W_k = {w3s_10:.4f} \\times {rw.k_ze:.4f} \\times {c_tot} \\times {gf_eff:.2f} = {wk_tot:.3f}\\text{{ kN/m}}^2$; "
+            f"$k(z_e) = {rw.k_ze:.4f}$, $k(h) = {k_h_val:.4f}$, $c_D = {rw.c_windward}$, $|c_E| = {abs(rw.c_leeward)}$ "
+            f"$\\Rightarrow W_k = {w3s_10:.4f} \\times ({rw.k_ze:.4f}\\times{rw.c_windward} + {k_h_val:.4f}\\times{abs(rw.c_leeward)}) \\times {gf_cfg:.2f} = {wk_tot:.3f}\\text{{ kN/m}}^2$; "
             f"$W_d = {WIND_GAMMA_F} \\times {gamma_n} \\times {wk_tot:.3f} = {rw.wd_total_kN_m2:.3f}\\text{{ kN/m}}^2$. "
             f"Lực gió tập trung: $F_d = W_d \\cdot B_{{\\text{{đón gió}}}} \\cdot H_{{\\text{{truyền}}}} = {rw.wd_total_kN_m2:.3f} \\times {b_face:.2f} \\times {rw.tributary_height_m:.2f} = {rw.force_d_kN:.1f}\\text{{ kN}}$."
         )
@@ -152,8 +152,8 @@ def build_load_calc_memo(
         *extra_load_notes,
         f"2. **Hoạt tải sử dụng (Bảng 4 — TCVN 2737:2023):** Công thức $q_d = \\gamma_f \\cdot q_k$. "
         f"Phòng ở $q_k = 1.50\\text{{ kN/m}}^2$ ($\\gamma_f = 1.3 \\Rightarrow q_d = 1.95\\text{{ kN/m}}^2$); "
-        f"Ban công / sân thượng $q_k = 2.00\\text{{ kN/m}}^2$ ($\\gamma_f = 1.2 \\Rightarrow q_d = 2.40\\text{{ kN/m}}^2$); "
-        f"Cầu thang bộ $q_k = 3.00\\text{{ kN/m}}^2$ ($\\gamma_f = 1.2 \\Rightarrow q_d = 3.60\\text{{ kN/m}}^2$). {psi_text}",
+        f"Ban công / sân thượng $q_k = 2.00\\text{{ kN/m}}^2$ ($\\gamma_f = 1.3 \\Rightarrow q_d = 2.60\\text{{ kN/m}}^2$); "
+        f"Cầu thang bộ $q_k = 3.00\\text{{ kN/m}}^2$ ($\\gamma_f = 1.3 \\Rightarrow q_d = 3.90\\text{{ kN/m}}^2$). {psi_text}",
         f"3. **Tải trọng gió tĩnh phương {wind_dir} (Điều 10 — TCVN 2737:2023):**",
         "   - Công thức: $W_{3s,10} = 0.852 \\cdot W_0$; $W_k(z) = W_{3s,10} \\cdot k(z_e) \\cdot (c_D + |c_E|) \\cdot G_f$; "
         "$W_d(z) = \\gamma_f \\cdot \\gamma_n \\cdot W_k(z)$.",
@@ -237,8 +237,9 @@ def build_slab_calc_memo(info: ProjectInfo, r: Dict[str, Any]) -> str:
         _slab_step("Thép mũ gối phương ngắn l₁", ts),
         f"   - *Phương dài l₂ (tương tự):* Lớp dưới chọn **{r['bot_long']['label']}** ($A_{{s,bt}} = {r['bot_long']['As_prov_mm2_m']:.1f}\\text{{ mm}}^2/\\text{{m}}$); "
         f"Thép mũ gối chọn **{r['top_long']['label']}** ($A_{{s,bt}} = {r['top_long']['As_prov_mm2_m']:.1f}\\text{{ mm}}^2/\\text{{m}}$).",
-        f"5. **Kiểm tra TTGH2 — Võng (TCVN 2737:2023) & Bề rộng khe nứt $a_{{crc}}$ (TCVN 5574:2018 §8.2.2):** "
-        f"Võng dài hạn $f = {r['est_deflection_mm']}\\text{{ mm}} {'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$; "
+        f"5. **Kiểm tra TTGH2 — Võng theo độ cong §8.2.3 (TCVN 5574:2018 & TCVN 2737:2023) & Khe nứt $a_{{crc}}$ (§8.2.2):** "
+        + (f"Độ cứng hiệu dụng $D_{{\\text{{eff}}}} = {float(r.get('D_eff_kNm2', 0.0)):.2f}\\text{{ kN·m}}^2$; " if float(r.get("D_eff_kNm2", 0.0) or 0.0) > 0.0 else "")
+        + f"Võng dài hạn $f = {r['est_deflection_mm']}\\text{{ mm}} {'\\le' if r['deflection_ok'] else '>'} [f] = {r['allow_deflection_mm']}\\text{{ mm}}$; "
         f"Nứt dài hạn $a_{{crc,\\text{{dh}}}} = {float(r.get('a_crc_long_mm', 0.0)):.3f}\\text{{ mm}} {'\\le' if r.get('crack_ok', True) else '>'} {float(r.get('a_crc_allow_long_mm', 0.30)):.2f}\\text{{ mm}}$ "
         f"(ngắn hạn $a_{{crc,\\text{{nh}}}} = {float(r.get('a_crc_short_mm', 0.0)):.3f}\\text{{ mm}} \\le {float(r.get('a_crc_allow_short_mm', 0.40)):.2f}\\text{{ mm}}$, "
         f"$M_{{crc}} = {float(r.get('M_crc_kNm_m', 0.0)):.3f}\\text{{ kN·m/m}}$, vùng chi phối: {r.get('crack_governing_zone', 'Chưa nứt')}) "

@@ -86,7 +86,8 @@ def test_gamma_n_scaling_slab_and_stair():
     st_c2 = design_staircase("TH1", "T1-T4", 3.4, 21, 260.0, 1.1, 1.1, 2.4, 130, "B25", "CB300-V", "CB400-V", "CB240-T", gamma_n=1.0)
     st_c3 = design_staircase("TH1", "T1-T4", 3.4, 21, 260.0, 1.1, 1.1, 2.4, 130, "B25", "CB300-V", "CB400-V", "CB240-T", gamma_n=1.15)
     assert st_c3.M_span_kNm_m > st_c2.M_span_kNm_m
-    assert st_c3.est_deflection_mm == st_c2.est_deflection_mm
+    # §8.2.3: C3 bố trí cốt thép >= C2 nên độ cứng sau nứt D_eff >= C2 -> võng SLS không tăng theo gamma_n
+    assert st_c3.est_deflection_mm <= st_c2.est_deflection_mm
 
 
 def test_calc_notes_include_torsion_biaxial_and_gamma_n():

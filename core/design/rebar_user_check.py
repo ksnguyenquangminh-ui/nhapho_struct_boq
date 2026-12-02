@@ -351,7 +351,7 @@ def apply_user_beam_override(
     Q_strut_max_N = 0.3 * mat["Rb"] * b_mm * h0_sh
     Qu_kN = round(min(Qb_N + Qsw_N, Q_strut_max_N) / 1000.0, 1)
 
-    s_sup_max = min(int(0.5 * h_mm), 150 if h_mm <= 450 else 300)
+    s_sup_max = min(int(h_mm / 2), 150) if h_mm <= 450 else min(int(h_mm / 3), 300)
     s_mid_max = min(int(0.75 * h_mm), 500)
     sh_issues: List[str] = []
     if Qu_kN + 0.1 < v_max:
@@ -360,6 +360,42 @@ def apply_user_beam_override(
         sh_issues.append(f"Bước đai gối {s_sup}mm > {s_sup_max}mm")
     if s_mid > s_mid_max:
         sh_issues.append(f"Bước đai nhịp {s_mid}mm > {s_mid_max}mm")
+
+    # Kiểm tra lại tương tác cắt–xoắn đồng thời khi dầm chịu xoắn đáng kể (TCVN 5574:2018 §8.1.4)
+    tor_dict = record.get("torsion") if isinstance(record.get("torsion"), dict) else None
+    torsion_ok = bool(tor_dict.get("ok", True)) if tor_dict is not None else True
+    if tor_dict is not None and bool(tor_dict.get("needs_torsion_rebar", False)):
+        t_val = abs(float(tor_dict.get("T_max_kNm", 0.0) or 0.0))
+        crush_r = float(tor_dict.get("crush_ratio", 0.0) or 0.0)
+        b1_t = max(80.0, b_mm - 2.0 * 29.0)
+        h1_t = max(120.0, h_mm - 2.0 * 29.0)
+        u1_t = 2.0 * (b1_t + h1_t)
+        s_t_max = max(100, min(int(u1_t / 8.0), 150))
+        asw1_t_per_mm = (t_val * 1e6) / (1.8 * b1_t * h1_t * max(mat["Rsw"], 1.0))
+        a1_sel = bar_area_mm2(1, int(stirrup_d))
+        rem_a1 = (a1_sel / float(s_sup)) - asw1_t_per_mm
+        tor_issues: List[str] = []
+        if crush_r > 1.0 + 1e-4:
+            tor_issues.append(f"Nén vỡ cắt–xoắn (T/T0+V/Q0={crush_r:.2f} > 1.0)")
+        if s_sup > s_t_max:
+            tor_issues.append(f"Bước đai kín xoắn {s_sup}mm > {s_t_max}mm")
+        if rem_a1 < 0.0:
+            tor_issues.append(f"Đai Ø{int(stirrup_d)}a{s_sup} không đủ chịu xoắn T={t_val:.1f} kNm")
+        else:
+            qb_min_t = 0.5 * mat["Rbt"] * b_mm * h0_sh / 1000.0
+            if v_max > qb_min_t:
+                q_sw_rem = mat["Rsw"] * max(2, int(n_legs)) * rem_a1
+                c_opt_t = math.sqrt(mb / max(0.75 * q_sw_rem, 1e-6))
+                c_eff_t = max(h0_sh, min(2.0 * h0_sh, c_opt_t))
+                qb_t = min(2.5 * mat["Rbt"] * b_mm * h0_sh, max(0.5 * mat["Rbt"] * b_mm * h0_sh, mb / c_eff_t))
+                qu_rem = round(min(qb_t + 0.75 * q_sw_rem * c_eff_t, Q_strut_max_N) / 1000.0, 1)
+                if qu_rem + 0.1 < v_max:
+                    tor_issues.append(f"Cắt+xoắn đồng thời: Qu_còn={qu_rem:.1f} < V={v_max:.1f} kN")
+        torsion_ok = len(tor_issues) == 0
+        tor_dict["ok"] = torsion_ok
+        if tor_issues:
+            sh_issues.extend(tor_issues)
+
     sh_ok = len(sh_issues) == 0
     if not sh_ok:
         all_ok = False
@@ -367,18 +403,25 @@ def apply_user_beam_override(
     st_lbl = f"Ø{int(stirrup_d)}a{s_sup}/{s_mid}" if s_sup != s_mid else f"Ø{int(stirrup_d)}a{s_sup}"
     if int(n_legs) > 2:
         st_lbl = f"{int(n_legs)}nh-{st_lbl}"
+    if tor_dict is not None and bool(tor_dict.get("needs_torsion_rebar", False)):
+        tor_dict["stirrup_label_combined"] = f"{st_lbl} (đai kín 135°)" if torsion_ok else f"{st_lbl} (KHÔNG ĐẠT)"
 
     sh["diam_mm"] = int(stirrup_d)
+    sh["stirrup_diam_mm"] = int(stirrup_d)
     sh["s_sup_mm"] = s_sup
+    sh["s_support_mm"] = s_sup
     sh["s_mid_mm"] = s_mid
+    sh["s_midspan_mm"] = s_mid
     sh["n_legs"] = int(n_legs)
+    sh["legs"] = int(n_legs)
     sh["label"] = st_lbl
     sh["Qu_capacity_kN"] = Qu_kN
+    sh["ok"] = sh_ok
     record["shear"] = sh
 
     checks.append(
         {
-            "Vị trí": "Cốt đai chịu cắt",
+            "Vị trí": "Cốt đai chịu cắt" + (" & xoắn" if (tor_dict and tor_dict.get("needs_torsion_rebar")) else ""),
             "Thép chọn": st_lbl,
             "As yc / chọn (mm²)": f"{int(n_legs)} nhánh Ø{int(stirrup_d)}",
             "Khả năng chịu lực": f"V={v_max:.1f} / Qu={Qu_kN:.1f} kN",
@@ -386,8 +429,6 @@ def apply_user_beam_override(
             "Kết quả": "✅ ĐẠT" if sh_ok else f"❌ KHÔNG ĐẠT ({'; '.join(sh_issues)})",
         }
     )
-
-    torsion_ok = bool((record.get("torsion") or {}).get("ok", True))
     overall = "ĐẠT" if (all_ok and torsion_ok) else "KHÔNG ĐẠT"
     record["overall_status"] = overall
     record["rebar_source"] = "✍️ Người dùng chọn"
@@ -423,13 +464,15 @@ def apply_user_column_override(
     d_i = int(rebar_diam_mm)
     as_prov = bar_area_mm2(cnt, d_i)
     as_req = float(record.get("As_total_req_mm2", 0.0) or 0.0)
-    n_des_kN = abs(float(record.get("N_design_kN", 0.0) or 0.0))
+    n_raw_kN = float(record.get("N_design_kN", 0.0) or 0.0)
+    is_tension_col = n_raw_kN < -1e-3
+    n_des_kN = abs(n_raw_kN)
     m_des_kNm = abs(float(record.get("M_design_kNm", 0.0) or 0.0))
-    eta = max(1.0, float(record.get("eta_factor", 1.0) or 1.0))
+    eta = 1.0 if is_tension_col else max(1.0, float(record.get("eta_factor", 1.0) or 1.0))
 
     mu_pct = round(100.0 * as_prov / max(b_mm * h_mm, 1.0), 2)
-    # Kiểm tra nén lệch tâm đối xứng TCVN 5574:2018 §8.1.2.4 trên phương khống chế
     Nu_axial_kN = round((mat["Rb"] * b_mm * h_mm + mat["Rsc"] * as_prov) / 1000.0, 1)
+    Nt_axial_kN = round((mat["Rs"] * as_prov) / 1000.0, 1)
     gov_y = "Phương Y" in str(record.get("governing_dir", ""))
     b_calc, h_calc = (h_mm, b_mm) if gov_y else (b_mm, h_mm)
     H_mm = max(2200.0, float(record.get("height_m", 3.4) or 3.4) * 1000.0)
@@ -442,21 +485,26 @@ def apply_user_column_override(
     e0_mm = max((m_des_kNm * 1e6) / max(n_des_kN * 1e3, 1.0), ea_mm) if n_des_kN > 1e-3 else ea_mm
     e_mm = eta * e0_mm + 0.5 * h_calc - a_c
     M_dem_kNm = round((n_des_kN * e_mm) / 1000.0, 2)
-    x_1 = (n_des_kN * 1000.0) / max(mat["Rb"] * b_calc, 1.0)
-    if x_1 <= mat["xi_R"] * h0:
-        if x_1 < 2.0 * a_c:
-            M_cap_kNm = (mat["Rs"] * as_one_side * (h0 - a_c)) / 1e6
-        else:
-            M_cap_kNm = (mat["Rb"] * b_calc * x_1 * (h0 - 0.5 * x_1) + mat["Rsc"] * as_one_side * (h0 - a_c)) / 1e6
+    if is_tension_col:
+        # Kéo lệch tâm §8.1.2.3 TCVN 5574:2018 (không có bê tông chịu kéo)
+        M_cap_kNm = round(max(1.0, (mat["Rs"] * as_one_side * (h0 - a_c)) / 1e6), 2)
+        dc_axial = n_des_kN / max(Nt_axial_kN, 1.0)
     else:
-        xi_r = mat["xi_R"]
-        denom = mat["Rb"] * b_calc + (2.0 * mat["Rs"] * as_one_side) / max((1.0 - xi_r) * h0, 1.0)
-        x_2 = min(h0, (n_des_kN * 1000.0 + mat["Rs"] * as_one_side * ((1.0 + xi_r) / max(1.0 - xi_r, 0.1)) - mat["Rsc"] * as_one_side) / max(denom, 1.0))
-        M_cap_kNm = (mat["Rb"] * b_calc * x_2 * (h0 - 0.5 * x_2) + mat["Rsc"] * as_one_side * (h0 - a_c)) / 1e6
-    M_cap_kNm = round(max(1.0, M_cap_kNm), 2)
+        x_1 = (n_des_kN * 1000.0) / max(mat["Rb"] * b_calc, 1.0)
+        if x_1 <= mat["xi_R"] * h0:
+            if x_1 < 2.0 * a_c:
+                M_cap_kNm = (mat["Rs"] * as_one_side * (h0 - a_c)) / 1e6
+            else:
+                M_cap_kNm = (mat["Rb"] * b_calc * x_1 * (h0 - 0.5 * x_1) + mat["Rsc"] * as_one_side * (h0 - a_c)) / 1e6
+        else:
+            xi_r = mat["xi_R"]
+            denom = mat["Rb"] * b_calc + (2.0 * mat["Rs"] * as_one_side) / max((1.0 - xi_r) * h0, 1.0)
+            x_2 = min(h0, (n_des_kN * 1000.0 + mat["Rs"] * as_one_side * ((1.0 + xi_r) / max(1.0 - xi_r, 0.1)) - mat["Rsc"] * as_one_side) / max(denom, 1.0))
+            M_cap_kNm = (mat["Rb"] * b_calc * x_2 * (h0 - 0.5 * x_2) + mat["Rsc"] * as_one_side * (h0 - a_c)) / 1e6
+        M_cap_kNm = round(max(1.0, M_cap_kNm), 2)
+        dc_axial = n_des_kN / max(Nu_axial_kN, 1.0)
 
     dc_as = as_req / max(as_prov, 1.0) if as_req > 0 else 0.0
-    dc_axial = n_des_kN / max(Nu_axial_kN, 1.0)
     dc_moment = M_dem_kNm / M_cap_kNm if M_dem_kNm > 0 else 0.0
     dc_ratio = round(max(dc_as, dc_axial, dc_moment), 3)
 
@@ -477,9 +525,21 @@ def apply_user_column_override(
     if d_i < 12:
         long_issues.append("Đường kính thép dọc cột phải ≥ Ø12")
     if dc_axial > 1.0:
-        long_issues.append(f"N_tt ({n_des_kN:.0f}) > Nu ({Nu_axial_kN:.0f} kN)")
+        if is_tension_col:
+            long_issues.append(f"Kéo N_t ({n_des_kN:.0f}) > N_t0 ({Nt_axial_kN:.0f} kN)")
+        else:
+            long_issues.append(f"N_tt ({n_des_kN:.0f}) > Nu ({Nu_axial_kN:.0f} kN)")
     if dc_moment > 1.005:
         long_issues.append(f"N·e ({M_dem_kNm:.1f}) > M_gh ({M_cap_kNm:.1f} kNm)")
+    # Đối chiếu thêm tương tác lệch tâm xiên 2 phương (khi có Mx & My)
+    if abs(float(record.get("Mx_max_kNm", 0.0) or 0.0)) > 1e-3 and abs(float(record.get("My_max_kNm", 0.0) or 0.0)) > 1e-3:
+        from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574
+        _tr_col = dict(record)
+        _tr_col["rebar_count"] = cnt
+        _tr_col["rebar_diam_mm"] = d_i
+        _bx_ov = check_column_biaxial_tcvn5574(_tr_col, concrete_grade, main_rebar_grade)
+        if not bool(_bx_ov.get("ok", True)):
+            long_issues.append(f"Lệch tâm xiên 2P không đạt (D/C={_bx_ov.get('dc_bresler', 0):.2f} > 1.00)")
 
     st_issues: List[str] = []
     if int(stirrup_d) < max(6, int(math.ceil(0.25 * d_i))):

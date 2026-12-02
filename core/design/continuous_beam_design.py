@@ -58,16 +58,33 @@ def _select_unified_continuous_bars(
     """
     if not main_pairs:
         return 2, 16
-    max_d = max(int(d) for _, d in main_pairs if int(d) > 0)
-    max_c = max(2, max(int(c) for c, _ in main_pairs))
-
-    # Ưu tiên số thanh khớp lớp 1 không bị quá chật (nhà phố thường 2 hoặc 3 thanh chạy suốt)
-    cnt = min(max_c, 3)
-    while cnt > 2 and not _layer1_clear_ok(min_b_mm, cnt, max_d, is_top=is_top, d_stir=d_stir):
+    # Chọn tổ hợp chạy suốt nhẹ nhất đạt diện tích lớn nhất trong main_pairs (tránh ghép mù max_c × max_d gây lãng phí)
+    valid_pairs = [(max(2, int(c)), max(12, int(d))) for c, d in main_pairs if int(d) > 0]
+    if not valid_pairs:
+        return 2, 16
+    target_as = max(bar_area_mm2(c, d) for c, d in valid_pairs)
+    min_d_pref = min(d for _, d in valid_pairs)
+    best_opt = None
+    for n_cand in (2, 3, 4):
+        for d_cand in _CANDIDATE_DIAMS:
+            if d_cand < max(14, min_d_pref):
+                continue
+            as_c = bar_area_mm2(n_cand, d_cand)
+            if as_c + 1e-3 < target_as:
+                continue
+            if not _layer1_clear_ok(min_b_mm, n_cand, d_cand, is_top=is_top, d_stir=d_stir):
+                continue
+            score = (as_c, n_cand, d_cand)
+            if best_opt is None or score < best_opt[0]:
+                best_opt = (score, n_cand, d_cand)
+    if best_opt is not None:
+        return best_opt[1], best_opt[2]
+    # Fallback nếu tiết diện quá hẹp không xếp vừa lớp 1
+    gov_c, gov_d = max(valid_pairs, key=lambda cd: bar_area_mm2(cd[0], cd[1]))
+    cnt = min(gov_c, 3)
+    while cnt > 2 and not _layer1_clear_ok(min_b_mm, cnt, gov_d, is_top=is_top, d_stir=d_stir):
         cnt -= 1
-    if cnt == 2 and not _layer1_clear_ok(min_b_mm, 2, max_d, is_top=is_top, d_stir=d_stir):
-        max_d = min(max_d, 22)
-    return cnt, max_d
+    return cnt, min(gov_d, 22)
 
 
 def _select_extra_bars_for_zone(
@@ -410,6 +427,30 @@ def apply_continuous_beam_design_rules(
                 as_e, m_e, float(sp_end["b_mm"]), float(sp_end["h_mm"]), uni_top_c, uni_top_d, Rb, Rs, xi_R, is_top=True
             )
             _update_zone(z_e, float(sp_end["b_mm"]), float(sp_end["h_mm"]), uni_top_c, uni_top_d, ac, ad, as_p, mu_c, ok_e)
+
+        # Bảo vệ thép dưới chạy suốt neo cột cho các nhịp có gió đảo dấu M+ tại gối
+        as_uni_bot = bar_area_mm2(uni_bot_c, uni_bot_d)
+        need_bot_sup_as = 0.0
+        for sp in spans:
+            m_pos_sup = max(
+                abs(float(sp.get("M_left_pos_kNm", 0.0) or 0.0)),
+                abs(float(sp.get("M_right_pos_kNm", 0.0) or 0.0)),
+            )
+            if m_pos_sup > 1e-3:
+                h0_sp = max(100.0, float(sp["h_mm"]) - 43.0)
+                am_sp = (m_pos_sup * 1e6) / max(Rb * float(sp["b_mm"]) * (h0_sp ** 2), 1.0)
+                if am_sp <= xi_R * (1.0 - 0.5 * xi_R):
+                    xi_sp = 1.0 - math.sqrt(max(0.0, 1.0 - 2.0 * am_sp))
+                    as_sp = (xi_sp * Rb * float(sp["b_mm"]) * h0_sp) / max(Rs, 1.0)
+                    need_bot_sup_as = max(need_bot_sup_as, as_sp)
+        if need_bot_sup_as > as_uni_bot + 1e-3:
+            uni_bot_c, uni_bot_d = _select_unified_continuous_bars(
+                min_b,
+                bot_main_pairs + [(2, d) for d in _CANDIDATE_DIAMS if bar_area_mm2(2, d) >= need_bot_sup_as][:1]
+                + [(3, d) for d in _CANDIDATE_DIAMS if bar_area_mm2(3, d) >= need_bot_sup_as][:1],
+                is_top=False,
+                d_stir=max_d_stir,
+            )
 
         # 3) Cập nhật THÉP DƯỚI GIỮA NHỊP của từng nhịp theo thép chạy suốt dưới đã thống nhất
         for sp in spans:

@@ -155,12 +155,15 @@ def collect_failed_elements(info: ProjectInfo, results: ProjectResults) -> List[
         )
 
     # 2. HỆ DẦM (DC + DD + DP) — KIỂM TRA ĐỒNG THỜI BỀN TTGH1 (ULS) & VÕNG/NỨT TTGH2 (SLS)
+    from config.load_standards import IMPORTANCE_FACTORS as _IMP_F_ADV
+    _gn_adv = float(_IMP_F_ADV.get(getattr(info, "importance_class", ""), 1.0))
     for r in (results.beam_results or []):
         uls_fail = _is_fail_status(r.get("overall_status"))
         sls = check_beam_sls_tcvn5574(
             r,
             info.materials.concrete_grade,
             info.materials.main_rebar_grade,
+            gamma_n=_gn_adv,
         )
         sls_fail = not bool(sls.get("overall_ok", True))
         if not (uls_fail or sls_fail):

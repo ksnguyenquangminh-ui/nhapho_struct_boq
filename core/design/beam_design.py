@@ -705,7 +705,27 @@ def design_beam(
             as_req_comb = round(sec_obj.As_req_mm2 + as_t_face, 1)
             sec_obj.As_req_mm2 = as_req_comb
             if sec_obj.As_prov_mm2 < as_req_comb:
-                n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req_comb, b_mm, is_top_f)
+                # Nếu là thép dưới có gió đảo dấu gối (m_sup_pos > 0), ưu tiên giữ toàn bộ chạy suốt neo vào cột
+                picked_cont_bot = None
+                if (not is_top_f) and m_sup_pos > 1e-3:
+                    for d_cand in BEAM_COL_DIAMETERS:
+                        if d_cand < 14:
+                            continue
+                        a1_c = get_rebar_area_mm2(d_cand)
+                        for n_cand in (2, 3, 4, 5, 6):
+                            as_c = round(n_cand * a1_c, 1)
+                            if as_c >= as_req_comb - 1e-6:
+                                in_l1_c = _fits_single_layer(n_cand, d_cand, 0, 0, b_mm, is_top=False)
+                                if (not in_l1_c) and n_cand < 4:
+                                    continue
+                                picked_cont_bot = (n_cand, d_cand, 0, 0, as_c, f"{n_cand}Ø{d_cand}", in_l1_c)
+                                break
+                        if picked_cont_bot is not None:
+                            break
+                if picked_cont_bot is not None:
+                    n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = picked_cont_bot
+                else:
+                    n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req_comb, b_mm, is_top_f)
                 sec_obj.main_count = n_m
                 sec_obj.main_diam_mm = d_m
                 sec_obj.add_count = n_a

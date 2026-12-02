@@ -409,7 +409,7 @@ def _render_column_design_tab() -> None:
         ):
             from core.loads.seismic_load import evaluate_capacity_design_dcm
 
-            dcm_res = evaluate_capacity_design_dcm(info, results.beam_results or [], results.column_results or [])
+            dcm_res = evaluate_capacity_design_dcm(info, results.beam_results or [], results.column_results or [], full_res=full_res)
             d1, d2, d3 = st.columns(3)
             d1.metric(
                 "Tỷ số nén cột max ν_d = N/(Rb·b·h)",

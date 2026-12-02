@@ -677,10 +677,13 @@ def _render_beam_design_tab() -> None:
             )
 
         # --- KIỂM TRA TTGH2: KHE NỨT a_crc & ĐỘ VÕNG DÀI HẠN f (TCVN 5574:2018 & TCVN 2737:2023) ---
+        from config.load_standards import IMPORTANCE_FACTORS as _IMP_F_BM
+        _gn_bm_sls = float(_IMP_F_BM.get(getattr(info, "importance_class", ""), 1.0))
         sls_b = check_beam_sls_tcvn5574(
             sel_b,
             concrete_grade=info.materials.concrete_grade,
             main_rebar_grade=info.materials.main_rebar_grade,
+            gamma_n=_gn_bm_sls,
         )
         with st.expander(
             f"🔍 Kiểm tra TTGH2 (Nứt a_crc & Võng dài hạn f) — {sel_b['beam_id']}: {sls_b['status_label']} "
@@ -709,7 +712,7 @@ def _render_beam_design_tab() -> None:
             if st.checkbox(f"📋 Quét kiểm tra Nứt & Võng cho toàn bộ {len(shown_beams)} dầm đang lọc", value=False, key=f"p4_bm_sls_all_{ver}", help="Chạy kiểm tra bề rộng vết nứt a_crc và độ võng dài hạn TTGH2 (TCVN 5574:2018) cho toàn bộ dầm đang lọc."):
                 all_sls_rows = []
                 for br in shown_beams:
-                    sr = check_beam_sls_tcvn5574(br, info.materials.concrete_grade, info.materials.main_rebar_grade)
+                    sr = check_beam_sls_tcvn5574(br, info.materials.concrete_grade, info.materials.main_rebar_grade, gamma_n=_gn_bm_sls)
                     all_sls_rows.append(
                         {
                             "🤖 Dầm": sr["beam_id"],

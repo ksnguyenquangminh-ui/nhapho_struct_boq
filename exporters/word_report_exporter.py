@@ -197,6 +197,7 @@ def export_report_to_word_bytes(
         full_res=building_analysis,
         stale_parts=[],
         finishing_layers=effective_layers,
+        boq_settings=boq_settings,
     )
     _add_paragraph(
         doc,

@@ -278,16 +278,7 @@ def design_staircase(
     dt, st_sp, lbl_top, ok_top = _select_stair_rebar(M_sup, h0_mm, conc.Rb, r_slab.Rs, alpha_r)
     dist_lbl = "Ø8a150 (đai kín bậc)" if stype == "ban_gap_khuc" else "Ø8a200"
 
-    # 4. Kiểm tra độ võng bản thang (Phụ lục G - TCVN 2737:2023)
-    I0 = 1000.0 * (eff_waist ** 3) / 12.0
-    B_eff = 0.35 * conc.Eb * I0
-    L_mm = calc_span_m * 1000.0
-    f_est = round(defl_k * q_eq_std * (L_mm ** 4) / B_eff, 2)
-    allow_lim = DEFLECTION_LIMITS["san_dam_L_6m"] if calc_span_m > 3.0 else DEFLECTION_LIMITS["san_dam_L_3m"]
-    f_allow = round(L_mm * allow_lim, 2)
-    defl_ok = f_est <= f_allow
-
-    # 4b. Kiểm tra bề rộng khe nứt bản thang (TCVN 5574:2018 §8.2.2)
+    # 4. Kiểm tra bề rộng khe nứt (§8.2.2) & độ võng bản thang theo độ cứng hiệu dụng §8.2.3 (TCVN 5574:2018)
     from core.design.advanced_tcvn_checks import check_stair_crack_tcvn5574
 
     gf_st = max(1.05, q_eq_des / max(q_eq_std, 0.5))
@@ -307,6 +298,22 @@ def design_staircase(
         a_cov_mm=float(MIN_CONCRETE_COVER_MM["slab"] + 6),
     )
     crack_ok = bool(st_crack["crack_ok"])
+
+    I0 = 1000.0 * (eff_waist ** 3) / 12.0
+    _st_zones = st_crack.get("zones") or {}
+    _d_st_mid = float((_st_zones.get("Nhịp bản thang") or {}).get("D_eff_Nmm2", 0.0) or 0.0)
+    _d_st_sup = float((_st_zones.get("Gối bản thang") or {}).get("D_eff_Nmm2", 0.0) or 0.0)
+    if _d_st_mid > 1e6 and _d_st_sup > 1e6:
+        B_eff = min(_d_st_mid, 0.65 * _d_st_mid + 0.35 * _d_st_sup)
+    elif _d_st_mid > 1e6:
+        B_eff = _d_st_mid
+    else:
+        B_eff = 0.35 * conc.Eb * I0
+    L_mm = calc_span_m * 1000.0
+    f_est = round(defl_k * q_eq_std * (L_mm ** 4) / B_eff, 2)
+    allow_lim = DEFLECTION_LIMITS["san_dam_L_6m"] if calc_span_m > 3.0 else DEFLECTION_LIMITS["san_dam_L_3m"]
+    f_allow = round(L_mm * allow_lim, 2)
+    defl_ok = f_est <= f_allow
 
     # 5. Thiết kế Dầm chiếu nghỉ (nếu dạng thang có chiếu nghỉ)
     if has_dcn:

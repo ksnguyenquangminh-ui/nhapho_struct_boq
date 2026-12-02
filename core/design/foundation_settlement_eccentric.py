@@ -442,9 +442,14 @@ def design_eccentric_footing_and_strap_beam(
         footing_with_strap_ok = p_with_strap <= R0_allow + 1e-3
         with_strap_desc = f"Áp lực đáy đều p_tc = {p_with_strap:.1f} kPa / R₀ = {R0_allow:.1f} kPa"
 
-    # Kiểm tra ổn định chống nhổ cột trong (nếu truyền N_min cột trong)
-    n_in_check = float(inner_col_N_min_kN) if inner_col_N_min_kN is not None else max(N_std * 0.85, 80.0)
-    uplift_ok = n_in_check >= 1.2 * dN_inner_des
+    # Kiểm tra ổn định chống nhổ cột trong (đồng nhất trạng thái giới hạn: ULS khi truyền N_min_ULS, SLS khi suy từ N_std)
+    dN_inner_std = round(R_A_std - N_std, 1)
+    if inner_col_N_min_kN is not None:
+        n_in_check = float(inner_col_N_min_kN)
+        uplift_ok = n_in_check >= 1.2 * dN_inner_des
+    else:
+        n_in_check = max(N_std * 0.85, 80.0)
+        uplift_ok = n_in_check >= 1.2 * dN_inner_std
 
     # Nội lực & Thiết kế cốt thép Đà kiềng gánh lệch tâm (TCVN 5574:2018)
     g_self_des = round(1.1 * (b_sb / 1000.0) * (h_sb / 1000.0) * 25.0, 2)

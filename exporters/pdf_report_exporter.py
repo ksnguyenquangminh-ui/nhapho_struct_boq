@@ -306,11 +306,14 @@ def _safe_qa_report(
     full_res=None,
     finishing_layers=None,
     qa_report: Optional[Dict[str, Any]] = None,
+    boq_settings=None,
 ) -> Dict[str, Any]:
     if qa_report is not None:
         return qa_report
     layers = finishing_layers if finishing_layers is not None else get_default_finishing_layers()
-    return evaluate_project_qa_qc(info=info, results=results, full_res=full_res, stale_parts=[], finishing_layers=layers)
+    return evaluate_project_qa_qc(
+        info=info, results=results, full_res=full_res, stale_parts=[], finishing_layers=layers, boq_settings=boq_settings
+    )
 
 
 def export_qa_qc_onepage_pdf_bytes(
@@ -320,9 +323,12 @@ def export_qa_qc_onepage_pdf_bytes(
     boq_report: Optional[BOQReport] = None,
     building_analysis=None,
     finishing_layers=None,
+    boq_settings=None,
 ) -> bytes:
     """Xuất Phiếu Thẩm tra Nhanh 1 Trang (A4 PDF) gửi khách hàng & thẩm tra xem trực tiếp trên điện thoại."""
-    qa = _safe_qa_report(info, results, full_res=building_analysis, finishing_layers=finishing_layers, qa_report=qa_report)
+    qa = _safe_qa_report(
+        info, results, full_res=building_analysis, finishing_layers=finishing_layers, qa_report=qa_report, boq_settings=boq_settings
+    )
     pdf = _PdfDocBuilder("PHIẾU THẨM TRA NHANH KẾT CẤU (QA/QC — 8 TIÊU CHÍ TCVN)", info.project_name)
     grade = resolve_effective_building_grade(info)
 

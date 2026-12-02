@@ -198,6 +198,7 @@ def render() -> None:
         full_res=st.session_state.get("building_analysis"),
         stale_parts=stale_parts,
         finishing_layers=layers,
+        boq_settings=boq_cfg,
     )
     st.subheader("🛡️ Phiếu Thẩm tra Nhanh 1 Trang (QA/QC Gatekeeper — 8 tiêu chí TCVN)")
     if qa_rep["ready_for_submission"] and qa_rep["warn_count"] == 0:
