@@ -127,16 +127,30 @@ def evaluate_project_qa_qc(
         dy = float(getattr(full_res, "max_drift_y_mm", 0.0) or 0.0)
         dx_ok = bool(getattr(full_res, "drift_x_ok", dx <= lim + 1e-4))
         dy_ok = bool(getattr(full_res, "drift_y_ok", dy <= lim + 1e-4))
-        dr_ok = dx_ok and dy_ok
+        eq_sm = getattr(full_res, "seismic_summary", None) or {}
+        has_eq_qc = bool(getattr(full_res, "include_seismic", False) and eq_sm.get("enabled"))
+        eq_dr_ok = bool(eq_sm.get("drift_ok", True)) if has_eq_qc else True
+        eq_pd_ok = bool(eq_sm.get("pdelta_ok", True)) if has_eq_qc else True
+        dr_ok = dx_ok and dy_ok and eq_dr_ok and eq_pd_ok
+        eq_detail_s = (
+            f" | Động đất: max d_r·ν/h={float(eq_sm.get('max_dr_nu_ratio', 0.0)):.4f}/{float(eq_sm.get('limit_ratio', 0.005)):.4f}, "
+            f"θ_PΔ={float(eq_sm.get('max_theta', 0.0)):.3f}"
+            if has_eq_qc
+            else ""
+        )
         checks.append(
             {
                 "code": "QC-03",
-                "criterion": "Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (hᵢ/300)",
+                "criterion": (
+                    "Chuyển vị ngang (H/500, hᵢ/300) & Động đất (d_r·ν, P-Δ)"
+                    if has_eq_qc
+                    else "Chuyển vị ngang đỉnh (H/500) & Độ lệch tầng (hᵢ/300)"
+                ),
                 "status": "PASS" if dr_ok else "FAIL",
                 "status_label": "✅ ĐẠT" if dr_ok else "❌ VƯỢT GIỚI HẠN",
-                "detail": f"Δ_X = {dx:.2f} mm, Δ_Y = {dy:.2f} mm / [H/500] = {lim:.2f} mm (kiểm tra cả hᵢ/300)",
+                "detail": f"Δ_X = {dx:.2f} mm, Δ_Y = {dy:.2f} mm / [H/500] = {lim:.2f} mm (kiểm tra cả hᵢ/300){eq_detail_s}",
                 "action_hint": (
-                    "Độ cứng ngang đạt TCVN 2737:2023."
+                    "Độ cứng ngang đạt TCVN 2737:2023" + (" & TCVN 9386:2012." if has_eq_qc else ".")
                     if dr_ok
                     else "Tăng tiết diện cột/dầm khung theo phương yếu ở Bước 1 rồi giải lại FEM."
                 ),

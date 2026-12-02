@@ -421,6 +421,20 @@ def export_report_to_pdf_bytes(
                 f"Chuyển vị ngang đỉnh: Δx = {float(getattr(building_analysis, 'max_drift_x_mm', 0.0)):.2f} mm, "
                 f"Δy = {float(getattr(building_analysis, 'max_drift_y_mm', 0.0)):.2f} mm (Giới hạn H/500 = {float(getattr(building_analysis, 'drift_limit_mm', 0.0)):.2f} mm).",
             )
+            _eq_sm_p = getattr(building_analysis, "seismic_summary", None) or {}
+            _mod_p = getattr(building_analysis, "modal_analysis", None) or {}
+            if getattr(building_analysis, "include_seismic", False) and _eq_sm_p.get("enabled"):
+                _mod_s = (
+                    f" | Modal 3D: T₁={float(_mod_p.get('T1_s', 0.0)):.3f}s, T₂={float(_mod_p.get('T2_s', 0.0)):.3f}s, T₃={float(_mod_p.get('T3_s', 0.0)):.3f}s"
+                    if _mod_p.get("ok")
+                    else ""
+                )
+                pdf.add_paragraph(
+                    f"Động đất TCVN 9386:2012: F_bX = {float(_eq_sm_p.get('Fb_X_kN', 0.0)):,.1f} kN, F_bY = {float(_eq_sm_p.get('Fb_Y_kN', 0.0)):,.1f} kN "
+                    f"(q = {float(_eq_sm_p.get('q_factor', 3.0)):.2f}){_mod_s} | "
+                    f"Lệch tầng d_r·ν/h = {float(_eq_sm_p.get('max_dr_nu_ratio', 0.0)):.4f}/{float(_eq_sm_p.get('limit_ratio', 0.005)):.4f}, "
+                    f"P-Δ θ = {float(_eq_sm_p.get('max_theta', 0.0)):.4f} → {'ĐẠT' if (_eq_sm_p.get('drift_ok', True) and _eq_sm_p.get('pdelta_ok', True)) else 'CẦN KIỂM TRA'}.",
+                )
         if _is_3d_pdf and building_analysis is not None and getattr(building_analysis, "space_frame_model", None):
             try:
                 from core.analysis.space_frame_audit_report import (

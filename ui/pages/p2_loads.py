@@ -83,6 +83,7 @@ from ui.components.p2_slab_wall_tabs import (  # noqa: F401
     _render_slab_loads_fragment,
     _render_walls_fragment,
 )
+from ui.components.p2_seismic_tab import _render_seismic_fragment
 from ui.components.p2_transfer_wind_tabs import (  # noqa: F401
     _render_importance_guide,
     _render_load_transfer_fragment,
@@ -154,7 +155,9 @@ def render() -> None:
                 "wind_gust_factor": full_p2["wind_gust_factor"],
                 "wind_parapet_height_m": full_p2["wind_parapet_height_m"],
                 "wind_side_exposure": full_p2["wind_side_exposure"],
+                "wind_neighbor_height_m": full_p2.get("wind_neighbor_height_m", 0.0),
             },
+            "seismic": full_p2.get("seismic", {}),
             "transfer": full_p2,
         }
 
@@ -163,7 +166,7 @@ def render() -> None:
     _wf_p2.setdefault("active_p2_subtab", "slab")
     _pre_full_payload = build_step2_payload(info, layers)
     _pre_sub_payloads = _build_p2_sub_payloads(_pre_full_payload)
-    for _chk_sid in ("slab", "wall", "wind"):
+    for _chk_sid in ("slab", "wall", "wind", "seismic"):
         evaluate_node_status(f"step2_{_chk_sid}", _pre_sub_payloads[_chk_sid])
     evaluate_node_status("step2", _pre_full_payload)
 
@@ -171,10 +174,11 @@ def render() -> None:
         _wf_p2["active_p2_subtab"] = "slab"
 
     _p2_sub_icons = {
-        "slab": "📐 Tải Sàn, Preset & Tải đặc biệt",
-        "wall": "🧱 Tải Tường (Dầm & Sàn)",
-        "wind": "💨 Tải Gió (TCVN 2737:2023)",
-        "transfer": "🔀 Sơ đồ Truyền tải (Sàn → Móng)",
+        "slab": "📐 Tải Sàn & Đặc biệt",
+        "wall": "🧱 Tải Tường",
+        "wind": "💨 Tải Gió (2737)",
+        "seismic": "🌊 Động đất (9386)",
+        "transfer": "🔀 Sơ đồ Truyền tải",
     }
 
     def _cb_set_p2_subtab(_target_sid: str) -> None:
@@ -221,6 +225,8 @@ def render() -> None:
         _render_walls_fragment(info, ver)
     elif active_p2_sub == "wind":
         _render_wind_fragment(info, ver, layers)
+    elif active_p2_sub == "seismic":
+        _render_seismic_fragment(info, ver, layers)
     else:
         _render_load_transfer_fragment(info, ver, layers)
 
@@ -257,11 +263,19 @@ def render() -> None:
             ),
             "wind": (
                 "Xác nhận Tải Gió",
-                "Tiếp tục: 4. Sơ đồ Truyền tải",
+                "Tiếp tục: 4. Động đất",
                 "◀ Quay lại: 2. Tải Tường",
                 "wall",
-                "transfer",
+                "seismic",
                 "⚠️ <b>Thông số Tải Gió (TCVN 2737:2023) vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Gió»</b> trước khi chuyển tiếp.",
+            ),
+            "seismic": (
+                "Xác nhận Tải Động đất",
+                "Tiếp tục: 5. Sơ đồ Truyền tải",
+                "◀ Quay lại: 3. Tải Gió",
+                "wind",
+                "transfer",
+                "⚠️ <b>Thông số Tải Động đất (TCVN 9386:2012) vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Động đất»</b> trước khi chuyển tiếp.",
             ),
         }
         _conf_lbl, _next_lbl, _prev_lbl, _prev_sid, _next_sid, _dirty_msg = _p2_sub_meta[active_p2_sub]
@@ -337,11 +351,11 @@ def render() -> None:
         _c2f_prev, _c2f_conf, _c2f_next = st.columns([1.0, 1.35, 1.0], gap="small")
         with _c2f_prev:
             st.button(
-                "◀ Quay lại: 3. Tải Gió",
+                "◀ Quay lại: 4. Động đất",
                 key=f"p2_nav_prev_transfer_{ver}",
                 width="stretch",
                 on_click=_cb_set_p2_subtab,
-                args=("wind",),
+                args=("seismic",),
             )
         with _c2f_conf:
             st.markdown(

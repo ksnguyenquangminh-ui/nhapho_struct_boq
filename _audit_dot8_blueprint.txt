@@ -1,0 +1,1288 @@
+================================================================================
+SECTION 1: REFERENCES TO STEP2_SUBTABS / step2_wind / include_wind IN tests/
+================================================================================
+  test_audit_batch1_core_physics.py (4):
+    L17: res2d_0 = analyze_full_building(info_no_pc, include_wind=False)
+    L18: res3d_0 = analyze_full_building_3d(info_no_pc, res2d_ref=res2d_0, include_wind=False)
+    L40: res2d_1 = analyze_full_building(info_pc, include_wind=False)
+    L41: res3d_1 = analyze_full_building_3d(info_pc, res2d_ref=res2d_1, include_wind=False)
+  test_audit_batch2_fem_physics.py (10):
+    L22: res2d = analyze_full_building(info_bm, include_wind=True)
+    L23: res3d = analyze_full_building_3d(info_bm, res2d_ref=res2d, include_wind=True, rigid_diaphragm=True)
+    L44: res2d_no = analyze_full_building(info_no, include_wind=True)
+    L45: res3d_no = analyze_full_building_3d(info_no, res2d_ref=res2d_no, include_wind=True, rigid_diaphragm=True)
+    L60: res2d_fr = analyze_full_building(info_fr, include_wind=True)
+    L61: res3d_fr = analyze_full_building_3d(info_fr, res2d_ref=res2d_fr, include_wind=True, rigid_diaphragm=True)
+    L72: res2d_wl = analyze_full_building(info_wl, include_wind=True)
+    L73: res3d_wl = analyze_full_building_3d(info_wl, res2d_ref=res2d_wl, include_wind=True, rigid_diaphragm=True)
+    L99: res2d = analyze_full_building(info, include_wind=True)
+    L100: res3d = analyze_full_building_3d(info, res2d_ref=res2d, include_wind=True)
+  test_audit_batch4_elevation_and_labels.py (2):
+    L81: res2d = analyze_full_building(info, include_wind=False)
+    L82: res3d = analyze_full_building_3d(info, res2d_ref=res2d, include_wind=False)
+  test_audit_batch5_exporters_and_perf.py (2):
+    L69: res2d = analyze_full_building(info, include_wind=False)
+    L70: res3d = analyze_full_building_3d(info, res2d_ref=res2d, include_wind=False)
+  test_dot6_3d_audit_memo.py (4):
+    L42: res2d = analyze_full_building(info, layers, include_wind=True, use_wall_layout=True)
+    L44: info, layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=res2d
+    L87: res2d = analyze_full_building(info, layers, include_wind=True, use_wall_layout=True)
+    L89: info, layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=res2d
+  test_dot6_tcvn_3d_audit.py (4):
+    L28: res2d = analyze_full_building(info, layers, include_wind=True, use_wall_layout=True)
+    L30: info, layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=res2d
+    L65: res2d = analyze_full_building(info, layers, include_wind=True, use_wall_layout=True)
+    L67: info, layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=res2d
+  test_dot7_audit_and_tcvn_fixes.py (4):
+    L40: res2d = analyze_full_building(info, layers, include_wind=True, use_wall_layout=True)
+    L41: res3d = analyze_full_building_3d(info, layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=
+    L69: res2d = analyze_full_building(info, layers, include_wind=True, use_wall_layout=True)
+    L70: res3d = analyze_full_building_3d(info, layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=
+  test_full_engine_audit_v2.py (2):
+    L39: from core.loads.load_combinations import get_standard_combinations
+    L42: std_codes = {c.code for c in get_standard_combinations(1.0)}
+  test_full_system_sync_and_cad_drawings.py (1):
+    L55: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_neck_fem_integration.py (1):
+    L23: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_p23_transfer_beam_module.py (3):
+    L78: fem_base = analyze_full_building(info_base, include_wind=False)
+    L79: fem_pc = analyze_full_building(info_pc, include_wind=False)
+    L94: fem = analyze_full_building(info, include_wind=False)
+  test_p3_space_frame_3d_and_compare.py (2):
+    L99: res2d = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L100: res3d = analyze_full_building_3d(info, include_wind=True, use_wall_layout=True, rigid_diaphragm=True, res2d_ref=res2d)
+  test_p3_space_frame_3d_visuals.py (2):
+    L27: res3d = analyze_full_building_3d(info, finishing_layers=layers, include_wind=True, use_wall_layout=True, rigid_diaphragm
+    L68: info, finishing_layers=layers, include_wind=True, use_wall_layout=True, rigid_diaphragm=True
+  test_p40_tcvn_formula_audit.py (1):
+    L189: bundle = analyze_townhouse_frame(info, FrameBuildConfig(direction="X", axis_index=0, include_wind=True))
+  test_p4_substructure_ecc_upgrade.py (1):
+    L91: for nid in ("step2_slab", "step2_wall", "step2_wind", "step2", "step3", "step4"):
+  test_phase2_wind_drift.py (2):
+    L51: res_ind = analyze_full_building(info, include_wind=True)
+    L63: res_sh = analyze_full_building(info, include_wind=True)
+  test_phase3_exporters_sync.py (1):
+    L40: full_res = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_phase4_substructure_qaqc.py (2):
+    L34: full_res = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L83: full_res = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_phase5_step3_fem_sync.py (4):
+    L37: res_base = analyze_full_building(info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
+    L53: res_loaded = analyze_full_building(info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
+    L73: payload_v1 = {"model_sig": "abc123", "include_wind": True, "use_wall_layout": True}
+    L81: payload_v2 = {"model_sig": "abc123", "include_wind": False, "use_wall_layout": True}
+  test_stage23_basement_elevator_integration.py (3):
+    L74: res2d = analyze_full_building(info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
+    L75: res3d = analyze_full_building_3d(info, finishing_layers=layers, include_wind=True, use_wall_layout=True, rigid_diaphragm
+    L118: res3d_on = analyze_full_building_3d(info_on, finishing_layers=layers, include_wind=False, use_wall_layout=True)
+  test_step2_audit_fixes.py (2):
+    L57: full_on = analyze_full_building(info_on, include_wind=True, use_wall_layout=True)
+    L66: def test_step2_wind_includes_parapet_in_total_h_and_exposes_kh():
+  test_sync_level1_foundation_tiebeam.py (1):
+    L64: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_tie_beam_separation_and_3d.py (1):
+    L54: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_upgrade_4waves.py (1):
+    L186: full_res = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+  test_v2_upgrade.py (9):
+    L49: info_heavy, FrameBuildConfig(direction="X", axis_index=1, include_wind=False)
+    L52: info_empty, FrameBuildConfig(direction="X", axis_index=1, include_wind=False)
+    L876: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L1113: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L1130: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L1148: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L1177: full = analyze_full_building(info, include_wind=True, use_wall_layout=True)
+    L1301: assert "get_standard_combinations" not in src_p2
+    L1320: FrameBuildConfig(direction="Y", axis_index=0, include_wind=True, use_wall_layout=True),
+  test_v3_pro_suite.py (2):
+    L58: full_res = analyze_full_building(info=info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
+    L531: full_res = analyze_full_building(info=info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
+  test_wind_toggle_and_unit_prices.py (5):
+    L24: from core.loads.load_combinations import WIND_COMBO_CODES, get_standard_combinations
+    L29: def test_get_standard_combinations_excludes_wind_when_disabled():
+    L30: c_on = get_standard_combinations(1.0, include_live_patterns=True, include_wind=True)
+    L31: c_off = get_standard_combinations(1.0, include_live_patterns=True, include_wind=False)
+    L51: full_no_wind = analyze_full_building(info=info, include_wind=False, use_wall_layout=True)
+
+================================================================================
+FILE: ui/pages/p2_loads.py [L215-384] p2_loads render routing & commit
+================================================================================
+ 215: 
+ 216:     active_p2_sub = str(_wf_p2["active_p2_subtab"])
+ 217: 
+ 218:     if active_p2_sub == "slab":
+ 219:         _render_slab_loads_fragment(info, ver, layers)
+ 220:     elif active_p2_sub == "wall":
+ 221:         _render_walls_fragment(info, ver)
+ 222:     elif active_p2_sub == "wind":
+ 223:         _render_wind_fragment(info, ver, layers)
+ 224:     else:
+ 225:         _render_load_transfer_fragment(info, ver, layers)
+ 226: 
+ 227:     # Tính lại payload sau khi render widget của tab đang mở để dirty-check chính xác tức thì
+ 228:     _p2_payload = build_step2_payload(info, layers)
+ 229:     _p2_sub_payloads = _build_p2_sub_payloads(_p2_payload)
+ 230: 
+ 231:     def _switch_p2_subtab(target_sid: str) -> None:
+ 232:         _wf_p2["active_p2_subtab"] = target_sid
+ 233:         request_scroll_to_top()
+ 234:         try:
+ 235:             st.rerun(scope="app")
+ 236:         except TypeError:
+ 237:             st.rerun()
+ 238: 
+ 239:     st.markdown("---")
+ 240:     if active_p2_sub != "transfer":
+ 241:         _p2_sub_meta = {
+ 242:             "slab": (
+ 243:                 "Xác nhận Tải Sàn & Đặc biệt",
+ 244:                 "Tiếp tục: 2. Tải Tường",
+ 245:                 "◀ Quay lại: 1. Thông Số",
+ 246:                 None,
+ 247:                 "wall",
+ 248:                 "⚠️ <b>Thông số Tải Sàn / Preset / Tải đặc biệt vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Sàn & Đặc biệt»</b> trước khi chuyển tiếp.",
+ 249:             ),
+ 250:             "wall": (
+ 251:                 "Xác nhận Tải Tường",
+ 252:                 "Tiếp tục: 3. Tải Gió",
+ 253:                 "◀ Quay lại: 1. Tải Sàn",
+ 254:                 "slab",
+ 255:                 "wind",
+ 256:                 "⚠️ <b>Thông số Tải Tường vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Tường»</b> trước khi chuyển tiếp.",
+ 257:             ),
+ 258:             "wind": (
+ 259:                 "Xác nhận Tải Gió",
+ 260:                 "Tiếp tục: 4. Sơ đồ Truyền tải",
+ 261:                 "◀ Quay lại: 2. Tải Tường",
+ 262:                 "wall",
+ 263:                 "transfer",
+ 264:                 "⚠️ <b>Thông số Tải Gió (TCVN 2737:2023) vừa thay đổi!</b> Vui lòng nhấn lại nút <b>«Xác nhận Tải Gió»</b> trước khi chuyển tiếp.",
+ 265:             ),
+ 266:         }
+ 267:         _conf_lbl, _next_lbl, _prev_lbl, _prev_sid, _next_sid, _dirty_msg = _p2_sub_meta[active_p2_sub]
+ 268:         _cur_nid = f"step2_{active_p2_sub}"
+ 269:         _cur_sub_status = evaluate_node_status(_cur_nid, _p2_sub_payloads[active_p2_sub])
+ 270:         _is_sub_conf = _cur_sub_status == "confirmed"
+ 271: 
+ 272:         if _cur_sub_status == "dirty":
+ 273:             st.markdown(f'<div class="ng-dirty-banner">{_dirty_msg}</div>', unsafe_allow_html=True)
+ 274: 
+ 275:         _c2_prev, _c2_conf, _c2_next = st.columns([1.0, 1.35, 1.0], gap="small")
+ 276:         with _c2_prev:
+ 277:             if _prev_sid is None:
+ 278:                 st.button(
+ 279:                     _prev_lbl,
+ 280:                     key=f"p2_nav_prev_{active_p2_sub}_{ver}",
+ 281:                     width="stretch",
+ 282:                     on_click=apply_workflow_navigation,
+ 283:                     args=("step1_overview_3d",),
+ 284:                 )
+ 285:             else:
+ 286:                 st.button(
+ 287:                     _prev_lbl,
+ 288:                     key=f"p2_nav_prev_{active_p2_sub}_{ver}",
+ 289:                     width="stretch",
+ 290:                     on_click=_cb_set_p2_subtab,
+ 291:                     args=(_prev_sid,),
+ 292:                 )
+ 293:         with _c2_conf:
+ 294:             st.markdown(
+ 295:                 f'<span class="{"ng-btn-green" if _is_sub_conf else "ng-btn-red"}" style="display:none"></span>',
+ 296:                 unsafe_allow_html=True,
+ 297:             )
+ 298:             if st.button(
+ 299:                 f"✓ {_conf_lbl}" if _is_sub_conf else f"● {_conf_lbl}",
+ 300:                 key=f"p2_conf_btn_{active_p2_sub}_{ver}",
+ 301:                 width="stretch",
+ 302:             ):
+ 303:                 _inv = commit_p2_subtab(active_p2_sub, _p2_sub_payloads[active_p2_sub])
+ 304:                 if _inv:
+ 305:                     _invalidate_load_caches()
+ 306:                 try:
+ 307:                     st.rerun(scope="app")
+ 308:                 except TypeError:
+ 309:                     st.rerun()
+ 310:         with _c2_next:
+ 311:             st.markdown(
+ 312:                 f'<span class="{"ng-btn-green" if _is_sub_conf else "ng-btn-red-locked"}" style="display:none"></span>',
+ 313:                 unsafe_allow_html=True,
+ 314:             )
+ 315:             st.button(
+ 316:                 f"{_next_lbl} ▶" if _is_sub_conf else f"🔒 {_next_lbl}",
+ 317:                 key=f"p2_nav_next_{active_p2_sub}_{ver}",
+ 318:                 disabled=not _is_sub_conf,
+ 319:                 width="stretch",
+ 320:                 on_click=_cb_set_p2_subtab,
+ 321:                 args=(_next_sid,),
+ 322:             )
+ 323:     else:
+ 324:         # Tab cuối (4. Sơ đồ Truyền tải): Nút Xác nhận Tải trọng & Mở khóa Bước 3 (3. Nội lực)
+ 325:         _st2_status = evaluate_node_status("step2", _p2_payload)
+ 326:         _st2_conf = _st2_status == "confirmed"
+ 327:         if _st2_status == "dirty":
+ 328:             st.markdown(
+ 329:                 '<div class="ng-dirty-banner">'
+ 330:                 "⚠️ <b>Tải trọng (Sàn, Tường, Gió hoặc Phần ngầm) vừa thay đổi!</b> "
+ 331:                 "Vui lòng nhấn lại nút <b>«Xác nhận Tải trọng & Đồng bộ sang Nội lực»</b> "
+ 332:                 "để đồng bộ dữ liệu trước khi sang Bước 3."
+ 333:                 "</div>",
+ 334:                 unsafe_allow_html=True,
+ 335:             )
+ 336: 
+ 337:         _c2f_prev, _c2f_conf, _c2f_next = st.columns([1.0, 1.35, 1.0], gap="small")
+ 338:         with _c2f_prev:
+ 339:             st.button(
+ 340:                 "◀ Quay lại: 3. Tải Gió",
+ 341:                 key=f"p2_nav_prev_transfer_{ver}",
+ 342:                 width="stretch",
+ 343:                 on_click=_cb_set_p2_subtab,
+ 344:                 args=("wind",),
+ 345:             )
+ 346:         with _c2f_conf:
+ 347:             st.markdown(
+ 348:                 f'<span class="{"ng-btn-green" if _st2_conf else "ng-btn-red"}" style="display:none"></span>',
+ 349:                 unsafe_allow_html=True,
+ 350:             )
+ 351:             _lbl2 = "Xác nhận Tải trọng & Đồng bộ sang Nội lực"
+ 352:             if st.button(
+ 353:                 f"✓ {_lbl2}" if _st2_conf else f"● {_lbl2}",
+ 354:                 key=f"confirm_btn_step2_{ver}",
+ 355:                 width="stretch",
+ 356:             ):
+ 357:                 def _on_step2_confirmed() -> None:
+ 358:                     _get_cached_load_transfer_report(info, layers)
+ 359: 
+ 360:                 _inv2 = commit_node(
+ 361:                     node_id="step2",
+ 362:                     current_payload=_p2_payload,
+ 363:                     on_sync=_on_step2_confirmed,
+ 364:                     invalidate_downstream=True,
+ 365:                 )
+ 366:                 if _inv2:
+ 367:                     _invalidate_load_caches()
+ 368:                 try:
+ 369:                     st.rerun(scope="app")
+ 370:                 except TypeError:
+ 371:                     st.rerun()
+ 372:         with _c2f_next:
+ 373:             st.markdown(
+ 374:                 f'<span class="{"ng-btn-green" if _st2_conf else "ng-btn-red-locked"}" style="display:none"></span>',
+ 375:                 unsafe_allow_html=True,
+ 376:             )
+ 377:             st.button(
+ 378:                 "Tiếp tục: 3. Nội lực ▶" if _st2_conf else "🔒 Tiếp tục: 3. Nội lực",
+ 379:                 key=f"nav_next_step2_{ver}",
+ 380:                 disabled=not _st2_conf,
+ 381:                 width="stretch",
+ 382:                 on_click=apply_workflow_navigation,
+ 383:                 args=("step3",),
+ 384:             )
+
+================================================================================
+FILE: ui/components/p2_ground_loads.py [L850-946] build_step2_payload
+================================================================================
+ 850:         fig_gw = _plot_ground_walls_plan_2d(info, segs, w_cfgs, st.session_state[hl_key], dark_bg=dark_bg, height=500)
+ 851:         st.plotly_chart(fig_gw, width="stretch", key=f"p2_gw_plot_{ver}_{wrev}", config=plotly_cfg)
+ 852: 
+ 853:         len_200 = sum(s["length_m"] for s in segs if int(w_cfgs[s["seg_key"]]["thickness_mm"]) >= 200)
+ 854:         len_100 = sum(s["length_m"] for s in segs if 0 < int(w_cfgs[s["seg_key"]]["thickness_mm"]) < 200)
+ 855:         st.caption(
+ 856:             f"🤖 **Tổng tường Tầng 1 trên ĐK/GM:** Tường ≥200mm: **{len_200:.1f} m** • Tường 100–150mm: **{len_100:.1f} m**."
+ 857:         )
+ 858: 
+ 859: 
+ 860: def build_step2_payload(info: ProjectInfo, layers: List[SlabLayer]) -> Dict[str, Any]:
+ 861:     """Tạo payload ổn định cho Dirty Check SHA-256 của node 'step2'."""
+ 862:     gcfg = get_or_sync_ground_slab(info)
+ 863:     gwalls = get_or_sync_ground_wall_configs(info)
+ 864:     resolved = resolve_substructure_for_project(info)
+ 865: 
+ 866:     return {
+ 867:         "finishing_layers": [
+ 868:             (l.name, float(l.thickness_mm), float(l.unit_weight_kN_m3), float(l.gamma_f))
+ 869:             for l in layers
+ 870:         ],
+ 871:         "finishing_presets": info.finishing_presets or {},
+ 872:         "use_live_load_reduction": bool(info.use_live_load_reduction),
+ 873:         "wind_zone": str(info.wind_zone),
+ 874:         "terrain_category": str(info.terrain_category),
+ 875:         "importance_class": str(info.importance_class),
+ 876:         "building_grade": str(getattr(info, "building_grade", "")),
+ 877:         "wind_gust_factor": float(getattr(info, "wind_gust_factor", 0.85) or 0.85),
+ 878:         "wind_parapet_height_m": float(getattr(info, "wind_parapet_height_m", 1.1) or 0.0),
+ 879:         "wind_side_exposure": str(getattr(info, "wind_side_exposure", "")),
+ 880:         "special_loads": [
+ 881:             (
+ 882:                 getattr(sp, "name", ""),
+ 883:                 getattr(sp, "story_index", 0),
+ 884:                 getattr(sp, "load_type", ""),
+ 885:                 float(getattr(sp, "value_kN", 0.0) or 0.0),
+ 886:                 float(getattr(sp, "gamma_f", 1.2) or 1.2),
+ 887:             )
+ 888:             for sp in (getattr(info, "special_loads", None) or [])
+ 889:         ],
+ 890:         "stories_loads": [
+ 891:             {
+ 892:                 "name": s.name,
+ 893:                 "usage": s.usage,
+ 894:                 "height_m": float(s.height_m),
+ 895:                 "bay_loads": {
+ 896:                     k: (
+ 897:                         v.finishing_preset,
+ 898:                         v.usage_code,
+ 899:                         float(v.qk_override_kN_m2),
+ 900:                         float(v.extra_dead_kN_m2),
+ 901:                         float(v.partition_equiv_kN_m2),
+ 902:                     )
+ 903:                     for k, v in sorted((s.bay_loads or {}).items())
+ 904:                 },
+ 905:                 "walls": [
+ 906:                     (
+ 907:                         w.segment_id,
+ 908:                         int(w.thickness_mm),
+ 909:                         round(float(w.opening_ratio), 4),
+ 910:                         str(w.brick_type),
+ 911:                         round(float(w.custom_height_m), 3),
+ 912:                     )
+ 913:                     for w in (s.walls or [])
+ 914:                 ],
+ 915:                 "slab_partition_walls": [
+ 916:                     (
+ 917:                         pw.wall_id,
+ 918:                         pw.bay_key,
+ 919:                         float(pw.length_m),
+ 920:                         float(pw.height_m),
+ 921:                         int(pw.thickness_mm),
+ 922:                         round(float(pw.opening_ratio), 4),
+ 923:                         str(pw.brick_type),
+ 924:                     )
+ 925:                     for pw in (s.slab_partition_walls or [])
+ 926:                 ],
+ 927:             }
+ 928:             for s in info.stories
+ 929:         ],
+ 930:         "ground_floor_slab": {
+ 931:             "system": gcfg.get("system"),
+ 932:             "transfer_to_foundation": bool(gcfg.get("transfer_to_foundation", True)),
+ 933:             "bay_modes": gcfg.get("bay_modes") or {},
+ 934:             "bay_thickness_mm": gcfg.get("bay_thickness_mm") or {},
+ 935:             "bay_loads": gcfg.get("bay_loads") or {},
+ 936:         },
+ 937:         "ground_walls": gwalls,
+ 938:         "substructure_summary": resolved.boq_summary(),
+ 939:         "stairwell": {
+ 940:             "enabled": bool(info.stairwell.enabled),
+ 941:             "type": str(getattr(info.stairwell, "stair_type_code", "")),
+ 942:             "dir": str(info.stairwell.span_direction),
+ 943:             "bay": (int(info.stairwell.bay_ix), int(info.stairwell.bay_iy)),
+ 944:             "waist_mm": int(info.stairwell.waist_mm),
+ 945:         },
+ 946:     }
+
+================================================================================
+FILE: core/analysis/building_analysis.py [L35-65] FullBuildingAnalysis dataclass
+================================================================================
+  35: 
+  36: 
+  37: @dataclass
+  38: class FullBuildingAnalysis:
+  39:     frame_bundles: Dict[str, FrameAnalysisBundle]       # Khóa: "Khung ngang X — Trục A", "Khung dọc Y — Trục 1"...
+  40:     all_beam_envelopes: List[BeamEnvelope]              # Toàn bộ Dầm chính + Dầm dọc + Dầm phụ (active=True)
+  41:     all_column_envelopes: List[ColumnEnvelope]          # Toàn bộ Cột duy nhất hợp nhất 2 phương X & Y
+  42:     all_support_envelopes: List[SupportReactionEnvelope]
+  43:     secondary_beam_loads: List[Dict[str, Any]] = field(default_factory=list)
+  44:     max_drift_x_mm: float = 0.0
+  45:     max_drift_y_mm: float = 0.0
+  46:     drift_limit_mm: float = 0.0
+  47:     summary_counts: Dict[str, int] = field(default_factory=dict)
+  48:     # Kiểm chứng chéo đồng bộ tổng tải chân cột giữa Tab 2 (Truyền tải) và Tab 3 (FEM)
+  49:     total_lt_base_N_des_kN: float = 0.0
+  50:     total_fem_base_N_uls1_x_kN: float = 0.0
+  51:     total_fem_base_N_uls1_y_kN: float = 0.0
+  52:     lt_vs_fem_diff_pct: float = 0.0
+  53:     all_neck_column_envelopes: List[ColumnEnvelope] = field(default_factory=list)
+  54:     all_tie_beam_envelopes: List[BeamEnvelope] = field(default_factory=list)
+  55:     foundation_neck_height_m: float = 0.0
+  56:     story_drift_x: List[StoryDriftCheck] = field(default_factory=list)
+  57:     story_drift_y: List[StoryDriftCheck] = field(default_factory=list)
+  58:     drift_x_ok: bool = True
+  59:     drift_y_ok: bool = True
+  60:     analysis_mode: str = "2D"
+  61:     space_frame_summary: Dict[str, Any] = field(default_factory=dict)
+  62:     beam_torsion_kNm: Dict[str, float] = field(default_factory=dict)
+  63:     space_frame_model: Dict[str, Any] = field(default_factory=dict)
+  64: 
+  65: 
+
+================================================================================
+FILE: core/analysis/building_analysis.py [L495-636] analyze_full_building assembly
+================================================================================
+ 495:                 cur_r.N_min_kN = min(cur_r.N_min_kN, r.N_min_kN)
+ 496:                 if cur_r.N_lt_des_kN <= 0.0 and r.N_lt_des_kN > 0.0:
+ 497:                     cur_r.N_lt_des_kN = r.N_lt_des_kN
+ 498: 
+ 499:     from models.project_model import get_effective_tie_beam_dims
+ 500:     _dk_b_eff, _dk_h_eff = get_effective_tie_beam_dims(info)
+ 501: 
+ 502:     # 1. Giải toàn bộ Khung ngang phương X (trục A, B, C...) -> Toàn bộ Dầm chính (DC-...)
+ 503:     for iy, y_lbl in enumerate(info.grid.y_labels):
+ 504:         cfg_x = FrameBuildConfig(
+ 505:             direction="X",
+ 506:             axis_index=iy,
+ 507:             slab_thickness_mm=pre.slab_h_mm,
+ 508:             beam_b_mm=pre.main_beam_b_mm,
+ 509:             beam_h_mm=pre.main_beam_h_mm,
+ 510:             col_b_mm=pre.col_b_mm,
+ 511:             col_h_mm=pre.col_h_mm,
+ 512:             include_wind=include_wind,
+ 513:             use_wall_layout=use_wall_layout,
+ 514:             use_story_sections=True,
+ 515:             tie_beam_b_mm=_dk_b_eff,
+ 516:             tie_beam_h_mm=_dk_h_eff,
+ 517:         )
+ 518:         b_x = analyze_townhouse_frame(info, cfg_x, finishing_layers=finishing_layers, lt_report=lt_report)
+ 519:         frame_bundles[f"Khung ngang X — Trục {y_lbl}"] = b_x
+ 520:         max_drift_x = max(max_drift_x, b_x.max_wind_drift_mm)
+ 521:         tot_fem_x_uls1 += _sum_frame_base_ry_uls1(b_x)
+ 522:         all_beams.extend(bm for bm in b_x.beam_envelopes if bm.active)
+ 523:         _merge_columns_and_supports(b_x, "X", f"Khung X-{y_lbl}")
+ 524: 
+ 525:     # 2. Giải toàn bộ Khung dọc phương Y (trục 1, 2...) -> Toàn bộ Dầm dọc (DD-...)
+ 526:     for ix, x_lbl in enumerate(info.grid.x_labels):
+ 527:         cfg_y = FrameBuildConfig(
+ 528:             direction="Y",
+ 529:             axis_index=ix,
+ 530:             slab_thickness_mm=pre.slab_h_mm,
+ 531:             beam_b_mm=pre.sec_beam_b_mm,
+ 532:             beam_h_mm=pre.sec_beam_h_mm,
+ 533:             col_b_mm=pre.col_b_mm,
+ 534:             col_h_mm=pre.col_h_mm,
+ 535:             include_wind=include_wind,
+ 536:             use_wall_layout=use_wall_layout,
+ 537:             use_story_sections=True,
+ 538:             tie_beam_b_mm=_dk_b_eff,
+ 539:             tie_beam_h_mm=_dk_h_eff,
+ 540:         )
+ 541:         b_y = analyze_townhouse_frame(info, cfg_y, finishing_layers=finishing_layers, lt_report=lt_report)
+ 542:         frame_bundles[f"Khung dọc Y — Trục {x_lbl}"] = b_y
+ 543:         max_drift_y = max(max_drift_y, b_y.max_wind_drift_mm)
+ 544:         tot_fem_y_uls1 += _sum_frame_base_ry_uls1(b_y)
+ 545:         all_beams.extend(bm for bm in b_y.beam_envelopes if bm.active)
+ 546:         _merge_columns_and_supports(b_y, "Y", f"Khung Y-{x_lbl}")
+ 547: 
+ 548:     # 3. Giải toàn bộ Dầm phụ (DP...) trên mặt bằng từng tầng
+ 549:     sec_loads: List[Dict[str, Any]] = []
+ 550:     for s_idx, story in enumerate(info.stories):
+ 551:         for bm in story.beams:
+ 552:             if bm.is_secondary and bm.active:
+ 553:                 env_dp, det_dp = _analyze_secondary_beam(
+ 554:                     info,
+ 555:                     story,
+ 556:                     s_idx,
+ 557:                     bm,
+ 558:                     gamma_n,
+ 559:                     finishing_layers=finishing_layers,
+ 560:                     lt_report=lt_report,
+ 561:                     use_wall_layout=use_wall_layout,
+ 562:                 )
+ 563:                 all_beams.append(env_dp)
+ 564:                 sec_loads.append(det_dp)
+ 565: 
+ 566:     story_rank = {s.name: idx for idx, s in enumerate(info.stories)}
+ 567:     type_rank = {"Dầm chính": 0, "Dầm dọc": 1, "Dầm phụ": 2}
+ 568:     all_beams.sort(key=lambda b: (story_rank.get(b.story_name, 99), type_rank.get(b.beam_type, 9), b.member_id))
+ 569: 
+ 570:     all_cols = list(col_merged.values())
+ 571:     all_cols.sort(key=lambda c: (story_rank.get(c.story_name, 99), c.axis_label))
+ 572:     all_necks = sorted(neck_merged.values(), key=lambda c: c.axis_label)
+ 573:     all_tie_beams.sort(key=lambda b: b.member_id)
+ 574:     neck_h_eff = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+ 575: 
+ 576:     all_sups = list(sup_merged.values())
+ 577:     all_sups.sort(key=lambda r: r.axis_label)
+ 578: 
+ 579:     tot_lt_des = round(lt_report.total_at_t1_cols_des_kN, 2) if lt_report is not None else 0.0
+ 580:     tot_fem_x_r = round(tot_fem_x_uls1, 2)
+ 581:     tot_fem_y_r = round(tot_fem_y_uls1, 2)
+ 582:     diff_pct = (
+ 583:         round(
+ 584:             max(abs(tot_fem_x_r - tot_lt_des), abs(tot_fem_y_r - tot_lt_des))
+ 585:             / max(tot_lt_des, 1e-6)
+ 586:             * 100.0,
+ 587:             3,
+ 588:         )
+ 589:         if tot_lt_des > 0.0
+ 590:         else 0.0
+ 591:     )
+ 592: 
+ 593:     unique_col_secs = sorted({(c.b_mm, c.h_mm) for c in all_cols})
+ 594:     counts = {
+ 595:         "n_frames_x": len(info.grid.y_labels),
+ 596:         "n_frames_y": len(info.grid.x_labels),
+ 597:         "n_main_beams": sum(1 for b in all_beams if b.beam_type == "Dầm chính"),
+ 598:         "n_long_beams": sum(1 for b in all_beams if b.beam_type == "Dầm dọc"),
+ 599:         "n_sec_beams": sum(1 for b in all_beams if b.beam_type == "Dầm phụ"),
+ 600:         "n_columns": len(all_cols),
+ 601:         "n_unique_col_sections": len(unique_col_secs),
+ 602:         "n_neck_columns": len(all_necks),
+ 603:         "n_tie_beams": len(all_tie_beams),
+ 604:     }
+ 605: 
+ 606:     x_bundles = [b for b in frame_bundles.values() if b.config.direction.upper() == "X"]
+ 607:     y_bundles = [b for b in frame_bundles.values() if b.config.direction.upper() == "Y"]
+ 608:     best_drift_x = (
+ 609:         max(x_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if x_bundles else []
+ 610:     )
+ 611:     best_drift_y = (
+ 612:         max(y_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if y_bundles else []
+ 613:     )
+ 614: 
+ 615:     return FullBuildingAnalysis(
+ 616:         frame_bundles=frame_bundles,
+ 617:         all_beam_envelopes=all_beams,
+ 618:         all_column_envelopes=all_cols,
+ 619:         all_support_envelopes=all_sups,
+ 620:         secondary_beam_loads=sec_loads,
+ 621:         max_drift_x_mm=round(max_drift_x, 2),
+ 622:         max_drift_y_mm=round(max_drift_y, 2),
+ 623:         drift_limit_mm=drift_limit,
+ 624:         summary_counts=counts,
+ 625:         total_lt_base_N_des_kN=tot_lt_des,
+ 626:         total_fem_base_N_uls1_x_kN=tot_fem_x_r,
+ 627:         total_fem_base_N_uls1_y_kN=tot_fem_y_r,
+ 628:         lt_vs_fem_diff_pct=diff_pct,
+ 629:         all_neck_column_envelopes=all_necks,
+ 630:         all_tie_beam_envelopes=all_tie_beams,
+ 631:         foundation_neck_height_m=neck_h_eff,
+ 632:         story_drift_x=best_drift_x,
+ 633:         story_drift_y=best_drift_y,
+ 634:         drift_x_ok=(round(max_drift_x, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_x),
+ 635:         drift_y_ok=(round(max_drift_y, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_y),
+ 636:     )
+
+================================================================================
+FILE: core/analysis/frame_envelopes_helper.py [L165-238] 2D combo solving loop
+================================================================================
+ 165:                         custom_area_m2=1e-5,  # Không hút tải đứng của cột khung, chỉ tham gia độ cứng uốn/cắt ngang
+ 166:                         custom_inertia_m4=_i_core_frame,
+ 167:                     )
+ 168:                 )
+ 169: 
+ 170:     # Giải toàn bộ tổ hợp TTGH1: ULS-1 -> các tổ hợp chất hoạt tải bất lợi (ULS-1a..1g*) -> ULS-2..7 (chỉ khi include_wind=True)
+ 171:     base_combos = [
+ 172:         c
+ 173:         for c in get_standard_combinations(
+ 174:             gamma_n,
+ 175:             include_live_patterns=False,
+ 176:             include_wind=bool(cfg.include_wind),
+ 177:         )
+ 178:         if c.limit_state == "TTGH1"
+ 179:     ]
+ 180:     combo_solutions: Dict[str, FrameSolution] = {}
+ 181:     combo_applied_loads: Dict[str, Dict[str, Any]] = {}
+ 182: 
+ 183:     def _solve_base_combo(combo_obj: Any) -> None:
+ 184:         f_tt = combo_obj.factors.get("TT", 0.0)
+ 185:         f_ht = combo_obj.factors.get("HT", 0.0)
+ 186:         f_wl = combo_obj.factors.get("GIO_TRAI", 0.0)
+ 187:         f_wr = combo_obj.factors.get("GIO_PHAI", 0.0)
+ 188: 
+ 189:         # Điều 5.1 TCVN 2737:2023: tĩnh tải có lợi (ULS-6/7 chống nhổ/lật) dùng 0.9 * g_k (tiêu chuẩn)
+ 190:         use_fav_dead = combo_obj.code in ("ULS-6", "ULS-7")
+ 191:         src_u_tt = udl_TT_std if use_fav_dead else udl_TT
+ 192:         src_n_tt = nodal_TT_std if use_fav_dead else nodal_TT
+ 193:         src_p_tt = pt_TT_std if use_fav_dead else pt_TT
+ 194: 
+ 195:         comb_udls = {m.id: round(f_tt * src_u_tt[m.id] + f_ht * udl_HT[m.id], 4) for m in members}
+ 196:         comb_nodal: Dict[int, Tuple[float, float, float]] = {}
+ 197:         for n in nodes:
+ 198:             fx = (
+ 199:                 f_tt * src_n_tt[n.id][0]
+ 200:                 + f_ht * nodal_HT[n.id][0]
+ 201:                 + f_wl * nodal_WIND_L[n.id][0]
+ 202:                 + f_wr * nodal_WIND_R[n.id][0]
+ 203:             )
+ 204:             fy = (
+ 205:                 f_tt * src_n_tt[n.id][1]
+ 206:                 + f_ht * nodal_HT[n.id][1]
+ 207:                 + f_wl * nodal_WIND_L[n.id][1]
+ 208:                 + f_wr * nodal_WIND_R[n.id][1]
+ 209:             )
+ 210:             mz = f_tt * src_n_tt[n.id][2] + f_ht * nodal_HT[n.id][2]
+ 211:             comb_nodal[n.id] = (fx, fy, mz)
+ 212: 
+ 213:         comb_pts = {
+ 214:             m.id: _merge_member_point_loads(src_p_tt.get(m.id, []), f_tt, pt_HT.get(m.id, []), f_ht)
+ 215:             for m in members
+ 216:             if src_p_tt.get(m.id) or pt_HT.get(m.id)
+ 217:         }
+ 218:         combo_applied_loads[combo_obj.code] = {
+ 219:             "udls": comb_udls,
+ 220:             "nodal": comb_nodal,
+ 221:             "point_loads": comb_pts,
+ 222:             "factors": dict(combo_obj.factors),
+ 223:         }
+ 224:         combo_solutions[combo_obj.code] = solve_frame_2d(
+ 225:             nodes=_solve_nodes,
+ 226:             members=_solve_members,
+ 227:             nodal_loads=comb_nodal,
+ 228:             member_udls=comb_udls,
+ 229:             combo_code=combo_obj.code,
+ 230:             member_point_loads=comb_pts,
+ 231:             nodal_springs=nodal_springs_2d or None,
+ 232:         )
+ 233: 
+ 234:     # 1) Giải ULS-1 (toàn phần) trước
+ 235:     for c_obj in base_combos:
+ 236:         if c_obj.code == "ULS-1":
+ 237:             _solve_base_combo(c_obj)
+ 238: 
+
+================================================================================
+FILE: core/analysis/frame_envelopes_helper.py [L390-480] 2D SLS wind drift & SLS-3
+================================================================================
+ 390:     wind_sls_nodal_r: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
+ 391:     for s_idx, w_row in enumerate(wind_rows):
+ 392:         fw_k = w_row.force_k_kN * wind_share_ratio
+ 393:         n_left_edge = node_grid[(s_idx + 1, 0)]
+ 394:         n_right_edge = node_grid[(s_idx + 1, len(x_coords) - 1)]
+ 395:         wind_sls_nodal_l[n_left_edge] = (fw_k, 0.0, 0.0)
+ 396:         wind_sls_nodal_r[n_right_edge] = (-fw_k, 0.0, 0.0)
+ 397:     if w_semi_bm is not None and (0, 0) in node_grid and (0, len(x_coords) - 1) in node_grid:
+ 398:         fw_k_bm = w_semi_bm.force_k_kN * wind_share_ratio
+ 399:         wind_sls_nodal_l[node_grid[(0, 0)]] = (fw_k_bm, 0.0, 0.0)
+ 400:         wind_sls_nodal_r[node_grid[(0, len(x_coords) - 1)]] = (-fw_k_bm, 0.0, 0.0)
+ 401: 
+ 402:     cracked_members = [
+ 403:         FrameMember(
+ 404:             id=m.id,
+ 405:             node_i=m.node_i,
+ 406:             node_j=m.node_j,
+ 407:             member_type=m.member_type,
+ 408:             story_name=m.story_name,
+ 409:             b_mm=m.b_mm,
+ 410:             h_mm=m.h_mm,
+ 411:             E_MPa=m.E_MPa * (0.5 if m.member_type == "beam" else 0.7),
+ 412:             udl_kN_m=m.udl_kN_m,
+ 413:             custom_area_m2=m.custom_area_m2,
+ 414:             custom_inertia_m4=m.custom_inertia_m4,
+ 415:         )
+ 416:         for m in _solve_members
+ 417:     ]
+ 418:     _springs_cracked_2d = (
+ 419:         {nid: (0.7 * sp[0], 0.7 * sp[1], 0.7 * sp[2]) for nid, sp in nodal_springs_2d.items()}
+ 420:         if nodal_springs_2d
+ 421:         else None
+ 422:     )
+ 423:     sol_drift = solve_frame_2d(
+ 424:         _solve_nodes,
+ 425:         cracked_members,
+ 426:         wind_sls_nodal_l,
+ 427:         {m.id: 0.0 for m in _solve_members},
+ 428:         "SLS-WIND",
+ 429:         nodal_springs=_springs_cracked_2d,
+ 430:     )
+ 431:     _above_g_2d = float(info.get_basement_above_ground_m()) if hasattr(info, "get_basement_above_ground_m") else 0.0
+ 432:     drift_limit_mm = round(((info.total_height_m + _above_g_2d) * 1000.0) / 500.0, 2)
+ 433: 
+ 434:     def _avg_level_ux_mm(lvl_idx: int) -> float:
+ 435:         vals = [sol_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+ 436:         return sum(vals) / max(len(vals), 1)
+ 437: 
+ 438:     story_drift_checks: List[StoryDriftCheck] = []
+ 439:     for s_idx, st_cfg in enumerate(info.stories):
+ 440:         ux_bot = _avg_level_ux_mm(s_idx)
+ 441:         ux_top = _avg_level_ux_mm(s_idx + 1)
+ 442:         dux = abs(ux_top - ux_bot)
+ 443:         h_mm = st_cfg.height_m * 1000.0
+ 444:         lim_i = round(h_mm / 300.0, 2)
+ 445:         ratio_inv = round(h_mm / dux, 0) if dux > 1e-4 else 99999.0
+ 446:         story_drift_checks.append(
+ 447:             StoryDriftCheck(
+ 448:                 story_name=st_cfg.name,
+ 449:                 elevation_m=round(y_coords[s_idx + 1], 2),
+ 450:                 story_height_m=round(st_cfg.height_m, 2),
+ 451:                 ux_top_mm=round(abs(ux_top), 3),
+ 452:                 delta_ux_mm=round(dux, 3),
+ 453:                 limit_mm=lim_i,
+ 454:                 drift_ratio_inv=ratio_inv,
+ 455:                 ok=(dux <= lim_i + 1e-4),
+ 456:             )
+ 457:         )
+ 458: 
+ 459:     # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn (chỉ khi kể đến tải gió)
+ 460:     if cfg.include_wind:
+ 461:         sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+ 462:         sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+ 463:         sol_sls3_l = solve_frame_2d(_solve_nodes, _solve_members, sls3_l_nodal, udl_TT_std, "SLS-3L", member_point_loads=pt_TT_std, nodal_springs=nodal_springs_2d or None)
+ 464:         sol_sls3_r = solve_frame_2d(_solve_nodes, _solve_members, sls3_r_nodal, udl_TT_std, "SLS-3R", member_point_loads=pt_TT_std, nodal_springs=nodal_springs_2d or None)
+ 465:     else:
+ 466:         sol_sls3_l = None
+ 467:         sol_sls3_r = None
+ 468: 
+ 469:     ref_sol = combo_solutions.get("ULS-1") or next(iter(combo_solutions.values()))
+ 470: 
+ 471:     # Bao nội lực Dầm tầng & Hệ Đà kiềng (tách riêng để không bóc trùng BOQ/BBS)
+ 472:     beam_envelopes: List[BeamEnvelope] = []
+ 473:     tie_beam_envelopes: List[BeamEnvelope] = []
+ 474:     for m in [x for x in members if x.member_type == "beam"]:
+ 475:         m_left_neg, m_right_neg, m_mid_pos, v_max = 0.0, 0.0, 0.0, 0.0
+ 476:         m_left_pos, m_right_pos = 0.0, 0.0
+ 477:         gov = "ULS-1"
+ 478:         for code, sol in combo_solutions.items():
+ 479:             mf = sol.member_forces[m.id]
+ 480:             l_neg = max(0.0, -mf.M_i_kNm)
+
+================================================================================
+FILE: core/analysis/space_frame_analysis.py [L120-175] analyze_full_building_3d signature
+================================================================================
+ 120: 
+ 121: 
+ 122: def analyze_full_building_3d(
+ 123:     info: ProjectInfo,
+ 124:     finishing_layers: List[SlabLayer] | None = None,
+ 125:     include_wind: bool = True,
+ 126:     use_wall_layout: bool = True,
+ 127:     rigid_diaphragm: bool = True,
+ 128:     res2d_ref: Optional[FullBuildingAnalysis] = None,
+ 129: ) -> FullBuildingAnalysis:
+ 130:     """
+ 131:     Phân tích toàn bộ hệ kết cấu bằng mô hình FEM Khung không gian 3D (6 bậc tự do/nút):
+ 132:     - Toàn bộ hệ cột, cổ móng, đà kiềng, dầm chính X, dầm dọc Y liên kết đồng thời trong 1 ma trận độ cứng 3D.
+ 133:     - Bảo toàn 100% tổng tải đứng công trình theo Báo cáo Truyền tải 4 cấp (Tab 2) — không đếm trùng tải nút giữa phương X & Y.
+ 134:     - Xét đồng thời uốn 2 phương (Mx, My), lực cắt 2 phương (Vx, Vy), mô-men xoắn thanh dầm (T) và xoắn tổng thể mặt bằng (Rigid Diaphragm).
+ 135:     - Trả về đúng kiểu FullBuildingAnalysis để truyền thẳng sang Bước 4 (Thiết kế Cốt thép), Bước 5 (BOQ), Bước 6 (Xuất Hồ sơ).
+ 136:     """
+ 137:     ensure_layouts_preserving_walls(info)
+ 138:     conc = get_concrete(info.materials.concrete_grade)
+ 139:     E_MPa = float(conc.Eb)
+ 140:     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+ 141: 
+ 142:     # Tái sử dụng kết quả 2D làm tham chiếu hình học/tải dầm/dầm phụ DP để tránh tính lại dư thừa
+ 143:     if res2d_ref is None:
+ 144:         res2d_ref = analyze_full_building(
+ 145:             info=info,
+ 146:             finishing_layers=finishing_layers,
+ 147:             include_wind=include_wind,
+ 148:             use_wall_layout=use_wall_layout,
+ 149:         )
+ 150: 
+ 151:     lt_report: BuildingLoadTransferReport | None = (
+ 152:         build_full_load_transfer_report(info, finishing_layers=finishing_layers)
+ 153:         if use_wall_layout
+ 154:         else None
+ 155:     )
+ 156: 
+ 157:     xs = list(info.grid.x_coords_m)
+ 158:     ys = list(info.grid.y_coords_m)
+ 159:     x_labels = list(info.grid.x_labels)
+ 160:     y_labels = list(info.grid.y_labels)
+ 161:     nx = len(xs)
+ 162:     ny = len(ys)
+ 163:     n_stories = len(info.stories)
+ 164: 
+ 165:     _bm_sf = getattr(info, "basement", None)
+ 166:     _has_bm_sf = bool(_bm_sf is not None and getattr(_bm_sf, "enabled", False))
+ 167:     _bm_story_sf = ("Bán hầm" if str(getattr(_bm_sf, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_sf else "Cổ móng"
+ 168:     if _has_bm_sf:
+ 169:         neck_h = max(1.80, round(float(getattr(_bm_sf, "clear_height_m", 2.40) or 2.40), 3))
+ 170:     else:
+ 171:         neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+ 172:     has_neck = neck_h > 1e-4
+ 173: 
+ 174:     # Cao độ từng tầng nút: level -1 (đáy cổ móng, nếu có), level 0 (cốt ±0.00), level 1..n_stories (mái)
+ 175:     level_z: Dict[int, float] = {}
+
+================================================================================
+FILE: core/analysis/space_frame_analysis.py [L1340-1413] analyze_full_building_3d return
+================================================================================
+1340:                 "description": "Gió tiêu chuẩn (+Y) — độ cứng nứt 0.5·Ib / 0.7·Ic (kiểm tra H/500)",
+1341:                 "factors": "Gió_tc (+Y): 1.00",
+1342:                 "total_Rz_kN": round(sol_sls_wy.total_base_Rz_kN, 2),
+1343:                 "total_Rx_kN": round(sol_sls_wy.total_base_Rx_kN, 2),
+1344:                 "total_Ry_kN": round(sol_sls_wy.total_base_Ry_kN, 2),
+1345:                 "max_drift_x_mm": round(sol_sls_wy.max_drift_x_mm, 2),
+1346:                 "max_drift_y_mm": round(sol_sls_wy.max_drift_y_mm, 2),
+1347:                 "eq_err_kN": round(sol_sls_wy.equilibrium_err_kN, 4),
+1348:             }
+1349:         )
+1350: 
+1351:     # Bộ trường hợp tải cơ bản 3D cho Sơ đồ Truyền tải 3D (đồng bộ 100% 1-1 với bộ giải FEM 3D)
+1352:     uls1_u, uls1_p = combo_member_loads["ULS-1"]
+1353:     uls1_n = _combine_nodal(gamma_n, gamma_n, 0.0, 0.0, std_mode=False)
+1354: 
+1355:     basic_load_cases_3d: Dict[str, Dict[str, Any]] = {
+1356:         "TT": {"label": "Tĩnh tải tính toán (TT)", "udls": dict(udl_tt), "points": dict(pt_tt), "nodal": dict(nodal_tt), "active_panels": []},
+1357:         "HT": {"label": "Hoạt tải Ô sàn toàn phần (HT)", "udls": dict(udl_ht), "points": dict(pt_ht), "nodal": dict(nodal_ht), "active_panels": list(active_panels_ht_full)},
+1358:         **live_pattern_cases,
+1359:         "ULS-1": {"label": "Tổ hợp ULS-1 (TT + HT ô sàn toàn phần)", "udls": dict(uls1_u), "points": dict(uls1_p), "nodal": dict(uls1_n), "active_panels": list(active_panels_ht_full)},
+1360:         "TT_STD": {"label": "Tĩnh tải tiêu chuẩn (TT_tc)", "udls": dict(udl_tt_std), "points": dict(pt_tt_std), "nodal": dict(nodal_tt_std), "active_panels": []},
+1361:         "HT_STD": {"label": "Hoạt tải Ô sàn tiêu chuẩn (HT_tc)", "udls": dict(udl_ht_std), "points": dict(pt_ht_std), "nodal": dict(nodal_ht_std), "active_panels": list(active_panels_ht_std)},
+1362:         "SLS-1": {"label": "Tổ hợp SLS-1 (TT_tc + HT_tc)", "udls": dict(sls1_u), "points": dict(sls1_p), "nodal": dict(sls1_n), "active_panels": list(active_panels_ht_std)},
+1363:     }
+1364:     if include_wind:
+1365:         basic_load_cases_3d["GIO_X+"] = {"label": "Gió tính toán phương +X (Hông trái → phải)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_pos), "active_panels": []}
+1366:         basic_load_cases_3d["GIO_X-"] = {"label": "Gió tính toán phương -X (Hông phải → trái)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_neg), "active_panels": []}
+1367:         basic_load_cases_3d["GIO_Y+"] = {"label": "Gió tính toán phương +Y (Mặt tiền → sau)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_pos), "active_panels": []}
+1368:         basic_load_cases_3d["GIO_Y-"] = {"label": "Gió tính toán phương -Y (Mặt sau → trước)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_neg), "active_panels": []}
+1369: 
+1370:     space_model_bundle: Dict[str, Any] = {
+1371:         "nodes": nodes,
+1372:         "members": members,
+1373:         "solve_nodes": solve_nodes,
+1374:         "solve_members": solve_members,
+1375:         "diaphragm_levels": diaph_lvls,
+1376:         "level_z": level_z,
+1377:         "rigid_diaphragm": bool(rigid_diaphragm),
+1378:         "include_wind": bool(include_wind),
+1379:         "gamma_n": gamma_n,
+1380:         "nodal_springs": dict(nodal_springs_3d),
+1381:         "basic_load_cases": basic_load_cases_3d,
+1382:         "combo_table": combo_table_rows,
+1383:         "combo_solutions": all_visual_solutions,
+1384:         "uls_combo_codes": list(combo_solutions.keys()),
+1385:         "combo_member_loads": combo_member_loads,
+1386:         "combo_nodal_loads": combo_nodal_loads,
+1387:     }
+1388: 
+1389:     return FullBuildingAnalysis(
+1390:         frame_bundles=res2d_ref.frame_bundles,
+1391:         all_beam_envelopes=all_beams_3d,
+1392:         all_column_envelopes=all_cols_3d,
+1393:         all_support_envelopes=all_sups_3d,
+1394:         secondary_beam_loads=res2d_ref.secondary_beam_loads,
+1395:         max_drift_x_mm=max_drift_x_3d,
+1396:         max_drift_y_mm=max_drift_y_3d,
+1397:         drift_limit_mm=drift_limit_mm,
+1398:         summary_counts=counts,
+1399:         total_lt_base_N_des_kN=tot_lt_des,
+1400:         total_fem_base_N_uls1_x_kN=tot_3d_uls1,
+1401:         total_fem_base_N_uls1_y_kN=tot_3d_uls1,
+1402:         lt_vs_fem_diff_pct=diff_pct,
+1403:         all_neck_column_envelopes=all_necks_3d,
+1404:         all_tie_beam_envelopes=all_tie_beams_3d,
+1405:         foundation_neck_height_m=neck_h,
+1406:         story_drift_x=story_drift_x_3d,
+1407:         story_drift_y=story_drift_y_3d,
+1408:         drift_x_ok=(max_drift_x_3d <= drift_limit_mm + 1e-4) and all(d.ok for d in story_drift_x_3d),
+1409:         drift_y_ok=(max_drift_y_3d <= drift_limit_mm + 1e-4) and all(d.ok for d in story_drift_y_3d),
+1410:         analysis_mode="3D",
+1411:         space_frame_summary=space_summary,
+1412:         beam_torsion_kNm=beam_torsion_map,
+1413:         space_frame_model=space_model_bundle,
+
+================================================================================
+FILE: ui/components/p3_space_frame_tab.py [L45-195] 3D tab header & metrics
+================================================================================
+  45: 
+  46: def render_space_frame_3d_tab(
+  47:     info: ProjectInfo,
+  48:     ver: int,
+  49:     include_wind: bool,
+  50:     use_wall_layout: bool,
+  51:     res3d: Optional[FullBuildingAnalysis],
+  52:     is_3d_synced: bool,
+  53:     on_solve_3d: Callable[[bool], None],
+  54: ) -> None:
+  55:     """Hiển thị đầy đủ Sơ đồ tính 3D, Sơ đồ truyền tải 3D, Bảng tổ hợp 3D, Biểu đồ M-Q-N-T 3D & Bảng bao 3D."""
+  56:     render_zone_header(
+  57:         "🧊 Mô hình Phần tử Hữu hạn Khung không gian 3D (6 bậc tự do/nút • TCVN 5574 & 2737)",
+  58:         "auto",
+  59:         "Liên kết đồng thời toàn bộ hệ cột, cổ móng, đà kiềng, dầm chính X & dầm dọc Y trong 1 ma trận độ cứng không gian 12×12 (có xoắn St. Venant GJ/L).",
+  60:     )
+  61: 
+  62:     c_opt, c_bg, c_info = st.columns([1.25, 0.85, 1.45])
+  63:     with c_opt:
+  64:         rigid_diaphragm = st.checkbox(
+  65:             "✍️ Bật Sàn cứng trong mặt phẳng (Master-Slave Rigid Diaphragm)",
+  66:             value=bool(getattr(info, "rigid_diaphragm_3d", True)),
+  67:             key=f"p3_3d_rigid_diaphragm_{ver}",
+  68:             help=(
+  69:                 "Mô phỏng bản sàn BTCT toàn khối có độ cứng vô cùng lớn trong mặt phẳng ngang: "
+  70:                 "liên kết các khung cùng chuyển vị và phân phối tải gió theo độ cứng thực từng trục (tương tự ETABS)."
+  71:             ),
+  72:         )
+  73:         info.rigid_diaphragm_3d = bool(rigid_diaphragm)
+  74:     with c_bg:
+  75:         dark_bg_3d = st.checkbox(
+  76:             "⬛ Nền đen CAD 3D",
+  77:             value=bool(st.session_state.get("plan_dark_bg", True)),
+  78:             key=f"p3_3d_dark_bg_{ver}", help="Chuyển nền biểu đồ khung không gian 3D giữa nền tối phong cách AutoCAD và nền sáng phục vụ in ấn."
+  79:         )
+  80:     with c_info:
+  81:         st.caption(
+  82:             "🤖 Khi bật **Sàn cứng (Rigid Diaphragm)**, tải trọng gió phân phối theo độ cứng thực từng trục khung và tự kể đến "
+  83:             "**xoắn tổng thể mặt bằng** khi bố trí cầu thang/cột không đối xứng."
+  84:         )
+  85: 
+  86:     sf_model = (getattr(res3d, "space_frame_model", None) or {}) if res3d is not None else {}
+  87: 
+  88:     # ==========================================================================
+  89:     # KHỐI 1: SƠ ĐỒ TÍNH 3D, SƠ ĐỒ TRUYỀN TẢI 3D & BẢNG TỔ HỢP 3D
+  90:     # ==========================================================================
+  91:     with st.expander("⚙️ Sơ đồ tính Khung không gian 3D, Sơ đồ Truyền tải 3D & Bảng Tổ hợp 3D", expanded=True):
+  92:         from utils.perf_cache import cached_plotly_figure, compute_info_sig
+  93: 
+  94:         _sf_info_sig = compute_info_sig(info)
+  95:         _sf_fp = {
+  96:             "info": _sf_info_sig,
+  97:             "n_nodes": len(sf_model.get("nodes") or []),
+  98:             "n_mems": len(sf_model.get("members") or []),
+  99:             "n_sols": len(sf_model.get("combo_solutions") or {}),
+ 100:             "beam_chk": round(
+ 101:                 sum(abs(float(getattr(b, "M_mid_pos_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_left_neg_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_right_neg_kNm", 0.0) or 0.0)) for b in (getattr(res3d, "all_beams", None) or [])),
+ 102:                 3,
+ 103:             )
+ 104:             if res3d is not None
+ 105:             else 0.0,
+ 106:             "rigid": bool(rigid_diaphragm),
+ 107:             "dark": bool(dark_bg_3d),
+ 108:         }
+ 109:         if sf_model and sf_model.get("basic_load_cases"):
+ 110:             sf_top_box = st.container()
+ 111:             blc_3d = sf_model["basic_load_cases"]
+ 112:             lc_keys = list(blc_3d.keys())
+ 113:             lc_labels = {k: str(v.get("label", k)) for k, v in blc_3d.items()}
+ 114:             lc_state_key = f"p3_3d_load_case_{ver}"
+ 115:             if st.session_state.get(lc_state_key) not in lc_keys:
+ 116:                 st.session_state[lc_state_key] = lc_keys[0]
+ 117: 
+ 118:             sel_lc = st.selectbox(
+ 119:                 "✍️ Chọn trường hợp tải hiển thị trên Sơ đồ Truyền tải 3D:",
+ 120:                 lc_keys,
+ 121:                 index=lc_keys.index(st.session_state[lc_state_key]),
+ 122:                 format_func=lambda k: lc_labels.get(k, k),
+ 123:                 key=lc_state_key, help="Chọn trường hợp tải cơ bản 3D (TT, HT ô sàn toàn phần/cách nhịp/bàn cờ, Gió ±X/±Y) để kiểm tra tải đặt lên mô hình 3D."
+ 124:             )
+ 125: 
+ 126:             fig_sf_geom = cached_plotly_figure(
+ 127:                 "sf3d_geom",
+ 128:                 _sf_fp,
+ 129:                 lambda: plot_space_frame_geometry_3d(info, sf_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=460),
+ 130:             )
+ 131:             fig_sf_load = cached_plotly_figure(
+ 132:                 "sf3d_load",
+ 133:                 {**_sf_fp, "lc": sel_lc},
+ 134:                 lambda: plot_space_frame_load_3d(info, sf_model, load_case=sel_lc, dark_bg=dark_bg_3d, height=460),
+ 135:             )
+ 136:             with sf_top_box:
+ 137:                 col_g3, col_l3 = st.columns(2, gap="small")
+ 138:                 with col_g3:
+ 139:                     st.plotly_chart(
+ 140:                         fig_sf_geom,
+ 141:                         width="stretch",
+ 142:                         key=f"p3_3d_geom_chart_{ver}",
+ 143:                         config=_PLOTLY_CFG,
+ 144:                     )
+ 145:                 with col_l3:
+ 146:                     st.plotly_chart(
+ 147:                         fig_sf_load,
+ 148:                         width="stretch",
+ 149:                         key=f"p3_3d_load_chart_{ver}",
+ 150:                         config=_PLOTLY_CFG,
+ 151:                     )
+ 152:         else:
+ 153:             fig_sf_pv = cached_plotly_figure(
+ 154:                 "sf3d_geom_preview",
+ 155:                 {"info": _sf_info_sig, "rigid": bool(rigid_diaphragm), "dark": bool(dark_bg_3d)},
+ 156:                 lambda: plot_space_frame_geometry_3d(
+ 157:                     info,
+ 158:                     build_preview_space_frame_geometry(info, rigid_diaphragm=bool(rigid_diaphragm)),
+ 159:                     dark_bg=dark_bg_3d,
+ 160:                     show_diaphragm=bool(rigid_diaphragm),
+ 161:                     height=440,
+ 162:                 ),
+ 163:             )
+ 164:             st.plotly_chart(
+ 165:                 fig_sf_pv,
+ 166:                 width="stretch",
+ 167:                 key=f"p3_3d_geom_preview_{ver}",
+ 168:                 config=_PLOTLY_CFG,
+ 169:             )
+ 170:             st.caption("ℹ️ Nhấn nút **🚀 Chạy phân tích Khung không gian 3D** bên dưới để hiển thị đầy đủ **Sơ đồ Truyền tải 3D**, **Bảng Tổ hợp 3D** và **Biểu đồ Nội lực M-Q-N-T 3D**.")
+ 171: 
+ 172:         # Bảng Tổ hợp Tải trọng 3D & Kiểm soát cân bằng tổng thể
+ 173:         gamma_n = IMPORTANCE_FACTORS.get(info.importance_class, 1.0)
+ 174:         render_zone_header(
+ 175:             "🔗 Bảng Tổ hợp Tải trọng & Kiểm soát Tổ hợp Nội lực Khung không gian 3D (TCVN 2737:2023)",
+ 176:             "auto",
+ 177:             f"Hệ số tầm quan trọng γn = {gamma_n} • Gió Gf = {info.wind_gf:.2f} • Tách đủ tổ hợp Gió 4 hướng (±X, ±Y) + Hoạt tải cách tầng + SLS nứt",
+ 178:         )
+ 179:         combo_rows = sf_model.get("combo_table") or []
+ 180:         if combo_rows:
+ 181:             st.dataframe(
+ 182:                 pd.DataFrame(
+ 183:                     [
+ 184:                         {
+ 185:                             "🤖 Mã tổ hợp 3D": r["code"],
+ 186:                             "🤖 TTGH": r["limit_state"],
+ 187:                             "🤖 Mô tả tổ hợp": r["description"],
+ 188:                             "🤖 Hệ số thành phần": r["factors"],
+ 189:                             "🤖 ΣRz đáy (kN)": r["total_Rz_kN"],
+ 190:                             "🤖 ΣRx / ΣRy (kN)": f"{r['total_Rx_kN']:.1f} / {r['total_Ry_kN']:.1f}",
+ 191:                             "🤖 Đỉnh Δx / Δy (mm)": f"{r['max_drift_x_mm']:.1f} / {r['max_drift_y_mm']:.1f}",
+ 192:                             "🤖 Sai số ΣF (kN)": r["eq_err_kN"],
+ 193:                         }
+ 194:                         for r in combo_rows
+ 195:                     ]
+
+================================================================================
+FILE: exporters/word_report_chapters.py [L125-205] Word Ch2 wind tables
+================================================================================
+ 125:         )
+ 126:     except Exception as exc:
+ 127:         _record_export_warning("Hình 1.1 (Mặt bằng kết cấu)", exc)
+ 128: 
+ 129:     # --- CHƯƠNG 2: TẢI TRỌNG, GIÓ 2 PHƯƠNG & SƠ ĐỒ TRUYỀN TẢI 4 CẤP ---
+ 130:     _add_chapter_heading(doc, "CHƯƠNG 2. TẢI TRỌNG TÁC DỤNG & TỔ HỢP TẢI TRỌNG (TCVN 2737:2023)")
+ 131:     wind_gf = float(info.wind_gf)
+ 132:     parapet_h = float(info.parapet_height_m)
+ 133:     wind_rows_y = calc_wind_loads_by_story(info, direction="Y", gust_factor_Gf=wind_gf, parapet_height_m=parapet_h)
+ 134:     wind_rows_x = calc_wind_loads_by_story(info, direction="X", gust_factor_Gf=wind_gf, parapet_height_m=parapet_h)
+ 135:     _add_memo_block(doc, build_load_calc_memo(info, effective_layers, wind_rows_y, "Y"))
+ 136: 
+ 137:     if info.special_loads:
+ 138:         _add_paragraph(doc, "Bảng 2.0. Danh mục tải trọng đặc biệt trên ô sàn (Bồn nước, thiết bị...):", size_pt=10.5, bold=True, space_before=4)
+ 139:         sp_rows = [
+ 140:             [
+ 141:                 sp.load_id,
+ 142:                 info.stories[sp.story_index].name if 0 <= sp.story_index < len(info.stories) else f"T{sp.story_index + 1}",
+ 143:                 sp.bay_key,
+ 144:                 sp.name,
+ 145:                 f"{sp.gk_kN:.1f}",
+ 146:                 f"{sp.qk_kN:.1f}",
+ 147:                 f"{sp.gamma_f_g:.2f} / {sp.gamma_f_q:.2f}",
+ 148:             ]
+ 149:             for sp in info.special_loads
+ 150:         ]
+ 151:         _add_styled_table(
+ 152:             doc,
+ 153:             ["Mã", "Tầng", "Mã ô", "Tên tải đặc biệt", "gk (kN)", "qk (kN)", "γf_g / γf_q"],
+ 154:             sp_rows,
+ 155:             font_size=8.8,
+ 156:         )
+ 157: 
+ 158:     if wind_rows_y:
+ 159:         _add_paragraph(doc, f"Bảng 2.1a. Tải trọng gió theo phương dọc Y (Gf = {wind_gf:.2f}, chắn mái {parapet_h:.1f} m):", size_pt=10.5, bold=True, space_before=4)
+ 160:         w_table_y = [
+ 161:             [
+ 162:                 r.story_name,
+ 163:                 f"+{r.elevation_m:.2f}",
+ 164:                 f"{r.ze_m:.2f}",
+ 165:                 f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
+ 166:                 f"+{r.c_windward} / {r.c_leeward}",
+ 167:                 f"{r.wd_total_kN_m2:.3f}",
+ 168:                 f"{r.force_d_kN:.1f}",
+ 169:             ]
+ 170:             for r in wind_rows_y
+ 171:         ]
+ 172:         _add_styled_table(
+ 173:             doc,
+ 174:             ["Tầng", "Cao độ (m)", "ze (m)", "k(ze) / k(h)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"],
+ 175:             w_table_y,
+ 176:             font_size=9.0,
+ 177:         )
+ 178: 
+ 179:     if wind_rows_x:
+ 180:         _w_exp = str(getattr(info, "wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)")
+ 181:         _w_nb = max(0.0, float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0))
+ 182:         _has_shield_x = (_w_exp != "Độc lập (không che chắn)") and (_w_nb > 1e-4)
+ 183:         _wx_hdr_note = f"; {_w_exp}, nhà bên cao {_w_nb:.1f} m" if _has_shield_x else "; Độc lập (không che chắn)"
+ 184:         _add_paragraph(
+ 185:             doc,
+ 186:             f"Bảng 2.1b. Tải trọng gió theo phương ngang X (Gf = {wind_gf:.2f}, chắn mái {parapet_h:.1f} m{_wx_hdr_note}):",
+ 187:             size_pt=10.5,
+ 188:             bold=True,
+ 189:             space_before=4,
+ 190:         )
+ 191:         w_table_x = [
+ 192:             [
+ 193:                 r.story_name,
+ 194:                 f"+{r.elevation_m:.2f}",
+ 195:                 f"{r.ze_m:.2f}",
+ 196:                 f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
+ 197:                 f"+{r.c_windward} / {r.c_leeward}",
+ 198:                 f"{r.wd_total_kN_m2:.3f}",
+ 199:                 f"{r.force_d_kN:.1f}",
+ 200:                 *( [getattr(r, "shielded_note", "") or "Độc lập (100%)"] if _has_shield_x else [] ),
+ 201:             ]
+ 202:             for r in wind_rows_x
+ 203:         ]
+ 204:         _wx_cols = ["Tầng", "Cao độ (m)", "ze (m)", "k(ze) / k(h)", "c đẩy/hút", "Wd (kN/m²)", "Lực gió Fd (kN)"]
+ 205:         if _has_shield_x:
+
+================================================================================
+FILE: exporters/pdf_report_exporter.py [L385-455] PDF loads & FEM summary
+================================================================================
+ 385:         f"Công trình: {info.project_name} ({info.location}) | Chủ đầu tư: {info.client_name or '—'} | " +
+ 386:         (
+ 387:             f"Quy mô: {info.num_stories} tầng + {info.get_sub_column_role_labels()['mode_label']} ({grade}), tổng cao H = {info.total_height_m:.2f} m, H_hầm = {info.get_sub_column_role_labels()['height_m']:.2f} m."
+ 388:             if (hasattr(info, "get_sub_column_role_labels") and info.get_sub_column_role_labels().get("is_basement"))
+ 389:             else f"Quy mô: {info.num_stories} tầng ({grade}), tổng cao H = {info.total_height_m:.2f} m, cổ móng {float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f} m."
+ 390:         ),
+ 391:     )
+ 392:     pdf.add_paragraph(
+ 393:         "Tiêu chuẩn áp dụng: TCVN 5574:2018 (BTCT), TCVN 2737:2023 (Tải trọng & gió), TCVN 9362:2012 (Nền móng), "
+ 394:         "TCVN 10304:2025 (Móng cọc), TT 12/2021 & TT 38/2026/TT-BXD (Định mức BOQ).",
+ 395:     )
+ 396:     qa_rows = [[c["code"], c["criterion"], c["status_label"], c["detail"]] for c in qa.get("checks", [])]
+ 397:     pdf.add_table(
+ 398:         headers=["Mã", "Tiêu chí thẩm tra TCVN", "Trạng thái", "Chi tiết kiểm định"],
+ 399:         rows=qa_rows,
+ 400:         col_ratios=[0.8, 2.7, 1.5, 5.0],
+ 401:         status_col_idx=2,
+ 402:     )
+ 403: 
+ 404:     try:
+ 405:         plan_png = render_structural_plan_png(info)
+ 406:         pdf.add_png_figure(plan_png, f"Hình 1. Mặt bằng kết cấu lưới trục, cột, dầm & cầu thang — {info.project_name}", max_h=440.0)
+ 407:     except Exception as exc:
+ 408:         logger.warning("Không dựng được hình mặt bằng cho PDF: %s", exc)
+ 409: 
+ 410:     # --- PHẦN 2: PHÂN TÍCH KHUNG FEM & CHUYỂN VỊ NGANG ---
+ 411:     if building_analysis is not None or frame_bundle is not None:
+ 412:         _is_3d_pdf = bool(building_analysis is not None and (str(getattr(building_analysis, "analysis_mode", "2D")).upper() == "3D" or getattr(building_analysis, "space_frame_model", None)))
+ 413:         pdf.add_section_title(
+ 414:             "2. PHÂN TÍCH NỘI LỰC KHUNG KHÔNG GIAN 3D & CHUYỂN VỊ ĐỈNH (TCVN 2737:2023)"
+ 415:             if _is_3d_pdf
+ 416:             else "2. PHÂN TÍCH NỘI LỰC KHUNG FEM 2D & CHUYỂN VỊ ĐỈNH (TCVN 2737:2023)"
+ 417:         )
+ 418:         if building_analysis is not None:
+ 419:             pdf.add_paragraph(
+ 420:                 f"Độ lệch bảo toàn truyền tải Tab 2 ↔ FEM Tab 3: {float(getattr(building_analysis, 'lt_vs_fem_diff_pct', 0.0)):.2f}% | "
+ 421:                 f"Chuyển vị ngang đỉnh: Δx = {float(getattr(building_analysis, 'max_drift_x_mm', 0.0)):.2f} mm, "
+ 422:                 f"Δy = {float(getattr(building_analysis, 'max_drift_y_mm', 0.0)):.2f} mm (Giới hạn H/500 = {float(getattr(building_analysis, 'drift_limit_mm', 0.0)):.2f} mm).",
+ 423:             )
+ 424:         if _is_3d_pdf and building_analysis is not None and getattr(building_analysis, "space_frame_model", None):
+ 425:             try:
+ 426:                 from core.analysis.space_frame_audit_report import (
+ 427:                     build_3d_beam_hand_check,
+ 428:                     build_3d_column_hand_check,
+ 429:                     pick_default_3d_combo,
+ 430:                     pick_default_3d_wind_combo,
+ 431:                     pick_governing_3d_beam_id,
+ 432:                     pick_governing_3d_col_id,
+ 433:                 )
+ 434:                 _sf_p = building_analysis.space_frame_model or {}
+ 435:                 _sp_p = building_analysis.space_frame_summary or {}
+ 436:                 pdf.add_paragraph(
+ 437:                     f"Mô hình Khung không gian 3D (12×12, 6 DOF/nút, Xoắn St. Venant): {int(_sp_p.get('n_nodes', 0))} nút, "
+ 438:                     f"{int(_sp_p.get('n_members', 0))} thanh, {int(_sp_p.get('n_dofs', 0))} DOF, Sàn cứng Diaphragm: "
+ 439:                     f"{'BẬT' if _sp_p.get('rigid_diaphragm', True) else 'TẮT'}, sai số cân bằng max |ΔF| = {float(_sp_p.get('max_equilibrium_err_kN', 0.0)):.4f} kN, "
+ 440:                     f"tỷ số xoắn tầng X/Y = {float(_sp_p.get('torsion_ratio_x', 1.0)):.2f} / {float(_sp_p.get('torsion_ratio_y', 1.0)):.2f}, "
+ 441:                     f"T_xoắn dầm max = {float(_sp_p.get('max_beam_torsion_kNm', 0.0)):.2f} kNm.",
+ 442:                 )
+ 443:                 _c_p_main = pick_default_3d_combo(_sf_p, "ULS-1")
+ 444:                 _c_p_wind = pick_default_3d_wind_combo(_sf_p, _c_p_main)
+ 445:                 _b_p_id = pick_governing_3d_beam_id(_sf_p, _c_p_main)
+ 446:                 _col_p_id = pick_governing_3d_col_id(_sf_p, _c_p_wind)
+ 447:                 _bhc_p = build_3d_beam_hand_check(_sf_p, _b_p_id, _c_p_main) if _b_p_id else {}
+ 448:                 _chc_p = build_3d_column_hand_check(_sf_p, _col_p_id, _c_p_wind) if _col_p_id else {}
+ 449:                 if _bhc_p and _chc_p:
+ 450:                     pdf.add_paragraph(
+ 451:                         f"Kiểm chứng thay số tính tay 12×12: Dầm {_bhc_p['beam_id']} ({_c_p_main}) M_trái={_bhc_p['m_left_hand']:+.2f}, "
+ 452:                         f"M_phải={_bhc_p['m_right_hand']:+.2f}, T={_bhc_p['t_hand']:.3f} kNm (sai số {_bhc_p['max_err']:.4f}) | "
+ 453:                         f"Cột {_chc_p['col_id']} ({_c_p_wind}) N={_chc_p['n_hand']:.1f} kN, Mx={max(abs(_chc_p['mx_bot_hand']), abs(_chc_p['mx_top_hand'])):.2f}, "
+ 454:                         f"My={max(abs(_chc_p['my_bot_hand']), abs(_chc_p['my_top_hand'])):.2f} kNm (sai số {_chc_p['max_err']:.4f}) → ĐẠT.",
+ 455:                     )
+
+================================================================================
+FILE: core/boq/unit_price_store.py [L260-355] unit_price_store cloud safety check
+================================================================================
+ 260: 
+ 261: def get_factory_unit_price_book() -> Dict[str, Dict[str, Any]]:
+ 262:     """Trả về bản sao mới của bảng đơn giá gốc tham chiếu (key -> dict)."""
+ 263:     return {it["key"]: copy.deepcopy(it) for it in MASTER_UNIT_PRICE_CATALOG}
+ 264: 
+ 265: 
+ 266: def load_saved_unit_price_book(
+ 267:     store_path: Optional[str] = None,
+ 268: ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
+ 269:     """
+ 270:     Nạp bảng đơn giá mặc định đã lưu từ JSON (merge với bảng chuẩn gốc để không thiếu mã mới).
+ 271:     Trả về (price_book_by_key, updated_at_str_or_None).
+ 272:     """
+ 273:     path = store_path or DEFAULT_UNIT_PRICE_STORE_PATH
+ 274:     book = get_factory_unit_price_book()
+ 275:     updated_at: Optional[str] = None
+ 276: 
+ 277:     if os.path.exists(path):
+ 278:         try:
+ 279:             with open(path, "r", encoding="utf-8") as f:
+ 280:                 payload = json.load(f)
+ 281:             if isinstance(payload, dict):
+ 282:                 updated_at = payload.get("updated_at")
+ 283:                 raw_prices = payload.get("prices", payload)
+ 284:                 if isinstance(raw_prices, dict):
+ 285:                     for k, val in raw_prices.items():
+ 286:                         if k not in book:
+ 287:                             continue
+ 288:                         if isinstance(val, dict):
+ 289:                             p = val.get("unit_price_vnd", book[k]["unit_price_vnd"])
+ 290:                             book[k]["unit_price_vnd"] = max(0, int(round(float(p))))
+ 291:                             if "note" in val and isinstance(val["note"], str):
+ 292:                                 book[k]["note"] = val["note"]
+ 293:                         elif isinstance(val, (int, float)):
+ 294:                             book[k]["unit_price_vnd"] = max(0, int(round(float(val))))
+ 295:         except Exception as exc:
+ 296:             # Nếu file JSON hỏng, ghi cảnh báo và tự động hồi về bảng gốc an toàn
+ 297:             logger.warning("Không thể đọc file đơn giá '%s' (%s); hồi về bảng đơn giá mặc định.", path, exc)
+ 298:     return book, updated_at
+ 299: 
+ 300: 
+ 301: def save_unit_price_book(
+ 302:     price_book: Dict[str, Dict[str, Any]],
+ 303:     store_path: Optional[str] = None,
+ 304: ) -> str:
+ 305:     """Lưu bảng đơn giá vật liệu mặc định ra file JSON bền vững. Trả về chuỗi thời điểm cập nhật."""
+ 306:     path = store_path or DEFAULT_UNIT_PRICE_STORE_PATH
+ 307:     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+ 308:     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+ 309:     serialized: Dict[str, Dict[str, Any]] = {}
+ 310:     for it in MASTER_UNIT_PRICE_CATALOG:
+ 311:         k = it["key"]
+ 312:         src = price_book.get(k, it)
+ 313:         serialized[k] = {
+ 314:             "unit_price_vnd": max(0, int(round(float(src.get("unit_price_vnd", it["unit_price_vnd"]))))),
+ 315:             "note": str(src.get("note", it.get("note", ""))),
+ 316:         }
+ 317:     payload = {
+ 318:         "schema_version": 1,
+ 319:         "updated_at": ts,
+ 320:         "prices": serialized,
+ 321:     }
+ 322:     tmp_path = f"{path}.tmp"
+ 323:     with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+ 324:         json.dump(payload, f, ensure_ascii=False, indent=2)
+ 325:     os.replace(tmp_path, path)
+ 326:     return ts
+ 327: 
+ 328: 
+ 329: def update_saved_unit_prices(
+ 330:     updates: Dict[str, int],
+ 331:     store_path: Optional[str] = None,
+ 332: ) -> Tuple[Dict[str, Dict[str, Any]], str]:
+ 333:     """Cập nhật một phần hoặc toàn bộ đơn giá theo key và tự động lưu ngay vào file mặc định."""
+ 334:     book, _ = load_saved_unit_price_book(store_path=store_path)
+ 335:     for k, v in updates.items():
+ 336:         if k in book:
+ 337:             book[k]["unit_price_vnd"] = max(0, int(round(float(v))))
+ 338:     ts = save_unit_price_book(book, store_path=store_path)
+ 339:     return book, ts
+ 340: 
+ 341: 
+ 342: def reset_saved_unit_price_book(
+ 343:     store_path: Optional[str] = None,
+ 344: ) -> Tuple[Dict[str, Dict[str, Any]], str]:
+ 345:     """Khôi phục bộ đơn giá gốc tham chiếu và ghi đè lại file mặc định."""
+ 346:     book = get_factory_unit_price_book()
+ 347:     ts = save_unit_price_book(book, store_path=store_path)
+ 348:     return book, ts
+ 349: 
+ 350: 
+ 351: def get_ordered_price_catalog_rows(price_book: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+ 352:     """Trả về danh sách dòng chuẩn theo thứ tự nhóm vật liệu để hiển thị lên UI / Excel."""
+ 353:     rows: List[Dict[str, Any]] = []
+ 354:     for base in MASTER_UNIT_PRICE_CATALOG:
+ 355:         k = base["key"]

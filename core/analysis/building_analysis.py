@@ -61,6 +61,9 @@ class FullBuildingAnalysis:
     space_frame_summary: Dict[str, Any] = field(default_factory=dict)
     beam_torsion_kNm: Dict[str, float] = field(default_factory=dict)
     space_frame_model: Dict[str, Any] = field(default_factory=dict)
+    include_seismic: bool = False
+    seismic_summary: Dict[str, Any] = field(default_factory=dict)
+    modal_analysis: Dict[str, Any] = field(default_factory=dict)
 
 
 def _find_dp_wall_segment(info: ProjectInfo, story: StoryConfig, beam: StoryBeam) -> WallSegment | None:
@@ -323,6 +326,7 @@ def analyze_full_building(
     finishing_layers: List[SlabLayer] | None = None,
     include_wind: bool = True,
     use_wall_layout: bool = True,
+    include_seismic: bool = False,
 ) -> FullBuildingAnalysis:
     """
     Phân tích toàn bộ hệ kết cấu công trình đồng bộ 100% với Tab 1 & Tab 2:
@@ -511,6 +515,7 @@ def analyze_full_building(
             col_h_mm=pre.col_h_mm,
             include_wind=include_wind,
             use_wall_layout=use_wall_layout,
+            include_seismic=include_seismic,
             use_story_sections=True,
             tie_beam_b_mm=_dk_b_eff,
             tie_beam_h_mm=_dk_h_eff,
@@ -534,6 +539,7 @@ def analyze_full_building(
             col_h_mm=pre.col_h_mm,
             include_wind=include_wind,
             use_wall_layout=use_wall_layout,
+            include_seismic=include_seismic,
             use_story_sections=True,
             tie_beam_b_mm=_dk_b_eff,
             tie_beam_h_mm=_dk_h_eff,
@@ -612,6 +618,31 @@ def analyze_full_building(
         max(y_bundles, key=lambda b: b.max_wind_drift_mm).story_drift_checks if y_bundles else []
     )
 
+    eq_sum_2d: Dict[str, Any] = {}
+    if include_seismic:
+        eq_x_b = [b.seismic_summary for b in x_bundles if getattr(b, "seismic_summary", None)]
+        eq_y_b = [b.seismic_summary for b in y_bundles if getattr(b, "seismic_summary", None)]
+        gov_x = max(eq_x_b, key=lambda d: float(d.get("max_dr_nu_ratio", 0.0))) if eq_x_b else {}
+        gov_y = max(eq_y_b, key=lambda d: float(d.get("max_dr_nu_ratio", 0.0))) if eq_y_b else {}
+        eq_sum_2d = {
+            "enabled": True,
+            "mode": "2D",
+            "Fb_X_kN": float(gov_x.get("base_shear_Fb_kN", 0.0)),
+            "Fb_Y_kN": float(gov_y.get("base_shear_Fb_kN", 0.0)),
+            "T1_X_s": float(gov_x.get("T1_s", 0.0)),
+            "T1_Y_s": float(gov_y.get("T1_s", 0.0)),
+            "Sd_X_g": float(gov_x.get("Sd_T1_g", 0.0)),
+            "Sd_Y_g": float(gov_y.get("Sd_T1_g", 0.0)),
+            "q_factor": float(gov_x.get("q_factor", gov_y.get("q_factor", 3.0))),
+            "check_X": gov_x,
+            "check_Y": gov_y,
+            "max_dr_nu_ratio": max(float(gov_x.get("max_dr_nu_ratio", 0.0)), float(gov_y.get("max_dr_nu_ratio", 0.0))),
+            "limit_ratio": float(gov_x.get("limit_ratio", 0.005)),
+            "drift_ok": bool(gov_x.get("drift_ok", True)) and bool(gov_y.get("drift_ok", True)),
+            "max_theta": max(float(gov_x.get("max_theta", 0.0)), float(gov_y.get("max_theta", 0.0))),
+            "pdelta_ok": bool(gov_x.get("pdelta_ok", True)) and bool(gov_y.get("pdelta_ok", True)),
+        }
+
     return FullBuildingAnalysis(
         frame_bundles=frame_bundles,
         all_beam_envelopes=all_beams,
@@ -633,4 +664,6 @@ def analyze_full_building(
         story_drift_y=best_drift_y,
         drift_x_ok=(round(max_drift_x, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_x),
         drift_y_ok=(round(max_drift_y, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_y),
+        include_seismic=bool(include_seismic),
+        seismic_summary=eq_sum_2d,
     )

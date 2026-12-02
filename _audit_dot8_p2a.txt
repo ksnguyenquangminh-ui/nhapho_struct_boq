@@ -1,0 +1,25 @@
+=== LIVE TEST: 2D & 3D FEM WITH SEISMIC TCVN 9386 + MODAL 3D ===
+2D seismic_summary: FbX=153.71, FbY=153.71, max_dr_nu=0.00173, max_theta=0.0385, drift_ok=True, pdelta_ok=True
+2D combos solved (11): ['ULS-1', 'ULS-1e', 'ULS-1f', 'ULS-2', 'ULS-3', 'ULS-4', 'ULS-5', 'ULS-6', 'ULS-7', 'EQ-1', 'EQ-2'] | eq_bad=[]
+3D combos solved (28): ['ULS-1', 'ULS-1a', 'ULS-1b', 'ULS-1c', 'ULS-1d', 'ULS-1e', 'ULS-1f', 'ULS-1g', 'ULS-2X', 'ULS-3X', 'ULS-2Y', 'ULS-3Y', 'ULS-4X', 'ULS-5X', 'ULS-4Y', 'ULS-5Y', 'ULS-6X', 'ULS-7X', 'ULS-6Y', 'ULS-7Y', 'EQ-1X', 'EQ-2X', 'EQ-3X', 'EQ-4X', 'EQ-1Y', 'EQ-2Y', 'EQ-3Y', 'EQ-4Y']
+3D max_equilibrium_err_kN: 0.0
+3D seismic_summary: FbX=153.71, FbY=153.71, T1X=0.4669, T1Y=0.4669, max_dr_nu=0.00259, max_theta=0.0677, drift_ok=True, pdelta_ok=True
+3D Modal ok=True: T1=0.7706s, T2=0.699s, T3=0.5758s, SumUX=100.0%, SumUY=100.0%, SumRZ=100.0%
+  Mode 1: T=0.7706s, UX=55.31%, UY=0.0%, RZ=29.73%, Tịnh tiến X
+  Mode 2: T=0.699s, UX=0.0%, UY=75.65%, RZ=0.0%, Tịnh tiến Y
+  Mode 3: T=0.5758s, UX=22.76%, UY=0.0%, RZ=59.78%, Xoắn Z (Rz)
+  Mode 4: T=0.2298s, UX=3.84%, UY=0.0%, RZ=4.72%, Xoắn Z (Rz)
+  CM-CR Tầng 1: CM=(2.25,8.25) vs CR=(2.25,6.349), ex=0.0%, ey=11.52%
+  CM-CR Tầng 2: CM=(2.25,8.25) vs CR=(2.25,6.552), ex=0.0%, ey=10.29%
+  CM-CR Tầng 3: CM=(2.25,8.25) vs CR=(2.25,6.823), ex=0.0%, ey=8.65%
+  CM-CR Tầng 4: CM=(2.25,8.25) vs CR=(2.25,7.338), ex=0.0%, ey=5.53%
+QA [QC-01] PASS: Tổng nguồn tải = 6,652.1 kN | Sai số bảo toàn |Δ| = 0.000 kN
+QA [QC-02] PASS: Sai số cân bằng ΣF ≤ 0.000 kN (28 tổ hợp 3D) | Chênh lệch Tab 2 ↔ FEM = 0.00%
+QA [QC-03] PASS: Δ_X = 15.51 mm, Δ_Y = 2.62 mm / [H/500] = 29.20 mm (kiểm tra cả hᵢ/300) | Động đất: max d_r·ν/h=0.0026/0.0050, θ_PΔ=0.068
+Word export with seismic: 174,951 bytes | PDF export with seismic: 409,895 bytes
+
+=== WORKFLOW TESTS CHECK FOR PART 2B ===
+  test_p4_substructure_ecc_upgrade.py:
+    L91: for nid in ("step2_slab", "step2_wall", "step2_wind", "step2", "step3", "step4"):
+  test_step2_audit_fixes.py:
+    L66: def test_step2_wind_includes_parapet_in_total_h_and_exposes_kh():

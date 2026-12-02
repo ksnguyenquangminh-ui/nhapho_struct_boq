@@ -43,6 +43,9 @@ _PLOTLY_CFG = {
 }
 
 
+from ui.components.p3_seismic_panel import render_seismic_and_modal_panel
+
+
 def render_space_frame_3d_tab(
     info: ProjectInfo,
     ver: int,
@@ -380,6 +383,7 @@ def render_space_frame_3d_tab(
         f"🧱 {(info.get_sub_column_role_labels()['plinth_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Đà kiềng')} & {(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')} 3D",
         "📑 Thuyết minh Tính toán 3D (Thẩm tra)",
     ]
+    render_seismic_and_modal_panel(info, res3d, ver, mode="3D")
     active_sub = render_lazy_tab_bar(sub_tabs, key=f"nhapho_p3_3d_sub_{ver}")
     t_map = res3d.beam_torsion_kNm or {}
     all_st_names = [s.name for s in info.stories]

@@ -477,6 +477,23 @@ def generate_default_walls(grid: GridSystem, preset: str = "typical") -> List[Wa
 
 
 @dataclass
+class SeismicConfig:
+    """Cấu hình tải trọng Động đất theo TCVN 9386:2012 (đồng bộ 6 bước)."""
+    enabled: bool = False
+    region_key: str = "TP. Hồ Chí Minh (Nội thành, Tân Phú, Thủ Đức)"
+    agR_g: float = 0.0806               # Gia tốc nền tham chiếu a_gR (theo đơn vị g — Phụ lục H)
+    ground_type: str = "C"              # Loại nền đất A | B | C | D | E (Bảng 3.1 & 3.2)
+    importance_class_eq: str = "II"     # Cấp tầm quan trọng I..IV -> gamma_I (Bảng 4.3)
+    ductility_class: str = "DCM"        # Cấp dẻo kết cấu: DCL | DCM (Bảng 5.1)
+    behavior_factor_q: float = 3.0      # Hệ số ứng xử q (DCL=1.5; DCM=2.0..3.9)
+    psi_2: float = 0.30                 # Hệ số tổ hợp gần thường xuyên (nhà ở Khu A = 0.30)
+    phi_eq: float = 0.80                # Hệ số phi tính psi_Ei = phi * psi_2i (tầng giữa)
+    drift_nu: float = 0.50              # Hệ số chiết giảm nu kiểm tra lệch tầng TTGHSD (§4.4.3.2)
+    drift_limit_ratio: float = 0.005    # Giới hạn d_r*nu/h: 0.005 (tường gạch giòn) | 0.0075 | 0.010
+    eccentricity_ratio: float = 0.05    # Độ lệch tâm ngẫu nhiên e_ai = 0.05*L_i (§4.3.2)
+
+
+@dataclass
 class ProjectInfo:
     project_name: str = "Nhà phố dân dụng 4 tầng"
     location: str = "TP. Hồ Chí Minh"
@@ -507,6 +524,7 @@ class ProjectInfo:
     special_loads: List[SpecialLoadItem] = field(default_factory=list)
     analysis_mode: str = "2D"                # Nguồn nội lực FEM chuyển sang Bước 4–5–6 ("2D" | "3D")
     rigid_diaphragm_3d: bool = True           # Bật/tắt Sàn cứng (Master-Slave Rigid Diaphragm) cho mô hình 3D
+    seismic: SeismicConfig = field(default_factory=SeismicConfig)
     stories: List[StoryConfig] = field(
         default_factory=lambda: [
             StoryConfig("Tầng 1", 3.8, "A1_PHONG_O", False),
@@ -1445,6 +1463,20 @@ class ProjectInfo:
                 else "2D"
             ),
             rigid_diaphragm_3d=bool(data.get("rigid_diaphragm_3d", True)),
+            seismic=SeismicConfig(
+                enabled=bool((data.get("seismic") or {}).get("enabled", False)),
+                region_key=str((data.get("seismic") or {}).get("region_key", "TP. Hồ Chí Minh (Nội thành, Tân Phú, Thủ Đức)")),
+                agR_g=float((data.get("seismic") or {}).get("agR_g", 0.0806)),
+                ground_type=str((data.get("seismic") or {}).get("ground_type", "C")),
+                importance_class_eq=str((data.get("seismic") or {}).get("importance_class_eq", "II")),
+                ductility_class=str((data.get("seismic") or {}).get("ductility_class", "DCM")),
+                behavior_factor_q=float((data.get("seismic") or {}).get("behavior_factor_q", 3.0)),
+                psi_2=float((data.get("seismic") or {}).get("psi_2", 0.30)),
+                phi_eq=float((data.get("seismic") or {}).get("phi_eq", 0.80)),
+                drift_nu=float((data.get("seismic") or {}).get("drift_nu", 0.50)),
+                drift_limit_ratio=float((data.get("seismic") or {}).get("drift_limit_ratio", 0.005)),
+                eccentricity_ratio=float((data.get("seismic") or {}).get("eccentricity_ratio", 0.05)),
+            ),
             wind_side_exposure=str(data.get("wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)"),
             wind_neighbor_height_m=max(0.0, float(data.get("wind_neighbor_height_m", 0.0) or 0.0)),
             parapet_height_m=float(data.get("parapet_height_m", 1.0)),

@@ -17,6 +17,7 @@ from config.load_standards import IMPORTANCE_FACTORS
 from core.analysis.beam_analysis import FrameBuildConfig, analyze_townhouse_frame
 from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
 from core.analysis.space_frame_analysis import analyze_full_building_3d
+from ui.components.p3_seismic_panel import render_seismic_and_modal_panel
 from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
 from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
 from core.analysis.verification import (
@@ -185,6 +186,7 @@ def _get_preview_frame_bundle(
     include_wind: bool,
     use_wall_layout: bool,
     model_sig: str,
+    include_seismic: bool = False,
 ):
     """Lấy nhanh bundle của trục khung đang xem trước (tái sử dụng building_analysis nếu đã giải & khớp sig)."""
     dir_u = direction.upper()
@@ -193,12 +195,12 @@ def _get_preview_frame_bundle(
     if (
         full_res is not None
         and st.session_state.get("_p3_solved_sig") == model_sig
-        and st.session_state.get("_p3_solved_opts") == (bool(include_wind), bool(use_wall_layout))
+        and st.session_state.get("_p3_solved_opts") == (bool(include_wind), bool(use_wall_layout), bool(include_seismic))
         and frame_key in full_res.frame_bundles
     ):
         return full_res.frame_bundles[frame_key]
 
-    cache_key = (model_sig, dir_u, int(axis_index), bool(include_wind), bool(use_wall_layout))
+    cache_key = (model_sig, dir_u, int(axis_index), bool(include_wind), bool(use_wall_layout), bool(include_seismic))
     if st.session_state.get("_p3_pv_bundle_key") == cache_key and st.session_state.get("_p3_pv_bundle") is not None:
         return st.session_state["_p3_pv_bundle"]
 
@@ -214,6 +216,7 @@ def _get_preview_frame_bundle(
         col_b_mm=pre.col_b_mm,
         col_h_mm=pre.col_h_mm,
         include_wind=bool(include_wind),
+            include_seismic=bool(include_seismic),
         use_wall_layout=bool(use_wall_layout),
         use_story_sections=True,
         tie_beam_b_mm=_dk_b_pv,
@@ -263,6 +266,7 @@ def _render_p3_preview_fragment(
     include_wind: bool,
     use_wall_layout: bool,
     model_sig: str,
+    include_seismic: bool = False,
 ) -> None:
     """
     Fragment xem trước 3 sơ đồ song song (1. Mặt bằng tầng | 2. Sơ đồ khung phẳng | 3. Sơ đồ tải trọng trên khung)
@@ -313,6 +317,7 @@ def _render_p3_preview_fragment(
         include_wind=include_wind,
         use_wall_layout=use_wall_layout,
         model_sig=model_sig,
+            include_seismic=include_seismic,
     )
 
     blc = getattr(pv_bundle, "basic_load_cases", None) or {}
@@ -367,7 +372,7 @@ def _render_p3_preview_fragment(
     )
     fig_pv_load = cached_plotly_figure(
         "p3_pv_load",
-        {"msig": model_sig, "dir": preview_dir, "ax": pv_axis_lbl, "lc": sel_load_case, "w": bool(include_wind), "wl": bool(use_wall_layout)},
+        {"msig": model_sig, "dir": preview_dir, "ax": pv_axis_lbl, "lc": sel_load_case, "w": bool(include_wind), "wl": bool(use_wall_layout), "eq": bool(include_seismic)},
         lambda: plot_frame_load_diagram(
             pv_bundle,
             load_case=sel_load_case,
@@ -415,7 +420,8 @@ def _render_p3_preview_fragment(
         "auto",
         _comb_sub,
     )
-    combs = get_standard_combinations(gamma_n, include_wind=bool(include_wind))
+    _psi2_pv = float(getattr(getattr(info, "seismic", None), "psi_2", 0.30) or 0.30)
+    combs = get_standard_combinations(gamma_n, include_wind=bool(include_wind), include_seismic=bool(include_seismic), psi_2=_psi2_pv)
     df_comb = pd.DataFrame(
         [
             {
@@ -1306,26 +1312,37 @@ def render() -> None:
     )
 
     with st.container(border=True):
-        opt1, opt2, opt3 = st.columns([1.25, 1.2, 1.55])
+        opt1, opt2, opt3 = st.columns([1.15, 1.10, 1.15])
         with opt1:
             use_wall_layout = st.checkbox(
-                "✍️ Đồng bộ tải tường, tải ô sàn & thang từ Bước 2",
+                "✍️ Đồng bộ tải tường, ô sàn & thang từ Bước 2",
                 value=True,
-                key=f"p3_use_wall_{ver}", help="Bật để đưa đầy đủ tải tường xây, ô sàn, ban công và cầu thang từ Bước 2 vào bộ giải FEM 2D & 3D (khuyến nghị luôn bật)."
+                key=f"p3_use_wall_{ver}",
+                help="Bật để đưa đầy đủ tải tường xây, ô sàn, ban công và cầu thang từ Bước 2 vào bộ giải FEM 2D & 3D (khuyến nghị luôn bật).",
             )
         with opt2:
             include_wind = st.checkbox(
                 "✍️ Kể đến tải trọng Gió (TCVN 2737:2023)",
                 value=True,
-                key=f"p3_inc_wind_{ver}", help="Bật để giải đầy đủ các tổ hợp gió TCVN 2737:2023 (ULS-2..7 và kiểm tra chuyển vị SLS H/500, h_i/300)."
+                key=f"p3_inc_wind_{ver}",
+                help="Bật để giải đầy đủ các tổ hợp gió TCVN 2737:2023 (ULS-2..7 và kiểm tra chuyển vị SLS H/500, h_i/300).",
             )
         with opt3:
-            st.caption(
-                "🤖 Tiết diện từng dầm/cột/ô sàn & cầu thang lấy từ **Bước 1**; "
-                "Preset hoàn thiện, tường (lưới/DP/trên sàn), tải đặc biệt & gió Gf đồng bộ 100% từ **Bước 2**."
+            _eq_default_on = bool(getattr(getattr(info, "seismic", None), "enabled", False))
+            include_seismic = st.checkbox(
+                "✍️ Kể đến tải trọng Động đất (TCVN 9386:2012)",
+                value=_eq_default_on,
+                key=f"p3_inc_seismic_{ver}",
+                help="Bật để chạy đồng bộ tổ hợp đặc biệt Động đất TCVN 9386:2012 cho cả Khung 2D (EQ-1/2) và Khung 3D (Modal Eigenvalue + 8 tổ hợp ±1.0Ex ±0.3Ey + xoắn ngẫu nhiên + kiểm tra d_r·ν & P-Δ).",
             )
+            if getattr(info, "seismic", None) is not None:
+                info.seismic.enabled = bool(include_seismic)
+        st.caption(
+            "🤖 Tiết diện dầm/cột/sàn & cầu thang lấy từ **Bước 1**; "
+            "Preset hoàn thiện, tường, tải đặc biệt, Gió (TCVN 2737) & Động đất (TCVN 9386) đồng bộ 100% từ **Bước 2**."
+        )
 
-    _cur_opts = (bool(include_wind), bool(use_wall_layout))
+    _cur_opts = (bool(include_wind), bool(use_wall_layout), bool(include_seismic))
 
     def _invalidate_step4_to_6_caches(_inv_list: list | None = None) -> None:
         for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
@@ -1374,6 +1391,7 @@ def render() -> None:
             finishing_layers=layers,
             include_wind=bool(include_wind),
             use_wall_layout=bool(use_wall_layout),
+            include_seismic=bool(include_seismic),
         )
         st.session_state["building_analysis_2d"] = res2d_new
         st.session_state["_p3_solved_2d_sig"] = base_sig
@@ -1399,6 +1417,7 @@ def render() -> None:
             use_wall_layout=bool(use_wall_layout),
             rigid_diaphragm=bool(rigid_diaphragm),
             res2d_ref=res2d_ref,
+            include_seismic=bool(include_seismic),
         )
         st.session_state["building_analysis_3d"] = res3d_new
         st.session_state["_p3_solved_3d_sig"] = (base_sig, bool(rigid_diaphragm))
@@ -1447,7 +1466,7 @@ def render() -> None:
 
     if active_main_tab == main_tabs[0]:
         with st.expander("⚙️ Sơ đồ Mặt bằng – Khung phẳng – Tải trọng & Bảng Tổ hợp (2D)", expanded=True):
-            _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig)
+            _render_p3_preview_fragment(info, ver, layers, include_wind, use_wall_layout, cur_sig, include_seismic=include_seismic)
 
             render_action_button_marker(is_2d_synced)
             if st.button(
@@ -1481,6 +1500,7 @@ def render() -> None:
                     "⚠️ Mô hình hình học, tiết diện/cầu thang ở **Bước 1** hoặc tải trọng sàn/tường/gió ở **Bước 2** vừa thay đổi sau lần giải 2D trước. "
                     "Hãy nhấn lại nút **🚀 Chạy giải Khung phẳng 2D Toàn công trình** để cập nhật nội lực mới."
                 )
+            render_seismic_and_modal_panel(info, res2d_cur, ver, mode="2D")
             _render_p3_results_fragment(info, res2d_cur, ver)
 
     elif active_main_tab == main_tabs[1]:

@@ -14,12 +14,15 @@ class LoadCombination:
 
 PATTERN_LIVE_COMBO_CODES = ("ULS-1a", "ULS-1b", "ULS-1c", "ULS-1d", "ULS-1e", "ULS-1f", "ULS-1g")
 WIND_COMBO_CODES = ("ULS-2", "ULS-3", "ULS-4", "ULS-5", "ULS-6", "ULS-7", "SLS-3")
+SEISMIC_COMBO_CODES = ("EQ-1", "EQ-2")
 
 
 def get_standard_combinations(
     gamma_n: float = 1.0,
     include_live_patterns: bool = True,
     include_wind: bool = True,
+    include_seismic: bool = False,
+    psi_2: float = 0.30,
 ) -> List[LoadCombination]:
     """
     Trả về bộ tổ hợp tải trọng đầy đủ cho khung nhà phố dưới 7 tầng theo Điều 7 — TCVN 2737:2023:
@@ -133,6 +136,25 @@ def get_standard_combinations(
                     "TTGH1",
                     "0.9 Tĩnh tải tc + Gió phải (kiểm tra nhổ/lật/lệch tâm lớn)",
                     {"TT": 0.9, "HT": 0.0, "GIO_TRAI": 0.0, "GIO_PHAI": 1.0 * gn},
+                ),
+            ]
+        )
+
+    if include_seismic:
+        p2 = round(max(0.0, float(psi_2)), 2)
+        combos.extend(
+            [
+                LoadCombination(
+                    "EQ-1",
+                    "TTGH1",
+                    f"Tổ hợp đặc biệt Động đất (+): 1.0·TT_tc + {p2:.2f}·HT_tc + 1.0·ĐĐ (TCVN 9386:2012 §3.2.4)",
+                    {"TT_TC": 1.0, "HT_TC": p2, "EQ_POS": 1.0, "EQ_NEG": 0.0},
+                ),
+                LoadCombination(
+                    "EQ-2",
+                    "TTGH1",
+                    f"Tổ hợp đặc biệt Động đất (−): 1.0·TT_tc + {p2:.2f}·HT_tc − 1.0·ĐĐ (TCVN 9386:2012 §3.2.4)",
+                    {"TT_TC": 1.0, "HT_TC": p2, "EQ_POS": 0.0, "EQ_NEG": 1.0},
                 ),
             ]
         )

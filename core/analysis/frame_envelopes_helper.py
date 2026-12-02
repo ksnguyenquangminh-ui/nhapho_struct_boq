@@ -6,6 +6,7 @@ from config.load_standards import WIND_GAMMA_F
 from core.analysis.frame_solver import FrameMember, FrameNode, FrameSolution, solve_frame_2d
 from core.analysis.load_transfer import BuildingLoadTransferReport
 from core.loads.load_combinations import get_standard_combinations
+from core.loads.seismic_load import calc_seismic_loads_by_story, evaluate_seismic_drift_and_pdelta
 from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
 from models.project_model import ProjectInfo, make_column_axis_id
 from typing import Any, Callable, Dict, List, Tuple
@@ -98,6 +99,35 @@ def _solve_frame_and_build_bundle(
         fxr0, fyr0, mzr0 = nodal_WIND_R[n_r0]
         nodal_WIND_R[n_r0] = (fxr0 - fw_bm_frame, fyr0, mzr0)
 
+    # Tải trọng ngang Động đất 2D theo TCVN 9386:2012 (chỉ nạp khi cfg.include_seismic=True)
+    nodal_EQ_POS: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
+    nodal_EQ_NEG: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
+    eq_res_2d = (
+        calc_seismic_loads_by_story(
+            info,
+            direction=dir_u,
+            lt_report=lt_report,
+        )
+        if bool(getattr(cfg, "include_seismic", False))
+        else None
+    )
+    if eq_res_2d is not None:
+        for s_idx_e, eq_r in enumerate(eq_res_2d.story_rows):
+            lvl_e = s_idx_e + 1
+            f_eq_frame = float(eq_r.force_kN) * wind_share_ratio
+            n_l_e = node_grid[(lvl_e, 0)]
+            n_r_e = node_grid[(lvl_e, len(x_coords) - 1)]
+            fx_p, fy_p, mz_p = nodal_EQ_POS[n_l_e]
+            nodal_EQ_POS[n_l_e] = (fx_p + f_eq_frame, fy_p, mz_p)
+            fx_n, fy_n, mz_n = nodal_EQ_NEG[n_r_e]
+            nodal_EQ_NEG[n_r_e] = (fx_n - f_eq_frame, fy_n, mz_n)
+        if eq_res_2d.semi_basement_row is not None and base_level < 0 and (0, 0) in node_grid and (0, len(x_coords) - 1) in node_grid:
+            f_eq_bm = float(eq_res_2d.semi_basement_row.force_kN) * wind_share_ratio
+            n_l0e = node_grid[(0, 0)]
+            n_r0e = node_grid[(0, len(x_coords) - 1)]
+            nodal_EQ_POS[n_l0e] = (nodal_EQ_POS[n_l0e][0] + f_eq_bm, nodal_EQ_POS[n_l0e][1], nodal_EQ_POS[n_l0e][2])
+            nodal_EQ_NEG[n_r0e] = (nodal_EQ_NEG[n_r0e][0] - f_eq_bm, nodal_EQ_NEG[n_r0e][1], nodal_EQ_NEG[n_r0e][2])
+
     # Gối đàn hồi ngang đại diện độ cứng cắt trong mặt phẳng của vách chắn đất tầng hầm tại cốt ±0.00
     nodal_springs_2d: Dict[int, Tuple[float, float, float]] = {}
     _bm_2d = getattr(info, "basement", None)
@@ -168,12 +198,15 @@ def _solve_frame_and_build_bundle(
                 )
 
     # Giải toàn bộ tổ hợp TTGH1: ULS-1 -> các tổ hợp chất hoạt tải bất lợi (ULS-1a..1g*) -> ULS-2..7 (chỉ khi include_wind=True)
+    _psi2_eq = float(getattr(getattr(info, "seismic", None), "psi_2", 0.30) or 0.30)
     base_combos = [
         c
         for c in get_standard_combinations(
             gamma_n,
             include_live_patterns=False,
             include_wind=bool(cfg.include_wind),
+            include_seismic=bool(getattr(cfg, "include_seismic", False)),
+            psi_2=_psi2_eq,
         )
         if c.limit_state == "TTGH1"
     ]
@@ -181,39 +214,47 @@ def _solve_frame_and_build_bundle(
     combo_applied_loads: Dict[str, Dict[str, Any]] = {}
 
     def _solve_base_combo(combo_obj: Any) -> None:
-        f_tt = combo_obj.factors.get("TT", 0.0)
-        f_ht = combo_obj.factors.get("HT", 0.0)
+        is_eq_combo = combo_obj.code in ("EQ-1", "EQ-2")
+        f_tt = combo_obj.factors.get("TT_TC", 0.0) if is_eq_combo else combo_obj.factors.get("TT", 0.0)
+        f_ht = combo_obj.factors.get("HT_TC", 0.0) if is_eq_combo else combo_obj.factors.get("HT", 0.0)
         f_wl = combo_obj.factors.get("GIO_TRAI", 0.0)
         f_wr = combo_obj.factors.get("GIO_PHAI", 0.0)
+        f_eqp = combo_obj.factors.get("EQ_POS", 0.0)
+        f_eqn = combo_obj.factors.get("EQ_NEG", 0.0)
 
-        # Điều 5.1 TCVN 2737:2023: tĩnh tải có lợi (ULS-6/7 chống nhổ/lật) dùng 0.9 * g_k (tiêu chuẩn)
-        use_fav_dead = combo_obj.code in ("ULS-6", "ULS-7")
-        src_u_tt = udl_TT_std if use_fav_dead else udl_TT
-        src_n_tt = nodal_TT_std if use_fav_dead else nodal_TT
-        src_p_tt = pt_TT_std if use_fav_dead else pt_TT
+        # Điều 5.1 TCVN 2737:2023 (ULS-6/7) & §3.2.4 TCVN 9386:2012 (EQ-1/2) dùng tải trọng tiêu chuẩn
+        use_std_dead = is_eq_combo or (combo_obj.code in ("ULS-6", "ULS-7"))
+        src_u_tt = udl_TT_std if use_std_dead else udl_TT
+        src_n_tt = nodal_TT_std if use_std_dead else nodal_TT
+        src_p_tt = pt_TT_std if use_std_dead else pt_TT
+        src_u_ht = udl_HT_std if is_eq_combo else udl_HT
+        src_n_ht = nodal_HT_std if is_eq_combo else nodal_HT
+        src_p_ht = pt_HT_std if is_eq_combo else pt_HT
 
-        comb_udls = {m.id: round(f_tt * src_u_tt[m.id] + f_ht * udl_HT[m.id], 4) for m in members}
+        comb_udls = {m.id: round(f_tt * src_u_tt[m.id] + f_ht * src_u_ht[m.id], 4) for m in members}
         comb_nodal: Dict[int, Tuple[float, float, float]] = {}
         for n in nodes:
             fx = (
                 f_tt * src_n_tt[n.id][0]
-                + f_ht * nodal_HT[n.id][0]
+                + f_ht * src_n_ht[n.id][0]
                 + f_wl * nodal_WIND_L[n.id][0]
                 + f_wr * nodal_WIND_R[n.id][0]
+                + f_eqp * nodal_EQ_POS[n.id][0]
+                + f_eqn * nodal_EQ_NEG[n.id][0]
             )
             fy = (
                 f_tt * src_n_tt[n.id][1]
-                + f_ht * nodal_HT[n.id][1]
+                + f_ht * src_n_ht[n.id][1]
                 + f_wl * nodal_WIND_L[n.id][1]
                 + f_wr * nodal_WIND_R[n.id][1]
             )
-            mz = f_tt * src_n_tt[n.id][2] + f_ht * nodal_HT[n.id][2]
+            mz = f_tt * src_n_tt[n.id][2] + f_ht * src_n_ht[n.id][2]
             comb_nodal[n.id] = (fx, fy, mz)
 
         comb_pts = {
-            m.id: _merge_member_point_loads(src_p_tt.get(m.id, []), f_tt, pt_HT.get(m.id, []), f_ht)
+            m.id: _merge_member_point_loads(src_p_tt.get(m.id, []), f_tt, src_p_ht.get(m.id, []), f_ht)
             for m in members
-            if src_p_tt.get(m.id) or pt_HT.get(m.id)
+            if src_p_tt.get(m.id) or src_p_ht.get(m.id)
         }
         combo_applied_loads[combo_obj.code] = {
             "udls": comb_udls,
@@ -455,6 +496,43 @@ def _solve_frame_and_build_bundle(
                 ok=(dux <= lim_i + 1e-4),
             )
         )
+
+    # Kiểm tra chuyển vị lệch tầng động đất (d_r * nu <= 0.005*h) & hiệu ứng P-Delta (theta) cho Khung 2D
+    seismic_summary_2d: Dict[str, Any] = {}
+    if eq_res_2d is not None:
+        sol_eq_drift = solve_frame_2d(
+            _solve_nodes,
+            cracked_members,
+            nodal_EQ_POS,
+            {m.id: 0.0 for m in _solve_members},
+            "SLS-EQ",
+            nodal_springs=_springs_cracked_2d,
+        )
+        def _avg_eq_ux_mm(lvl_idx: int) -> float:
+            vals = [sol_eq_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+            return sum(vals) / max(len(vals), 1)
+        eq_el_drifts = [abs(_avg_eq_ux_mm(si + 1) - _avg_eq_ux_mm(si)) for si in range(len(info.stories))]
+        _eq_cfg = getattr(info, "seismic", None)
+        eq_check_2d = evaluate_seismic_drift_and_pdelta(
+            story_names=[s.name for s in info.stories],
+            story_heights_m=[float(s.height_m) for s in info.stories],
+            elastic_drifts_mm=eq_el_drifts,
+            story_weights_kN=[r.weight_kN * wind_share_ratio for r in eq_res_2d.story_rows],
+            story_shears_kN=[r.story_shear_kN * wind_share_ratio for r in eq_res_2d.story_rows],
+            q_factor=float(eq_res_2d.q_factor),
+            nu_factor=float(getattr(_eq_cfg, "drift_nu", 0.50) if _eq_cfg else 0.50),
+            drift_limit_ratio=float(getattr(_eq_cfg, "drift_limit_ratio", 0.005) if _eq_cfg else 0.005),
+        )
+        seismic_summary_2d = {
+            "direction": dir_u,
+            "base_shear_Fb_kN": eq_res_2d.base_shear_Fb_kN,
+            "base_shear_frame_kN": round(eq_res_2d.base_shear_Fb_kN * wind_share_ratio, 2),
+            "T1_s": eq_res_2d.T1_used_s,
+            "Sd_T1_g": eq_res_2d.Sd_T1_g,
+            "q_factor": eq_res_2d.q_factor,
+            "max_eq_top_el_mm": sol_eq_drift.max_drift_mm,
+            **eq_check_2d,
+        }
 
     # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn (chỉ khi kể đến tải gió)
     if cfg.include_wind:
@@ -701,6 +779,26 @@ def _solve_frame_and_build_bundle(
             if cfg.include_wind
             else {}
         ),
+        **(
+            {
+                "DONG_DAT_POS": {
+                    "label": f"Động đất TCVN 9386 (+{dir_u})",
+                    "udls": {},
+                    "nodal": dict(nodal_EQ_POS),
+                    "cantilevers": [],
+                    "is_wind": True,
+                },
+                "DONG_DAT_NEG": {
+                    "label": f"Động đất TCVN 9386 (−{dir_u})",
+                    "udls": {},
+                    "nodal": dict(nodal_EQ_NEG),
+                    "cantilevers": [],
+                    "is_wind": True,
+                },
+            }
+            if eq_res_2d is not None
+            else {}
+        ),
         "ULS-1": {
             "label": f"Tổ hợp ULS-1 (TT + HT, γn={gamma_n})",
             "udls": dict(uls1_app.get("udls", {})),
@@ -751,4 +849,5 @@ def _solve_frame_and_build_bundle(
         tie_beam_envelopes=tie_beam_envelopes,
         foundation_neck_height_m=neck_h_m,
         story_drift_checks=story_drift_checks,
+        seismic_summary=seismic_summary_2d,
     )

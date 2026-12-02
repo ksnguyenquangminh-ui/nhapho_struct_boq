@@ -29,6 +29,7 @@ def _append_chapters_1_2(
     k_col_eccentricity: float,
     _record_export_warning: Callable[[str, Exception], None],
     render_plan_fn: Callable[[ProjectInfo], bytes | None],
+    building_analysis=None,
 ) -> None:
     """Dựng Chương 1 (Tiêu chuẩn, Vật liệu & Chọn sơ bộ) và Chương 2 (Tải trọng, Gió & Truyền tải 4 cấp)."""
     # --- CHƯƠNG 1: TIÊU CHUẨN, VẬT LIỆU & CHỌN SƠ BỘ TIẾT DIỆN ---
@@ -214,6 +215,9 @@ def _append_chapters_1_2(
                 italic=True,
                 space_after=4,
             )
+
+    from exporters.word_report_seismic import append_seismic_word_section
+    append_seismic_word_section(doc, info, effective_layers, building_analysis, _add_paragraph, _add_styled_table)
 
     _add_paragraph(
         doc,

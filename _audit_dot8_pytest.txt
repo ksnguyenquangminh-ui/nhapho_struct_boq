@@ -1,0 +1,167 @@
+=== PYTEST STDOUT ===
+.........................................................F.............. [ 26%]
+..................................................F..................... [ 53%]
+........................................................................ [ 79%]
+.......................................................                  [100%]
+================================== FAILURES ===================================
+_________________ test_e2e_full_6_steps_workflow_and_revisit __________________
+
+    def test_e2e_full_6_steps_workflow_and_revisit() -> None:
+        """Ch?y xuy?n su?t B??c 1 -> B??c 6 b?ng thao t?c click th?t tr?n AppTest."""
+        at = AppTest.from_file(str(APP_FILE), default_timeout=120.0)
+        at.run(timeout=120.0)
+        _assert_no_exceptions(at, "init")
+    
+        ver = int(_ss_get(at, "project_version", 0))
+    
+        # --- B??C 1: Th?ng tin d? ?n ---
+        _click_and_run(at, f"p1_btn_confirm_project_info_{ver}", "step1_confirm_project_info")
+        assert _find_button(at, f"p1_top_btn_inp_{ver}").disabled is False
+        _click_and_run(at, f"p1_btn_next_input_inline_{ver}", "step1_enter_inputs")
+    
+        # --- B??C 1: 5 subtab ??u (C?t -> D?m -> S?n -> C?u thang -> Ph?n ng?m) ---
+        for sid in ("col", "beam", "slab", "stair", "substructure"):
+            nid = f"step1_{sid}"
+            _click_and_run(at, f"confirm_btn_{nid}", f"confirm_{nid}")
+            _click_and_run(at, f"nav_next_{nid}", f"next_{nid}")
+    
+        # --- B??C 1: S? b? to?n nh? (step1_overview_3d) -> B??c 2 ---
+        _click_and_run(at, f"nhapho_prelim_apply_v2_{ver}", "step1_apply_overview_3d")
+        _click_and_run(at, f"ov_next_step2_{ver}", "step1_to_step2")
+    
+        # --- B??C 2: 3 tab t?i tr?ng con + tab Truy?n t?i (step2) -> B??c 3 ---
+        for sid in ("slab", "wall", "wind"):
+            _click_and_run(at, f"p2_conf_btn_{sid}_{ver}", f"step2_confirm_{sid}")
+            _click_and_run(at, f"p2_nav_next_{sid}_{ver}", f"step2_next_{sid}")
+    
+>       _click_and_run(at, f"confirm_btn_step2_{ver}", "step2_confirm_transfer")
+
+tests\test_e2e_streamlit_6steps.py:84: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_e2e_streamlit_6steps.py:34: in _click_and_run
+    btn = _find_button(at, key)
+          ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+at = AppTest(
+    _script_path='D:\\Tai Lieu Cho Gem\\nhapho_struct_boq\\app.py',
+    default_timeout=120.0,
+    _session_s...             20: Caption()
+            }
+        ),
+        2: SpecialBlock(
+            type='event'
+        )
+    }
+)
+key = 'confirm_btn_step2_0'
+
+    def _find_button(at: AppTest, key: str):
+        for btn in at.button:
+            if btn.key == key:
+                return btn
+        avail = [b.key for b in at.button if b.key]
+>       pytest.fail(f"Kh?ng t?m th?y button key='{key}'. C?c button hi?n c?: {avail}")
+E       Failed: Kh?ng t?m th?y button key='confirm_btn_step2_0'. C?c button hi?n c?: ['top_nav_step_0', 'top_nav_step_1', 'top_nav_step_2', 'top_nav_step_3', 'top_nav_step_4', 'top_nav_step_5', 'p2_seq_sub_slab_0', 'p2_seq_sub_wall_0', 'p2_seq_sub_wind_0', 'p2_seq_sub_seismic_0', 'p2_seq_sub_transfer_0', 'p2_eq_sync_p1_0', 'p2_nav_prev_seismic_0', 'p2_conf_btn_seismic_0', 'p2_nav_next_seismic_0', 'btn_reset_ui_theme', 'sb_nav_step_0', 'sb_nav_step_1', 'sb_nav_step_2', 'sb_nav_step_3', 'sb_nav_step_4', 'sb_nav_step_5', 'sb_btn_run_auto_test']
+
+tests\test_e2e_streamlit_6steps.py:30: Failed
+---------------------------- Captured stderr call -----------------------------
+2026-12-02 21:45:46.300 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+------------------------------ Captured log call ------------------------------
+WARNING  streamlit.runtime.scriptrunner_utils.script_run_context:script_run_context.py:522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+___________ test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4 ____________
+
+    def test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4() -> None:
+        """AppTest: M\u1edf B\u01b0\u1edbc 3, gi\u1ea3i 3D \u1edf Tab 2, xem So s\xe1nh Tab 3, ch\u1ecdn ngu\u1ed3n 3D & x\xe1c nh\u1eadn sang B\u01b0\u1edbc 4."""
+        at = AppTest.from_file(str(APP_FILE), default_timeout=120.0)
+        at.run(timeout=120.0)
+        assert len(at.exception) == 0
+    
+        ver = int(at.session_state["project_version"]) if "project_version" in at.session_state else 0
+    
+        def _click(key: str) -> None:
+            for b in at.button:
+                if b.key == key:
+                    assert not b.disabled, f"Button {key} bi disable"
+                    b.click().run(timeout=120.0)
+                    assert len(at.exception) == 0, f"Exception sau click {key}: {at.exception}"
+                    return
+            raise AssertionError(f"Khong tim thay button key={key}; avail={[b.key for b in at.button if b.key]}")
+    
+        def _select_tab(tab_key: str, exact_label: str) -> None:
+            # 1. H\u1ed7 tr\u1ee3 st.segmented_control (Streamlit >= 1.40 / 1.67 -> element button_group)
+            for attr in ("segmented_control",):
+                seq = getattr(at, attr, None)
+                if seq is not None:
+                    for w in seq:
+                        if getattr(w, "key", None) == tab_key:
+                            if hasattr(w, "select"):
+                                w.select(exact_label).run(timeout=120.0)
+                            else:
+                                w.set_value(exact_label).run(timeout=120.0)
+                            assert len(at.exception) == 0, f"Exception khi chon tab {exact_label}: {at.exception}"
+                            return
+            try:
+                for w in at.get("button_group"):
+                    if getattr(w, "key", None) == tab_key:
+                        if hasattr(w, "select"):
+                            w.select(exact_label).run(timeout=120.0)
+                        else:
+                            w.set_value(exact_label).run(timeout=120.0)
+                        assert len(at.exception) == 0, f"Exception khi chon tab {exact_label}: {at.exception}"
+                        return
+            except Exception:
+                pass
+            # 2. H\u1ed7 tr\u1ee3 fallback st.radio
+            for r in at.radio:
+                if r.key == tab_key:
+                    r.set_value(exact_label).run(timeout=120.0)
+                    assert len(at.exception) == 0, f"Exception khi chon tab {exact_label}: {at.exception}"
+                    return
+            # 3. Fallback tr\u1ef1c ti\u1ebfp qua session_state \u0111\xfang chu\u1ea9n render_lazy_tab_bar
+            at.session_state[tab_key] = exact_label
+            at.session_state[f"_last_{tab_key}"] = exact_label
+            at.run(timeout=120.0)
+            assert len(at.exception) == 0, f"Exception khi chon tab {exact_label}: {at.exception}"
+    
+        # \u0110i nhanh B\u01b0\u1edbc 1 -> B\u01b0\u1edbc 2 -> B\u01b0\u1edbc 3
+        _click(f"p1_btn_confirm_project_info_{ver}")
+        _click(f"p1_btn_next_input_inline_{ver}")
+        for sid in ("col", "beam", "slab", "stair", "substructure"):
+            _click(f"confirm_btn_step1_{sid}")
+            _click(f"nav_next_step1_{sid}")
+        _click(f"nhapho_prelim_apply_v2_{ver}")
+        _click(f"ov_next_step2_{ver}")
+        for sid in ("slab", "wall", "wind"):
+            _click(f"p2_conf_btn_{sid}_{ver}")
+            _click(f"p2_nav_next_{sid}_{ver}")
+>       _click(f"confirm_btn_step2_{ver}")
+
+tests\test_p3_dot_b_ui_and_step4_sync.py:172: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+key = 'confirm_btn_step2_0'
+
+    def _click(key: str) -> None:
+        for b in at.button:
+            if b.key == key:
+                assert not b.disabled, f"Button {key} bi disable"
+                b.click().run(timeout=120.0)
+                assert len(at.exception) == 0, f"Exception sau click {key}: {at.exception}"
+                return
+>       raise AssertionError(f"Khong tim thay button key={key}; avail={[b.key for b in at.button if b.key]}")
+E       AssertionError: Khong tim thay button key=confirm_btn_step2_0; avail=['top_nav_step_0', 'top_nav_step_1', 'top_nav_step_2', 'top_nav_step_3', 'top_nav_step_4', 'top_nav_step_5', 'p2_seq_sub_slab_0', 'p2_seq_sub_wall_0', 'p2_seq_sub_wind_0', 'p2_seq_sub_seismic_0', 'p2_seq_sub_transfer_0', 'p2_eq_sync_p1_0', 'p2_nav_prev_seismic_0', 'p2_conf_btn_seismic_0', 'p2_nav_next_seismic_0', 'btn_reset_ui_theme', 'sb_nav_step_0', 'sb_nav_step_1', 'sb_nav_step_2', 'sb_nav_step_3', 'sb_nav_step_4', 'sb_nav_step_5', 'sb_btn_run_auto_test']
+
+tests\test_p3_dot_b_ui_and_step4_sync.py:123: AssertionError
+---------------------------- Captured stderr call -----------------------------
+2026-12-02 21:46:13.696 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+------------------------------ Captured log call ------------------------------
+WARNING  streamlit.runtime.scriptrunner_utils.script_run_context:script_run_context.py:522 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+=========================== short test summary info ===========================
+FAILED tests/test_e2e_streamlit_6steps.py::test_e2e_full_6_steps_workflow_and_revisit
+FAILED tests/test_p3_dot_b_ui_and_step4_sync.py::test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4
+2 failed, 269 passed in 126.55s (0:02:06)
+
+=== PYTEST STDERR ===
+
+=== EXIT CODE: 1 ===

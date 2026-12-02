@@ -32,6 +32,12 @@ from core.analysis.space_frame_solver_3d import (
     solve_space_frame_3d,
 )
 from core.loads.dead_live_load import SlabLayer
+from core.loads.seismic_load import (
+    calc_seismic_loads_by_story,
+    calc_seismic_story_masses,
+    evaluate_seismic_drift_and_pdelta,
+    solve_building_modal_3d,
+)
 from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
 from models.project_model import (
     ProjectInfo,
@@ -126,6 +132,7 @@ def analyze_full_building_3d(
     use_wall_layout: bool = True,
     rigid_diaphragm: bool = True,
     res2d_ref: Optional[FullBuildingAnalysis] = None,
+    include_seismic: bool = False,
 ) -> FullBuildingAnalysis:
     """
     Phân tích toàn bộ hệ kết cấu bằng mô hình FEM Khung không gian 3D (6 bậc tự do/nút):
@@ -146,6 +153,7 @@ def analyze_full_building_3d(
             finishing_layers=finishing_layers,
             include_wind=include_wind,
             use_wall_layout=use_wall_layout,
+            include_seismic=include_seismic,
         )
 
     lt_report: BuildingLoadTransferReport | None = (
@@ -766,6 +774,103 @@ def analyze_full_building_3d(
     _min_diaph_lvl = 0 if (_has_bm_sf and has_neck) else 1
     diaph_lvls = [lv for lv in all_levels if lv >= _min_diaph_lvl] if rigid_diaphragm else []
 
+    # Dựng sẵn mô hình độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột/vách) phục vụ cả Modal 3D lẫn SLS Gió & Động đất
+    members_cracked = [
+        FrameMember3D(
+            id=m.id,
+            node_i=m.node_i,
+            node_j=m.node_j,
+            member_type=m.member_type,
+            story_name=m.story_name,
+            b_mm=m.b_mm,
+            h_mm=m.h_mm,
+            E_MPa=m.E_MPa,
+            nu=m.nu,
+            axis_dir=m.axis_dir,
+            iy_scale=0.5 if m.member_type == "beam" else 0.7,
+            iz_scale=0.5 if m.member_type == "beam" else 0.7,
+            j_scale=0.5 if m.member_type == "beam" else 0.7,
+            custom_props=m.custom_props,
+        )
+        for m in solve_members
+    ]
+    _springs_cracked_3d = (
+        {nid: tuple(0.7 * float(v) for v in sp) for nid, sp in nodal_springs_3d.items()}  # type: ignore[misc]
+        if nodal_springs_3d
+        else None
+    )
+
+    # 5e. Phân tích Dao động riêng 3D (Modal Eigenvalue) & Tải trọng Động đất TCVN 9386:2012 (khi include_seismic=True)
+    modal_3d: Dict[str, Any] = {}
+    eq_res_3d_x = None
+    eq_res_3d_y = None
+    nodal_eqx_pos = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in solve_nodes}
+    nodal_eqx_neg = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in solve_nodes}
+    nodal_eqy_pos = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in solve_nodes}
+    nodal_eqy_neg = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in solve_nodes}
+    if include_seismic and n_stories >= 1:
+        _mass_rows_3d, _ = calc_seismic_story_masses(info, finishing_layers=finishing_layers, lt_report=lt_report)
+        try:
+            modal_3d = solve_building_modal_3d(
+                solve_nodes=solve_nodes,
+                members_cracked=members_cracked,
+                node_grid=node_grid,
+                info=info,
+                mass_rows=_mass_rows_3d,
+                diaph_lvls=diaph_lvls,
+                nodal_springs=_springs_cracked_3d,
+            )
+        except Exception:
+            modal_3d = {"ok": False, "modes": [], "cm_cr_rows": []}
+
+        eq_res_3d_x = calc_seismic_loads_by_story(
+            info, direction="X", finishing_layers=finishing_layers, lt_report=lt_report,
+            T1_override_s=(modal_3d.get("T1_X_s") if modal_3d.get("ok") else None),
+            mode_shape_override=(modal_3d.get("phi1_X") if modal_3d.get("ok") else None),
+        )
+        eq_res_3d_y = calc_seismic_loads_by_story(
+            info, direction="Y", finishing_layers=finishing_layers, lt_report=lt_report,
+            T1_override_s=(modal_3d.get("T1_Y_s") if modal_3d.get("ok") else None),
+            mode_shape_override=(modal_3d.get("phi1_Y") if modal_3d.get("ok") else None),
+        )
+
+        def _add_eq_tuple(dst: Dict[int, Tuple[float, float, float, float, float, float]], nid: int, dfx: float, dfy: float) -> None:
+            cur = dst[nid]
+            dst[nid] = (cur[0] + dfx, cur[1] + dfy, cur[2], cur[3], cur[4], cur[5])
+
+        _span_y_tot = max(1.0, float(ys[-1] - ys[0]))
+        _span_x_tot = max(1.0, float(xs[-1] - xs[0]))
+        _eq_x_rows_all = ([eq_res_3d_x.semi_basement_row] if (eq_res_3d_x.semi_basement_row is not None and has_neck) else []) + list(eq_res_3d_x.story_rows)
+        for _er in _eq_x_rows_all:
+            _lv = int(_er.level_idx)
+            _fe = float(_er.force_kN)
+            _mz_acc = float(_er.accidental_torsion_kNm)
+            for iy, sh in enumerate(y_shares):
+                _add_eq_tuple(nodal_eqx_pos, node_grid[(_lv, 0, iy)], +_fe * sh, 0.0)
+                _add_eq_tuple(nodal_eqx_neg, node_grid[(_lv, nx - 1, iy)], -_fe * sh, 0.0)
+            # Ngẫu lực xoắn ngẫu nhiên e_ai = ±0.05*L_y đặt cân bằng 2 biên Y (ΣΔFx = 0, ΣMz = Mz_acc)
+            if _mz_acc > 1e-4 and ny >= 2:
+                _fc_x = _mz_acc / _span_y_tot
+                _add_eq_tuple(nodal_eqx_pos, node_grid[(_lv, 0, ny - 1)], +_fc_x, 0.0)
+                _add_eq_tuple(nodal_eqx_pos, node_grid[(_lv, 0, 0)], -_fc_x, 0.0)
+                _add_eq_tuple(nodal_eqx_neg, node_grid[(_lv, nx - 1, ny - 1)], -_fc_x, 0.0)
+                _add_eq_tuple(nodal_eqx_neg, node_grid[(_lv, nx - 1, 0)], +_fc_x, 0.0)
+
+        _eq_y_rows_all = ([eq_res_3d_y.semi_basement_row] if (eq_res_3d_y.semi_basement_row is not None and has_neck) else []) + list(eq_res_3d_y.story_rows)
+        for _er in _eq_y_rows_all:
+            _lv = int(_er.level_idx)
+            _fe = float(_er.force_kN)
+            _mz_acc = float(_er.accidental_torsion_kNm)
+            for ix, sh in enumerate(x_shares):
+                _add_eq_tuple(nodal_eqy_pos, node_grid[(_lv, ix, 0)], 0.0, +_fe * sh)
+                _add_eq_tuple(nodal_eqy_neg, node_grid[(_lv, ix, ny - 1)], 0.0, -_fe * sh)
+            if _mz_acc > 1e-4 and nx >= 2:
+                _fc_y = _mz_acc / _span_x_tot
+                _add_eq_tuple(nodal_eqy_pos, node_grid[(_lv, nx - 1, 0)], 0.0, +_fc_y)
+                _add_eq_tuple(nodal_eqy_pos, node_grid[(_lv, 0, 0)], 0.0, -_fc_y)
+                _add_eq_tuple(nodal_eqy_neg, node_grid[(_lv, nx - 1, ny - 1)], 0.0, -_fc_y)
+                _add_eq_tuple(nodal_eqy_neg, node_grid[(_lv, 0, ny - 1)], 0.0, +_fc_y)
+
     # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
     def _combine_nodal(
         f_tt: float,
@@ -774,6 +879,8 @@ def analyze_full_building_3d(
         f_wy: float = 0.0,
         std_mode: bool = False,
         custom_nodal_ht: Optional[Dict[int, Tuple[float, float, float, float, float, float]]] = None,
+        f_eqx: float = 0.0,
+        f_eqy: float = 0.0,
     ) -> Dict[int, Tuple[float, float, float, float, float, float]]:
         src_tt = nodal_tt_std if std_mode else nodal_tt
         src_ht = custom_nodal_ht if custom_nodal_ht is not None else (nodal_ht_std if std_mode else nodal_ht)
@@ -783,12 +890,14 @@ def analyze_full_building_3d(
             nid = n.id
             t = src_tt.get(nid, _z6)
             h = src_ht.get(nid, _z6)
-            wx = nodal_wx_pos[nid] if f_wx > 0 else (nodal_wx_neg[nid] if f_wx < 0 else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
-            wy = nodal_wy_pos[nid] if f_wy > 0 else (nodal_wy_neg[nid] if f_wy < 0 else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
-            ax_w = abs(f_wx)
-            ay_w = abs(f_wy)
+            wx = nodal_wx_pos[nid] if f_wx > 0 else (nodal_wx_neg[nid] if f_wx < 0 else _z6)
+            wy = nodal_wy_pos[nid] if f_wy > 0 else (nodal_wy_neg[nid] if f_wy < 0 else _z6)
+            ex = nodal_eqx_pos[nid] if f_eqx > 0 else (nodal_eqx_neg[nid] if f_eqx < 0 else _z6)
+            ey = nodal_eqy_pos[nid] if f_eqy > 0 else (nodal_eqy_neg[nid] if f_eqy < 0 else _z6)
+            ax_w, ay_w = abs(f_wx), abs(f_wy)
+            ax_e, ay_e = abs(f_eqx), abs(f_eqy)
             out_n[nid] = tuple(
-                f_tt * t[d] + f_ht * h[d] + ax_w * wx[d] + ay_w * wy[d]
+                f_tt * t[d] + f_ht * h[d] + ax_w * wx[d] + ay_w * wy[d] + ax_e * ex[d] + ay_e * ey[d]
                 for d in range(6)
             )  # type: ignore[assignment]
         return out_n
@@ -953,37 +1062,55 @@ def analyze_full_building_3d(
             }
         )
 
+    # Tổ hợp đặc biệt Động đất 3D 2 phương vuông góc (TCVN 9386:2012 §3.2.4 & §4.3.3.5: ±1.0Ex ±0.3Ey & ±0.3Ex ±1.0Ey)
+    if include_seismic and eq_res_3d_x is not None and eq_res_3d_y is not None:
+        _psi2_3d = float(getattr(getattr(info, "seismic", None), "psi_2", 0.30) or 0.30)
+        eq_u_s, eq_p_s = _combine_member_loads(1.0, _psi2_3d, std_mode=True)
+        eq_combo_defs = [
+            ("EQ-1X", +1.0, +0.3, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc + 1.0·ĐĐ(+X) + 0.3·ĐĐ(+Y)"),
+            ("EQ-2X", +1.0, -0.3, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc + 1.0·ĐĐ(+X) − 0.3·ĐĐ(−Y)"),
+            ("EQ-3X", -1.0, +0.3, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc − 1.0·ĐĐ(−X) + 0.3·ĐĐ(+Y)"),
+            ("EQ-4X", -1.0, -0.3, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc − 1.0·ĐĐ(−X) − 0.3·ĐĐ(−Y)"),
+            ("EQ-1Y", +0.3, +1.0, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc + 0.3·ĐĐ(+X) + 1.0·ĐĐ(+Y)"),
+            ("EQ-2Y", -0.3, +1.0, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc − 0.3·ĐĐ(−X) + 1.0·ĐĐ(+Y)"),
+            ("EQ-3Y", +0.3, -1.0, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc + 0.3·ĐĐ(+X) − 1.0·ĐĐ(−Y)"),
+            ("EQ-4Y", -0.3, -1.0, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc − 0.3·ĐĐ(−X) − 1.0·ĐĐ(−Y)"),
+        ]
+        for eq_code, f_ex, f_ey, eq_desc in eq_combo_defs:
+            eq_n_s = _combine_nodal(1.0, _psi2_3d, 0.0, 0.0, std_mode=True, f_eqx=f_ex, f_eqy=f_ey)
+            sol_eq = solve_space_frame_3d(
+                nodes=solve_nodes,
+                members=solve_members,
+                nodal_loads=eq_n_s,
+                member_udls=eq_u_s,
+                combo_code=eq_code,
+                member_point_loads=eq_p_s,
+                diaphragm_levels=diaph_lvls,
+                nodal_springs=nodal_springs_3d or None,
+            )
+            combo_solutions[eq_code] = sol_eq
+            combo_member_loads[eq_code] = (eq_u_s, eq_p_s)
+            combo_nodal_loads[eq_code] = eq_n_s
+            combo_table_rows.append(
+                {
+                    "code": eq_code,
+                    "limit_state": "ĐẶC BIỆT (TCVN 9386)",
+                    "description": eq_desc,
+                    "factors": f"TT_tc: 1.00, HT_tc: {_psi2_3d:.2f}, ĐĐ_X: {f_ex:+.1f}, ĐĐ_Y: {f_ey:+.1f}",
+                    "total_Rz_kN": round(sol_eq.total_base_Rz_kN, 2),
+                    "total_Rx_kN": round(sol_eq.total_base_Rx_kN, 2),
+                    "total_Ry_kN": round(sol_eq.total_base_Ry_kN, 2),
+                    "max_drift_x_mm": round(sol_eq.max_drift_x_mm, 2),
+                    "max_drift_y_mm": round(sol_eq.max_drift_y_mm, 2),
+                    "eq_err_kN": round(sol_eq.equilibrium_err_kN, 4),
+                }
+            )
+
     # Tổ hợp SLS tải đứng (cho phản lực tiêu chuẩn N_std)
     sls1_u, sls1_p = _combine_member_loads(1.0, 1.0, std_mode=True)
     sls1_n = _combine_nodal(1.0, 1.0, 0.0, 0.0, std_mode=True)
     sol_sls1 = solve_space_frame_3d(
         solve_nodes, solve_members, sls1_n, sls1_u, "SLS-1", sls1_p, diaph_lvls, nodal_springs=nodal_springs_3d or None
-    )
-
-    # Tổ hợp SLS gió chiết giảm độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột/vách — giống hệt 2D TCVN 5574:2018)
-    members_cracked = [
-        FrameMember3D(
-            id=m.id,
-            node_i=m.node_i,
-            node_j=m.node_j,
-            member_type=m.member_type,
-            story_name=m.story_name,
-            b_mm=m.b_mm,
-            h_mm=m.h_mm,
-            E_MPa=m.E_MPa,
-            nu=m.nu,
-            axis_dir=m.axis_dir,
-            iy_scale=0.5 if m.member_type == "beam" else 0.7,
-            iz_scale=0.5 if m.member_type == "beam" else 0.7,
-            j_scale=0.5 if m.member_type == "beam" else 0.7,
-            custom_props=m.custom_props,
-        )
-        for m in solve_members
-    ]
-    _springs_cracked_3d = (
-        {nid: tuple(0.7 * float(v) for v in sp) for nid, sp in nodal_springs_3d.items()}  # type: ignore[misc]
-        if nodal_springs_3d
-        else None
     )
 
     sol_sls_wx = (
@@ -1050,6 +1177,57 @@ def analyze_full_building_3d(
 
     max_drift_x_3d, story_drift_x_3d, torsion_ratio_x = _build_story_drifts(sol_sls_wx, 0)
     max_drift_y_3d, story_drift_y_3d, torsion_ratio_y = _build_story_drifts(sol_sls_wy, 1)
+
+    # Kiểm tra chuyển vị lệch tầng động đất d_r*nu & hiệu ứng P-Delta (theta) cho Khung 3D
+    eq_sum_3d: Dict[str, Any] = {}
+    if include_seismic and eq_res_3d_x is not None and eq_res_3d_y is not None:
+        sol_sls_eqx = solve_space_frame_3d(solve_nodes, members_cracked, nodal_eqx_pos, {}, "SLS-EQX", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
+        sol_sls_eqy = solve_space_frame_3d(solve_nodes, members_cracked, nodal_eqy_pos, {}, "SLS-EQY", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
+        _, _dr_eqx, _ = _build_story_drifts(sol_sls_eqx, 0)
+        _, _dr_eqy, _ = _build_story_drifts(sol_sls_eqy, 1)
+        _eq_cfg3 = getattr(info, "seismic", None)
+        _nu3 = float(getattr(_eq_cfg3, "drift_nu", 0.50) if _eq_cfg3 else 0.50)
+        _lim3 = float(getattr(_eq_cfg3, "drift_limit_ratio", 0.005) if _eq_cfg3 else 0.005)
+        chk_eq_x = evaluate_seismic_drift_and_pdelta(
+            [s.name for s in info.stories],
+            [float(s.height_m) for s in info.stories],
+            [d.delta_ux_mm for d in _dr_eqx],
+            [r.weight_kN for r in eq_res_3d_x.story_rows],
+            [r.story_shear_kN for r in eq_res_3d_x.story_rows],
+            q_factor=float(eq_res_3d_x.q_factor),
+            nu_factor=_nu3,
+            drift_limit_ratio=_lim3,
+        )
+        chk_eq_y = evaluate_seismic_drift_and_pdelta(
+            [s.name for s in info.stories],
+            [float(s.height_m) for s in info.stories],
+            [d.delta_ux_mm for d in _dr_eqy],
+            [r.weight_kN for r in eq_res_3d_y.story_rows],
+            [r.story_shear_kN for r in eq_res_3d_y.story_rows],
+            q_factor=float(eq_res_3d_y.q_factor),
+            nu_factor=_nu3,
+            drift_limit_ratio=_lim3,
+        )
+        eq_sum_3d = {
+            "enabled": True,
+            "mode": "3D",
+            "Fb_X_kN": eq_res_3d_x.base_shear_Fb_kN,
+            "Fb_Y_kN": eq_res_3d_y.base_shear_Fb_kN,
+            "T1_X_s": eq_res_3d_x.T1_used_s,
+            "T1_Y_s": eq_res_3d_y.T1_used_s,
+            "T1_source_X": eq_res_3d_x.T1_source,
+            "T1_source_Y": eq_res_3d_y.T1_source,
+            "Sd_X_g": eq_res_3d_x.Sd_T1_g,
+            "Sd_Y_g": eq_res_3d_y.Sd_T1_g,
+            "q_factor": eq_res_3d_x.q_factor,
+            "check_X": chk_eq_x,
+            "check_Y": chk_eq_y,
+            "max_dr_nu_ratio": max(float(chk_eq_x["max_dr_nu_ratio"]), float(chk_eq_y["max_dr_nu_ratio"])),
+            "limit_ratio": _lim3,
+            "drift_ok": bool(chk_eq_x["drift_ok"]) and bool(chk_eq_y["drift_ok"]),
+            "max_theta": max(float(chk_eq_x["max_theta"]), float(chk_eq_y["max_theta"])),
+            "pdelta_ok": bool(chk_eq_x["pdelta_ok"]) and bool(chk_eq_y["pdelta_ok"]),
+        }
 
     # 8. Tổng hợp Envelopes Dầm, Đà kiềng, Cột, Cổ móng & Phản lực Móng (tương thích 100% FullBuildingAnalysis)
     beam_torsion_map: Dict[str, float] = {}
@@ -1290,6 +1468,10 @@ def analyze_full_building_3d(
         "elevator_core_modeled": bool(elev_core_modeled),
         "elevator_core_Ix_m4": elev_core_ix_m4,
         "elevator_core_Iy_m4": elev_core_iy_m4,
+        "include_seismic": bool(include_seismic),
+        "modal_T1_s": float(modal_3d.get("T1_s", 0.0)) if modal_3d else 0.0,
+        "seismic_Fb_X_kN": float(eq_sum_3d.get("Fb_X_kN", 0.0)) if eq_sum_3d else 0.0,
+        "seismic_Fb_Y_kN": float(eq_sum_3d.get("Fb_Y_kN", 0.0)) if eq_sum_3d else 0.0,
     }
 
     # Bổ sung các tổ hợp SLS vào bảng tổ hợp 3D & tập nghiệm trực quan
@@ -1366,6 +1548,11 @@ def analyze_full_building_3d(
         basic_load_cases_3d["GIO_X-"] = {"label": "Gió tính toán phương -X (Hông phải → trái)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_neg), "active_panels": []}
         basic_load_cases_3d["GIO_Y+"] = {"label": "Gió tính toán phương +Y (Mặt tiền → sau)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_pos), "active_panels": []}
         basic_load_cases_3d["GIO_Y-"] = {"label": "Gió tính toán phương -Y (Mặt sau → trước)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_neg), "active_panels": []}
+    if include_seismic:
+        basic_load_cases_3d["DONG_DAT_X+"] = {"label": "Động đất TCVN 9386 (+X + xoắn e_a)", "udls": {}, "points": {}, "nodal": dict(nodal_eqx_pos), "active_panels": []}
+        basic_load_cases_3d["DONG_DAT_X-"] = {"label": "Động đất TCVN 9386 (−X + xoắn e_a)", "udls": {}, "points": {}, "nodal": dict(nodal_eqx_neg), "active_panels": []}
+        basic_load_cases_3d["DONG_DAT_Y+"] = {"label": "Động đất TCVN 9386 (+Y + xoắn e_a)", "udls": {}, "points": {}, "nodal": dict(nodal_eqy_pos), "active_panels": []}
+        basic_load_cases_3d["DONG_DAT_Y-"] = {"label": "Động đất TCVN 9386 (−Y + xoắn e_a)", "udls": {}, "points": {}, "nodal": dict(nodal_eqy_neg), "active_panels": []}
 
     space_model_bundle: Dict[str, Any] = {
         "nodes": nodes,
@@ -1376,6 +1563,9 @@ def analyze_full_building_3d(
         "level_z": level_z,
         "rigid_diaphragm": bool(rigid_diaphragm),
         "include_wind": bool(include_wind),
+        "include_seismic": bool(include_seismic),
+        "modal_analysis": modal_3d,
+        "seismic_summary": eq_sum_3d,
         "gamma_n": gamma_n,
         "nodal_springs": dict(nodal_springs_3d),
         "basic_load_cases": basic_load_cases_3d,
@@ -1411,4 +1601,7 @@ def analyze_full_building_3d(
         space_frame_summary=space_summary,
         beam_torsion_kNm=beam_torsion_map,
         space_frame_model=space_model_bundle,
+        include_seismic=bool(include_seismic),
+        seismic_summary=eq_sum_3d,
+        modal_analysis=modal_3d,
     )

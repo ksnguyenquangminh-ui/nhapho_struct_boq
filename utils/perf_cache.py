@@ -45,7 +45,7 @@ def compute_layers_sig(layers: Any) -> str:
 # ------------------------------------------------------------------------------
 # 1. TRUYỀN TẢI 4 CẤP & TẢI CHÂN CỘT
 # ------------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=16)
+@st.cache_data(show_spinner=False, max_entries=16, ttl=900)
 def _cached_load_transfer_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
     from core.analysis.load_transfer import build_full_load_transfer_report
 
@@ -57,7 +57,7 @@ def cached_load_transfer_report(info: Any, finishing_layers: Any = None) -> Any:
     return _cached_load_transfer_impl(sig, info, finishing_layers)
 
 
-@st.cache_data(show_spinner=False, max_entries=16)
+@st.cache_data(show_spinner=False, max_entries=16, ttl=900)
 def _cached_column_base_loads_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
     from core.analysis.load_transfer import compute_all_column_base_loads
 
@@ -72,7 +72,7 @@ def cached_column_base_loads(info: Any, finishing_layers: Any = None) -> Any:
 # ------------------------------------------------------------------------------
 # 2. MẶT BẰNG TÁCH LỚP 2D (BƯỚC 1)
 # ------------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=32)
+@st.cache_data(show_spinner=False, max_entries=32, ttl=900)
 def _cached_layered_plan_impl(cache_sig: str, _builder: Callable[[], Any]) -> Any:
     return _builder()
 
@@ -84,7 +84,7 @@ def cached_layered_plan_figure(cache_sig: str, builder: Callable[[], Any]) -> An
 # ------------------------------------------------------------------------------
 # 3. MÔ HÌNH 3D THREE.JS (HTML)
 # ------------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=16)
+@st.cache_data(show_spinner=False, max_entries=16, ttl=900)
 def _cached_building_3d_html_impl(
     cache_sig: str,
     _info: Any,
@@ -161,7 +161,7 @@ def cached_building_3d_html(
 # ------------------------------------------------------------------------------
 # 4. BBS & TỐI ƯU CẮT THÉP CÂY 11.7m
 # ------------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=16)
+@st.cache_data(show_spinner=False, max_entries=16, ttl=900)
 def _cached_bbs_items_impl(
     cache_sig: str,
     _info: Any,
@@ -192,7 +192,7 @@ def cached_bbs_items(
     return _cached_bbs_items_impl(sig, info, results, int(tie_beam_b_mm), int(tie_beam_h_mm), int(tie_beam_d_mm))
 
 
-@st.cache_data(show_spinner=False, max_entries=24)
+@st.cache_data(show_spinner=False, max_entries=24, ttl=900)
 def _cached_rebar_cutting_impl(
     cache_sig: str,
     _items: List[Any],
@@ -253,7 +253,7 @@ def cached_rebar_cutting(
 # ------------------------------------------------------------------------------
 # 5. HÌNH ẢNH PNG THUYẾT MINH WORD (PILLOW)
 # ------------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=32)
+@st.cache_data(show_spinner=False, max_entries=32, ttl=900)
 def _cached_png_by_sig(kind: str, cache_sig: str, _render_fn: Callable[[], Optional[bytes]]) -> Optional[bytes]:
     return _render_fn()
 
@@ -322,7 +322,7 @@ def cached_column_nm_png(
 # ------------------------------------------------------------------------------
 # 6. BIEU DO PLOTLY 2D/3D NANG (CACHE THEO CHU KY DU LIEU)
 # ------------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=48)
+@st.cache_data(show_spinner=False, max_entries=48, ttl=900)
 def _cached_plotly_figure_impl(kind: str, cache_sig: str, _builder: Callable[[], Any]) -> Any:
     return _builder()
 

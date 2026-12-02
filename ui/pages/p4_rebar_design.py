@@ -166,11 +166,18 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     ):
         inc_wind = bool(st.session_state.get(f"p3_inc_wind_{ver}", True))
         use_wall = bool(st.session_state.get(f"p3_use_wall_{ver}", True))
+        inc_seismic = bool(
+            st.session_state.get(
+                f"p3_inc_seismic_{ver}",
+                bool(getattr(getattr(info, "seismic", None), "enabled", False)),
+            )
+        )
         res2d = analyze_full_building(
             info=info,
             finishing_layers=layers,
             include_wind=inc_wind,
             use_wall_layout=use_wall,
+            include_seismic=inc_seismic,
         )
         st.session_state["building_analysis_2d"] = res2d
         if want_mode == "3D":
@@ -182,13 +189,14 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                 use_wall_layout=use_wall,
                 rigid_diaphragm=rigid_diaph,
                 res2d_ref=res2d,
+                include_seismic=inc_seismic,
             )
             st.session_state["building_analysis_3d"] = full_res
         else:
             full_res = res2d
         st.session_state.building_analysis = full_res
         st.session_state._p3_solved_sig = struct_sig
-        st.session_state._p3_solved_opts = (inc_wind, use_wall)
+        st.session_state._p3_solved_opts = (inc_wind, use_wall, inc_seismic)
         st.session_state._p3_active_mode = want_mode
         st.session_state.pop("_p3_eq_cache_id", None)
         if full_res.frame_bundles:

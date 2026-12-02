@@ -228,6 +228,7 @@ def export_report_to_word_bytes(
         k_col_eccentricity=k_col_eccentricity,
         _record_export_warning=_record_export_warning,
         render_plan_fn=render_structural_plan_png,
+        building_analysis=building_analysis,
     )
     _append_chapter_3(
         doc=doc,

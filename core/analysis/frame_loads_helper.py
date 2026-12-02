@@ -20,6 +20,7 @@ class FrameBuildConfig:
     perp_beam_wall_mm: int = 200
     include_wind: bool = True
     use_wall_layout: bool = True
+    include_seismic: bool = False
     use_story_sections: bool = True  # Tự động lấy tiết diện từng dầm, cột từng tầng & chiều dày từng ô sàn từ Tab 1
     tie_beam_b_mm: int = 200
     tie_beam_h_mm: int = 350
@@ -126,6 +127,7 @@ class FrameAnalysisBundle:
     tie_beam_envelopes: List[BeamEnvelope] = field(default_factory=list)
     foundation_neck_height_m: float = 0.0
     story_drift_checks: List[StoryDriftCheck] = field(default_factory=list)
+    seismic_summary: Dict[str, Any] = field(default_factory=dict)
 
 def _rect_overlap_area(
     ax0: float, ay0: float, ax1: float, ay1: float,

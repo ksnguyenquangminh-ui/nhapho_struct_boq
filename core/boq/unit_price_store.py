@@ -302,7 +302,10 @@ def save_unit_price_book(
     price_book: Dict[str, Dict[str, Any]],
     store_path: Optional[str] = None,
 ) -> str:
-    """Lưu bảng đơn giá vật liệu mặc định ra file JSON bền vững. Trả về chuỗi thời điểm cập nhật."""
+    """Lưu bảng đơn giá vật liệu mặc định ra file JSON bền vững (tự động chỉ lưu phiên nếu PUBLIC_WEB_MODE=1)."""
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if store_path is None and str(os.environ.get("PUBLIC_WEB_MODE", "")).strip().lower() in ("1", "true", "yes"):
+        return ts
     path = store_path or DEFAULT_UNIT_PRICE_STORE_PATH
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

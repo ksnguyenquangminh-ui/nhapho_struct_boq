@@ -123,9 +123,10 @@ def run_auto_test_6_steps(state: Dict[str, Any], scenario_key: str = "standard_3
     state["_p3_solved_sig"] = struct_sig
     state["_p3_solved_2d_sig"] = struct_sig
     state["_p3_solved_3d_sig"] = struct_sig
-    state["_p3_solved_opts"] = (True, True)
-    state["_p3_solved_2d_opts"] = (True, True)
-    state["_p3_solved_3d_opts"] = (True, True)
+    _eq_on_at = bool(getattr(getattr(info, "seismic", None), "enabled", False))
+    state["_p3_solved_opts"] = (True, True, _eq_on_at)
+    state["_p3_solved_2d_opts"] = (True, True, _eq_on_at)
+    state["_p3_solved_3d_opts"] = (True, True, _eq_on_at)
     state["_p3_solved_diaph_3d"] = True
     state["_p3_active_mode"] = "3D"
     if res2d.frame_bundles:

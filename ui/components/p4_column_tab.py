@@ -396,3 +396,52 @@ def _render_column_design_tab() -> None:
                 ]
             )
             st.dataframe(df_base, width="stretch", hide_index=True)
+
+    # Kiểm tra Kháng chấn theo năng lực cấp dẻo DCM (TCVN 9386:2012 — Chương 5)
+    if results.column_results:
+        _eq_on_p4 = bool(
+            getattr(getattr(info, "seismic", None), "enabled", False)
+            or (full_res is not None and getattr(full_res, "include_seismic", False))
+        )
+        with st.expander(
+            "🛡️ Kiểm tra Kháng chấn theo năng lực DCM (TCVN 9386:2012 — Cột khỏe/Dầm yếu & ν_d ≤ 0.65)",
+            expanded=_eq_on_p4,
+        ):
+            from core.loads.seismic_load import evaluate_capacity_design_dcm
+
+            dcm_res = evaluate_capacity_design_dcm(info, results.beam_results or [], results.column_results or [])
+            d1, d2, d3 = st.columns(3)
+            d1.metric(
+                "Tỷ số nén cột max ν_d = N/(Rb·b·h)",
+                f"{dcm_res['max_nu_d']:.3f}",
+                "✅ ĐẠT (≤ 0.65)" if dcm_res["nu_fail_count"] == 0 else f"❌ {dcm_res['nu_fail_count']} cột > 0.65",
+            )
+            d2.metric(
+                "Cột khỏe / Dầm yếu min ΣM_Rc/ΣM_Rb",
+                f"{dcm_res['min_scwb_ratio']:.2f}",
+                "✅ ĐẠT (≥ 1.30)" if dcm_res["scwb_fail_count"] == 0 else f"⚠️ {dcm_res['scwb_fail_count']} tầng < 1.30",
+            )
+            d3.metric(
+                "Đánh giá tổng hợp DCM",
+                "✅ ĐẠT DCM" if dcm_res["all_ok"] else "⚠️ CẦN LƯU Ý",
+                "TCVN 9386:2012 §5.2.3.3 & §5.4.3.2",
+            )
+            if dcm_res["scwb_rows"]:
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Tầng": r["story_name"],
+                                "🤖 Phương": r["direction"],
+                                "🤖 Trục bất lợi": r["axis_id"],
+                                "🤖 ΣM_Rc (kNm)": r["sum_MRc_kNm"],
+                                "🤖 ΣM_Rb (kNm)": r["sum_MRb_kNm"],
+                                "🤖 ΣM_Rc/ΣM_Rb": r["ratio"],
+                                "🤖 Kết luận (§5.2.3.3)": r["status"],
+                            }
+                            for r in dcm_res["scwb_rows"]
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
