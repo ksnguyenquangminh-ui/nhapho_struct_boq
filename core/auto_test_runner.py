@@ -108,7 +108,14 @@ def run_auto_test_6_steps(state: Dict[str, Any], scenario_key: str = "standard_3
 
     # 3. Bước 3 — Giải song song cả FEM 2D và FEM 3D thật (để Tab 2D, Tab 3D & Tab So sánh đều có đủ kết quả)
     struct_sig = _compute_structural_sig_p4(info, layers)
-    res2d = analyze_full_building(info=info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
+    _eq_on_at = bool(getattr(getattr(info, "seismic", None), "enabled", False))
+    res2d = analyze_full_building(
+        info=info,
+        finishing_layers=layers,
+        include_wind=True,
+        use_wall_layout=True,
+        include_seismic=_eq_on_at,
+    )
     res3d = analyze_full_building_3d(
         info=info,
         finishing_layers=layers,
@@ -116,6 +123,7 @@ def run_auto_test_6_steps(state: Dict[str, Any], scenario_key: str = "standard_3
         use_wall_layout=True,
         rigid_diaphragm=True,
         res2d_ref=res2d,
+        include_seismic=_eq_on_at,
     )
     state["building_analysis_2d"] = res2d
     state["building_analysis_3d"] = res3d
@@ -123,7 +131,6 @@ def run_auto_test_6_steps(state: Dict[str, Any], scenario_key: str = "standard_3
     state["_p3_solved_sig"] = struct_sig
     state["_p3_solved_2d_sig"] = struct_sig
     state["_p3_solved_3d_sig"] = struct_sig
-    _eq_on_at = bool(getattr(getattr(info, "seismic", None), "enabled", False))
     state["_p3_solved_opts"] = (True, True, _eq_on_at)
     state["_p3_solved_2d_opts"] = (True, True, _eq_on_at)
     state["_p3_solved_3d_opts"] = (True, True, _eq_on_at)

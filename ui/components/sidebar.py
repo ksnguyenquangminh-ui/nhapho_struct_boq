@@ -704,58 +704,16 @@ def render_step_nav_top(selected_step: str) -> None:
     if flash_msg:
         st.success(flash_msg)
 
-    # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước & Quy trình xử lý cấu kiện không đạt (mặc định cuộn đóng)
+    # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước (kèm Động đất/Modal) & Phạm vi áp dụng / Miễn trừ trách nhiệm
     if cur_idx == 0:
-        with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước 2D/3D, Tầng hầm, QA/QC & Xử lý không đạt)", expanded=False):
-            st.markdown(
-                """
-#### 1️⃣ Quy ước giao diện, Thao tác bản vẽ & Quản lý dự án
-- **Ký hiệu màu sắc:** `✍️` **Người dùng nhập / chọn** • `🤖` **Hệ thống tự tính** • `📌` **Đối chiếu TCVN**.
-- **Trạng thái thanh quy trình:** `✅` Đã tính xong & đồng bộ • `🔵` Bước đang mở • `⚠️` Thông số bước trước vừa đổi, cần bấm xác nhận/chạy lại để đồng bộ • `🔒` Chưa mở khóa (hoàn tất bước trước).
-- **Khóa khung nhìn 2D/3D & Bảng dữ liệu:** Mọi biểu đồ Plotly, mô hình 3D Three.js và bảng dữ liệu mặc định **khóa cuộn** để cuộn trang mượt mà — **Click / Double-click** vào khung để mở zoom/xoay, nhấn **`Esc`** hoặc click ra ngoài để khóa lại.
-- **Lưu / Mở dự án (`.json`) & Chế độ Test tự động:** Dùng thanh bên trái (**💾 Quản lý Dự án**) để lưu/mở file `.json`, tạo dự án mới hoặc bấm **🧪 Chạy Test tự động 6 bước** để kiểm chứng trọn quy trình bằng bộ giải thật rồi **Tắt Test / Trở về ban đầu** khi xong.
+        from core.technical_scope import GUIDE_6_STEPS_MD, TECHNICAL_SCOPE_DISCLAIMER_MD
 
----
+        with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước 2D/3D, Động đất/Modal, Tầng hầm & QA/QC)", expanded=False):
+            st.markdown(GUIDE_6_STEPS_MD)
+        with st.expander("⚖️ Phạm vi áp dụng, Giả định mô hình & Miễn trừ trách nhiệm kỹ thuật", expanded=False):
+            st.markdown(TECHNICAL_SCOPE_DISCLAIMER_MD)
 
-#### 2️⃣ Quy trình thiết kế chuẩn 6 bước (TCVN 5574:2018 • 2737:2023 • 9362:2012 • 10304:2025 • TT 34/2026)
-1. **Bước 1 — Thông tin Dự án, Địa chất, Mặt bằng từng tầng & Phần ngầm:**
-   - **Tab 1.1 Thông tin & Lưới trục:** Nhập số tầng cao (1–7), Cấp công trình (tự phân cấp theo **TT 34/2026/TT-BXD**), bước nhịp trục `X; Y`, chiều cao tầng và bật **Tầng hầm / Bán hầm BTCT** (nếu có — tự đồng bộ đốt cột hầm `CH-...` thay cho Cổ móng `CM-...` và Sàn nắp hầm `±0.000`).
-   - **Tab 1.2–1.3 Vật liệu & Địa chất – Móng:** Chọn cấp bê tông/thép (TCVN 5574:2018), nền đất (TCVN 9362:2012) và giải pháp **Móng đơn / Móng băng / Móng cọc ép** (TCVN 10304:2025).
-   - **Tab 1.4 Mặt bằng Dầm – Sàn – Cột – Cầu thang – Thang máy – Dầm chuyển:** Bố trí tiết diện từng tầng, dầm phụ `DP`, ban công, **Ô cầu thang bộ** (2/3 vế, chữ L — tự nhận diện **Cột ngắn chiếu nghỉ**), **Thang máy gia đình** (`khung_btct` hoặc lõi `vach_btct`), **Cột cấy trên dầm chuyển**.
-   - **Tab 1.5–1.6 Phần ngầm & Sơ bộ toàn nhà:** Chỉnh mặt bằng móng/lệch tâm ranh đất, giằng móng, đà kiềng/dầm nắp hầm `DK-...`, vách hầm/chống đẩy nổi, kiểm tra mô hình **3D Three.js** và bấm xác nhận sang Bước 2.
-2. **Bước 2 — Tải trọng & Sơ đồ Truyền tải 4 cấp:**
-   - Khai báo lớp hoàn thiện (Preset chuẩn/WC/Ban công/Mái), Sàn Tầng 1 / Sàn nắp hầm `±0.000`, tường xây trên dầm & tường ngăn trên sàn, tải tập trung đặc biệt và hệ số giảm hoạt tải theo số tầng $\\psi_n$.
-   - Thiết lập **Tải trọng Gió TCVN 2737:2023** (Vùng gió, Địa hình, $\\gamma_n$, hệ số giật $G_f$, tường chắn mái, che chắn gió hông nhà phố và tự cộng tải gió **phần nổi bán hầm**).
-   - Soi **Sơ đồ Truyền tải 4 cấp** (mặt bằng 45°, diện truyền cột, mặt đứng truyền tải) đảm bảo **sai số bảo toàn $|\\Delta| \\approx 0$ kN**.
-3. **Bước 3 — Phân tích Nội lực FEM (2D & 3D) + So sánh chọn Phương án:**
-   - **Tab 3.1 Khung phẳng 2D:** Giải toàn bộ khung X, khung Y, dầm phụ DP, đốt `CM/CH` và `DK`; xem biểu đồ $M, Q, N$, chuyển vị tầng (độ cứng sau nứt $0.5I_b / 0.7I_c$), **Kiểm chứng FEM 6 lớp** & **Thuyết minh thay số 2D**.
-   - **Tab 3.2 Khung không gian 3D (6 DOF/nút, 12×12):** Liên kết toàn nhà trong 1 ma trận độ cứng không gian có **Sàn cứng Rigid Diaphragm**, **xoắn St. Venant $GJ/L$**, lò xo vách hầm 2 phương, lõi vách `vach_btct`, đầy đủ tổ hợp **TCVN 2737:2023** (`ULS-1a..1g`, `ULS-2..5`, `ULS-6/7 = 0.9·TT_tc + Gió`, `SLS-WX/WY`) và **Sub-tab Thuyết minh Tính toán 3D (Thẩm tra)** (bảng nút/thanh 3D, phép thay số 12×12 cho dầm/cột, cân bằng 6 DOF & tải file Word 3D riêng).
-   - **Tab 3.3 Đối chiếu 2D vs 3D & Chọn nguồn nội lực:** So sánh biểu đồ % sai khác, đường cong chuyển vị 2D vs 3D, Top 8 cấu kiện lệch lớn nhất, đọc giải thích cơ học & **chọn nguồn nội lực (2D hoặc 3D)** truyền sang Bước 4–6.
-4. **Bước 4 — Thiết kế & Kiểm tra Cốt thép (TCVN 5574:2018):**
-   - Chạy đồng bộ 1 chạm cho **Bản sàn**, **Dầm khung/liên tục/đà kiềng (`DK-...`)**, **Cột khung (nén lệch tâm xiên 2 phương & kiểm soát Cột ngắn chiếu nghỉ $1.5V$, đai `a100` suốt thân)**, **Cổ móng / Cột hầm (`CM-...`/`CH-...`)**, **Móng đơn/băng/cọc ép (kiểm tra lún cộng tầng, lệch tâm giằng móng, chọc thủng, nhóm/nhổ/ngang TCVN 10304)**, **Cầu thang**, **Tầng hầm/Vách chắn đất/Chống đẩy nổi**, **Dầm chuyển – Cột cấy** và **Hố pit/Dầm đỉnh Thang máy**.
-   - Hỗ trợ **ghi đè tự chọn thép** và kiểm tra lại trực tiếp (kèm bản vẽ mặt cắt 2D & thuyết minh từng cấu kiện).
-5. **Bước 5 — Bóc tách Khối lượng (BOQ), Bảng Thống kê Thép (BBS) & Cắt thép 11.7m:**
-   - Tổng hợp đồng bộ Bê tông, Ván khuôn, Cốt thép (đã trừ lỗ cầu thang/thang máy, khử chồng lấn hố hầm/BT lót, tách sạch đà kiềng/giằng móng không trùng lặp) và **tối ưu cắt thép cây 11.7m** kèm dự toán so sánh phương án.
-6. **Bước 6 — Cổng QA/QC Gatekeeper & Xuất Hồ sơ Thiết kế hoàn chỉnh:**
-   - Kiểm tra **Cổng thẩm tra QA/QC** trước khi xuất đồng bộ 4 định dạng chuẩn bàn giao: **Thuyết minh Word (`.docx` — gồm cả thuyết minh 3D nếu dùng nguồn 3D)**, **Báo cáo PDF (`.pdf`)**, **Bảng tính BOQ & BBS Excel (`.xlsx`)** và **Bản vẽ AutoCAD (`.dxf` — tách tờ từng tầng `KC-02..KC-0N`, tờ `KC-HAM` và `KC-BBS`)**.
 
----
-
-#### 3️⃣ Vòng lặp xử lý khi hệ thống báo cấu kiện KHÔNG ĐẠT (`❌` / `⚠️`)
-1. **Đọc chẩn đoán đầu Bước 4:** Xem danh sách cấu kiện không đạt (TTGH1 bền hoặc TTGH2 võng/nứt/chuyển vị) kèm nguyên nhân và tiết diện đề xuất.
-2. **Đồng bộ ngược về Bước 1:** Chấp nhận kích thước đề xuất (hoặc chọn kích thước mới) và bấm **🔄 Áp dụng nâng kích thước & Đồng bộ về Bước 1**.
-3. **Giải lại Bước 3 (2D/3D) → Chạy lại Bước 4:** Cập nhật độ cứng/nội lực mới cho đến khi đạt **100% ĐẠT**, sau đó sang **Bước 5–6** xuất hồ sơ.
-
-| Tình huống cảnh báo thường gặp | Cách xử lý kỹ thuật khuyến nghị |
-| :--- | :--- |
-| **Bản sàn võng > L/250 hoặc nứt** | Tăng chiều dày sàn `10–20 mm` hoặc chèn thêm **dầm phụ DP** ở Bước 1. |
-| **Dầm thiếu bền uốn/cắt/xoắn hoặc võng-nứt SLS** | Tăng chiều cao $h$ thêm `50–100 mm`; nếu cắt/xoắn 3D lớn thì tăng bề rộng $b$ lên `250–300 mm`. |
-| **Cảnh báo neo thép gối dầm vào cột biên 200mm** | Hạ đường kính thanh gối xuống `≤ Ø16` (tăng số thanh) hoặc mở rộng cạnh cột biên lên `≥ 250 mm`. |
-| **Cột vượt nén $\\nu > 0.65$, lệch tâm xiên hoặc Cột ngắn chiếu nghỉ** | Tăng tiết diện cột theo phương mô-men lớn / nâng mác bê tông (`B25 → B30`); cột ngắn chiếu nghỉ giữ đai `a100` suốt chiều cao thân. |
-| **Chuyển vị đỉnh > $H/500$ hoặc xoắn tầng > 1.20** | Tăng độ cứng khung theo phương yếu, kiểm tra che chắn gió hông (Bước 2) và cân đối bố trí cột/vách để giảm lệch tâm xoắn 3D. |
-| **Móng / Bán hầm không đạt chọc thủng hoặc đẩy nổi ($K_{\\text{đn}} < 1.15$)** | Mở rộng đài/tăng chiều cao $H$, thêm cọc ép hoặc bật **cọc neo chống nổi / tăng dày bản đáy hầm** tại Tab 1.5. |
-"""
-            )
 def render_step_nav_bottom(selected_step: str) -> None:
     """Đã bỏ thanh 'Gợi ý chuyển bước' & 3 nút đáy trùng lặp trên toàn bộ Bước 1–6 (dùng thống nhất thanh Xác nhận Đỏ/Xanh)."""
     return
@@ -1021,6 +979,11 @@ def render_sidebar() -> str:
                 reset_auto_test_to_initial(st.session_state, STEPS[0])
                 request_scroll_to_top()
                 st.rerun()
+
+        from core.technical_scope import TECHNICAL_SCOPE_DISCLAIMER_MD as _SB_DISC_MD
+
+        with st.expander("⚖️ Phạm vi áp dụng & Miễn trừ", expanded=False):
+            st.markdown(_SB_DISC_MD)
 
         _eff_g = resolve_effective_building_grade(info)
         st.caption(

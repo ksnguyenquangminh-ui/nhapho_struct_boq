@@ -572,11 +572,8 @@ def build_3d_slab_live_panels(
             q_des_raw = max(0.0, float(p_ld.get("q_des_kN", 0.0) or 0.0))
             if q_std_pc <= 1e-6 and q_des_raw <= 1e-6:
                 continue
-            # Đảm bảo q_des chưa nhân trước gamma_n (vì combo_defs 3D nhân gamma_n)
-            if gamma_n > 1.0 + 1e-6 and q_std_pc > 1e-6 and abs((q_des_raw / q_std_pc) - 1.3 * gamma_n) < 0.06:
-                q_des_pc = q_des_raw / gamma_n
-            else:
-                q_des_pc = q_des_raw
+            # calc_planted_column_base_loads luôn trả tải chưa nhân gamma_n (combo_defs 3D sẽ nhân gamma_n đúng 1 lần)
+            q_des_pc = q_des_raw
 
             tr_s_idx = int(p_geom.get("transfer_s_idx", getattr(pc, "transfer_story_index", 0)) or 0)
             a_m_pc = float(p_geom.get("a_m", 0.0) or 0.0)

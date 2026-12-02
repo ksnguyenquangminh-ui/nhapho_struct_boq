@@ -187,6 +187,7 @@ def check_beam_sls_tcvn5574(
     main_rebar_grade: str,
     gamma_f_avg: float = 1.20,
     long_term_ratio: float = 0.85,
+    gamma_n: float = 1.0,
 ) -> Dict[str, Any]:
     """
     Kiểm tra đầy đủ TTGH2 cho 1 nhịp dầm theo TCVN 5574:2018 & Phụ lục G — TCVN 2737:2023:
@@ -221,8 +222,8 @@ def check_beam_sls_tcvn5574(
     d_mid = max(int(bm.get("main_diam_mm", 16)), int(bm.get("add_diam_mm", 0)))
     d_sup = max(int(sup_z.get("main_diam_mm", 16)), int(sup_z.get("add_diam_mm", 0)))
 
-    # Quy đổi mô-men TTGH1 -> TTGH2 (tiêu chuẩn toàn phần & dài hạn)
-    gf = max(1.05, float(gamma_f_avg))
+    # Quy đổi mô-men TTGH1 -> TTGH2 (khử cả γ_f và γ_n vì TTGH2 không nhân hệ số tầm quan trọng)
+    gf = max(1.05, float(gamma_f_avg)) * max(0.5, float(gamma_n or 1.0))
     lt_r = max(0.65, min(1.0, float(long_term_ratio)))
 
     mid_res = _calc_section_crack_and_curv(
@@ -348,7 +349,18 @@ def _calc_strip_1m_crack_tcvn5574(
     W_pl = 1.3 * (I_red / y_t)
     M_crc = round((Rbt_ser * W_pl) / 1e6, 3)
 
+    Eb1_short = 0.85 * Eb
+    Eb1_long = Eb / (1.0 + 2.0)  # phi_b,cr = 2.0 (TCVN 5574:2018 §8.2.3.2)
+    D_uncr_short = Eb1_short * I_red
+    D_uncr_long = Eb1_long * I_red
+
     if m_ser <= M_crc + 1e-4 or m_ser <= 0.05:
+        c1 = (m_ser * 1e6) / max(D_uncr_short, 1.0)
+        c2 = (m_long * 1e6) / max(D_uncr_short, 1.0)
+        c3 = (m_long * 1e6) / max(D_uncr_long, 1.0)
+        c_tot = max(c3, c1 - c2 + c3)
+        d_eff_nmm2 = (m_ser * 1e6) / max(c_tot, 1e-12) if m_ser > 0.05 else D_uncr_long
+        d_eff_nmm2 = min(D_uncr_short, max(D_uncr_long, d_eff_nmm2))
         return {
             "cracked": False,
             "M_ser_kNm_m": round(m_ser, 3),
@@ -358,15 +370,23 @@ def _calc_strip_1m_crack_tcvn5574(
             "psi_s": 0.0,
             "a_crc_long_mm": 0.0,
             "a_crc_short_mm": 0.0,
+            "curv_long_1_mm": c_tot,
+            "D_eff_Nmm2": d_eff_nmm2,
+            "D_eff_kNm2": round(d_eff_nmm2 / 1e9, 2),
         }
 
-    Eb1_long = Eb / (1.0 + 2.0)
-    a_eff = _ES_MPA / max(Eb1_long, 5000.0)
-    Aq = 0.5 * b_mm
-    Bq = a_eff * as_t
-    Cq = -a_eff * as_t * h0
-    x_m = (-Bq + math.sqrt(max(0.0, Bq * Bq - 4.0 * Aq * Cq))) / (2.0 * Aq)
-    x_m = max(0.08 * h0, min(0.75 * h0, x_m))
+    def _slab_cracked_D(eb_eff: float, psi_v: float) -> Tuple[float, float]:
+        es_red = _ES_MPA / max(0.20, min(1.0, psi_v))
+        a_e = es_red / max(eb_eff, 5000.0)
+        Aq_l = 0.5 * b_mm
+        Bq_l = a_e * as_t
+        Cq_l = -a_e * as_t * h0
+        xm_l = (-Bq_l + math.sqrt(max(0.0, Bq_l * Bq_l - 4.0 * Aq_l * Cq_l))) / (2.0 * Aq_l)
+        xm_l = max(0.08 * h0, min(0.75 * h0, xm_l))
+        I_cr = b_mm * (xm_l ** 3) / 3.0 + a_e * as_t * ((h0 - xm_l) ** 2)
+        return xm_l, eb_eff * I_cr
+
+    x_m, _ = _slab_cracked_D(Eb1_long, 1.0)
     z_s = max(0.50 * h0, h0 - x_m / 3.0)
 
     sigma_s_tot = (m_ser * 1e6) / (as_t * z_s)
@@ -387,6 +407,24 @@ def _calc_strip_1m_crack_tcvn5574(
 
     a_crc_long = max(0.0, a_3)
     a_crc_short = max(0.0, a_1 - a_2 + a_3)
+
+    # Độ cong dài hạn sau nứt theo Công thức (155) TCVN 5574:2018 (§8.2.3)
+    _, D1_cr = _slab_cracked_D(Eb1_short, psi_s_tot)
+    D1 = min(D_uncr_short, max(0.12 * D_uncr_short, D1_cr))
+    c1 = (m_ser * 1e6) / max(D1, 1.0)
+    if m_long <= M_crc + 1e-4:
+        c2 = (m_long * 1e6) / max(D_uncr_short, 1.0)
+        c3 = (m_long * 1e6) / max(D_uncr_long, 1.0)
+    else:
+        _, D2_cr = _slab_cracked_D(Eb1_short, psi_s_long)
+        _, D3_cr = _slab_cracked_D(Eb1_long, psi_s_long)
+        D2 = min(D_uncr_short, max(0.12 * D_uncr_short, D2_cr))
+        D3 = min(D_uncr_long, max(0.12 * D_uncr_long, D3_cr))
+        c2 = (m_long * 1e6) / max(D2, 1.0)
+        c3 = (m_long * 1e6) / max(D3, 1.0)
+    c_tot = max(c3, c1 - c2 + c3)
+    d_eff_nmm2 = min(D_uncr_short, max(0.10 * D_uncr_short, (m_ser * 1e6) / max(c_tot, 1e-12)))
+
     return {
         "cracked": True,
         "M_ser_kNm_m": round(m_ser, 3),
@@ -396,6 +434,9 @@ def _calc_strip_1m_crack_tcvn5574(
         "psi_s": round(psi_s_tot, 3),
         "a_crc_long_mm": round(a_crc_long, 3),
         "a_crc_short_mm": round(a_crc_short, 3),
+        "curv_long_1_mm": c_tot,
+        "D_eff_Nmm2": d_eff_nmm2,
+        "D_eff_kNm2": round(d_eff_nmm2 / 1e9, 2),
     }
 
 
@@ -808,7 +849,8 @@ def check_column_biaxial_tcvn5574(
     a_each = bar_area_mm2(1, d_mm)
     as_tot = cnt * a_each
 
-    N_d = max(0.0, float(col_rec.get("N_design_kN", 0.0) or 0.0))
+    # Giữ nguyên dấu lực dọc (N_d < 0 là cột chịu kéo/nhổ lệch tâm)
+    N_d = float(col_rec.get("N_design_kN", 0.0) or 0.0)
     Mx_raw = abs(float(col_rec.get("Mx_max_kNm", col_rec.get("M_design_kNm", 0.0)) or 0.0))
     My_raw = abs(float(col_rec.get("My_max_kNm", 0.0) or 0.0))
     eta_rec = max(1.0, float(col_rec.get("eta_factor", 1.0) or 1.0))
@@ -831,8 +873,8 @@ def check_column_biaxial_tcvn5574(
         I_s = sum(a_each * ((y_i - 0.5 * h_d) ** 2) for y_i in bar_depths)
         D_st = kb * Eb * I_c + 0.7 * _ES_MPA * I_s
         N_cr_kN = (math.pi ** 2 * D_st) / (l0_mm ** 2) / 1000.0
-        if N_d >= 0.92 * N_cr_kN:
-            return 4.0
+        if N_d >= 0.85 * N_cr_kN:
+            return 9.99
         return round(max(1.0, 1.0 / (1.0 - N_d / N_cr_kN)), 3)
 
     gov_dir_str = str(col_rec.get("governing_dir", ""))
@@ -844,8 +886,8 @@ def check_column_biaxial_tcvn5574(
     # Độ lệch tâm ngẫu nhiên độc lập 2 phương (TCVN 5574:2018 §8.1.2.4)
     ea_x_m = max(H_m / 600.0, (h_mm / 1000.0) / 30.0, 0.010)
     ea_y_m = max(H_m / 600.0, (b_mm / 1000.0) / 30.0, 0.010)
-    Mx_design = round(eta_x * max(Mx_raw, N_d * ea_x_m), 2)
-    My_design = round(eta_y * max(My_raw, N_d * ea_y_m), 2)
+    Mx_design = round(eta_x * max(Mx_raw, abs(N_d) * ea_x_m), 2)
+    My_design = round(eta_y * max(My_raw, abs(N_d) * ea_y_m), 2)
     mx_curve, nx_curve, N_u0, N_t0 = _compute_uniaxial_nm_curve(
         width_mm=b_mm,
         depth_mm=h_mm,
@@ -867,21 +909,26 @@ def check_column_biaxial_tcvn5574(
 
     Mux_N = _interp_mu_at_n(mx_curve, nx_curve, N_d)
     Muy_N = _interp_mu_at_n(my_curve, ny_curve, N_d)
-    nu_axial = round((N_d * 1000.0) / max(Rb * b_mm * h_mm, 1.0), 3)
-    n_ratio = N_d / max(N_u0, 1.0)
+    nu_axial = round((max(0.0, N_d) * 1000.0) / max(Rb * b_mm * h_mm, 1.0), 3)
+    n_ratio = max(0.0, N_d) / max(N_u0, 1.0)
 
     alpha_b = round(max(1.15, min(1.55, 1.0 + 0.6 * n_ratio)), 2)
 
     rx = Mx_design / max(Mux_N, 1e-3) if Mux_N > 1e-3 else (9.99 if Mx_design > 0.05 else 0.0)
     ry = My_design / max(Muy_N, 1e-3) if Muy_N > 1e-3 else (9.99 if My_design > 0.05 else 0.0)
 
+    buckling_fail = (eta_x >= 9.0) or (eta_y >= 9.0)
     if N_d > N_u0:
         dc_bresler = round(N_d / max(N_u0, 1.0), 3)
+    elif N_d < N_t0:
+        dc_bresler = round(abs(N_d) / max(abs(N_t0), 1.0), 3)
+    elif buckling_fail:
+        dc_bresler = 9.99
     else:
         dc_bresler = round(((rx ** alpha_b) + (ry ** alpha_b)) ** (1.0 / alpha_b), 3)
     dc_linear = round(rx + ry, 3)
 
-    ok_biaxial = (N_d <= N_u0) and (dc_bresler <= 1.0 + 1e-4)
+    ok_biaxial = (not buckling_fail) and (N_t0 - 1e-4 <= N_d <= N_u0 + 1e-4) and (dc_bresler <= 1.0 + 1e-4)
     seismic_nu_ok = nu_axial <= 0.65 + 1e-4
 
     memo_lines = [

@@ -27,13 +27,19 @@ def _load_font(size_px: int, bold: bool = False) -> ImageFont.ImageFont:
         [
             r"C:\Windows\Fonts\arialbd.ttf",
             r"C:\Windows\Fonts\timesbd.ttf",
+            r"C:\Windows\Fonts\segoeuib.ttf",
             r"C:\Windows\Fonts\DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         ]
         if bold
         else [
             r"C:\Windows\Fonts\arial.ttf",
             r"C:\Windows\Fonts\times.ttf",
+            r"C:\Windows\Fonts\segoeui.ttf",
             r"C:\Windows\Fonts\DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
         ]
     )
     for path in candidates:

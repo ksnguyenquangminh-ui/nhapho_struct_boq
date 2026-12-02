@@ -751,6 +751,7 @@ def evaluate_seismic_drift_and_pdelta(
     q_factor: float = 3.0,
     nu_factor: float = 0.50,
     drift_limit_ratio: float = 0.005,
+    pdelta_drifts_mm: Optional[List[float]] = None,
 ) -> Dict[str, Any]:
     """
     Kiểm tra chuyển vị lệch tầng động đất (TCVN 9386:2012 §4.4.3.2: d_r * nu <= [0.005..0.010]*h)
@@ -774,8 +775,14 @@ def evaluate_seismic_drift_and_pdelta(
         h_m = max(1.5, float(story_heights_m[i]))
         h_mm = h_m * 1000.0
         d_el = max(0.0, float(elastic_drifts_mm[i]))
+        d_el_pd = (
+            max(0.0, float(pdelta_drifts_mm[i]))
+            if (pdelta_drifts_mm is not None and i < len(pdelta_drifts_mm))
+            else d_el
+        )
         # TCVN 9386:2012 §4.3.4: chuyển vị thiết kế d_r = q_d * d_e (q_d = q)
         d_r = q_factor * d_el
+        d_r_pd = q_factor * d_el_pd
         dr_nu = d_r * nu_factor
         lim_mm = drift_limit_ratio * h_mm
         d_ok = dr_nu <= lim_mm + 1e-4
@@ -784,7 +791,8 @@ def evaluate_seismic_drift_and_pdelta(
 
         v_tot = max(1e-3, abs(float(story_shears_kN[i])) if i < len(story_shears_kN) else 0.0)
         p_tot = p_tot_list[i]
-        theta = (p_tot * (d_r / 1000.0)) / (v_tot * h_m) if v_tot > 0.1 else 0.0
+        # TCVN 9386:2012 §4.4.2.2: hiệu ứng P-Delta dùng chuyển vị lệch tầng trung bình tâm sàn (không dính xoắn mép)
+        theta = (p_tot * (d_r_pd / 1000.0)) / (v_tot * h_m) if v_tot > 0.1 else 0.0
         max_theta = max(max_theta, theta)
         if theta <= 0.10:
             pd_status = "ĐẠT (Bỏ qua P-Δ, θ ≤ 0.10)"
@@ -831,11 +839,12 @@ def evaluate_capacity_design_dcm(
     info: ProjectInfo,
     beam_results: List[Dict[str, Any]],
     column_results: List[Dict[str, Any]],
+    full_res: Any = None,
 ) -> Dict[str, Any]:
     """
     Kiểm tra thiết kế kháng chấn theo năng lực cấp dẻo DCM (Chương 5 — TCVN 9386:2012):
-    1. Tỷ số lực nén quy đổi cột nu_d = N_Ed / (R_b * b * h) <= 0.65 (§5.4.3.2.1).
-    2. Điều kiện Cột khỏe – Dầm yếu tại nút khung: ΣM_Rc >= 1.3 * ΣM_Rb (§5.2.3.3).
+    1. Tỷ số lực nén quy đổi cột nu_d = N_Ed / (R_b * b * h) <= 0.65 (§5.4.3.2.1 — dùng lực dọc tổ hợp động đất EQ nếu có).
+    2. Điều kiện Cột khỏe – Dầm yếu tại nút khung: ΣM_Rc >= 1.3 * ΣM_Rb (§5.2.3.3 — phân biệt nút biên 1 đầu dầm & nút giữa M- + M+).
     """
     from config.materials import get_concrete, get_rebar
     from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574
@@ -844,6 +853,29 @@ def evaluate_capacity_design_dcm(
     rebar = get_rebar(info.materials.main_rebar_grade)
     Rb, Rs = float(conc.Rb), float(rebar.Rs)
 
+    # Trích lực dọc thực tế trong tổ hợp động đất EQ (nếu full_res có lời giải EQ)
+    eq_n_max_by_cid: Dict[str, float] = {}
+    eq_n_min_by_cid: Dict[str, float] = {}
+    if full_res is not None:
+        sf_m = getattr(full_res, "space_frame_model", None) or {}
+        sols_3d = sf_m.get("combo_solutions") or {}
+        for code_k, sol_k in sols_3d.items():
+            if not str(code_k).startswith("EQ-"):
+                continue
+            for cid_k, mf_k in (getattr(sol_k, "member_forces", None) or {}).items():
+                nv = float(getattr(mf_k, "N_max_comp_kN", 0.0) or 0.0)
+                eq_n_max_by_cid[cid_k] = max(eq_n_max_by_cid.get(cid_k, -1e9), nv)
+                eq_n_min_by_cid[cid_k] = min(eq_n_min_by_cid.get(cid_k, 1e9), nv)
+        if not eq_n_max_by_cid:
+            for bun in (getattr(full_res, "frame_bundles", None) or {}).values():
+                for code_k, sol_k in (getattr(bun, "solutions", None) or {}).items():
+                    if not str(code_k).startswith("EQ-"):
+                        continue
+                    for cid_k, mf_k in (getattr(sol_k, "member_forces", None) or {}).items():
+                        nv = float(getattr(mf_k, "N_max_comp_kN", 0.0) or 0.0)
+                        eq_n_max_by_cid[cid_k] = max(eq_n_max_by_cid.get(cid_k, -1e9), nv)
+                        eq_n_min_by_cid[cid_k] = min(eq_n_min_by_cid.get(cid_k, 1e9), nv)
+
     # 1. Kiểm tra nu_d <= 0.65 trên toàn bộ cột
     nu_rows: List[Dict[str, Any]] = []
     col_mr_map: Dict[Tuple[str, str], Tuple[float, float]] = {}  # (story, axis) -> (M_ux, M_uy)
@@ -851,21 +883,26 @@ def evaluate_capacity_design_dcm(
     for c in column_results or []:
         b_mm = float(c.get("b_mm", 200) or 200)
         h_mm = float(c.get("h_mm", 300) or 300)
-        n_d = float(c.get("N_design_kN", 0.0) or 0.0)
-        nu_d = round((n_d * 1000.0) / max(Rb * b_mm * h_mm, 1.0), 3)
+        cid_c = str(c.get("col_id", "") or "")
+        n_uls = float(c.get("N_design_kN", 0.0) or 0.0)
+        n_ed_nu = eq_n_max_by_cid.get(cid_c, float(c.get("N_eq_kN", n_uls) or n_uls))
+        n_ed_mr = eq_n_min_by_cid.get(cid_c, n_ed_nu)
+        nu_d = round((max(0.0, n_ed_nu) * 1000.0) / max(Rb * b_mm * h_mm, 1.0), 3)
         ok_nu = nu_d <= 0.65 + 1e-4
         if not ok_nu:
             nu_fail_cnt += 1
-        bx = check_column_biaxial_tcvn5574(c, info.materials.concrete_grade, info.materials.main_rebar_grade)
+        c_eval = dict(c)
+        c_eval["N_design_kN"] = n_ed_mr
+        bx = check_column_biaxial_tcvn5574(c_eval, info.materials.concrete_grade, info.materials.main_rebar_grade)
         mux = float(bx.get("Mux_N_kNm", 0.0) or 0.0)
         muy = float(bx.get("Muy_N_kNm", 0.0) or 0.0)
         col_mr_map[(str(c.get("story_name", "")), str(c.get("axis_label", "")))] = (mux, muy)
         nu_rows.append(
             {
-                "col_id": c.get("col_id", ""),
+                "col_id": cid_c,
                 "story_name": c.get("story_name", ""),
                 "section": f"{int(b_mm)}×{int(h_mm)}",
-                "N_d_kN": round(n_d, 1),
+                "N_d_kN": round(n_ed_nu, 1),
                 "nu_d": nu_d,
                 "ok": ok_nu,
                 "Mux_kNm": round(mux, 1),
@@ -873,8 +910,8 @@ def evaluate_capacity_design_dcm(
             }
         )
 
-    # 2. Tính khả năng chịu uốn M_Rb (kNm) của dầm tại đầu gối theo cốt thép thực tế đã bố trí
-    beam_mr_by_story_dir: Dict[Tuple[str, str], List[float]] = {}
+    # 2. Tính khả năng chịu uốn M_Rb- (trên) & M_Rb+ (dưới) của dầm tại đầu gối theo cốt thép thực tế
+    beam_mr_by_story_dir: Dict[Tuple[str, str], List[Tuple[float, float]]] = {}
     for b in beam_results or []:
         if str(b.get("beam_type", "")) == "Dầm phụ":
             continue
@@ -885,19 +922,24 @@ def evaluate_capacity_design_dcm(
         tr = b.get("top_right") or {}
         bm = b.get("bot_mid") or {}
         as_sup = max(float(tl.get("As_prov_mm2", 0.0) or 0.0), float(tr.get("As_prov_mm2", 0.0) or 0.0))
-        as_bot = float(bm.get("As_prov_mm2", 0.0) or 0.0)
-        # M_Rd = Rs * As * (h0 - 0.5*x)
+        # Lớp dưới vào gối lấy thép chạy suốt (main_count * area) hoặc As_prov nếu không tách add
+        _b_mc = int(bm.get("main_count", 0) or 0)
+        _b_md = int(bm.get("main_diam_mm", 0) or 0)
+        as_bot_sup = (_b_mc * math.pi * (_b_md ** 2) / 4.0) if (_b_mc > 0 and _b_md > 0) else float(bm.get("As_prov_mm2", 0.0) or 0.0)
         def _mrd(as_v: float) -> float:
             if as_v <= 1.0:
                 return 0.0
             x = min(0.5 * h0, (Rs * as_v) / max(Rb * b_mm, 1.0))
             return (Rs * as_v * (h0 - 0.5 * x)) / 1e6
 
-        m_rb = max(_mrd(as_sup), _mrd(as_bot))
+        m_top = _mrd(as_sup)
+        m_bot = _mrd(as_bot_sup)
         bdir = "X" if str(b.get("beam_type", "")) == "Dầm chính" else "Y"
-        beam_mr_by_story_dir.setdefault((str(b.get("story_name", "")), bdir), []).append(m_rb)
+        beam_mr_by_story_dir.setdefault((str(b.get("story_name", "")), bdir), []).append((m_top, m_bot))
 
-    # Kiểm tra nút điển hình ở mỗi tầng (bỏ tầng mái theo §5.2.3.3(2) TCVN 9386:2012)
+    # Kiểm tra nút theo đúng số đầu dầm thực tế tại nút biên (1 đầu) vs nút giữa (2 đầu: M- trái + M+ phải) (§5.2.3.3)
+    x_lbls = list(info.grid.x_labels or [])
+    y_lbls = list(info.grid.y_labels or [])
     scwb_rows: List[Dict[str, Any]] = []
     scwb_fail_cnt = 0
     story_names = [s.name for s in info.stories]
@@ -908,23 +950,31 @@ def evaluate_capacity_design_dcm(
             m_b_list = beam_mr_by_story_dir.get((st_lo, bdir), [])
             if not m_b_list:
                 continue
-            m_rb_max = max(m_b_list)
-            # Nút giữa nhận 2 đầu dầm (phương Y nhiều nhịp), nút biên nhận 1 đầu dầm (khung X 1 nhịp)
+            m_top_max = max(p[0] for p in m_b_list)
+            m_bot_max = max(p[1] for p in m_b_list)
             n_spans_dir = len(info.grid.x_spans_m) if bdir == "X" else len(info.grid.y_spans_m)
-            sum_mrb = m_rb_max * (2.0 if n_spans_dir >= 2 else 1.0)
-            # Lấy nút cột bất lợi nhất (ΣM_Rc nhỏ nhất tại tầng này)
             worst_ratio = 99.0
             worst_ax = ""
             worst_sum_mrc = 0.0
+            worst_sum_mrb = 0.0
             for ax in sorted({k[1] for k in col_mr_map if k[0] == st_lo}):
+                parts = str(ax).split("-", 1)
+                xl_c = parts[0] if len(parts) == 2 else ""
+                yl_c = parts[1] if len(parts) == 2 else ""
+                if bdir == "X":
+                    is_edge = (n_spans_dir < 2) or (not x_lbls) or (xl_c in (x_lbls[0], x_lbls[-1]))
+                else:
+                    is_edge = (n_spans_dir < 2) or (not y_lbls) or (yl_c in (y_lbls[0], y_lbls[-1]))
+                sum_mrb_ax = max(m_top_max, m_bot_max) if is_edge else (m_top_max + m_bot_max)
                 m_lo = col_mr_map.get((st_lo, ax), (0.0, 0.0))[0 if bdir == "X" else 1]
                 m_hi = col_mr_map.get((st_hi, ax), (0.0, 0.0))[0 if bdir == "X" else 1]
                 s_mrc = m_lo + m_hi
-                r_val = s_mrc / max(sum_mrb, 1e-3)
+                r_val = s_mrc / max(sum_mrb_ax, 1e-3)
                 if r_val < worst_ratio:
                     worst_ratio = r_val
                     worst_ax = ax
                     worst_sum_mrc = s_mrc
+                    worst_sum_mrb = sum_mrb_ax
             ok_scwb = worst_ratio >= 1.30 - 1e-3
             if not ok_scwb:
                 scwb_fail_cnt += 1
@@ -934,7 +984,7 @@ def evaluate_capacity_design_dcm(
                     "direction": bdir,
                     "axis_id": worst_ax,
                     "sum_MRc_kNm": round(worst_sum_mrc, 1),
-                    "sum_MRb_kNm": round(sum_mrb, 1),
+                    "sum_MRb_kNm": round(worst_sum_mrb, 1),
                     "ratio": round(worst_ratio, 2),
                     "ok": ok_scwb,
                     "status": "✅ ĐẠT (≥ 1.30)" if ok_scwb else "⚠️ CẦN TĂNG CỘT (< 1.30)",

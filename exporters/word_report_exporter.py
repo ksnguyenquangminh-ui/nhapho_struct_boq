@@ -250,6 +250,16 @@ def export_report_to_word_bytes(
         _record_export_warning=_record_export_warning,
     )
 
+    from core.technical_scope import TECHNICAL_SCOPE_DISCLAIMER_PLAIN
+
+    _add_paragraph(
+        doc,
+        TECHNICAL_SCOPE_DISCLAIMER_PLAIN,
+        size_pt=8.5,
+        italic=True,
+        space_before=8,
+        space_after=4,
+    )
     _add_paragraph(
         doc,
         f"\n{info.location}, ngày {datetime.now().strftime('%d')} tháng {datetime.now().strftime('%m')} năm {datetime.now().strftime('%Y')}\n"

@@ -113,7 +113,10 @@ def design_planted_column_transfer(
     a_m = float(geom["a_m"])
     tot_h_col = float(loads["total_height_m"])
 
-    P_des = float(loads["total_des_kN"])
+    from config.load_standards import IMPORTANCE_FACTORS
+
+    gamma_n = float(IMPORTANCE_FACTORS.get(getattr(info, "importance_class", ""), 1.0))
+    P_des = round(float(loads["total_des_kN"]) * gamma_n, 2)
     P_std = float(loads["total_std_kN"])
 
     # 1. Thiết kế bản thân cột cấy (tầng chân cột cấy là tầng chịu nén lớn nhất, thêm mô-men lệch tâm tối thiểu M = P * e_a)

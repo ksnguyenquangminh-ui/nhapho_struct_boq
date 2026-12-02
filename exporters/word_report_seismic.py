@@ -27,8 +27,10 @@ def append_seismic_word_section(
     modal = getattr(building_analysis, "modal_analysis", None) or {}
     t1_x_ov = modal.get("T1_X_s") if modal.get("ok") else None
     t1_y_ov = modal.get("T1_Y_s") if modal.get("ok") else None
-    eq_x = calc_seismic_loads_by_story(info, direction="X", finishing_layers=effective_layers, T1_override_s=t1_x_ov)
-    eq_y = calc_seismic_loads_by_story(info, direction="Y", finishing_layers=effective_layers, T1_override_s=t1_y_ov)
+    phi_x_ov = modal.get("phi1_X") if modal.get("ok") else None
+    phi_y_ov = modal.get("phi1_Y") if modal.get("ok") else None
+    eq_x = calc_seismic_loads_by_story(info, direction="X", finishing_layers=effective_layers, T1_override_s=t1_x_ov, mode_shape_override=phi_x_ov)
+    eq_y = calc_seismic_loads_by_story(info, direction="Y", finishing_layers=effective_layers, T1_override_s=t1_y_ov, mode_shape_override=phi_y_ov)
 
     add_paragraph_fn(
         doc,

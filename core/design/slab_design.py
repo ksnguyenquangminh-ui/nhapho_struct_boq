@@ -63,6 +63,8 @@ class SlabDesignResult:
     a_crc_allow_short_mm: float = 0.40
     crack_ok: bool = True
     crack_governing_zone: str = "Chưa nứt"
+    D_eff_kNm2: float = 0.0
+    deflection_method: str = "TCVN 5574:2018 §8.2.3 (độ cong trước/sau nứt)"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -178,11 +180,12 @@ def _estimate_deflection_mm(
     edge_condition: str,
     slab_type: str,
     cantilever_edge_line_load_std_kN_m: float = 0.0,
+    D_eff_Nmm2: float | None = None,
 ) -> Tuple[float, float, bool]:
-    """Ước tính độ võng dài hạn kể suy giảm độ cứng sau nứt (B_eff ≈ 0.35·Eb·I0) theo Phụ lục G - TCVN 2737:2023."""
+    """Tính độ võng dài hạn theo độ cứng hiệu dụng trước/sau nứt §8.2.3 TCVN 5574:2018 (fallback 0.35·Eb·I0)."""
     b_mm = 1000.0
     I0_mm4 = b_mm * (thickness_mm ** 3) / 12.0
-    B_eff_Nmm2 = 0.35 * Eb_MPa * I0_mm4
+    B_eff_Nmm2 = float(D_eff_Nmm2) if (D_eff_Nmm2 is not None and float(D_eff_Nmm2) > 1e6) else (0.35 * Eb_MPa * I0_mm4)
 
     L_mm = l1_m * 1000.0
     q_N_mm = q_std_kN_m2
@@ -311,16 +314,6 @@ def design_slab_panel(
         is_constructive_only=(forces.slab_type != "Sàn 2 phương" or panel.edge_condition == "4_khop"),
     )
 
-    f_est, f_allow, defl_ok = _estimate_deflection_mm(
-        l1_m=forces.l1_m,
-        thickness_mm=panel.thickness_mm,
-        q_std_kN_m2=loads["total_std_kN_m2"],
-        Eb_MPa=conc.Eb,
-        edge_condition=panel.edge_condition,
-        slab_type=forces.slab_type,
-        cantilever_edge_line_load_std_kN_m=cantilever_edge_line_load_kN_m,
-    )
-
     from core.design.advanced_tcvn_checks import check_slab_crack_tcvn5574
 
     q_std_tot = max(0.5, float(loads["total_std_kN_m2"]))
@@ -342,6 +335,29 @@ def design_slab_panel(
         long_term_ratio=lt_ratio,
     )
     crack_ok = bool(crack_res["crack_ok"])
+
+    # Lấy độ cứng uốn hiệu dụng dài hạn D_eff theo độ cong trước/sau nứt §8.2.3 TCVN 5574:2018
+    _zmap = crack_res.get("zones") or {}
+    _d_mid = float((_zmap.get("Nhịp L1") or {}).get("D_eff_Nmm2", 0.0) or 0.0)
+    _d_sup = float((_zmap.get("Gối L1") or {}).get("D_eff_Nmm2", 0.0) or 0.0)
+    if panel.edge_condition == "cong_xon":
+        _d_eff_use = _d_sup if _d_sup > 1e6 else None
+    elif _d_mid > 1e6 and _d_sup > 1e6 and panel.edge_condition != "4_khop":
+        # Xét ảnh hưởng giảm độ cứng khi gối nứt (trung bình có trọng số 0.65 nhịp + 0.35 gối, không lớn hơn nhịp)
+        _d_eff_use = min(_d_mid, 0.65 * _d_mid + 0.35 * _d_sup)
+    else:
+        _d_eff_use = _d_mid if _d_mid > 1e6 else None
+
+    f_est, f_allow, defl_ok = _estimate_deflection_mm(
+        l1_m=forces.l1_m,
+        thickness_mm=panel.thickness_mm,
+        q_std_kN_m2=loads["total_std_kN_m2"],
+        Eb_MPa=conc.Eb,
+        edge_condition=panel.edge_condition,
+        slab_type=forces.slab_type,
+        cantilever_edge_line_load_std_kN_m=cantilever_edge_line_load_kN_m,
+        D_eff_Nmm2=_d_eff_use,
+    )
 
     all_rebar_ok = all([bot_short.ok, bot_long.ok, top_short.ok, top_long.ok])
     if not all_rebar_ok:
@@ -382,4 +398,5 @@ def design_slab_panel(
         a_crc_allow_short_mm=crack_res["a_crc_allow_short_mm"],
         crack_ok=crack_ok,
         crack_governing_zone=crack_res["governing_zone"],
+        D_eff_kNm2=round(_d_eff_use / 1e9, 2) if _d_eff_use else 0.0,
     )

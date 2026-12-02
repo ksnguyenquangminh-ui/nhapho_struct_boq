@@ -25,6 +25,7 @@ def evaluate_project_qa_qc(
     full_res: Any = None,
     stale_parts: Optional[Sequence[str]] = None,
     finishing_layers: Optional[List[Any]] = None,
+    boq_settings: Any = None,
 ) -> Dict[str, Any]:
     """Đánh giá đồng bộ 8 tiêu chí thẩm tra chất lượng hồ sơ từ Bước 1 đến Bước 5."""
     layers = finishing_layers if finishing_layers is not None else get_default_finishing_layers()
@@ -82,11 +83,12 @@ def evaluate_project_qa_qc(
             n_eq_combos = int(_sf_sum.get("n_combos", 0) or 0)
             eq_ok = (n_eq_combos > 0) and (abs(max_ef) <= 0.15)
         else:
-            first_bundle = next(iter(full_res.frame_bundles.values()))
-            eq_list = verify_global_equilibrium_all_combos(first_bundle)
-            eq_ok = bool(eq_list) and all(c.ok for c in eq_list)
-            max_ef = max((max(abs(c.err_Fx_kN), abs(c.err_Fy_kN)) for c in eq_list), default=0.0)
-            n_eq_combos = len(eq_list)
+            eq_all = []
+            for _bun_2d in full_res.frame_bundles.values():
+                eq_all.extend(verify_global_equilibrium_all_combos(_bun_2d))
+            eq_ok = bool(eq_all) and all(c.ok for c in eq_all)
+            max_ef = max((max(abs(c.err_Fx_kN), abs(c.err_Fy_kN)) for c in eq_all), default=0.0)
+            n_eq_combos = len(eq_all)
         diff_pct = float(getattr(full_res, "lt_vs_fem_diff_pct", 0.0) or 0.0)
         sync_ok = diff_pct <= 1.5
         st_qc2 = "PASS" if (eq_ok and sync_ok) else ("WARN" if eq_ok else "FAIL")
@@ -181,15 +183,17 @@ def evaluate_project_qa_qc(
             }
         )
     else:
+        from config.load_standards import IMPORTANCE_FACTORS
+        _gn_qa = float(IMPORTANCE_FACTORS.get(getattr(info, "importance_class", ""), 1.0))
         failed_ids: List[str] = []
         for s in results.slab_results:
             f_est = float(s.get("est_deflection_mm", 0.0) or 0.0)
             f_all = float(s.get("allow_deflection_mm", 999.0) or 999.0)
-            if _is_fail_text(s.get("overall_status")) or f_est > f_all + 1e-4:
+            if _is_fail_text(s.get("overall_status")) or f_est > f_all + 1e-4 or (not bool(s.get("crack_ok", True))):
                 failed_ids.append(f"Sàn {s.get('full_panel_id') or s.get('panel_id')}")
 
         for b in results.beam_results:
-            sls_b = check_beam_sls_tcvn5574(b, info.materials.concrete_grade, info.materials.main_rebar_grade)
+            sls_b = check_beam_sls_tcvn5574(b, info.materials.concrete_grade, info.materials.main_rebar_grade, gamma_n=_gn_qa)
             if _is_fail_text(b.get("overall_status")) or not bool(sls_b.get("overall_ok", True)):
                 failed_ids.append(f"Dầm {b.get('beam_id')}")
 
@@ -443,7 +447,7 @@ def evaluate_project_qa_qc(
             from models.project_model import get_effective_tie_beam_dims
 
             _tb_b, _tb_h = get_effective_tie_beam_dims(info)
-            _boq_chk = aggregate_project_boq(info, results)
+            _boq_chk = aggregate_project_boq(info, results, boq_settings) if boq_settings is not None else aggregate_project_boq(info, results)
             _bbs_chk = generate_project_bbs_items(info, results, tie_beam_b_mm=_tb_b, tie_beam_h_mm=_tb_h)
             _boq_net = float(_boq_chk.kpi.get("total_rebar_net_kg", 0.0) or 0.0)
             _bbs_net = sum(float(it.total_weight_kg) for it in _bbs_chk)

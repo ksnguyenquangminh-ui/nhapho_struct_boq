@@ -593,7 +593,8 @@ def design_basement_system(
     p_w_up_k = (gamma_w * h_w_uplift) * (0.35 if anti_method == "van_giam_ap" else 1.0)
     # TH1: Áp lực đẩy ngược ròng (nước ngầm đẩy lên - 0.9 tự trọng bản đáy)
     p_up_net_std = max(10.0, p_w_up_k - 25.0 * tb_m)
-    p_up_net_des = max(12.0, 1.15 * max(0.0, p_w_up_k - 0.90 * 25.0 * tb_m), 1.20 * 10.0, p_garage_des)
+    # TCVN 2737:2023: nước ngầm bất lợi γf=1.10, tự trọng bản đáy có lợi γf=0.90 (tách riêng, không nhân 1.15 lên 0.90)
+    p_up_net_des = max(12.0, max(0.0, 1.10 * p_w_up_k - 0.90 * 25.0 * tb_m), 1.20 * 10.0, p_garage_des)
 
     # TH2: Áp lực phản lực nền trung bình dưới bản đáy (khử cộng trùng vách biên nếu tot_bldg_N_des đã lấy từ FEM/LT)
     fnd_type = str(getattr(info.soil, "foundation_type", "Móng cọc ép") or "Móng cọc ép")
@@ -636,16 +637,18 @@ def design_basement_system(
 
     # 4. THIẾT KẾ BẢN RAM DỐC (NẾU CÓ) THEO MÔ-MEN THỰC TẾ (TỰ TRỌNG + HOẠT TẢI XE CON 4.0 kPa)
     ramp_M_des = 0.0
+    ramp_ok = True
     if has_ramp:
         q_ramp_des = 1.10 * 25.0 * (ramp_t_mm / 1000.0) + 1.20 * 1.5 + 1.30 * p_garage_live_std
         L_ramp_span = min(ramp_W, 3.2)  # bản ram dốc kê 2 dầm/vách dọc 2 bên chiều rộng ram
         ramp_M_des = round(q_ramp_des * (L_ramp_span ** 2) / 10.0, 2)
         ramp_M_std = round(ramp_M_des / 1.18, 2)
-        _, _, _, _, ramp_rebar, _, _, _ = _select_watertight_mesh(
+        _, _, _, _, ramp_rebar, uls_ramp_ok, _, cr_ramp_ok = _select_watertight_mesh(
             ramp_M_des, ramp_M_std, ramp_t_mm, 30.0,
             info.materials.concrete_grade, rebar_use.name,
             conc.Rb, rebar_use.Rs, alpha_r, min_diam=10, mu_min_per_face=0.0015, a_crc_limit_mm=0.25,
         )
+        ramp_ok = bool(uls_ramp_ok and cr_ramp_ok)
     else:
         ramp_rebar = "Không có"
 
@@ -659,6 +662,7 @@ def design_basement_system(
         and uls_slab_ok
         and slab_cr_ok
         and punch_ok
+        and ramp_ok
     )
     issues = []
     if not buoy_ok:
@@ -675,6 +679,8 @@ def design_basement_system(
         issues.append(f"Chọc thủng bản đáy F={punch_F_kN} > F_b={punch_Fb_kN} kN (tăng dày bản đáy / mũ cột)")
     if not (uls_w_out and uls_w_in and uls_slab_ok):
         issues.append("Vượt khả năng chịu uốn ULS (tăng dày vách/đáy)")
+    if has_ramp and not ramp_ok:
+        issues.append("Bản ram dốc không đạt ULS/nứt (tăng chiều dày bản ram)")
     if anti_method == "van_giam_ap":
         issues.append("Bắt buộc lắp van giảm áp + hố thu bơm chìm có bảo trì định kỳ")
 

@@ -570,8 +570,10 @@ def design_pile_cap(
         p_max = max(p_max_list) if p_max_list else p_avg
         p_min = min(p_min_list) if p_min_list else p_avg
         has_moment_cap = (mx_des > 1e-3) or (my_des > 1e-3)
-        p_max_size_lim = (1.1 * pile_capacity_kN) if has_moment_cap else pile_capacity_kN
-        if (p_avg <= pile_capacity_kN and p_max <= p_max_size_lim) or n_piles >= max_piles:
+        eta_g_try = _calc_pile_group_efficiency(n_piles, spacing_ratio=3.0)
+        p_allow_g_try = pile_capacity_kN * eta_g_try
+        p_max_size_lim = (1.2 * p_allow_g_try) if has_moment_cap else p_allow_g_try
+        if (p_avg <= p_allow_g_try and p_max <= p_max_size_lim) or n_piles >= max_piles:
             break
         n_piles += 1
 
@@ -659,12 +661,12 @@ def design_pile_cap(
             break
         H_m = round(H_m + 0.1, 2)
 
-    # 3. Tính thép chịu uốn đáy đài cọc 2 phương (dùng phản lực thực của từng cọc ngoài mép cột)
+    # 3. Tính thép chịu uốn đáy đài cọc 2 phương theo phản lực ròng từ tải chân cột
+    # (trọng lượng bản thân đài & đất phủ truyền thẳng xuống cọc, không gây uốn bản đài)
     h0_mm = H_m * 1000.0 - 120.0
-    G_cap_final = 1.1 * (L_m * B_m * Df_m * gamma_tb_kN_m3)
     sum_x2_f = sum(x ** 2 for x, _ in coords)
     sum_y2_f = sum(y ** 2 for _, y in coords)
-    p_avg_f = (N_design_kN + G_cap_final) / n_piles
+    p_avg_f = N_design_kN / max(n_piles, 1)
 
     M_x_pos = 0.0
     M_x_neg = 0.0
@@ -761,7 +763,7 @@ def design_pile_cap(
         h_pile_allow = round(min(h_base_sec, 0.12 * pile_capacity_kN) * max(0.80, eta_group), 1)
     lateral_ok = h_pile_max <= h_pile_allow + 1e-6
 
-    all_ok = pile_ok and punch_ok and ok_x and ok_y and ok_tx and ok_ty and uplift_ok and lateral_ok
+    all_ok = pile_ok and pile_group_ok and punch_ok and ok_x and ok_y and ok_tx and ok_ty and uplift_ok and lateral_ok
     notes = []
     if is_biaxial:
         if sum_y2_f <= 1e-6:

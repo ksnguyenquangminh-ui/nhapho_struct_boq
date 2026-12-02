@@ -661,33 +661,60 @@ def analyze_full_building_3d(
         for iy in range(ny):
             for ix in range(nx):
                 nodal_springs_3d[node_grid[(0, ix, iy)]] = (_kx_n0, _ky_n0, 0.0, 0.0, 0.0, 0.0)
-        # Phản lực ngang đỉnh vách chắn đất (kN/m) cân bằng 2 biên đối diện -> gây lực nén thực tế cho dầm nắp hầm
+        # Phản lực ngang đỉnh vách chắn đất (kN/m, gồm cả đất + phụ tải + áp lực nước ngầm đồng bộ basement_design)
         try:
+            from core.design.basement_design import _solve_propped_cantilever_wall_piecewise
+
             _phi_3d = max(10.0, min(42.0, float(getattr(_bm_sf, "soil_phi_deg", 24.0) or 24.0)))
             _ka_3d = math.tan(math.radians(45.0 - 0.5 * _phi_3d)) ** 2
             _k0_3d = max(_ka_3d, 1.0 - math.sin(math.radians(_phi_3d)))
             _ke_3d = max(_ka_3d, 0.85 * _k0_3d)
             _gam_3d = max(15.0, float(getattr(info.soil, "soil_gamma_avg_kN_m3", 18.5) or 18.5))
+            _gam_w_3d = 9.81
+            _gam_sub_3d = max(8.0, _gam_3d - _gam_w_3d)
             _q_sur_3d = max(0.0, float(getattr(_bm_sf, "surcharge_q_kPa", 10.0) or 10.0))
-            # Phản lực đỉnh khớp (≈ 0.25 * p_e * h_soil + 0.375 * p_q * h_soil cho dầm ngàm đáy khớp đỉnh)
-            bm_r_top_kN_m = round(1.15 * (0.25 * _ke_3d * _gam_3d * (_bur_3d ** 2) + 0.375 * _ke_3d * _q_sur_3d * _bur_3d), 2)
+            _tb_3d = max(0.25, float(getattr(_bm_sf, "bottom_slab_mm", 300) or 300) / 1000.0)
+            _bm_zw_3d = float(getattr(_bm_sf, "water_table_depth_m", -1.0))
+            _zw_3d = max(0.0, float(getattr(info.soil, "groundwater_depth_m", 3.0) or 3.0)) if _bm_zw_3d < 0.0 else max(0.0, _bm_zw_3d)
+            _h_dry_3d = min(_bur_3d, _zw_3d)
+            _h_wall_span_3d = _ch_3d + 0.5 * _tb_3d
+
+            _, _, _, _r_top_des_3d = _solve_propped_cantilever_wall_piecewise(
+                _h_wall_span_3d,
+                _bur_3d,
+                _h_dry_3d,
+                p_rect_kPa=1.30 * _ke_3d * _q_sur_3d,
+                slope_dry_kPa_m=1.15 * _ke_3d * _gam_3d,
+                slope_wet_kPa_m=1.15 * _ke_3d * _gam_sub_3d + 1.10 * _gam_w_3d,
+            )
+            _, _, _, _r_top_std_3d = _solve_propped_cantilever_wall_piecewise(
+                _h_wall_span_3d,
+                _bur_3d,
+                _h_dry_3d,
+                p_rect_kPa=_ke_3d * _q_sur_3d,
+                slope_dry_kPa_m=_ke_3d * _gam_3d,
+                slope_wet_kPa_m=_ke_3d * _gam_sub_3d + _gam_w_3d,
+            )
+            bm_r_top_kN_m = round(max(0.0, float(_r_top_des_3d)), 2)
+            _bm_r_top_std = round(max(0.0, float(_r_top_std_3d)), 2)
             if bm_r_top_kN_m > 0.1 and nx >= 2 and ny >= 2:
-                _tot_fx_earth = bm_r_top_kN_m * _wy_len
-                _tot_fy_earth = bm_r_top_kN_m * _wx_len
-                for iy, sh in enumerate(y_shares):
-                    nl0 = node_grid[(0, 0, iy)]
-                    nr0 = node_grid[(0, nx - 1, iy)]
-                    t_l = nodal_tt[nl0]
-                    t_r = nodal_tt[nr0]
-                    nodal_tt[nl0] = (t_l[0] + _tot_fx_earth * sh, t_l[1], t_l[2], t_l[3], t_l[4], t_l[5])
-                    nodal_tt[nr0] = (t_r[0] - _tot_fx_earth * sh, t_r[1], t_r[2], t_r[3], t_r[4], t_r[5])
-                for ix, sh in enumerate(x_shares):
-                    nf0 = node_grid[(0, ix, 0)]
-                    nb0 = node_grid[(0, ix, ny - 1)]
-                    t_f = nodal_tt[nf0]
-                    t_b = nodal_tt[nb0]
-                    nodal_tt[nf0] = (t_f[0], t_f[1] + _tot_fy_earth * sh, t_f[2], t_f[3], t_f[4], t_f[5])
-                    nodal_tt[nb0] = (t_b[0], t_b[1] - _tot_fy_earth * sh, t_b[2], t_b[3], t_b[4], t_b[5])
+                for _dst_map, _r_val in ((nodal_tt, bm_r_top_kN_m), (nodal_tt_std, _bm_r_top_std)):
+                    _tot_fx_earth = _r_val * _wy_len
+                    _tot_fy_earth = _r_val * _wx_len
+                    for iy, sh in enumerate(y_shares):
+                        nl0 = node_grid[(0, 0, iy)]
+                        nr0 = node_grid[(0, nx - 1, iy)]
+                        t_l = _dst_map[nl0]
+                        t_r = _dst_map[nr0]
+                        _dst_map[nl0] = (t_l[0] + _tot_fx_earth * sh, t_l[1], t_l[2], t_l[3], t_l[4], t_l[5])
+                        _dst_map[nr0] = (t_r[0] - _tot_fx_earth * sh, t_r[1], t_r[2], t_r[3], t_r[4], t_r[5])
+                    for ix, sh in enumerate(x_shares):
+                        nf0 = node_grid[(0, ix, 0)]
+                        nb0 = node_grid[(0, ix, ny - 1)]
+                        t_f = _dst_map[nf0]
+                        t_b = _dst_map[nb0]
+                        _dst_map[nf0] = (t_f[0], t_f[1] + _tot_fy_earth * sh, t_f[2], t_f[3], t_f[4], t_f[5])
+                        _dst_map[nb0] = (t_b[0], t_b[1] - _tot_fy_earth * sh, t_b[2], t_b[3], t_b[4], t_b[5])
         except Exception:
             bm_r_top_kN_m = 0.0
 
@@ -1062,8 +1089,105 @@ def analyze_full_building_3d(
             }
         )
 
-    # Tổ hợp đặc biệt Động đất 3D 2 phương vuông góc (TCVN 9386:2012 §3.2.4 & §4.3.3.5: ±1.0Ex ±0.3Ey & ±0.3Ex ±1.0Ey)
+    # Hàm dựng bảng lệch tầng 3D (trả thêm chuyển vị lệch tầng trung bình tâm sàn phục vụ P-Delta §4.4.2.2)
+    def _build_story_drifts(sol_w: Optional[FrameSolution3D], dir_idx: int) -> Tuple[float, List[StoryDriftCheck], float, List[float]]:
+        if sol_w is None:
+            return 0.0, [], 1.0, []
+        checks: List[StoryDriftCheck] = []
+        avg_drifts: List[float] = []
+        vals_lvl0 = [abs(sol_w.displacements[node_grid[(0, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx)]
+        prev_u = float(max(vals_lvl0)) if vals_lvl0 else 0.0
+        prev_u_avg = float(sum(vals_lvl0) / max(len(vals_lvl0), 1)) if vals_lvl0 else 0.0
+        max_top = 0.0
+        max_torsion_ratio = 1.0
+        for s_idx, st_cfg in enumerate(info.stories):
+            lvl = s_idx + 1
+            vals = [abs(sol_w.displacements[node_grid[(lvl, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx)]
+            u_avg = float(sum(vals) / max(len(vals), 1))
+            u_max = float(max(vals)) if vals else 0.0
+            if u_avg > 1e-4:
+                max_torsion_ratio = max(max_torsion_ratio, u_max / u_avg)
+            du = max(0.0, u_max - prev_u)
+            du_avg = max(0.0, u_avg - prev_u_avg)
+            avg_drifts.append(round(du_avg, 3))
+            lim_st = round((float(st_cfg.height_m) * 1000.0) / 300.0, 2)
+            ratio_inv = round((float(st_cfg.height_m) * 1000.0) / max(du, 1e-6), 0) if du > 1e-4 else 99999.0
+            checks.append(
+                StoryDriftCheck(
+                    story_name=st_cfg.name,
+                    elevation_m=round(level_z[lvl], 2),
+                    story_height_m=float(st_cfg.height_m),
+                    ux_top_mm=round(u_max, 2),
+                    delta_ux_mm=round(du, 2),
+                    limit_mm=lim_st,
+                    drift_ratio_inv=ratio_inv,
+                    ok=(du <= lim_st + 1e-4),
+                )
+            )
+            prev_u = u_max
+            prev_u_avg = u_avg
+            max_top = max(max_top, u_max)
+        return round(max_top, 2), checks, round(max_torsion_ratio, 3), avg_drifts
+
+    # Kiểm tra trước chuyển vị lệch tầng động đất & P-Delta để nhân khuếch đại 1/(1-θ) vào EQ-1X..4Y (§4.4.2.2)
+    eq_sum_3d: Dict[str, Any] = {}
+    amp_pd_x, amp_pd_y = 1.0, 1.0
     if include_seismic and eq_res_3d_x is not None and eq_res_3d_y is not None:
+        sol_sls_eqx = solve_space_frame_3d(solve_nodes, members_cracked, nodal_eqx_pos, {}, "SLS-EQX", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
+        sol_sls_eqy = solve_space_frame_3d(solve_nodes, members_cracked, nodal_eqy_pos, {}, "SLS-EQY", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
+        _, _dr_eqx, _, _avg_dr_eqx = _build_story_drifts(sol_sls_eqx, 0)
+        _, _dr_eqy, _, _avg_dr_eqy = _build_story_drifts(sol_sls_eqy, 1)
+        _eq_cfg3 = getattr(info, "seismic", None)
+        _nu3 = float(getattr(_eq_cfg3, "drift_nu", 0.50) if _eq_cfg3 else 0.50)
+        _lim3 = float(getattr(_eq_cfg3, "drift_limit_ratio", 0.005) if _eq_cfg3 else 0.005)
+        chk_eq_x = evaluate_seismic_drift_and_pdelta(
+            [s.name for s in info.stories],
+            [float(s.height_m) for s in info.stories],
+            [d.delta_ux_mm for d in _dr_eqx],
+            [r.weight_kN for r in eq_res_3d_x.story_rows],
+            [r.story_shear_kN for r in eq_res_3d_x.story_rows],
+            q_factor=float(eq_res_3d_x.q_factor),
+            nu_factor=_nu3,
+            drift_limit_ratio=_lim3,
+            pdelta_drifts_mm=_avg_dr_eqx,
+        )
+        chk_eq_y = evaluate_seismic_drift_and_pdelta(
+            [s.name for s in info.stories],
+            [float(s.height_m) for s in info.stories],
+            [d.delta_ux_mm for d in _dr_eqy],
+            [r.weight_kN for r in eq_res_3d_y.story_rows],
+            [r.story_shear_kN for r in eq_res_3d_y.story_rows],
+            q_factor=float(eq_res_3d_y.q_factor),
+            nu_factor=_nu3,
+            drift_limit_ratio=_lim3,
+            pdelta_drifts_mm=_avg_dr_eqy,
+        )
+        amp_pd_x = float(chk_eq_x.get("pdelta_amp_factor", 1.0) or 1.0)
+        amp_pd_y = float(chk_eq_y.get("pdelta_amp_factor", 1.0) or 1.0)
+        eq_sum_3d = {
+            "enabled": True,
+            "mode": "3D",
+            "Fb_X_kN": eq_res_3d_x.base_shear_Fb_kN,
+            "Fb_Y_kN": eq_res_3d_y.base_shear_Fb_kN,
+            "T1_X_s": eq_res_3d_x.T1_used_s,
+            "T1_Y_s": eq_res_3d_y.T1_used_s,
+            "T1_source_X": eq_res_3d_x.T1_source,
+            "T1_source_Y": eq_res_3d_y.T1_source,
+            "Sd_X_g": eq_res_3d_x.Sd_T1_g,
+            "Sd_Y_g": eq_res_3d_y.Sd_T1_g,
+            "q_factor": eq_res_3d_x.q_factor,
+            "pdelta_amp_X": amp_pd_x,
+            "pdelta_amp_Y": amp_pd_y,
+            "check_X": chk_eq_x,
+            "check_Y": chk_eq_y,
+            "max_dr_nu_ratio": max(float(chk_eq_x["max_dr_nu_ratio"]), float(chk_eq_y["max_dr_nu_ratio"])),
+            "limit_ratio": _lim3,
+            "drift_ok": bool(chk_eq_x["drift_ok"]) and bool(chk_eq_y["drift_ok"]),
+            "max_theta": max(float(chk_eq_x["max_theta"]), float(chk_eq_y["max_theta"])),
+            "pdelta_ok": bool(chk_eq_x["pdelta_ok"]) and bool(chk_eq_y["pdelta_ok"]),
+        }
+
+        # Tổ hợp đặc biệt Động đất 3D 2 phương vuông góc (§3.2.4, §4.3.3.5 & khuếch đại P-Δ §4.4.2.2)
         _psi2_3d = float(getattr(getattr(info, "seismic", None), "psi_2", 0.30) or 0.30)
         eq_u_s, eq_p_s = _combine_member_loads(1.0, _psi2_3d, std_mode=True)
         eq_combo_defs = [
@@ -1077,7 +1201,9 @@ def analyze_full_building_3d(
             ("EQ-4Y", -0.3, -1.0, f"1.0·TT_tc + {_psi2_3d:.2f}·HT_tc − 0.3·ĐĐ(−X) − 1.0·ĐĐ(−Y)"),
         ]
         for eq_code, f_ex, f_ey, eq_desc in eq_combo_defs:
-            eq_n_s = _combine_nodal(1.0, _psi2_3d, 0.0, 0.0, std_mode=True, f_eqx=f_ex, f_eqy=f_ey)
+            f_ex_eff = f_ex * amp_pd_x
+            f_ey_eff = f_ey * amp_pd_y
+            eq_n_s = _combine_nodal(1.0, _psi2_3d, 0.0, 0.0, std_mode=True, f_eqx=f_ex_eff, f_eqy=f_ey_eff)
             sol_eq = solve_space_frame_3d(
                 nodes=solve_nodes,
                 members=solve_members,
@@ -1095,8 +1221,8 @@ def analyze_full_building_3d(
                 {
                     "code": eq_code,
                     "limit_state": "ĐẶC BIỆT (TCVN 9386)",
-                    "description": eq_desc,
-                    "factors": f"TT_tc: 1.00, HT_tc: {_psi2_3d:.2f}, ĐĐ_X: {f_ex:+.1f}, ĐĐ_Y: {f_ey:+.1f}",
+                    "description": eq_desc + (f" [P-Δ ×{amp_pd_x:.2f}/{amp_pd_y:.2f}]" if (amp_pd_x > 1.001 or amp_pd_y > 1.001) else ""),
+                    "factors": f"TT_tc: 1.00, HT_tc: {_psi2_3d:.2f}, ĐĐ_X: {f_ex_eff:+.2f}, ĐĐ_Y: {f_ey_eff:+.2f}",
                     "total_Rz_kN": round(sol_eq.total_base_Rz_kN, 2),
                     "total_Rx_kN": round(sol_eq.total_base_Rx_kN, 2),
                     "total_Ry_kN": round(sol_eq.total_base_Ry_kN, 2),
@@ -1139,95 +1265,8 @@ def analyze_full_building_3d(
     _above_g_3d = float(info.get_basement_above_ground_m()) if hasattr(info, "get_basement_above_ground_m") else 0.0
     drift_limit_mm = round(((info.total_height_m + _above_g_3d) * 1000.0) / 500.0, 2)
 
-    def _build_story_drifts(sol_w: Optional[FrameSolution3D], dir_idx: int) -> Tuple[float, List[StoryDriftCheck], float]:
-        if sol_w is None:
-            return 0.0, [], 1.0
-        checks: List[StoryDriftCheck] = []
-        # Khởi tạo mốc đáy Tầng 1 đúng bằng chuyển vị ngang tại cốt ±0.00 (level 0), không cộng dồn cổ móng/tầng hầm vào Δu1!
-        vals_lvl0 = [abs(sol_w.displacements[node_grid[(0, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx)]
-        prev_u = float(max(vals_lvl0)) if vals_lvl0 else 0.0
-        max_top = 0.0
-        max_torsion_ratio = 1.0
-        for s_idx, st_cfg in enumerate(info.stories):
-            lvl = s_idx + 1
-            vals = [abs(sol_w.displacements[node_grid[(lvl, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx)]
-            u_avg = float(sum(vals) / max(len(vals), 1))
-            u_max = float(max(vals)) if vals else 0.0
-            if u_avg > 1e-4:
-                max_torsion_ratio = max(max_torsion_ratio, u_max / u_avg)
-            du = max(0.0, u_max - prev_u)
-            # Thống nhất giới hạn độ lệch tầng h_i/300 đồng bộ 100% với FEM 2D (chuyển vị đỉnh toàn nhà dùng H/500)
-            lim_st = round((float(st_cfg.height_m) * 1000.0) / 300.0, 2)
-            ratio_inv = round((float(st_cfg.height_m) * 1000.0) / max(du, 1e-6), 0) if du > 1e-4 else 99999.0
-            checks.append(
-                StoryDriftCheck(
-                    story_name=st_cfg.name,
-                    elevation_m=round(level_z[lvl], 2),
-                    story_height_m=float(st_cfg.height_m),
-                    ux_top_mm=round(u_max, 2),
-                    delta_ux_mm=round(du, 2),
-                    limit_mm=lim_st,
-                    drift_ratio_inv=ratio_inv,
-                    ok=(du <= lim_st + 1e-4),
-                )
-            )
-            prev_u = u_max
-            max_top = max(max_top, u_max)
-        return round(max_top, 2), checks, round(max_torsion_ratio, 3)
-
-    max_drift_x_3d, story_drift_x_3d, torsion_ratio_x = _build_story_drifts(sol_sls_wx, 0)
-    max_drift_y_3d, story_drift_y_3d, torsion_ratio_y = _build_story_drifts(sol_sls_wy, 1)
-
-    # Kiểm tra chuyển vị lệch tầng động đất d_r*nu & hiệu ứng P-Delta (theta) cho Khung 3D
-    eq_sum_3d: Dict[str, Any] = {}
-    if include_seismic and eq_res_3d_x is not None and eq_res_3d_y is not None:
-        sol_sls_eqx = solve_space_frame_3d(solve_nodes, members_cracked, nodal_eqx_pos, {}, "SLS-EQX", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
-        sol_sls_eqy = solve_space_frame_3d(solve_nodes, members_cracked, nodal_eqy_pos, {}, "SLS-EQY", {}, diaph_lvls, nodal_springs=_springs_cracked_3d)
-        _, _dr_eqx, _ = _build_story_drifts(sol_sls_eqx, 0)
-        _, _dr_eqy, _ = _build_story_drifts(sol_sls_eqy, 1)
-        _eq_cfg3 = getattr(info, "seismic", None)
-        _nu3 = float(getattr(_eq_cfg3, "drift_nu", 0.50) if _eq_cfg3 else 0.50)
-        _lim3 = float(getattr(_eq_cfg3, "drift_limit_ratio", 0.005) if _eq_cfg3 else 0.005)
-        chk_eq_x = evaluate_seismic_drift_and_pdelta(
-            [s.name for s in info.stories],
-            [float(s.height_m) for s in info.stories],
-            [d.delta_ux_mm for d in _dr_eqx],
-            [r.weight_kN for r in eq_res_3d_x.story_rows],
-            [r.story_shear_kN for r in eq_res_3d_x.story_rows],
-            q_factor=float(eq_res_3d_x.q_factor),
-            nu_factor=_nu3,
-            drift_limit_ratio=_lim3,
-        )
-        chk_eq_y = evaluate_seismic_drift_and_pdelta(
-            [s.name for s in info.stories],
-            [float(s.height_m) for s in info.stories],
-            [d.delta_ux_mm for d in _dr_eqy],
-            [r.weight_kN for r in eq_res_3d_y.story_rows],
-            [r.story_shear_kN for r in eq_res_3d_y.story_rows],
-            q_factor=float(eq_res_3d_y.q_factor),
-            nu_factor=_nu3,
-            drift_limit_ratio=_lim3,
-        )
-        eq_sum_3d = {
-            "enabled": True,
-            "mode": "3D",
-            "Fb_X_kN": eq_res_3d_x.base_shear_Fb_kN,
-            "Fb_Y_kN": eq_res_3d_y.base_shear_Fb_kN,
-            "T1_X_s": eq_res_3d_x.T1_used_s,
-            "T1_Y_s": eq_res_3d_y.T1_used_s,
-            "T1_source_X": eq_res_3d_x.T1_source,
-            "T1_source_Y": eq_res_3d_y.T1_source,
-            "Sd_X_g": eq_res_3d_x.Sd_T1_g,
-            "Sd_Y_g": eq_res_3d_y.Sd_T1_g,
-            "q_factor": eq_res_3d_x.q_factor,
-            "check_X": chk_eq_x,
-            "check_Y": chk_eq_y,
-            "max_dr_nu_ratio": max(float(chk_eq_x["max_dr_nu_ratio"]), float(chk_eq_y["max_dr_nu_ratio"])),
-            "limit_ratio": _lim3,
-            "drift_ok": bool(chk_eq_x["drift_ok"]) and bool(chk_eq_y["drift_ok"]),
-            "max_theta": max(float(chk_eq_x["max_theta"]), float(chk_eq_y["max_theta"])),
-            "pdelta_ok": bool(chk_eq_x["pdelta_ok"]) and bool(chk_eq_y["pdelta_ok"]),
-        }
+    max_drift_x_3d, story_drift_x_3d, torsion_ratio_x, _ = _build_story_drifts(sol_sls_wx, 0)
+    max_drift_y_3d, story_drift_y_3d, torsion_ratio_y, _ = _build_story_drifts(sol_sls_wy, 1)
 
     # 8. Tổng hợp Envelopes Dầm, Đà kiềng, Cột, Cổ móng & Phản lực Móng (tương thích 100% FullBuildingAnalysis)
     beam_torsion_map: Dict[str, float] = {}

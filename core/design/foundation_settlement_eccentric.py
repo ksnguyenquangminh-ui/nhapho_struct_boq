@@ -108,12 +108,28 @@ def calc_foundation_settlement_tcvn9362(
         Lp_m = max(4.0, float(found_rec.get("pile_length_m", getattr(info.soil, "pile_length_m", 12.0)) or 12.0))
         z_base = Df_m + Lp_m
         # Góc ma sát trong trung bình dọc thân cọc
+        from core.design.foundation_design import _pile_layout
+
         phi_samples = [_soil_at_depth(profile, Df_m + Lp_m * f)["phi"] for f in (0.15, 0.4, 0.65, 0.9)]
         phi_tb = sum(phi_samples) / len(phi_samples)
         spread = 2.0 * Lp_m * math.tan(math.radians(phi_tb / 4.0))
-        L_eff = round(L_m + spread, 2)
-        B_eff = round(B_m + spread, 2)
-        model_note = f"Khối móng quy ước mũi cọc (D_qu = {z_base:.1f}m, L_qu×B_qu = {L_eff:.2f}×{B_eff:.2f}m, φ_tb/4 = {phi_tb/4.0:.1f}°)"
+        # TCVN 10304:2025 §7.4.3: kích thước khối móng quy ước mở rộng góc φ_tb/4 từ mép ngoài hàng cọc
+        n_p_s = int(found_rec.get("pile_count", 0) or 0)
+        d_p_m = max(0.20, float(found_rec.get("pile_section_mm", getattr(info.soil, "pile_section_mm", 250)) or 250) / 1000.0)
+        if n_p_s >= 2:
+            _, _, p_coords = _pile_layout(n_p_s, d_p_m)
+            l_outer = (max(x for x, _ in p_coords) - min(x for x, _ in p_coords)) + d_p_m
+            b_outer = (max(y for _, y in p_coords) - min(y for _, y in p_coords)) + d_p_m
+        else:
+            edge_m = max(0.25, d_p_m)
+            l_outer = max(d_p_m, L_m - 2.0 * edge_m + d_p_m)
+            b_outer = max(d_p_m, B_m - 2.0 * edge_m + d_p_m)
+        L_eff = round(l_outer + spread, 2)
+        B_eff = round(b_outer + spread, 2)
+        model_note = (
+            f"Khối móng quy ước mũi cọc TCVN 10304 §7.4.3 (mép ngoài hàng cọc {l_outer:.2f}×{b_outer:.2f}m, "
+            f"D_qu = {z_base:.1f}m, L_qu×B_qu = {L_eff:.2f}×{B_eff:.2f}m, φ_tb/4 = {phi_tb/4.0:.1f}°)"
+        )
     else:
         z_base = Df_m
         L_eff, B_eff = L_m, B_m
@@ -353,7 +369,23 @@ def design_eccentric_footing_and_strap_beam(
     Df_m = max(0.8, float(found_rec.get("Df_m", info.soil.foundation_depth_m) or 1.5))
     N_std = max(10.0, float(found_rec.get("N_std_kN", 0.0) or float(found_rec.get("N_design_kN", 200.0)) / 1.2))
     N_des = max(12.0, float(found_rec.get("N_design_kN", N_std * 1.2) or N_std * 1.2))
-    R0_allow = float(found_rec.get("R0_allow_kPa", info.soil.soil_bearing_R0_kPa) or 150.0)
+    # Khử nhân kép 1.2/1.5 khi found_rec từ design_isolated_footing (lưu R0_allow_kPa = 1.2*R0 hoặc 1.5*R0),
+    # đồng thời vẫn tôn trọng giá trị R0 tùy chỉnh nếu người dùng/bộ test truyền riêng
+    _soil_r0_base = float(getattr(getattr(info, "soil", None), "soil_bearing_R0_kPa", 0.0) or 0.0)
+    _rec_r0_base = float(found_rec.get("R0_base_kPa", 0.0) or 0.0)
+    _rec_r0_allow = float(found_rec.get("R0_allow_kPa", 0.0) or 0.0)
+    if _rec_r0_base > 1e-3:
+        R0_allow = _rec_r0_base
+    elif _rec_r0_allow > 1e-3:
+        if _soil_r0_base > 1e-3 and (
+            abs(_rec_r0_allow - 1.2 * _soil_r0_base) <= 0.25
+            or abs(_rec_r0_allow - 1.5 * _soil_r0_base) <= 0.25
+        ):
+            R0_allow = _soil_r0_base
+        else:
+            R0_allow = _rec_r0_allow
+    else:
+        R0_allow = _soil_r0_base if _soil_r0_base > 1e-3 else 150.0
     gamma_tb = 20.0  # Dung trọng trung bình khối bê tông móng + đất đắp (TCVN 9362:2012)
 
     e = max(0.0, min(float(eccentricity_m), 0.48 * max(L_m, B_m)))

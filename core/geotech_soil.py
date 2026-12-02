@@ -472,10 +472,13 @@ def calc_pile_capacity_spt(
     gn_pile = float(PILE_IMPORTANCE_FACTORS.get(importance_class, 1.15)) if importance_class else 1.15
     if gamma_k is not None:
         fs_eff = round(max(1.4, float(gamma_k)) * gn_pile, 3)
+        fs_formula_tex = f"\\gamma_k \\cdot \\gamma_n = {max(1.4, float(gamma_k)):.2f} \\times {gn_pile:.2f} = {fs_eff:.2f}"
     elif importance_class is not None:
         fs_eff = round(max(1.4, float(safety_factor)) * (gn_pile / 1.15), 3)
+        fs_formula_tex = f"FS_0 \\cdot (\\gamma_n/1.15) = {max(1.4, float(safety_factor)):.2f} \\times ({gn_pile:.2f}/1.15) = {fs_eff:.2f}"
     else:
         fs_eff = max(1.4, float(safety_factor))
+        fs_formula_tex = f"FS = {fs_eff:.2f}"
 
     total_depth = norm[-1]["z_bot_m"]
     detail_rows: List[Dict[str, Any]] = []
@@ -600,7 +603,7 @@ def calc_pile_capacity_spt(
         f"- Ma sát thành bên: $Q_{{thành}} = u \\sum f_i l_i = \\mathbf{{{q_skin_total:.1f}\\text{{ kN}}}}$ *(đã loại bỏ ma sát dương tầng bùn chảy)*.\n"
         f"- Sức chịu tải cực hạn: $R_{{c,u}} = Q_{{mũi}} + Q_{{thành}} = \\mathbf{{{R_cu:.1f}\\text{{ kN}}}}$.\n\n"
         f"**3. Sức chịu tải thiết kế 1 cọc (TCVN 10304:2025 — $\\gamma_n = {gn_pile:.2f}$):**\n"
-        f"- Theo đất nền ($FS_{{eff}} = \\gamma_k \\cdot \\gamma_n = {fs_eff:.2f}$): $P_{{đất}} = R_{{c,u}} / FS_{{eff}} = \\mathbf{{{P_soil:.1f}\\text{{ kN}}}}$.\n"
+        f"- Theo đất nền ($FS_{{eff}} = {fs_formula_tex}$): $P_{{đất}} = R_{{c,u}} / FS_{{eff}} = \\mathbf{{{P_soil:.1f}\\text{{ kN}}}}$.\n"
         f"- Theo vật liệu cọc ($\\varphi = {phi_buck:.2f}, \\gamma_{{cb}} = 0.85, R_{{sc}} = {pile_rebar_Rsc_MPa:.0f}\\text{{ MPa}}$): $P_{{vl}} \\approx \\mathbf{{{P_mat:.1f}\\text{{ kN}}}}$.\n"
         f"- **Giá trị đồng bộ tính móng:** $P_{{tk}} = \\min(P_{{đất}}, P_{{vl}}) = \\mathbf{{{P_design:.1f}\\text{{ kN}}}}$.\n"
     )

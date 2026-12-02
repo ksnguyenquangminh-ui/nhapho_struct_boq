@@ -476,6 +476,10 @@ def render() -> None:
     )
 
 
+    from core.technical_scope import TECHNICAL_SCOPE_DISCLAIMER_MD
+    with st.expander("⚖️ Phạm vi áp dụng, Giả định mô hình & Miễn trừ trách nhiệm kỹ thuật (Đọc trước khi phát hành hồ sơ)", expanded=False):
+        st.markdown(TECHNICAL_SCOPE_DISCLAIMER_MD)
+
     # Thanh Xác nhận hoàn tất Bộ Hồ sơ Kỹ thuật (node 'step6')
     _p6_wf_payload = {
         "model_sig": model_sig,

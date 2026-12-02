@@ -210,6 +210,66 @@ def _solve_frame_and_build_bundle(
         )
         if c.limit_state == "TTGH1"
     ]
+    # Chuẩn bị độ cứng sau nứt & kiểm tra trước P-Delta động đất để nhân khuếch đại 1/(1-θ) vào EQ-1/EQ-2 (TCVN 9386 §4.4.2.2)
+    cracked_members = [
+        FrameMember(
+            id=m.id,
+            node_i=m.node_i,
+            node_j=m.node_j,
+            member_type=m.member_type,
+            story_name=m.story_name,
+            b_mm=m.b_mm,
+            h_mm=m.h_mm,
+            E_MPa=m.E_MPa * (0.5 if m.member_type == "beam" else 0.7),
+            udl_kN_m=m.udl_kN_m,
+            custom_area_m2=m.custom_area_m2,
+            custom_inertia_m4=m.custom_inertia_m4,
+        )
+        for m in _solve_members
+    ]
+    _springs_cracked_2d = (
+        {nid: (0.7 * sp[0], 0.7 * sp[1], 0.7 * sp[2]) for nid, sp in nodal_springs_2d.items()}
+        if nodal_springs_2d
+        else None
+    )
+    seismic_summary_2d: Dict[str, Any] = {}
+    eq_pdelta_amp_2d = 1.0
+    if eq_res_2d is not None:
+        sol_eq_drift = solve_frame_2d(
+            _solve_nodes,
+            cracked_members,
+            nodal_EQ_POS,
+            {m.id: 0.0 for m in _solve_members},
+            "SLS-EQ",
+            nodal_springs=_springs_cracked_2d,
+        )
+        def _avg_eq_ux_mm(lvl_idx: int) -> float:
+            vals = [sol_eq_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+            return sum(vals) / max(len(vals), 1)
+        eq_el_drifts = [abs(_avg_eq_ux_mm(si + 1) - _avg_eq_ux_mm(si)) for si in range(len(info.stories))]
+        _eq_cfg = getattr(info, "seismic", None)
+        eq_check_2d = evaluate_seismic_drift_and_pdelta(
+            story_names=[s.name for s in info.stories],
+            story_heights_m=[float(s.height_m) for s in info.stories],
+            elastic_drifts_mm=eq_el_drifts,
+            story_weights_kN=[r.weight_kN * wind_share_ratio for r in eq_res_2d.story_rows],
+            story_shears_kN=[r.story_shear_kN * wind_share_ratio for r in eq_res_2d.story_rows],
+            q_factor=float(eq_res_2d.q_factor),
+            nu_factor=float(getattr(_eq_cfg, "drift_nu", 0.50) if _eq_cfg else 0.50),
+            drift_limit_ratio=float(getattr(_eq_cfg, "drift_limit_ratio", 0.005) if _eq_cfg else 0.005),
+        )
+        eq_pdelta_amp_2d = float(eq_check_2d.get("pdelta_amp_factor", 1.0) or 1.0)
+        seismic_summary_2d = {
+            "direction": dir_u,
+            "base_shear_Fb_kN": eq_res_2d.base_shear_Fb_kN,
+            "base_shear_frame_kN": round(eq_res_2d.base_shear_Fb_kN * wind_share_ratio, 2),
+            "T1_s": eq_res_2d.T1_used_s,
+            "Sd_T1_g": eq_res_2d.Sd_T1_g,
+            "q_factor": eq_res_2d.q_factor,
+            "max_eq_top_el_mm": sol_eq_drift.max_drift_mm,
+            **eq_check_2d,
+        }
+
     combo_solutions: Dict[str, FrameSolution] = {}
     combo_applied_loads: Dict[str, Dict[str, Any]] = {}
 
@@ -219,8 +279,8 @@ def _solve_frame_and_build_bundle(
         f_ht = combo_obj.factors.get("HT_TC", 0.0) if is_eq_combo else combo_obj.factors.get("HT", 0.0)
         f_wl = combo_obj.factors.get("GIO_TRAI", 0.0)
         f_wr = combo_obj.factors.get("GIO_PHAI", 0.0)
-        f_eqp = combo_obj.factors.get("EQ_POS", 0.0)
-        f_eqn = combo_obj.factors.get("EQ_NEG", 0.0)
+        f_eqp = combo_obj.factors.get("EQ_POS", 0.0) * (eq_pdelta_amp_2d if is_eq_combo else 1.0)
+        f_eqn = combo_obj.factors.get("EQ_NEG", 0.0) * (eq_pdelta_amp_2d if is_eq_combo else 1.0)
 
         # Điều 5.1 TCVN 2737:2023 (ULS-6/7) & §3.2.4 TCVN 9386:2012 (EQ-1/2) dùng tải trọng tiêu chuẩn
         use_std_dead = is_eq_combo or (combo_obj.code in ("ULS-6", "ULS-7"))
@@ -440,27 +500,6 @@ def _solve_frame_and_build_bundle(
         wind_sls_nodal_l[node_grid[(0, 0)]] = (fw_k_bm, 0.0, 0.0)
         wind_sls_nodal_r[node_grid[(0, len(x_coords) - 1)]] = (-fw_k_bm, 0.0, 0.0)
 
-    cracked_members = [
-        FrameMember(
-            id=m.id,
-            node_i=m.node_i,
-            node_j=m.node_j,
-            member_type=m.member_type,
-            story_name=m.story_name,
-            b_mm=m.b_mm,
-            h_mm=m.h_mm,
-            E_MPa=m.E_MPa * (0.5 if m.member_type == "beam" else 0.7),
-            udl_kN_m=m.udl_kN_m,
-            custom_area_m2=m.custom_area_m2,
-            custom_inertia_m4=m.custom_inertia_m4,
-        )
-        for m in _solve_members
-    ]
-    _springs_cracked_2d = (
-        {nid: (0.7 * sp[0], 0.7 * sp[1], 0.7 * sp[2]) for nid, sp in nodal_springs_2d.items()}
-        if nodal_springs_2d
-        else None
-    )
     sol_drift = solve_frame_2d(
         _solve_nodes,
         cracked_members,
@@ -497,42 +536,7 @@ def _solve_frame_and_build_bundle(
             )
         )
 
-    # Kiểm tra chuyển vị lệch tầng động đất (d_r * nu <= 0.005*h) & hiệu ứng P-Delta (theta) cho Khung 2D
-    seismic_summary_2d: Dict[str, Any] = {}
-    if eq_res_2d is not None:
-        sol_eq_drift = solve_frame_2d(
-            _solve_nodes,
-            cracked_members,
-            nodal_EQ_POS,
-            {m.id: 0.0 for m in _solve_members},
-            "SLS-EQ",
-            nodal_springs=_springs_cracked_2d,
-        )
-        def _avg_eq_ux_mm(lvl_idx: int) -> float:
-            vals = [sol_eq_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
-            return sum(vals) / max(len(vals), 1)
-        eq_el_drifts = [abs(_avg_eq_ux_mm(si + 1) - _avg_eq_ux_mm(si)) for si in range(len(info.stories))]
-        _eq_cfg = getattr(info, "seismic", None)
-        eq_check_2d = evaluate_seismic_drift_and_pdelta(
-            story_names=[s.name for s in info.stories],
-            story_heights_m=[float(s.height_m) for s in info.stories],
-            elastic_drifts_mm=eq_el_drifts,
-            story_weights_kN=[r.weight_kN * wind_share_ratio for r in eq_res_2d.story_rows],
-            story_shears_kN=[r.story_shear_kN * wind_share_ratio for r in eq_res_2d.story_rows],
-            q_factor=float(eq_res_2d.q_factor),
-            nu_factor=float(getattr(_eq_cfg, "drift_nu", 0.50) if _eq_cfg else 0.50),
-            drift_limit_ratio=float(getattr(_eq_cfg, "drift_limit_ratio", 0.005) if _eq_cfg else 0.005),
-        )
-        seismic_summary_2d = {
-            "direction": dir_u,
-            "base_shear_Fb_kN": eq_res_2d.base_shear_Fb_kN,
-            "base_shear_frame_kN": round(eq_res_2d.base_shear_Fb_kN * wind_share_ratio, 2),
-            "T1_s": eq_res_2d.T1_used_s,
-            "Sd_T1_g": eq_res_2d.Sd_T1_g,
-            "q_factor": eq_res_2d.q_factor,
-            "max_eq_top_el_mm": sol_eq_drift.max_drift_mm,
-            **eq_check_2d,
-        }
+    # seismic_summary_2d đã được tính trước khi giải EQ-1/EQ-2 để đồng bộ khuếch đại P-Delta
 
     # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn (chỉ khi kể đến tải gió)
     if cfg.include_wind:

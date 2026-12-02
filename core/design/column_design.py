@@ -45,6 +45,7 @@ def _calc_eta_factor(
     Eb_MPa: float,
     Rb_MPa: float = 14.5,
     a_mm: float = 43.0,
+    as_total_mm2: float | None = None,
 ) -> Tuple[float, float]:
     """Tính độ mảnh lambda và hệ số xét ảnh hưởng uốn dọc eta theo TCVN 5574:2018 (Mục 8.1.2.4.3, CT 103 & 105)."""
     lam = l0_mm / (0.288 * h_mm)
@@ -58,7 +59,12 @@ def _calc_eta_factor(
     k_b = 0.15 / (phi_l * (0.3 + delta_e))
 
     z_s = max(0.2 * h_mm, 0.5 * h_mm - a_mm)
-    D_Nmm2 = k_b * Eb_MPa * I_mm4 + 0.7 * 200000.0 * (0.01 * b_mm * h_mm * (z_s ** 2))
+    as_eff = (
+        min(0.035 * b_mm * h_mm, max(0.004 * b_mm * h_mm, float(as_total_mm2)))
+        if (as_total_mm2 is not None and float(as_total_mm2) > 0.0)
+        else (0.01 * b_mm * h_mm)
+    )
+    D_Nmm2 = k_b * Eb_MPa * I_mm4 + 0.7 * 200000.0 * (as_eff * (z_s ** 2))
     N_cr_kN = (math.pi ** 2 * D_Nmm2) / (l0_mm ** 2) / 1000.0
 
     if N_kN >= 0.85 * N_cr_kN:
@@ -102,32 +108,15 @@ def _solve_symmetrical_as_one_face(
     e1_mm = M_Nmm / N_N
     e0_mm = max(e1_mm, ea_mm)
 
-    lam, eta = _calc_eta_factor(N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa, Rb_MPa=Rb_MPa, a_mm=a_mm)
-    if eta >= 9.0:
-        return 0.0, lam, eta, "Mất ổn định dọc", False
-
-    e_mm = eta * e0_mm + 0.5 * h_mm - a_mm
-    x1 = N_N / (Rb_MPa * b_mm)
-
-    if x1 <= xi_R * h0_mm:
-        if x1 >= 2.0 * a_mm:
-            num = N_N * e_mm - Rb_MPa * b_mm * x1 * (h0_mm - 0.5 * x1)
-            as_face = max(0.0, num / (Rsc_MPa * (h0_mm - a_mm)))
-        else:
-            e_prime = eta * e0_mm - 0.5 * h_mm + a_mm
-            as_face = max(0.0, (N_N * e_prime) / (Rs_MPa * (h0_mm - a_mm)))
-        return round(as_face, 1), lam, eta, "Lệch tâm lớn", True
-
     eps_b2 = 0.0035
+    x1 = N_N / (Rb_MPa * b_mm)
 
     def _sigma_s_at(x_val: float) -> float:
         eps_s = eps_b2 * (0.8 * h0_mm / max(x_val, 1e-6) - 1.0)
         return max(-Rsc_MPa, min(Rs_MPa, Es_MPa * eps_s))
 
     def _solve_x_for_as(as_val: float) -> float:
-        """Giải chính xác x ∈ (0, h] thỏa cân bằng lực dọc N = Rb*b*x + (Rsc - sigma_s(x))*As."""
-        lo_x = 1e-3
-        hi_x = float(h_mm)
+        lo_x, hi_x = 1e-3, float(h_mm)
         for _ in range(42):
             mid = 0.5 * (lo_x + hi_x)
             n_int = Rb_MPa * b_mm * mid + (Rsc_MPa - _sigma_s_at(mid)) * as_val
@@ -141,13 +130,21 @@ def _solve_symmetrical_as_one_face(
         x_eq = _solve_x_for_as(as_val)
         return Rb_MPa * b_mm * x_eq * (h0_mm - 0.5 * x_eq) + Rsc_MPa * as_val * (h0_mm - a_mm)
 
-    denom_h = max(Rsc_MPa - _sigma_s_at(float(h_mm)), 1.0)
-    as_lo = max(0.0, (N_N - Rb_MPa * b_mm * float(h_mm)) / denom_h)
-    target_m = N_N * e_mm
-
-    if _moment_cap_for_as(as_lo) >= target_m - 1e-3:
-        best_as = as_lo
-    else:
+    def _solve_for_eta(eta_v: float) -> Tuple[float, str]:
+        e_mm = eta_v * e0_mm + 0.5 * h_mm - a_mm
+        if x1 <= xi_R * h0_mm:
+            if x1 >= 2.0 * a_mm:
+                num = N_N * e_mm - Rb_MPa * b_mm * x1 * (h0_mm - 0.5 * x1)
+                as_f = max(0.0, num / (Rsc_MPa * (h0_mm - a_mm)))
+            else:
+                e_prime = eta_v * e0_mm - 0.5 * h_mm + a_mm
+                as_f = max(0.0, (N_N * e_prime) / (Rs_MPa * (h0_mm - a_mm)))
+            return as_f, "Lệch tâm lớn"
+        denom_h = max(Rsc_MPa - _sigma_s_at(float(h_mm)), 1.0)
+        as_lo = max(0.0, (N_N - Rb_MPa * b_mm * float(h_mm)) / denom_h)
+        target_m = N_N * e_mm
+        if _moment_cap_for_as(as_lo) >= target_m - 1e-3:
+            return as_lo, "Lệch tâm bé"
         as_hi = max(as_lo * 2.0 + 500.0, 2000.0)
         while _moment_cap_for_as(as_hi) < target_m and as_hi < 5e5:
             as_hi *= 2.0
@@ -158,9 +155,34 @@ def _solve_symmetrical_as_one_face(
                 hi_a = mid_a
             else:
                 lo_a = mid_a
-        best_as = hi_a
+        return hi_a, "Lệch tâm bé"
 
-    return round(best_as, 1), lam, eta, "Lệch tâm bé", True
+    lam, eta = _calc_eta_factor(N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa, Rb_MPa=Rb_MPa, a_mm=a_mm)
+    if eta >= 9.0:
+        # Thử lại với hàm lượng thép thực tối đa 3.5% trước khi kết luận mất ổn định dọc
+        lam_hi, eta_hi = _calc_eta_factor(
+            N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa, Rb_MPa=Rb_MPa, a_mm=a_mm, as_total_mm2=0.035 * b_mm * h_mm
+        )
+        if eta_hi >= 9.0:
+            return 0.0, lam_hi, eta_hi, "Mất ổn định dọc", False
+        eta = eta_hi
+        lam = lam_hi
+
+    best_as, case_lbl = _solve_for_eta(eta)
+    # Hiệu chỉnh 1 vòng độ cứng cốt thép thực theo §8.1.2.4.3 khi cột cần hàm lượng thép > 1.1% và mảnh (η > 1.05)
+    if eta > 1.05 and (2.0 * best_as) > 0.011 * b_mm * h_mm:
+        lam2, eta2 = _calc_eta_factor(
+            N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa, Rb_MPa=Rb_MPa, a_mm=a_mm, as_total_mm2=2.0 * best_as
+        )
+        if eta2 < 9.0 and abs(eta2 - eta) > 0.01:
+            as2, case2 = _solve_for_eta(eta2)
+            # Giữ an toàn: cập nhật lại η theo diện tích thép sau hội tụ
+            lam, eta = _calc_eta_factor(
+                N_kN, e0_mm, b_mm, h_mm, l0_mm, Eb_MPa, Rb_MPa=Rb_MPa, a_mm=a_mm, as_total_mm2=max(0.01 * b_mm * h_mm, 2.0 * as2)
+            )
+            if eta < 9.0:
+                best_as, case_lbl = _solve_for_eta(eta)
+    return round(best_as, 1), lam, eta, case_lbl, True
 
 
 def _effective_face_ratio(n_bars: int, b_mm: int, h_mm: int) -> float:
