@@ -185,8 +185,15 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             return "Sàn Tầng 1"
         return f"Sàn {get_story_slab_level_name(info.stories, idx_val)}"
 
+    _has_bm_p1 = bool(getattr(info, "basement", None) is not None and info.basement.enabled)
+    _bm_lbl_p1 = ("Bán hầm" if str(getattr(info.basement, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm") if _has_bm_p1 else "Tầng hầm"
     _per_tab_story_key = f"p1_story_sel_{active_sub_id}_{ver}"
-    _valid_opts = ([-1] + list(range(len(story_names)))) if active_sub_id == "slab" else list(range(len(story_names)))
+    if active_sub_id == "slab":
+        _valid_opts = [-1] + list(range(len(story_names)))
+    elif active_sub_id == "col" and _has_bm_p1:
+        _valid_opts = [-1] + list(range(len(story_names)))
+    else:
+        _valid_opts = list(range(len(story_names)))
     if _forced_st is not None and int(_forced_st) in _valid_opts:
         st.session_state[_per_tab_story_key] = int(_forced_st)
     elif _per_tab_story_key not in st.session_state or int(st.session_state[_per_tab_story_key]) not in _valid_opts:
@@ -194,13 +201,23 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     k_ecc = float(st.session_state.get("prelim_k_ecc", 1.25))
     is_ground_floor_slab = False
+    is_basement_col = False
+    sel_s_idx = 0
+    col_sel_idx = 0
+    story = info.stories[0]
+    col_story_lbl = story.name
+    slab_lvl_lbl = _fmt_slab_floor_name(0)
 
     if active_sub_id in ("col", "beam", "slab", "stair"):
         _sel_bar = st.columns([1.45, 1.05, 0.75, 1.35, 0.45] if active_sub_id == "col" else [1.65, 1.25, 0.85], gap="small")
         with _sel_bar[0]:
             if active_sub_id == "col":
                 _sel_lbl = "✍️ Chọn đợt cột thiết kế:"
-                _fmt_fn = lambda i: f"Đợt cột {story_names[i]} (H={info.stories[i].height_m}m)"
+                _fmt_fn = lambda i: (
+                    f"Đợt cột {_bm_lbl_p1} (H={float(info.basement.clear_height_m):.2f}m • -{float(info.basement.clear_height_m):.2f} → ±0.00)"
+                    if i == -1
+                    else f"Đợt cột {story_names[i]} (H={info.stories[i].height_m}m)"
+                )
             elif active_sub_id == "beam":
                 _sel_lbl = "✍️ Chọn tầng thiết kế Dầm (Tầng 2 → Tầng Mái):"
                 _fmt_fn = lambda i: f"Dầm {get_story_slab_level_name(info.stories, i)}"
@@ -220,8 +237,11 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 )
             )
         is_ground_floor_slab = (active_sub_id == "slab" and raw_tab_sel == -1)
-        sel_s_idx = 0 if is_ground_floor_slab else raw_tab_sel
+        is_basement_col = (active_sub_id == "col" and raw_tab_sel == -1 and _has_bm_p1)
+        sel_s_idx = 0 if (is_ground_floor_slab or is_basement_col) else raw_tab_sel
+        col_sel_idx = -1 if is_basement_col else sel_s_idx
         story = info.stories[sel_s_idx]
+        col_story_lbl = _bm_lbl_p1 if is_basement_col else story.name
         slab_lvl_lbl = "Sàn Tầng 1" if is_ground_floor_slab else _fmt_slab_floor_name(sel_s_idx)
 
         with _sel_bar[1]:
@@ -264,9 +284,26 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 story.bay_modes[kb] = "Trống" if m_v == "Trống" else "Sàn chính"
                         st.session_state.tab4_flash = f"Đã chép thông số từ Sàn Tầng 1 sang {slab_lvl_lbl}."
                     else:
-                        src_s = info.stories[src_idx]
                         if active_sub_id == "col":
-                            story.column_sections = copy.deepcopy(src_s.column_sections)
+                            if src_idx == -1:
+                                src_map = {
+                                    make_column_axis_id(xl, yl): list(info.get_basement_column_section_mm(make_column_axis_id(xl, yl)))
+                                    for xl in info.grid.x_labels for yl in info.grid.y_labels
+                                }
+                            else:
+                                src_s_c = info.stories[src_idx]
+                                src_map = {
+                                    make_column_axis_id(xl, yl): list(info.get_column_section_mm(src_s_c, make_column_axis_id(xl, yl)))
+                                    for xl in info.grid.x_labels for yl in info.grid.y_labels
+                                }
+                            if is_basement_col:
+                                info.basement.column_sections = copy.deepcopy(src_map)
+                            else:
+                                story.column_sections = copy.deepcopy(src_map)
+                        elif src_idx >= 0:
+                            src_s = info.stories[src_idx]
+                            if False:
+                                pass
                         elif active_sub_id == "beam":
                             story.beams = copy.deepcopy(src_s.beams)
                         elif active_sub_id == "slab":
@@ -383,7 +420,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
     story_slab_els = [el for el in slab_els if _el_matches_story(el, sel_s_idx, story)]
     story_beam_els = [el for el in beam_els if _el_matches_story(el, sel_s_idx, story)]
-    story_col_els = [el for el in col_els if _el_matches_story(el, sel_s_idx, story)]
+    story_col_els = [el for el in col_els if _el_matches_story(el, col_sel_idx, story)]
 
     # Ánh xạ tương thích để khối editor bên dưới chạy đúng từng nhánh
     sub_opts = ["beam", "slab", "col", "stair", "substructure", "overview_3d"]
@@ -415,7 +452,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             from ui.components.p1_prelim_guides import render_subtab_header_with_guide
 
             _sub_hdr_titles = {
-                "col": f"Thiết lập & Chọn Sơ bộ Tiết diện Cột — Đợt cột {story.name} (rê chuột lên bản vẽ để xem thông số)",
+                "col": f"Thiết lập & Chọn Sơ bộ Tiết diện Cột — Đợt cột {col_story_lbl} (rê chuột lên bản vẽ để xem thông số)",
                 "beam": f"Thiết lập & Chọn Sơ bộ Tiết diện Dầm — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
                 "slab": f"Thiết lập & Chọn Sơ bộ Bề dày Sàn — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
                 "stair": f"Thiết lập Ô Cầu thang — {slab_lvl_lbl} (rê chuột lên bản vẽ để xem thông số)",
@@ -697,7 +734,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 for xl in info.grid.x_labels:
                     for yl in info.grid.y_labels:
                         ax = make_column_axis_id(xl, yl)
-                        el_c = _match_col_prelim_el(ax, sel_s_idx, story_col_els)
+                        el_c = _match_col_prelim_el(ax, col_sel_idx, story_col_els)
                         if el_c is None:
                             continue
                         col_el_list.append((ax, el_c))
@@ -715,20 +752,20 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         )
 
                 if col_rows:
-                    with st.expander(f"⚡ Gán nhanh tiết diện cho {len(col_el_list)} cột của {story.name}", expanded=False):
+                    with st.expander(f"⚡ Gán nhanh tiết diện cho {len(col_el_list)} cột của {col_story_lbl}", expanded=False):
                         qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
                         def_cb = str(sug.col_b_mm) if str(sug.col_b_mm) in cb_opts else cb_opts[0]
                         def_ch = str(sug.col_h_mm) if str(sug.col_h_mm) in ch_opts else ch_opts[0]
-                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{sel_s_idx}")
-                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{sel_s_idx}")
+                        qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{col_sel_idx}")
+                        qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{col_sel_idx}")
                         qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if qc3.button("⚡ Gán cột tầng này", use_container_width=True, key=f"qc_ap_{ver}_{sel_s_idx}"):
+                        if qc3.button("⚡ Gán cột tầng này", use_container_width=True, key=f"qc_ap_{ver}_{col_sel_idx}"):
                             for _, el_c in col_el_list:
                                 draft[el_c.uid] = (int(qc_b), int(qc_h))
                             st.session_state.prelim_reset_rev += 1
                             st.rerun()
                         qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if qc4.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qc_rs_{ver}_{sel_s_idx}"):
+                        if qc4.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qc_rs_{ver}_{col_sel_idx}"):
                             for _, el_c in col_el_list:
                                 draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
                             st.session_state.prelim_reset_rev += 1
@@ -743,7 +780,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             "✍️ b(mm)": st.column_config.SelectboxColumn(options=cb_opts, required=True),
                             "✍️ h(mm)": st.column_config.SelectboxColumn(options=ch_opts, required=True),
                         },
-                        key=f"uni_cols_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}",
+                        key=f"uni_cols_ed_{ver}_{col_sel_idx}_{lrev}_{prev_rev}",
                     )
                     for idx_r, (_, r) in enumerate(edited_cols.iterrows()):
                         ax, el_c = col_el_list[idx_r]
@@ -1106,7 +1143,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         for xl in info.grid.x_labels:
             for yl in info.grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
-                el_c = _match_col_prelim_el(ax, sel_s_idx, story_col_els)
+                el_c = _match_col_prelim_el(ax, col_sel_idx, story_col_els)
                 if el_c is not None and el_c.uid in draft:
                     pv_col_dims[ax] = draft[el_c.uid]
         pv_bay_h: Dict[str, int] = {}
@@ -1175,7 +1212,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     )
             else:
                 _plan_titles = {
-                    "col": f"Bản vẽ Định vị Cột — Đợt cột {story.name} (Chỉ lưới trục & kích thước cột)",
+                    "col": f"Bản vẽ Định vị Cột — Đợt cột {col_story_lbl} (Chỉ lưới trục & kích thước cột)",
                     "beam": f"Bản vẽ Hệ Dầm — {slab_lvl_lbl} (Chỉ nét dầm, tên & kích thước dầm)",
                     "slab": f"Bản vẽ Ô Sàn — {slab_lvl_lbl} (Chỉ ô sàn, tên & bề dày sàn)",
                     "stair": f"Bản vẽ Định vị Cầu thang — {slab_lvl_lbl} (Khung dầm/sàn nền mờ, chỉ thông số thang)",
@@ -1211,8 +1248,8 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     _fig_sig_payload = {
                         "sub": active_sub_id,
                         "ver": ver,
-                        "s_idx": sel_s_idx,
-                        "fl": story.name if active_sub_id == "col" else slab_lvl_lbl,
+                        "s_idx": col_sel_idx if active_sub_id == "col" else sel_s_idx,
+                        "fl": col_story_lbl if active_sub_id == "col" else slab_lvl_lbl,
                         "h_m": round(float(story.height_m), 3),
                         "cg": str(info.materials.concrete_grade),
                         "gx": list(info.grid.x_spans_m),
@@ -1252,7 +1289,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 info=info,
                                 story_index=sel_s_idx,
                                 subtab_id=active_sub_id,
-                                floor_label=story.name if active_sub_id == "col" else slab_lvl_lbl,
+                                floor_label=col_story_lbl if active_sub_id == "col" else slab_lvl_lbl,
                                 pv_beam_dims=pv_beam_dims,
                                 pv_col_dims=pv_col_dims,
                                 pv_bay_h=pv_bay_h,
@@ -1264,7 +1301,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         if len(_fig_cache) >= 24:
                             _fig_cache.pop(next(iter(_fig_cache)))
                         _fig_cache[_f_key] = fig_layered
-                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{sel_s_idx}"
+                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{col_sel_idx if active_sub_id == 'col' else sel_s_idx}"
                 st.plotly_chart(
                     fig_layered,
                     use_container_width=True,

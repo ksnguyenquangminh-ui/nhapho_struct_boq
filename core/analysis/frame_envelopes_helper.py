@@ -435,7 +435,7 @@ def _solve_frame_and_build_bundle(
 
         cb_canon, ch_canon = col_canon_sec.get(m.id, (m.b_mm, m.h_mm))
         ax_lbl = col_meta[m.id]
-        is_neck_col = m.story_name == "Cổ móng"
+        is_neck_col = m.story_name in ("Cổ móng", "Tầng hầm", "Bán hầm")
         s_i = 0 if is_neck_col else story_idx_by_name.get(m.story_name, 0)
         c_lt = lt_col_map.get((s_i, ax_lbl))
         nk_add_des = (

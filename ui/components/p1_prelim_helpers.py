@@ -312,6 +312,10 @@ def _render_prelim_category_tab(
 
 
 def _el_matches_story(el: DetailedPreliminaryElement, sel_s_idx: int, story: StoryConfig) -> bool:
+    if int(sel_s_idx) == -1:
+        return int(el.story_index) == -1 or el.story_tag == "HM" or el.element_id.startswith("CH-")
+    if int(el.story_index) == -1 or el.story_tag == "HM":
+        return False
     s_tag = make_story_tag(sel_s_idx)
     return (
         el.story_tag in (s_tag, story.name, f"T{sel_s_idx + 1}")
@@ -374,6 +378,11 @@ def _match_col_prelim_el(
     sel_s_idx: int,
     story_col_els: List[DetailedPreliminaryElement],
 ) -> DetailedPreliminaryElement | None:
+    if int(sel_s_idx) == -1:
+        for el in story_col_els:
+            if el.element_id == f"CH-{axis_id}" or el.uid == f"COL:-1:{axis_id}" or axis_id in el.uid:
+                return el
+        return None
     s_tag = make_story_tag(sel_s_idx)
     for el in story_col_els:
         if f"C{axis_id}-{s_tag}" == el.element_id or axis_id in el.uid or f"Trục {axis_id}" in el.location_desc:

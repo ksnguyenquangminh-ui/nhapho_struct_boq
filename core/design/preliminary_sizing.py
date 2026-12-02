@@ -252,6 +252,49 @@ def _build_detailed_elements(
     # =========================================================================
     col_story_map = {(c.story_index, c.axis_id): c for c in lt_report.column_story_items}
 
+    # 3a. Nếu bật Bán hầm / Tầng hầm: tự động bổ sung đợt Cột Tầng hầm (story_index = -1, mã CH-...)
+    bm_cfg_ps = getattr(info, "basement", None)
+    if bm_cfg_ps is not None and bool(getattr(bm_cfg_ps, "enabled", False)):
+        bm_lbl_ps = "Bán hầm" if str(getattr(bm_cfg_ps, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm"
+        bm_h_ps = max(1.80, float(getattr(bm_cfg_ps, "clear_height_m", 2.40) or 2.40))
+        min_b_sl_bm = (0.8 * bm_h_ps * 1000.0) / 28.0
+        nk_des_map = getattr(lt_report, "neck_dead_des_by_axis", None) or {}
+        for x_lbl in grid.x_labels:
+            for y_lbl in grid.y_labels:
+                ax = make_column_axis_id(x_lbl, y_lbl)
+                c_t1 = col_story_map.get((0, ax))
+                n_bm = round((c_t1.cum_des_kN if c_t1 else 0.0) + float(nk_des_map.get(ax, 0.0) or 0.0), 1)
+                pos_type = c_t1.position_type if c_t1 else "Cột"
+                trib_a = c_t1.trib_area_story_m2 if c_t1 else 0.0
+                ac_req_bm = (k_col_eccentricity * n_bm * 1000.0) / max(conc_Rb, 1.0)
+                rec_b_bm = 200 if (ac_req_bm <= 80000 and bm_h_ps <= 4.2) else 250
+                if rec_b_bm < min_b_sl_bm:
+                    rec_b_bm = max(200, _round_up_mm(min_b_sl_bm, 50))
+                rec_h_bm = max(rec_b_bm, 200, _round_up_mm(ac_req_bm / max(rec_b_bm, 1), 50))
+                cur_b_bm, cur_h_bm = info.get_basement_column_section_mm(ax)
+                nu_bm = round((n_bm * 1000.0) / max(conc_Rb * cur_b_bm * cur_h_bm, 1.0), 2)
+                detailed.append(
+                    DetailedPreliminaryElement(
+                        uid=f"COL:-1:{ax}",
+                        category="Cột",
+                        sub_type=f"{pos_type} ({bm_lbl_ps})",
+                        story_index=-1,
+                        story_tag="HM",
+                        story_name=bm_lbl_ps,
+                        element_id=f"CH-{ax}",
+                        location_desc=f"Nút trục {ax} ({bm_lbl_ps})",
+                        auto_input_summary=f"N_tt = {n_bm:.1f} kN | H={bm_h_ps:.2f}m | A_tr={trib_a:.1f}m²",
+                        formula_brief=f"A_c ≥ {k_col_eccentricity:.2f}·N_tt/R_b; l₀/b≤28",
+                        rec_b_mm=rec_b_bm,
+                        rec_h_mm=rec_h_bm,
+                        rec_label=f"{rec_b_bm} × {rec_h_bm} mm",
+                        cur_b_mm=cur_b_bm,
+                        cur_h_mm=cur_h_bm,
+                        extra_note=f"ν = {nu_bm:.2f} {'≤ 0.65' if nu_bm <= 0.65 else '> 0.65'}",
+                        ref_key=f"col:{ax}",
+                    )
+                )
+
     for s_idx, story in enumerate(info.stories):
         s_tag = make_story_tag(s_idx)
         min_b_slender = (0.8 * story.height_m * 1000.0) / 28.0
@@ -460,6 +503,11 @@ def apply_detailed_preliminary_to_project(
                     elif bm.beam_type == "Dầm dọc":
                         sec_beam_dims.append((bm.b_mm, bm.h_mm))
                     break
+
+        elif el.category == "Cột" and el.story_index == -1:
+            ax = el.ref_key.split(":", 1)[1] if ":" in el.ref_key else ""
+            if ax:
+                info.set_basement_column_section_mm(ax, int(chosen_b), int(chosen_h))
 
         elif el.category == "Cột" and 0 <= el.story_index < len(info.stories):
             st_cfg = info.stories[el.story_index]

@@ -150,25 +150,33 @@ def _render_column_design_tab() -> None:
             col_warns.extend(validate_column_detailing(r, info.materials.concrete_grade))
         render_design_status_cards(results.column_results, "đoạn cột", col_warns)
 
-        # Hiển thị kết quả thiết kế Cốt thép đốt cột Cổ móng (CM-... — Móng → Tầng 1)
+        # Hiển thị kết quả thiết kế Cốt thép Cột Tầng hầm (CH-...) hoặc Cổ móng (CM-...)
         _nk_list = getattr(results, "neck_column_results", None) or []
         if _nk_list:
+            _has_bm_p4 = bool(getattr(info, "basement", None) is not None and info.basement.enabled)
+            _nk_kind_lbl = (
+                ("Cột Bán hầm" if str(getattr(info.basement, "mode", "ban_ham")) == "ban_ham" else "Cột Tầng hầm")
+                if _has_bm_p4
+                else "Cổ móng"
+            )
             _nk_fail = sum(1 for x in _nk_list if "KHÔNG ĐẠT" in str(x.get("overall_status", "")).upper())
             _nk_title = (
-                f"🧱 Thiết kế Cốt thép Cổ móng — Móng → {info.stories[0].name if info.stories else 'Tầng 1'} ({len(_nk_list)} cổ cột) — "
+                f"🧱 Thiết kế Cốt thép {_nk_kind_lbl} → {info.stories[0].name if info.stories else 'Tầng 1'} ({len(_nk_list)} cột) — "
                 + (f"❌ {_nk_fail} KHÔNG ĐẠT" if _nk_fail else "✅ 100% ĐẠT")
             )
-            with st.expander(_nk_title, expanded=bool(_nk_fail)):
+            with st.expander(_nk_title, expanded=bool(_nk_fail or _has_bm_p4)):
                 df_nk = pd.DataFrame(
                     [
                         {
                             "🤖 Ký hiệu": x["col_id"],
                             "🤖 Trục": x.get("axis_label", ""),
+                            "🤖 Tầng / H (m)": f"{x.get('story_name', _nk_kind_lbl)} ({x.get('height_m', 0):.2f}m)",
                             "🤖 b×h (mm)": f"{x['b_mm']}×{x['h_mm']}",
                             "🤖 N_tt (kN)": x["N_design_kN"],
                             "🤖 Mx / My (kNm)": f"{x.get('Mx_max_kNm', x['M_design_kNm'])} / {x.get('My_max_kNm', 0.0)}",
+                            "🤖 λ / η": f"{x.get('slenderness_lambda', 0)} / {x.get('eta_factor', 1.0)}",
                             "🤖 As yc / bt (mm²)": f"{x['As_total_req_mm2']:.0f} / {x['As_total_prov_mm2']:.0f}",
-                            "🤖 Thép chờ chọn": x["rebar_label"],
+                            "🤖 Thép chọn": x["rebar_label"],
                             "🤖 μ (%)": x["mu_total_pct"],
                             "🤖 Đồng bộ cấu tạo": x.get("sync_note", ""),
                             "🤖 Kết luận": x["overall_status"],
@@ -177,7 +185,7 @@ def _render_column_design_tab() -> None:
                     ]
                 )
                 st.dataframe(df_nk, use_container_width=True, hide_index=True)
-                st.caption("📌 Thép chờ Cổ móng được tự động khống chế ≥ thép cột Tầng 1 cùng trục và truyền thẳng sang BBS (Bước 5).")
+                st.caption(f"📌 Thép {_nk_kind_lbl} được tính theo đúng nội lực FEM 2 phương & chiều cao thực tế, đồng thời khống chế ≥ thép cột Tầng 1 cùng trục.")
 
         avail_col_stories = list(dict.fromkeys(r["story_name"] for r in results.column_results))
         sel_col_stories = st.multiselect(

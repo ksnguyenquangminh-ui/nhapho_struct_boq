@@ -249,7 +249,17 @@ def render_substructure_tie_plinth_editor(
     z_plinth_str = "±0.000 m"
     z_tie_str = "±0.000 m" if abs(neck_h) <= 1e-6 else f"-{neck_h:.3f} m"
 
-    if abs(neck_h) <= 1e-6:
+    _bm_st = getattr(info, "basement", None)
+    if _bm_st is not None and bool(getattr(_bm_st, "enabled", False)):
+        _bm_lbl_st = "Bán hầm" if str(getattr(_bm_st, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm"
+        _bm_ch_st = max(1.80, float(getattr(_bm_st, "clear_height_m", 2.40) or 2.40))
+        _bm_tb_st = max(0.20, float(getattr(_bm_st, "bottom_slab_mm", 300) or 300) / 1000.0)
+        st.info(
+            f"🏢 **Đồng bộ {_bm_lbl_st}:** Mặt sàn hầm **-{_bm_ch_st:.2f} m**, bản đáy dày **{int(round(_bm_tb_st*1000))} mm** → "
+            f"**Đỉnh Móng & Giằng móng** tự động hạ xuống cốt đáy hầm **{z_tie_str}** • "
+            f"**Hệ Đà kiềng / Dầm nắp hầm** tại cốt Tầng 1 (**{z_plinth_str}**)."
+        )
+    elif abs(neck_h) <= 1e-6:
         st.warning(
             f"📌 **Đồng bộ từ Tab 1 (Thông tin dự án):** Chiều sâu chôn móng **Df = Chiều dài cổ cột = 0.00 m** → "
             f"**Giằng móng** và **Đà kiềng** nằm cùng cao độ (**{z_plinth_str}**). "

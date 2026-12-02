@@ -117,7 +117,18 @@ def _run_story_load_transfer_pass(
                 if sw_rect is not None:
                     sx0, sy0, sx1, sy1 = sw_rect
                     sw_area = max(0.0, (sx1 - sx0) * (sy1 - sy0))
-                rem_slab_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, area - sw_area)
+                ev_void_rect = info.get_elevator_void_rect_in_bay(s_idx, ix, iy)
+                ev_void_area = 0.0
+                if ev_void_rect is not None:
+                    ex0_v, ey0_v, ex1_v, ey1_v = ev_void_rect
+                    raw_ev_a = max(0.0, (ex1_v - ex0_v) * (ey1_v - ey0_v))
+                    ov_sw_ev = (
+                        _rect_overlap_area(ex0_v, ey0_v, ex1_v, ey1_v, sw_rect[0], sw_rect[1], sw_rect[2], sw_rect[3])
+                        if sw_rect is not None
+                        else 0.0
+                    )
+                    ev_void_area = max(0.0, raw_ev_a - ov_sw_ev)
+                rem_slab_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, area - sw_area - ev_void_area)
 
                 # --- 1A. PHẦN CẦU THANG TRONG Ô (TOÀN Ô HOẶC MỘT PHẦN Ô) ---
                 if sw_rect is not None and sw_area > 1e-6:
@@ -340,7 +351,21 @@ def _run_story_load_transfer_pass(
                         if sw_rect is not None
                         else 0.0
                     )
-                    sp_rem_area = max(0.0, sp["area_m2"] - ov_a)
+                    ov_ev = (
+                        _rect_overlap_area(
+                            sp["x0"], sp["y0"], sp["x1"], sp["y1"],
+                            ev_void_rect[0], ev_void_rect[1], ev_void_rect[2], ev_void_rect[3],
+                        )
+                        if ev_void_rect is not None
+                        else 0.0
+                    )
+                    if sw_rect is not None and ev_void_rect is not None:
+                        ix_lo = max(sp["x0"], sw_rect[0], ev_void_rect[0])
+                        iy_lo = max(sp["y0"], sw_rect[1], ev_void_rect[1])
+                        ix_hi = min(sp["x1"], sw_rect[2], ev_void_rect[2])
+                        iy_hi = min(sp["y1"], sw_rect[3], ev_void_rect[3])
+                        ov_ev = max(0.0, ov_ev - max(0.0, ix_hi - ix_lo) * max(0.0, iy_hi - iy_lo))
+                    sp_rem_area = max(0.0, sp["area_m2"] - ov_a - ov_ev)
                     if sp_rem_area <= 1e-9:
                         continue
 

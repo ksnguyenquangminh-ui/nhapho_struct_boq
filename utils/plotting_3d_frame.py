@@ -52,7 +52,11 @@ def build_preview_space_frame_geometry(info: ProjectInfo, rigid_diaphragm: bool 
     x_labels = list(info.grid.x_labels)
     y_labels = list(info.grid.y_labels)
     nx, ny = len(xs), len(ys)
-    neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+    _bm_pv = getattr(info, "basement", None)
+    if _bm_pv is not None and bool(getattr(_bm_pv, "enabled", False)):
+        neck_h = max(1.80, round(float(getattr(_bm_pv, "clear_height_m", 2.40) or 2.40), 3))
+    else:
+        neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
     has_neck = neck_h > 1e-4
 
     level_z: Dict[int, float] = {}
@@ -288,6 +292,7 @@ def plot_space_frame_load_3d(
     udls: Dict[str, float] = blc.get("udls") or {}
     points: Dict[str, List[Tuple[float, float]]] = blc.get("points") or {}
     nodal: Dict[int, Tuple[float, float, float, float, float, float]] = blc.get("nodal") or {}
+    active_panels: List[Dict[str, Any]] = blc.get("active_panels") or []
 
     fig = go.Figure()
 
@@ -309,6 +314,82 @@ def plot_space_frame_load_3d(
             hoverinfo="skip",
         )
     )
+
+    # 1b. Vẽ trực quan các Ô SÀN đang chất Hoạt tải (Mesh3d bán trong suốt + viền + nhãn cường độ kN/m²)
+    if active_panels:
+        mx: List[float] = []
+        my: List[float] = []
+        mz: List[float] = []
+        mi: List[int] = []
+        mj: List[int] = []
+        mk: List[int] = []
+        bx: List[Optional[float]] = []
+        by: List[Optional[float]] = []
+        bz: List[Optional[float]] = []
+        bt: List[str] = []
+        plx: List[float] = []
+        ply: List[float] = []
+        plz: List[float] = []
+        plt: List[str] = []
+
+        for ap in active_panels:
+            x0, y0, x1, y1 = float(ap["x0"]), float(ap["y0"]), float(ap["x1"]), float(ap["y1"])
+            zv = float(ap["z_m"]) + 0.02
+            q_m2 = float(ap.get("q_kN_m2", 0.0) or 0.0)
+            tot_kN = float(ap.get("total_kN", 0.0) or 0.0)
+            st_nm = str(ap.get("story_name", ""))
+            sub_t = str(ap.get("sub_type", "Ô sàn"))
+            b_idx0 = len(mx)
+            mx.extend([x0, x1, x1, x0])
+            my.extend([y0, y0, y1, y1])
+            mz.extend([zv, zv, zv, zv])
+            mi.extend([b_idx0, b_idx0])
+            mj.extend([b_idx0 + 1, b_idx0 + 2])
+            mk.extend([b_idx0 + 2, b_idx0 + 3])
+
+            tip_p = f"{sub_t} ({st_nm} • Ô {ap.get('bay_key','')}): p_ht = {q_m2:.2f} kN/m² (Tổng {tot_kN:.1f} kN)"
+            bx.extend([x0, x1, x1, x0, x0, None])
+            by.extend([y0, y0, y1, y1, y0, None])
+            bz.extend([zv, zv, zv, zv, zv, None])
+            bt.extend([tip_p, tip_p, tip_p, tip_p, tip_p, ""])
+
+            plx.append(0.5 * (x0 + x1))
+            ply.append(0.5 * (y0 + y1))
+            plz.append(zv + 0.04)
+            plt.append(f"{q_m2:.2f}")
+
+        fig.add_trace(
+            go.Mesh3d(
+                x=mx, y=my, z=mz,
+                i=mi, j=mj, k=mk,
+                color="#22C55E" if dark_bg else "#10B981",
+                opacity=0.34,
+                name=f"Ô sàn đang chất Hoạt tải ({len(active_panels)} ô • kN/m²)",
+                hoverinfo="skip",
+                showlegend=True,
+            )
+        )
+        fig.add_trace(
+            go.Scatter3d(
+                x=bx, y=by, z=bz,
+                mode="lines",
+                line=dict(color="#4ADE80" if dark_bg else "#047857", width=2.2),
+                showlegend=False,
+                text=bt,
+                hoverinfo="text",
+            )
+        )
+        if len(plt) <= 45:
+            fig.add_trace(
+                go.Scatter3d(
+                    x=plx, y=ply, z=plz,
+                    mode="text",
+                    text=plt,
+                    textfont=dict(size=9.5, color="#86EFAC" if dark_bg else "#065F46"),
+                    showlegend=False,
+                    hoverinfo="skip",
+                )
+            )
 
     # Quy đổi tỷ lệ chiều cao vẽ tải theo chiều cao tầng trung bình
     h_story_avg = (info.total_height_m / max(1, info.num_stories)) if info.num_stories else 3.4

@@ -93,17 +93,23 @@ def _assemble_frame_members_and_loads(
         dk_sw_std = ((dk_b_mm / 1000.0) * (dk_h_mm / 1000.0) * 25.0 + dk_wall_std) if dk_enabled else 0.0
         dk_sw_des = dk_sw_std * 1.1
 
-        # 0a. Dựng đốt cột Cổ móng tại tất cả trục khung (chỉ khi H_cổ > 0)
+        _bm_fa = getattr(info, "basement", None)
+        _has_bm_fa = bool(_bm_fa is not None and getattr(_bm_fa, "enabled", False))
+        _bm_st_nm = ("Bán hầm" if str(getattr(_bm_fa, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_fa else "Cổ móng"
+
+        # 0a. Dựng đợt Cột tầng hầm (CH-..., cao H_hầm) HOẶC đốt Cổ móng (CM-..., cao H_cổ)
         if has_neck:
             for c_idx in range(len(x_coords)):
                 n_m = node_grid[(-1, c_idx)]
                 n_g = node_grid[(0, c_idx)]
                 xl, yl = _col_xy_labels(c_idx)
                 col_axis_lbl = make_column_axis_id(xl, yl)
-                cm_id = f"CM-{col_axis_lbl}"
+                cm_id = f"CH-{col_axis_lbl}" if _has_bm_fa else f"CM-{col_axis_lbl}"
                 col_meta[cm_id] = col_axis_lbl
 
-                if cfg.use_story_sections and st0_cfg.column_sections and col_axis_lbl in st0_cfg.column_sections:
+                if _has_bm_fa:
+                    cb_c, ch_c = info.get_basement_column_section_mm(col_axis_lbl)
+                elif cfg.use_story_sections and st0_cfg.column_sections and col_axis_lbl in st0_cfg.column_sections:
                     cb_c, ch_c = info.get_column_section_mm(st0_cfg, col_axis_lbl)
                 else:
                     cb_c, ch_c = int(cfg.col_b_mm), int(cfg.col_h_mm)
@@ -117,7 +123,7 @@ def _assemble_frame_members_and_loads(
                         node_i=n_m,
                         node_j=n_g,
                         member_type="column",
-                        story_name="Cổ móng",
+                        story_name=_bm_st_nm,
                         b_mm=fem_cm_b,
                         h_mm=fem_cm_h,
                         E_MPa=conc.Eb,
@@ -316,7 +322,7 @@ def _assemble_frame_members_and_loads(
                 n_g = node_grid[(0, c_idx)]
                 xl, yl = _col_xy_labels(c_idx)
                 col_axis_lbl = make_column_axis_id(xl, yl)
-                cb_c, ch_c = col_canon_sec[f"CM-{col_axis_lbl}"]
+                cb_c, ch_c = col_canon_sec[f"CH-{col_axis_lbl}" if _has_bm_fa else f"CM-{col_axis_lbl}"]
                 cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
                 perp_dk_std = dk_sw_std * trib_width_m
                 node_nk_std = cm_self_std + perp_dk_std

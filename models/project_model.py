@@ -238,6 +238,7 @@ class BasementConfig:
     ramp_length_m: float = 5.50                   # Chiều dài ram dốc (m)
     ramp_width_m: float = 2.80                    # Bề rộng ram dốc (m)
     ramp_slab_mm: int = 180                       # Chiều dày bản ram dốc BTCT (mm)
+    column_sections: Dict[str, List[int]] = field(default_factory=dict)  # Tiết diện riêng từng cột tầng hầm: {'1-A': [b, h]}
 
 
 @dataclass
@@ -588,6 +589,76 @@ class ProjectInfo:
             cy = 0.5 * (by0 + by1)
         return (round(cx - 0.5 * w_use, 3), round(cy - 0.5 * l_use, 3), round(cx + 0.5 * w_use, 3), round(cy + 0.5 * l_use, 3))
 
+    def get_elevator_void_rect_in_bay(
+        self, story_index: int, ix: int, iy: int
+    ) -> Tuple[float, float, float, float] | None:
+        """
+        Trả về tọa độ lỗ mở sàn giếng thang máy (x0, y0, x1, y1) trong ô lưới (ix, iy) tại tầng story_index
+        để trừ diện tích bản sàn (chỉ áp dụng khi thang máy đặt tại ô riêng, không lồng trong ô cầu thang bộ).
+        """
+        ev = self.elevator
+        if not ev.enabled or not self.is_elevator_on_story(story_index):
+            return None
+        if ev.inside_stair_u3 and self.stairwell.enabled:
+            return None
+        if self.get_elevator_bay() != (int(ix), int(iy)):
+            return None
+        return self.get_elevator_rect_in_bay(story_index)
+
+    def get_basement_elevations(self) -> Dict[str, Any]:
+        """Quy ước cao độ thực tế thống nhất cho Bán hầm / Tầng hầm, Đỉnh móng, Giằng móng và Hố pit."""
+        bm = getattr(self, "basement", None)
+        enabled = bool(bm is not None and getattr(bm, "enabled", False))
+        neck_raw = max(0.0, round(float(getattr(self.soil, "foundation_neck_height_m", 0.0) or 0.0), 4))
+        if not enabled:
+            return {
+                "enabled": False,
+                "mode": "ban_ham",
+                "label": "Cổ móng",
+                "clear_height_m": 0.0,
+                "bottom_slab_m": 0.0,
+                "z_top_m": 0.0,
+                "z_floor_m": 0.0,
+                "z_bottom_m": -neck_raw,
+                "fem_sub_col_height_m": neck_raw,
+                "foundation_top_depth_m": neck_raw,
+                "z_pit_top_m": 0.0,
+            }
+        mode = str(getattr(bm, "mode", "ban_ham") or "ban_ham")
+        lbl = "Bán hầm" if mode == "ban_ham" else "Tầng hầm"
+        ch_m = max(1.80, round(float(getattr(bm, "clear_height_m", 2.40) or 2.40), 4))
+        tb_m = max(0.20, round(float(getattr(bm, "bottom_slab_mm", 300) or 300) / 1000.0, 4))
+        tot_d = round(ch_m + tb_m, 4)
+        return {
+            "enabled": True,
+            "mode": mode,
+            "label": lbl,
+            "clear_height_m": ch_m,
+            "bottom_slab_m": tb_m,
+            "z_top_m": 0.0,
+            "z_floor_m": -ch_m,
+            "z_bottom_m": -tot_d,
+            "fem_sub_col_height_m": ch_m,
+            "foundation_top_depth_m": tot_d,
+            "z_pit_top_m": -ch_m,
+        }
+
+    def get_basement_column_section_mm(self, axis_id: str) -> Tuple[int, int]:
+        """Lấy tiết diện (b_mm, h_mm) của cột tầng hầm tại nút axis_id (mặc định đồng bộ theo cột Tầng 1)."""
+        bm = getattr(self, "basement", None)
+        if bm is not None and getattr(bm, "column_sections", None) and axis_id in bm.column_sections:
+            pair = bm.column_sections[axis_id]
+            if len(pair) >= 2:
+                return int(pair[0]), int(pair[1])
+        if self.stories:
+            return self.get_column_section_mm(self.stories[0], axis_id)
+        return int(self.preliminary.col_b_mm), int(self.preliminary.col_h_mm)
+
+    def set_basement_column_section_mm(self, axis_id: str, b_mm: int, h_mm: int) -> None:
+        """Gán tiết diện (b_mm, h_mm) riêng cho cột tầng hầm tại nút axis_id."""
+        if getattr(self, "basement", None) is not None:
+            self.basement.column_sections[axis_id] = [int(b_mm), int(h_mm)]
+
     def get_planted_column_geometry(self, pc: PlantedColumnConfig) -> Dict[str, Any] | None:
         """Giải mã hình học & dầm chuyển đỡ 1 cột cấy theo hệ lưới và danh sách tầng hiện hành."""
         if not bool(getattr(pc, "enabled", True)) or len(self.stories) < 2:
@@ -856,20 +927,32 @@ class ProjectInfo:
                 "free_edges": [],
             }
 
+        ev_void = self.get_elevator_void_rect_in_bay(story_index, ix, iy)
+        ev_void_area = 0.0
+        if ev_void is not None:
+            ex0_v = max(bx0, min(bx1, float(ev_void[0])))
+            ey0_v = max(by0, min(by1, float(ev_void[1])))
+            ex1_v = max(ex0_v, min(bx1, float(ev_void[2])))
+            ey1_v = max(ey0_v, min(by1, float(ev_void[3])))
+            ev_void_area = max(0.0, (ex1_v - ex0_v) * (ey1_v - ey0_v))
+
         if sw_rect is None:
+            net_ev = max(0.0, bay_area - ev_void_area)
             return {
                 "bay_rect": (bx0, by0, bx1, by1),
                 "sw_rect": None,
+                "ev_void_rect": ev_void,
                 "bay_area_m2": round(bay_area, 4),
                 "sw_area_m2": 0.0,
-                "net_area_m2": round(bay_area, 4),
-                "is_full_opening": False,
+                "elevator_opening_area_m2": round(ev_void_area, 4),
+                "net_area_m2": round(net_ev, 4),
+                "is_full_opening": (net_ev <= 1e-4),
                 "is_strip_cut": False,
-                "rem_rect": (bx0, by0, bx1, by1),
-                "design_lx_m": round(lx, 3),
-                "design_ly_m": round(ly, 3),
+                "rem_rect": (bx0, by0, bx1, by1) if net_ev > 1e-4 else None,
+                "design_lx_m": round(lx, 3) if net_ev > 1e-4 else 0.0,
+                "design_ly_m": round(ly, 3) if net_ev > 1e-4 else 0.0,
                 "opening_deducted_in_dims": False,
-                "unsubtracted_void_m2": 0.0,
+                "unsubtracted_void_m2": round(ev_void_area, 4),
                 "free_edges": [],
             }
 

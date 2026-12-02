@@ -21,6 +21,10 @@ from core.analysis.load_transfer import (
     build_full_load_transfer_report,
     ensure_layouts_preserving_walls,
 )
+from core.analysis.space_frame_slab_loads import (
+    assemble_3d_live_pattern,
+    build_3d_slab_live_panels,
+)
 from core.analysis.space_frame_solver_3d import (
     FrameMember3D,
     FrameNode3D,
@@ -158,7 +162,13 @@ def analyze_full_building_3d(
     ny = len(ys)
     n_stories = len(info.stories)
 
-    neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+    _bm_sf = getattr(info, "basement", None)
+    _has_bm_sf = bool(_bm_sf is not None and getattr(_bm_sf, "enabled", False))
+    _bm_story_sf = ("Bán hầm" if str(getattr(_bm_sf, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_sf else "Cổ móng"
+    if _has_bm_sf:
+        neck_h = max(1.80, round(float(getattr(_bm_sf, "clear_height_m", 2.40) or 2.40), 3))
+    else:
+        neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
     has_neck = neck_h > 1e-4
 
     # Cao độ từng tầng nút: level -1 (đáy cổ móng, nếu có), level 0 (cốt ±0.00), level 1..n_stories (mái)
@@ -221,21 +231,21 @@ def analyze_full_building_3d(
     col_ids: List[str] = []
     beam_ids: List[str] = []
 
-    # 3a. Cổ móng (level -1 -> 0)
+    # 3a. Đợt Cột tầng hầm (CH-...) HOẶC Cổ móng (CM-...) (level -1 -> 0)
     if has_neck and info.stories:
         st0 = info.stories[0]
         for iy in range(ny):
             for ix in range(nx):
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
-                cb, ch = info.get_column_section_mm(st0, ax)
-                nk_id = f"CM-{ax}"
+                cb, ch = info.get_basement_column_section_mm(ax) if _has_bm_sf else info.get_column_section_mm(st0, ax)
+                nk_id = f"CH-{ax}" if _has_bm_sf else f"CM-{ax}"
                 members.append(
                     FrameMember3D(
                         id=nk_id,
                         node_i=node_grid[(-1, ix, iy)],
                         node_j=node_grid[(0, ix, iy)],
                         member_type="column",
-                        story_name="Cổ móng",
+                        story_name=_bm_story_sf,
                         b_mm=int(cb),
                         h_mm=int(ch),
                         E_MPa=E_MPa,
@@ -359,14 +369,37 @@ def analyze_full_building_3d(
             member_span_idx[m2d.id] = sp_idx
             added_beams.add(m2d.id)
 
-    # 4. Tính tải nút đứng bổ sung tại mỗi nút 3D để BẢO TOÀN 100% TỔNG TẢI ĐỨNG THEO BÁO CÁO TRUYỀN TẢI (TAB 2)
-    #    (Cộng dầm cả 2 phương X + Y nối vào nút, tránh đếm trùng!)
-    nodal_tt: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
-    nodal_ht: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
-    nodal_tt_std: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
-    nodal_ht_std: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
-
+    # 4. Xây dựng mô hình hoạt tải 3D theo từng Ô SÀN (bảo toàn 100% lực thực, không sinh lực nút nhổ âm)
+    #    và cân bằng tĩnh tải nút đứng bảo toàn 100% Báo cáo Truyền tải 4 cấp (Tab 2)
     node_by_id = {n.id: n for n in nodes}
+    all_beam_ids_3d = list(tie_ids) + list(beam_ids)
+
+    slab_live_panels_3d = build_3d_slab_live_panels(
+        info=info,
+        members=members,
+        nodes=nodes,
+        node_grid=node_grid,
+        level_z=level_z,
+        finishing_layers=finishing_layers,
+        lt_report=lt_report,
+        gamma_n=gamma_n,
+        udl_ht_2d=udl_ht,
+        udl_ht_std_2d=udl_ht_std,
+        tie_ids=tie_ids,
+        has_neck=has_neck,
+    )
+
+    # Hoạt tải toàn phần từ tập ô sàn 3D (thay thế hoàn toàn udl_ht/pt_ht quy đổi dư 2D)
+    udl_ht, pt_ht, nodal_ht, active_panels_ht_full = assemble_3d_live_pattern(
+        slab_live_panels_3d, nodes, all_beam_ids_3d, panel_pred=None, std_mode=False, scale=1.0
+    )
+    udl_ht_std, pt_ht_std, nodal_ht_std, active_panels_ht_std = assemble_3d_live_pattern(
+        slab_live_panels_3d, nodes, all_beam_ids_3d, panel_pred=None, std_mode=True, scale=1.0
+    )
+
+    nodal_tt: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+    nodal_tt_std: Dict[int, Tuple[float, float, float, float, float, float]] = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
+
     beam_half_tt: Dict[int, float] = {n.id: 0.0 for n in nodes}
     beam_half_ht: Dict[int, float] = {n.id: 0.0 for n in nodes}
     beam_half_tts: Dict[int, float] = {n.id: 0.0 for n in nodes}
@@ -393,7 +426,7 @@ def analyze_full_building_3d(
         _add_member_end_reactions(udl_tt_std.get(m.id, 0.0), pt_tt_std.get(m.id, []), beam_half_tts)
         _add_member_end_reactions(udl_ht_std.get(m.id, 0.0), pt_ht_std.get(m.id, []), beam_half_hts)
 
-    # Bảo toàn theo từng tầng với lt_report (nếu có) hoặc tổng lực đứng từ 2D
+    # Bảo toàn theo từng tầng với lt_report (tĩnh tải nút bù phần tự trọng cột + phần ngầm; hoạt tải đã bảo toàn từ ô sàn)
     lt_col_map: Dict[Tuple[int, str], Any] = {}
     t1_psi_by_axis: Dict[str, float] = {}
     if lt_report is not None:
@@ -403,18 +436,14 @@ def analyze_full_building_3d(
             for c in lt_report.column_story_items
             if c.story_index == 0
         }
-
         sup_lt_by_ax = {r.axis_label: r for r in (res2d_ref.all_support_envelopes or [])}
 
-        # Đếm tải đã đặt trên hệ đà kiềng ở level 0 (nếu có cổ móng) để không đếm trùng khi bảo toàn tổng tải đáy
         dk_carry_to_s0_d: Dict[str, float] = {}
-        dk_carry_to_s0_l: Dict[str, float] = {}
         dk_carry_to_s0_ds: Dict[str, float] = {}
-        dk_carry_to_s0_ls: Dict[str, float] = {}
 
         if has_neck:
             sub_node_ids = [node_grid[(0, ix, iy)] for iy in range(ny) for ix in range(nx)]
-            raw_dk_d, raw_dk_l, raw_dk_ds, raw_dk_ls = [], [], [], []
+            raw_dk_d, raw_dk_ds = [], []
             for iy in range(ny):
                 for ix in range(nx):
                     ax = make_column_axis_id(x_labels[ix], y_labels[iy])
@@ -453,98 +482,66 @@ def analyze_full_building_3d(
                     extra_des = max(0.0, tot_des_tgt - (sum_st_d + sum_st_l))
                     extra_std = max(0.0, tot_std_tgt - (sum_st_ds + sum_st_ls))
 
-                    rem0_d = extra_des - beam_half_tt[nid0]
-                    rem0_l = -beam_half_ht[nid0]
-                    rem0_ds = extra_std - beam_half_tts[nid0]
-                    rem0_ls = -beam_half_hts[nid0]
+                    # Hoạt tải Sàn Tầng 1 đã đặt trên Đà kiềng (beam_half_ht[nid0]) là một phần của extra_des => tách sạch vào HT, phần còn lại là TT!
+                    ht0_d = beam_half_ht[nid0] + (-nodal_ht[nid0][2])
+                    ht0_s = beam_half_hts[nid0] + (-nodal_ht_std[nid0][2])
+                    rem0_d = extra_des - beam_half_tt[nid0] - ht0_d
+                    rem0_ds = extra_std - beam_half_tts[nid0] - ht0_s
 
                     if rem0_d < 0.0:
                         dk_carry_to_s0_d[ax] = -rem0_d
                         rem0_d = 0.0
-                    if rem0_l < 0.0:
-                        dk_carry_to_s0_l[ax] = -rem0_l
-                        rem0_l = 0.0
                     if rem0_ds < 0.0:
                         dk_carry_to_s0_ds[ax] = -rem0_ds
                         rem0_ds = 0.0
-                    if rem0_ls < 0.0:
-                        dk_carry_to_s0_ls[ax] = -rem0_ls
-                        rem0_ls = 0.0
 
                     raw_dk_d.append(rem0_d)
-                    raw_dk_l.append(rem0_l)
                     raw_dk_ds.append(rem0_ds)
-                    raw_dk_ls.append(rem0_ls)
 
-            bal0_d = raw_dk_d
-            bal0_l = raw_dk_l
-            bal0_ds = raw_dk_ds
-            bal0_ls = raw_dk_ls
             for k_i, nid0 in enumerate(sub_node_ids):
-                nodal_tt[nid0] = (0.0, 0.0, -bal0_d[k_i], 0.0, 0.0, 0.0)
-                nodal_ht[nid0] = (0.0, 0.0, -bal0_l[k_i], 0.0, 0.0, 0.0)
-                nodal_tt_std[nid0] = (0.0, 0.0, -bal0_ds[k_i], 0.0, 0.0, 0.0)
-                nodal_ht_std[nid0] = (0.0, 0.0, -bal0_ls[k_i], 0.0, 0.0, 0.0)
+                nodal_tt[nid0] = (0.0, 0.0, -raw_dk_d[k_i], 0.0, 0.0, 0.0)
+                nodal_tt_std[nid0] = (0.0, 0.0, -raw_dk_ds[k_i], 0.0, 0.0, 0.0)
 
         for s_idx, story in enumerate(info.stories):
             top_lvl = s_idx + 1
             lvl_nids = [node_grid[(top_lvl, ix, iy)] for iy in range(ny) for ix in range(nx)]
-            raw_d, raw_l, raw_ds, raw_ls = [], [], [], []
+            raw_d, raw_ds = [], []
             for iy in range(ny):
                 for ix in range(nx):
                     ax = make_column_axis_id(x_labels[ix], y_labels[iy])
                     nid = node_grid[(top_lvl, ix, iy)]
                     c_lt = lt_col_map.get((s_idx, ax))
                     if c_lt is not None:
-                        psi_eff = (
-                            t1_psi_by_axis.get(ax, 1.0)
-                            if (info.use_live_load_reduction and not story.is_roof)
-                            else 1.0
-                        )
                         tgt_d = (c_lt.from_beams_dead_des_kN + c_lt.col_self_des_kN) / max(gamma_n, 1e-6)
-                        tgt_l = (c_lt.from_beams_live_des_kN * psi_eff) / max(gamma_n, 1e-6)
                         tgt_ds = c_lt.from_beams_dead_std_kN + c_lt.col_self_std_kN
-                        tgt_ls = c_lt.from_beams_live_std_kN * psi_eff
                     else:
-                        tgt_d = tgt_l = tgt_ds = tgt_ls = 0.0
+                        tgt_d = tgt_ds = 0.0
 
                     c_dk_d = dk_carry_to_s0_d.get(ax, 0.0) if s_idx == 0 else 0.0
-                    c_dk_l = dk_carry_to_s0_l.get(ax, 0.0) if s_idx == 0 else 0.0
                     c_dk_ds = dk_carry_to_s0_ds.get(ax, 0.0) if s_idx == 0 else 0.0
-                    c_dk_ls = dk_carry_to_s0_ls.get(ax, 0.0) if s_idx == 0 else 0.0
 
                     raw_d.append(tgt_d - beam_half_tt[nid] - c_dk_d)
-                    raw_l.append(tgt_l - beam_half_ht[nid] - c_dk_l)
                     raw_ds.append(tgt_ds - beam_half_tts[nid] - c_dk_ds)
-                    raw_ls.append(tgt_ls - beam_half_hts[nid] - c_dk_ls)
 
-            bal_d = raw_d
-            bal_l = raw_l
-            bal_ds = raw_ds
-            bal_ls = raw_ls
             for k_i, nid in enumerate(lvl_nids):
-                nodal_tt[nid] = (0.0, 0.0, -bal_d[k_i], 0.0, 0.0, 0.0)
-                nodal_ht[nid] = (0.0, 0.0, -bal_l[k_i], 0.0, 0.0, 0.0)
-                nodal_tt_std[nid] = (0.0, 0.0, -bal_ds[k_i], 0.0, 0.0, 0.0)
-                nodal_ht_std[nid] = (0.0, 0.0, -bal_ls[k_i], 0.0, 0.0, 0.0)
+                nodal_tt[nid] = (0.0, 0.0, -raw_d[k_i], 0.0, 0.0, 0.0)
+                nodal_tt_std[nid] = (0.0, 0.0, -raw_ds[k_i], 0.0, 0.0, 0.0)
 
+    # Mô-men công-xôn ban công phần TĨNH TẢI tại nút biên khung Y (phần hoạt tải đã tính trực tiếp theo từng ô ban công 3D)
     for b_key, bundle in (res2d_ref.frame_bundles or {}).items():
         if bundle.config.direction.upper() != "Y":
             continue
         ix = int(bundle.config.axis_index)
         blc = bundle.basic_load_cases or {}
         n_tt_2d = (blc.get("TT") or {}).get("nodal") or {}
-        n_ht_2d = (blc.get("HT") or {}).get("nodal") or {}
         n_tts_2d = (blc.get("TT_STD") or {}).get("nodal") or {}
-        n_hts_2d = (blc.get("HT_STD") or {}).get("nodal") or {}
         for nn in bundle.nodes:
             if nn.y_m <= 1e-4:
                 continue
             lvl = min((lv for lv in all_levels if lv >= 1), key=lambda lv: abs(level_z[lv] - nn.y_m))
             iy = min(range(ny), key=lambda k: abs(ys[k] - nn.x_m))
             nid3 = node_grid[(lvl, ix, iy)]
-            # Trong khung Y 2D (trục ngang là Y, trục đứng là Z), mô-men mz 2D tương ứng mô-men quanh trục X (rx) trong 3D
-            for src_2d, dst_3d in ((n_tt_2d, nodal_tt), (n_ht_2d, nodal_ht), (n_tts_2d, nodal_tt_std), (n_hts_2d, nodal_ht_std)):
+            for src_2d, dst_3d in ((n_tt_2d, nodal_tt), (n_tts_2d, nodal_tt_std)):
                 if nn.id in src_2d:
                     mz2 = float(src_2d[nn.id][2])
                     if abs(mz2) > 1e-9:
@@ -611,10 +608,17 @@ def analyze_full_building_3d(
 
     diaph_lvls = [lv for lv in all_levels if lv >= 1] if rigid_diaphragm else []
 
-    # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D
-    def _combine_nodal(f_tt: float, f_ht: float, f_wx: float = 0.0, f_wy: float = 0.0, std_mode: bool = False) -> Dict[int, Tuple[float, float, float, float, float, float]]:
+    # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
+    def _combine_nodal(
+        f_tt: float,
+        f_ht: float,
+        f_wx: float = 0.0,
+        f_wy: float = 0.0,
+        std_mode: bool = False,
+        custom_nodal_ht: Optional[Dict[int, Tuple[float, float, float, float, float, float]]] = None,
+    ) -> Dict[int, Tuple[float, float, float, float, float, float]]:
         src_tt = nodal_tt_std if std_mode else nodal_tt
-        src_ht = nodal_ht_std if std_mode else nodal_ht
+        src_ht = custom_nodal_ht if custom_nodal_ht is not None else (nodal_ht_std if std_mode else nodal_ht)
         out_n: Dict[int, Tuple[float, float, float, float, float, float]] = {}
         for n in nodes:
             nid = n.id
@@ -630,45 +634,73 @@ def analyze_full_building_3d(
             )  # type: ignore[assignment]
         return out_n
 
-    def _combine_member_loads(f_tt: float, f_ht: float, std_mode: bool = False, beam_filter: Optional[Any] = None):
+    def _combine_member_loads(
+        f_tt: float,
+        f_ht: float,
+        std_mode: bool = False,
+        custom_u_ht: Optional[Dict[str, float]] = None,
+        custom_p_ht: Optional[Dict[str, List[Tuple[float, float]]]] = None,
+    ):
         s_u_tt = udl_tt_std if std_mode else udl_tt
-        s_u_ht = udl_ht_std if std_mode else udl_ht
+        s_u_ht = custom_u_ht if custom_u_ht is not None else (udl_ht_std if std_mode else udl_ht)
         s_p_tt = pt_tt_std if std_mode else pt_tt
-        s_p_ht = pt_ht_std if std_mode else pt_ht
+        s_p_ht = custom_p_ht if custom_p_ht is not None else (pt_ht_std if std_mode else pt_ht)
         out_u: Dict[str, float] = {}
         out_p: Dict[str, List[Tuple[float, float]]] = {}
         for m in members:
             if m.member_type != "beam":
                 continue
-            ht_mul = f_ht
-            if beam_filter is not None:
-                si = member_story_idx.get(m.id, -1)
-                sp = member_span_idx.get(m.id, 0)
-                if si >= 0 and not beam_filter(si, sp):
-                    ht_mul = 0.0
-            out_u[m.id] = f_tt * s_u_tt.get(m.id, 0.0) + ht_mul * s_u_ht.get(m.id, 0.0)
+            out_u[m.id] = f_tt * s_u_tt.get(m.id, 0.0) + f_ht * s_u_ht.get(m.id, 0.0)
             if s_p_tt.get(m.id) or s_p_ht.get(m.id):
-                out_p[m.id] = _merge_member_point_loads(s_p_tt.get(m.id, []), f_tt, s_p_ht.get(m.id, []), ht_mul)
+                out_p[m.id] = _merge_member_point_loads(s_p_tt.get(m.id, []), f_tt, s_p_ht.get(m.id, []), f_ht)
         return out_u, out_p
 
-    # Các hàm lọc hoạt tải chất cách nhịp / bàn cờ / cách tầng / 2 nhịp kề gối (đồng bộ 100% Khung phẳng 2D)
-    _flt_span_odd = lambda si, sp: (sp % 2) == 0
-    _flt_span_even = lambda si, sp: (sp % 2) == 1
-    _flt_checker_1 = lambda si, sp: ((si + sp) % 2) == 0
-    _flt_checker_2 = lambda si, sp: ((si + sp) % 2) == 1
-    _flt_story_odd = lambda si, sp: (si % 2) == 0
-    _flt_story_even = lambda si, sp: (si % 2) == 1
-    _flt_adj_sup = lambda si, sp: sp in (0, 1)
+    # Các hàm lọc hoạt tải chất theo TỪNG Ô SÀN (s_idx, ix, iy) chuẩn không gian 3D
+    nx_spans_g = max(1, len(info.grid.x_spans_m))
+    ny_spans_g = max(1, len(info.grid.y_spans_m))
+    _pred_bay_odd = lambda p: ((p.ix + p.iy) % 2) == 0
+    _pred_bay_even = lambda p: ((p.ix + p.iy) % 2) == 1
+    _pred_checker_1 = lambda p: ((p.story_index + p.ix + p.iy) % 2) == 0
+    _pred_checker_2 = lambda p: ((p.story_index + p.ix + p.iy) % 2) == 1
+    _pred_story_odd = lambda p: (p.story_index % 2) == 0
+    _pred_story_even = lambda p: (p.story_index % 2) == 1
+    _pred_adj_sup = (
+        (lambda p: p.iy in (0, 1))
+        if ny_spans_g >= 2
+        else (lambda p: p.ix in (0, 1))
+    )
 
-    combo_defs: List[Tuple[str, float, float, float, float, Optional[Any]]] = [
+    # Dựng trước đúng 7 trường hợp hoạt tải mẫu theo Ô SÀN để dùng CHUNG 1-1 cho cả Sơ đồ 3D & Bộ giải FEM 3D
+    live_pattern_cases: Dict[str, Dict[str, Any]] = {}
+    for lp_key, lp_lbl, lp_pred in (
+        ("HT_CACH_NHIP_LE", "Hoạt tải Ô sàn cách nhịp — Ô lẻ (1, 3, 5...)", _pred_bay_odd),
+        ("HT_CACH_NHIP_CHAN", "Hoạt tải Ô sàn cách nhịp — Ô chẵn (2, 4, 6...)", _pred_bay_even),
+        ("HT_BAN_CO_1", "Hoạt tải Ô sàn bàn cờ 3D (1) — Đảo pha X-Y-Z", _pred_checker_1),
+        ("HT_BAN_CO_2", "Hoạt tải Ô sàn bàn cờ 3D (2) — Đảo pha đối xứng", _pred_checker_2),
+        ("HT_CACH_TANG_LE", "Hoạt tải cách tầng — Tầng lẻ (T1, T3, T5...)", _pred_story_odd),
+        ("HT_CACH_TANG_CHAN", "Hoạt tải cách tầng — Tầng chẵn (T2, T4, T6...)", _pred_story_even),
+        ("HT_KE_GOI", "Hoạt tải 2 ô sàn kề dầm/gối giữa (tối đa M⁻ gối)", _pred_adj_sup),
+    ):
+        u_p, p_p, n_p, panels_p = assemble_3d_live_pattern(
+            slab_live_panels_3d, nodes, all_beam_ids_3d, panel_pred=lp_pred, std_mode=False, scale=1.0
+        )
+        live_pattern_cases[lp_key] = {
+            "label": lp_lbl,
+            "udls": u_p,
+            "points": p_p,
+            "nodal": n_p,
+            "active_panels": panels_p,
+        }
+
+    combo_defs: List[Tuple[str, float, float, float, float, Optional[str]]] = [
         ("ULS-1", gamma_n, gamma_n, 0.0, 0.0, None),
-        ("ULS-1a", gamma_n, gamma_n, 0.0, 0.0, _flt_span_odd),
-        ("ULS-1b", gamma_n, gamma_n, 0.0, 0.0, _flt_span_even),
-        ("ULS-1c", gamma_n, gamma_n, 0.0, 0.0, _flt_checker_1),
-        ("ULS-1d", gamma_n, gamma_n, 0.0, 0.0, _flt_checker_2),
-        ("ULS-1e", gamma_n, gamma_n, 0.0, 0.0, _flt_story_odd),
-        ("ULS-1f", gamma_n, gamma_n, 0.0, 0.0, _flt_story_even),
-        ("ULS-1g", gamma_n, gamma_n, 0.0, 0.0, _flt_adj_sup),
+        ("ULS-1a", gamma_n, gamma_n, 0.0, 0.0, "HT_CACH_NHIP_LE"),
+        ("ULS-1b", gamma_n, gamma_n, 0.0, 0.0, "HT_CACH_NHIP_CHAN"),
+        ("ULS-1c", gamma_n, gamma_n, 0.0, 0.0, "HT_BAN_CO_1"),
+        ("ULS-1d", gamma_n, gamma_n, 0.0, 0.0, "HT_BAN_CO_2"),
+        ("ULS-1e", gamma_n, gamma_n, 0.0, 0.0, "HT_CACH_TANG_LE"),
+        ("ULS-1f", gamma_n, gamma_n, 0.0, 0.0, "HT_CACH_TANG_CHAN"),
+        ("ULS-1g", gamma_n, gamma_n, 0.0, 0.0, "HT_KE_GOI"),
     ]
     if include_wind:
         combo_defs.extend([
@@ -687,14 +719,14 @@ def analyze_full_building_3d(
         ])
 
     _COMBO_3D_DESC: Dict[str, str] = {
-        "ULS-1": "TT + Hoạt tải toàn phần (cơ bản)",
-        "ULS-1a": "TT + Hoạt tải cách nhịp (Nhịp lẻ 1, 3, 5...)",
-        "ULS-1b": "TT + Hoạt tải cách nhịp (Nhịp chẵn 2, 4, 6...)",
-        "ULS-1c": "TT + Hoạt tải bàn cờ (1) — Cách nhịp & cách tầng",
-        "ULS-1d": "TT + Hoạt tải bàn cờ (2) — Đảo pha bàn cờ",
+        "ULS-1": "TT + Hoạt tải toàn phần ô sàn (cơ bản)",
+        "ULS-1a": "TT + Hoạt tải ô sàn cách nhịp (Ô lẻ 1, 3, 5...)",
+        "ULS-1b": "TT + Hoạt tải ô sàn cách nhịp (Ô chẵn 2, 4, 6...)",
+        "ULS-1c": "TT + Hoạt tải ô sàn bàn cờ 3D (1) — Đảo pha X-Y-Z",
+        "ULS-1d": "TT + Hoạt tải ô sàn bàn cờ 3D (2) — Đảo pha đối xứng",
         "ULS-1e": "TT + Hoạt tải cách tầng (Tầng lẻ T1, T3, T5...)",
         "ULS-1f": "TT + Hoạt tải cách tầng (Tầng chẵn T2, T4, T6...)",
-        "ULS-1g": "TT + Hoạt tải 2 nhịp kề gối giữa (tối đa M⁻ gối)",
+        "ULS-1g": "TT + Hoạt tải 2 ô sàn kề dầm/gối giữa (tối đa M⁻ gối)",
         "ULS-2X": "TT + 0.9 HT + 0.9 Gió (+X) — hông trái sang phải",
         "ULS-3X": "TT + 0.9 HT + 0.9 Gió (-X) — hông phải sang trái",
         "ULS-2Y": "TT + 0.9 HT + 0.9 Gió (+Y) — mặt tiền ra sau",
@@ -712,24 +744,14 @@ def analyze_full_building_3d(
     combo_solutions: Dict[str, FrameSolution3D] = {}
     combo_member_loads: Dict[str, Tuple[Dict[str, float], Dict[str, List[Tuple[float, float]]]]] = {}
     combo_table_rows: List[Dict[str, Any]] = []
-    for code, f_tt, f_ht, f_wx, f_wy, b_flt in combo_defs:
-        c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False, beam_filter=b_flt)
-        if b_flt is None:
-            c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False)
+    for code, f_tt, f_ht, f_wx, f_wy, lp_key in combo_defs:
+        if lp_key is not None:
+            lp_case = live_pattern_cases[lp_key]
+            c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False, custom_u_ht=lp_case["udls"], custom_p_ht=lp_case["points"])
+            c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False, custom_nodal_ht=lp_case["nodal"])
         else:
-            # Với tổ hợp hoạt tải mẫu: tải nút HT chỉ giữ ở các tầng có ít nhất 1 dầm mang hoạt tải
-            active_ht_lvls = {
-                member_story_idx[m.id] + 1
-                for m in members
-                if m.member_type == "beam"
-                and member_story_idx.get(m.id, -1) >= 0
-                and b_flt(member_story_idx[m.id], member_span_idx.get(m.id, 0))
-            }
-            c_n = {}
-            for n in nodes:
-                nid = n.id
-                hm = f_ht if (n.level_idx in active_ht_lvls) else 0.0
-                c_n[nid] = tuple(f_tt * nodal_tt[nid][d] + hm * nodal_ht[nid][d] for d in range(6))  # type: ignore[assignment]
+            c_u, c_p = _combine_member_loads(f_tt, f_ht, std_mode=False)
+            c_n = _combine_nodal(f_tt, f_ht, f_wx, f_wy, std_mode=False)
         sol_c = solve_space_frame_3d(
             nodes=nodes,
             members=members,
@@ -743,7 +765,7 @@ def analyze_full_building_3d(
         combo_member_loads[code] = (c_u, c_p)
         factors_parts = [f"TT: {f_tt:.2f}"]
         if abs(f_ht) > 1e-6:
-            factors_parts.append(f"HT: {f_ht:.2f}")
+            factors_parts.append(f"{lp_key or 'HT'}: {f_ht:.2f}")
         if abs(f_wx) > 1e-6:
             factors_parts.append(f"Gió X: {f_wx:+.2f}")
         if abs(f_wy) > 1e-6:
@@ -1136,33 +1158,24 @@ def analyze_full_building_3d(
             }
         )
 
-    # Bộ trường hợp tải cơ bản 3D cho Sơ đồ Truyền tải 3D (đồng bộ 100% với solver)
+    # Bộ trường hợp tải cơ bản 3D cho Sơ đồ Truyền tải 3D (đồng bộ 100% 1-1 với bộ giải FEM 3D)
     uls1_u, uls1_p = combo_member_loads["ULS-1"]
     uls1_n = _combine_nodal(gamma_n, gamma_n, 0.0, 0.0, std_mode=False)
-    def _ht_only_case(b_flt: Any) -> Dict[str, Any]:
-        u_p, p_p = _combine_member_loads(0.0, 1.0, std_mode=False, beam_filter=b_flt)
-        return {"udls": u_p, "points": p_p, "nodal": {}}
 
     basic_load_cases_3d: Dict[str, Dict[str, Any]] = {
-        "TT": {"label": "Tĩnh tải tính toán (TT)", "udls": dict(udl_tt), "points": dict(pt_tt), "nodal": dict(nodal_tt)},
-        "HT": {"label": "Hoạt tải tính toán toàn phần (HT)", "udls": dict(udl_ht), "points": dict(pt_ht), "nodal": dict(nodal_ht)},
-        "HT_CACH_NHIP_LE": {"label": "Hoạt tải cách nhịp — Nhịp lẻ (1, 3, 5...)", **_ht_only_case(_flt_span_odd)},
-        "HT_CACH_NHIP_CHAN": {"label": "Hoạt tải cách nhịp — Nhịp chẵn (2, 4, 6...)", **_ht_only_case(_flt_span_even)},
-        "HT_BAN_CO_1": {"label": "Hoạt tải bàn cờ (1) — Cách nhịp & tầng", **_ht_only_case(_flt_checker_1)},
-        "HT_BAN_CO_2": {"label": "Hoạt tải bàn cờ (2) — Đảo pha bàn cờ", **_ht_only_case(_flt_checker_2)},
-        "HT_CACH_TANG_LE": {"label": "Hoạt tải cách tầng — Tầng lẻ (T1, T3, T5...)", **_ht_only_case(_flt_story_odd)},
-        "HT_CACH_TANG_CHAN": {"label": "Hoạt tải cách tầng — Tầng chẵn (T2, T4, T6...)", **_ht_only_case(_flt_story_even)},
-        "HT_KE_GOI": {"label": "Hoạt tải 2 nhịp kề gối giữa (tối đa M⁻ gối)", **_ht_only_case(_flt_adj_sup)},
-        "ULS-1": {"label": "Tổ hợp ULS-1 (TT + HT toàn phần)", "udls": dict(uls1_u), "points": dict(uls1_p), "nodal": dict(uls1_n)},
-        "TT_STD": {"label": "Tĩnh tải tiêu chuẩn (TT_tc)", "udls": dict(udl_tt_std), "points": dict(pt_tt_std), "nodal": dict(nodal_tt_std)},
-        "HT_STD": {"label": "Hoạt tải tiêu chuẩn (HT_tc)", "udls": dict(udl_ht_std), "points": dict(pt_ht_std), "nodal": dict(nodal_ht_std)},
-        "SLS-1": {"label": "Tổ hợp SLS-1 (TT_tc + HT_tc)", "udls": dict(sls1_u), "points": dict(sls1_p), "nodal": dict(sls1_n)},
+        "TT": {"label": "Tĩnh tải tính toán (TT)", "udls": dict(udl_tt), "points": dict(pt_tt), "nodal": dict(nodal_tt), "active_panels": []},
+        "HT": {"label": "Hoạt tải Ô sàn toàn phần (HT)", "udls": dict(udl_ht), "points": dict(pt_ht), "nodal": dict(nodal_ht), "active_panels": list(active_panels_ht_full)},
+        **live_pattern_cases,
+        "ULS-1": {"label": "Tổ hợp ULS-1 (TT + HT ô sàn toàn phần)", "udls": dict(uls1_u), "points": dict(uls1_p), "nodal": dict(uls1_n), "active_panels": list(active_panels_ht_full)},
+        "TT_STD": {"label": "Tĩnh tải tiêu chuẩn (TT_tc)", "udls": dict(udl_tt_std), "points": dict(pt_tt_std), "nodal": dict(nodal_tt_std), "active_panels": []},
+        "HT_STD": {"label": "Hoạt tải Ô sàn tiêu chuẩn (HT_tc)", "udls": dict(udl_ht_std), "points": dict(pt_ht_std), "nodal": dict(nodal_ht_std), "active_panels": list(active_panels_ht_std)},
+        "SLS-1": {"label": "Tổ hợp SLS-1 (TT_tc + HT_tc)", "udls": dict(sls1_u), "points": dict(sls1_p), "nodal": dict(sls1_n), "active_panels": list(active_panels_ht_std)},
     }
     if include_wind:
-        basic_load_cases_3d["GIO_X+"] = {"label": "Gió tính toán phương +X (Hông trái → phải)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_pos)}
-        basic_load_cases_3d["GIO_X-"] = {"label": "Gió tính toán phương -X (Hông phải → trái)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_neg)}
-        basic_load_cases_3d["GIO_Y+"] = {"label": "Gió tính toán phương +Y (Mặt tiền → sau)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_pos)}
-        basic_load_cases_3d["GIO_Y-"] = {"label": "Gió tính toán phương -Y (Mặt sau → trước)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_neg)}
+        basic_load_cases_3d["GIO_X+"] = {"label": "Gió tính toán phương +X (Hông trái → phải)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_pos), "active_panels": []}
+        basic_load_cases_3d["GIO_X-"] = {"label": "Gió tính toán phương -X (Hông phải → trái)", "udls": {}, "points": {}, "nodal": dict(nodal_wx_neg), "active_panels": []}
+        basic_load_cases_3d["GIO_Y+"] = {"label": "Gió tính toán phương +Y (Mặt tiền → sau)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_pos), "active_panels": []}
+        basic_load_cases_3d["GIO_Y-"] = {"label": "Gió tính toán phương -Y (Mặt sau → trước)", "udls": {}, "points": {}, "nodal": dict(nodal_wy_neg), "active_panels": []}
 
     space_model_bundle: Dict[str, Any] = {
         "nodes": nodes,

@@ -513,7 +513,14 @@ def sync_foundation_depth_with_neck(info: Any) -> float:
     if soil is None:
         return 0.0
 
-    neck_h = max(0.0, float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0))
+    bm = getattr(info, "basement", None)
+    has_bm = bool(bm is not None and getattr(bm, "enabled", False))
+    if has_bm:
+        ch_bm = max(1.80, float(getattr(bm, "clear_height_m", 2.40) or 2.40))
+        tb_bm = max(0.20, float(getattr(bm, "bottom_slab_mm", 300) or 300) / 1000.0)
+        neck_h = round(ch_bm + tb_bm, 4)
+    else:
+        neck_h = max(0.0, float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0))
     # Đồng bộ tất cả tên trường chiều sâu chôn móng có thể tồn tại trên SoilConfig
     for attr in ("df_m", "Df_m", "embedment_depth_m", "foundation_depth_m", "burial_depth_m"):
         if hasattr(soil, attr):
@@ -525,4 +532,5 @@ def sync_foundation_depth_with_neck(info: Any) -> float:
         lay = soil.foundation_layout
     lay["df_m"] = round(neck_h, 4)
     lay["neck_column_height_m"] = round(neck_h, 4)
+    lay["basement_enabled"] = has_bm
     return round(neck_h, 4)

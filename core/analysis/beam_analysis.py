@@ -162,11 +162,15 @@ def analyze_townhouse_frame(
     def _col_xy_labels(c_idx: int) -> Tuple[str, str]:
         return (axis_labels[c_idx], frame_axis_label) if dir_u == "X" else (frame_axis_label, axis_labels[c_idx])
 
-    neck_h_m = (
-        max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
-        if getattr(cfg, "include_foundation_neck", True)
-        else 0.0
-    )
+    _bm_ba = getattr(info, "basement", None)
+    if _bm_ba is not None and bool(getattr(_bm_ba, "enabled", False)):
+        neck_h_m = max(1.80, round(float(getattr(_bm_ba, "clear_height_m", 2.40) or 2.40), 3))
+    else:
+        neck_h_m = (
+            max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+            if getattr(cfg, "include_foundation_neck", True)
+            else 0.0
+        )
     has_neck = neck_h_m > 1e-4
     base_level = -1 if has_neck else 0
 

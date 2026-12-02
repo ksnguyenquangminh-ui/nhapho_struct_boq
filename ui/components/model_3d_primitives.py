@@ -290,7 +290,16 @@ def _build_scene_core(
     ys = info.grid.y_coords_m
     max_x, max_y = xs[-1], ys[-1]
 
-    neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 3))
+    _bm_3d_cfg = getattr(info, "basement", None)
+    _has_bm_3d = bool(_bm_3d_cfg is not None and getattr(_bm_3d_cfg, "enabled", False))
+    if _has_bm_3d:
+        _bm_ch_3d = max(1.80, round(float(getattr(_bm_3d_cfg, "clear_height_m", 2.40) or 2.40), 3))
+        _bm_tb_3d = max(0.25, round(float(getattr(_bm_3d_cfg, "bottom_slab_mm", 300) or 300) / 1000.0, 3))
+        neck_h_m = round(_bm_ch_3d + _bm_tb_3d, 3)
+    else:
+        _bm_ch_3d = 0.0
+        _bm_tb_3d = 0.0
+        neck_h_m = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 3))
     z_levels: List[float] = [0.0]
     for st_cfg in info.stories:
         z_levels.append(round(z_levels[-1] + float(st_cfg.height_m), 3))
@@ -358,28 +367,45 @@ def _build_scene_core(
                         bbox=bb,
                     )
 
-    # 1b. CỔ MÓNG / CỔ CỘT
+    # 1b. CỘT TẦNG HẦM (khi bật hầm) HOẶC CỔ MÓNG / CỔ CỘT (khi không có hầm)
     if neck_h_m > 1e-4 and (show_columns or show_foundations):
+        _bm_lbl_3d = ("Bán hầm" if str(getattr(_bm_3d_cfg, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm") if _has_bm_3d else "Cổ móng"
         for x, xl in zip(xs, info.grid.x_labels):
             for y, yl in zip(ys, info.grid.y_labels):
                 ax = make_column_axis_id(xl, yl)
-                cb, ch = info.get_column_section_mm(t1_s, ax) if t1_s else (220, 300)
+                if _has_bm_3d:
+                    cb, ch = info.get_basement_column_section_mm(ax)
+                    uid = f"CH-{ax}"
+                    z_col_bot = -_bm_ch_3d
+                    col_nm = f"Cột {_bm_lbl_3d} CH-{ax}"
+                    col_cat = f"Cột BTCT {_bm_lbl_3d}"
+                    col_dim = f"b×h = {cb}×{ch} mm • Chiều cao thông thủy H = {_bm_ch_3d:.2f} m"
+                    col_lvl = f"{_bm_lbl_3d} (Sàn hầm → {first_st_name}) • Cos -{_bm_ch_3d:.2f} → ±0.00 m"
+                    col_note = "Cột tầng hầm chịu nén lệch tâm 2 phương từ FEM 2D/3D, ngàm vào bản đáy & hệ móng bên dưới."
+                else:
+                    cb, ch = info.get_column_section_mm(t1_s, ax) if t1_s else (220, 300)
+                    uid = f"NECK-{ax}"
+                    z_col_bot = z_top_f
+                    col_nm = f"Cổ móng CM-{ax}"
+                    col_cat = "Cổ móng / Cổ cột (Kết cấu ngầm)"
+                    col_dim = f"b×h = {cb}×{ch} mm • Chiều cao H_cổ = {neck_h_m:.2f} m"
+                    col_lvl = f"Cổ móng (Móng → {first_st_name}) • Cos -{neck_h_m:.2f} → ±0.00 m"
+                    col_note = "Đốt cổ cột nối từ mặt móng lên cốt ±0.00; thép chờ đồng bộ ≥ cột Tầng 1."
                 hx = max(0.11, (ch / 1000.0) / 2.0)
                 hy = max(0.11, (cb / 1000.0) / 2.0)
-                uid = f"NECK-{ax}"
-                bb = (x - hx, y - hy, z_top_f, x + hx, y + hy, 0.0)
+                bb = (x - hx, y - hy, z_col_bot, x + hx, y + hy, 0.0)
                 _append_box(nk_buf, ex, ey, ez, *bb, uid=uid)
                 _register_element(
                     catalog,
                     uid=uid,
                     group="neck",
-                    name=f"Cổ móng CM-{ax}",
-                    category="Cổ móng / Cổ cột (Kết cấu ngầm)",
-                    dimensions=f"b×h = {cb}×{ch} mm • Chiều cao H_cổ = {neck_h_m:.2f} m",
+                    name=col_nm,
+                    category=col_cat,
+                    dimensions=col_dim,
                     location=f"Giao trục {xl}-{yl} • Tọa độ ({x:.2f} m, {y:.2f} m)",
-                    level=f"Cổ móng (Móng → {first_st_name}) • Cos -{neck_h_m:.2f} → ±0.00 m",
+                    level=col_lvl,
                     material=mat_frame,
-                    note="Đốt cổ cột nối từ mặt móng lên cốt ±0.00; thép chờ đồng bộ ≥ cột Tầng 1.",
+                    note=col_note,
                     bbox=bb,
                 )
 
@@ -761,8 +787,10 @@ def _build_scene_core(
             tw_p = max(0.15, float(ev.pit_wall_mm or 200) / 1000.0)
             tb_p = max(0.20, float(ev.pit_slab_mm or 250) / 1000.0)
             z_ev_top = z_levels[s1_ev + 1]
-            # Hố pit âm dưới cốt ±0.000
-            pit_bb = (ex0 - tw_p, ey0 - tw_p, -pit_d - tb_p, ex1 + tw_p, ey1 + tw_p, 0.0)
+            z_pit_top = -_bm_ch_3d if _has_bm_3d else 0.0
+            z_pit_bot = round(z_pit_top - pit_d - tb_p, 3)
+            # Hố pit âm dưới sàn tầng thấp nhất (sàn hầm nếu có hầm, hoặc cốt ±0.000)
+            pit_bb = (ex0 - tw_p, ey0 - tw_p, z_pit_bot, ex1 + tw_p, ey1 + tw_p, z_pit_top)
             _append_box(f_buf, ex, ey, ez, *pit_bb, uid="ELEV-PIT")
             _register_element(
                 catalog,
@@ -772,18 +800,18 @@ def _build_scene_core(
                 category="Hố pit BTCT chống thấm",
                 dimensions=f"Lọt lòng {ex1 - ex0:.2f}×{ey1 - ey0:.2f} m • Sâu -{pit_d:.2f} m (Đáy {ev.pit_slab_mm}mm / Vách {ev.pit_wall_mm}mm)",
                 location=f"Ô lưới {info.get_elevator_bay()}",
-                level=f"Cos -{pit_d + tb_p:.2f} → ±0.00 m",
+                level=f"Cos {z_pit_bot:+.2f} → {z_pit_top:+.2f} m",
                 material=mat_slab,
                 note="Kiểm tra chống đẩy nổi, xung lực phanh & nứt a_crc <= 0.20mm.",
                 bbox=pit_bb,
                 boxes=[pit_bb],
             )
-            # 4 cột góc hoặc vách giếng thang
+            # 4 cột góc hoặc vách giếng thang (chạy suốt từ mặt sàn hầm nếu có hầm)
             sh_boxes = []
             bc_e = max(0.18, float(ev.col_size_mm or 200) / 1000.0)
             for cx_e in (ex0, ex1):
                 for cy_e in (ey0, ey1):
-                    cb_e = (cx_e - 0.5 * bc_e, cy_e - 0.5 * bc_e, 0.0, cx_e + 0.5 * bc_e, cy_e + 0.5 * bc_e, z_ev_top)
+                    cb_e = (cx_e - 0.5 * bc_e, cy_e - 0.5 * bc_e, z_pit_top, cx_e + 0.5 * bc_e, cy_e + 0.5 * bc_e, z_ev_top)
                     _append_box(c_buf, ex, ey, ez, *cb_e, uid="ELEV-SHAFT")
                     sh_boxes.append(cb_e)
             _register_element(
@@ -792,12 +820,12 @@ def _build_scene_core(
                 group="col",
                 name=f"Giếng Thang máy {ev.capacity_kg}kg",
                 category="Vách BTCT giếng thang" if ev.shaft_type == "vach_btct" else "Khung cột BTCT giếng thang",
-                dimensions=f"{ex1 - ex0:.2f}×{ey1 - ey0:.2f} m • Cao {z_ev_top:.2f} m",
+                dimensions=f"{ex1 - ex0:.2f}×{ey1 - ey0:.2f} m • Cao {z_ev_top - z_pit_top:.2f} m",
                 location=f"Ô lưới {info.get_elevator_bay()}",
-                level=f"Cos ±0.00 → +{z_ev_top:.2f} m",
+                level=f"Cos {z_pit_top:+.2f} → +{z_ev_top:.2f} m",
                 material=mat_slab,
                 note="Hệ giếng thang máy gia đình đồng bộ Truyền tải, BOQ & BBS.",
-                bbox=(ex0, ey0, 0.0, ex1, ey1, z_ev_top),
+                bbox=(ex0, ey0, z_pit_top, ex1, ey1, z_ev_top),
                 boxes=sh_boxes,
             )
             # Dầm đỉnh móc treo / đỡ máy kéo

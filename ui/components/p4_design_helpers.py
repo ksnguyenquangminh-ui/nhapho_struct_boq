@@ -568,9 +568,11 @@ def design_neck_columns_and_tie_beams(
                 rec["mu_total_pct"] = round(100.0 * as_t1 / area_c, 2)
                 rec["sync_note"] = f"Đồng bộ ≥ cột {first_st_name} ({rec['rebar_label']})"
             else:
-                rec["sync_note"] = f"Theo nội lực Cổ móng (≥ cột {first_st_name})"
+                _nk_lbl = str(rec.get("story_name", "Cổ móng") or "Cổ móng")
+                rec["sync_note"] = f"Theo nội lực {_nk_lbl} (≥ cột {first_st_name})"
         else:
-            rec["sync_note"] = "Theo nội lực Cổ móng"
+            _nk_lbl = str(rec.get("story_name", "Cổ móng") or "Cổ móng")
+            rec["sync_note"] = f"Theo nội lực {_nk_lbl}"
         neck_results.append(rec)
 
     from config.materials import get_rebar

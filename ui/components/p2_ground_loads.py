@@ -274,8 +274,40 @@ def compute_substructure_nodal_loads(
     slab1_live_std: Dict[str, float] = {ax: 0.0 for ax in all_axes}
     slab1_live_des: Dict[str, float] = {ax: 0.0 for ax in all_axes}
 
-    # 1. Trọng lượng bản thân Cổ móng (khi H_cổ > 0)
-    if neck_h_m > 1e-4 and info.stories:
+    # 1. Trọng lượng bản thân Cột tầng hầm + Vách chắn biên (nếu bật hầm) HOẶC Cổ móng (khi H_cổ > 0)
+    bm_gl = getattr(info, "basement", None)
+    has_bm_gl = bool(bm_gl is not None and getattr(bm_gl, "enabled", False))
+    if has_bm_gl:
+        ch_bm_gl = max(1.80, float(getattr(bm_gl, "clear_height_m", 2.40) or 2.40))
+        tw_bm_gl = max(0.20, float(getattr(bm_gl, "wall_thick_mm", 250) or 250) / 1000.0)
+        for ax in all_axes:
+            cb0, ch0 = info.get_basement_column_section_mm(ax)
+            cm_std = (cb0 / 1000.0) * (ch0 / 1000.0) * 25.0 * ch_bm_gl
+            neck_sw_std[ax] += cm_std
+            neck_sw_des[ax] += cm_std * 1.1 * gamma_n
+        # Phân bổ trọng lượng vách chắn đất BTCT 4 biên xuống các cột biên tương ứng
+        xs_gl = list(info.grid.x_coords_m)
+        ys_gl = list(info.grid.y_coords_m)
+        w_line_std = tw_bm_gl * ch_bm_gl * 25.0
+        for ix_b, lx_b in enumerate(info.grid.x_spans_m):
+            for y_end_i in (0, len(y_labels) - 1):
+                ax1 = make_column_axis_id(x_labels[ix_b], y_labels[y_end_i])
+                ax2 = make_column_axis_id(x_labels[ix_b + 1], y_labels[y_end_i])
+                p_seg = w_line_std * float(lx_b)
+                for ax_e in (ax1, ax2):
+                    if ax_e in neck_sw_std:
+                        neck_sw_std[ax_e] += 0.5 * p_seg
+                        neck_sw_des[ax_e] += 0.5 * p_seg * 1.1 * gamma_n
+        for iy_b, ly_b in enumerate(info.grid.y_spans_m):
+            for x_end_i in (0, len(x_labels) - 1):
+                ax1 = make_column_axis_id(x_labels[x_end_i], y_labels[iy_b])
+                ax2 = make_column_axis_id(x_labels[x_end_i], y_labels[iy_b + 1])
+                p_seg = w_line_std * float(ly_b)
+                for ax_e in (ax1, ax2):
+                    if ax_e in neck_sw_std:
+                        neck_sw_std[ax_e] += 0.5 * p_seg
+                        neck_sw_des[ax_e] += 0.5 * p_seg * 1.1 * gamma_n
+    elif neck_h_m > 1e-4 and info.stories:
         st0 = info.stories[0]
         for ax in all_axes:
             cb0, ch0 = info.get_column_section_mm(st0, ax)
@@ -348,7 +380,7 @@ def compute_substructure_nodal_loads(
 
     # 4. Sàn Tầng 1 chịu lực (chỉ cộng tải xuống Đà kiềng/Móng nếu người dùng chọn hệ 'Sàn BTCT trên đà kiềng')
     gcfg = get_or_sync_ground_slab(info)
-    slab1_structural = is_ground_slab_structural(info) and bool(gcfg.get("transfer_to_foundation", True))
+    slab1_structural = (is_ground_slab_structural(info) or has_bm_gl) and bool(gcfg.get("transfer_to_foundation", True))
     if slab1_structural and info.stories:
         st0_usage = info.stories[0].usage
         bay_modes = gcfg.get("bay_modes") or {}
