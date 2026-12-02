@@ -382,7 +382,7 @@ def export_report_to_pdf_bytes(
     # --- PHẦN 1: THÔNG SỐ CHUNG & QA/QC ---
     pdf.add_section_title("1. THÔNG SỐ CÔNG TRÌNH, VẬT LIỆU & CỔNG THẨM TRA QA/QC")
     pdf.add_paragraph(
-        f"Công trình: {info.project_name} ({info.location}) | Chủ đầu tư: {info.client_name or '—'} | "
+        f"Công trình: {info.project_name} ({info.location}) | Chủ đầu tư: {info.client_name or '—'} | " +
         (
             f"Quy mô: {info.num_stories} tầng + {info.get_sub_column_role_labels()['mode_label']} ({grade}), tổng cao H = {info.total_height_m:.2f} m, H_hầm = {info.get_sub_column_role_labels()['height_m']:.2f} m."
             if (hasattr(info, "get_sub_column_role_labels") and info.get_sub_column_role_labels().get("is_basement"))

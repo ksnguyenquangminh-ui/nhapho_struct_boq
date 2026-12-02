@@ -147,6 +147,11 @@ def evaluate_project_qa_qc(
                 "detail": (
                     f"Sàn: {len(results.slab_results)} • Dầm: {len(results.beam_results)} • "
                     f"Cột: {len(results.column_results)} • Móng: {len(results.foundation_results)}"
+                    + (
+                        f" • {(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')}: {len(getattr(results, 'neck_column_results', None) or [])}"
+                        if (getattr(results, "neck_column_results", None) or [])
+                        else ""
+                    )
                 ),
                 "action_hint": "Vào Bước 4 bấm nút Chạy đồng bộ toàn bộ Thiết kế.",
             }

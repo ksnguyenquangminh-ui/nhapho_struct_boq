@@ -24,7 +24,7 @@ from models.substructure_model import (
 from ui.components.model_3d_viewer import build_building_3d_model_with_catalog
 from ui.components.p4_design_helpers import design_neck_columns_and_tie_beams
 from utils.layered_plan_substructure import plot_substructure_elevation_2d
-from utils.plotting_3d_frame import plot_space_frame_diagram_3d
+from utils.plotting_3d_frame import plot_space_frame_geometry_3d
 from utils.plotting_frames import plot_frame_geometry_preview
 
 
@@ -99,12 +99,12 @@ def test_batch4_status_map_3d_and_qa_qc_and_plots_sync_basement_column_labels():
     # Đồ họa khung 2D & 3D dùng nhãn Cột Bán hầm thay vì Cổ móng
     fig_2d = plot_frame_geometry_preview(info, "X", 0, 200, 400, 200, 300)
     assert any("Cột Bán hầm" in str(tr.name or "") for tr in fig_2d.data)
-    raw_3d = plot_space_frame_diagram_3d(info, res3d.space_frame_model)
+    raw_3d = plot_space_frame_geometry_3d(info, res3d.space_frame_model)
     fig_3d = raw_3d[0] if isinstance(raw_3d, tuple) else raw_3d
     assert any("Cột Bán hầm (CH)" in str(tr.name or "") for tr in fig_3d.data)
 
     # QA/QC & Word / PDF / Excel đều đồng bộ nhãn Cột Bán hầm
-    qa = evaluate_project_qa_qc(info, results, building_analysis=res3d)
+    qa = evaluate_project_qa_qc(info, results, full_res=res3d)
     qc04 = next(c for c in qa["checks"] if c["code"] == "QC-04")
     assert "Cột Bán hầm" in qc04["detail"]
 

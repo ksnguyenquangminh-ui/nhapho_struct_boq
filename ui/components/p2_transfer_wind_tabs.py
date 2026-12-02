@@ -545,7 +545,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
     _wc_info1, _wc_info2 = st.columns([3.0, 1.0])
     with _wc_info1:
         st.caption(
-            f"📌 **Đồng bộ Bước 1 (TT 34/2026/TT-BXD):** Công trình **{_eff_grade}** • "
+            f"📌 **Đồng bộ Bước 1 (TT 34/2026/TT-BXD):** Công trình **{_eff_grade}** • " +
             (
                 f"Mốc tính cao độ đón gió $z_e$ đo từ mặt đất tự nhiên (gồm phần nổi Bán hầm **+{info.get_basement_above_ground_m():.2f} m** + phần thân **+{info.total_height_m:.2f} m**)."
                 if (hasattr(info, "get_basement_above_ground_m") and info.get_basement_above_ground_m() > 0.05)
