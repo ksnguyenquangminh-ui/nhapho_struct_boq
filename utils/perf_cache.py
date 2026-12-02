@@ -318,6 +318,21 @@ def cached_column_nm_png(
     return _cached_png_by_sig("column_nm", sig, lambda: render_impl(info, col_rec))
 
 
+
+# ------------------------------------------------------------------------------
+# 6. BIEU DO PLOTLY 2D/3D NANG (CACHE THEO CHU KY DU LIEU)
+# ------------------------------------------------------------------------------
+@st.cache_data(show_spinner=False, max_entries=48)
+def _cached_plotly_figure_impl(kind: str, cache_sig: str, _builder: Callable[[], Any]) -> Any:
+    return _builder()
+
+
+def cached_plotly_figure(kind: str, payload: Any, builder: Callable[[], Any]) -> Any:
+    """Dem figure Plotly (2D/3D) theo chu ky MD5 cua payload dau vao."""
+    sig = payload if isinstance(payload, str) and len(payload) == 32 else compute_md5_sig(payload)
+    return _cached_plotly_figure_impl(str(kind), str(sig), builder)
+
+
 def clear_all_perf_caches() -> None:
     """Xóa toàn bộ bộ đệm `@st.cache_data` của lớp hiệu năng (hữu ích cho kiểm thử & làm mới)."""
     for fn in (
@@ -328,5 +343,6 @@ def clear_all_perf_caches() -> None:
         _cached_bbs_items_impl,
         _cached_rebar_cutting_impl,
         _cached_png_by_sig,
+        _cached_plotly_figure_impl,
     ):
         fn.clear()

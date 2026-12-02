@@ -949,7 +949,7 @@ def render_step4_failure_advisor_panel(
             if st.button(
                 "🔴 Đồng ý tăng tiết diện & Quay về Bước 1 (Thông số đầu vào)",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_fail_apply_btn_{ver}_{res_sig[:8]}",
             ):
                 old_ftype = str(info.soil.foundation_type)
@@ -990,7 +990,7 @@ def render_step4_failure_advisor_panel(
         with b_skip:
             if st.button(
                 "⏭️ Bỏ qua cảnh báo & tiếp tục thiết kế",
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_fail_skip_btn_{ver}_{res_sig[:8]}",
             ):
                 st.session_state[show_key] = False

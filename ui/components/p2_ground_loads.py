@@ -514,7 +514,7 @@ def render_ground_slab_loads_editor(
         bulk_p = st.selectbox("✍️ Áp nhanh Preset cho Sàn Tầng 1:", preset_opts, key=f"p2_gslab_bulkp_{ver}")
     with c_b2:
         st.write("")
-        if st.button("⚡ Áp cả Sàn T1", use_container_width=True, key=f"p2_gslab_bulkbtn_{ver}"):
+        if st.button("⚡ Áp cả Sàn T1", width="stretch", key=f"p2_gslab_bulkbtn_{ver}"):
             bl = gcfg.setdefault("bay_loads", {})
             for ix in range(len(info.grid.x_spans_m)):
                 for iy in range(len(info.grid.y_spans_m)):
@@ -529,7 +529,7 @@ def render_ground_slab_loads_editor(
             st.rerun()
     with c_b3:
         st.write("")
-        if st.button("🔄 Đặt lại Sàn T1", use_container_width=True, key=f"p2_gslab_rstbtn_{ver}"):
+        if st.button("🔄 Đặt lại Sàn T1", width="stretch", key=f"p2_gslab_rstbtn_{ver}"):
             gcfg["bay_loads"] = {}
             on_change()
             st.session_state["p2_gslab_rev"] = g_rev + 1
@@ -577,7 +577,7 @@ def render_ground_slab_loads_editor(
 
     ed = st.data_editor(
         pd.DataFrame(rows),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         disabled=["🤖 Mã ô", "🤖 Vị trí / Loại", "🤖 h (mm)", "🤖 gd / qd (kN/m²)", "🤖 Tổng tt (kN/m²)"],
         column_config={
@@ -754,13 +754,13 @@ def render_ground_walls_editor(
 
     b1, b2, _ = st.columns([1.4, 1.1, 1.5])
     with b1:
-        if st.button("⚡ Áp mẫu chuẩn T1 (Biên 200 / Trong 100)", use_container_width=True, key=f"p2_gw_preset_{ver}"):
+        if st.button("⚡ Áp mẫu chuẩn T1 (Biên 200 / Trong 100)", width="stretch", key=f"p2_gw_preset_{ver}"):
             apply_default_t1_wall_preset(info, clear_all=False)
             on_change()
             st.session_state["p2_gwall_rev"] = wrev + 1
             st.rerun()
     with b2:
-        if st.button("🧹 Xóa hết tường T1", use_container_width=True, key=f"p2_gw_clear_{ver}"):
+        if st.button("🧹 Xóa hết tường T1", width="stretch", key=f"p2_gw_clear_{ver}"):
             apply_default_t1_wall_preset(info, clear_all=True)
             on_change()
             st.session_state["p2_gwall_rev"] = wrev + 1
@@ -806,7 +806,7 @@ def render_ground_walls_editor(
 
         ed_gw = st.data_editor(
             pd.DataFrame(rows),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
             disabled=["🤖 Đoạn ĐK/GM", "🤖 Trục", "🤖 L (m)", "🤖 gd (kN/m)"],
             column_config={
@@ -848,7 +848,7 @@ def render_ground_walls_editor(
     with plot_col:
         dark_bg = bool(st.session_state.get("plan_dark_bg", True))
         fig_gw = _plot_ground_walls_plan_2d(info, segs, w_cfgs, st.session_state[hl_key], dark_bg=dark_bg, height=500)
-        st.plotly_chart(fig_gw, use_container_width=True, key=f"p2_gw_plot_{ver}_{wrev}", config=plotly_cfg)
+        st.plotly_chart(fig_gw, width="stretch", key=f"p2_gw_plot_{ver}_{wrev}", config=plotly_cfg)
 
         len_200 = sum(s["length_m"] for s in segs if int(w_cfgs[s["seg_key"]]["thickness_mm"]) >= 200)
         len_100 = sum(s["length_m"] for s in segs if 0 < int(w_cfgs[s["seg_key"]]["thickness_mm"]) < 200)

@@ -90,12 +90,12 @@ def render_subtab_header_with_guide(
             with c_guide:
                 _pop = getattr(st, "popover", None)
                 if _pop is not None:
-                    with _pop(guide_labels[guide_kind], use_container_width=True):
+                    with _pop(guide_labels[guide_kind], width="stretch"):
                         render_prelim_tcvn_guide_table(guide_kind)
                 elif st.button(
                     guide_labels[guide_kind],
                     key=f"btn_tcvn_guide_{guide_kind}_{ver}",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     st.session_state[f"open_tcvn_guide_{guide_kind}_{ver}"] = not st.session_state.get(
                         f"open_tcvn_guide_{guide_kind}_{ver}", False

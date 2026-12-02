@@ -106,10 +106,10 @@ def render_unified_rebar_tab(
         )
         if rebar_diam_tbl:
             st.subheader("1. Tổng hợp Cốt thép theo từng đường kính (Ø6 – Ø25)")
-            st.dataframe(pd.DataFrame(rebar_diam_tbl), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(rebar_diam_tbl), width="stretch", hide_index=True)
         if rebar_items:
             st.subheader("2. Chi tiết Cốt thép theo từng Cấu kiện & Tầng")
-            st.dataframe(_boq_rebar_items_to_df(rebar_items), use_container_width=True, hide_index=True)
+            st.dataframe(_boq_rebar_items_to_df(rebar_items), width="stretch", hide_index=True)
         return
 
     # --- THANH THAM SỐ CẮT THI CÔNG & NÚT XUẤT EXCEL (1 HÀNG GỌN) ---
@@ -151,7 +151,7 @@ def render_unified_rebar_tab(
             data=xlsx_bytes,
             file_name="Thong_Ke_BBS_Cat_Thep_11.7m.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True,
+            width="stretch",
             type="primary",
             key=f"uni_dl_xlsx_{ver}",
         )
@@ -170,12 +170,12 @@ def render_unified_rebar_tab(
     # PHẦN 1: TỔNG HỢP ĐẶT HÀNG THEO ĐƯỜNG KÍNH & PHÂN BỔ THEO CẤU KIỆN
     # ==========================================================================
     st.subheader(f"1. Tổng hợp đặt hàng theo Đường kính (Cây {stock_len:.1f}m & Thép cuộn Ø6–Ø8)")
-    st.dataframe(pd.DataFrame(cut_res["summary_rows"]), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(cut_res["summary_rows"]), width="stretch", hide_index=True)
 
     c_ex1, c_ex2 = st.columns([1.45, 1.0], gap="small")
     with c_ex1:
         with st.expander(f"📋 Chi tiết khối lượng Cốt thép BOQ theo từng Cấu kiện & Tầng ({len(rebar_items)} hạng mục)", expanded=False):
-            st.dataframe(_boq_rebar_items_to_df(rebar_items), use_container_width=True, hide_index=True)
+            st.dataframe(_boq_rebar_items_to_df(rebar_items), width="stretch", hide_index=True)
             if kpi:
                 st.caption(
                     f"**Tổng BOQ:** KL tịnh = **{kpi.get('total_rebar_net_kg', 0.0):,.1f} kg** | "
@@ -257,7 +257,7 @@ def render_unified_rebar_tab(
 
     st.dataframe(
         df_show,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         row_height=64,
         column_config={
@@ -303,11 +303,11 @@ def render_unified_rebar_tab(
         reusable_min_m=float(reus_min),
         dark_bg=dark_bg,
     )
-    st.plotly_chart(fig, use_container_width=True, key=f"uni_cut_chart_{sel_d}_{ver}", config=_PLOTLY_CFG)
+    st.plotly_chart(fig, width="stretch", key=f"uni_cut_chart_{sel_d}_{ver}", config=_PLOTLY_CFG)
 
     pat_rows = [
         {k: v for k, v in p.items() if not k.startswith("_")}
         for p in patterns
         if show_all_pat or p["Đường kính"] == sel_d
     ]
-    st.dataframe(pd.DataFrame(pat_rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(pat_rows), width="stretch", hide_index=True)

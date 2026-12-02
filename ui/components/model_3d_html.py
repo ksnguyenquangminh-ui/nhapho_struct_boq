@@ -674,6 +674,18 @@ def build_interactive_3d_html(
       e.stopPropagation();
       setViewer3dActive(true);
     });
+    shield3d.addEventListener('wheel', e => {
+      if (viewerActive3d) return;
+      try {
+        const pdoc = window.parent && window.parent.document;
+        if (!pdoc) return;
+        const scroller = pdoc.querySelector('section.stMain, [data-testid="stMain"], section.main, [data-testid="stAppViewContainer"]');
+        if (scroller && typeof scroller.scrollBy === 'function') {
+          scroller.scrollBy({ top: e.deltaY, left: e.deltaX, behavior: 'auto' });
+          e.preventDefault();
+        }
+      } catch (_err) {}
+    }, { passive: false });
     exit3d.addEventListener('click', e => {
       e.stopPropagation();
       setViewer3dActive(false);

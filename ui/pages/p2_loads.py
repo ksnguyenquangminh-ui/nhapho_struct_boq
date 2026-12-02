@@ -203,7 +203,7 @@ def render() -> None:
                 f"{_s_pref}{_p2_sub_icons[_sid]}",
                 key=f"p2_seq_sub_{_sid}_{ver}",
                 disabled=not _s_unl,
-                use_container_width=True,
+                width="stretch",
                 help=(
                     f"Mở mục {_p2_sub_icons[_sid]}"
                     if _s_unl
@@ -278,7 +278,7 @@ def render() -> None:
                 st.button(
                     _prev_lbl,
                     key=f"p2_nav_prev_{active_p2_sub}_{ver}",
-                    use_container_width=True,
+                    width="stretch",
                     on_click=apply_workflow_navigation,
                     args=("step1_overview_3d",),
                 )
@@ -286,7 +286,7 @@ def render() -> None:
                 st.button(
                     _prev_lbl,
                     key=f"p2_nav_prev_{active_p2_sub}_{ver}",
-                    use_container_width=True,
+                    width="stretch",
                     on_click=_cb_set_p2_subtab,
                     args=(_prev_sid,),
                 )
@@ -298,7 +298,7 @@ def render() -> None:
             if st.button(
                 f"✓ {_conf_lbl}" if _is_sub_conf else f"● {_conf_lbl}",
                 key=f"p2_conf_btn_{active_p2_sub}_{ver}",
-                use_container_width=True,
+                width="stretch",
             ):
                 _inv = commit_p2_subtab(active_p2_sub, _p2_sub_payloads[active_p2_sub])
                 if _inv:
@@ -316,7 +316,7 @@ def render() -> None:
                 f"{_next_lbl} ▶" if _is_sub_conf else f"🔒 {_next_lbl}",
                 key=f"p2_nav_next_{active_p2_sub}_{ver}",
                 disabled=not _is_sub_conf,
-                use_container_width=True,
+                width="stretch",
                 on_click=_cb_set_p2_subtab,
                 args=(_next_sid,),
             )
@@ -339,7 +339,7 @@ def render() -> None:
             st.button(
                 "◀ Quay lại: 3. Tải Gió",
                 key=f"p2_nav_prev_transfer_{ver}",
-                use_container_width=True,
+                width="stretch",
                 on_click=_cb_set_p2_subtab,
                 args=("wind",),
             )
@@ -352,7 +352,7 @@ def render() -> None:
             if st.button(
                 f"✓ {_lbl2}" if _st2_conf else f"● {_lbl2}",
                 key=f"confirm_btn_step2_{ver}",
-                use_container_width=True,
+                width="stretch",
             ):
                 def _on_step2_confirmed() -> None:
                     _get_cached_load_transfer_report(info, layers)
@@ -378,7 +378,7 @@ def render() -> None:
                 "Tiếp tục: 3. Nội lực ▶" if _st2_conf else "🔒 Tiếp tục: 3. Nội lực",
                 key=f"nav_next_step2_{ver}",
                 disabled=not _st2_conf,
-                use_container_width=True,
+                width="stretch",
                 on_click=apply_workflow_navigation,
                 args=("step3",),
             )

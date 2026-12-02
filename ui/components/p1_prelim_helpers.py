@@ -190,7 +190,7 @@ def _render_prelim_category_tab(
                     st.write("")
                     if st.button(
                         f"⚡ Gán cho {len(filtered)} ô đang lọc",
-                        use_container_width=True,
+                        width="stretch",
                         key=f"btn_batch_apply_{cat_key}_{ver}",
                     ):
                         for el in filtered:
@@ -201,7 +201,7 @@ def _render_prelim_category_tab(
                     st.write("")
                     if st.button(
                         "🔄 Đưa nhóm lọc về Đề xuất",
-                        use_container_width=True,
+                        width="stretch",
                         key=f"btn_batch_rec_{cat_key}_{ver}",
                     ):
                         for el in filtered:
@@ -230,7 +230,7 @@ def _render_prelim_category_tab(
                     st.write("")
                     if st.button(
                         f"⚡ Gán cho {len(filtered)} cấu kiện lọc",
-                        use_container_width=True,
+                        width="stretch",
                         key=f"btn_batch_apply_{cat_key}_{ver}",
                     ):
                         for el in filtered:
@@ -241,7 +241,7 @@ def _render_prelim_category_tab(
                     st.write("")
                     if st.button(
                         "🔄 Đưa nhóm lọc về Đề xuất",
-                        use_container_width=True,
+                        width="stretch",
                         key=f"btn_batch_rec_{cat_key}_{ver}",
                     ):
                         for el in filtered:
@@ -291,7 +291,7 @@ def _render_prelim_category_tab(
     ed_key = f"pre_ed_{cat_key}_{ver}_{prev_rev}_{flt_story}_{flt_sub}_{foundation_type}"
     edited_df = st.data_editor(
         pd.DataFrame(rows),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         disabled=disabled_cols,
         column_config=col_cfg,

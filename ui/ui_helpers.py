@@ -793,13 +793,12 @@ def inject_plot_click_zoom_script() -> None:
     if st.session_state.get("_plot_zoom_js_injected", False):
         return
     try:
-        import streamlit.components.v1 as components
-
-        components.html(
+        st.iframe(
             """
             <script>
             (function() {
               try {
+                try{var _fe=window.frameElement;if(_fe){_fe.style.height='0px';_fe.style.width='0px';_fe.style.border='0';var _bx=_fe.closest('[data-testid="stElementContainer"]')||_fe.parentElement;if(_bx){_bx.style.height='0px';_bx.style.minHeight='0px';_bx.style.margin='0';_bx.style.padding='0';_bx.style.overflow='hidden';}}}catch(_e){}
                 const win = window.parent;
                 const doc = win.document;
                 if (!doc || win.__nhaphoPlotZoomInstalled) return;
@@ -848,8 +847,8 @@ def inject_plot_click_zoom_script() -> None:
             })();
             </script>
             """,
-            height=0,
-            width=0,
+            height=1,
+            width=1,
         )
         st.session_state["_plot_zoom_js_injected"] = True
     except Exception as exc:
@@ -937,7 +936,7 @@ def render_brand_and_theme_sidebar() -> None:
                 key="tgl_ui_compact",
             )
 
-            if st.button("🔄 Khôi phục giao diện mặc định", use_container_width=True, key="btn_reset_ui_theme"):
+            if st.button("🔄 Khôi phục giao diện mặc định", width="stretch", key="btn_reset_ui_theme"):
                 st.session_state.ui_theme_mode = DEFAULT_THEME_KEY
                 st.session_state.ui_font_scale = "Tiêu chuẩn (15px)"
                 st.session_state.ui_compact_mode = False

@@ -179,15 +179,24 @@ def export_sketches_to_dxf_bytes(
     fnd_right_x = right_x + 6800.0
     if results.foundation_results:
         f_sample = max(results.foundation_results, key=lambda x: float(x.get("N_design_kN", 0.0)))
+        _sub_r_sk = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"is_basement": False}
+        _is_bm_sk = bool(_sub_r_sk.get("is_basement", False))
+        _nk_h_sk_mm = (
+            float(_sub_r_sk.get("height_m", 2.4) or 2.4) * 1000.0
+            if _is_bm_sk
+            else float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 1.0) * 1000.0
+        )
         _draw_foundation_plan_and_section_dxf(
             msp,
             ox=right_x + 3600.0,
             oy=col_y - 100.0,
             found=f_sample,
-            neck_h_mm=float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 1.0) * 1000.0,
+            neck_h_mm=_nk_h_sk_mm,
             tie_beam_b_mm=dk_b_eff,
             tie_beam_h_mm=dk_h_eff,
             tie_beam_enabled=dk_en_eff,
+            is_basement=_is_bm_sk,
+            plinth_label_cad="DAM NAP HAM / DA KIENG" if _is_bm_sk else "GIANG MONG / DA KIENG",
         )
         fnd_right_x = right_x + 3600.0 + float(f_sample["L_m"]) * 2000.0 + 1600.0
 

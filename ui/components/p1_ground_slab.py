@@ -154,7 +154,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             )
         with q2:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", use_container_width=True):
+            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", width="stretch"):
                 cfg["default_h_mm"] = q_h
                 for kb in list(cfg["bay_thickness_mm"].keys()):
                     cfg["bay_thickness_mm"][kb] = q_h
@@ -191,7 +191,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
         df,
         key=f"gslab_tbl_{ver}_{g_rev}",
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         height=min(340, 44 + 35 * max(1, len(rows))),
         column_config={
             "Ô sàn": st.column_config.TextColumn("Ký hiệu", disabled=True, width="small"),

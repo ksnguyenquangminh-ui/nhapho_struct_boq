@@ -93,7 +93,7 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
     if active_tab == tab_labels[0]:
         st.subheader("Bảng tổng hợp khối lượng chính theo Giai đoạn / Tầng")
         df_story = pd.DataFrame(report.story_summary_table)
-        st.dataframe(df_story, use_container_width=True, hide_index=True)
+        st.dataframe(df_story, width="stretch", hide_index=True)
 
         ch1, ch2 = st.columns(2)
         with ch1:
@@ -109,7 +109,7 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
                 )
                 fig_d.update_traces(texttemplate="%{text:.0f}", textposition="outside")
                 fig_d.update_layout(height=370, margin=dict(l=10, r=10, t=45, b=20))
-                st.plotly_chart(fig_d, use_container_width=True, key=f"p5_chart_rebar_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_d, width="stretch", key=f"p5_chart_rebar_{ver}", config=_PLOTLY_CFG)
 
         with ch2:
             if not df_story.empty:
@@ -123,15 +123,15 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
                 )
                 fig_c.update_traces(texttemplate="%{text:.2f}", textposition="outside")
                 fig_c.update_layout(height=370, margin=dict(l=10, r=10, t=45, b=20))
-                st.plotly_chart(fig_c, use_container_width=True, key=f"p5_chart_conc_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_c, width="stretch", key=f"p5_chart_conc_{ver}", config=_PLOTLY_CFG)
 
     elif active_tab == tab_labels[1]:
         st.subheader("Chi tiết Đào đất, Đắp đất, Vận chuyển, Bê tông lót & Cọc ép")
-        st.dataframe(_items_to_df(report.earthwork_items), use_container_width=True, hide_index=True)
+        st.dataframe(_items_to_df(report.earthwork_items), width="stretch", hide_index=True)
 
     elif active_tab == tab_labels[2]:
         st.subheader(f"Chi tiết Bê tông kết cấu {info.materials.concrete_grade} (m³ — đã trừ giao nhau)")
-        st.dataframe(_items_to_df(report.concrete_items), use_container_width=True, hide_index=True)
+        st.dataframe(_items_to_df(report.concrete_items), width="stretch", hide_index=True)
         st.caption(
             f"**Tổng cộng:** KL tịnh = **{kpi['total_concrete_net_m3']:.2f} m³** | "
             f"KL đặt hàng (gồm hao hụt) = **{kpi['total_concrete_gross_m3']:.2f} m³**"
@@ -142,7 +142,7 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
 
     elif active_tab == tab_labels[4]:
         st.subheader("Chi tiết Ván khuôn từng Cấu kiện & Tầng (m²)")
-        st.dataframe(_items_to_df(report.formwork_items), use_container_width=True, hide_index=True)
+        st.dataframe(_items_to_df(report.formwork_items), width="stretch", hide_index=True)
         st.caption(
             f"**Tổng cộng:** KL tịnh = **{kpi['total_formwork_net_m2']:.1f} m²** | "
             f"KL tổng (gồm hao hụt) = **{kpi['total_formwork_gross_m2']:.1f} m²**"
@@ -415,7 +415,7 @@ def render() -> None:
             st.button(
                 "◀ Quay lại: 4. Cốt thép",
                 key="nav_prev_step5_unrun",
-                use_container_width=True,
+                width="stretch",
                 on_click=apply_workflow_navigation,
                 args=("step4",),
             )
@@ -424,7 +424,7 @@ def render() -> None:
             if st.button(
                 "● Chạy Bóc tách BOQ & Xác nhận sang Xuất HS",
                 key="confirm_run_btn_step5",
-                use_container_width=True,
+                width="stretch",
             ):
                 st.session_state.boq_settings = cur_cfg
                 _rep5 = aggregate_project_boq(info, results, cur_cfg)
@@ -449,5 +449,5 @@ def render() -> None:
                 "🔒 Tiếp tục: 6. Xuất HS",
                 key="nav_next_step5_locked",
                 disabled=True,
-                use_container_width=True,
+                width="stretch",
             )

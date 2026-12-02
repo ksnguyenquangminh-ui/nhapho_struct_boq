@@ -242,7 +242,7 @@ def render_confirm_and_nav_bar(
             if st.button(
                 prev_label,
                 key=f"nav_prev_{node_id}",
-                use_container_width=True,
+                width="stretch",
             ):
                 jump_to_workflow_node(prev_node)
 
@@ -251,7 +251,7 @@ def render_confirm_and_nav_bar(
         is_confirmed = status == "confirmed"
         _marker("ng-btn-green" if is_confirmed else "ng-btn-red")
         btn_text = f"✓ {confirm_label}" if is_confirmed else f"● {confirm_label}"
-        if st.button(btn_text, key=f"confirm_btn_{node_id}", use_container_width=True):
+        if st.button(btn_text, key=f"confirm_btn_{node_id}", width="stretch"):
             if not is_confirmed:
                 invalidated = commit_node(
                     node_id=node_id,
@@ -276,7 +276,7 @@ def render_confirm_and_nav_bar(
                 nav_text,
                 key=f"nav_next_{node_id}",
                 disabled=not is_confirmed,
-                use_container_width=True,
+                width="stretch",
             ):
                 jump_to_workflow_node(next_node)
         elif final_action_node and final_action_label:
@@ -286,7 +286,7 @@ def render_confirm_and_nav_bar(
                 fin_text,
                 key=f"nav_final_{node_id}",
                 disabled=not is_confirmed,
-                use_container_width=True,
+                width="stretch",
                 on_click=apply_workflow_navigation,
                 args=(final_action_node,),
             )

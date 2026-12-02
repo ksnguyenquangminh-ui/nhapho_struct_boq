@@ -158,7 +158,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 data=build_geotech_template_xlsx(),
                 file_name="Mau_Ho_So_Dia_Chat.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
+                width="stretch",
                 key=f"dl_geo_xlsx_{ver}",
             )
         with up_c3:
@@ -168,7 +168,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 data=build_geotech_template_csv(),
                 file_name="Mau_Ho_So_Dia_Chat.csv",
                 mime="text/csv",
-                use_container_width=True,
+                width="stretch",
                 key=f"dl_geo_csv_{ver}",
             )
         with up_c4:
@@ -222,7 +222,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
         edited_geo = st.data_editor(
             pd.DataFrame(ed_rows),
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
             disabled=["🤖 Độ sâu (m)"],
             column_config={
@@ -488,10 +488,10 @@ def _render_foundation_workspace(
                     with _pop(
                         "📖 HD",
                         help="Hướng dẫn chọn Sức chịu tải thiết kế 1 cọc P_tk theo TCVN 10304:2025",
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         _render_tcvn10304_pile_guide(soil.pile_section_mm, soil.quick_pile_capacity_kN)
-                elif st.button("📖 HD", key=f"btn_pile_hd_{ver}", use_container_width=True):
+                elif st.button("📖 HD", key=f"btn_pile_hd_{ver}", width="stretch"):
                     st.session_state[f"sh_pile_hd_{ver}"] = not st.session_state.get(f"sh_pile_hd_{ver}", False)
 
             if getattr(st, "popover", None) is None and st.session_state.get(f"sh_pile_hd_{ver}", False):
@@ -533,7 +533,7 @@ def _render_foundation_workspace(
             with st.expander("📝 Thuyết minh & Chi tiết tính ma sát thành cọc theo SPT (TCVN 10304:2025)", expanded=False):
                 st.markdown(geo_pile_res["memo_md"])
                 if geo_pile_res["detail_rows"]:
-                    st.dataframe(pd.DataFrame(geo_pile_res["detail_rows"]), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(geo_pile_res["detail_rows"]), width="stretch", hide_index=True)
     else:
         net_r = round(max(20.0, soil.soil_bearing_R0_kPa - 20.0 * soil.foundation_depth_m), 1)
         sc1, sc2, sc3, sc4 = st.columns(4, gap="small")

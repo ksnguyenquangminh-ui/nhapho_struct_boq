@@ -64,7 +64,7 @@ def _render_materials_reference_memo(info: ProjectInfo) -> None:
                     "Phạm vi áp dụng khuyến nghị (nhà phố)": conc_usage.get(g_key, "Kết cấu BTCT theo TCVN 5574:2018."),
                 }
             )
-        st.dataframe(pd.DataFrame(conc_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(conc_rows), width="stretch", hide_index=True)
 
         st.markdown(
             "- **Cấp độ bền $B$ (MPa)** và **Mác $M$ (kG/cm²):** $B$ là cường độ chịu nén đặc trưng mẫu lập phương $150\\times 150\\times 150\\text{ mm}$ (28 ngày) với xác suất đảm bảo **95%**; trong khi Mác $M$ cũ là giá trị trung bình ($B \\approx 0.0778\\,M$).\n"
@@ -100,7 +100,7 @@ def _render_materials_reference_memo(info: ProjectInfo) -> None:
                     "Phạm vi sử dụng chuẩn": use_txt,
                 }
             )
-        st.dataframe(pd.DataFrame(rebar_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rebar_rows), width="stretch", hide_index=True)
 
         st.markdown(
             "- **Quy ước ký hiệu (`CBxxx-T / CBxxx-V`):** `CB` = Cốt bê tông; chữ số (`240, 300, 400, 500`) = giới hạn chảy tiêu chuẩn (MPa); hậu tố **`-T`** là thép tròn trơn (bám dính thấp, dễ uốn làm đai/cấu tạo), hậu tố **`-V`** là thép có vằn/gân (bám dính cao, dùng làm thép chịu lực).\n"
@@ -143,7 +143,7 @@ def _render_building_grade_guide(info: ProjectInfo, selected_opt: str, auto_grad
             for r in ref_rows
         ]
     )
-    st.dataframe(df_ref, use_container_width=True, hide_index=True)
+    st.dataframe(df_ref, width="stretch", hide_index=True)
 
     st.markdown(
         "3. **Quy tắc tính Chiều cao & Số tầng cao cho nhà ở riêng lẻ (Ghi chú Bảng 2 — TT 34/2026/TT-BXD):**\n"
@@ -165,7 +165,7 @@ def _render_building_grade_guide(info: ProjectInfo, selected_opt: str, auto_grad
             for c in criteria
         ]
     )
-    st.dataframe(df_cur, use_container_width=True, hide_index=True)
+    st.dataframe(df_cur, width="stretch", hide_index=True)
 
     eff_grade = auto_grade if selected_opt == "Tự động theo quy mô" else selected_opt
     st.info(
@@ -206,7 +206,7 @@ def _render_tcvn9362_soil_guide(
                 "Giải pháp móng khuyến nghị": pr["rec_foundation"],
             }
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     # Tính ví dụ thay số trực tiếp theo dự án hiện hành
     cur_preset = TCVN9362_SOIL_PRESETS.get(selected_key) or next(iter(TCVN9362_SOIL_PRESETS.values()))
@@ -271,7 +271,7 @@ def _render_tcvn10304_pile_guide(pile_sec_mm: int, pile_cap_kN: float) -> None:
                 "Phạm vi áp dụng": note,
             }
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     # Đối chiếu nhanh với thông số cọc người dùng đang nhập
     rec_limits = {200: (200.0, 320.0, 620.0), 250: (350.0, 520.0, 980.0), 300: (550.0, 820.0, 1400.0)}
@@ -413,7 +413,7 @@ def _render_k_factor_guide_body(k_ecc: float) -> None:
             },
         ]
     )
-    st.dataframe(df_k_guide, use_container_width=True, hide_index=True)
+    st.dataframe(df_k_guide, width="stretch", hide_index=True)
 
 
 def _render_project_standards_block(info: ProjectInfo) -> None:
@@ -447,7 +447,7 @@ def _render_project_standards_block(info: ProjectInfo) -> None:
             for r in all_rows
             if r["Nhóm"] in sel_groups
         ]
-        st.dataframe(pd.DataFrame(shown), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(shown), width="stretch", hide_index=True)
         st.caption(
             "📌 Danh mục tập trung tại `config/standards_registry.py` — đồng bộ xuyên suốt Bước 1 → Bước 6 "
             "(Phân cấp công trình TT 34/2026/TT-BXD, Tải trọng, Phân tích FEM, Kiểm tra cốt thép, BOQ/BBS & Thuyết minh Word)."

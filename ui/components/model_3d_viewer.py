@@ -6,7 +6,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import plotly.graph_objects as go
 import streamlit as st
-import streamlit.components.v1 as components
 
 from core.design.status_map_3d import enrich_3d_catalog_with_design_results
 from models.project_model import ProjectInfo
@@ -135,7 +134,7 @@ def render_building_3d_expander(
                 show_status_mode=True,
                 controls_bottom=False,
             )
-            components.html(html_3d, height=890, scrolling=True)
+            st.iframe(html_3d, height=890, width="stretch")
 
 
 def render_building_3d_inline(
@@ -162,4 +161,4 @@ def render_building_3d_inline(
         show_status_mode=show_status_mode,
         controls_bottom=controls_bottom,
     )
-    components.html(html_3d, height=iframe_height, scrolling=True)
+    st.iframe(html_3d, height=iframe_height, width="stretch")

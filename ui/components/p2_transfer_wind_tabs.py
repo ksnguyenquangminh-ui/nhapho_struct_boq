@@ -119,9 +119,9 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
         _pop_uls = getattr(st, "popover", None)
         if _pop_uls is not None:
-            with _pop_uls("📖 ULS / SLS", help="Thuyết minh ý nghĩa & hướng dẫn chọn TTGH1 (ULS) và TTGH2 (SLS)", use_container_width=True):
+            with _pop_uls("📖 ULS / SLS", help="Thuyết minh ý nghĩa & hướng dẫn chọn TTGH1 (ULS) và TTGH2 (SLS)", width="stretch"):
                 _render_uls_sls_guide_body()
-        elif st.button("📖 ULS / SLS", key=f"btn_uls_sls_hd_{ver}", use_container_width=True):
+        elif st.button("📖 ULS / SLS", key=f"btn_uls_sls_hd_{ver}", width="stretch"):
             st.session_state[f"show_uls_sls_hd_{ver}"] = not st.session_state.get(f"show_uls_sls_hd_{ver}", False)
     with ctrl2:
         bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
@@ -193,6 +193,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
     plan_col, src_col = st.columns([1.42, 1.0], gap="medium")
     with plan_col:
         render_zone_header("Sơ đồ Truyền tải 2D (Mặt bằng tầng & Mặt đứng khung — Chuẩn CAD)", "mixed")
+        plan_chart_box = st.container()
         plan_mode = st.radio(
             "✍️ Chế độ hiển thị sơ đồ 2D:",
             ["slab_to_beam", "tributary_to_col", "elevation_flow"],
@@ -230,21 +231,35 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                         key=f"lt_elev_ax_{elev_dir}_{ver}",
                     )
                 )
-            fig_elev = plot_load_transfer_elevation(
-                info,
-                report,
-                direction=elev_dir,
-                axis_index=elev_ax_idx,
-                load_state=state_choice,
-                dark_bg=dark_bg,
-                height=620,
+            from utils.perf_cache import cached_plotly_figure, compute_info_sig
+
+            fig_elev = cached_plotly_figure(
+                "lt_elev_2d",
+                {
+                    "info": compute_info_sig(info),
+                    "dir": elev_dir,
+                    "ax": elev_ax_idx,
+                    "st": state_choice,
+                    "dark": dark_bg,
+                    "tot": round(float(getattr(report, "total_des_kN", 0.0) or 0.0), 3),
+                },
+                lambda: plot_load_transfer_elevation(
+                    info,
+                    report,
+                    direction=elev_dir,
+                    axis_index=elev_ax_idx,
+                    load_state=state_choice,
+                    dark_bg=dark_bg,
+                    height=620,
+                ),
             )
-            st.plotly_chart(
-                fig_elev,
-                use_container_width=True,
-                key=f"lt_elev_chart_{ver}_{elev_dir}_{elev_ax_idx}",
-                config=_PLOTLY_CFG,
-            )
+            with plan_chart_box:
+                st.plotly_chart(
+                    fig_elev,
+                    width="stretch",
+                    key=f"lt_elev_chart_{ver}_{elev_dir}_{elev_ax_idx}",
+                    config=_PLOTLY_CFG,
+                )
             st.caption(
                 "📌 **Mặt đứng truyền tải:** Khối mũi tên xanh dương = tải phân bố tác dụng lên dầm (kN/m); "
                 "mũi tên xanh lá đậm dần xuống chân = lực dọc cộng dồn trong cột (kN); "
@@ -268,17 +283,32 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                     disabled=(plan_mode != "slab_to_beam"),
                     key=f"lt_show_vals_{ver}",
                 )
-            fig_plan = plot_load_transfer_plan(
-                info,
-                report,
-                story_index=sel_s_idx,
-                view_mode=plan_mode,
-                load_state=state_choice,
-                dark_bg=dark_bg,
-                height=620,
-                show_load_values=show_load_vals,
+            from utils.perf_cache import cached_plotly_figure, compute_info_sig
+
+            fig_plan = cached_plotly_figure(
+                "lt_plan_2d",
+                {
+                    "info": compute_info_sig(info),
+                    "si": sel_s_idx,
+                    "mode": plan_mode,
+                    "st": state_choice,
+                    "dark": dark_bg,
+                    "vals": bool(show_load_vals),
+                    "tot": round(float(getattr(report, "total_des_kN", 0.0) or 0.0), 3),
+                },
+                lambda: plot_load_transfer_plan(
+                    info,
+                    report,
+                    story_index=sel_s_idx,
+                    view_mode=plan_mode,
+                    load_state=state_choice,
+                    dark_bg=dark_bg,
+                    height=620,
+                    show_load_values=show_load_vals,
+                ),
             )
-            st.plotly_chart(fig_plan, use_container_width=True, key=f"lt_plan_chart_{ver}_{sel_s_idx}_{plan_mode}", config=_PLOTLY_CFG)
+            with plan_chart_box:
+                st.plotly_chart(fig_plan, width="stretch", key=f"lt_plan_chart_{ver}_{sel_s_idx}_{plan_mode}", config=_PLOTLY_CFG)
 
     with src_col:
         render_zone_header("Cơ cấu các nguồn tải trọng toàn nhà", "auto")
@@ -301,7 +331,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                 "🤖 Tỷ trọng (%)": 100.0,
             }
         )
-        st.dataframe(pd.DataFrame(src_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(src_rows), width="stretch", hide_index=True)
 
         src_names_only = list(report.source_totals_des_kN.keys())
         src_vals_only = [
@@ -327,7 +357,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             uirevision=f"lt-src-{state_choice}-{int(dark_bg)}",
         )
         fig_src.update_layout(showlegend=False, margin=dict(l=12, r=42, t=44, b=24))
-        st.plotly_chart(fig_src, use_container_width=True, key=f"lt_src_bar_{ver}", config=_PLOTLY_CFG)
+        st.plotly_chart(fig_src, width="stretch", key=f"lt_src_bar_{ver}", config=_PLOTLY_CFG)
 
     render_zone_header("Bảng kiểm soát số liệu truyền tải chi tiết theo 4 cấp cấu kiện", "auto")
     tbl_opts = [
@@ -358,7 +388,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             for s in report.slab_items
             if flt_st == "Tất cả" or s.story_tag == flt_st
         ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     elif active_tbl == tbl_opts[1]:
         c_f1, c_f2 = st.columns(2)
@@ -386,7 +416,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             for b in report.beam_items
             if (flt_st == "Tất cả" or b.story_tag == flt_st) and (flt_bt == "Tất cả" or b.beam_type == flt_bt)
         ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     elif active_tbl == tbl_opts[2]:
         c_f1, c_f2 = st.columns(2)
@@ -412,7 +442,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             for c in report.column_story_items
             if (flt_st == "Tất cả" or c.story_tag == flt_st) and (flt_ax == "Tất cả" or c.axis_id == flt_ax)
         ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     else:
         rows = [
@@ -428,13 +458,13 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             }
             for f in report.foundation_items
         ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     with st.expander("📝 Thuyết minh Chi tiết Quy trình Truyền Tải trọng & Giải thích ký hiệu", expanded=False):
         st.markdown("#### 📐 Sơ đồ minh họa nguyên lý & chuỗi truyền tải trọng 4 cấp (TCVN 5574:2018 & TCVN 2737:2023)")
         fig_th1, fig_th2 = plot_load_transfer_theory_diagrams(dark_bg=dark_bg)
-        st.plotly_chart(fig_th1, use_container_width=True, key=f"lt_theory_fig1_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
-        st.plotly_chart(fig_th2, use_container_width=True, key=f"lt_theory_fig2_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+        st.plotly_chart(fig_th1, width="stretch", key=f"lt_theory_fig1_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+        st.plotly_chart(fig_th2, width="stretch", key=f"lt_theory_fig2_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
         st.divider()
         st.markdown(build_load_transfer_memo(info, report))
 
@@ -465,7 +495,7 @@ def _render_wind_zone_guide(selected_zone: str) -> None:
                 "Địa bàn điển hình (QCVN 02:2022/BXD)": zone_desc.get(z_key, "Tra Bảng 2.1 — QCVN 02:2022/BXD"),
             }
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
     st.info(
         f"Đang chọn **Vùng {selected_zone}** ($W_0 = {WIND_ZONES_W0_DAN_M2[selected_zone]:.0f}$ daN/m² "
         f"→ $W_{{3s,10}} = {0.852 * WIND_ZONES_W0_DAN_M2[selected_zone] / 100.0:.3f}$ kN/m²)."
@@ -494,7 +524,7 @@ def _render_terrain_guide(selected_terrain: str) -> None:
                 "Ví dụ áp dụng": ex,
             }
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
     st.info(f"Đang chọn **Dạng {selected_terrain}** — {TERRAIN_DESCRIPTIONS.get(selected_terrain, '')}.")
 
 
@@ -520,7 +550,7 @@ def _render_importance_guide(selected_imp: str) -> None:
                 "Phạm vi áp dụng": imp_notes.get(prefix, "Tra Phụ lục H — TCVN 2737:2023"),
             }
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
     st.info(f"Đang chọn **{selected_imp}** → hệ số tầm quan trọng **γₙ = {IMPORTANCE_FACTORS.get(selected_imp, 1.0):.2f}**.")
 
 
@@ -554,7 +584,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         )
     with _wc_info2:
         if _rec_imp != info.importance_class:
-            if st.button("🔄 Đồng bộ γn theo Cấp CT", use_container_width=True, key=f"p2_sync_gn_{ver}"):
+            if st.button("🔄 Đồng bộ γn theo Cấp CT", width="stretch", key=f"p2_sync_gn_{ver}"):
                 info.importance_class = _rec_imp
                 _invalidate_load_caches()
                 st.rerun()
@@ -577,9 +607,9 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             _pop = getattr(st, "popover", None)
             if _pop is not None:
-                with _pop("📖 HD", help="Thuyết minh cách chọn Vùng gió (TCVN 2737:2023 & QCVN 02:2022/BXD)", use_container_width=True):
+                with _pop("📖 HD", help="Thuyết minh cách chọn Vùng gió (TCVN 2737:2023 & QCVN 02:2022/BXD)", width="stretch"):
                     _render_wind_zone_guide(info.wind_zone)
-            elif st.button("📖 HD", key=f"p2_btn_wz_{ver}", use_container_width=True):
+            elif st.button("📖 HD", key=f"p2_btn_wz_{ver}", width="stretch"):
                 st.session_state[f"p2_sh_wz_{ver}"] = not st.session_state.get(f"p2_sh_wz_{ver}", False)
         if getattr(st, "popover", None) is None and st.session_state.get(f"p2_sh_wz_{ver}", False):
             with st.container(border=True):
@@ -602,9 +632,9 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             _pop = getattr(st, "popover", None)
             if _pop is not None:
-                with _pop("📖 HD", help="Thuyết minh cách chọn Dạng địa hình (TCVN 2737:2023)", use_container_width=True):
+                with _pop("📖 HD", help="Thuyết minh cách chọn Dạng địa hình (TCVN 2737:2023)", width="stretch"):
                     _render_terrain_guide(info.terrain_category)
-            elif st.button("📖 HD", key=f"p2_btn_tr_{ver}", use_container_width=True):
+            elif st.button("📖 HD", key=f"p2_btn_tr_{ver}", width="stretch"):
                 st.session_state[f"p2_sh_tr_{ver}"] = not st.session_state.get(f"p2_sh_tr_{ver}", False)
         if getattr(st, "popover", None) is None and st.session_state.get(f"p2_sh_tr_{ver}", False):
             with st.container(border=True):
@@ -627,9 +657,9 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             _pop = getattr(st, "popover", None)
             if _pop is not None:
-                with _pop("📖 HD", help="Thuyết minh Cấp hậu quả & Hệ số γn (TCVN 2737:2023)", use_container_width=True):
+                with _pop("📖 HD", help="Thuyết minh Cấp hậu quả & Hệ số γn (TCVN 2737:2023)", width="stretch"):
                     _render_importance_guide(info.importance_class)
-            elif st.button("📖 HD", key=f"p2_btn_imp_{ver}", use_container_width=True):
+            elif st.button("📖 HD", key=f"p2_btn_imp_{ver}", width="stretch"):
                 st.session_state[f"p2_sh_imp_{ver}"] = not st.session_state.get(f"p2_sh_imp_{ver}", False)
         if getattr(st, "popover", None) is None and st.session_state.get(f"p2_sh_imp_{ver}", False):
             with st.container(border=True):
@@ -674,17 +704,17 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         st.caption("⚡ **Chọn nhanh bối cảnh đô thị (1-click đồng bộ Tải Gió phương X & chiều cao nhà bên):**")
         wp1, wp2, wp3 = st.columns(3)
         with wp1:
-            if st.button("🏘️ Nhà phố liền kề 2 bên", use_container_width=True, key=f"p2_wind_pre_t2_{ver}"):
+            if st.button("🏘️ Nhà phố liền kề 2 bên", width="stretch", key=f"p2_wind_pre_t2_{ver}"):
                 apply_urban_wind_preset(info, "terraced_2")
                 _invalidate_load_caches()
                 st.rerun()
         with wp2:
-            if st.button("🏙️ Nhà góc (1 mặt thoáng)", use_container_width=True, key=f"p2_wind_pre_c1_{ver}"):
+            if st.button("🏙️ Nhà góc (1 mặt thoáng)", width="stretch", key=f"p2_wind_pre_c1_{ver}"):
                 apply_urban_wind_preset(info, "corner_1")
                 _invalidate_load_caches()
                 st.rerun()
         with wp3:
-            if st.button("🏡 Nhà độc lập (100% gió)", use_container_width=True, key=f"p2_wind_pre_ind_{ver}"):
+            if st.button("🏡 Nhà độc lập (100% gió)", width="stretch", key=f"p2_wind_pre_ind_{ver}"):
                 apply_urban_wind_preset(info, "independent")
                 _invalidate_load_caches()
                 st.rerun()
@@ -766,7 +796,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 for w_i, r in enumerate(wind_rows)
             ]
         )
-        st.dataframe(df_wind, use_container_width=True, hide_index=True)
+        st.dataframe(df_wind, width="stretch", hide_index=True)
 
         dark_bg = bool(st.session_state.get("plan_dark_bg", False))
         fig = go.Figure(
@@ -787,7 +817,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             uirevision=f"wind-{wind_dir}-{int(dark_bg)}",
         )
         fig.update_xaxes(title="Lực gió tính toán Fd (kN)")
-        st.plotly_chart(fig, use_container_width=True, key=f"wind_bar_{ver}", config=_PLOTLY_CFG)
+        st.plotly_chart(fig, width="stretch", key=f"wind_bar_{ver}", config=_PLOTLY_CFG)
 
     with st.expander("📝 Thuyết minh tính toán Tải trọng sàn & Gió (TCVN 2737:2023)", expanded=False):
         st.markdown(build_load_calc_memo(info, layers, wind_rows, wind_dir))

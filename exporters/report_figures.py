@@ -144,6 +144,37 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
                 draw.line([(float(t), q0[1] + 6), (float(t), q1[1] - 6)], fill="#9333EA", width=2)
             _draw_centered_text(draw, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), "THANG", f_lbl, "#581C87")
 
+    # Vách chắn đất tầng hầm / bán hầm & giếng thang máy (nếu bật)
+    if getattr(info, "basement", None) is not None and info.basement.enabled:
+        _tw_png = max(0.20, float(getattr(info.basement, "wall_thick_mm", 250) or 250) / 1000.0)
+        _bw0, _bw1 = pt(max_x + _tw_png, -_tw_png), pt(-_tw_png, max_y + _tw_png)
+        draw.rectangle([_bw0[0], _bw0[1], _bw1[0], _bw1[1]], outline="#0F766E", width=5)
+        _draw_centered_text(
+            draw,
+            0.5 * (_bw0[0] + _bw1[0]),
+            _bw0[1] - 18,
+            f"Vách chắn đất hầm d={int(round(_tw_png * 1000))}mm (chôn -{info.basement.buried_depth_m:.2f}m)",
+            f_sm,
+            "#0F766E",
+        )
+
+    if getattr(info, "elevator", None) is not None and info.elevator.enabled and info.stories:
+        _ev_r = info.get_elevator_rect_in_bay(0)
+        if _ev_r is not None:
+            _ex0, _ey0, _ex1, _ey1 = _ev_r
+            _eq0, _eq1 = pt(_ex1, _ey0), pt(_ex0, _ey1)
+            _is_ev_core = str(getattr(info.elevator, "shaft_type", "") or "") == "vach_btct"
+            draw.rectangle(
+                [_eq0[0], _eq0[1], _eq1[0], _eq1[1]],
+                fill="#E0F2FE" if _is_ev_core else "#ECFEFF",
+                outline="#0369A1" if _is_ev_core else "#0891B2",
+                width=6 if _is_ev_core else 3,
+            )
+            draw.line([(_eq0[0], _eq0[1]), (_eq1[0], _eq1[1])], fill="#0284C7", width=2)
+            draw.line([(_eq0[0], _eq1[1]), (_eq1[0], _eq0[1])], fill="#0284C7", width=2)
+            _ev_lbl = "THANG MÁY\n(Lõi vách BTCT)" if _is_ev_core else "THANG MÁY"
+            _draw_centered_text(draw, 0.5 * (_eq0[0] + _eq1[0]), 0.5 * (_eq0[1] + _eq1[1]), _ev_lbl, f_sm, "#0C4A6E")
+
     # Đường trục chấm gạch & vòng tròn trục
     r_b = 26
     for y_m, yl in zip(ys, info.grid.y_labels):

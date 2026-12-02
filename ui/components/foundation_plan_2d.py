@@ -963,17 +963,17 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
     # Hàng nút thao tác nhanh
     tb1, tb2, tb3, tb4, tb5 = st.columns([1.25, 1.35, 1.15, 1.15, 1.10], gap="small")
     with tb1:
-        if st.button("🧲 Tự căn trong ranh đất", key=f"fnd_auto_align_{ver}", use_container_width=True, type="primary"):
+        if st.button("🧲 Tự căn trong ranh đất", key=f"fnd_auto_align_{ver}", width="stretch", type="primary"):
             auto_align_inside_boundary(info, layout)
             st.session_state[rev_key] += 1
             st.rerun()
     with tb2:
-        if st.button("🧭 Đảo hướng toàn bộ (X↔Y)", key=f"fnd_flip_all_{ver}", use_container_width=True):
+        if st.button("🧭 Đảo hướng toàn bộ (X↔Y)", key=f"fnd_flip_all_{ver}", width="stretch"):
             flip_all_orientations(info, layout)
             st.session_state[rev_key] += 1
             st.rerun()
     with tb3:
-        if st.button("📐 Đặt đồng tâm (e=0)", key=f"fnd_center_all_{ver}", use_container_width=True):
+        if st.button("📐 Đặt đồng tâm (e=0)", key=f"fnd_center_all_{ver}", width="stretch"):
             if is_strip:
                 for stp in layout.get("strips", []):
                     stp["ecc_m"] = 0.0
@@ -984,7 +984,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
             st.session_state[rev_key] += 1
             st.rerun()
     with tb4:
-        if st.button("🔄 Tạo lại mặc định", key=f"fnd_reset_def_{ver}", use_container_width=True):
+        if st.button("🔄 Tạo lại mặc định", key=f"fnd_reset_def_{ver}", width="stretch"):
             info.soil.foundation_layout = build_default_foundation_layout(info, strip_direction=layout.get("strip_direction", "Y"))
             st.session_state[rev_key] += 1
             st.rerun()
@@ -1232,7 +1232,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                         add_y = st.number_input("Tọa độ Y (m)", 0.0, float(y_coords[-1]), round(y_coords[-1] / 2.0, 2), 0.1, key=f"fnd_add_y_{ver}")
                     with ax3:
                         add_code = st.text_input("Ký hiệu", value=f"{'ĐC' if is_pile else 'M'}_PHU{len(items) + 1}", key=f"fnd_add_code_{ver}")
-                    if st.button("➕ Thêm móng vào mặt bằng", key=f"btn_add_fnd_{ver}", use_container_width=True):
+                    if st.button("➕ Thêm móng vào mặt bằng", key=f"btn_add_fnd_{ver}", width="stretch"):
                         bx0, ly0 = (
                             calc_auto_pile_cap_dims(2, "Phương X", int(info.soil.pile_section_mm or 250), float(layout.get("pile_spacing_d", 3.0)), float(layout.get("pile_edge_clear_m", 0.25)))
                             if is_pile
@@ -1280,7 +1280,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
             )
             ed_s = st.data_editor(
                 df_s,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 disabled=["🤖 Trục"],
                 column_config={
@@ -1337,7 +1337,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
 
             ed_it = st.data_editor(
                 pd.DataFrame(rows_it),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 disabled=["🤖 Trục"],
                 column_config=col_cfg,
@@ -1368,7 +1368,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
         highlight_uid=highlight_uid,
         height=560,
     )
-    chart_slot.plotly_chart(fig, use_container_width=True, key=f"fnd_plan_2d_chart_{ver}", config=_PLOTLY_CFG)
+    chart_slot.plotly_chart(fig, width="stretch", key=f"fnd_plan_2d_chart_{ver}", config=_PLOTLY_CFG)
 
     if stats["out_of_bounds_codes"]:
         warn_slot.warning(

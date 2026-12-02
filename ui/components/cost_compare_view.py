@@ -75,7 +75,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
             st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             if st.button(
                 "🔄 Khôi phục toàn bộ đơn giá gốc",
-                use_container_width=True,
+                width="stretch",
                 key=f"p5_rst_master_price_{ver}",
             ):
                 new_book, new_ts = reset_saved_unit_price_book()
@@ -111,7 +111,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
         m_rev = st.session_state.get(m_rev_k, 0)
         edited_master = st.data_editor(
             df_master_in,
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
             disabled=["🤖 Nhóm vật liệu", "🤖 Loại vật liệu / Công tác", "🤖 ĐVT"],
             column_config={
@@ -221,7 +221,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
     ed_rev = st.session_state.get(ed_rev_k, 0)
     edited_cost = st.data_editor(
         df_cost_in,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         disabled=["🤖 Nhóm", "🤖 Hạng mục công việc", "🤖 ĐVT", "🤖 Khối lượng", "🤖 Thành tiền (VNĐ)", "🤖 Tỷ trọng (%)", "🤖 Ghi chú"],
         column_config={
@@ -265,7 +265,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
         data=xlsx_cost,
         file_name="KhaiToan_ChiPhi_KetCau.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
+        width="stretch",
         type="primary",
         key=f"p5_dl_cost_{ver}",
     )
@@ -288,7 +288,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
             )
             fig_pie.update_traces(textinfo="percent+label", textposition="outside")
             fig_pie.update_layout(height=360, margin=dict(l=16, r=16, t=44, b=16), showlegend=False)
-            st.plotly_chart(fig_pie, use_container_width=True, key=f"p5_cost_pie_{ver}", config=_PLOTLY_CFG)
+            st.plotly_chart(fig_pie, width="stretch", key=f"p5_cost_pie_{ver}", config=_PLOTLY_CFG)
         if ch2 is not None and rebar_rows_nz:
             with ch2:
                 df_rb = pd.DataFrame(
@@ -312,7 +312,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
                 )
                 fig_rb.update_traces(texttemplate="%{text:,.1f} tr", textposition="outside")
                 fig_rb.update_layout(height=360, margin=dict(l=12, r=12, t=44, b=20))
-                st.plotly_chart(fig_rb, use_container_width=True, key=f"p5_cost_rebar_bar_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_rb, width="stretch", key=f"p5_cost_rebar_bar_{ver}", config=_PLOTLY_CFG)
 
     # ==========================================================================
     # PHẦN 3: LƯU & SO SÁNH PHƯƠNG ÁN KẾT CẤU (PA1 vs PA2 vs PA3)
@@ -330,14 +330,14 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
         pa_name = st.text_input("✍️ Tên phương án cần lưu:", value=def_pa_name, key=f"p5_pa_name_{ver}_{len(saved_scenarios)}")
     with sc2:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        if st.button("📌 Lưu phương án này", type="primary", use_container_width=True, key=f"p5_save_pa_{ver}"):
+        if st.button("📌 Lưu phương án này", type="primary", width="stretch", key=f"p5_save_pa_{ver}"):
             snap = build_scenario_snapshot(pa_name, info, report, cost_now)
             saved_scenarios.append(snap)
             st.success(f"Đã lưu phương án `{snap['Phương án']}` ({snap['Tổng chi phí (triệu VNĐ)']:,.1f} triệu VNĐ)!")
             st.rerun()
     with sc3:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        if saved_scenarios and st.button("🗑️ Xóa danh sách", use_container_width=True, key=f"p5_clr_pa_{ver}"):
+        if saved_scenarios and st.button("🗑️ Xóa danh sách", width="stretch", key=f"p5_clr_pa_{ver}"):
             saved_scenarios.clear()
             st.rerun()
 
@@ -350,7 +350,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
             row_c["Chênh lệch so PA1 (triệu)"] = f"{diff_m:+.2f}" if sc is not saved_scenarios[0] else "Mốc (0.00)"
             cmp_rows.append(row_c)
         df_cmp = pd.DataFrame(cmp_rows)
-        st.dataframe(df_cmp, use_container_width=True, hide_index=True)
+        st.dataframe(df_cmp, width="stretch", hide_index=True)
 
         if len(saved_scenarios) >= 2:
             fig_cmp = px.bar(
@@ -363,4 +363,4 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
             )
             fig_cmp.update_traces(texttemplate="%{text:,.1f} tr", textposition="outside")
             fig_cmp.update_layout(height=340, margin=dict(l=12, r=12, t=44, b=20))
-            st.plotly_chart(fig_cmp, use_container_width=True, key=f"p5_cmp_bar_{ver}", config=_PLOTLY_CFG)
+            st.plotly_chart(fig_cmp, width="stretch", key=f"p5_cmp_bar_{ver}", config=_PLOTLY_CFG)

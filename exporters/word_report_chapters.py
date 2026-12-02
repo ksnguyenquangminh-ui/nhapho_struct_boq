@@ -434,14 +434,14 @@ def _append_chapter_3(
             ]
             _add_styled_table(
                 doc,
-                ["Ký hiệu", "Trục", "b×h", "H_cổ (m)", "N_max (kN)", "Mx (kNm)", "My (kNm)", "V_max (kN)", "Tổ hợp"],
+                ["Ký hiệu", "Trục", "b×h", f"{_sub_role_wrc.get('height_sym', 'H_hầm' if _sub_role_wrc.get('is_basement') else 'H_cổ')} (m)", "N_max (kN)", "Mx (kNm)", "My (kNm)", "V_max (kN)", "Tổ hợp"],
                 _nk_rows,
                 font_size=8.4,
             )
         if _dk_envs:
             _add_paragraph(
                 doc,
-                "Bảng 3.0d. Nội lực Bao Hệ Đà kiềng tại cốt ±0.00 (DK-...):",
+                f"Bảng 3.0d. Nội lực Bao Hệ {_sub_role_wrc.get('plinth_label', 'Đà kiềng')} tại cốt ±0.00 (DK-...):",
                 size_pt=10.5,
                 bold=True,
                 space_before=5,
@@ -472,12 +472,34 @@ def _append_chapter_3(
         audit_bundle = next(iter(building_analysis.frame_bundles.values()))
 
     if audit_bundle is not None:
-        _add_paragraph(doc, "3.0. Mô hình, Kết quả & Bằng chứng Kiểm chứng Khung phẳng 2D (FEM)", size_pt=11.5, bold=True, space_before=4)
+        _an_mode_w = str(getattr(building_analysis, "analysis_mode", "2d") or "2d").lower() if building_analysis is not None else "2d"
+        _is_3d_w = ("3d" in _an_mode_w) or bool(getattr(building_analysis, "space_frame_model", None))
+        _sub_r_30 = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "plinth_label": "Đà kiềng"}
+        _ev_core_txt = (
+            ", lõi vách thang máy BTCT (vach_btct)"
+            if (getattr(info, "elevator", None) is not None and info.elevator.enabled and str(getattr(info.elevator, "shaft_type", "") or "") == "vach_btct")
+            else ""
+        )
         _add_paragraph(
             doc,
-            "Phạm vi áp dụng mô hình tính toán: Hệ thống sử dụng phương pháp phần tử hữu hạn (FEM) khung phẳng 2D tách độc lập 2 phương X–Y "
-            "(kết hợp dầm phụ DP, đốt cột Cổ móng và hệ Giằng móng/Đà kiềng). Mô hình phù hợp cho nhà ở riêng lẻ / nhà phố mặt bằng đều dưới 7 tầng; "
-            "không dùng thay thế phân tích không gian 3D cho công trình có mặt bằng xoắn bất đối xứng lớn, chuyển nhịp cột phức tạp hoặc tầng hầm sâu.",
+            (
+                "3.0. Mô hình, Kết quả & Bằng chứng Kiểm chứng Khung không gian 3D / Khung phẳng (FEM)"
+                if _is_3d_w
+                else "3.0. Mô hình, Kết quả & Bằng chứng Kiểm chứng Khung phẳng 2D (FEM)"
+            ),
+            size_pt=11.5,
+            bold=True,
+            space_before=4,
+        )
+        _add_paragraph(
+            doc,
+            (
+                f"Nguồn nội lực phân tích: Hệ thống sử dụng bộ giải FEM Khung không gian 3D (6 bậc tự do/nút, sàn cứng Rigid Diaphragm, "
+                f"đốt {_sub_r_30['col_label']}, hệ {_sub_r_30['plinth_label']}{_ev_core_txt}) kết hợp đối chiếu cân bằng khung phẳng 2D."
+                if _is_3d_w
+                else f"Phạm vi áp dụng mô hình tính toán: Hệ thống sử dụng phương pháp phần tử hữu hạn (FEM) khung phẳng 2D tách độc lập 2 phương X–Y "
+                f"(kết hợp dầm phụ DP, đốt {_sub_r_30['col_label']} và hệ {_sub_r_30['plinth_label']}{_ev_core_txt})."
+            ),
             size_pt=9.5,
             italic=True,
         )
@@ -807,7 +829,8 @@ def _append_chapter_3(
 
     _dk_des_rows = getattr(results, "tie_beam_results", None) or []
     if _dk_des_rows:
-        _add_paragraph(doc, "Bảng 3.2b. Thiết kế Cốt thép Hệ Đà kiềng tại cốt ±0.00 (DK-...):", size_pt=10.5, bold=True, space_before=5)
+        _dk_pl_w = (info.get_sub_column_role_labels().get("plinth_label", "Đà kiềng") if hasattr(info, "get_sub_column_role_labels") else "Đà kiềng")
+        _add_paragraph(doc, f"Bảng 3.2b. Thiết kế Cốt thép Hệ {_dk_pl_w} tại cốt ±0.00 (DK-...):", size_pt=10.5, bold=True, space_before=5)
         _add_styled_table(
             doc,
             ["Ký hiệu", "Trục", "L (m)", "b×h", "Gối trái", "Nhịp dưới", "Gối phải", "Đai", "KL"],
@@ -847,6 +870,17 @@ def _append_chapter_3(
         _add_styled_table(
             doc, ["Ký hiệu", "Tầng", "b×h", "N_tt (kN)", "M_tt (kNm)", "Thép dọc", "μ (%)", "Thép đai", "KL"], c_rows, font_size=8.8
         )
+        _sc_cols_w = [r for r in results.column_results if r.get("short_column_stair")]
+        if _sc_cols_w:
+            _sc_ids_w = ", ".join(str(r.get("col_id", "")) for r in _sc_cols_w[:10])
+            _add_paragraph(
+                doc,
+                f"Kiểm soát Cột ngắn chiếu nghỉ cầu thang ({len(_sc_cols_w)} đoạn cột: {_sc_ids_w}): "
+                "Khuếch đại lực cắt 1.5·V, kiểm tra cắt nén chéo 0.3·Rb·b·h0 và tự động thắt đai dày a100 suốt chiều cao thân cột.",
+                size_pt=9.8,
+                bold=True,
+                space_before=4,
+            )
         worst_col = max(results.column_results, key=lambda x: x["N_design_kN"])
         _add_memo_block(doc, build_column_calc_memo(info, worst_col))
         try:

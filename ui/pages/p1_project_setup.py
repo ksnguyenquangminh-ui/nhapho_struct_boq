@@ -302,7 +302,7 @@ def render() -> None:
         st.button(
             ("▶ " if _is_t0 else "✓ ") + tab_labels[0],
             key=f"p1_top_btn_proj_{ver}",
-            use_container_width=True,
+            width="stretch",
             on_click=_cb_set_p1_top_tab,
             args=("project_info",),
         )
@@ -319,7 +319,7 @@ def render() -> None:
             _lbl_t1,
             key=f"p1_top_btn_inp_{ver}",
             disabled=not _p1_proj_confirmed,
-            use_container_width=True,
+            width="stretch",
             help=(
                 "Chuyển sang thiết lập Thông số đầu vào"
                 if _p1_proj_confirmed
@@ -401,10 +401,10 @@ def render() -> None:
                     with _pop(
                         "📖 HD",
                         help="Hướng dẫn xác định Cấp công trình theo quy định hiện hành 2026 (TT 34/2026/TT-BXD)",
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         _render_building_grade_guide(info, chosen_grade, auto_grade, grade_criteria, grade_governing)
-                elif st.button("📖 HD", key=f"btn_grade_hd_{ver}", use_container_width=True):
+                elif st.button("📖 HD", key=f"btn_grade_hd_{ver}", width="stretch"):
                     st.session_state[f"show_grade_hd_{ver}"] = not st.session_state.get(f"show_grade_hd_{ver}", False)
 
             if getattr(st, "popover", None) is None and st.session_state.get(f"show_grade_hd_{ver}", False):
@@ -585,7 +585,7 @@ def render() -> None:
             edited_df = st.data_editor(
                 df_stories,
                 num_rows="fixed",
-                use_container_width=True,
+                width="stretch",
                 disabled=["🤖 Ghi chú phạm vi"],
                 column_config={
                     "✍️ Tên tầng": st.column_config.TextColumn(
@@ -718,10 +718,11 @@ def render() -> None:
                         "🤖 Số dầm": str(n_active_b),
                     }
                 )
-            st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
 
         with right_col:
             render_zone_header("Bản vẽ Hệ lưới trục chuẩn & Cao độ mặt đứng", "auto")
+            grid_chart_box = st.container()
             c_view, c_bg = st.columns([1.25, 1.0], gap="small")
             with c_view:
                 grid_view_mode = st.radio(
@@ -743,6 +744,10 @@ def render() -> None:
                 )
                 st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
 
+            from utils.perf_cache import cached_plotly_figure, compute_info_sig
+
+            _grid_info_sig = compute_info_sig(info)
+            _grid_dark = bool(st.session_state.plan_dark_bg)
             if grid_view_mode.startswith("📏"):
                 elev_dir_lbl = st.radio(
                     "🧭 Phương nhìn mặt đứng:",
@@ -752,27 +757,36 @@ def render() -> None:
                     key=f"master_grid_elev_dir_{ver}",
                 )
                 elev_dir = "X" if "Trục X" in elev_dir_lbl else "Y"
-                fig_grid = plot_master_grid_elevation(
-                    info,
-                    direction=elev_dir,
-                    height=460,
-                    dark_bg=bool(st.session_state.plan_dark_bg),
+                fig_grid = cached_plotly_figure(
+                    "master_grid_elev",
+                    {"info": _grid_info_sig, "dir": elev_dir, "dark": _grid_dark, "h": 460},
+                    lambda: plot_master_grid_elevation(
+                        info,
+                        direction=elev_dir,
+                        height=460,
+                        dark_bg=_grid_dark,
+                    ),
                 )
                 chart_key = f"master_grid_chart_{ver}_elev_{elev_dir}"
             else:
-                fig_grid = plot_master_grid_plan(
-                    info,
-                    height=460,
-                    dark_bg=bool(st.session_state.plan_dark_bg),
+                fig_grid = cached_plotly_figure(
+                    "master_grid_plan",
+                    {"info": _grid_info_sig, "dark": _grid_dark, "h": 460},
+                    lambda: plot_master_grid_plan(
+                        info,
+                        height=460,
+                        dark_bg=_grid_dark,
+                    ),
                 )
                 chart_key = f"master_grid_chart_{ver}_plan"
 
-            st.plotly_chart(
-                fig_grid,
-                use_container_width=True,
-                key=chart_key,
-                config=_PLOTLY_CFG,
-            )
+            with grid_chart_box:
+                st.plotly_chart(
+                    fig_grid,
+                    width="stretch",
+                    key=chart_key,
+                    config=_PLOTLY_CFG,
+                )
 
             k1, k2, k3 = st.columns(3)
             k1.metric("🤖 Diện tích lưới trục", f"{info.grid.footprint_area_m2} m²")
@@ -835,7 +849,7 @@ def render() -> None:
             if st.button(
                 _confirm_proj_lbl,
                 key=f"p1_btn_confirm_project_info_{ver}",
-                use_container_width=True,
+                width="stretch",
                 help="Đồng bộ toàn bộ thông tin dự án, lưới trục, phân tầng, cổ cột và địa chất sang 5 bước còn lại.",
             ):
                 if not _is_p1_green:
@@ -860,7 +874,7 @@ def render() -> None:
                 "Tiếp tục: ⚙️ Thông số đầu vào ➡️" if _is_p1_green else "🔒 Tiếp tục: ⚙️ Thông số đầu vào",
                 key=f"p1_btn_next_input_inline_{ver}",
                 disabled=not _is_p1_green,
-                use_container_width=True,
+                width="stretch",
                 help=(
                     "Chuyển sang tab Thông số đầu vào và cuộn lên đầu trang"
                     if _is_p1_green

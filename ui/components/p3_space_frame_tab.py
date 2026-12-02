@@ -77,7 +77,25 @@ def render_space_frame_3d_tab(
     # KHỐI 1: SƠ ĐỒ TÍNH 3D, SƠ ĐỒ TRUYỀN TẢI 3D & BẢNG TỔ HỢP 3D
     # ==========================================================================
     with st.expander("⚙️ Sơ đồ tính Khung không gian 3D, Sơ đồ Truyền tải 3D & Bảng Tổ hợp 3D", expanded=True):
+        from utils.perf_cache import cached_plotly_figure, compute_info_sig
+
+        _sf_info_sig = compute_info_sig(info)
+        _sf_fp = {
+            "info": _sf_info_sig,
+            "n_nodes": len(sf_model.get("nodes") or []),
+            "n_mems": len(sf_model.get("members") or []),
+            "n_sols": len(sf_model.get("combo_solutions") or {}),
+            "beam_chk": round(
+                sum(abs(float(getattr(b, "M_mid_pos_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_left_neg_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_right_neg_kNm", 0.0) or 0.0)) for b in (getattr(res3d, "all_beams", None) or [])),
+                3,
+            )
+            if res3d is not None
+            else 0.0,
+            "rigid": bool(rigid_diaphragm),
+            "dark": bool(dark_bg_3d),
+        }
         if sf_model and sf_model.get("basic_load_cases"):
+            sf_top_box = st.container()
             blc_3d = sf_model["basic_load_cases"]
             lc_keys = list(blc_3d.keys())
             lc_labels = {k: str(v.get("label", k)) for k, v in blc_3d.items()}
@@ -93,26 +111,47 @@ def render_space_frame_3d_tab(
                 key=lc_state_key,
             )
 
-            col_g3, col_l3 = st.columns(2, gap="small")
-            with col_g3:
-                st.plotly_chart(
-                    plot_space_frame_geometry_3d(info, sf_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=460),
-                    use_container_width=True,
-                    key=f"p3_3d_geom_chart_{ver}",
-                    config=_PLOTLY_CFG,
-                )
-            with col_l3:
-                st.plotly_chart(
-                    plot_space_frame_load_3d(info, sf_model, load_case=sel_lc, dark_bg=dark_bg_3d, height=460),
-                    use_container_width=True,
-                    key=f"p3_3d_load_chart_{ver}",
-                    config=_PLOTLY_CFG,
-                )
+            fig_sf_geom = cached_plotly_figure(
+                "sf3d_geom",
+                _sf_fp,
+                lambda: plot_space_frame_geometry_3d(info, sf_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=460),
+            )
+            fig_sf_load = cached_plotly_figure(
+                "sf3d_load",
+                {**_sf_fp, "lc": sel_lc},
+                lambda: plot_space_frame_load_3d(info, sf_model, load_case=sel_lc, dark_bg=dark_bg_3d, height=460),
+            )
+            with sf_top_box:
+                col_g3, col_l3 = st.columns(2, gap="small")
+                with col_g3:
+                    st.plotly_chart(
+                        fig_sf_geom,
+                        width="stretch",
+                        key=f"p3_3d_geom_chart_{ver}",
+                        config=_PLOTLY_CFG,
+                    )
+                with col_l3:
+                    st.plotly_chart(
+                        fig_sf_load,
+                        width="stretch",
+                        key=f"p3_3d_load_chart_{ver}",
+                        config=_PLOTLY_CFG,
+                    )
         else:
-            pv_model = build_preview_space_frame_geometry(info, rigid_diaphragm=bool(rigid_diaphragm))
+            fig_sf_pv = cached_plotly_figure(
+                "sf3d_geom_preview",
+                {"info": _sf_info_sig, "rigid": bool(rigid_diaphragm), "dark": bool(dark_bg_3d)},
+                lambda: plot_space_frame_geometry_3d(
+                    info,
+                    build_preview_space_frame_geometry(info, rigid_diaphragm=bool(rigid_diaphragm)),
+                    dark_bg=dark_bg_3d,
+                    show_diaphragm=bool(rigid_diaphragm),
+                    height=440,
+                ),
+            )
             st.plotly_chart(
-                plot_space_frame_geometry_3d(info, pv_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=440),
-                use_container_width=True,
+                fig_sf_pv,
+                width="stretch",
                 key=f"p3_3d_geom_preview_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -143,7 +182,7 @@ def render_space_frame_3d_tab(
                         for r in combo_rows
                     ]
                 ),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         else:
@@ -159,7 +198,7 @@ def render_space_frame_3d_tab(
             ),
             type="primary",
             disabled=btn_3d_done,
-            use_container_width=True,
+            width="stretch",
             key=f"btn_p3_solve_3d_{ver}",
         ):
             on_solve_3d(bool(rigid_diaphragm))
@@ -264,7 +303,7 @@ def render_space_frame_3d_tab(
                                     for d in d_list
                                 ]
                             ),
-                            use_container_width=True,
+                            width="stretch",
                             hide_index=True,
                         )
 
@@ -316,7 +355,7 @@ def render_space_frame_3d_tab(
                     margin=dict(l=50, r=25, t=45, b=40),
                     legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
                 )
-                st.plotly_chart(fig3d, use_container_width=True, key=f"p3_3d_drift_fig_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig3d, width="stretch", key=f"p3_3d_drift_fig_{ver}", config=_PLOTLY_CFG)
 
     # ==========================================================================
     # KHỐI 2: 5 SUB-TAB KẾT QUẢ 3D (BIỂU ĐỒ M-Q-N-T 3D + CÁC BẢNG BAO)
@@ -344,6 +383,7 @@ def render_space_frame_3d_tab(
             scope_opts.extend([f"Khung Y — Trục {xl}" for xl in info.grid.x_labels])
             scope_opts.extend([f"Tầng: {s.name}" for s in info.stories])
 
+            sf_diag_box = st.container()
             d1, d2, d3 = st.columns([1.25, 1.35, 1.15])
             with d1:
                 c_key = f"p3_3d_diag_combo_{ver}"
@@ -364,20 +404,26 @@ def render_space_frame_3d_tab(
                     st.session_state[sc_key] = scope_opts[0]
                 sel_scope = st.selectbox("✍️ Lọc phạm vi hiển thị:", scope_opts, key=sc_key)
 
-            fig_diag_3d, top_rows = plot_space_frame_diagram_3d(
-                info=info,
-                sf_model=sf_model,
-                combo_code="BAO" if sel_combo.startswith("BAO") else sel_combo,
-                diagram_type=sel_dtype,
-                scope_filter=sel_scope,
-                dark_bg=dark_bg_3d,
-                height=540,
+            _combo_arg = "BAO" if sel_combo.startswith("BAO") else sel_combo
+            fig_diag_3d, top_rows = cached_plotly_figure(
+                "sf3d_diag",
+                {**_sf_fp, "combo": _combo_arg, "dtype": sel_dtype, "scope": sel_scope},
+                lambda: plot_space_frame_diagram_3d(
+                    info=info,
+                    sf_model=sf_model,
+                    combo_code=_combo_arg,
+                    diagram_type=sel_dtype,
+                    scope_filter=sel_scope,
+                    dark_bg=dark_bg_3d,
+                    height=540,
+                ),
             )
-            st.plotly_chart(fig_diag_3d, use_container_width=True, key=f"p3_3d_diag_chart_{ver}", config=_PLOTLY_CFG)
+            with sf_diag_box:
+                st.plotly_chart(fig_diag_3d, width="stretch", key=f"p3_3d_diag_chart_{ver}", config=_PLOTLY_CFG)
 
             if top_rows:
                 with st.expander(f"📋 Bảng trị số Nội lực {sel_dtype} theo tổ hợp đang chọn ({len(top_rows)} phần tử — sắp xếp giảm dần)", expanded=False):
-                    st.dataframe(pd.DataFrame(top_rows), use_container_width=True, hide_index=True)
+                    st.dataframe(pd.DataFrame(top_rows), width="stretch", hide_index=True)
 
     elif active_sub == sub_tabs[1]:
         f1, f2 = st.columns(2)
@@ -413,7 +459,7 @@ def render_space_frame_3d_tab(
             for b in res3d.all_beam_envelopes
             if b.beam_type in flt_bt and b.story_name in flt_st
         ]
-        st.dataframe(pd.DataFrame(rows_b), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows_b), width="stretch", hide_index=True)
 
     elif active_sub == sub_tabs[2]:
         flt_cst = st.multiselect(
@@ -440,7 +486,7 @@ def render_space_frame_3d_tab(
             for c in res3d.all_column_envelopes
             if c.story_name in flt_cst
         ]
-        st.dataframe(pd.DataFrame(rows_c), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows_c), width="stretch", hide_index=True)
 
     elif active_sub == sub_tabs[3]:
         rows_r = [
@@ -457,7 +503,7 @@ def render_space_frame_3d_tab(
             }
             for r in res3d.all_support_envelopes
         ]
-        st.dataframe(pd.DataFrame(rows_r), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows_r), width="stretch", hide_index=True)
 
     else:
         tie_envs = getattr(res3d, "all_tie_beam_envelopes", []) or []
@@ -482,7 +528,7 @@ def render_space_frame_3d_tab(
                         for b in tie_envs
                     ]
                 ),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         else:
@@ -509,6 +555,6 @@ def render_space_frame_3d_tab(
                         for c in neck_envs
                     ]
                 ),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )

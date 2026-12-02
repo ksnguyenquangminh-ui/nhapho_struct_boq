@@ -474,6 +474,16 @@ def export_report_to_pdf_bytes(
         except Exception as exc:
             logger.warning("Không dựng được hình dầm cho PDF: %s", exc)
 
+    _dk_pdf = getattr(results, "tie_beam_results", None) or []
+    if _dk_pdf:
+        _sub_r_pdf = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"plinth_label": "Đà kiềng"}
+        _dk0 = _dk_pdf[0]
+        pdf.add_paragraph(
+            f"3.2b. Hệ {_sub_r_pdf.get('plinth_label', 'Đà kiềng')} cốt ±0.000 ({len(_dk_pdf)} đoạn, điển hình {_dk0.get('beam_id', 'DK')} {_dk0.get('b_mm', 200)}×{_dk0.get('h_mm', 350)} mm): "
+            f"Gối {_dk0['top_left'].get('rebar_label', '')}, Nhịp {_dk0['bot_mid'].get('rebar_label', '')}, Đai {_dk0['shear'].get('label', '')}.",
+            bold=False,
+        )
+
     if results.column_results:
         col_rows = [
             [
@@ -499,6 +509,24 @@ def export_report_to_pdf_bytes(
             pdf.add_png_figure(c_png, f"Hình 4. Biểu đồ tương tác N–Mx & N–My cột bất lợi nhất ({worst_col.get('col_id', '')}).", max_h=380.0)
         except Exception as exc:
             logger.warning("Không dựng được biểu đồ N-M cột cho PDF: %s", exc)
+        _sc_pdf = [r for r in results.column_results if r.get("short_column_stair")]
+        if _sc_pdf:
+            pdf.add_paragraph(
+                f"Kiểm soát Cột ngắn chiếu nghỉ ({len(_sc_pdf)} đoạn: {', '.join(str(r.get('col_id', '')) for r in _sc_pdf[:8])}): "
+                "khuếch đại cắt 1.5·V & thắt đai dày a100 suốt chiều cao cột.",
+                bold=False,
+            )
+
+    _nk_pdf = getattr(results, "neck_column_results", None) or []
+    if _nk_pdf:
+        _sub_r_pdf_c = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM"}
+        _nk0 = max(_nk_pdf, key=lambda x: float(x.get("N_design_kN", 0.0) or 0.0))
+        pdf.add_paragraph(
+            f"3.3b. Hệ {_sub_r_pdf_c.get('col_label', 'Cổ móng')} ({_sub_r_pdf_c.get('code_prefix', 'CM')}-..., {len(_nk_pdf)} đoạn — bất lợi nhất {_nk0.get('col_id', '')} "
+            f"{_nk0.get('b_mm', 0)}×{_nk0.get('h_mm', 0)} mm, N_tt={float(_nk0.get('N_design_kN', 0.0)):.0f} kN): "
+            f"Thép dọc {_nk0.get('rebar_label', '')}, Đai {_nk0.get('stirrup_label', '')} → {_nk0.get('overall_status', 'ĐẠT')}.",
+            bold=False,
+        )
 
     if results.foundation_results:
         fnd_rows = []
@@ -575,7 +603,7 @@ def export_report_to_pdf_bytes(
                 ("Bê tông kết cấu", f"{float(kpi.get('total_concrete_gross_m3', kpi.get('total_struct_concrete_m3', 0.0))):.2f} m³", f"BT lót: {float(kpi.get('total_lean_concrete_m3', 0.0)):.2f} m³"),
                 ("Ván khuôn kết cấu", f"{float(kpi.get('total_formwork_gross_m2', kpi.get('total_formwork_m2', 0.0))):.1f} m²", "Đồng bộ lỗ thang, móng & hầm"),
                 ("Tổng thép đặt hàng", f"{float(kpi.get('total_rebar_gross_kg', 0.0)):,.1f} kg", f"Hàm lượng: {float(kpi.get('rebar_kg_per_m2', kpi.get('rebar_per_m2_floor_kg', 0.0))):.1f} kg/m²"),
-                ("Đào đắp nền móng", f"{float(kpi.get('total_excavation_m3', 0.0)):.1f} m³", "Hố móng & rãnh đà kiềng"),
+                ("Đào đắp nền móng", f"{float(kpi.get('total_excavation_m3', 0.0)):.1f} m³", "Hố đào hầm, móng & đà kiềng" if (getattr(info, "basement", None) is not None and info.basement.enabled) else "Hố móng & rãnh đà kiềng"),
             ]
         )
 

@@ -105,13 +105,12 @@ def render_scroll_to_top_if_needed(with_anchor: bool = True) -> None:
     if not st.session_state.pop("_need_scroll_top", False):
         return
     nonce = int(st.session_state.get("_scroll_top_nonce", 0))
-    import streamlit.components.v1 as components
-
-    components.html(
+    st.iframe(
         f"""<!-- nhapho-scroll-top:{nonce} -->
 <script>
 (function() {{
   var _nonce = {nonce};
+  try{{var _fe=window.frameElement;if(_fe){{_fe.style.height='0px';_fe.style.width='0px';_fe.style.border='0';var _bx=_fe.closest('[data-testid="stElementContainer"]')||_fe.parentElement;if(_bx){{_bx.style.height='0px';_bx.style.minHeight='0px';_bx.style.margin='0';_bx.style.padding='0';_bx.style.overflow='hidden';}}}}}}catch(_e){{}}
   var userInteracted = false;
   var win = window.parent || window;
   var doc = win.document || document;
@@ -176,8 +175,8 @@ def render_scroll_to_top_if_needed(with_anchor: bool = True) -> None:
   setTimeout(function() {{ scrollTopNow(false); }}, 600);
 }})();
 </script>""",
-        height=0,
-        width=0,
+        height=1,
+        width=1,
     )
 
 
@@ -188,7 +187,6 @@ def inject_click_to_activate_charts() -> None:
     - Rê chuột ngang qua hoặc lăn chuột cuộn trang KHÔNG kích hoạt khung nhìn, KHÔNG bật toolbar/tooltip.
     - Chỉ mở khóa khi nhấn CHUỘT TRÁI hoặc DOUBLE CLICK vào khung; click ngoài hoặc nhấn Esc để khóa lại.
     """
-    import streamlit.components.v1 as components
 
     run_id = int(st.session_state.get("_render_run_id", 0))
     html_code = (
@@ -409,11 +407,12 @@ def inject_click_to_activate_charts() -> None:
       if (win.__nhaphoScanViewGuardV3) win.__nhaphoScanViewGuardV3();
     }, 350);
   }
+  try{var _fe=window.frameElement;if(_fe){_fe.style.height='0px';_fe.style.width='0px';_fe.style.border='0';var _bx=_fe.closest('[data-testid="stElementContainer"]')||_fe.parentElement;if(_bx){_bx.style.height='0px';_bx.style.minHeight='0px';_bx.style.margin='0';_bx.style.padding='0';_bx.style.overflow='hidden';}}}catch(_e){}
   scanAllTargets();
 })();
 </script>"""
     )
-    components.html(html_code, height=0, width=0)
+    st.iframe(html_code, height=1, width=1)
 
 
 def _set_nav_step(target_step: str) -> None:
@@ -667,7 +666,7 @@ def render_step_nav_top(selected_step: str) -> None:
                 f"{icon} {step_short}",
                 key=f"top_nav_step_{idx}",
                 disabled=not is_unlocked,
-                use_container_width=True,
+                width="stretch",
                 help=help_txt,
                 on_click=_set_nav_step,
                 args=(step_full,),
@@ -773,7 +772,7 @@ def render_sidebar() -> str:
                 key=f"sb_nav_step_{sb_idx}",
                 type="primary" if is_cur else "secondary",
                 disabled=not is_unlocked,
-                use_container_width=True,
+                width="stretch",
                 help=sb_help,
                 on_click=_set_nav_step,
                 args=(step_full,),
@@ -839,13 +838,13 @@ def render_sidebar() -> str:
                     data=proj_bytes,
                     file_name=dl_fname,
                     mime="application/json",
-                    use_container_width=True,
+                    width="stretch",
                     type="primary",
                     help="Tải file dự án (.json) trực tiếp về máy của bạn — riêng tư, không lưu chung trên máy chủ.",
                     key="sb_cloud_dl_json",
                 )
             with col2:
-                if st.button("🆕 Tạo mới", use_container_width=True, key="sb_new_proj_cloud"):
+                if st.button("🆕 Tạo mới", width="stretch", key="sb_new_proj_cloud"):
                     _apply_loaded_project(ProjectInfo(), BuildingGeometry(), ProjectResults(), "Dự án mới mặc định")
                     st.rerun()
 
@@ -856,7 +855,7 @@ def render_sidebar() -> str:
                 help="Chọn file .json đã tải xuống trước đó để tiếp tục thiết kế.",
             )
             if up_file is not None:
-                if st.button("📥 Nạp file vừa chọn", use_container_width=True, type="primary", key=f"sb_cloud_load_btn_{up_rev}"):
+                if st.button("📥 Nạp file vừa chọn", width="stretch", type="primary", key=f"sb_cloud_load_btn_{up_rev}"):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_with_meta(up_file.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1
@@ -871,7 +870,7 @@ def render_sidebar() -> str:
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
                 chosen_name = st.selectbox("📋 Dự án mẫu (chỉ đọc):", list(file_map.keys()), key="sb_tpl_sel")
-                if st.button("Mở dự án mẫu", use_container_width=True, key="sb_tpl_load_btn"):
+                if st.button("Mở dự án mẫu", width="stretch", key="sb_tpl_load_btn"):
                     try:
                         loaded_info, geom, res = load_project(file_map[chosen_name])
                         _apply_loaded_project(loaded_info, geom, res, chosen_name)
@@ -882,7 +881,7 @@ def render_sidebar() -> str:
             st.caption("🔒 **Chế độ Web riêng tư:** File dự án lưu/mở trực tiếp trên máy bạn, không chia sẻ chung với người dùng khác.")
         else:
             with col1:
-                if st.button("Lưu dự án", use_container_width=True, type="primary"):
+                if st.button("Lưu dự án", width="stretch", type="primary"):
                     saved_path = save_project(
                         st.session_state.project_info,
                         st.session_state.geometry,
@@ -891,7 +890,7 @@ def render_sidebar() -> str:
                     st.success(f"Đã lưu: {saved_path.name}")
 
             with col2:
-                if st.button("Tạo mới", use_container_width=True):
+                if st.button("Tạo mới", width="stretch"):
                     _apply_loaded_project(ProjectInfo(), BuildingGeometry(), ProjectResults(), "Dự án mới mặc định")
                     st.rerun()
 
@@ -899,7 +898,7 @@ def render_sidebar() -> str:
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
                 chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()))
-                if st.button("Tải dự án", use_container_width=True):
+                if st.button("Tải dự án", width="stretch"):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_file_with_meta(file_map[chosen_name])
                         if _pmeta.get("migrated") or _pmeta.get("is_future_version"):
@@ -917,7 +916,7 @@ def render_sidebar() -> str:
                     data=proj_bytes,
                     file_name=dl_fname,
                     mime="application/json",
-                    use_container_width=True,
+                    width="stretch",
                     key="sb_local_dl_json",
                 )
                 up_local = st.file_uploader(
@@ -925,7 +924,7 @@ def render_sidebar() -> str:
                     type=["json"],
                     key=f"sb_local_up_json_{up_rev}",
                 )
-                if up_local is not None and st.button("📥 Nạp file .json", use_container_width=True, key=f"sb_local_load_btn_{up_rev}"):
+                if up_local is not None and st.button("📥 Nạp file .json", width="stretch", key=f"sb_local_load_btn_{up_rev}"):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_with_meta(up_local.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1

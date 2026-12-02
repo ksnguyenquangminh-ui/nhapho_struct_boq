@@ -136,7 +136,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 f"{_s_pref}{_sub_icons[_sid]}",
                 key=f"p1_seq_sub_{_sid}_{ver}",
                 disabled=not _s_unl,
-                use_container_width=True,
+                width="stretch",
                 help=(
                     f"Mở mục {_sub_icons[_sid]}"
                     if _s_unl
@@ -260,7 +260,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             bc_a, bc_b = st.columns(2, gap="small")
             with bc_a:
-                if src_idx is not None and st.button("📋", help="Chép cấu kiện từ tầng đã chọn sang tầng này", use_container_width=True, key=f"btn_copy_{active_sub_id}_{ver}_{raw_tab_sel}"):
+                if src_idx is not None and st.button("📋", help="Chép cấu kiện từ tầng đã chọn sang tầng này", width="stretch", key=f"btn_copy_{active_sub_id}_{ver}_{raw_tab_sel}"):
                     if active_sub_id == "slab" and is_ground_floor_slab:
                         # Chép từ tầng trên (0..N-1) xuống Sàn Tầng 1
                         gcfg = get_or_sync_ground_slab(info)
@@ -324,7 +324,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     st.session_state.layout_rev = lrev + 1
                     st.rerun()
             with bc_b:
-                if st.button("🔄", help="Khôi phục mẫu chuẩn cho tầng này", use_container_width=True, key=f"btn_reset_{active_sub_id}_{ver}_{raw_tab_sel}"):
+                if st.button("🔄", help="Khôi phục mẫu chuẩn cho tầng này", width="stretch", key=f"btn_reset_{active_sub_id}_{ver}_{raw_tab_sel}"):
                     if active_sub_id == "slab" and is_ground_floor_slab:
                         gcfg = get_or_sync_ground_slab(info)
                         for kb in list(gcfg["bay_modes"].keys()):
@@ -363,7 +363,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 _pop = getattr(st, "popover", None)
                 if _pop is not None:
-                    with _pop("📖", help="Thuyết minh chọn hệ số lệch tâm sơ bộ cột k (TCVN 5574 & 9386)", use_container_width=True):
+                    with _pop("📖", help="Thuyết minh chọn hệ số lệch tâm sơ bộ cột k (TCVN 5574 & 9386)", width="stretch"):
                         _render_k_factor_guide_body(k_ecc)
     else:
         sel_s_idx = 0
@@ -484,14 +484,14 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}")
                     with gb3:
                         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if st.button("⚡ Gán dầm tầng này", use_container_width=True, key=f"qb_ap_{ver}_{sel_s_idx}"):
+                        if st.button("⚡ Gán dầm tầng này", width="stretch", key=f"qb_ap_{ver}_{sel_s_idx}"):
                             for el in story_beam_els:
                                 draft[el.uid] = (int(qb_b), int(qb_h))
                             st.session_state.prelim_reset_rev += 1
                             st.rerun()
                     with gb4:
                         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if st.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qb_rs_{ver}_{sel_s_idx}"):
+                        if st.button("🔄 Về đề xuất tầng", width="stretch", key=f"qb_rs_{ver}_{sel_s_idx}"):
                             for el in story_beam_els:
                                 draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
                             st.session_state.prelim_reset_rev += 1
@@ -519,7 +519,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
                 edited_beams = st.data_editor(
                     pd.DataFrame(rows_bm),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                     disabled=["🤖 ID", "🤖 L(m)", "🤖 Đề xuất", "🤖 Đ/C"],
                     column_config={
@@ -570,7 +570,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         sb_h = sz2.selectbox("h phụ", [250, 300, 350, 400], index=1, key=f"sb_h_{ver}_{sel_s_idx}")
                     a_dp1, a_dp2 = st.columns(2, gap="small")
                     with a_dp1:
-                        if st.button("➕ Thêm Dầm phụ", type="primary", use_container_width=True, key=f"btn_add_dp_{ver}_{sel_s_idx}"):
+                        if st.button("➕ Thêm Dầm phụ", type="primary", width="stretch", key=f"btn_add_dp_{ver}_{sel_s_idx}"):
                             xs, ys = info.grid.x_coords_m, info.grid.y_coords_m
                             if sb_dir == "X":
                                 x1, y1, x2, y2 = xs[b_ix], round(ys[b_iy] + sb_offset, 3), xs[b_ix + 1], round(ys[b_iy] + sb_offset, 3)
@@ -593,7 +593,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             st.rerun()
                     sec_list = [b for b in story.beams if b.is_secondary]
                     with a_dp2:
-                        if sec_list and st.button("🗑️ Xóa dầm phụ gần nhất", use_container_width=True, key=f"btn_del_dp_{ver}_{sel_s_idx}"):
+                        if sec_list and st.button("🗑️ Xóa dầm phụ gần nhất", width="stretch", key=f"btn_del_dp_{ver}_{sel_s_idx}"):
                             last_id = sec_list[-1].beam_id
                             story.beams = [b for b in story.beams if b.beam_id != last_id]
                             info.ensure_story_layouts()
@@ -615,13 +615,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
                     qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}")
                     qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if qs2.button("⚡ Gán sàn tầng này", use_container_width=True, key=f"qs_ap_{ver}_{sel_s_idx}"):
+                    if qs2.button("⚡ Gán sàn tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}"):
                         for el in story_slab_els:
                             draft[el.uid] = (0, int(qs_h))
                         st.session_state.prelim_reset_rev += 1
                         st.rerun()
                     qs3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if qs3.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qs_rs_{ver}_{sel_s_idx}"):
+                    if qs3.button("🔄 Về đề xuất tầng", width="stretch", key=f"qs_rs_{ver}_{sel_s_idx}"):
                         for el in story_slab_els:
                             draft[el.uid] = (0, int(el.rec_h_mm))
                         st.session_state.prelim_reset_rev += 1
@@ -693,7 +693,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
                 edited_bays = st.data_editor(
                     pd.DataFrame(bay_rows),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                     disabled=["🤖 Mã ô", "🤖 Trục / KT", "🤖 Đề xuất", "🤖 Đ/C"],
                     column_config={
@@ -759,13 +759,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{col_sel_idx}")
                         qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{col_sel_idx}")
                         qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if qc3.button("⚡ Gán cột tầng này", use_container_width=True, key=f"qc_ap_{ver}_{col_sel_idx}"):
+                        if qc3.button("⚡ Gán cột tầng này", width="stretch", key=f"qc_ap_{ver}_{col_sel_idx}"):
                             for _, el_c in col_el_list:
                                 draft[el_c.uid] = (int(qc_b), int(qc_h))
                             st.session_state.prelim_reset_rev += 1
                             st.rerun()
                         qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                        if qc4.button("🔄 Về đề xuất tầng", use_container_width=True, key=f"qc_rs_{ver}_{col_sel_idx}"):
+                        if qc4.button("🔄 Về đề xuất tầng", width="stretch", key=f"qc_rs_{ver}_{col_sel_idx}"):
                             for _, el_c in col_el_list:
                                 draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
                             st.session_state.prelim_reset_rev += 1
@@ -773,7 +773,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
 
                     edited_cols = st.data_editor(
                         pd.DataFrame(col_rows),
-                        use_container_width=True,
+                        width="stretch",
                         hide_index=True,
                         disabled=["🤖 Cột", "🤖 Trục", "🤖 Loại / Tải", "🤖 Đề xuất", "🤖 Đ/C"],
                         column_config={
@@ -829,7 +829,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         with pc_c8:
                             new_trib = float(st.number_input("✍️ S sàn truyền tải/tầng (m²)", 2.0, 40.0, 12.0, 1.0, key=f"pc_new_tr_{ver}"))
 
-                        if st.button("➕ Thêm Cột cấy trên Dầm chuyển", use_container_width=True, key=f"pc_btn_add_{ver}"):
+                        if st.button("➕ Thêm Cột cấy trên Dầm chuyển", width="stretch", key=f"pc_btn_add_{ver}"):
                             next_no = len(pcs) + 1
                             pcs.append(
                                 PlantedColumnConfig(
@@ -863,7 +863,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                             f"P_tt ≈ **{pl['total_des_kN']} kN**"
                                         )
                                 with r_r:
-                                    if st.button("🗑️ Xóa", key=f"pc_del_{ver}_{idx_pc}", use_container_width=True):
+                                    if st.button("🗑️ Xóa", key=f"pc_del_{ver}_{idx_pc}", width="stretch"):
                                         pcs.pop(idx_pc)
                                         _invalidate_prelim_cache()
                                         invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
@@ -1118,7 +1118,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             }
                         )
                     if _sub_rows:
-                        st.dataframe(pd.DataFrame(_sub_rows), use_container_width=True, hide_index=True)
+                        st.dataframe(pd.DataFrame(_sub_rows), width="stretch", hide_index=True)
                         _sup_cnt = len(_resolved_sub.suppressed_plinth_beams)
                         _sup_note = (
                             f" • Đã tự khử trùng {_sup_cnt} đoạn ĐK do H_cổ = 0."
@@ -1188,7 +1188,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             "🧊 Xác nhận vẽ mô hình 3D",
                             key=f"btn_confirm_render_3d_{ver}",
                             type="primary",
-                            use_container_width=True,
+                            width="stretch",
                             on_click=_enable_ov_3d,
                         )
                 else:
@@ -1199,7 +1199,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         st.button(
                             "🙈 Ẩn mô hình 3D",
                             key=f"btn_hide_render_3d_{ver}",
-                            use_container_width=True,
+                            width="stretch",
                             on_click=_disable_ov_3d,
                         )
                     render_building_3d_inline(
@@ -1304,7 +1304,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{col_sel_idx if active_sub_id == 'col' else sel_s_idx}"
                 st.plotly_chart(
                     fig_layered,
-                    use_container_width=True,
+                    width="stretch",
                     key=_plan_chart_key,
                     config=_PLOTLY_CFG,
                 )
@@ -1451,7 +1451,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             st.button(
                 "◀ Quay lại: 5. Phần ngầm",
                 key=f"ov_back_sub_{ver}",
-                use_container_width=True,
+                width="stretch",
                 on_click=_cb_ov_back_sub,
             )
         with _ov_c2:
@@ -1464,7 +1464,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 if is_fully_applied
                 else f"● Áp dụng toàn bộ {len(all_detailed)} cấu kiện"
             )
-            if st.button(apply_btn_label, use_container_width=True, key=f"nhapho_prelim_apply_v2_{ver}"):
+            if st.button(apply_btn_label, width="stretch", key=f"nhapho_prelim_apply_v2_{ver}"):
                 if is_fully_applied:
                     st.session_state.prelim_flash_msg = "✅ Toàn bộ cấu kiện đã được áp dụng và đang đồng bộ (chưa có thay đổi mới)."
                     st.rerun()
@@ -1504,7 +1504,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 "Tiếp tục: 2. Tải trọng ▶" if is_fully_applied else "🔒 Tiếp tục: 2. Tải trọng",
                 key=f"ov_next_step2_{ver}",
                 disabled=not is_fully_applied,
-                use_container_width=True,
+                width="stretch",
                 help=(
                     "Chuyển sang Bước 2: Tải trọng và cuộn lên đầu trang"
                     if is_fully_applied
@@ -1532,7 +1532,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                         height=400,
                                         dark_bg=plan_dark_bg,
                                     ),
-                                    use_container_width=True,
+                                    width="stretch",
                                     key=f"framing_all_{ver}_{idx_s}",
                                     config=_PLOTLY_CFG,
                                 )

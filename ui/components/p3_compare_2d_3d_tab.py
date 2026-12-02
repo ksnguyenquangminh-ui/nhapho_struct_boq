@@ -50,7 +50,7 @@ def render_compare_2d_3d_tab(
         if st.button(
             "⚡ Giải song song đồng bộ cả 2D & 3D để so sánh ngay",
             type="primary",
-            use_container_width=True,
+            width="stretch",
             key=f"btn_p3_solve_both_cmp_{ver}",
         ):
             on_solve_both()
@@ -84,7 +84,7 @@ def render_compare_2d_3d_tab(
             if st.button(
                 f"✅ Áp dụng khuyến nghị: Chọn nguồn nội lực Khung {'không gian (3D)' if comp.recommended_mode == '3D' else 'phẳng (2D)'} cho Bước 4–5–6",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
                 key=f"btn_p3_apply_rec_{ver}",
             ):
                 on_select_mode(comp.recommended_mode)
@@ -96,7 +96,7 @@ def render_compare_2d_3d_tab(
 
     st.subheader("📊 Bảng KPI Tổng quan — Sai lệch định lượng 3D so với 2D")
     df_kpi = pd.DataFrame(comp.kpi_rows)
-    st.dataframe(df_kpi, use_container_width=True, hide_index=True)
+    st.dataframe(df_kpi, width="stretch", hide_index=True)
 
     chart_labels = [
         "Δx đỉnh",
@@ -128,7 +128,7 @@ def render_compare_2d_3d_tab(
             height=300,
             margin=dict(l=45, r=20, t=45, b=35),
         )
-        st.plotly_chart(fig_cmp, use_container_width=True, key=f"p3_cmp_pct_bar_{ver}", config=_PLOTLY_CFG)
+        st.plotly_chart(fig_cmp, width="stretch", key=f"p3_cmp_pct_bar_{ver}", config=_PLOTLY_CFG)
 
     st.subheader("🔎 Ghi chú Giải thích Kỹ thuật các vị trí Nội lực & Chuyển vị sai khác")
     for note in comp.notes:
@@ -170,7 +170,7 @@ def render_compare_2d_3d_tab(
                 key=f"p3_cmp_bm_tp_{ver}",
             )
         rows = [r for r in comp.beam_rows if r["Tầng"] in flt_t and r["Loại"] in flt_l]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     elif sel_cmp == cmp_sub_tabs[1]:
         flt_ct = st.multiselect(
@@ -180,7 +180,7 @@ def render_compare_2d_3d_tab(
             key=f"p3_cmp_col_st_{ver}",
         )
         rows = [r for r in comp.column_rows if r["Tầng"] in flt_ct]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     else:
-        st.dataframe(pd.DataFrame(comp.support_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(comp.support_rows), width="stretch", hide_index=True)

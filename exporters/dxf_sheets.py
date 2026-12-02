@@ -138,7 +138,9 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
     else:
         dk_rebar_note = f"THEP DOC: {dk_cnt}D{dk_d} | DAI D8a150"
 
-    _s1_note = "SAN TANG 1: NEN BTCT CAU TAO (1 LOP D8a200)"
+    _sub_r_gtb = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"is_basement": False}
+    _is_bm_gtb = bool(_sub_r_gtb.get("is_basement", False))
+    _s1_note = "SAN NAP HAM +-0.000: SAN BTCT CHIU LUC (2 LOP D10a150)" if _is_bm_gtb else "SAN TANG 1: NEN BTCT CAU TAO (1 LOP D8a200)"
     try:
         from core.boq.concrete_boq import get_ground_slab_boq_details
 
@@ -146,11 +148,20 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
         if not _gs_dxf.get("has_ground_slab"):
             _s1_note = "SAN TANG 1: KHONG BO TRI SAN BTCT"
         elif _gs_dxf.get("is_structural"):
-            _s1_note = "SAN TANG 1: SAN CHIU LUC TREN DA KIENG (2 LOP D10a150)"
+            _s1_note = (
+                "SAN NAP HAM +-0.000: SAN BTCT CHIU LUC (2 LOP D10a150)"
+                if _is_bm_gtb
+                else "SAN TANG 1: SAN CHIU LUC TREN DA KIENG (2 LOP D10a150)"
+            )
     except Exception as exc:
         logger.warning("Không thể đồng bộ ghi chú Sàn Tầng 1 trên mặt bằng đà kiềng DXF: %s", exc)
 
-    _add_label(msp, f"1B. MAT BANG TANG 1 - HE GIANG MONG / DA KIENG +-0.000 ({dk_b}x{dk_h})", 0.5 * (ox + max_x), oy - 1150.0, height=180.0, layer="TITLE")
+    _gtb_title = (
+        f"1B. MAT BANG COT +-0.000 - HE DAM NAP HAM / DA KIENG ({dk_b}x{dk_h})"
+        if _is_bm_gtb
+        else f"1B. MAT BANG TANG 1 - HE GIANG MONG / DA KIENG +-0.000 ({dk_b}x{dk_h})"
+    )
+    _add_label(msp, _gtb_title, 0.5 * (ox + max_x), oy - 1150.0, height=180.0, layer="TITLE")
     _add_label(msp, f"{dk_rebar_note} | {_s1_note}", 0.5 * (ox + max_x), oy - 1450.0, height=110.0, layer="TEXT")
     return max_x + ext + 1200.0, oy - 1700.0
 
@@ -300,8 +311,20 @@ def _draw_general_notes_dxf(msp, ox: float, oy: float, info: ProjectInfo) -> flo
         "4. VI TRI NOI THEP DAM: Thep tren noi o giua nhip (L/2); thep duoi noi o vung goi (<= L/4). Cot noi ngoai vung khop deo H/6.",
         "5. COT DAI: Be moc 135 do (dai >= 10d va >= 75mm), tang cuong dai day a100 tai vung goi L/4 dam, H/6 dau cot va trong nut khung.",
         "6. DON VI KICH THUOC TREN BAN VE LA MILIMET (mm), CAO DO LA MET (m). KIEM TRA DOI CHIEU BAN VE KIEN TRUC TRUOC KHI THI CONG.",
-        "7. PHAM VI AP DUNG: MO HINH KHUNG PHANG 2D X-Y CHO NHA PHO < 7 TANG; KIEM TRA GIANG MONG LECH TAM RANH DAT TAI COT BIEN.",
+        "7. MO HINH PHAN TICH: HO TRO KHUNG PHANG 2D X-Y VA KHUNG KHONG GIAN 3D (SAN CUNG RIGID DIAPHRAGM); KIEM TRA LECH TAM RANH DAT.",
     ]
+    if getattr(info, "basement", None) is not None and info.basement.enabled:
+        notes.append(
+            f"8. TANG HAM / BAN HAM: BE TONG CHONG THAM >= W8, DAT BANG CAN NUOC PVC TAI MACH NGUNG VACH-DAY; SAN NAP HAM +-0.000 CHIU LUC."
+        )
+    if getattr(info, "stairwell", None) is not None and info.stairwell.enabled:
+        notes.append(
+            "9. COT NGAN CHIEU NGHI CAU THANG: THAT DAI DAY a100 SUOT CHIEU CAO THAN COT BIEN OM DAM CHIEU NGHI (KHUYNH DAI CAT 1.5V)."
+        )
+    if getattr(info, "elevator", None) is not None and info.elevator.enabled and str(getattr(info.elevator, "shaft_type", "") or "") == "vach_btct":
+        notes.append(
+            "10. LOI VACH THANG MAY BTCT: THI CONG DONG BO TOAN KHOI VOI HE DAM-SAN; DAM BAO NEO THEP VACH VAO HO PIT & DAM DINH."
+        )
     w_box = 7800.0
     rh = 240.0
     h_box = rh * len(notes) + 220.0
@@ -504,7 +527,15 @@ def _draw_title_block_dxf(
     p_fmt = str(paper_size or 'A3').upper()
     rows_tb = [
         ("CONG TY TNHH THIET KE VA THI CONG XAY DUNG NGUYEN GIA", "TITLE", 170.0),
-        (f"CONG TRINH: {info.project_name.upper()} ({info.num_stories} TANG, H={info.total_height_m:.2f}M, CO MONG={float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f}M - {grade})", "TITLE", 136.0),
+        (
+            (
+                f"CONG TRINH: {_cad_text(info.project_name).upper()} ({info.num_stories} TANG + {_cad_text(info.get_sub_column_role_labels()['mode_label']).upper()}, H={info.total_height_m:.2f}M, H_HAM={float(info.get_sub_column_role_labels()['height_m']):.2f}M - {_cad_text(grade)})"
+                if (hasattr(info, "get_sub_column_role_labels") and info.get_sub_column_role_labels().get("is_basement"))
+                else f"CONG TRINH: {_cad_text(info.project_name).upper()} ({info.num_stories} TANG, H={info.total_height_m:.2f}M, CO MONG={float(getattr(info.soil, 'foundation_neck_height_m', 1.0) or 0.0):.2f}M - {_cad_text(grade)})"
+            ),
+            "TITLE",
+            136.0,
+        ),
         (f"DIA DIEM: {info.location} | CHU DAU TU: {info.client_name or '-'}", "TEXT", 122.0),
         (f"VAT LIEU: BT {info.materials.concrete_grade} | THEP CHINH {info.materials.main_rebar_grade} | SAN {info.materials.slab_rebar_grade} | DAI {info.materials.stirrup_rebar_grade}", "TEXT", 116.0),
         (f"KY SU TK: {info.engineer_name or '-'} | BAN VE: {sheet_code} ({sheet_title}) | KHO {p_fmt} TL {scale_label} | NGAY: {datetime.now().strftime('%d/%m/%Y')}", "TEXT", 114.0),
@@ -606,11 +637,18 @@ def _build_basement_sheet_dxf_bytes(
     msp.add_line((x_out0 + cov, y_bot_slab + cov), (x_out1 - cov, y_bot_slab + cov), dxfattribs={"layer": "REBAR"})
     msp.add_line((x_out0 + cov, y_flr - cov), (x_out1 - cov, y_flr - cov), dxfattribs={"layer": "REBAR"})
 
+    above_mm = max(0.0, ch_mm - bur_mm)
     msp.add_line((x_out0 - 1600.0, y_ground), (x_out0, y_ground), dxfattribs={"layer": "GRID"})
     msp.add_line((x_out1, y_ground), (x_out1 + 1600.0, y_ground), dxfattribs={"layer": "GRID"})
-    _add_level_symbol_dxf(msp, x_out0 - 1100.0, y_ground, "MDTN +-0.000")
-    _add_level_symbol_dxf(msp, x_in0 + 500.0, y_flr, f"SAN HAM -{bur_mm / 1000.0:.2f}M")
-    _add_level_symbol_dxf(msp, x_in0 + 500.0, y_bot_slab, f"DAY HAM -{(bur_mm + tb_mm) / 1000.0:.2f}M")
+    if above_mm > 50.0:
+        _add_level_symbol_dxf(msp, x_in0 + 500.0, y_top, "SAN NAP HAM +-0.000")
+        _add_level_symbol_dxf(msp, x_out0 - 1100.0, y_ground, f"MDTN -{above_mm / 1000.0:.2f}M")
+        _add_level_symbol_dxf(msp, x_in0 + 500.0, y_flr, f"SAN HAM -{ch_mm / 1000.0:.2f}M")
+        _add_level_symbol_dxf(msp, x_in0 + 500.0, y_bot_slab, f"DAY HAM -{(ch_mm + tb_mm) / 1000.0:.2f}M")
+    else:
+        _add_level_symbol_dxf(msp, x_out0 - 1100.0, y_ground, "MDTN / NAP HAM +-0.000")
+        _add_level_symbol_dxf(msp, x_in0 + 500.0, y_flr, f"SAN HAM -{bur_mm / 1000.0:.2f}M")
+        _add_level_symbol_dxf(msp, x_in0 + 500.0, y_bot_slab, f"DAY HAM -{(bur_mm + tb_mm) / 1000.0:.2f}M")
     if y_water > y_bot_slab - 600.0:
         msp.add_line((x_out0 - 1400.0, y_water), (x_out0, y_water), dxfattribs={"layer": "STAIR"})
         _add_label(msp, f"MNN -{zw_mm / 1000.0:.2f}M", x_out0 - 750.0, y_water + 130.0, height=105.0, layer="STAIR")
@@ -642,12 +680,18 @@ def _build_basement_sheet_dxf_bytes(
         height=180.0,
         layer="TITLE",
     )
+    _ch_rows_dxf = [x for x in (getattr(results, "neck_column_results", None) or []) if str(x.get("col_id", "")).startswith("CH-")]
+    _ch_note_dxf = (
+        f" | COT HAM ({len(_ch_rows_dxf)} COT): {_ch_rows_dxf[0]['col_id']} {_ch_rows_dxf[0].get('b_mm', '')}x{_ch_rows_dxf[0].get('h_mm', '')} {_cad_text(_ch_rows_dxf[0].get('rebar_label', ''))}"
+        if _ch_rows_dxf
+        else ""
+    )
     _add_label(
         msp,
         _cad_text(
             f"BT {info.materials.concrete_grade}/W8 | DAY NOI K_dn={bm_res['buoyancy_sf']}/1.15 | "
             f"NUT VACH a_crc={bm_res['wall_crack_a_crc_mm']:.3f}/0.20MM | NUT DAY a_crc={bm_res['slab_crack_a_crc_mm']:.3f}/0.20MM | "
-            f"KET LUAN: {bm_res['overall_status']}"
+            f"KET LUAN: {bm_res['overall_status']}{_ch_note_dxf}"
         ),
         0.5 * (x_out0 + x_out1),
         y_top + 460.0,

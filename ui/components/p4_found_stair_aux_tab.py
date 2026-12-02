@@ -198,7 +198,7 @@ def _render_foundation_subtab() -> None:
             row["🤖 Nguồn thép"] = r.get("rebar_source", "🤖 Mặc định")
             row["🤖 Kết luận"] = r["overall_status"]
             rows.append(row)
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
         f_opts = [f"{r['foundation_id']} — Trục {r['axis_id']} (N_tt={r['N_design_kN']} kN)" for r in results.foundation_results]
         sel_fi = st.selectbox(
@@ -231,7 +231,7 @@ def _render_foundation_subtab() -> None:
                     fnd_rows.append({"Hạng mục": "Đai hông & Râu cọc", "Bố trí": f"{fr_cur['side_hoop_label']} • {fr_cur['pile_dowel_label']}"})
                 else:
                     fnd_rows.insert(0, {"Hạng mục": "Áp lực đáy p / R", "Bố trí": f"{fr_cur['p_base_std_kPa']} / {fr_cur['R0_allow_kPa']} kPa"})
-                st.dataframe(pd.DataFrame(fnd_rows), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(fnd_rows), width="stretch", hide_index=True)
                 st.caption(
                     f"Nguồn: **{fr_cur.get('rebar_source', '🤖 Mặc định')}** • "
                     f"Kết luận: **{fr_cur['overall_status']}**"
@@ -247,9 +247,9 @@ def _render_foundation_subtab() -> None:
             )
             fp1, fp2 = st.columns(2, gap="small")
             with fp1:
-                st.plotly_chart(fig_fp, use_container_width=True, key=f"p4_fnd_plan_2d_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_fp, width="stretch", key=f"p4_fnd_plan_2d_{ver}", config=_PLOTLY_CFG)
             with fp2:
-                st.plotly_chart(fig_fs, use_container_width=True, key=f"p4_fnd_sec_2d_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_fs, width="stretch", key=f"p4_fnd_sec_2d_{ver}", config=_PLOTLY_CFG)
 
         with st.expander("📝 Thuyết minh tính toán chi tiết Móng", expanded=True):
             st.markdown(build_foundation_calc_memo(info, results.foundation_results[sel_fi]))
@@ -302,8 +302,9 @@ def _render_foundation_subtab() -> None:
                 for x in _dk_fnd_list
             ]
         )
-        st.dataframe(df_dk_fnd, use_container_width=True, hide_index=True)
+        st.dataframe(df_dk_fnd, width="stretch", hide_index=True)
 
+        dk_draw_box = st.container()
         sel_dk_i = st.selectbox(
             "✍️ Chọn đoạn Giằng móng / Đà kiềng để xem bản vẽ cốt thép chi tiết 2D:",
             range(len(_dk_fnd_list)),
@@ -311,11 +312,16 @@ def _render_foundation_subtab() -> None:
             key=f"p4_fnd_dk_sel_{ver}",
         )
         sel_dk = _dk_fnd_list[sel_dk_i]
-        fig_dk_el = plot_beam_longitudinal_2d(
-            sel_dk,
-            dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+        from utils.perf_cache import cached_plotly_figure
+
+        _dk_dark = bool(st.session_state.get("plan_dark_bg", False))
+        fig_dk_el = cached_plotly_figure(
+            "p4_dk_long_2d",
+            {"dk": sel_dk, "dark": _dk_dark},
+            lambda: plot_beam_longitudinal_2d(sel_dk, dark_bg=_dk_dark),
         )
-        st.plotly_chart(fig_dk_el, use_container_width=True, key=f"p4_fnd_dk_draw_{ver}_{sel_dk_i}", config=_PLOTLY_CFG)
+        with dk_draw_box:
+            st.plotly_chart(fig_dk_el, width="stretch", key=f"p4_fnd_dk_draw_{ver}_{sel_dk_i}", config=_PLOTLY_CFG)
     else:
         st.info(
             "ℹ️ Chưa có kết quả thiết kế Giằng móng / Đà kiềng (kiểm tra đã bật **Bố trí giằng móng** và **Cao cổ móng > 0** ở Bước 1, sau đó bấm **🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4**)."
@@ -394,7 +400,7 @@ def _render_stair_subtab() -> None:
             }
         ]
     )
-    st.dataframe(df_in_ro, use_container_width=True, hide_index=True)
+    st.dataframe(df_in_ro, width="stretch", hide_index=True)
 
     cur_sw_sig = _compute_stairwell_sync_sig(sw)
     if results.stair_results:
@@ -436,7 +442,7 @@ def _render_stair_subtab() -> None:
                             {"Vị trí": "Dầm chiếu nghỉ (DCN)", "Bố trí hiện hành": f"{r.get('landing_beam_size', '—')} • Trên: {r.get('landing_beam_top', '—')} | Dưới: {r.get('landing_beam_bot', '—')}"},
                         ]
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 st.caption(
@@ -454,14 +460,14 @@ def _render_stair_subtab() -> None:
             with sc_p:
                 st.plotly_chart(
                     plot_stair_rebar_plan_2d(info, r, dark_bg=dark_bg_st),
-                    use_container_width=True,
+                    width="stretch",
                     key=f"p4_stair_plan_2d_{ver}",
                     config=_PLOTLY_CFG,
                 )
             with sc_s:
                 st.plotly_chart(
                     plot_stair_section_2d(info, r, dark_bg=dark_bg_st),
-                    use_container_width=True,
+                    width="stretch",
                     key=f"p4_stair_sec_2d_{ver}",
                     config=_PLOTLY_CFG,
                 )
@@ -506,7 +512,7 @@ def _render_aux_subtab() -> None:
     if st.button(
         "🏗️ Tính / Cập nhật Kết cấu & Cốt thép Bán hầm / Tầng hầm BTCT",
         type="primary",
-        use_container_width=True,
+        width="stretch",
         key=f"p4_run_bsm_{ver}",
     ):
         bm_r = design_basement_system(info, full_res=full_res, lt_report=st.session_state.get("_lt_cache_report"))
@@ -582,7 +588,7 @@ def _render_aux_subtab() -> None:
                 },
             ]
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -592,14 +598,14 @@ def _render_aux_subtab() -> None:
         with bc_p:
             st.plotly_chart(
                 plot_basement_rebar_plan_2d(info, bm_cur, dark_bg=dark_bg_bm),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_bm_plan_2d_{ver}",
                 config=_PLOTLY_CFG,
             )
         with bc_s:
             st.plotly_chart(
                 plot_basement_section_2d(info, bm_cur, dark_bg=dark_bg_bm),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_bm_sec_2d_{ver}",
                 config=_PLOTLY_CFG,
             )

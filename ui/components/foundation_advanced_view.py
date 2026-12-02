@@ -207,13 +207,13 @@ def render_foundation_settlement_and_strap_panel(
         with c_chart:
             st.plotly_chart(
                 plot_settlement_stress_profile_2d(settle, dark_bg=dark_bg),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_fnd_settle_fig_{fid}_{ver}",
                 config=_PLOTLY_CFG,
             )
         with c_tbl:
             st.caption("📋 Chi tiết cộng lún từng lớp phân tố (TCVN 9362:2012 §4.6.28):")
-            st.dataframe(pd.DataFrame(settle["layer_rows"]), use_container_width=True, hide_index=True, height=345)
+            st.dataframe(pd.DataFrame(settle["layer_rows"]), width="stretch", hide_index=True, height=345)
 
         st.markdown(settle["memo_md"])
 
@@ -244,7 +244,7 @@ def render_foundation_settlement_and_strap_panel(
                         for x in all_s
                     ]
                 ),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
             if rel_diff_val <= 0.002:
@@ -296,7 +296,7 @@ def render_foundation_settlement_and_strap_panel(
                 if st.button(
                     "🔄 Đồng ý cập nhật & Quay về Tab 5. Phần ngầm (Bước 1)",
                     key=f"p4_btn_apply_settle_up_{fid}_{ver}",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     nt_dims = None
                     if pick_gm_st != "Giữ nguyên":
@@ -471,7 +471,7 @@ def render_foundation_settlement_and_strap_panel(
                     if st.button(
                         f"🔄 Đồng ý nâng Giằng móng lên {new_b_pick}×{new_h_pick} mm & Quay về Tab 5. Phần ngầm (Bước 1)",
                         key=f"p4_btn_apply_strap_up_{fid}_{ver}",
-                        use_container_width=True,
+                        width="stretch",
                     ):
                         alerts_payload = [
                             {
@@ -503,7 +503,7 @@ def render_foundation_settlement_and_strap_panel(
                     f"🔄 Đồng bộ Giằng móng {int(b_in)}×{int(h_in)} mm về Tab 5. Phần ngầm (Bước 1)",
                     key=f"p4_btn_sync_trial_strap_{fid}_{ver}",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                 ):
                     apply_substructure_upgrade_and_redirect_to_step1(
                         info=info,

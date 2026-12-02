@@ -61,7 +61,7 @@ def _render_column_psi_guide(selected_psi: float) -> None:
             "Áp dụng nhà phố": "Tầng trệt cao ≥ 4.0m, mặt tiền trống rộng (shophouse/gara), thông tầng lửng.",
         },
     ]
-    st.dataframe(pd.DataFrame(rows_psi), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows_psi), width="stretch", hide_index=True)
     st.info(
         f"Đang chọn **ψ = {selected_psi:.2f}** → chiều dài tính toán $l_0 = {selected_psi:.2f} \\cdot H$. "
         f"Sau khi đổi ψ, bấm **🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4** ở đầu trang để cập nhật toàn bộ cột."
@@ -134,9 +134,9 @@ def _render_column_design_tab() -> None:
         st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
         _pop_psi = getattr(st, "popover", None)
         if _pop_psi is not None:
-            with _pop_psi("📖 HD chọn ψ", help="Hướng dẫn chọn hệ số chiều dài tính toán cột ψ theo TCVN 5574:2018 §8.1.2.4.4", use_container_width=True):
+            with _pop_psi("📖 HD chọn ψ", help="Hướng dẫn chọn hệ số chiều dài tính toán cột ψ theo TCVN 5574:2018 §8.1.2.4.4", width="stretch"):
                 _render_column_psi_guide(psi_val)
-        elif st.button("📖 HD chọn ψ", key=f"p4_btn_psi_hd_{ver}", use_container_width=True):
+        elif st.button("📖 HD chọn ψ", key=f"p4_btn_psi_hd_{ver}", width="stretch"):
             st.session_state[f"p4_sh_psi_hd_{ver}"] = not st.session_state.get(f"p4_sh_psi_hd_{ver}", False)
     if getattr(st, "popover", None) is None and st.session_state.get(f"p4_sh_psi_hd_{ver}", False):
         with st.container(border=True):
@@ -184,7 +184,7 @@ def _render_column_design_tab() -> None:
                         for x in _nk_list
                     ]
                 )
-                st.dataframe(df_nk, use_container_width=True, hide_index=True)
+                st.dataframe(df_nk, width="stretch", hide_index=True)
                 st.caption(f"📌 Thép {_nk_kind_lbl} được tính theo đúng nội lực FEM 2 phương & chiều cao thực tế, đồng thời khống chế ≥ thép cột Tầng 1 cùng trục.")
 
         avail_col_stories = list(dict.fromkeys(r["story_name"] for r in results.column_results))
@@ -215,7 +215,7 @@ def _render_column_design_tab() -> None:
             }
             for r in shown_cols
         ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
         _col_upsize = suggest_failed_columns_upsize_plan(st.session_state.project_info, results.column_results)
         if _col_upsize.has_changes:
@@ -234,14 +234,14 @@ def _render_column_design_tab() -> None:
                             for c in _col_upsize.changes
                         ]
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 render_action_button_marker(False)
                 if st.button(
                     "🔴 Đồng ý tăng tiết diện Cột không đạt & Quay về Bước 1 (Thông số đầu vào)",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                     key=f"p4_btn_upsize_cols_{ver}",
                 ):
                     from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
@@ -262,7 +262,7 @@ def _render_column_design_tab() -> None:
             st.button(
                 "✅ Toàn bộ Hệ Cột đã ĐẠT (Đã khóa đề xuất tăng tiết diện)",
                 disabled=True,
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_btn_cols_ok_locked_{ver}",
             )
 
@@ -286,7 +286,7 @@ def _render_column_design_tab() -> None:
                             {"Chỉ tiêu": "Thép đai & Độ mảnh", "Giá trị": f"{sel_c['stirrup_label']} • λ={sel_c['slenderness_lambda']}, η={sel_c['eta_factor']}"},
                         ]
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 st.caption(
@@ -311,7 +311,7 @@ def _render_column_design_tab() -> None:
                     is_top_story=is_top_st,
                     dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_col_elev_2d_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -326,7 +326,7 @@ def _render_column_design_tab() -> None:
                         sel_c["rebar_diam_mm"],
                         sel_c["stirrup_label"],
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     key=f"p4_col_sec_plot_{ver}",
                     config=_PLOTLY_CFG,
                 )
@@ -353,7 +353,7 @@ def _render_column_design_tab() -> None:
                     biax_c,
                     dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_col_nm_plot_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -377,7 +377,7 @@ def _render_column_design_tab() -> None:
                             "🤖 Kết luận": br["status_label"],
                         }
                     )
-                st.dataframe(pd.DataFrame(bx_rows), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(bx_rows), width="stretch", hide_index=True)
 
         with st.expander("📊 Bảng truyền tải chân cột toàn mặt bằng (đồng bộ 100% nguồn truyền tải 4 cấp Tab 2)", expanded=False):
             all_base_loads = compute_all_column_base_loads(info=info, finishing_layers=layers)
@@ -395,4 +395,4 @@ def _render_column_design_tab() -> None:
                     for x in all_base_loads
                 ]
             )
-            st.dataframe(df_base, use_container_width=True, hide_index=True)
+            st.dataframe(df_base, width="stretch", hide_index=True)

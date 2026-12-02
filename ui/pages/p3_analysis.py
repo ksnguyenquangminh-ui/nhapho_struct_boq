@@ -269,6 +269,7 @@ def _render_p3_preview_fragment(
     cùng Bảng Tổ hợp Tải trọng ngay bên dưới — đổi trục/tầng/loại tải mượt tức thì.
     """
     pre = info.preliminary
+    pv_charts_box = st.container()
     pv1, pv2, pv3, pv4 = st.columns([1.05, 0.9, 1.0, 1.35])
     with pv1:
         preview_dir = st.radio(
@@ -335,53 +336,72 @@ def _render_p3_preview_fragment(
             key=lc_state_key,
         )
 
-    p1, p2, p3 = st.columns([1.0, 1.0, 1.15])
-    with p1:
-        st.caption("1. Mặt bằng tầng & vị trí trục đang xét")
-        st.plotly_chart(
-            plot_story_plan(
-                info,
-                story_index=st_plan_idx,
-                highlight_dir=preview_dir,
-                highlight_axis=pv_axis_lbl,
-                height=420,
-            ),
-            use_container_width=True,
-            key=f"p3_pv_plan_{ver}",
-            config=_PLOTLY_CFG,
-        )
-    with p2:
-        st.caption("2. Sơ đồ khung phẳng & kích thước hình học")
-        pv_bb = pre.main_beam_b_mm if preview_dir == "X" else pre.sec_beam_b_mm
-        pv_bh = pre.main_beam_h_mm if preview_dir == "X" else pre.sec_beam_h_mm
-        st.plotly_chart(
-            plot_frame_geometry_preview(
-                info,
-                direction=preview_dir,
-                axis_index=pv_axis_idx,
-                beam_b_mm=int(pv_bb),
-                beam_h_mm=int(pv_bh),
-                col_b_mm=int(pv_cb),
-                col_h_mm=int(pv_ch),
-                height=420,
-            ),
-            use_container_width=True,
-            key=f"p3_pv_frame_{ver}",
-            config=_PLOTLY_CFG,
-        )
-    with p3:
-        st.caption(f"3. Sơ đồ tải trọng trên khung — {case_lbl_map[sel_load_case]}")
-        st.plotly_chart(
-            plot_frame_load_diagram(
-                pv_bundle,
-                load_case=sel_load_case,
-                height=420,
-                dark_bg=False,
-            ),
-            use_container_width=True,
-            key=f"p3_pv_load_{ver}",
-            config=_PLOTLY_CFG,
-        )
+    from utils.perf_cache import cached_plotly_figure
+
+    pv_bb = pre.main_beam_b_mm if preview_dir == "X" else pre.sec_beam_b_mm
+    pv_bh = pre.main_beam_h_mm if preview_dir == "X" else pre.sec_beam_h_mm
+    fig_pv_plan = cached_plotly_figure(
+        "p3_pv_plan",
+        {"msig": model_sig, "st": st_plan_idx, "dir": preview_dir, "ax": pv_axis_lbl},
+        lambda: plot_story_plan(
+            info,
+            story_index=st_plan_idx,
+            highlight_dir=preview_dir,
+            highlight_axis=pv_axis_lbl,
+            height=420,
+        ),
+    )
+    fig_pv_frame = cached_plotly_figure(
+        "p3_pv_frame",
+        {"msig": model_sig, "dir": preview_dir, "ax": pv_axis_idx, "sec": [int(pv_bb), int(pv_bh), int(pv_cb), int(pv_ch)]},
+        lambda: plot_frame_geometry_preview(
+            info,
+            direction=preview_dir,
+            axis_index=pv_axis_idx,
+            beam_b_mm=int(pv_bb),
+            beam_h_mm=int(pv_bh),
+            col_b_mm=int(pv_cb),
+            col_h_mm=int(pv_ch),
+            height=420,
+        ),
+    )
+    fig_pv_load = cached_plotly_figure(
+        "p3_pv_load",
+        {"msig": model_sig, "dir": preview_dir, "ax": pv_axis_lbl, "lc": sel_load_case, "w": bool(include_wind), "wl": bool(use_wall_layout)},
+        lambda: plot_frame_load_diagram(
+            pv_bundle,
+            load_case=sel_load_case,
+            height=420,
+            dark_bg=False,
+        ),
+    )
+
+    with pv_charts_box:
+        p1, p2, p3 = st.columns([1.0, 1.0, 1.15])
+        with p1:
+            st.caption("1. Mặt bằng tầng & vị trí trục đang xét")
+            st.plotly_chart(
+                fig_pv_plan,
+                width="stretch",
+                key=f"p3_pv_plan_{ver}",
+                config=_PLOTLY_CFG,
+            )
+        with p2:
+            st.caption("2. Sơ đồ khung phẳng & kích thước hình học")
+            st.plotly_chart(
+                fig_pv_frame,
+                width="stretch",
+                key=f"p3_pv_frame_{ver}",
+                config=_PLOTLY_CFG,
+            )
+        with p3:
+            st.caption(f"3. Sơ đồ tải trọng trên khung — {case_lbl_map[sel_load_case]}")
+            st.plotly_chart(
+                fig_pv_load,
+                width="stretch",
+                key=f"p3_pv_load_{ver}",
+                config=_PLOTLY_CFG,
+            )
 
     # BẢNG TỔ HỢP TẢI TRỌNG ÁP DỤNG (ĐẶT NGAY BÊN DƯỚI 3 SƠ ĐỒ)
     gamma_n = IMPORTANCE_FACTORS.get(info.importance_class, 1.0)
@@ -407,7 +427,7 @@ def _render_p3_preview_fragment(
             for c in combs
         ]
     )
-    st.dataframe(df_comb, use_container_width=True, hide_index=True)
+    st.dataframe(df_comb, width="stretch", hide_index=True)
 
 
 @_fragment
@@ -507,7 +527,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 st.button(
                     "✅ Chuyển vị ngang X–Y đã ĐẠT H/500 (Đã khóa đề xuất tăng tiết diện)",
                     disabled=True,
-                    use_container_width=True,
+                    width="stretch",
                     key=f"p3_btn_drift_ok_locked_{ver}",
                 )
             else:
@@ -523,7 +543,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                             if st.button(
                                 "🔴 Đồng ý tăng tiết diện đề xuất & Quay về Bước 1 (Thông số đầu vào)",
                                 type="primary",
-                                use_container_width=True,
+                                width="stretch",
                                 key=f"p3_btn_auto_upsize_drift_{ver}",
                             ):
                                 from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
@@ -544,7 +564,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                             render_action_button_marker(False)
                             if st.button(
                                 "🏘️ Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2",
-                                use_container_width=True,
+                                width="stretch",
                                 key=f"p3_btn_terraced_wind_{ver}",
                             ):
                                 from core.workflow_state import ORDERED_NODES, get_workflow_state
@@ -584,7 +604,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                                         for c in _dr_plan.changes
                                     ]
                                 ),
-                                use_container_width=True,
+                                width="stretch",
                                 hide_index=True,
                             )
             dc1, dc2 = st.columns(2)
@@ -614,7 +634,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                                 for d in _d_list
                             ]
                         )
-                        st.dataframe(df_dr, use_container_width=True, hide_index=True)
+                        st.dataframe(df_dr, width="stretch", hide_index=True)
 
             if _dx_list and _dy_list:
                 import plotly.graph_objects as _go_dr
@@ -685,7 +705,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     margin=dict(l=50, r=25, t=48, b=40),
                     legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
                 )
-                st.plotly_chart(fig_dr, use_container_width=True, key=f"p3_drift_curve_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_dr, width="stretch", key=f"p3_drift_curve_{ver}", config=_PLOTLY_CFG)
 
                 with st.expander("📖 Thuyết minh cơ sở tiêu chuẩn & cách đọc biểu đồ Chuyển vị ngang (SLS-WIND)", expanded=False):
                     st.markdown(
@@ -714,7 +734,10 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
 
     # --- TAB 1: BIỂU ĐỒ KHUNG & BAO M-Q-N ---
     if active_tab == tab_labels[0]:
+        from utils.perf_cache import cached_plotly_figure
+
         st.caption(f"Đang hiển thị biểu đồ của: **{sel_frame_key}**")
+        diag_chart_box = st.container()
         d1, d2 = st.columns([1.3, 1.5])
         with d1:
             combo_opts = [f"BAO NỘI LỰC ({len(bundle.combo_solutions)} Tổ hợp ULS)"] + list(bundle.combo_solutions.keys())
@@ -735,22 +758,48 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 format_func=lambda x: {"M": "Mô men uốn (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)"}[x],
                 key=f"p3_diag_type_{ver}",
             )
+        _b_fp = {
+            "fkey": sel_frame_key,
+            "nn": len(bundle.nodes),
+            "nm": len(bundle.members),
+            "nc": len(bundle.combo_solutions),
+            "chk": round(
+                sum(abs(float(getattr(b, "M_mid_pos_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_left_neg_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_right_neg_kNm", 0.0) or 0.0)) for b in bundle.beam_envelopes),
+                3,
+            ),
+        }
         if sel_combo.startswith("BAO"):
-            fig = plot_frame_envelope_diagram(bundle, sel_type)
+            fig = cached_plotly_figure(
+                "p3_frame_env",
+                {**_b_fp, "t": sel_type},
+                lambda: plot_frame_envelope_diagram(bundle, sel_type),
+            )
         else:
-            fig = plot_frame_diagram(bundle.nodes, bundle.members, bundle.combo_solutions[sel_combo], sel_type)
-        st.plotly_chart(fig, use_container_width=True, key=f"p3_frame_diag_{ver}", config=_PLOTLY_CFG)
+            fig = cached_plotly_figure(
+                "p3_frame_combo",
+                {**_b_fp, "c": sel_combo, "t": sel_type},
+                lambda: plot_frame_diagram(bundle.nodes, bundle.members, bundle.combo_solutions[sel_combo], sel_type),
+            )
+        with diag_chart_box:
+            st.plotly_chart(fig, width="stretch", key=f"p3_frame_diag_{ver}", config=_PLOTLY_CFG)
 
         st.subheader(f"Biểu đồ Đường bao Mô men & Lực cắt Dầm — {sel_frame_key}")
         story_names = list(dict.fromkeys(b.story_name for b in bundle.beam_envelopes))
         if story_names:
+            benv_box = st.container()
             sel_story = st.selectbox("✍️ Chọn tầng hiển thị biểu đồ bao dầm:", story_names, key=f"p3_benv_story_{ver}")
-            st.plotly_chart(
-                plot_beam_envelope_chart(bundle, sel_story),
-                use_container_width=True,
-                key=f"p3_benv_chart_{ver}",
-                config=_PLOTLY_CFG,
+            fig_benv = cached_plotly_figure(
+                "p3_beam_env",
+                {**_b_fp, "st": sel_story},
+                lambda: plot_beam_envelope_chart(bundle, sel_story),
             )
+            with benv_box:
+                st.plotly_chart(
+                    fig_benv,
+                    width="stretch",
+                    key=f"p3_benv_chart_{ver}",
+                    config=_PLOTLY_CFG,
+                )
 
 
     # --- TAB 2: BAO TOÀN BỘ DẦM ---
@@ -796,7 +845,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 for b in filtered_beams
             ]
         )
-        st.dataframe(df_b, use_container_width=True, hide_index=True)
+        st.dataframe(df_b, width="stretch", hide_index=True)
 
         tie_envs = getattr(full_res, "all_tie_beam_envelopes", []) or []
         if tie_envs:
@@ -817,14 +866,14 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     for b in tie_envs
                 ]
             )
-            st.dataframe(df_dk, use_container_width=True, hide_index=True)
+            st.dataframe(df_dk, width="stretch", hide_index=True)
 
     # --- TAB 3: BAO TOÀN BỘ CỘT ---
     elif active_tab == tab_labels[2]:
         st.subheader(f"Biểu đồ Bao Cột của {sel_frame_key}")
         st.plotly_chart(
             plot_column_envelope_chart(bundle),
-            use_container_width=True,
+            width="stretch",
             key=f"p3_col_env_chart_{ver}",
             config=_PLOTLY_CFG,
         )
@@ -856,7 +905,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 if c.story_name in sel_col_stories
             ]
         )
-        st.dataframe(df_c, use_container_width=True, hide_index=True)
+        st.dataframe(df_c, width="stretch", hide_index=True)
 
         _sub_role_p3 = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"col_label": "Cổ móng", "code_prefix": "CM", "height_sym": "H_cổ", "plinth_label": "Đà kiềng"}
         neck_envs = getattr(full_res, "all_neck_column_envelopes", []) or []
@@ -879,7 +928,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     for c in neck_envs
                 ]
             )
-            st.dataframe(df_nk, use_container_width=True, hide_index=True)
+            st.dataframe(df_nk, width="stretch", hide_index=True)
 
     # --- TAB 4: PHẢN LỰC MÓNG ---
     elif active_tab == tab_labels[3]:
@@ -905,7 +954,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 for r in full_res.all_support_envelopes
             ]
         )
-        st.dataframe(df_r, use_container_width=True, hide_index=True)
+        st.dataframe(df_r, width="stretch", hide_index=True)
 
     # --- TAB 5: KIỂM CHỨNG FEM 6 LỚP (AUDIT) ---
     elif active_tab == tab_labels[4]:
@@ -977,7 +1026,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 for c in bench_checks
             ]
         )
-        st.dataframe(df_bench, use_container_width=True, hide_index=True)
+        st.dataframe(df_bench, width="stretch", hide_index=True)
 
         st.subheader(f"Lớp 2. Cân bằng Tĩnh học Tổng thể — {sel_frame_key} ({len(eq_checks)} Tổ hợp TTGH1)")
         df_eq = pd.DataFrame(
@@ -996,7 +1045,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 for c in eq_checks
             ]
         )
-        st.dataframe(df_eq, use_container_width=True, hide_index=True)
+        st.dataframe(df_eq, width="stretch", hide_index=True)
 
         st.subheader(f"Lớp 3. Cân bằng Lực & Mô men tại toàn bộ Nút khung tự do ({sel_frame_key} — {audit_combo})")
         df_jt = pd.DataFrame(
@@ -1015,7 +1064,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 for j in joint_checks
             ]
         )
-        st.dataframe(df_jt, use_container_width=True, hide_index=True)
+        st.dataframe(df_jt, width="stretch", hide_index=True)
 
         st.subheader(f"Lớp 4. Kiểm chứng Giải tích từng nhịp Dầm ({sel_frame_key} — {audit_combo}) & Phân rã Tải trọng")
         df_bc = pd.DataFrame(
@@ -1035,7 +1084,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 for b in b_checks
             ]
         )
-        st.dataframe(df_bc, use_container_width=True, hide_index=True)
+        st.dataframe(df_bc, width="stretch", hide_index=True)
 
         combined_loads = list(bundle.beam_load_details) + list(full_res.secondary_beam_loads)
         if combined_loads:
@@ -1058,7 +1107,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                         for d in combined_loads
                     ]
                 )
-                st.dataframe(df_ld, use_container_width=True, hide_index=True)
+                st.dataframe(df_ld, width="stretch", hide_index=True)
 
         c5a, c5b = st.columns(2)
         with c5a:
@@ -1076,7 +1125,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     for s in st_checks
                 ]
             )
-            st.dataframe(df_sc, use_container_width=True, hide_index=True)
+            st.dataframe(df_sc, width="stretch", hide_index=True)
 
         with c5b:
             st.subheader(f"Lớp 5b. Cân bằng Lực cắt Gió theo Tầng ({wind_combo})")
@@ -1093,7 +1142,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     for s in sh_checks
                 ]
             )
-            st.dataframe(df_sh, use_container_width=True, hide_index=True)
+            st.dataframe(df_sh, width="stretch", hide_index=True)
 
         st.subheader("Lớp 6. Đối chiếu chéo Toàn công trình (Tab 2 Truyền tải 4 cấp ↔ Tab 3 FEM Khung X & Khung Y)")
         df_cross = pd.DataFrame(
@@ -1131,7 +1180,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 },
             ]
         )
-        st.dataframe(df_cross, use_container_width=True, hide_index=True)
+        st.dataframe(df_cross, width="stretch", hide_index=True)
 
     # --- TAB 6: THUYẾT MINH PHÂN TÍCH CHI TIẾT (CHUẨN THẨM TRA) ---
     else:
@@ -1188,24 +1237,24 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
             data=audit_docx_bytes,
             file_name=f"ThuyetMinh_NoiLuc_ThamTra_{memo_combo}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            use_container_width=True,
+            width="stretch",
             type="primary",
             key=f"p3_dl_audit_docx_{ver}",
         )
 
         with st.expander("📐 Bảng 1 — Tóm tắt Đặc trưng Độ cứng tiết diện đưa vào ma trận [K]", expanded=True):
-            st.dataframe(_build_stiffness_summary_df(bundle), use_container_width=True, hide_index=True)
+            st.dataframe(_build_stiffness_summary_df(bundle), width="stretch", hide_index=True)
 
         with st.expander(f"📋 Bảng 2 — Minh bạch toàn bộ Nút, Tải nút, Chuyển vị giải ra (ux, uy, θz) & Phản lực gối ({memo_combo})", expanded=False):
-            st.dataframe(pd.DataFrame(build_nodes_audit_rows(bundle, memo_combo)), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(build_nodes_audit_rows(bundle, memo_combo)), width="stretch", hide_index=True)
 
         with st.expander(f"📋 Bảng 3 — Minh bạch toàn bộ Phần tử Dầm–Cột, Độ cứng A/I/EA/EI, Tải w, Lực ngàm & Nội lực ({memo_combo})", expanded=False):
-            st.dataframe(pd.DataFrame(build_members_audit_rows(bundle, memo_combo)), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(build_members_audit_rows(bundle, memo_combo)), width="stretch", hide_index=True)
 
         j_hc = build_joint_hand_check(bundle, memo_combo)
         if j_hc.get("rows"):
             with st.expander(f"⚖️ Bảng 4 — Chi tiết tổng hợp lực & mô men tại Nút khung `{j_hc['node_label']}` ({memo_combo})", expanded=False):
-                st.dataframe(pd.DataFrame(j_hc["rows"]), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(j_hc["rows"]), width="stretch", hide_index=True)
 
         st.divider()
         st.markdown(
@@ -1409,7 +1458,7 @@ def render() -> None:
                 ),
                 type="primary",
                 disabled=is_2d_synced,
-                use_container_width=True,
+                width="stretch",
                 key=f"btn_p3_solve_all_{ver}",
             ):
                 _r2 = _run_solve_2d(activate_if_selected=(active_mode == "2D"))
@@ -1602,7 +1651,7 @@ def render() -> None:
             st.button(
                 "◀ Quay lại: 2. Tải trọng",
                 key="nav_prev_step3_unsolved",
-                use_container_width=True,
+                width="stretch",
                 on_click=apply_workflow_navigation,
                 args=("step2",),
             )
@@ -1611,7 +1660,7 @@ def render() -> None:
             if st.button(
                 f"● Chạy giải FEM ({_mode_short}) & Xác nhận sang Cốt thép",
                 key="confirm_solve_btn_step3",
-                use_container_width=True,
+                width="stretch",
             ):
                 if active_mode == "3D":
                     _solved_res = _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=True)
@@ -1634,5 +1683,5 @@ def render() -> None:
                 "🔒 Tiếp tục: 4. Cốt thép",
                 key="nav_next_step3_locked",
                 disabled=True,
-                use_container_width=True,
+                width="stretch",
             )

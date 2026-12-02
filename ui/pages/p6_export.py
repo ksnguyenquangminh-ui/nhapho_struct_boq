@@ -243,7 +243,7 @@ def render() -> None:
             for c in qa_rep["checks"]
         ]
     )
-    st.dataframe(df_qa, use_container_width=True, hide_index=True)
+    st.dataframe(df_qa, width="stretch", hide_index=True)
 
     st.divider()
     stamp = datetime.now().strftime("%Y%m%d")
@@ -377,7 +377,7 @@ def render() -> None:
             data=excel_bytes,
             file_name=f"BOQ_{slug}_{stamp}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True,
+            width="stretch",
             type="primary",
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
@@ -397,7 +397,7 @@ def render() -> None:
             data=word_bytes,
             file_name=f"ThuyetMinh_{slug}_{stamp}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            use_container_width=True,
+            width="stretch",
             type="primary",
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
@@ -410,7 +410,7 @@ def render() -> None:
             data=pdf_bytes,
             file_name=f"ThuyetMinh_{slug}_{stamp}.pdf",
             mime="application/pdf",
-            use_container_width=True,
+            width="stretch",
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "pdf"),
@@ -422,7 +422,7 @@ def render() -> None:
             data=qa_pdf_bytes,
             file_name=f"PhieuThamTra_QAQC_{slug}_{stamp}.pdf",
             mime="application/pdf",
-            use_container_width=True,
+            width="stretch",
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "qa_pdf"),
@@ -441,7 +441,7 @@ def render() -> None:
             data=dxf_bytes,
             file_name=f"BanVeSoDo_{slug}_{stamp}.dxf",
             mime="application/dxf",
-            use_container_width=True,
+            width="stretch",
             type="primary",
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
@@ -456,7 +456,7 @@ def render() -> None:
         data=bbs_excel_bytes,
         file_name=f"BBS_CatThep_{slug}_{stamp}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
+        width="stretch",
         disabled=export_disabled,
         on_click=_mark_p6_downloaded,
         args=(export_cache_sig, ver, "bbs"),
@@ -468,7 +468,7 @@ def render() -> None:
         data=zip_bytes,
         file_name=f"HoSoKetCau_{slug}_{stamp}.zip",
         mime="application/zip",
-        use_container_width=True,
+        width="stretch",
         disabled=export_disabled,
         on_click=_mark_p6_downloaded,
         args=(export_cache_sig, ver, "zip"),

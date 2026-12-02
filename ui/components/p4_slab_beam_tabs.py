@@ -102,7 +102,7 @@ def _render_slab_design_tab() -> None:
     edited_slabs = st.data_editor(
         df_in,
         num_rows="dynamic",
-        use_container_width=True,
+        width="stretch",
         column_config={
             "✍️ Dày h (mm)": st.column_config.NumberColumn(min_value=80, max_value=250, step=10),
             "✍️ Lx (m)": st.column_config.NumberColumn(min_value=0.5, max_value=10.0, step=0.1),
@@ -158,7 +158,7 @@ def _render_slab_design_tab() -> None:
             }
             for r in results.slab_results
         ]
-        st.dataframe(pd.DataFrame(rows_display), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows_display), width="stretch", hide_index=True)
 
         slab_opts = [f"{r['story_name']} — {r['panel_id']} ({r['lx_m']}×{r['ly_m']}m)" for r in results.slab_results]
         sel_idx = st.selectbox(
@@ -181,7 +181,7 @@ def _render_slab_design_tab() -> None:
                             {"Vị trí thép": "Mũ gối phương dài L2", "Bố trí hiện hành": sr_cur["top_long"]["label"], "As yc / bt (mm²/m)": f"{sr_cur['top_long'].get('As_req_mm2_m', 0.0):.0f} / {sr_cur['top_long'].get('As_prov_mm2_m', 0.0):.0f}"},
                         ]
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 st.caption(
@@ -193,6 +193,7 @@ def _render_slab_design_tab() -> None:
             render_slab_override_panel(info, results, sel_idx, ver)
 
         with st.expander("📐 Bản vẽ Mặt bằng & Mặt cắt Ngang (1–1) / Dọc (2–2) cốt thép Sàn 2D (Chuẩn AutoCAD TCVN)", expanded=True):
+            slab_plan_box = st.container()
             sp_c1, sp_c2, sp_c3, sp_c4 = st.columns([1.25, 1.45, 0.95, 0.95], gap="small")
             with sp_c1:
                 sel_st_idx = st.selectbox(
@@ -224,9 +225,22 @@ def _render_slab_design_tab() -> None:
                     key=f"p4_slab_cut22_ix_{ver}",
                 )
 
+            from utils.perf_cache import cached_plotly_figure, compute_info_sig
+
             _slab_dark = bool(st.session_state.get("plan_dark_bg", True))
-            st.plotly_chart(
-                plot_slab_rebar_plan_2d(
+            _slab_sig = {
+                "info": compute_info_sig(info),
+                "slabs": results.slab_results,
+                "st": int(sel_st_idx),
+                "ly": str(sl_layer),
+                "dark": _slab_dark,
+                "cx": int(cut_x_iy),
+                "cy": int(cut_y_ix),
+            }
+            fig_slab_plan = cached_plotly_figure(
+                "p4_slab_plan_2d",
+                _slab_sig,
+                lambda: plot_slab_rebar_plan_2d(
                     info,
                     results.slab_results,
                     story_idx=int(sel_st_idx),
@@ -236,10 +250,14 @@ def _render_slab_design_tab() -> None:
                     cut_y_bay_ix=int(cut_y_ix),
                     show_section_cuts=True,
                 ),
-                use_container_width=True,
-                key=f"p4_slab_plan_2d_{ver}",
-                config=_PLOTLY_CFG,
             )
+            with slab_plan_box:
+                st.plotly_chart(
+                    fig_slab_plan,
+                    width="stretch",
+                    key=f"p4_slab_plan_2d_{ver}",
+                    config=_PLOTLY_CFG,
+                )
 
             st.markdown("##### ✂️ Bản vẽ Mặt cắt Ngang (MC 1–1) & Mặt cắt Dọc (MC 2–2) cốt thép Sàn — TCVN 5574:2018")
             st.plotly_chart(
@@ -250,7 +268,7 @@ def _render_slab_design_tab() -> None:
                     bay_iy=int(cut_x_iy),
                     dark_bg=_slab_dark,
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_slab_sec_11_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -262,7 +280,7 @@ def _render_slab_design_tab() -> None:
                     bay_ix=int(cut_y_ix),
                     dark_bg=_slab_dark,
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_slab_sec_22_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -360,7 +378,7 @@ def _render_beam_design_tab() -> None:
                         for a in show_rows
                     ]
                 )
-                st.dataframe(df_anch, use_container_width=True, hide_index=True)
+                st.dataframe(df_anch, width="stretch", hide_index=True)
 
         # Hiển thị kết quả thiết kế Cốt thép Hệ Đà kiềng (DK-... tại cốt ±0.00)
         _dk_list = getattr(results, "tie_beam_results", None) or []
@@ -387,7 +405,7 @@ def _render_beam_design_tab() -> None:
                         for x in _dk_list
                     ]
                 )
-                st.dataframe(df_dk, use_container_width=True, hide_index=True)
+                st.dataframe(df_dk, width="stretch", hide_index=True)
                 st.caption("📌 Kết quả thép Đà kiềng tự động đồng bộ sang Bảng thống kê thép BBS (Bước 5) và Thuyết minh Word (Bước 6).")
 
         beam_lines_now = group_beam_lines(info, results.beam_results)
@@ -434,7 +452,7 @@ def _render_beam_design_tab() -> None:
             }
             for r in shown_beams
         ]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
         _bm_upsize = suggest_failed_beams_upsize_plan(st.session_state.project_info, results.beam_results)
         if _bm_upsize.has_changes:
@@ -453,14 +471,14 @@ def _render_beam_design_tab() -> None:
                             for c in _bm_upsize.changes
                         ]
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 render_action_button_marker(False)
                 if st.button(
                     "🔴 Đồng ý tăng tiết diện Dầm không đạt & Quay về Bước 1 (Thông số đầu vào)",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                     key=f"p4_btn_upsize_beams_{ver}",
                 ):
                     from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
@@ -481,7 +499,7 @@ def _render_beam_design_tab() -> None:
             st.button(
                 "✅ Toàn bộ Hệ Dầm đã ĐẠT (Đã khóa đề xuất tăng tiết diện)",
                 disabled=True,
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_btn_beams_ok_locked_{ver}",
             )
 
@@ -529,7 +547,7 @@ def _render_beam_design_tab() -> None:
                             {"Vị trí": "Cốt đai chịu cắt", "Thép hiện hành": sel_b["shear"]["label"], "As yc / bt (mm²)": f"V={sel_b['shear']['V_max_kN']}/{sel_b['shear']['Qu_capacity_kN']} kN"},
                         ]
                     ),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
                 st.caption(
@@ -550,34 +568,42 @@ def _render_beam_design_tab() -> None:
                 [r for r in results.beam_results if r.get("beam_line_id") == sel_b.get("beam_line_id")],
                 key=lambda x: int(x.get("span_index_in_line", 0)),
             )
+            bm_long_box = st.container()
             draw_mode = st.radio(
                 "✍️ Chế độ bản vẽ mặt cắt dọc:",
                 ["Toàn tuyến Dầm liên tục (tất cả các nhịp)", "Trích chi tiết riêng nhịp đang chọn"],
                 horizontal=True,
                 key=f"p4_bm_draw_mode_{ver}",
             )
+            from utils.perf_cache import cached_plotly_figure
+
             if draw_mode.startswith("Toàn tuyến") and len(line_spans) >= 2:
-                st.plotly_chart(
-                    plot_continuous_beam_longitudinal_2d(
+                fig_bm_long = cached_plotly_figure(
+                    "p4_bm_cont_long_2d",
+                    {"spans": line_spans, "title": sel_b.get("beam_line_title", ""), "dark": dark_bg_now},
+                    lambda: plot_continuous_beam_longitudinal_2d(
                         line_spans,
                         line_title=sel_b.get("beam_line_title", ""),
                         dark_bg=dark_bg_now,
                     ),
-                    use_container_width=True,
-                    key=f"p4_bm_long_2d_{ver}",
-                    config=_PLOTLY_CFG,
                 )
             else:
+                fig_bm_long = cached_plotly_figure(
+                    "p4_bm_single_long_2d",
+                    {"b": sel_b, "dark": dark_bg_now},
+                    lambda: plot_beam_longitudinal_2d(sel_b, dark_bg=dark_bg_now),
+                )
+            with bm_long_box:
                 st.plotly_chart(
-                    plot_beam_longitudinal_2d(sel_b, dark_bg=dark_bg_now),
-                    use_container_width=True,
+                    fig_bm_long,
+                    width="stretch",
                     key=f"p4_bm_long_2d_{ver}",
                     config=_PLOTLY_CFG,
                 )
         else:
             st.plotly_chart(
                 plot_beam_longitudinal_2d(sel_b, dark_bg=dark_bg_now),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_bm_long_2d_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -603,7 +629,7 @@ def _render_beam_design_tab() -> None:
                     sel_b["shear"]["label"],
                     f"{lbl_sup_l} (1-1)",
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_bm_sec_sup_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -624,7 +650,7 @@ def _render_beam_design_tab() -> None:
                     sel_b["shear"]["label"],
                     "MC Giữa nhịp (2-2)",
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_bm_sec_mid_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -645,7 +671,7 @@ def _render_beam_design_tab() -> None:
                     sel_b["shear"]["label"],
                     f"{lbl_sup_r} (3-3)",
                 ),
-                use_container_width=True,
+                width="stretch",
                 key=f"p4_bm_sec_supr_{ver}",
                 config=_PLOTLY_CFG,
             )
@@ -697,7 +723,7 @@ def _render_beam_design_tab() -> None:
                             "🤖 Kết luận TTGH2": sr["status_label"],
                         }
                     )
-                st.dataframe(pd.DataFrame(all_sls_rows), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(all_sls_rows), width="stretch", hide_index=True)
 
         used_diams = sorted(
             {
@@ -730,4 +756,4 @@ def _render_beam_design_tab() -> None:
                         ),
                     }
                 )
-            st.dataframe(pd.DataFrame(anch_rows), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(anch_rows), width="stretch", hide_index=True)

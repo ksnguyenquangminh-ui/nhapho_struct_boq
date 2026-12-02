@@ -294,9 +294,9 @@ def render_substructure_tie_plinth_editor(
             with gh2:
                 _pop = getattr(st, "popover", None)
                 if _pop is not None:
-                    with _pop("📖 Hướng dẫn TCVN", use_container_width=True):
+                    with _pop("📖 Hướng dẫn TCVN", width="stretch"):
                         _render_foundation_tcvn_guide()
-                elif st.button("📖 Hướng dẫn TCVN", key=f"sub_fnd_guide_btn_{ver}", use_container_width=True):
+                elif st.button("📖 Hướng dẫn TCVN", key=f"sub_fnd_guide_btn_{ver}", width="stretch"):
                     st.session_state[f"sub_fnd_guide_open_{ver}"] = not st.session_state.get(f"sub_fnd_guide_open_{ver}", False)
 
             if getattr(st, "popover", None) is None and st.session_state.get(f"sub_fnd_guide_open_{ver}", False):
@@ -305,17 +305,17 @@ def render_substructure_tie_plinth_editor(
             # 3 nút thao tác nhanh ngay trong Thiết lập chung: Tự căn ranh đất / Đảo hướng / Đặt đồng tâm
             ab1, ab2, ab3 = st.columns(3, gap="small")
             with ab1:
-                if st.button("🧲 Tự căn trong ranh đất", key=f"sub_fnd_auto_align_{ver}", use_container_width=True, type="primary"):
+                if st.button("🧲 Tự căn trong ranh đất", key=f"sub_fnd_auto_align_{ver}", width="stretch", type="primary"):
                     auto_align_inside_boundary(info, layout)
                     st.session_state[fnd_rev_key] = fnd_rev + 1
                     st.rerun()
             with ab2:
-                if st.button("🧭 Đảo hướng toàn bộ", key=f"sub_fnd_flip_all_{ver}", use_container_width=True):
+                if st.button("🧭 Đảo hướng toàn bộ", key=f"sub_fnd_flip_all_{ver}", width="stretch"):
                     flip_all_orientations(info, layout)
                     st.session_state[fnd_rev_key] = fnd_rev + 1
                     st.rerun()
             with ab3:
-                if st.button("📐 Đặt đồng tâm (e=0)", key=f"sub_fnd_center_all_{ver}", use_container_width=True):
+                if st.button("📐 Đặt đồng tâm (e=0)", key=f"sub_fnd_center_all_{ver}", width="stretch"):
                     if is_strip:
                         for stp in layout.get("strips", []):
                             stp["ecc_m"] = 0.0
@@ -535,7 +535,7 @@ def render_substructure_tie_plinth_editor(
                 )
             with qb3:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if st.button("Gán nhanh b×h GM", key=f"sub_btn_q_tie_{ver}", use_container_width=True):
+                if st.button("Gán nhanh b×h GM", key=f"sub_btn_q_tie_{ver}", width="stretch"):
                     cfg.default_tie_b_mm = quick_tie_b
                     cfg.default_tie_h_mm = quick_tie_h
                     for p in filtered_ties:
@@ -562,7 +562,7 @@ def render_substructure_tie_plinth_editor(
                 tie_df,
                 key=f"sub_tie_pairs_ed_{ver}_{sel_dir_mode}_{tbl_rev}",
                 hide_index=True,
-                use_container_width=True,
+                width="stretch",
                 height=min(280, 44 + 35 * max(1, len(tie_rows))),
                 column_config={
                     "pair_id": st.column_config.TextColumn("Cặp móng", disabled=True, width="small"),
@@ -610,7 +610,7 @@ def render_substructure_tie_plinth_editor(
             )
         with qp3:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("Gán nhanh b×h ĐK", key=f"sub_btn_q_dk_{ver}", use_container_width=True):
+            if st.button("Gán nhanh b×h ĐK", key=f"sub_btn_q_dk_{ver}", width="stretch"):
                 cfg.default_plinth_b_mm = quick_dk_b
                 cfg.default_plinth_h_mm = quick_dk_h
                 for b in cfg.plinth_beams:
@@ -622,7 +622,7 @@ def render_substructure_tie_plinth_editor(
         with qp4:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             all_dk_on = all(b.enabled for b in cfg.plinth_beams) if cfg.plinth_beams else False
-            if st.button("Tắt hết ĐK" if all_dk_on else "Bật hết ĐK", key=f"sub_btn_tgl_dk_{ver}", use_container_width=True):
+            if st.button("Tắt hết ĐK" if all_dk_on else "Bật hết ĐK", key=f"sub_btn_tgl_dk_{ver}", width="stretch"):
                 for b in cfg.plinth_beams:
                     b.enabled = not all_dk_on
                 save_substructure_config(info, cfg)
@@ -664,7 +664,7 @@ def render_substructure_tie_plinth_editor(
             dk_df,
             key=f"sub_plinth_ed_{ver}_{tbl_rev}",
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             height=min(280, 44 + 35 * max(1, len(dk_rows))),
             column_config={
                 "segment_id": st.column_config.TextColumn("Nhịp trục", disabled=True, width="small"),
@@ -802,7 +802,15 @@ def render_substructure_tie_plinth_editor(
     bnd_off = float(layout.get("boundary_offset_m", 0.15) or 0.15)
 
     with right_col:
-        st.markdown("#### 📐 Bản vẽ Phần ngầm (Móng — Giằng móng — Đà kiềng)")
+        _sub_role_ui = (
+            info.get_sub_column_role_labels()
+            if hasattr(info, "get_sub_column_role_labels")
+            else {"is_basement": False, "plinth_label": "Đà kiềng", "height_sym": "H_cổ"}
+        )
+        _dk_lbl_ui = str(_sub_role_ui.get("plinth_label") or "Đà kiềng")
+        _h_sym_ui = str(_sub_role_ui.get("height_sym") or "H_cổ")
+        st.markdown(f"#### 📐 Bản vẽ Phần ngầm (Móng — Giằng móng — {_dk_lbl_ui})")
+        sub_chart_box = st.container()
 
         view_mode = st.radio(
             "✍️ Chế độ bản vẽ 2D:",
@@ -818,7 +826,7 @@ def render_substructure_tie_plinth_editor(
         with t2:
             show_tie = st.checkbox("☑️ Hiện Giằng móng", value=True, key=f"sub_show_tie_{ver}")
         with t3:
-            show_dk = st.checkbox("☑️ Hiện Đà kiềng", value=True, key=f"sub_show_dk_{ver}")
+            show_dk = st.checkbox(f"☑️ Hiện {_dk_lbl_ui}", value=True, key=f"sub_show_dk_{ver}")
 
         cut_dir = "X"
         cut_axis = grid.y_labels[0] if grid.y_labels else "A"
@@ -839,12 +847,26 @@ def render_substructure_tie_plinth_editor(
                     key=f"sub_elev_axis_{ver}_{cut_dir}",
                 )
 
+        _bm_el_info = None
+        if hasattr(info, "get_basement_elevations"):
+            _bm_raw_e = info.get_basement_elevations()
+            if _bm_raw_e.get("enabled"):
+                _bm_el_info = dict(_bm_raw_e)
+                _bm_el_info["wall_thick_m"] = max(0.20, float(getattr(info.basement, "wall_thick_mm", 250) or 250) / 1000.0)
+                _bm_el_info["above_ground_m"] = float(info.get_basement_above_ground_m()) if hasattr(info, "get_basement_above_ground_m") else 0.0
+
         sig_payload = {
             "mode": view_mode,
+            "ft": ft,
             "show": [show_fnd, show_tie, show_dk, show_bnd, bnd_off],
             "hl": highlight_uid,
             "cut": [cut_dir, cut_axis],
             "neck_h": neck_h,
+            "xs": list(grid.x_spans_m),
+            "ys": list(grid.y_spans_m),
+            "xl": list(grid.x_labels),
+            "yl": list(grid.y_labels),
+            "bm": _bm_el_info,
             "fnds": foundations_cad,
             "strips": strips_cad,
             "ties": [t.to_dict() for t in resolved.active_tie_beams],
@@ -852,54 +874,58 @@ def render_substructure_tie_plinth_editor(
         }
         cad_sig = hashlib.md5(json.dumps(sig_payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
 
+        from utils.perf_cache import cached_plotly_figure
+
         if is_elev_mode:
-            _bm_el_info = None
-            if hasattr(info, "get_basement_elevations"):
-                _bm_raw_e = info.get_basement_elevations()
-                if _bm_raw_e.get("enabled"):
-                    _bm_el_info = dict(_bm_raw_e)
-                    _bm_el_info["wall_thick_m"] = max(0.20, float(getattr(info.basement, "wall_thick_mm", 250) or 250) / 1000.0)
-                    _bm_el_info["above_ground_m"] = float(info.get_basement_above_ground_m()) if hasattr(info, "get_basement_above_ground_m") else 0.0
-            fig_cad = plot_substructure_elevation_2d(
-                x_spans=grid.x_spans_m,
-                y_spans=grid.y_spans_m,
-                resolved=resolved,
-                foundations=foundations_cad,
-                cut_direction=cut_dir,
-                cut_axis_label=cut_axis,
-                x_labels=grid.x_labels,
-                y_labels=grid.y_labels,
-                show_foundations=show_fnd,
-                show_tie_beams=show_tie,
-                show_plinth_beams=show_dk,
-                height=640,
-                basement_info=_bm_el_info,
+            fig_cad = cached_plotly_figure(
+                "substructure_elev_2d",
+                sig_payload,
+                lambda: plot_substructure_elevation_2d(
+                    x_spans=grid.x_spans_m,
+                    y_spans=grid.y_spans_m,
+                    resolved=resolved,
+                    foundations=foundations_cad,
+                    cut_direction=cut_dir,
+                    cut_axis_label=cut_axis,
+                    x_labels=grid.x_labels,
+                    y_labels=grid.y_labels,
+                    show_foundations=show_fnd,
+                    show_tie_beams=show_tie,
+                    show_plinth_beams=show_dk,
+                    height=640,
+                    basement_info=_bm_el_info,
+                ),
             )
         else:
-            fig_cad = plot_substructure_cad_tcvn(
-                x_spans=grid.x_spans_m,
-                y_spans=grid.y_spans_m,
-                resolved=resolved,
-                foundations=foundations_cad,
-                x_labels=grid.x_labels,
-                y_labels=grid.y_labels,
-                title=f"MẶT BẰNG PHẦN NGẦM ({ft.upper()}) — MÓNG • GIẰNG MÓNG • ĐÀ KIỀNG",
-                height=640,
-                show_foundations=show_fnd,
-                show_tie_beams=show_tie,
-                show_plinth_beams=show_dk,
-                show_boundary=show_bnd,
-                boundary_offset_m=bnd_off,
-                highlight_uid=highlight_uid,
-                strips=strips_cad,
+            fig_cad = cached_plotly_figure(
+                "substructure_plan_2d",
+                sig_payload,
+                lambda: plot_substructure_cad_tcvn(
+                    x_spans=grid.x_spans_m,
+                    y_spans=grid.y_spans_m,
+                    resolved=resolved,
+                    foundations=foundations_cad,
+                    x_labels=grid.x_labels,
+                    y_labels=grid.y_labels,
+                    title=f"MẶT BẰNG PHẦN NGẦM ({ft.upper()}) — MÓNG • GIẰNG MÓNG • {_dk_lbl_ui.upper()}",
+                    height=640,
+                    show_foundations=show_fnd,
+                    show_tie_beams=show_tie,
+                    show_plinth_beams=show_dk,
+                    show_boundary=show_bnd,
+                    boundary_offset_m=bnd_off,
+                    highlight_uid=highlight_uid,
+                    strips=strips_cad,
+                ),
             )
 
-        st.plotly_chart(
-            fig_cad,
-            use_container_width=True,
-            key=f"substructure_cad_{ver}_{cad_sig}",
-            config=plotly_cfg or {"scrollZoom": True, "displaylogo": False},
-        )
+        with sub_chart_box:
+            st.plotly_chart(
+                fig_cad,
+                width="stretch",
+                key=f"substructure_cad_{ver}_{cad_sig}",
+                config=plotly_cfg or {"scrollZoom": True, "displaylogo": False},
+            )
 
         if show_bnd and show_fnd:
             if oob_codes:
@@ -912,9 +938,9 @@ def render_substructure_tie_plinth_editor(
 
         m1, m2, m3 = st.columns(3, gap="small")
         m1.metric("Giằng móng hiệu lực", f"{summary['tie_count']} đoạn", f"ΣL = {summary['tie_length_total_m']} m")
-        m2.metric("Đà kiềng hiệu lực", f"{summary['plinth_count']} đoạn", f"ΣL = {summary['plinth_length_total_m']} m")
+        m2.metric(f"{_dk_lbl_ui} hiệu lực", f"{summary['plinth_count']} đoạn", f"ΣL = {summary['plinth_length_total_m']} m")
         m3.metric(
-            "Chiều sâu Df = H_cổ",
+            f"Chiều sâu Df = {_h_sym_ui}",
             f"{neck_h:.2f} m",
             f"Loại trùng: {summary['suppressed_plinth_count']} ĐK" if resolved.same_elevation else f"Đỉnh GM: {z_tie_str}",
         )

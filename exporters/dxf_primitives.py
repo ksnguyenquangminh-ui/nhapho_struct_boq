@@ -308,11 +308,17 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
         ev_r = info.get_elevator_rect_in_bay(0)
         if ev_r is not None:
             ex0, ey0, ex1, ey1 = [v * 1000.0 for v in ev_r]
+            _is_ev_wall = str(getattr(info.elevator, "shaft_type", "") or "") == "vach_btct"
+            if _is_ev_wall:
+                _ev_wt = max(180.0, float(getattr(info.elevator, "wall_thick_mm", getattr(info.elevator, "pit_wall_mm", 200)) or 200))
+                _add_rect(msp, ex0 - _ev_wt, ey0 - _ev_wt, ex1 + _ev_wt, ey1 + _ev_wt, "CONCRETE")
             _add_rect(msp, ex0, ey0, ex1, ey1, "STAIR")
             msp.add_line((ex0, ey0), (ex1, ey1), dxfattribs={"layer": "STAIR"})
             msp.add_line((ex0, ey1), (ex1, ey0), dxfattribs={"layer": "STAIR"})
-            _add_label(msp, f"THANG MAY {info.elevator.capacity_kg}KG", 0.5 * (ex0 + ex1), 0.5 * (ey0 + ey1) + 120.0, height=115.0, layer="TITLE")
-            _add_label(msp, f"HO PIT -{info.elevator.pit_depth_m:.2f}M", 0.5 * (ex0 + ex1), 0.5 * (ey0 + ey1) - 120.0, height=95.0, layer="STAIR")
+            _add_label(msp, f"THANG MAY {info.elevator.capacity_kg}KG", 0.5 * (ex0 + ex1), 0.5 * (ey0 + ey1) + 140.0, height=115.0, layer="TITLE")
+            _add_label(msp, f"HO PIT -{info.elevator.pit_depth_m:.2f}M", 0.5 * (ex0 + ex1), 0.5 * (ey0 + ey1) - 40.0, height=95.0, layer="STAIR")
+            if _is_ev_wall:
+                _add_label(msp, f"LOI VACH BTCT D={int(_ev_wt)}MM", 0.5 * (ex0 + ex1), ey0 - _ev_wt - 140.0, height=95.0, layer="CONCRETE")
 
     # 6. Cột tại các nút giao trục
     t1_story = info.stories[0] if info.stories else None
@@ -666,15 +672,21 @@ def _draw_column_elevation_and_section_dxf(
     # Thép dọc chạy qua tầng
     msp.add_line((ex + 70.0, ey - 240.0), (ex + 70.0, ey + eh + 550.0), dxfattribs={"layer": "REBAR"})
     msp.add_line((ex + ew - 70.0, ey - 240.0), (ex + ew - 70.0, ey + eh + 550.0), dxfattribs={"layer": "REBAR"})
-    # Rải đai dày H/6 2 đầu, thưa giữa
+    # Rải đai dày H/6 2 đầu (hoặc suốt chiều cao a100 nếu là Cột ngắn chiếu nghỉ cầu thang)
+    is_short_sc = bool(col.get("short_column_stair", False))
     z_dense = eh / 5.0
     yc = ey + 60.0
     while yc <= ey + eh - 50.0:
         msp.add_line((ex + 70.0, yc), (ex + ew - 70.0, yc), dxfattribs={"layer": "STIRRUP"})
-        yc += 95.0 if (yc < ey + z_dense or yc > ey + eh - z_dense) else 190.0
+        yc += 95.0 if (is_short_sc or yc < ey + z_dense or yc > ey + eh - z_dense) else 190.0
 
     _add_dim_v(msp, ey, ey + eh, ex + ew + 380.0, ex + ew + 60.0, tick=60.0, txt_h=115.0)
-    _add_label(msp, f"H={int(round(H_mm))}mm | NOI NGOAI NUT", ex + ew / 2.0, ey - 480.0, height=105.0, layer="TITLE")
+    _col_note_cad = (
+        f"H={int(round(H_mm))}mm | COT NGAN CHIEU NGHI (DAI a100 SUOT THAN)"
+        if is_short_sc
+        else f"H={int(round(H_mm))}mm | NOI NGOAI NUT"
+    )
+    _add_label(msp, _col_note_cad, ex + ew / 2.0, ey - 480.0, height=105.0, layer="TITLE")
 
 
 def _draw_stair_section_dxf(msp, ox: float, oy: float, stair: dict) -> None:
@@ -734,6 +746,8 @@ def _draw_foundation_plan_and_section_dxf(
     tie_beam_b_mm: int = 200,
     tie_beam_h_mm: int = 350,
     tie_beam_enabled: bool = True,
+    is_basement: bool = False,
+    plinth_label_cad: str = "GIANG MONG / DA KIENG",
 ) -> None:
     """Vẽ Mặt bằng + Mặt cắt đứng Móng điển hình đúng kích thước thật (mm)."""
     L_mm = float(found["L_m"]) * 1000.0
@@ -785,7 +799,8 @@ def _draw_foundation_plan_and_section_dxf(
     draw_neck = max(550.0, min(2200.0, float(neck_h_mm or 1000.0)))
     scx = sx + L_mm / 2.0
     _add_rect(msp, scx - 150.0, sy + H_mm, scx + 150.0, sy + H_mm + draw_neck, "CONCRETE")
-    _add_label(msp, f"H_CO={int(round(float(neck_h_mm or 1000.0)))}mm", scx + 210.0, sy + H_mm + draw_neck * 0.5, height=110.0, layer="DIM")
+    _h_tag_dxf = "H_HAM" if is_basement else "H_CO"
+    _add_label(msp, f"{_h_tag_dxf}={int(round(float(neck_h_mm or 1000.0)))}mm", scx + 210.0, sy + H_mm + draw_neck * 0.5, height=110.0, layer="DIM")
     # Đường cao độ cốt ±0.000 & đầu Giằng móng / Đà kiềng giao cổ cột
     y_gl = sy + H_mm + draw_neck
     msp.add_line((sx - 260.0, y_gl), (sx + L_mm + 260.0, y_gl), dxfattribs={"layer": "DIM"})
@@ -799,7 +814,7 @@ def _draw_foundation_plan_and_section_dxf(
         msp.add_line((sx - 180.0, y_gl - dk_h_d + 45.0), (sx + L_mm + 180.0, y_gl - dk_h_d + 45.0), dxfattribs={"layer": "REBAR_EXTRA"})
         _add_label(
             msp,
-            f"GIANG MONG / DA KIENG {tie_beam_b_mm}x{tie_beam_h_mm} (COT +-0.000)",
+            f"{_cad_text(plinth_label_cad)} {tie_beam_b_mm}x{tie_beam_h_mm} (COT +-0.000)",
             scx,
             y_gl + 170.0,
             height=95.0,
