@@ -14,7 +14,11 @@ import streamlit as st
 from core.site_management import (
     SITE_STANDARDS_OVERVIEW_MD,
     generate_default_acceptance_records,
+    generate_default_finishing_quote_items,
+    generate_default_material_catalog,
     generate_default_payment_milestones,
+    generate_default_worker_roster,
+    generate_rough_quote_items,
     get_min_warranty_months_by_grade,
     resolve_effective_site_profile,
     summarize_site_management,
@@ -22,15 +26,19 @@ from core.site_management import (
 from core.workflow_state import is_node_confirmed
 from exporters.site_docs_exporter import (
     export_acceptance_dossier_word_bytes,
+    export_comparison_analytics_word_bytes,
     export_contract_payment_word_bytes,
+    export_quotation_word_bytes,
     export_site_diary_word_bytes,
     export_site_management_excel_bytes,
     export_site_management_zip_bytes,
 )
 from models.project_model import ProjectInfo
 from models.site_management_model import SiteManagementData
-from ui.components.p7_acceptance_contract_tabs import render_acceptance_tab, render_contract_tab
+from ui.components.p7_acceptance_contract_tabs import render_acceptance_tab, render_addenda_payments_tab
+from ui.components.p7_analytics_tab import render_analytics_comparison_tab
 from ui.components.p7_diary_tab import render_site_diary_tab
+from ui.components.p7_quote_contract_tab import render_quote_and_contract_tab
 from ui.components.sidebar import STEPS, request_scroll_to_top
 from ui.ui_helpers import render_input_auto_legend, render_zone_header
 from ui.workflow_ui import inject_workflow_css
@@ -102,9 +110,19 @@ def _is_6_steps_completed() -> bool:
 
 
 def _ensure_initial_templates(info: ProjectInfo, boq_report) -> None:
-    """Tự khởi tạo sẵn danh mục nghiệm thu & lịch thanh toán mẫu trong lần mở đầu tiên."""
+    """Tự khởi tạo sẵn Báo giá Thô/HT, Danh mục Vật tư/Nhân công, Nghiệm thu & Lịch thanh toán mẫu trong lần mở đầu."""
     sm: SiteManagementData = info.site_management
     pf = resolve_effective_site_profile(info, boq_report=boq_report)
+    base_dt = sm.contract.start_date or sm.standalone_info.start_date
+    if not sm.material_catalog:
+        sm.material_catalog = generate_default_material_catalog(pf, base_date=base_dt)
+    if not sm.worker_roster:
+        sm.worker_roster = generate_default_worker_roster(base_date=base_dt)
+    if not sm.quote_items:
+        sm.quote_items = (
+            generate_rough_quote_items(info, boq_report, pf, default_multiplier=sm.quote_rough_factor)
+            + generate_default_finishing_quote_items(pf)
+        )
     if not sm.acceptance_records:
         sm.acceptance_records = generate_default_acceptance_records(pf)
     if not sm.payment_milestones:
@@ -390,7 +408,7 @@ def render() -> None:
     boq_report = st.session_state.get("boq_report")
 
     inject_workflow_css()
-    st.header("📋 Quản Lý & Nghiệm Thu Công trình (Nhật ký • Chấm công • Vật tư • Nghiệm thu • Hợp đồng)")
+    st.header("📋 Quản Lý & Nghiệm Thu Công trình (Báo giá • Hợp đồng • Vật tư/NC • Nhật ký • Nghiệm thu • Phân tích)")
     render_input_auto_legend()
 
     if not _render_entry_mode_gate(info, ver):
@@ -484,24 +502,30 @@ def render() -> None:
     m4.metric("📜 Giá trị HĐ / Đã thu", f"{summ['revised_contract_vnd'] / 1e6:,.1f} tr", f"Đã thu {summ['total_paid_in_vnd'] / 1e6:,.1f} tr")
 
     tab_keys = [
-        "📓 1. Nhật ký, Chấm công & Vật tư",
-        "✅ 2. Hồ sơ Nghiệm thu & Mẫu TN",
-        "📜 3. Hợp đồng, Phát sinh & Thanh toán",
-        "📦 4. Xuất Hồ sơ (Word / Excel / ZIP)",
+        "📋 1. Báo giá & Hợp đồng",
+        "📓 2. Vật tư – NC & Nhật ký",
+        "✅ 3. Hồ sơ Nghiệm thu",
+        "💰 4. Phát sinh & Thanh toán",
+        "📊 5. Phân tích & So sánh",
+        "📦 6. Xuất Hồ sơ",
     ]
     active_tab = _render_p7_tab_bar(tab_keys, state_key=f"p7_active_tab_{ver}")
 
     if active_tab == tab_keys[0]:
-        render_site_diary_tab(info, eff_boq, ver)
+        render_quote_and_contract_tab(info, eff_boq, ver)
     elif active_tab == tab_keys[1]:
-        render_acceptance_tab(info, eff_boq, ver)
+        render_site_diary_tab(info, eff_boq, ver)
     elif active_tab == tab_keys[2]:
-        render_contract_tab(info, eff_boq, ver)
+        render_acceptance_tab(info, eff_boq, ver)
+    elif active_tab == tab_keys[3]:
+        render_addenda_payments_tab(info, eff_boq, ver)
+    elif active_tab == tab_keys[4]:
+        render_analytics_comparison_tab(info, eff_boq, ver)
     else:
         render_zone_header(
-            "📦 Xuất Bộ Hồ sơ Quản Lý Công trình, Nhật ký, Nghiệm thu & Hợp đồng chuẩn hiện hành",
+            "📦 Xuất Trọn Bộ Hồ sơ Báo giá, Nhật ký, Nghiệm thu, Hợp đồng & Báo cáo Phân tích So sánh",
             "auto",
-            "Đầy đủ định dạng Word (.docx) in ký đóng dấu và Excel (.xlsx) 6 sheet đối soát kế toán công trường — kèm gói tải ZIP 1 chạm.",
+            "Đầy đủ 5 định dạng Word (.docx) in ký đóng dấu và Excel (.xlsx) 10 sheet đối soát kế toán công trường — kèm gói tải ZIP 1 chạm.",
         )
         slug = _slugify(pf["project_name"])
         stamp = datetime.now().strftime("%Y%m%d")
@@ -511,31 +535,50 @@ def render() -> None:
         ).hexdigest()
         _cached_exp = st.session_state.get("_p7_export_cache_bundle")
         if st.session_state.get("_p7_export_cache_sig") != _exp_sig or not isinstance(_cached_exp, dict):
+            _b_quote = export_quotation_word_bytes(info, boq_report=eff_boq)
             _b_diary = export_site_diary_word_bytes(info, boq_report=eff_boq)
             _b_acc = export_acceptance_dossier_word_bytes(info, boq_report=eff_boq)
             _b_ct = export_contract_payment_word_bytes(info, boq_report=eff_boq)
+            _b_ana = export_comparison_analytics_word_bytes(info, boq_report=eff_boq)
             _b_xlsx = export_site_management_excel_bytes(info, boq_report=eff_boq)
             _b_zip = export_site_management_zip_bytes(
                 info,
                 boq_report=eff_boq,
                 slug=slug,
-                prebuilt={"diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "xlsx": _b_xlsx},
+                prebuilt={"quote": _b_quote, "diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "ana": _b_ana, "xlsx": _b_xlsx},
             )
-            _cached_exp = {"diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "xlsx": _b_xlsx, "zip": _b_zip}
+            _cached_exp = {
+                "quote": _b_quote,
+                "diary": _b_diary,
+                "acc": _b_acc,
+                "ct": _b_ct,
+                "ana": _b_ana,
+                "xlsx": _b_xlsx,
+                "zip": _b_zip,
+            }
             st.session_state["_p7_export_cache_sig"] = _exp_sig
             st.session_state["_p7_export_cache_bundle"] = _cached_exp
 
         d1, d2 = st.columns(2, gap="medium")
         with d1:
             st.download_button(
-                "📓 Tải Sổ Nhật ký Thi công + Chấm công & Vật tư (.docx)",
+                "📋 Tải Bảng Báo giá Thi công (Phần Thô & Hoàn Thiện .docx)",
+                data=_cached_exp["quote"],
+                file_name=f"BangBaoGia_Tho_HoanThien_{slug}_{stamp}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                width="stretch",
+                type="primary",
+                key=f"p7_dl_quote_{ver}",
+                help="Tải file Word Bảng Báo giá chuẩn tách riêng Phần Thô (có hệ số nhân) & Phần Hoàn Thiện gửi Chủ đầu tư.",
+            )
+            st.download_button(
+                "📓 Tải Sổ Nhật ký Thi công + Chấm công, Vật tư & Thầu phụ (.docx)",
                 data=_cached_exp["diary"],
                 file_name=f"SoNhatKyThiCong_{slug}_{stamp}.docx",
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 width="stretch",
-                type="primary",
                 key=f"p7_dl_diary_{ver}",
-                help="Tải file Word Sổ Nhật ký Thi công chuẩn Phụ lục IIa NĐ 06/2021 kèm bảng chấm công & nhập vật tư từng ngày.",
+                help="Tải file Word Sổ Nhật ký Thi công chuẩn Phụ lục IIa NĐ 06/2021 kèm đơn giá theo từng mốc ngày.",
             )
             st.download_button(
                 "📜 Tải Hồ sơ Hợp đồng, Phát sinh & Thanh toán (.docx)",
@@ -555,28 +598,37 @@ def render() -> None:
                 width="stretch",
                 type="primary",
                 key=f"p7_dl_acc_{ver}",
-                help="Tải trọn bộ Biên bản Nghiệm thu công trình dân dụng + Sổ mẫu nén R7/R28 + Phụ lục VIb NĐ 06/2021.",
+                help="Tải trọn bộ Biên bản Nghiệm thu công trình (đúng 100% nội dung đã bấm Lưu) + Sổ mẫu nén R7/R28 + Phụ lục VIb.",
             )
             st.download_button(
-                "📊 Tải Bảng Tổng hợp Chấm công, Vật tư vs BOQ & Dòng tiền (.xlsx)",
+                "📊 Tải Báo cáo Phân tích & So sánh Báo giá vs Thực tế (.docx)",
+                data=_cached_exp["ana"],
+                file_name=f"BaoCaoPhanTich_SoSanh_{slug}_{stamp}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                width="stretch",
+                key=f"p7_dl_ana_{ver}",
+                help="Tải báo cáo Word phân tích Lãi/Lỗ Phần Thô – Hoàn thiện, tách chênh lệch Trượt giá vs Khối lượng & Tiến độ.",
+            )
+            st.download_button(
+                "📗 Tải Sổ Tổng hợp Quản lý Công trình 10 Sheet (.xlsx)",
                 data=_cached_exp["xlsx"],
                 file_name=f"TongHopQuanLyCongTrinh_{slug}_{stamp}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 width="stretch",
                 key=f"p7_dl_xlsx_{ver}",
-                help="Tải file Excel 6 sheet đối soát nhân công, vật tư nhập vs BOQ Bước 5, nghiệm thu & dòng tiền.",
+                help="Tải file Excel 10 sheet gồm Báo giá, Lịch sử giá theo ngày, Nhật ký, Chấm công, Vật tư vs BOQ, Thầu phụ, Nghiệm thu, Hợp đồng & Phân tích.",
             )
 
         st.divider()
         st.download_button(
-            "📦 TẢI TRỌN BỘ HỒ SƠ QUẢN LÝ & NGHIỆM THU (Nhật ký + Nghiệm thu + Hợp đồng + Excel .zip)",
+            "📦 TẢI TRỌN BỘ 6 HỒ SƠ QUẢN LÝ & NGHIỆM THU (Báo giá + Nhật ký + Nghiệm thu + Hợp đồng + Phân tích + Excel .zip)",
             data=_cached_exp["zip"],
             file_name=f"BoHoSoQuanLyNghiemThu_{slug}_{stamp}.zip",
             mime="application/zip",
             width="stretch",
             type="primary",
             key=f"p7_dl_zip_{ver}",
-            help="Tải gọn cả 4 file hồ sơ Quản Lý & Nghiệm Thu trong 1 tệp nén ZIP.",
+            help="Tải gọn cả 6 file hồ sơ Quản Lý & Nghiệm Thu trong 1 tệp nén ZIP.",
         )
         with st.expander("📚 Cơ sở Pháp lý & Tiêu chuẩn hiện hành áp dụng", expanded=False):
             st.markdown(SITE_STANDARDS_OVERVIEW_MD)

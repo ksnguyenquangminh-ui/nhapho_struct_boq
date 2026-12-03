@@ -1,4 +1,4 @@
-"""Bộ xuất Hồ sơ Quản Lý & Nghiệm Thu Công trình (Word .docx & Excel .xlsx) chuẩn NĐ 06/2021, TT 10/2021, NĐ 37/2015, TT 02/2023."""
+"""Bộ xuất Hồ sơ Quản Lý & Nghiệm Thu Công trình (Word .docx & Excel .xlsx 10 sheet) chuẩn NĐ 06/2021, TT 10/2021, NĐ 37/2015, TT 02/2023."""
 
 from __future__ import annotations
 
@@ -14,8 +14,10 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from core.site_analytics import build_site_comparison_analytics
 from core.site_management import (
     CONCRETE_CUBE_R28_MPA,
+    compute_quote_totals,
     evaluate_concrete_sample_status,
     summarize_site_management,
 )
@@ -69,8 +71,97 @@ def _fmt_vn_date(date_str: str, long_form: bool = True) -> str:
     return raw
 
 
+def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
+    """Xuất Bảng Báo Giá Thi Công Công Trình (.docx) chia rạch ròi Phần Thô & Phần Hoàn Thiện."""
+    sm: SiteManagementData = info.site_management
+    summ = summarize_site_management(info, boq_report=boq_report)
+    pf = summ["profile"]
+    qt = compute_quote_totals(sm, total_floor_area_m2=float(pf.get("total_floor_area_m2", 0.0) or 0.0))
+
+    doc = _new_vn_doc()
+    _add_national_header(
+        doc,
+        "BẢNG BÁO GIÁ THI CÔNG XÂY DỰNG CÔNG TRÌNH",
+        "(Phân tách Phần Thô & Phần Hoàn Thiện — Kèm hệ số nhân & quy cách vật tư cam kết)",
+    )
+    _add_styled_table(
+        doc,
+        ["Thông tin công trình", "Chi tiết báo giá"],
+        [
+            ["Tên công trình", pf["project_name"]],
+            ["Địa điểm xây dựng", f"{pf['address']} ({pf['location']})"],
+            ["Chủ đầu tư", pf["client_name"] or "—"],
+            ["Đơn vị lập báo giá", f"{pf['contractor_name']} — {pf['site_manager_name']}"],
+            ["Quy mô & Diện tích sàn", f"{pf['num_stories']} tầng | {pf['total_floor_area_m2']:.1f} m² | {pf['foundation_type']} | BT {pf['concrete_grade']}, Thép {pf['rebar_grade']}"],
+            ["Nguồn khối lượng Phần Thô", "Đồng bộ BOQ Bước 5 (có hệ số nhân)" if pf["mode"] == "linked" else "Nhập trực tiếp theo hồ sơ công trình"],
+        ],
+        font_size=9.0,
+    )
+
+    rough_items = [q for q in (sm.quote_items or []) if q.phase == "Phần Thô"]
+    finish_items = [q for q in (sm.quote_items or []) if q.phase != "Phần Thô"]
+
+    _add_paragraph(doc, f"PHẦN I. BÁO GIÁ PHẦN THÔ (Tổng: {_fmt_vnd(qt['rough_total_vnd'])} VNĐ)", size_pt=10.8, bold=True, space_before=8, space_after=3)
+    _add_styled_table(
+        doc,
+        ["Mã", "Nhóm", "Hạng mục công tác", "Quy cách", "ĐVT", "KL gốc", "Hệ số", "KL tính giá", "Đơn giá (đ)", "Thành tiền (đ)"],
+        [
+            [q.line_id, q.category, q.item_name, q.spec_note or "—", q.unit, f"{q.base_qty:,.2f}", f"{q.multiplier:.2f}", f"{q.effective_qty:,.2f}", _fmt_vnd(q.unit_price_vnd), _fmt_vnd(q.total_vnd)]
+            for q in rough_items
+        ]
+        or [["—", "—", "Chưa có hạng mục Phần Thô", "—", "—", "0", "1.00", "0", "0", "0"]],
+        font_size=8.0,
+    )
+
+    _add_paragraph(doc, f"PHẦN II. BÁO GIÁ PHẦN HOÀN THIỆN (Tổng: {_fmt_vnd(qt['finish_total_vnd'])} VNĐ)", size_pt=10.8, bold=True, space_before=8, space_after=3)
+    _add_styled_table(
+        doc,
+        ["Mã", "Nhóm", "Hạng mục hoàn thiện", "Quy cách / Thương hiệu", "ĐVT", "KL gốc", "Hệ số", "KL tính giá", "Đơn giá (đ)", "Thành tiền (đ)"],
+        [
+            [q.line_id, q.category, q.item_name, q.spec_note or "—", q.unit, f"{q.base_qty:,.2f}", f"{q.multiplier:.2f}", f"{q.effective_qty:,.2f}", _fmt_vnd(q.unit_price_vnd), _fmt_vnd(q.total_vnd)]
+            for q in finish_items
+        ]
+        or [["—", "—", "Chưa có hạng mục Phần Hoàn Thiện", "—", "—", "0", "1.00", "0", "0", "0"]],
+        font_size=8.0,
+    )
+
+    _add_paragraph(doc, "PHẦN III. TỔNG HỢP GIÁ TRỊ BÁO GIÁ", size_pt=10.8, bold=True, space_before=8, space_after=3)
+    _add_styled_table(
+        doc,
+        ["Khoản mục tổng hợp", "Giá trị (VNĐ)", "Ghi chú"],
+        [
+            ["1. Tổng giá trị Phần Thô", _fmt_vnd(qt["rough_total_vnd"]), f"{len(rough_items)} hạng mục"],
+            ["2. Tổng giá trị Phần Hoàn Thiện", _fmt_vnd(qt["finish_total_vnd"]), f"{len(finish_items)} hạng mục"],
+            ["3. Cộng trước thuế & chiết khấu", _fmt_vnd(qt["subtotal_vnd"]), "—"],
+            ["4. Chiết khấu / Giảm giá thương mại", f"-{_fmt_vnd(qt['discount_vnd'])}", "Ưu đãi Chủ đầu tư"],
+            [f"5. Thuế VAT ({sm.quote_vat_pct:.1f}%)", _fmt_vnd(qt["vat_vnd"]), "Theo thỏa thuận hợp đồng"],
+            ["TỔNG GIÁ TRỊ BÁO GIÁ SAU THUẾ", _fmt_vnd(qt["grand_total_vnd"]), f"Đơn giá BQ: {_fmt_vnd(qt['unit_price_per_m2_vnd'])} đ/m² sàn"],
+        ],
+        font_size=9.2,
+    )
+
+    _add_paragraph(
+        doc,
+        f"\n{pf['location']}, ngày {datetime.now().strftime('%d')} tháng {datetime.now().strftime('%m')} năm {datetime.now().strftime('%Y')}",
+        size_pt=9.5,
+        italic=True,
+        align=WD_ALIGN_PARAGRAPH.RIGHT,
+        space_before=8,
+    )
+    _add_styled_table(
+        doc,
+        ["XÁC NHẬN CỦA CHỦ ĐẦU TƯ", "ĐẠI DIỆN ĐƠN VỊ BÁO GIÁ / NHÀ THẦU"],
+        [[f"\n\n\n{pf['client_name'] or '(Ký, ghi rõ họ tên)'}", f"\n\n\n{sm.contract.party_b_rep}"]],
+        font_size=9.5,
+    )
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
 def export_site_diary_word_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
-    """Xuất Sổ Nhật ký Thi công Xây dựng (.docx) chuẩn Phụ lục IIa NĐ 06/2021/NĐ-CP kèm Chấm công & Vật tư nhập ngày."""
+    """Xuất Sổ Nhật ký Thi công Xây dựng (.docx) chuẩn Phụ lục IIa NĐ 06/2021/NĐ-CP kèm Chấm công, Vật tư & Thầu phụ."""
     sm: SiteManagementData = info.site_management
     summ = summarize_site_management(info, boq_report=boq_report)
     pf = summ["profile"]
@@ -92,7 +183,7 @@ def export_site_diary_word_bytes(info: ProjectInfo, boq_report: Any = None) -> b
             ["Nhà thầu thi công / Chỉ huy trưởng", f"{pf['contractor_name']} — {pf['site_manager_name']}"],
             ["Tư vấn giám sát (TVGS)", pf["supervisor_name"] or "Chủ đầu tư trực tiếp giám sát"],
             ["Số Giấy phép xây dựng / Hợp đồng", f"GPXD: {pf['permit_number'] or '—'} | HĐ: {sm.contract.contract_no}"],
-            ["Tổng hợp lũy kế hiện trường", f"{summ['total_diary_days']} ngày nhật ký | {summ['total_man_days']:.1f} công ({_fmt_vnd(summ['total_labor_cost_vnd'])} đ) | Vật tư: {_fmt_vnd(summ['total_material_cost_vnd'])} đ"],
+            ["Tổng hợp lũy kế hiện trường", f"{summ['total_diary_days']} ngày nhật ký | {summ['total_man_days']:.1f} công ({_fmt_vnd(summ['total_labor_cost_vnd'])} đ) | Vật tư: {_fmt_vnd(summ['total_material_cost_vnd'])} đ | Thầu phụ/CP chung: {_fmt_vnd(summ['total_subcontract_cost_vnd'])} đ"],
         ],
         font_size=9.2,
     )
@@ -123,23 +214,34 @@ def export_site_diary_word_bytes(info: ProjectInfo, boq_report: Any = None) -> b
                 font_size=8.8,
             )
             if entry.labor_entries:
-                _add_paragraph(doc, "a) Bảng chấm nhân công trong ngày:", size_pt=9.5, bold=True, space_before=4, space_after=2)
+                _add_paragraph(doc, "a) Bảng chấm nhân công trong ngày (đơn giá theo đúng mốc ngày):", size_pt=9.5, bold=True, space_before=4, space_after=2)
                 _add_styled_table(
                     doc,
-                    ["Tổ đội", "Bậc thợ", "Số người", "Hệ số công", "Tổng công", "Đơn giá (đ)", "Thành tiền (đ)", "Vị trí/Ghi chú"],
-                    [
-                        [lb.team_name, lb.worker_role, str(lb.headcount), f"{lb.day_factor:.1f}", f"{lb.man_days:.1f}", _fmt_vnd(lb.unit_wage_vnd), _fmt_vnd(lb.total_cost_vnd), lb.work_zone or lb.note]
-                        for lb in entry.labor_entries
-                    ],
-                    font_size=8.4,
-                )
-            if entry.material_entries:
-                _add_paragraph(doc, "b) Bảng vật tư nhập công trường trong ngày:", size_pt=9.5, bold=True, space_before=4, space_after=2)
-                _add_styled_table(
-                    doc,
-                    ["Nhóm vật tư", "Tên & Quy cách", "ĐVT", "SL", "Đơn giá (đ)", "Thành tiền (đ)", "NCC / Số phiếu", "CO/CQ & QC"],
+                    ["Nhân công / Tổ đội", "Vai trò", "Phần", "SL", "HS", "Tổng công", "Đơn giá (đ)", "Thành tiền (đ)", "Ghi chú"],
                     [
                         [
+                            f"{lb.worker_name} ({lb.team_name})" if lb.worker_name else lb.team_name,
+                            lb.worker_role,
+                            lb.work_phase,
+                            str(lb.headcount),
+                            f"{lb.day_factor:.2f}",
+                            f"{lb.man_days:.2f}",
+                            _fmt_vnd(lb.unit_wage_vnd),
+                            _fmt_vnd(lb.total_cost_vnd),
+                            lb.work_zone or lb.note,
+                        ]
+                        for lb in entry.labor_entries
+                    ],
+                    font_size=8.2,
+                )
+            if entry.material_entries:
+                _add_paragraph(doc, "b) Bảng vật tư nhập công trường trong ngày (đơn giá theo đúng mốc ngày):", size_pt=9.5, bold=True, space_before=4, space_after=2)
+                _add_styled_table(
+                    doc,
+                    ["Phần", "Nhóm vật tư", "Tên & Quy cách", "ĐVT", "SL", "Đơn giá (đ)", "Thành tiền (đ)", "NCC / Phiếu", "CO/CQ & QC"],
+                    [
+                        [
+                            mt.work_phase,
                             mt.material_group,
                             f"{mt.material_name} ({mt.spec_code})" if mt.spec_code else mt.material_name,
                             mt.unit,
@@ -147,12 +249,24 @@ def export_site_diary_word_bytes(info: ProjectInfo, boq_report: Any = None) -> b
                             _fmt_vnd(mt.unit_price_vnd),
                             _fmt_vnd(mt.total_cost_vnd),
                             f"{mt.supplier} / {mt.delivery_note_no}".strip(" /"),
-                            f"{'Có CO/CQ' if mt.has_co_cq else 'Chưa CO/CQ'} — {mt.qc_status}",
+                            f"{'CO/CQ' if mt.has_co_cq else 'Thiếu'} — {mt.qc_status}",
                         ]
                         for mt in entry.material_entries
                     ],
-                    font_size=8.3,
+                    font_size=8.1,
                 )
+
+    if sm.subcontract_expenses:
+        _add_paragraph(doc, "PHỤ LỤC NHẬT KÝ: CHI PHÍ THẦU PHỤ / KHOÁN GỌN & CHI PHÍ CHUNG CÔNG TRƯỜNG", size_pt=10.2, bold=True, space_before=8, space_after=3)
+        _add_styled_table(
+            doc,
+            ["Mã", "Ngày", "Phần", "Loại chi phí", "Nội dung", "Đơn vị", "Số tiền (đ)", "Thanh toán"],
+            [
+                [s.entry_id, _fmt_vn_date(s.date, False), s.work_phase, s.expense_group, s.description, s.vendor_name or "—", _fmt_vnd(s.amount_vnd), s.payment_status]
+                for s in sm.subcontract_expenses
+            ],
+            font_size=8.3,
+        )
 
     _add_styled_table(
         doc,
@@ -189,9 +303,9 @@ def export_acceptance_dossier_word_bytes(info: ProjectInfo, boq_report: Any = No
     _add_paragraph(doc, "PHẦN I. DANH MỤC TỔNG HỢP BIÊN BẢN NGHIỆM THU CÔNG TRÌNH", size_pt=11.0, bold=True, space_before=4, space_after=4)
     _add_styled_table(
         doc,
-        ["Số BB", "Phân loại", "Giai đoạn", "Nội dung nghiệm thu", "Tiêu chuẩn căn cứ", "Ngày NT", "Trạng thái"],
+        ["Số BB", "Phân loại", "Giai đoạn", "Nội dung nghiệm thu", "Ngày KH", "Ngày NT", "Trạng thái"],
         [
-            [r.record_no, r.category, r.stage, r.title, r.standard_ref, _fmt_vn_date(r.inspect_date, False), r.status]
+            [r.record_no, r.category, r.stage, r.title, _fmt_vn_date(r.planned_date, False), _fmt_vn_date(r.inspect_date, False), r.status]
             for r in sm.acceptance_records
         ]
         or [["—", "—", "—", "Chưa khởi tạo danh mục nghiệm thu", "—", "—", "—"]],
@@ -311,7 +425,7 @@ def export_contract_payment_word_bytes(info: ProjectInfo, boq_report: Any = None
             ["Giá trị Hợp đồng sau điều chỉnh", f"{_fmt_vnd(summ['revised_contract_vnd'])} VNĐ"],
             ["Tạm ứng / Giữ lại bảo hành", f"Tạm ứng {ct.advance_pct:.1f}% | Giữ lại bảo hành {ct.retention_pct:.1f}%"],
             ["Thời hạn bảo hành (Điều 28 NĐ 06/2021)", f"Tổng thể {ct.warranty_months} tháng (tối thiểu {pf['min_warranty_months']} tháng cho {pf['building_grade']}) | Kết cấu {ct.warranty_structure_months} tháng"],
-            ["Tình hình thanh toán & Chi phí hiện trường", f"Đã thu: {_fmt_vnd(summ['total_paid_in_vnd'])} đ | Còn phải thu: {_fmt_vnd(summ['receivable_vnd'])} đ | Tổng chi công trường (NC+VT): {_fmt_vnd(summ['total_site_spend_vnd'])} đ"],
+            ["Tình hình thanh toán & Chi phí hiện trường", f"Đã thu: {_fmt_vnd(summ['total_paid_in_vnd'])} đ | Còn phải thu: {_fmt_vnd(summ['receivable_vnd'])} đ | Tổng chi công trường (VT+NC+TP): {_fmt_vnd(summ['total_site_spend_vnd'])} đ"],
         ],
         font_size=9.0,
     )
@@ -319,13 +433,13 @@ def export_contract_payment_word_bytes(info: ProjectInfo, boq_report: Any = None
     _add_paragraph(doc, "1. BẢNG TỔNG HỢP PHỤ LỤC PHÁT SINH TĂNG / GIẢM", size_pt=10.8, bold=True, space_before=8, space_after=3)
     _add_styled_table(
         doc,
-        ["Số PL", "Ngày", "Nội dung phát sinh", "Loại", "Giá trị (VNĐ)", "Nguyên nhân", "Trạng thái"],
+        ["Số PL", "Ngày", "Phần", "Nội dung phát sinh", "Loại", "Giá trị (VNĐ)", "Nguyên nhân", "Trạng thái"],
         [
-            [a.addendum_no, a.date, a.description, a.change_type, f"{a.signed_amount_vnd:+,.0f}", a.reason, a.status]
+            [a.addendum_no, a.date, a.work_phase, a.description, a.change_type, f"{a.signed_amount_vnd:+,.0f}", a.reason, a.status]
             for a in sm.addenda
         ]
-        or [["—", "—", "Không có phụ lục phát sinh", "—", "0", "—", "—"]],
-        font_size=8.6,
+        or [["—", "—", "—", "Không có phụ lục phát sinh", "—", "0", "—", "—"]],
+        font_size=8.4,
     )
 
     _add_paragraph(doc, "2. BẢNG THEO DÕI TIẾN ĐỘ THANH TOÁN THEO ĐỢT & MỐC NGHIỆM THU", size_pt=10.8, bold=True, space_before=8, space_after=3)
@@ -369,11 +483,106 @@ def export_contract_payment_word_bytes(info: ProjectInfo, boq_report: Any = None
     return buf.getvalue()
 
 
-def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
-    """Xuất file Excel (.xlsx) 6 sheet tổng hợp Nhật ký, Chấm công, Vật tư vs BOQ, Nghiệm thu & Hợp đồng."""
-    sm: SiteManagementData = info.site_management
-    summ = summarize_site_management(info, boq_report=boq_report)
+def export_comparison_analytics_word_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
+    """Xuất Báo cáo Phân tích & So sánh Thi công Thực tế vs Báo giá Công trình (.docx)."""
+    ana = build_site_comparison_analytics(info, boq_report=boq_report)
+    summ = ana["summary"]
     pf = summ["profile"]
+    kpi = ana["kpi"]
+
+    doc = _new_vn_doc()
+    _add_national_header(
+        doc,
+        "BÁO CÁO PHÂN TÍCH & SO SÁNH THI CÔNG THỰC TẾ VS BÁO GIÁ",
+        "(Kiểm soát Lãi/Lỗ Phần Thô – Hoàn Thiện, Phân rã Trượt giá/Khối lượng, Dòng tiền & Tiến độ)",
+    )
+    _add_styled_table(
+        doc,
+        ["Chỉ tiêu quản trị dự án", "Giá trị", "Nhận định"],
+        [
+            ["Công trình", pf["project_name"], f"{pf['num_stories']} tầng — {pf['total_floor_area_m2']:.1f} m²"],
+            ["Tổng Báo giá sau VAT/CK", f"{_fmt_vnd(kpi['quote_grand_total_vnd'])} VNĐ", f"HĐ gốc: {_fmt_vnd(summ['original_contract_vnd'])} đ"],
+            ["Doanh thu mốc (sau Phụ lục duyệt)", f"{_fmt_vnd(kpi['benchmark_revenue_vnd'])} VNĐ", f"Phát sinh duyệt: {summ['approved_addenda_vnd']:+,.0f} đ"],
+            ["Tổng Thực chi (Vật tư + NC + Thầu phụ)", f"{_fmt_vnd(kpi['total_actual_spend_vnd'])} VNĐ", f"Phần Thô {_fmt_vnd(kpi['actual_rough_vnd'])} đ | Hoàn thiện {_fmt_vnd(kpi['actual_finish_vnd'])} đ"],
+            ["Lãi / Lỗ gộp dự kiến", f"{kpi['gross_profit_vnd']:+,.0f} VNĐ", f"Biên lợi nhuận gộp: {kpi['gross_margin_pct']:.1f}%"],
+            ["Dòng tiền ròng (Đã thu − Thực chi)", f"{kpi['net_cashflow_vnd']:+,.0f} VNĐ", f"Đã thu CĐT: {_fmt_vnd(kpi['total_paid_in_vnd'])} đ | Công nợ NCC/TP: {_fmt_vnd(kpi['unpaid_vendor_vnd'])} đ"],
+        ],
+        font_size=9.0,
+    )
+
+    _add_paragraph(doc, "1. CHẨN ĐOÁN NHANH CÁC VẤN ĐỀ GIỮA BÁO GIÁ & THỰC TẾ", size_pt=10.8, bold=True, space_before=8, space_after=3)
+    for msg in ana["diagnostic_alerts"]:
+        _add_paragraph(doc, f"• {msg}", size_pt=9.4, space_after=2)
+
+    _add_paragraph(doc, "2. SO SÁNH PHẦN THÔ — PHẦN HOÀN THIỆN — TỔNG HỢP", size_pt=10.8, bold=True, space_before=8, space_after=3)
+    _add_styled_table(
+        doc,
+        ["Giai đoạn", "Báo giá gốc", "Phát sinh", "Doanh thu ĐC", "VT Thực chi", "NC Thực chi", "Thầu phụ", "Tổng chi", "Lãi/Lỗ gộp", "Đánh giá"],
+        [
+            [
+                r["Giai đoạn"],
+                _fmt_vnd(r["Báo giá gốc (VNĐ)"]),
+                _fmt_vnd(r["Phát sinh duyệt (VNĐ)"]),
+                _fmt_vnd(r["Doanh thu điều chỉnh (VNĐ)"]),
+                _fmt_vnd(r["Thực chi Vật tư (VNĐ)"]),
+                _fmt_vnd(r["Thực chi Nhân công (VNĐ)"]),
+                _fmt_vnd(r["Thầu phụ & CP chung (VNĐ)"]),
+                _fmt_vnd(r["Tổng Thực chi (VNĐ)"]),
+                f"{r['Lãi / Lỗ gộp (VNĐ)']:+,.0f}",
+                r["Đánh giá"],
+            ]
+            for r in ana["phase_comparison_rows"]
+        ],
+        font_size=7.8,
+    )
+
+    _add_paragraph(doc, "3. PHÂN TÍCH CHÊNH LỆCH HẠNG MỤC (TÁCH TRƯỢT GIÁ VS HAO HỤT KHỐI LƯỢNG)", size_pt=10.8, bold=True, space_before=8, space_after=3)
+    _add_styled_table(
+        doc,
+        ["Hạng mục", "ĐVT", "KL BG", "KL Thực", "Báo giá (đ)", "Thực chi (đ)", "Lệch Trượt giá", "Lệch Khối lượng", "Tổng chênh lệch", "Chẩn đoán"],
+        [
+            [
+                r["Hạng mục"],
+                r["ĐVT"],
+                f"{r['KL Báo giá']:,.1f}",
+                f"{r['KL Thực tế']:,.1f}",
+                _fmt_vnd(r["Báo giá (VNĐ)"]),
+                _fmt_vnd(r["Thực chi (VNĐ)"]),
+                f"{r['Lệch do Trượt giá (VNĐ)']:+,.0f}",
+                f"{r['Lệch do Khối lượng (VNĐ)']:+,.0f}",
+                f"{r['Chênh lệch Tổng (Thực−BG)']:+,.0f}",
+                r["Chẩn đoán"],
+            ]
+            for r in ana["item_variance_rows"]
+        ]
+        or [["—", "—", "0", "0", "0", "0", "0", "0", "0", "Chưa có dữ liệu đối chiếu"]],
+        font_size=7.8,
+    )
+
+    if ana["schedule_rows"]:
+        _add_paragraph(doc, "4. ĐỐI CHIẾU TIẾN ĐỘ CÁC MỐC NGHIỆM THU", size_pt=10.8, bold=True, space_before=8, space_after=3)
+        _add_styled_table(
+            doc,
+            ["Số BB", "Giai đoạn", "Hạng mục nghiệm thu", "Ngày KH", "Ngày NT", "Lệch (ngày)", "Đánh giá"],
+            [
+                [r["Số BB"], r["Giai đoạn"], r["Hạng mục nghiệm thu"], r["Ngày kế hoạch"], r["Ngày thực tế"], str(r["Chênh lệch (ngày)"]), r["Đánh giá tiến độ"]]
+                for r in ana["schedule_rows"]
+            ],
+            font_size=8.2,
+        )
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
+    """Xuất file Excel (.xlsx) 10 sheet tổng hợp Báo giá, Lịch sử giá theo ngày, Nhật ký, Chấm công, Vật tư, Thầu phụ, Nghiệm thu, Hợp đồng & Phân tích So sánh."""
+    sm: SiteManagementData = info.site_management
+    ana = build_site_comparison_analytics(info, boq_report=boq_report)
+    summ = ana["summary"]
+    pf = summ["profile"]
+    qt = ana["quote_totals"]
 
     wb = Workbook()
     hdr_fill = PatternFill("solid", fgColor="1E3A5F")
@@ -411,24 +620,50 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
         [
             ["Tên công trình", pf["project_name"], pf["mode_label"]],
             ["Địa điểm & Quy mô", f"{pf['address']} ({pf['num_stories']} tầng, {pf['total_floor_area_m2']} m²)", pf["building_grade"]],
+            ["Báo giá Phần Thô", qt["rough_total_vnd"], "VNĐ"],
+            ["Báo giá Phần Hoàn Thiện", qt["finish_total_vnd"], "VNĐ"],
+            ["Tổng Báo giá sau VAT/CK", qt["grand_total_vnd"], f"BQ {qt['unit_price_per_m2_vnd']:,.0f} đ/m²"],
             ["Tổng số ngày nhật ký đã ghi", summ["total_diary_days"], f"Tiến độ hiện tại: {summ['latest_progress_pct']:.0f}%"],
             ["Tổng ngày công nhân công", summ["total_man_days"], "công"],
             ["Tổng chi phí nhân công lũy kế", summ["total_labor_cost_vnd"], "VNĐ"],
             ["Tổng chi phí vật tư nhập lũy kế", summ["total_material_cost_vnd"], "VNĐ"],
-            ["Tổng chi công trường (NC + VT)", summ["total_site_spend_vnd"], "VNĐ"],
+            ["Tổng chi phí Thầu phụ & CP chung", summ["total_subcontract_cost_vnd"], "VNĐ"],
+            ["Tổng chi công trường (VT + NC + TP)", summ["total_site_spend_vnd"], "VNĐ"],
+            ["Công nợ NCC / Thầu phụ chưa trả", summ["unpaid_vendor_vnd"], "VNĐ"],
             ["Giá trị Hợp đồng gốc", summ["original_contract_vnd"], sm.contract.contract_no],
             ["Phụ lục phát sinh đã duyệt", summ["approved_addenda_vnd"], "VNĐ"],
             ["Giá trị Hợp đồng sau điều chỉnh", summ["revised_contract_vnd"], "VNĐ"],
             ["Tổng tiền đã thu của Chủ đầu tư", summ["total_paid_in_vnd"], "VNĐ"],
-            ["Công nợ còn phải thu", summ["receivable_vnd"], "VNĐ"],
-            ["Dòng tiền ròng hiện tại (Thu − Chi)", summ["net_cashflow_vnd"], f"Biên lợi nhuận tạm tính: {summ['est_margin_pct']:.1f}%"],
+            ["Công nợ còn phải thu CĐT", summ["receivable_vnd"], "VNĐ"],
+            ["Lãi / Lỗ gộp dự kiến (Doanh thu − Chi)", ana["kpi"]["gross_profit_vnd"], f"Biên LN gộp: {ana['kpi']['gross_margin_pct']:.1f}%"],
+            ["Dòng tiền ròng hiện tại (Thu − Chi)", summ["net_cashflow_vnd"], "VNĐ"],
             ["Tiến độ Hồ sơ nghiệm thu", f"{summ['acceptance_passed']}/{summ['acceptance_total']} ĐẠT ({summ['acceptance_pct']:.1f}%)", "NĐ 06/2021/NĐ-CP"],
         ],
     )
 
-    ws2 = wb.create_sheet("2_NhatKy_ThiCong")
+    ws2 = wb.create_sheet("2_BaoGia_Tho_HoanThien")
     _style_sheet(
         ws2,
+        ["Mã", "Giai đoạn", "Nhóm", "Hạng mục báo giá", "Quy cách", "ĐVT", "KL gốc", "Hệ số", "KL tính giá", "Đơn giá (VNĐ)", "Thành tiền (VNĐ)", "Nguồn KL"],
+        [
+            [q.line_id, q.phase, q.category, q.item_name, q.spec_note, q.unit, q.base_qty, q.multiplier, q.effective_qty, q.unit_price_vnd, q.total_vnd, q.source]
+            for q in (sm.quote_items or [])
+        ],
+    )
+
+    ws3 = wb.create_sheet("3_DanhMuc_LichSuGia")
+    _style_sheet(
+        ws3,
+        ["Nhóm", "Tên đối tượng", "Ngày hiệu lực", "Đơn giá / Lương (VNĐ)", "Ghi chú"],
+        [
+            [r["Nhóm"], r["Tên đối tượng"], r["Ngày hiệu lực"], r["Đơn giá (VNĐ)"], r["Ghi chú"]]
+            for r in ana["price_history_rows"]
+        ],
+    )
+
+    ws4 = wb.create_sheet("4_NhatKy_ThiCong")
+    _style_sheet(
+        ws4,
         ["Ngày", "Vị trí / Tầng", "Thời tiết Sáng/Chiều", "Mưa dừng (h)", "Nội dung thi công", "Máy móc", "ATLĐ / VSMT", "Ý kiến TVGS/CĐT", "Tiến độ (%)"],
         [
             [e.date, e.story_zone, f"{e.weather_am} / {e.weather_pm}", e.rain_stop_hours, e.work_summary, e.equipment_used, e.safety_hse_note, f"{e.supervisor_comment} {e.client_comment}".strip(), e.progress_pct]
@@ -436,47 +671,78 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
         ],
     )
 
-    ws3 = wb.create_sheet("3_ChamCong_NhanCong")
+    ws5 = wb.create_sheet("5_ChamCong_NhanCong")
     labor_rows = []
     for e in sorted(sm.diary_entries, key=lambda x: x.date):
         for lb in e.labor_entries:
-            labor_rows.append([e.date, lb.team_name, lb.worker_role, lb.headcount, lb.day_factor, lb.man_days, lb.unit_wage_vnd, lb.total_cost_vnd, lb.work_zone or e.story_zone, lb.note])
+            labor_rows.append([e.date, lb.worker_name or "—", lb.team_name, lb.worker_role, lb.work_phase, lb.headcount, lb.day_factor, lb.man_days, lb.unit_wage_vnd, lb.total_cost_vnd, lb.work_zone or e.story_zone, lb.note])
     _style_sheet(
-        ws3,
-        ["Ngày", "Tổ đội", "Bậc thợ", "Số người", "Hệ số công", "Tổng công", "Đơn giá (VNĐ)", "Thành tiền (VNĐ)", "Vị trí", "Ghi chú"],
+        ws5,
+        ["Ngày", "Tên nhân công", "Tổ đội", "Bậc thợ", "Giai đoạn", "Số người", "Hệ số công", "Tổng công", "Đơn giá ngày (VNĐ)", "Thành tiền (VNĐ)", "Vị trí", "Ghi chú"],
         labor_rows,
     )
 
-    ws4 = wb.create_sheet("4_VatTu_DoiChieuBOQ")
+    ws6 = wb.create_sheet("6_VatTu_DoiChieuBOQ")
     mat_rows = []
     for e in sorted(sm.diary_entries, key=lambda x: x.date):
         for mt in e.material_entries:
-            mat_rows.append([e.date, mt.material_group, mt.material_name, mt.spec_code, mt.unit, mt.quantity, mt.unit_price_vnd, mt.total_cost_vnd, mt.supplier, mt.delivery_note_no, "Có" if mt.has_co_cq else "Chưa", mt.qc_status])
+            mat_rows.append([e.date, mt.work_phase, mt.material_group, mt.material_name, mt.spec_code, mt.unit, mt.quantity, mt.unit_price_vnd, mt.total_cost_vnd, mt.supplier, mt.delivery_note_no, mt.payment_status, "Có" if mt.has_co_cq else "Chưa", mt.qc_status])
     _style_sheet(
-        ws4,
-        ["Ngày", "Nhóm vật tư", "Tên vật tư", "Quy cách", "ĐVT", "SL", "Đơn giá (VNĐ)", "Thành tiền (VNĐ)", "Nhà cung cấp", "Số phiếu", "CO/CQ", "Trạng thái QC"],
+        ws6,
+        ["Ngày", "Giai đoạn", "Nhóm vật tư", "Tên vật tư", "Quy cách", "ĐVT", "SL", "Đơn giá ngày (VNĐ)", "Thành tiền (VNĐ)", "Nhà cung cấp", "Số phiếu", "TT NCC", "CO/CQ", "QC"],
         mat_rows,
     )
     if summ["boq_compare_rows"]:
-        ws4.append([])
-        ws4.append(["ĐỐI CHIẾU VẬT TƯ THỰC NHẬP VS DỰ TOÁN / BOQ BƯỚC 5"])
-        ws4.cell(row=ws4.max_row, column=1).font = bold_font
-        ws4.append(["Hạng mục vật tư", "ĐVT", "Dự toán / BOQ", "Thực nhập lũy kế", "Còn lại", "Tỷ lệ (%)", "Cảnh báo"])
+        ws6.append([])
+        ws6.append(["ĐỐI CHIẾU VẬT TƯ THỰC NHẬP VS DỰ TOÁN / BOQ BƯỚC 5"])
+        ws6.cell(row=ws6.max_row, column=1).font = bold_font
+        ws6.append(["Hạng mục vật tư", "ĐVT", "Dự toán / BOQ", "Thực nhập lũy kế", "Còn lại", "Tỷ lệ (%)", "Cảnh báo"])
         for br in summ["boq_compare_rows"]:
-            ws4.append([br["Hạng mục vật tư"], br["Đơn vị"], br["Dự toán / BOQ"], br["Thực nhập lũy kế"], br["Còn lại / Chênh lệch"], br["Tỷ lệ thực nhập (%)"], br["Cảnh báo"]])
+            ws6.append([br["Hạng mục vật tư"], br["Đơn vị"], br["Dự toán / BOQ"], br["Thực nhập lũy kế"], br["Còn lại / Chênh lệch"], br["Tỷ lệ thực nhập (%)"], br["Cảnh báo"]])
 
-    ws5 = wb.create_sheet("5_NghiemThu_MauTN")
+    ws7 = wb.create_sheet("7_ThauPhu_ChiPhiChung")
     _style_sheet(
-        ws5,
-        ["Số BB", "Phân loại", "Giai đoạn", "Nội dung biên bản nghiệm thu", "Tiêu chuẩn", "Ngày NT", "Trạng thái", "Kết luận"],
-        [[r.record_no, r.category, r.stage, r.title, r.standard_ref, r.inspect_date, r.status, r.conclusion] for r in sm.acceptance_records],
+        ws7,
+        ["Mã", "Ngày", "Giai đoạn", "Loại chi phí", "Nội dung", "Đơn vị", "Số tiền (VNĐ)", "Thanh toán"],
+        [[s.entry_id, s.date, s.work_phase, s.expense_group, s.description, s.vendor_name, s.amount_vnd, s.payment_status] for s in (sm.subcontract_expenses or [])],
     )
 
-    ws6 = wb.create_sheet("6_HopDong_ThanhToan")
+    ws8 = wb.create_sheet("8_NghiemThu_MauTN")
     _style_sheet(
-        ws6,
+        ws8,
+        ["Số BB", "Phân loại", "Giai đoạn", "Nội dung biên bản nghiệm thu", "Tiêu chuẩn", "Ngày KH", "Ngày NT", "Trạng thái", "Kết luận"],
+        [[r.record_no, r.category, r.stage, r.title, r.standard_ref, r.planned_date, r.inspect_date, r.status, r.conclusion] for r in sm.acceptance_records],
+    )
+
+    ws9 = wb.create_sheet("9_HopDong_PhatSinh_TT")
+    _style_sheet(
+        ws9,
         ["Đợt", "Nội dung đợt thanh toán", "Mốc nghiệm thu", "% HĐ", "Giá trị đợt (VNĐ)", "Đã thanh toán (VNĐ)", "Ngày TT", "Trạng thái"],
         [[m.stage_no, m.milestone_name, m.linked_acceptance, m.pct_contract, m.amount_due_vnd, m.amount_paid_vnd, m.paid_date, m.status] for m in sm.payment_milestones],
+    )
+
+    ws10 = wb.create_sheet("10_PhanTich_SoSanh")
+    _style_sheet(
+        ws10,
+        ["Hạng mục", "Giai đoạn", "ĐVT", "KL Báo giá", "KL Thực tế", "ĐG Báo giá", "ĐG BQ Thực tế", "Báo giá (VNĐ)", "Thực chi (VNĐ)", "Lệch Trượt giá", "Lệch Khối lượng", "Tổng Chênh lệch (Thực−BG)", "Chẩn đoán"],
+        [
+            [
+                r["Hạng mục"],
+                r["Giai đoạn"],
+                r["ĐVT"],
+                r["KL Báo giá"],
+                r["KL Thực tế"],
+                r["ĐG Báo giá (VNĐ)"],
+                r["ĐG BQ Thực tế (VNĐ)"],
+                r["Báo giá (VNĐ)"],
+                r["Thực chi (VNĐ)"],
+                r["Lệch do Trượt giá (VNĐ)"],
+                r["Lệch do Khối lượng (VNĐ)"],
+                r["Chênh lệch Tổng (Thực−BG)"],
+                r["Chẩn đoán"],
+            ]
+            for r in ana["item_variance_rows"]
+        ],
     )
 
     buf = io.BytesIO()
@@ -490,17 +756,21 @@ def export_site_management_zip_bytes(
     slug: str = "CongTrinh",
     prebuilt: dict[str, bytes] | None = None,
 ) -> bytes:
-    """Đóng gói trọn bộ 4 hồ sơ Quản Lý & Nghiệm Thu thành 1 file ZIP (tái sử dụng bytes đã tạo để tránh xuất trùng 2 lần)."""
+    """Đóng gói trọn bộ 6 hồ sơ Quản Lý & Nghiệm Thu thành 1 file ZIP (tái sử dụng bytes đã tạo để tránh xuất trùng 2 lần)."""
     stamp = datetime.now().strftime("%Y%m%d")
     pb = prebuilt or {}
+    b_quote = pb.get("quote") or export_quotation_word_bytes(info, boq_report=boq_report)
     b_diary = pb.get("diary") or export_site_diary_word_bytes(info, boq_report=boq_report)
     b_acc = pb.get("acc") or export_acceptance_dossier_word_bytes(info, boq_report=boq_report)
     b_ct = pb.get("ct") or export_contract_payment_word_bytes(info, boq_report=boq_report)
+    b_ana = pb.get("ana") or export_comparison_analytics_word_bytes(info, boq_report=boq_report)
     b_xlsx = pb.get("xlsx") or export_site_management_excel_bytes(info, boq_report=boq_report)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"01_SoNhatKyThiCong_{slug}_{stamp}.docx", b_diary)
-        zf.writestr(f"02_HoSoNghiemThu_{slug}_{stamp}.docx", b_acc)
-        zf.writestr(f"03_QuanLyHopDong_ThanhToan_{slug}_{stamp}.docx", b_ct)
-        zf.writestr(f"04_BangTongHop_ChamCong_VatTu_HopDong_{slug}_{stamp}.xlsx", b_xlsx)
+        zf.writestr(f"01_BangBaoGia_Tho_HoanThien_{slug}_{stamp}.docx", b_quote)
+        zf.writestr(f"02_SoNhatKyThiCong_{slug}_{stamp}.docx", b_diary)
+        zf.writestr(f"03_HoSoNghiemThu_{slug}_{stamp}.docx", b_acc)
+        zf.writestr(f"04_QuanLyHopDong_ThanhToan_{slug}_{stamp}.docx", b_ct)
+        zf.writestr(f"05_BaoCaoPhanTich_SoSanh_{slug}_{stamp}.docx", b_ana)
+        zf.writestr(f"06_BangTongHop_QuanLyCongTrinh_10Sheet_{slug}_{stamp}.xlsx", b_xlsx)
     return buf.getvalue()

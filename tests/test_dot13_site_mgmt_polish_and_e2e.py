@@ -93,7 +93,7 @@ def test_dot13_vn_date_format_phuluc_vib_and_zip_prebuilt_reuse():
         info, slug="Dot13", prebuilt={"diary": b_diary, "acc": b_acc, "ct": b_ct, "xlsx": b_xlsx}
     )
     with zipfile.ZipFile(io.BytesIO(b_zip), "r") as zf:
-        assert len(zf.namelist()) == 4
+        assert len(zf.namelist()) == 6
 
 
 def test_dot13_e2e_apptest_site_management_gate_and_4_tabs():
@@ -119,13 +119,19 @@ def test_dot13_e2e_apptest_site_management_gate_and_4_tabs():
     assert not at.exception, f"Standalone render exception: {at.exception}"
     assert any(t.key == "p7_st_name_0" for t in at.text_input)
 
-    # 4. Mở 1 trang nhật ký ngày mới tại Tab 1
+    # 4. Tab 1 (Báo giá & Hợp đồng) hiển thị nút lưu Hợp đồng & đồng bộ Báo giá
+    assert any(b.key == "p7_ct_save_btn_0" for b in at.button)
+
+    # 5. Chuyển sang Tab 2 (Vật tư – NC & Nhật ký) và mở 1 trang nhật ký ngày mới
+    tab_diary = next(b for b in at.button if b.key == "p7_active_tab_0_btn_1")
+    tab_diary.click().run()
+    assert not at.exception, f"Tab 2 Diary exception: {at.exception}"
     btn_add_day = next(b for b in at.button if b.key == "p7_btn_add_diary_0")
     btn_add_day.click().run()
     assert not at.exception, f"Diary add exception: {at.exception}"
 
-    # 5. Lướt qua Tab 2, Tab 3, Tab 4 bảo đảm render sạch 0 ngoại lệ
-    for idx, expected_key in ((1, "p7_gen_acc_0"), (2, "p7_recalc_pay_0"), (3, None)):
+    # 6. Lướt qua Tab 3 (Nghiệm thu + nút Lưu), Tab 4 (Phát sinh & TT), Tab 5 (Phân tích & Biểu đồ), Tab 6 (Xuất hồ sơ)
+    for idx, expected_key in ((2, "p7_acc_save_0_0"), (3, "p7_recalc_pay_0"), (4, None), (5, None)):
         tab_btn = next(b for b in at.button if b.key == f"p7_active_tab_0_btn_{idx}")
         tab_btn.click().run()
         assert not at.exception, f"Exception on tab #{idx + 1}: {at.exception}"

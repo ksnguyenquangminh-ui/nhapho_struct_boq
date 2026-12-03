@@ -17,8 +17,12 @@ from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.site_management_model import (
     AcceptanceRecord,
     ConcreteTestSample,
+    MaterialCatalogItem,
     PaymentMilestone,
+    PriceHistoryPoint,
+    QuoteLineItem,
     SiteManagementData,
+    WorkerProfile,
 )
 
 # Cường độ chịu nén trung bình yêu cầu R28 (MPa) cho mẫu lập phương 150x150x150 (TCVN 5574:2018 Bảng 6 / TCVN 3118:2022)
@@ -80,6 +84,286 @@ SITE_STANDARDS_OVERVIEW_MD: str = r"""
 - **Nghị định 37/2015/NĐ-CP** *(sửa đổi, bổ sung bởi **Nghị định 50/2021/NĐ-CP**)* & **Thông tư 02/2023/TT-BXD**: Hướng dẫn hợp đồng xây dựng, tạm ứng, phụ lục phát sinh khối lượng, thanh toán theo mốc nghiệm thu và giữ lại bảo hành.
 - **Hệ tiêu chuẩn nghiệm thu kỹ thuật thi công:** **TCVN 4453:1995** *(Kết cấu BT & BTCT toàn khối)*, **TCVN 3118:2022** *(Xác định cường độ nén bê tông)*, **TCVN 9394:2012** *(Đóng và ép cọc)*, **TCVN 4447:2012** *(Công tác đất)*, **TCVN 9377-2:2012** *(Công tác hoàn thiện xây dựng)* và **TCVN 9360:2012** *(Quan trắc lún công trình)*.
 """
+
+
+
+
+WORK_PHASE_OPTIONS: List[str] = ["Phần Thô", "Phần Hoàn Thiện"]
+
+SUBCONTRACT_GROUP_OPTIONS: List[str] = [
+    "Khoán thầu phụ (Ép cọc / Cửa / Đá / Lan can / M&E)",
+    "Máy móc, Ca bơm BT & Vận chuyển",
+    "Thuê giàn giáo / Cốp pha / Cây chống",
+    "Chi phí chung công trường (Điện nước, bảo vệ, lán trại)",
+]
+
+
+def resolve_price_on_date(history: List[PriceHistoryPoint], target_date: str, default_price: float = 0.0) -> float:
+    """
+    Tra đơn giá vật tư hoặc lương nhân công có hiệu lực tại đúng ngày `target_date` (YYYY-MM-DD).
+    - Chọn mốc có `effective_date <= target_date` mới nhất (trước ngày đổi giá giữ nguyên giá cũ, từ ngày đổi giá dùng giá mới).
+    - Nếu `target_date` sớm hơn tất cả mốc hiện có, lấy mốc sớm nhất để tránh trả về 0 vô lý.
+    """
+    if not history:
+        return round(max(0.0, float(default_price or 0.0)), 0)
+    ordered = sorted(history, key=lambda p: str(p.effective_date or "")[:10])
+    t_str = str(target_date or "").strip()[:10]
+    if not t_str:
+        return round(max(0.0, float(ordered[-1].unit_price_vnd or 0.0)), 0)
+    chosen = ordered[0]
+    for pt in ordered:
+        if str(pt.effective_date or "")[:10] <= t_str:
+            chosen = pt
+        else:
+            break
+    return round(max(0.0, float(chosen.unit_price_vnd or 0.0)), 0)
+
+
+def upsert_price_history(
+    history: List[PriceHistoryPoint],
+    effective_date: str,
+    unit_price_vnd: float,
+    note: str = "",
+) -> List[PriceHistoryPoint]:
+    """Thêm mới hoặc cập nhật mốc đơn giá tại đúng `effective_date`, tuyệt đối không ghi đè các mốc ngày khác."""
+    d_str = str(effective_date or "").strip()[:10]
+    price_val = round(max(0.0, float(unit_price_vnd or 0.0)), 0)
+    out = [PriceHistoryPoint(effective_date=p.effective_date[:10], unit_price_vnd=p.unit_price_vnd, note=p.note) for p in (history or [])]
+    found = False
+    for p in out:
+        if p.effective_date == d_str:
+            p.unit_price_vnd = price_val
+            if note:
+                p.note = note
+            found = True
+            break
+    if not found:
+        out.append(PriceHistoryPoint(effective_date=d_str, unit_price_vnd=price_val, note=note))
+    out.sort(key=lambda p: p.effective_date)
+    return out
+
+
+def recalculate_entries_by_price_history(sm: SiteManagementData) -> Dict[str, int]:
+    """
+    Cập nhật lại đơn giá các dòng chấm công/nhập vật tư đã gắn mã danh mục theo ĐÚNG ngày của từng trang nhật ký.
+    Mỗi ngày tra đúng mốc `effective_date <= entry.date` (tuyệt đối không nhân đồng loạt 1 đơn giá).
+    """
+    cat_map = {c.item_id: c for c in (sm.material_catalog or [])}
+    wrk_map = {w.worker_id: w for w in (sm.worker_roster or [])}
+    n_mat = 0
+    n_lab = 0
+    for entry in sm.diary_entries:
+        d_str = entry.date
+        for lb in entry.labor_entries:
+            if lb.worker_id and lb.worker_id in wrk_map:
+                lb.unit_wage_vnd = resolve_price_on_date(wrk_map[lb.worker_id].wage_history, d_str, lb.unit_wage_vnd)
+                n_lab += 1
+        for mt in entry.material_entries:
+            if mt.catalog_item_id and mt.catalog_item_id in cat_map:
+                mt.unit_price_vnd = resolve_price_on_date(cat_map[mt.catalog_item_id].price_history, d_str, mt.unit_price_vnd)
+                n_mat += 1
+    return {"labor_updated": n_lab, "material_updated": n_mat}
+
+
+def generate_default_material_catalog(profile: Dict[str, Any], base_date: str = "") -> List[MaterialCatalogItem]:
+    """Tạo bộ Danh mục vật tư thi công nhà phố chuẩn kèm giá khởi điểm theo ngày bắt đầu công trình."""
+    d0 = str(base_date or "").strip()[:10] or "2026-01-01"
+    c_gr = str(profile.get("concrete_grade", "B25") or "B25")
+    r_gr = str(profile.get("rebar_grade", "CB400-V") or "CB400-V")
+    presets = [
+        ("VT-01", "Bê tông thương phẩm", "Phần Thô", f"Bê tông tươi {c_gr} (đá 1×2)", c_gr, "m³", 1_450_000.0),
+        ("VT-02", "Thép xây dựng", "Phần Thô", f"Thép cây Ø16 {r_gr}", "Ø16", "kg", 16_500.0),
+        ("VT-03", "Thép xây dựng", "Phần Thô", f"Thép cây Ø18 {r_gr}", "Ø18", "kg", 16_500.0),
+        ("VT-04", "Thép xây dựng", "Phần Thô", f"Thép cây Ø10 {r_gr}", "Ø10", "kg", 16_800.0),
+        ("VT-05", "Thép xây dựng", "Phần Thô", "Thép cuộn Ø6/Ø8 CB240-T", "Ø8", "kg", 16_800.0),
+        ("VT-06", "Cọc BTCT", "Phần Thô", "Cọc BTCT ép 250×250", "250×250", "md", 260_000.0),
+        ("VT-07", "Xi măng", "Phần Thô", "Xi măng xây tô PCB40 (50kg)", "PCB40", "bao", 92_000.0),
+        ("VT-08", "Cát - Đá", "Phần Thô", "Cát xây tô / Cát bê tông", "Cát", "m³", 480_000.0),
+        ("VT-09", "Cát - Đá", "Phần Thô", "Đá 1×2 xanh", "1×2", "m³", 520_000.0),
+        ("VT-10", "Gạch xây", "Phần Thô", "Gạch ống 4 lỗ 8×8×18", "8×8×18", "viên", 1_450.0),
+        ("VT-11", "Ván khuôn - Phụ liệu", "Phần Thô", "Ván phủ phim 18mm & phụ liệu cốp pha", "18mm", "m²", 125_000.0),
+        ("VT-12", "Vật tư M&E", "Phần Hoàn Thiện", "Dây điện Cadivi & ống nước Bình Minh", "M&E", "bộ", 500_000.0),
+        ("VT-13", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Gạch lát nền Porcelain 60×60 / 80×80", "60×60", "m²", 260_000.0),
+        ("VT-14", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Sơn nước nội/ngoại thất & bột trét", "Sơn", "m²", 95_000.0),
+        ("VT-15", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Vật liệu chống thấm 2 thành phần", "CT", "m²", 180_000.0),
+    ]
+    return [
+        MaterialCatalogItem(
+            item_id=iid,
+            material_group=grp,
+            work_phase=ph,
+            material_name=name,
+            spec_code=spec,
+            unit=unit,
+            price_history=[PriceHistoryPoint(effective_date=d0, unit_price_vnd=price, note="Giá khởi điểm")],
+        )
+        for iid, grp, ph, name, spec, unit, price in presets
+    ]
+
+
+def generate_default_worker_roster(base_date: str = "") -> List[WorkerProfile]:
+    """Tạo danh sách nhân công mẫu ban đầu để kỹ sư chỉnh sửa, thêm/bớt tên công nhân thực tế."""
+    d0 = str(base_date or "").strip()[:10] or "2026-01-01"
+    presets = [
+        ("NC-01", "Nguyễn Văn Hùng", "Tổ thợ xây / nề", "Tổ trưởng", "Phần Thô", 650_000.0),
+        ("NC-02", "Trần Minh Tuấn", "Tổ cốt thép (sắt)", "Thợ chính", "Phần Thô", 560_000.0),
+        ("NC-03", "Lê Văn Sơn", "Tổ cốp pha / giàn giáo", "Thợ chính", "Phần Thô", 560_000.0),
+        ("NC-04", "Phạm Quốc Bảo", "Phụ hồ / vệ sinh công trường", "Thợ phụ", "Phần Thô", 420_000.0),
+        ("NC-05", "Võ Thành Danh", "Tổ điện nước (M&E)", "Thợ chính", "Phần Hoàn Thiện", 600_000.0),
+        ("NC-06", "Đặng Hữu Phước", "Tổ ốp lát / hoàn thiện", "Thợ chính", "Phần Hoàn Thiện", 580_000.0),
+    ]
+    return [
+        WorkerProfile(
+            worker_id=wid,
+            full_name=name,
+            team_name=team,
+            worker_role=role,
+            work_phase=ph,
+            wage_history=[PriceHistoryPoint(effective_date=d0, unit_price_vnd=wage, note="Mức lương khởi điểm")],
+        )
+        for wid, name, team, role, ph, wage in presets
+    ]
+
+
+def generate_rough_quote_items(
+    info: ProjectInfo,
+    boq_report: Any,
+    profile: Dict[str, Any],
+    default_multiplier: float = 1.0,
+) -> List[QuoteLineItem]:
+    """
+    Tạo danh sách hạng mục Báo giá Phần Thô:
+    - Chế độ `linked` (sau 6 bước) & có `boq_report`: tự động lấy khối lượng tổng (gross) trực tiếp từ Bước 5 BOQ kèm hệ số nhân.
+    - Chế độ `standalone` (công trình mới): tạo khung hạng mục chuẩn để người dùng tự nhập khối lượng & đơn giá.
+    """
+    mult = max(0.0, float(default_multiplier if default_multiplier is not None else 1.0))
+    area = max(10.0, float(profile.get("total_floor_area_m2", 250.0) or 250.0))
+    c_gr = str(profile.get("concrete_grade", "B25") or "B25")
+    r_gr = str(profile.get("rebar_grade", "CB400-V") or "CB400-V")
+
+    if profile.get("mode") == "linked" and boq_report is not None:
+        kpi = getattr(boq_report, "kpi", {}) or {}
+        exc_m3 = round(float(kpi.get("total_excavation_m3", 0.0) or 0.0), 2)
+        lean_m3 = round(float(kpi.get("total_lean_concrete_m3", 0.0) or 0.0), 2)
+        conc_m3 = round(float(kpi.get("total_concrete_gross_m3", 0.0) or 0.0), 2)
+        reb_kg = round(float(kpi.get("total_rebar_gross_kg", 0.0) or 0.0), 1)
+        fw_m2 = round(float(kpi.get("total_formwork_gross_m2", 0.0) or 0.0), 2)
+        pile_md = round(float(profile.get("boq_pile_md", 0.0) or 0.0), 1)
+
+        items: List[QuoteLineItem] = []
+        seq = 1
+
+        def _add_r(cat: str, name: str, spec: str, unit: str, qty: float, price: float, link: str, src: str = "BOQ Bước 5") -> None:
+            nonlocal seq
+            items.append(
+                QuoteLineItem(
+                    line_id=f"THO-{seq:02d}",
+                    phase="Phần Thô",
+                    category=cat,
+                    item_name=name,
+                    spec_note=spec,
+                    unit=unit,
+                    base_qty=round(max(0.0, qty), 2),
+                    multiplier=mult,
+                    unit_price_vnd=price,
+                    source=src,
+                    boq_link_key=link,
+                )
+            )
+            seq += 1
+
+        if pile_md > 0.0:
+            _add_r("Móng & Đất", "Cung cấp & ép cọc BTCT đúc sẵn", str(profile.get("foundation_type", "Móng cọc ép")), "md", pile_md, 310_000.0, "pile")
+        _add_r("Móng & Đất", "Đào đất hố móng, đà kiềng & vận chuyển đất thừa", "Khối lượng BOQ Bước 5", "m³", exc_m3, 185_000.0, "earthwork")
+        _add_r("Móng & Đất", "Bê tông lót móng & đà kiềng (B10 dày 100mm)", "Khối lượng BOQ Bước 5", "m³", lean_m3, 1_150_000.0, "earthwork")
+        _add_r("Kết cấu BTCT", f"Bê tông kết cấu toàn khối ({c_gr}) — Móng, Cột, Dầm, Sàn, Thang", f"Mác {c_gr} (tự lấy BOQ Bước 5)", "m³", conc_m3, 1_550_000.0, "concrete")
+        _add_r("Kết cấu BTCT", f"Cốt thép kết cấu ({r_gr}) — Cung cấp, gia công & lắp dựng", f"Mác {r_gr} (tự lấy BOQ/BBS Bước 5)", "kg", reb_kg, 23_500.0, "rebar")
+        _add_r("Kết cấu BTCT", "Ván khuôn & hệ cây chống giàn giáo toàn công trình", "Khối lượng BOQ Bước 5", "m²", fw_m2, 210_000.0, "formwork")
+        _add_r("Xây tô & Nhân công", "Xây tường gạch ống, tô trát tường trong/ngoài & cán nền", "Dự trù theo diện tích sàn (tùy chỉnh)", "m²", round(area * 1.65, 1), 390_000.0, "brick", src="Ước tính diện tích")
+        _add_r("Xây tô & Nhân công", "Nhân công thi công phần thô & điện nước âm thô", "Khoán / công nhật theo m² sàn", "m²", round(area, 1), 1_450_000.0, "labor", src="Ước tính diện tích")
+        return items
+
+    # Chế độ standalone: cho phép người dùng tự nhập khối lượng & đơn giá (gợi ý sẵn theo m² hoặc est_*)
+    est_c = float(profile.get("boq_concrete_m3", 0.0) or 0.0)
+    est_r = float(profile.get("boq_rebar_kg", 0.0) or 0.0)
+    rows = [
+        ("THO-01", "Móng & Đất", "Đào đất, BT lót & xử lý nền móng", str(profile.get("foundation_type", "")), "m²", round(area / max(1, int(profile.get("num_stories", 4))), 1), 1_200_000.0, "earthwork"),
+        ("THO-02", "Kết cấu BTCT", f"Bê tông kết cấu ({c_gr})", f"Mác {c_gr}", "m³", est_c, 1_550_000.0, "concrete"),
+        ("THO-03", "Kết cấu BTCT", f"Cốt thép kết cấu ({r_gr})", f"Mác {r_gr}", "kg", est_r, 23_500.0, "rebar"),
+        ("THO-04", "Kết cấu BTCT", "Ván khuôn, giàn giáo & vật tư phụ phần thô", "Tự nhập theo thực tế", "m²", round(area * 2.2, 1), 195_000.0, "formwork"),
+        ("THO-05", "Xây tô & Vật tư", "Gạch xây, xi măng, cát đá xây tô", "Tự nhập theo thực tế", "m²", round(area, 1), 780_000.0, "brick"),
+        ("THO-06", "Xây tô & Nhân công", "Nhân công thi công phần thô & M&E âm", "Tự nhập theo thực tế", "m²", round(area, 1), 1_450_000.0, "labor"),
+    ]
+    return [
+        QuoteLineItem(
+            line_id=lid,
+            phase="Phần Thô",
+            category=cat,
+            item_name=name,
+            spec_note=spec,
+            unit=unit,
+            base_qty=qty,
+            multiplier=mult,
+            unit_price_vnd=price,
+            source="Tự nhập",
+            boq_link_key=link,
+        )
+        for lid, cat, name, spec, unit, qty, price, link in rows
+    ]
+
+
+def generate_default_finishing_quote_items(profile: Dict[str, Any]) -> List[QuoteLineItem]:
+    """Tạo bộ hạng mục mẫu Báo giá Phần Hoàn Thiện nhà phố dân dụng để người dùng tùy chỉnh."""
+    area = max(10.0, float(profile.get("total_floor_area_m2", 250.0) or 250.0))
+    n_st = max(1, int(profile.get("num_stories", 4) or 4))
+    rows = [
+        ("HT-01", "Chống thấm", "Chống thấm sàn WC, ban công & sân thượng", "Sika / Kova 2 lớp + ngâm thử 24h", "m²", round(area * 0.22, 1), 240_000.0, "finish"),
+        ("HT-02", "Ốp lát", "Gạch lát nền, ốp tường WC & nhân công ốp lát", "Porcelain 60×60 / 80×80", "m²", round(area * 1.15, 1), 420_000.0, "finish"),
+        ("HT-03", "Sơn bả", "Bột trét & Sơn nước nội/ngoại thất (1 lót + 2 phủ)", "Dulux / Jotun / Nippon", "m²", round(area * 2.8, 1), 115_000.0, "finish"),
+        ("HT-04", "Trần thạch cao", "Trần thạch cao khung chìm chống ẩm & đèn led hắt", "Vĩnh Tường / Gyproc", "m²", round(area * 0.85, 1), 195_000.0, "finish"),
+        ("HT-05", "Cửa & Lan can", "Hệ cửa mặt tiền, cửa phòng, cửa WC & lan can cầu thang", "Nhôm Xingfa / Gỗ / Kính cường lực", "m²", round(area * 0.25, 1), 2_200_000.0, "finish"),
+        ("HT-06", "Đá ốp lát", "Đá Granite cầu thang, tam cấp & mặt bếp", "Đá tự nhiên / Quartz", "m²", round(n_st * 14.0, 1), 1_350_000.0, "finish"),
+        ("HT-07", "Thiết bị M&E", "Thiết bị điện chiếu sáng, công tắc, ổ cắm & thiết bị vệ sinh", "Panasonic / Toto / Inax", "tầng", float(n_st), 28_000_000.0, "me"),
+    ]
+    return [
+        QuoteLineItem(
+            line_id=lid,
+            phase="Phần Hoàn Thiện",
+            category=cat,
+            item_name=name,
+            spec_note=spec,
+            unit=unit,
+            base_qty=qty,
+            multiplier=1.0,
+            unit_price_vnd=price,
+            source="Tự nhập",
+            boq_link_key=link,
+        )
+        for lid, cat, name, spec, unit, qty, price, link in rows
+    ]
+
+
+def compute_quote_totals(sm: SiteManagementData, total_floor_area_m2: float = 0.0) -> Dict[str, float]:
+    """Tính tổng Báo giá Phần Thô, Phần Hoàn Thiện, Chiết khấu, VAT & Đơn giá bình quân/m²."""
+    rough_tot = sum(q.total_vnd for q in (sm.quote_items or []) if q.phase == "Phần Thô")
+    finish_tot = sum(q.total_vnd for q in (sm.quote_items or []) if q.phase != "Phần Thô")
+    sub_tot = rough_tot + finish_tot
+    disc = min(sub_tot, max(0.0, float(getattr(sm, "quote_discount_vnd", 0.0) or 0.0)))
+    after_disc = max(0.0, sub_tot - disc)
+    vat_pct = max(0.0, float(getattr(sm, "quote_vat_pct", 0.0) or 0.0))
+    vat_vnd = round(after_disc * vat_pct / 100.0, 0)
+    grand = round(after_disc + vat_vnd, 0)
+    area = max(0.0, float(total_floor_area_m2 or 0.0))
+    unit_m2 = round(grand / area, 0) if area > 1e-6 else 0.0
+    return {
+        "rough_total_vnd": round(rough_tot, 0),
+        "finish_total_vnd": round(finish_tot, 0),
+        "subtotal_vnd": round(sub_tot, 0),
+        "discount_vnd": round(disc, 0),
+        "vat_vnd": vat_vnd,
+        "grand_total_vnd": grand,
+        "unit_price_per_m2_vnd": unit_m2,
+    }
 
 
 def normalize_rebar_spec_code(spec_code: str, material_name: str = "") -> str:
@@ -553,8 +837,48 @@ def summarize_site_management(
     total_paid_in_vnd = sum(float(m.amount_paid_vnd or 0.0) for m in sm.payment_milestones)
     total_due_vnd = sum(float(m.amount_due_vnd or 0.0) for m in sm.payment_milestones)
     receivable_vnd = max(0.0, revised_contract_vnd - total_paid_in_vnd)
-    total_site_spend_vnd = total_labor_cost_vnd + total_material_cost_vnd
+    total_subcontract_cost_vnd = sum(max(0.0, float(s.amount_vnd or 0.0)) for s in (sm.subcontract_expenses or []))
+    unpaid_mat_vnd = sum(
+        mt.total_cost_vnd
+        for e in sm.diary_entries
+        for mt in e.material_entries
+        if "từ chối" not in str(mt.qc_status).lower() and "công nợ" in str(mt.payment_status).lower()
+    )
+    unpaid_sub_vnd = sum(
+        max(0.0, float(s.amount_vnd or 0.0))
+        for s in (sm.subcontract_expenses or [])
+        if "công nợ" in str(s.payment_status).lower()
+    )
+    unpaid_vendor_vnd = round(unpaid_mat_vnd + unpaid_sub_vnd, 0)
+
+    actual_rough_spend_vnd = 0.0
+    actual_finish_spend_vnd = 0.0
+    for e in sm.diary_entries:
+        for lb in e.labor_entries:
+            if getattr(lb, "work_phase", "Phần Thô") == "Phần Hoàn Thiện":
+                actual_finish_spend_vnd += lb.total_cost_vnd
+            else:
+                actual_rough_spend_vnd += lb.total_cost_vnd
+        for mt in e.material_entries:
+            if "từ chối" in str(mt.qc_status).lower():
+                continue
+            if getattr(mt, "work_phase", "Phần Thô") == "Phần Hoàn Thiện":
+                actual_finish_spend_vnd += mt.total_cost_vnd
+            else:
+                actual_rough_spend_vnd += mt.total_cost_vnd
+    for sub in (sm.subcontract_expenses or []):
+        amt = max(0.0, float(sub.amount_vnd or 0.0))
+        if sub.work_phase == "Phần Hoàn Thiện":
+            actual_finish_spend_vnd += amt
+        else:
+            actual_rough_spend_vnd += amt
+
+    quote_totals = compute_quote_totals(sm, total_floor_area_m2=float(profile.get("total_floor_area_m2", 0.0) or 0.0))
+
+    total_site_spend_vnd = total_labor_cost_vnd + total_material_cost_vnd + total_subcontract_cost_vnd
+    total_cash_paid_out_vnd = max(0.0, total_site_spend_vnd - unpaid_vendor_vnd)
     net_cashflow_vnd = total_paid_in_vnd - total_site_spend_vnd
+    cash_balance_real_vnd = total_paid_in_vnd - total_cash_paid_out_vnd
     est_margin_pct = round((revised_contract_vnd - total_site_spend_vnd) / max(revised_contract_vnd, 1.0) * 100.0, 1) if revised_contract_vnd > 0 else 0.0
     latest_progress = max((float(e.progress_pct or 0.0) for e in sm.diary_entries), default=0.0)
 
@@ -569,6 +893,11 @@ def summarize_site_management(
             for k, v in sorted(labor_by_team.items())
         ],
         "total_material_cost_vnd": round(total_material_cost_vnd, 0),
+        "total_subcontract_cost_vnd": round(total_subcontract_cost_vnd, 0),
+        "unpaid_vendor_vnd": unpaid_vendor_vnd,
+        "actual_rough_spend_vnd": round(actual_rough_spend_vnd, 0),
+        "actual_finish_spend_vnd": round(actual_finish_spend_vnd, 0),
+        "quote_totals": quote_totals,
         "material_by_group": list(material_by_group.values()),
         "actual_concrete_m3": round(actual_concrete_m3, 2),
         "actual_rebar_kg": round(actual_rebar_kg, 1),
@@ -585,7 +914,9 @@ def summarize_site_management(
         "total_paid_in_vnd": round(total_paid_in_vnd, 0),
         "receivable_vnd": round(receivable_vnd, 0),
         "total_site_spend_vnd": round(total_site_spend_vnd, 0),
+        "total_cash_paid_out_vnd": round(total_cash_paid_out_vnd, 0),
         "net_cashflow_vnd": round(net_cashflow_vnd, 0),
+        "cash_balance_real_vnd": round(cash_balance_real_vnd, 0),
         "est_margin_pct": est_margin_pct,
         "warranty_ok": int(sm.contract.warranty_months) >= int(profile["min_warranty_months"]),
     }
