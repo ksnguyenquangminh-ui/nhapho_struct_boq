@@ -42,6 +42,7 @@ STEPS = [
     "4. Thiết kế Cốt thép",
     "5. Bóc tách Khối lượng (BOQ)",
     "6. Xuất Hồ sơ Kỹ thuật",
+    "Quản Lý & Nghiệm Thu",
 ]
 
 STEP_SHORT_LABELS = [
@@ -51,6 +52,7 @@ STEP_SHORT_LABELS = [
     "4. Cốt thép",
     "5. BOQ",
     "6. Xuất HS",
+    "Quản Lý & NT",
 ]
 
 STEP_GUIDES: Dict[str, Dict[str, str]] = {
@@ -82,7 +84,12 @@ STEP_GUIDES: Dict[str, Dict[str, str]] = {
     STEPS[5]: {
         "goal": "Kiểm tra trạng thái đồng bộ cuối cùng và tải trọn bộ hồ sơ kỹ thuật (Excel BOQ, BBS 11.7m, Word .docx, AutoCAD .dxf).",
         "subflow": "Soát bảng hoàn tất dữ liệu → Tải từng file lẻ hoặc bấm [📦 TẢI TRỌN BỘ HỒ SƠ (.zip)]",
-        "next_hint": "Hoàn tất quy trình thiết kế! Có thể lưu dự án (.json) bên cột trái hoặc quay lại Bước 1 điều chỉnh phương án.",
+        "next_hint": "Hoàn tất quy trình thiết kế! Có thể chuyển sang [Quản Lý & Nghiệm Thu] để theo dõi thi công, chấm công, nghiệm thu & hợp đồng.",
+    },
+    STEPS[6]: {
+        "goal": "Quản lý thi công thực tế: Sổ Nhật ký (Chấm nhân công + Vật tư nhập ngày), Bộ Hồ sơ Nghiệm thu nhà dân dụng (NĐ 06/2021) & Quản lý Hợp đồng (TT 02/2023).",
+        "subflow": "Chọn Quản lý trực tiếp công trình mới hoặc Sau 6 bước → Nhật ký/Chấm công/Vật tư → Nghiệm thu → Hợp đồng → Xuất Word/Excel",
+        "next_hint": "Mục này luôn mở khóa độc lập; có thể dùng ngay cho công trình mới hoặc đồng bộ tự động BOQ sau Bước 6.",
     },
 }
 
@@ -601,6 +608,16 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
     else:
         s6 = {"code": "pending", "icon": "⚪", "detail": "Chờ hoàn tất Bước 3–5"}
 
+    _sm_sb = getattr(info, "site_management", None)
+    if _sm_sb is not None and (getattr(_sm_sb, "diary_entries", None) or getattr(_sm_sb, "acceptance_records", None)):
+        _n_dk_sb = len(getattr(_sm_sb, "diary_entries", None) or [])
+        _n_nt_sb = sum(1 for _a in (getattr(_sm_sb, "acceptance_records", None) or []) if getattr(_a, "status", "") == "Đạt")
+        s7 = {"code": "done", "icon": "✅", "detail": f"{_n_dk_sb} ngày nhật ký • {_n_nt_sb} BB đạt"}
+    elif _sm_sb is not None and getattr(_sm_sb, "mode", ""):
+        s7 = {"code": "partial", "icon": "🟡", "detail": "Đang quản lý công trường"}
+    else:
+        s7 = {"code": "pending", "icon": "📋", "detail": "Luôn mở — Chọn quản lý mới hoặc sau 6 bước"}
+
     _res = {
         STEPS[0]: s1,
         STEPS[1]: s2,
@@ -608,6 +625,7 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
         STEPS[3]: s4,
         STEPS[4]: s5,
         STEPS[5]: s6,
+        STEPS[6]: s7,
     }
     if _rid is not None:
         st.session_state["_wf_status_cache_rid"] = _rid
@@ -631,19 +649,24 @@ def render_step_nav_top(selected_step: str) -> None:
     st.session_state["_visited_steps"] = visited
 
     statuses = get_workflow_step_statuses(st.session_state)
-    done_steps = sum(1 for st_item in statuses.values() if st_item["code"] == "done")
+    done_steps = sum(1 for _s in STEPS[:6] if statuses[_s]["code"] == "done")
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
 
     inject_workflow_css()
-    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
+    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
+    unlocked_map[STEPS[6]] = True  # Quản Lý & Nghiệm Thu luôn mở khóa để vào trực tiếp công trình mới
 
-    # 1. Thanh 6 bước ngang có khóa tuần tự & màu trạng thái đồng nhất với Bước 1
+    # 1. Thanh 6 bước thiết kế + Quản Lý & Nghiệm Thu
     cols = _responsive_box("nhapho_topnav").columns(len(STEPS), gap="small")
     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
         is_active = step_full == selected_step
-        is_unlocked = unlocked_map.get(step_full, idx == 0)
+        is_unlocked = True if idx == 6 else unlocked_map.get(step_full, idx == 0)
         st_info = statuses[step_full]
-        is_step_done = is_step1_all_applied() if idx == 0 else is_node_confirmed(f"step{idx + 1}")
+        is_step_done = (
+            (st_info["code"] == "done")
+            if idx == 6
+            else (is_step1_all_applied() if idx == 0 else is_node_confirmed(f"step{idx + 1}"))
+        )
         with cols[idx]:
             if is_active:
                 _tab_cls = "ng-tab-active"
@@ -674,8 +697,8 @@ def render_step_nav_top(selected_step: str) -> None:
 
     # 2. Thanh tiến độ + Thông báo kết quả chạy thử 1 chạm (nếu có)
     st.progress(
-        done_steps / float(len(STEPS)),
-        text=f"Tiến độ thiết kế công trình: {done_steps}/{len(STEPS)} bước hoàn tất & đồng bộ  •  Đang ở: {selected_step}",
+        done_steps / 6.0,
+        text=f"Tiến độ thiết kế công trình: {done_steps}/6 bước thiết kế hoàn tất & đồng bộ  •  Đang ở: {selected_step}",
     )
 
     if st.session_state.get("_auto_test_mode"):
@@ -727,14 +750,15 @@ def render_sidebar() -> str:
 
     statuses = get_workflow_step_statuses(st.session_state)
 
-    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
+    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
+    unlocked_map[STEPS[6]] = True  # Quản Lý & Nghiệm Thu luôn mở khóa
     # Bảo vệ: nếu bước hiện tại vừa bị khóa lại do sửa thông số ở bước trước -> đưa về Bước 1
     if not unlocked_map.get(str(st.session_state["nav_step"]), False):
         st.session_state["nav_step"] = STEPS[0]
 
     with st.sidebar:
         st.markdown('<div class="nhapho-sb-sep"></div>', unsafe_allow_html=True)
-        st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình thiết kế (Bước 1 → 6)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình Thiết kế & Quản lý</div>', unsafe_allow_html=True)
         selected_step = str(st.session_state["nav_step"])
         for sb_idx, step_full in enumerate(STEPS):
             st_item = statuses[step_full]

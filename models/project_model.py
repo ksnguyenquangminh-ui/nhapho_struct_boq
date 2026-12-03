@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
+from models.site_management_model import SiteManagementData
 
 BAY_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"]
 BEAM_TYPES = ["Dầm chính", "Dầm dọc", "Dầm phụ"]
@@ -531,6 +532,7 @@ class ProjectInfo:
     rsa_damping_ratio: float = 0.05              # Tỷ số cản nhớt kết cấu zeta (5% cho BTCT theo TCVN 9386 §3.2.2.2)
     enable_global_stability_check: bool = False  # Bật/tắt Kiểm tra Ổn định Chống lật & Chống trượt tổng thể (TCVN 2737/9362/9386)
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
+    site_management: SiteManagementData = field(default_factory=SiteManagementData)
     stories: List[StoryConfig] = field(
         default_factory=lambda: [
             StoryConfig("Tầng 1", 3.8, "A1_PHONG_O", False),
@@ -1498,6 +1500,7 @@ class ProjectInfo:
             use_live_load_reduction=bool(data.get("use_live_load_reduction", False)),
             special_loads=special_loads,
             stories=stories,
+            site_management=SiteManagementData.from_dict(data.get("site_management")),
         )
 
 # --- PHAN CAP CONG TRINH THEO TT 34/2026/TT-BXD ---

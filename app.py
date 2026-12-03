@@ -28,6 +28,7 @@ STEP_MODULE_MAP: Dict[str, str] = {
     STEPS[3]: "ui.pages.p4_rebar_design",
     STEPS[4]: "ui.pages.p5_boq",
     STEPS[5]: "ui.pages.p6_export",
+    STEPS[6]: "ui.pages.p7_site_management",
 }
 
 _DERIVED_CACHE_KEYS = (

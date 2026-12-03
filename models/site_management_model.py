@@ -1,0 +1,403 @@
+"""Mô hình dữ liệu cho phân hệ Quản Lý & Nghiệm Thu Công trình (Nhật ký, Chấm công, Vật tư, Nghiệm thu, Hợp đồng)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from typing import Any, Dict, List
+
+
+def _today_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+@dataclass
+class SiteStandaloneProjectInfo:
+    """Bảng thông tin công trình nhập riêng khi người dùng chọn «Quản lý trực tiếp công trình mới»."""
+
+    project_name: str = "Công trình nhà ở riêng lẻ mới"
+    location: str = "TP. Hồ Chí Minh"
+    address: str = ""
+    client_name: str = ""
+    client_phone: str = ""
+    contractor_name: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+    site_manager_name: str = "KS. Nguyễn Quang Minh"
+    supervisor_name: str = ""
+    design_consultant_name: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+    permit_number: str = ""
+    num_stories: int = 4
+    total_floor_area_m2: float = 280.0
+    building_grade: str = "Cấp III"
+    foundation_type: str = "Móng cọc ép"
+    concrete_grade: str = "B25"
+    rebar_grade: str = "CB400-V"
+    has_basement: bool = False
+    has_elevator: bool = False
+    has_transfer_beam: bool = False
+    start_date: str = field(default_factory=_today_str)
+    planned_end_date: str = ""
+    est_concrete_m3: float = 0.0
+    est_rebar_kg: float = 0.0
+    est_brick_pcs: float = 0.0
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any] | None) -> "SiteStandaloneProjectInfo":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            project_name=str(data.get("project_name", "Công trình nhà ở riêng lẻ mới") or "Công trình nhà ở riêng lẻ mới"),
+            location=str(data.get("location", "TP. Hồ Chí Minh") or "TP. Hồ Chí Minh"),
+            address=str(data.get("address", "") or ""),
+            client_name=str(data.get("client_name", "") or ""),
+            client_phone=str(data.get("client_phone", "") or ""),
+            contractor_name=str(
+                data.get("contractor_name", "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA")
+                or "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+            ),
+            site_manager_name=str(data.get("site_manager_name", "KS. Nguyễn Quang Minh") or "KS. Nguyễn Quang Minh"),
+            supervisor_name=str(data.get("supervisor_name", "") or ""),
+            design_consultant_name=str(
+                data.get("design_consultant_name", "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA") or ""
+            ),
+            permit_number=str(data.get("permit_number", "") or ""),
+            num_stories=max(1, min(7, int(data.get("num_stories", 4) or 4))),
+            total_floor_area_m2=max(10.0, float(data.get("total_floor_area_m2", 280.0) or 280.0)),
+            building_grade=str(data.get("building_grade", "Cấp III") or "Cấp III"),
+            foundation_type=str(data.get("foundation_type", "Móng cọc ép") or "Móng cọc ép"),
+            concrete_grade=str(data.get("concrete_grade", "B25") or "B25"),
+            rebar_grade=str(data.get("rebar_grade", "CB400-V") or "CB400-V"),
+            has_basement=bool(data.get("has_basement", False)),
+            has_elevator=bool(data.get("has_elevator", False)),
+            has_transfer_beam=bool(data.get("has_transfer_beam", False)),
+            start_date=str(data.get("start_date", _today_str()) or _today_str()),
+            planned_end_date=str(data.get("planned_end_date", "") or ""),
+            est_concrete_m3=max(0.0, float(data.get("est_concrete_m3", 0.0) or 0.0)),
+            est_rebar_kg=max(0.0, float(data.get("est_rebar_kg", 0.0) or 0.0)),
+            est_brick_pcs=max(0.0, float(data.get("est_brick_pcs", 0.0) or 0.0)),
+        )
+
+
+@dataclass
+class DailyLaborEntry:
+    """Dòng chấm công nhân công trong ngày."""
+
+    team_name: str = "Tổ thợ xây / nề"
+    worker_role: str = "Thợ chính"
+    headcount: int = 4
+    day_factor: float = 1.0  # 0.5 nửa ngày, 1.0 đủ ngày, 1.5 tăng ca
+    unit_wage_vnd: float = 550000.0
+    work_zone: str = ""
+    note: str = ""
+
+    @property
+    def man_days(self) -> float:
+        return round(max(0, int(self.headcount)) * max(0.0, float(self.day_factor)), 2)
+
+    @property
+    def total_cost_vnd(self) -> float:
+        return round(self.man_days * max(0.0, float(self.unit_wage_vnd)), 0)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "DailyLaborEntry":
+        return cls(
+            team_name=str(d.get("team_name", "Tổ thợ xây / nề") or "Tổ thợ xây / nề"),
+            worker_role=str(d.get("worker_role", "Thợ chính") or "Thợ chính"),
+            headcount=max(0, int(d.get("headcount", 0) or 0)),
+            day_factor=max(0.0, float(d.get("day_factor", 1.0) or 0.0)),
+            unit_wage_vnd=max(0.0, float(d.get("unit_wage_vnd", 550000.0) or 0.0)),
+            work_zone=str(d.get("work_zone", "") or ""),
+            note=str(d.get("note", "") or ""),
+        )
+
+
+@dataclass
+class DailyMaterialEntry:
+    """Dòng vật tư nhập kho / đổ tại công trường trong ngày."""
+
+    material_group: str = "Thép xây dựng"  # Bê tông thương phẩm | Thép xây dựng | Xi măng | Cát - Đá | Gạch xây | Ván khuôn - Phụ liệu | Vật tư M&E | Hoàn thiện
+    material_name: str = "Thép cây Ø16 CB400-V"
+    spec_code: str = "Ø16"
+    unit: str = "kg"  # m³ | kg | tấn | bao | viên | m² | bộ | md
+    quantity: float = 0.0
+    unit_price_vnd: float = 0.0
+    supplier: str = ""
+    delivery_note_no: str = ""
+    has_co_cq: bool = True
+    qc_status: str = "Đạt"  # Đạt | Chờ thí nghiệm | Từ chối trả về
+    note: str = ""
+
+    @property
+    def total_cost_vnd(self) -> float:
+        return round(max(0.0, float(self.quantity)) * max(0.0, float(self.unit_price_vnd)), 0)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "DailyMaterialEntry":
+        return cls(
+            material_group=str(d.get("material_group", "Thép xây dựng") or "Thép xây dựng"),
+            material_name=str(d.get("material_name", "") or ""),
+            spec_code=str(d.get("spec_code", "") or ""),
+            unit=str(d.get("unit", "kg") or "kg"),
+            quantity=max(0.0, float(d.get("quantity", 0.0) or 0.0)),
+            unit_price_vnd=max(0.0, float(d.get("unit_price_vnd", 0.0) or 0.0)),
+            supplier=str(d.get("supplier", "") or ""),
+            delivery_note_no=str(d.get("delivery_note_no", "") or ""),
+            has_co_cq=bool(d.get("has_co_cq", True)),
+            qc_status=str(d.get("qc_status", "Đạt") or "Đạt"),
+            note=str(d.get("note", "") or ""),
+        )
+
+
+@dataclass
+class DailyDiaryEntry:
+    """Một trang Nhật ký thi công theo ngày chuẩn Phụ lục IIa NĐ 06/2021/NĐ-CP."""
+
+    entry_id: str = ""
+    date: str = field(default_factory=_today_str)
+    weather_am: str = "Nắng ráo"
+    weather_pm: str = "Nắng ráo"
+    temp_c: str = "29-34°C"
+    rain_stop_hours: float = 0.0
+    story_zone: str = "Phần Móng"
+    work_summary: str = ""
+    equipment_used: str = "Máy cắt/uốn sắt, máy trộn/đầm dùi, giàn giáo"
+    safety_hse_note: str = "Đầy đủ mũ, giày, dây đai an toàn, lưới bao che và vệ sinh cuối ca."
+    quality_issue_note: str = "Thi công đúng bản vẽ thiết kế & quy phạm TCVN."
+    supervisor_comment: str = ""
+    client_comment: str = ""
+    progress_pct: float = 0.0
+    labor_entries: List[DailyLaborEntry] = field(default_factory=list)
+    material_entries: List[DailyMaterialEntry] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "DailyDiaryEntry":
+        return cls(
+            entry_id=str(d.get("entry_id", "") or ""),
+            date=str(d.get("date", _today_str()) or _today_str()),
+            weather_am=str(d.get("weather_am", "Nắng ráo") or "Nắng ráo"),
+            weather_pm=str(d.get("weather_pm", "Nắng ráo") or "Nắng ráo"),
+            temp_c=str(d.get("temp_c", "29-34°C") or "29-34°C"),
+            rain_stop_hours=max(0.0, float(d.get("rain_stop_hours", 0.0) or 0.0)),
+            story_zone=str(d.get("story_zone", "Phần Móng") or "Phần Móng"),
+            work_summary=str(d.get("work_summary", "") or ""),
+            equipment_used=str(d.get("equipment_used", "") or ""),
+            safety_hse_note=str(d.get("safety_hse_note", "") or ""),
+            quality_issue_note=str(d.get("quality_issue_note", "") or ""),
+            supervisor_comment=str(d.get("supervisor_comment", "") or ""),
+            client_comment=str(d.get("client_comment", "") or ""),
+            progress_pct=max(0.0, min(100.0, float(d.get("progress_pct", 0.0) or 0.0))),
+            labor_entries=[DailyLaborEntry.from_dict(x) for x in (d.get("labor_entries") or []) if isinstance(x, dict)],
+            material_entries=[DailyMaterialEntry.from_dict(x) for x in (d.get("material_entries") or []) if isinstance(x, dict)],
+        )
+
+
+@dataclass
+class ConcreteTestSample:
+    """Sổ theo dõi tổ mẫu thí nghiệm nén bê tông (R7/R28) & kéo thép (TCVN 4453:1995 & TCVN 3118:2022)."""
+
+    sample_code: str = "M-01"
+    cast_date: str = field(default_factory=_today_str)
+    element_name: str = "Móng & Giằng móng"
+    concrete_grade: str = "B25"
+    volume_m3: float = 12.0
+    slump_cm: str = "12 ± 2"
+    r7_mpa: float = 0.0
+    r28_mpa: float = 0.0
+    lab_name: str = "Phòng LAS-XD"
+    report_no: str = ""
+    result_status: str = "Chờ kết quả"  # Chờ kết quả | Đạt | Không đạt
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "ConcreteTestSample":
+        return cls(
+            sample_code=str(d.get("sample_code", "M-01") or "M-01"),
+            cast_date=str(d.get("cast_date", _today_str()) or _today_str()),
+            element_name=str(d.get("element_name", "") or ""),
+            concrete_grade=str(d.get("concrete_grade", "B25") or "B25"),
+            volume_m3=max(0.0, float(d.get("volume_m3", 0.0) or 0.0)),
+            slump_cm=str(d.get("slump_cm", "12 ± 2") or ""),
+            r7_mpa=max(0.0, float(d.get("r7_mpa", 0.0) or 0.0)),
+            r28_mpa=max(0.0, float(d.get("r28_mpa", 0.0) or 0.0)),
+            lab_name=str(d.get("lab_name", "Phòng LAS-XD") or ""),
+            report_no=str(d.get("report_no", "") or ""),
+            result_status=str(d.get("result_status", "Chờ kết quả") or "Chờ kết quả"),
+        )
+
+
+@dataclass
+class AcceptanceRecord:
+    """Một Biên bản Nghiệm thu trong bộ Hồ sơ nghiệm thu nhà dân dụng (NĐ 06/2021/NĐ-CP & TT 10/2021/TT-BXD)."""
+
+    record_no: str = "NT-01"
+    category: str = "Nghiệm thu công việc xây dựng"  # Vật liệu đầu vào | Nghiệm thu công việc xây dựng | Nghiệm thu giai đoạn | Nghiệm thu hoàn thành
+    stage: str = "Phần Móng & Ngầm"
+    title: str = ""
+    location_zone: str = ""
+    standard_ref: str = "NĐ 06/2021/NĐ-CP; TCVN 4453:1995"
+    inspect_date: str = ""
+    status: str = "Chưa thực hiện"  # Chưa thực hiện | Đạt | Không đạt - khắc phục
+    check_criteria: str = ""
+    conclusion: str = "Đồng ý nghiệm thu, cho phép chuyển bước thi công tiếp theo."
+    attachments_note: str = "Bản vẽ thi công, nhật ký thi công, kết quả thí nghiệm (nếu có)."
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "AcceptanceRecord":
+        return cls(
+            record_no=str(d.get("record_no", "NT-01") or "NT-01"),
+            category=str(d.get("category", "Nghiệm thu công việc xây dựng") or "Nghiệm thu công việc xây dựng"),
+            stage=str(d.get("stage", "Phần Móng & Ngầm") or "Phần Móng & Ngầm"),
+            title=str(d.get("title", "") or ""),
+            location_zone=str(d.get("location_zone", "") or ""),
+            standard_ref=str(d.get("standard_ref", "NĐ 06/2021/NĐ-CP; TCVN 4453:1995") or ""),
+            inspect_date=str(d.get("inspect_date", "") or ""),
+            status=str(d.get("status", "Chưa thực hiện") or "Chưa thực hiện"),
+            check_criteria=str(d.get("check_criteria", "") or ""),
+            conclusion=str(d.get("conclusion", "") or ""),
+            attachments_note=str(d.get("attachments_note", "") or ""),
+        )
+
+
+@dataclass
+class ContractInfo:
+    """Thông tin Hợp đồng thi công xây dựng chuẩn NĐ 37/2015/NĐ-CP (sửa đổi NĐ 50/2021) & TT 02/2023/TT-BXD."""
+
+    contract_no: str = "HĐTC-01/2026/NG"
+    sign_date: str = field(default_factory=_today_str)
+    contract_type: str = "Thi công phần thô & Nhân công hoàn thiện"  # Trọn gói (Chìa khóa trao tay) | Thi công phần thô & Nhân công hoàn thiện | Hợp đồng nhân công | Đơn giá cố định
+    original_value_vnd: float = 1200000000.0
+    vat_included: bool = True
+    start_date: str = field(default_factory=_today_str)
+    duration_days: int = 150
+    advance_pct: float = 15.0
+    retention_pct: float = 5.0
+    warranty_months: int = 12  # NĐ 06/2021 Điều 28: >=12 tháng (Cấp III/IV), >=24 tháng (Cấp II trở lên)
+    warranty_structure_months: int = 60  # Cam kết bảo hành kết cấu phần thô của nhà thầu
+    party_a_name: str = ""
+    party_a_rep: str = ""
+    party_a_id: str = ""
+    party_b_name: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+    party_b_rep: str = "Giám đốc — KS. Nguyễn Quang Minh"
+    party_b_tax_id: str = ""
+    bank_account_note: str = ""
+    special_terms: str = "Hai bên tuân thủ NĐ 37/2015/NĐ-CP, NĐ 50/2021/NĐ-CP, TT 02/2023/TT-BXD và NĐ 06/2021/NĐ-CP."
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any] | None) -> "ContractInfo":
+        if not isinstance(d, dict):
+            return cls()
+        return cls(
+            contract_no=str(d.get("contract_no", "HĐTC-01/2026/NG") or "HĐTC-01/2026/NG"),
+            sign_date=str(d.get("sign_date", _today_str()) or _today_str()),
+            contract_type=str(d.get("contract_type", "Thi công phần thô & Nhân công hoàn thiện") or ""),
+            original_value_vnd=max(0.0, float(d.get("original_value_vnd", 1200000000.0) or 0.0)),
+            vat_included=bool(d.get("vat_included", True)),
+            start_date=str(d.get("start_date", _today_str()) or _today_str()),
+            duration_days=max(1, int(d.get("duration_days", 150) or 150)),
+            advance_pct=max(0.0, min(50.0, float(d.get("advance_pct", 15.0) or 0.0))),
+            retention_pct=max(0.0, min(10.0, float(d.get("retention_pct", 5.0) or 0.0))),
+            warranty_months=max(12, int(d.get("warranty_months", 12) or 12)),
+            warranty_structure_months=max(12, int(d.get("warranty_structure_months", 60) or 60)),
+            party_a_name=str(d.get("party_a_name", "") or ""),
+            party_a_rep=str(d.get("party_a_rep", "") or ""),
+            party_a_id=str(d.get("party_a_id", "") or ""),
+            party_b_name=str(
+                d.get("party_b_name", "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA")
+                or "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+            ),
+            party_b_rep=str(d.get("party_b_rep", "Giám đốc — KS. Nguyễn Quang Minh") or ""),
+            party_b_tax_id=str(d.get("party_b_tax_id", "") or ""),
+            bank_account_note=str(d.get("bank_account_note", "") or ""),
+            special_terms=str(d.get("special_terms", "") or ""),
+        )
+
+
+@dataclass
+class ContractAddendum:
+    """Phụ lục phát sinh tăng / giảm hợp đồng."""
+
+    addendum_no: str = "PL-01"
+    date: str = field(default_factory=_today_str)
+    description: str = ""
+    change_type: str = "Phát sinh tăng"  # Phát sinh tăng | Phát sinh giảm
+    amount_vnd: float = 0.0
+    reason: str = "Thay đổi theo yêu cầu Chủ đầu tư"
+    status: str = "Đã duyệt"  # Đang trình | Đã duyệt | Từ chối
+
+    @property
+    def signed_amount_vnd(self) -> float:
+        val = abs(float(self.amount_vnd or 0.0))
+        return -val if "giảm" in str(self.change_type).lower() else val
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "ContractAddendum":
+        return cls(
+            addendum_no=str(d.get("addendum_no", "PL-01") or "PL-01"),
+            date=str(d.get("date", _today_str()) or _today_str()),
+            description=str(d.get("description", "") or ""),
+            change_type=str(d.get("change_type", "Phát sinh tăng") or "Phát sinh tăng"),
+            amount_vnd=max(0.0, float(d.get("amount_vnd", 0.0) or 0.0)),
+            reason=str(d.get("reason", "") or ""),
+            status=str(d.get("status", "Đã duyệt") or "Đã duyệt"),
+        )
+
+
+@dataclass
+class PaymentMilestone:
+    """Đợt thanh toán theo tiến độ gắn với mốc nghiệm thu."""
+
+    stage_no: str = "Đợt 1"
+    milestone_name: str = "Tạm ứng ngay khi ký hợp đồng"
+    linked_acceptance: str = "Hợp đồng đã ký"
+    pct_contract: float = 15.0
+    amount_due_vnd: float = 0.0
+    amount_paid_vnd: float = 0.0
+    paid_date: str = ""
+    status: str = "Chưa thanh toán"  # Chưa thanh toán | Đã đề nghị | Đã thanh toán
+    note: str = ""
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "PaymentMilestone":
+        return cls(
+            stage_no=str(d.get("stage_no", "Đợt 1") or "Đợt 1"),
+            milestone_name=str(d.get("milestone_name", "") or ""),
+            linked_acceptance=str(d.get("linked_acceptance", "") or ""),
+            pct_contract=max(0.0, min(100.0, float(d.get("pct_contract", 0.0) or 0.0))),
+            amount_due_vnd=max(0.0, float(d.get("amount_due_vnd", 0.0) or 0.0)),
+            amount_paid_vnd=max(0.0, float(d.get("amount_paid_vnd", 0.0) or 0.0)),
+            paid_date=str(d.get("paid_date", "") or ""),
+            status=str(d.get("status", "Chưa thanh toán") or "Chưa thanh toán"),
+            note=str(d.get("note", "") or ""),
+        )
+
+
+@dataclass
+class SiteManagementData:
+    """Toàn bộ dữ liệu phân hệ Quản Lý & Nghiệm Thu (lưu đồng bộ trong file .json dự án)."""
+
+    mode: str = ""  # "" (chưa chọn) | "standalone" (quản lý trực tiếp công trình mới) | "linked" (sau 6 bước)
+    standalone_info: SiteStandaloneProjectInfo = field(default_factory=SiteStandaloneProjectInfo)
+    diary_entries: List[DailyDiaryEntry] = field(default_factory=list)
+    concrete_samples: List[ConcreteTestSample] = field(default_factory=list)
+    acceptance_records: List[AcceptanceRecord] = field(default_factory=list)
+    contract: ContractInfo = field(default_factory=ContractInfo)
+    addenda: List[ContractAddendum] = field(default_factory=list)
+    payment_milestones: List[PaymentMilestone] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any] | None) -> "SiteManagementData":
+        if not isinstance(data, dict):
+            return cls()
+        raw_mode = str(data.get("mode", "") or "").strip().lower()
+        mode_val = raw_mode if raw_mode in ("", "standalone", "linked") else ""
+        return cls(
+            mode=mode_val,
+            standalone_info=SiteStandaloneProjectInfo.from_dict(data.get("standalone_info")),
+            diary_entries=[DailyDiaryEntry.from_dict(x) for x in (data.get("diary_entries") or []) if isinstance(x, dict)],
+            concrete_samples=[ConcreteTestSample.from_dict(x) for x in (data.get("concrete_samples") or []) if isinstance(x, dict)],
+            acceptance_records=[AcceptanceRecord.from_dict(x) for x in (data.get("acceptance_records") or []) if isinstance(x, dict)],
+            contract=ContractInfo.from_dict(data.get("contract")),
+            addenda=[ContractAddendum.from_dict(x) for x in (data.get("addenda") or []) if isinstance(x, dict)],
+            payment_milestones=[PaymentMilestone.from_dict(x) for x in (data.get("payment_milestones") or []) if isinstance(x, dict)],
+        )

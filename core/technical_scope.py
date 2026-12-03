@@ -34,6 +34,10 @@ GUIDE_6_STEPS_MD: str = r"""
    - Tổng hợp đồng bộ Bê tông, Ván khuôn, Cốt thép (trừ lỗ cầu thang/thang máy, khử chồng lấn hố hầm/BT lót, tách sạch đà kiềng/giằng móng) và **tối ưu cắt thép cây 11.7m** kèm dự toán so sánh phương án.
 6. **Bước 6 — Cổng QA/QC Gatekeeper (8 tiêu chí) & Xuất Hồ sơ Thiết kế hoàn chỉnh:**
    - Kiểm tra **Cổng thẩm tra QA/QC** (`QC-01` → `QC-08`, gồm cả cân bằng toàn bộ khung 2D/3D, lệch tầng gió & động đất $d_r\nu / P-\Delta$, nứt sàn, lún/lệch tâm móng, khớp BOQ ↔ BBS) trước khi xuất đồng bộ **Word (`.docx`)**, **PDF (`.pdf`)**, **Excel BOQ/BBS (`.xlsx`)** và **AutoCAD DXF (`.dxf`)**.
+7. **Quản Lý & Nghiệm Thu Công trình (Đặt cuối Bước 6 — Luôn mở khóa, hỗ trợ 2 chế độ: Quản lý trực tiếp công trình mới hoặc Đồng bộ sau 6 bước):**
+   - **Nhật ký thi công (Phụ lục IIa NĐ 06/2021/NĐ-CP & NĐ 35/2023):** Ghi nhật ký hàng ngày kèm **Chấm nhân công theo tổ đội** và **Vật tư nhập trong ngày** (CO/CQ, tự động đối chiếu lũy kế Bê tông/Thép vs BOQ Bước 5).
+   - **Bộ Hồ sơ Nghiệm thu Nhà dân dụng (NĐ 06/2021, TT 10/2021, TCVN 4453:1995, TCVN 3118:2022):** Tự sinh biên bản vật liệu đầu vào, công việc từng tầng, giai đoạn & hoàn thành đưa vào sử dụng + Sổ mẫu nén bê tông R7/R28.
+   - **Quản lý Hợp đồng & Thanh toán (NĐ 37/2015, NĐ 50/2021, TT 02/2023/TT-BXD & TT 34/2026):** Hợp đồng gốc, phụ lục phát sinh tăng/giảm, tiến độ thanh toán gắn mốc nghiệm thu, thời hạn bảo hành tối thiểu và xuất trọn bộ Word/Excel/ZIP.
 
 ---
 
