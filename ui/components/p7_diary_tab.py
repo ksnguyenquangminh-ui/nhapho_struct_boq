@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date as _date
-from typing import Any, Dict, List
+from typing import Any, List
 
 import pandas as pd
 import streamlit as st
@@ -13,6 +13,7 @@ from core.site_management import (
     MATERIAL_GROUP_OPTIONS,
     UNIT_OPTIONS,
     WEATHER_OPTIONS,
+    normalize_rebar_spec_code,
     summarize_site_management,
 )
 from models.project_model import ProjectInfo
@@ -24,9 +25,36 @@ from models.site_management_model import (
 )
 from ui.ui_helpers import render_zone_header
 
+_LABOR_ROLES = ["Thợ chính", "Thợ phụ", "Tổ trưởng", "Kỹ sư / Chỉ huy", "Lao động phổ thông"]
+_DEFAULT_ROLE_WAGES = {
+    "Thợ chính": 550_000.0,
+    "Thợ phụ": 420_000.0,
+    "Tổ trưởng": 650_000.0,
+    "Kỹ sư / Chỉ huy": 800_000.0,
+    "Lao động phổ thông": 400_000.0,
+}
+
 
 def _fmt_vnd(v: float) -> str:
     return f"{float(v or 0.0):,.0f} đ"
+
+
+def _default_material_preset(mt_grp: str, pf: dict) -> tuple[str, str, str, float]:
+    """Trả về (tên mặc định, quy cách mặc định, đơn vị mặc định, đơn giá mặc định) theo nhóm vật tư."""
+    c_gr = str(pf.get("concrete_grade", "B25") or "B25")
+    r_gr = str(pf.get("rebar_grade", "CB400-V") or "CB400-V")
+    presets = {
+        "Bê tông thương phẩm": (f"Bê tông tươi {c_gr}", c_gr, "m³", 1_450_000.0),
+        "Thép xây dựng": (f"Thép cây {r_gr}", "Ø16", "kg", 16_500.0),
+        "Xi măng": ("Xi măng PCB40 (50kg/bao)", "PCB40", "bao", 92_000.0),
+        "Cát - Đá": ("Cát bê tông / Đá 1×2", "1×2", "m³", 480_000.0),
+        "Gạch xây": ("Gạch ống 4 lỗ 8×8×18", "8×8×18", "viên", 1_450.0),
+        "Cọc BTCT": ("Cọc BTCT ép 250×250", "250×250", "md", 260_000.0),
+        "Ván khuôn - Phụ liệu": ("Ván phủ phim / phụ liệu", "18mm", "m²", 120_000.0),
+        "Vật tư M&E": ("Ống cấp thoát nước / dây điện", "M&E", "bộ", 500_000.0),
+        "Vật tư hoàn thiện": ("Gạch lát / Sơn / Chống thấm", "HT", "m²", 220_000.0),
+    }
+    return presets.get(mt_grp, (mt_grp, "", "cái", 100_000.0))
 
 
 def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
@@ -48,7 +76,7 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
     zone_opts.extend(["Cầu thang / Thang máy", "Hoàn thiện & M&E", "Toàn công trình"])
 
     # --- 1. TẠO HOẶC CHỌN NGÀY NHẬT KÝ ---
-    c_sel, c_new = st.columns([1.4, 1.0], gap="medium")
+    c_sel, c_new = st.columns([1.45, 1.0], gap="medium")
     with c_new:
         with st.container(border=True):
             st.markdown("##### ➕ Mở trang Nhật ký ngày mới")
@@ -83,7 +111,6 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                         )
                     )
                     sm.diary_entries.sort(key=lambda x: x.date)
-                    existing_idx = next(i for i, e in enumerate(sm.diary_entries) if e.date == d_str)
                 st.session_state[f"p7_selected_diary_date_{ver}"] = d_str
                 st.rerun()
 
@@ -95,15 +122,28 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
         default_d = st.session_state.get(f"p7_selected_diary_date_{ver}")
         if default_d not in dates_sorted:
             default_d = dates_sorted[0]
-        sel_date = st.selectbox(
-            f"📅 Chọn trang Nhật ký đang biên tập ({len(dates_sorted)} ngày đã ghi):",
-            dates_sorted,
-            index=dates_sorted.index(default_d),
-            key=f"p7_sel_diary_box_{ver}",
-            help="Chọn ngày để xem/cập nhật nhật ký thi công, bảng chấm công nhân công và phiếu nhập vật tư trong ngày.",
-        )
-        st.session_state[f"p7_selected_diary_date_{ver}"] = sel_date
+        sel_col, del_day_col = st.columns([2.2, 0.9], gap="small")
+        with sel_col:
+            sel_date = st.selectbox(
+                f"📅 Chọn trang Nhật ký đang biên tập ({len(dates_sorted)} ngày đã ghi):",
+                dates_sorted,
+                index=dates_sorted.index(default_d),
+                key=f"p7_sel_diary_box_{ver}",
+                help="Chọn ngày để xem/cập nhật nhật ký thi công, bảng chấm công nhân công và phiếu nhập vật tư trong ngày.",
+            )
+            st.session_state[f"p7_selected_diary_date_{ver}"] = sel_date
         cur_entry = next(e for e in sm.diary_entries if e.date == sel_date)
+        with del_day_col:
+            st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+            if st.button(
+                "🗑️ Xóa ngày này",
+                width="stretch",
+                key=f"p7_btn_del_day_{cur_entry.date}_{ver}",
+                help="Xóa trang nhật ký ngày đang chọn (dùng khi lỡ tạo nhầm ngày).",
+            ):
+                sm.diary_entries = [e for e in sm.diary_entries if e.date != sel_date]
+                st.session_state.pop(f"p7_selected_diary_date_{ver}", None)
+                st.rerun()
 
         day_man_days = sum(lb.man_days for lb in cur_entry.labor_entries)
         day_labor_vnd = sum(lb.total_cost_vnd for lb in cur_entry.labor_entries)
@@ -198,18 +238,26 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 key=f"p7_hse_{cur_entry.date}_{ver}",
                 help="Ghi nhận công tác trang bị bảo hộ, giàn giáo, lưới bao che, điện thi công (NĐ 06/2021).",
             )
-        with r3c2:
             cur_entry.quality_issue_note = st.text_input(
                 "Tình hình chất lượng / Xử lý kỹ thuật:",
                 value=cur_entry.quality_issue_note,
                 key=f"p7_qc_{cur_entry.date}_{ver}",
                 help="Ghi nhận kiểm tra cốt thép, cốp pha, độ sụt bê tông, sai lệch kỹ thuật & biện pháp khắc phục.",
             )
-            cur_entry.supervisor_comment = st.text_input(
-                "Ý kiến chỉ đạo của TVGS / Chủ đầu tư:",
+        with r3c2:
+            cur_entry.supervisor_comment = st.text_area(
+                "Ý kiến chỉ đạo của Tư vấn giám sát (TVGS):",
                 value=cur_entry.supervisor_comment,
+                height=78,
                 key=f"p7_sup_{cur_entry.date}_{ver}",
-                help="Ghi lại ý kiến kiểm tra, yêu cầu chỉnh sửa hoặc xác nhận chuyển bước của TVGS / Chủ đầu tư.",
+                help="Ghi lại ý kiến kiểm tra, yêu cầu chỉnh sửa hoặc xác nhận chuyển bước của TVGS.",
+            )
+            cur_entry.client_comment = st.text_area(
+                "Ý kiến / Xác nhận của Chủ đầu tư:",
+                value=cur_entry.client_comment,
+                height=78,
+                key=f"p7_cli_cmt_{cur_entry.date}_{ver}",
+                help="Ghi lại yêu cầu thay đổi hoặc xác nhận hiện trường của Chủ đầu tư (in trực tiếp vào Sổ Nhật ký Word).",
             )
 
     # --- 3. BẢNG CHẤM NHÂN CÔNG TRONG NGÀY ---
@@ -225,10 +273,11 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
         with lc2:
             lb_role = st.selectbox(
                 "Bậc thợ / Vai trò:",
-                ["Thợ chính", "Thợ phụ", "Tổ trưởng", "Kỹ sư / Chỉ huy", "Lao động phổ thông"],
+                _LABOR_ROLES,
                 key=f"p7_lb_role_{cur_entry.date}_{ver}",
-                help="Phân loại bậc thợ phục vụ chấm công và tính chi phí nhân công chính xác.",
+                help="Phân loại bậc thợ phục vụ chấm công và tự gợi ý đơn giá công nhật tương ứng.",
             )
+        role_idx = _LABOR_ROLES.index(lb_role)
         with lc3:
             lb_cnt = int(
                 st.number_input(
@@ -259,10 +308,10 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     "Đơn giá công (VNĐ):",
                     min_value=0.0,
                     max_value=5_000_000.0,
-                    value=550_000.0 if lb_role == "Thợ chính" else 420_000.0,
+                    value=_DEFAULT_ROLE_WAGES.get(lb_role, 500_000.0),
                     step=20_000.0,
-                    key=f"p7_lb_wage_{cur_entry.date}_{ver}",
-                    help="Đơn giá ngày công nhật (VNĐ/công) để tự động tính chi phí nhân công ngày & lũy kế.",
+                    key=f"p7_lb_wage_{cur_entry.date}_{role_idx}_{ver}",
+                    help="Đơn giá ngày công nhật (VNĐ/công) tự gợi ý theo bậc thợ để tính chi phí nhân công ngày & lũy kế.",
                 )
             )
         lb_note = st.text_input(
@@ -271,31 +320,32 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
             key=f"p7_lb_note_{cur_entry.date}_{ver}",
             help="Ghi chú công việc tổ đội thực hiện hoặc tên công nhân vắng/tăng ca.",
         )
-        b_add_lb, b_del_lb = st.columns([1.2, 1.0])
-        with b_add_lb:
-            if st.button("➕ Ghi dòng chấm công", type="primary", width="stretch", key=f"p7_btn_add_lb_{cur_entry.date}_{ver}"):
-                cur_entry.labor_entries.append(
-                    DailyLaborEntry(
-                        team_name=lb_team,
-                        worker_role=lb_role,
-                        headcount=lb_cnt,
-                        day_factor=lb_fac,
-                        unit_wage_vnd=lb_wage,
-                        work_zone=cur_entry.story_zone,
-                        note=lb_note,
-                    )
+        if st.button(
+            "➕ Ghi dòng chấm công",
+            type="primary",
+            width="stretch",
+            key=f"p7_btn_add_lb_{cur_entry.date}_{ver}",
+            help="Lưu dòng chấm công tổ đội vừa nhập vào trang nhật ký ngày đang chọn.",
+        ):
+            cur_entry.labor_entries.append(
+                DailyLaborEntry(
+                    team_name=lb_team,
+                    worker_role=lb_role,
+                    headcount=lb_cnt,
+                    day_factor=lb_fac,
+                    unit_wage_vnd=lb_wage,
+                    work_zone=cur_entry.story_zone,
+                    note=lb_note,
                 )
-                st.rerun()
-        with b_del_lb:
-            if cur_entry.labor_entries and st.button("🗑️ Xóa dòng công cuối", width="stretch", key=f"p7_btn_del_lb_{cur_entry.date}_{ver}"):
-                cur_entry.labor_entries.pop()
-                st.rerun()
+            )
+            st.rerun()
 
         if cur_entry.labor_entries:
             st.dataframe(
                 pd.DataFrame(
                     [
                         {
+                            "TT": idx + 1,
                             "Tổ đội": x.team_name,
                             "Bậc thợ": x.worker_role,
                             "Số người": x.headcount,
@@ -305,12 +355,32 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                             "Thành tiền (VNĐ)": int(x.total_cost_vnd),
                             "Ghi chú": x.note,
                         }
-                        for x in cur_entry.labor_entries
+                        for idx, x in enumerate(cur_entry.labor_entries)
                     ]
                 ),
                 width="stretch",
                 hide_index=True,
             )
+            dl1, dl2 = st.columns([2.2, 0.9], gap="small")
+            lb_labels = [f"#{i + 1} — {x.team_name} ({x.worker_role}, {x.man_days:.1f} công)" for i, x in enumerate(cur_entry.labor_entries)]
+            with dl1:
+                sel_lb_del = st.selectbox(
+                    "Chọn dòng chấm công cần xóa:",
+                    lb_labels,
+                    index=len(lb_labels) - 1,
+                    key=f"p7_sel_del_lb_{cur_entry.date}_{ver}",
+                    help="Chọn chính xác dòng chấm công muốn xóa khỏi ngày nhật ký này.",
+                )
+            with dl2:
+                st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "🗑️ Xóa dòng đã chọn",
+                    width="stretch",
+                    key=f"p7_btn_del_lb_{cur_entry.date}_{ver}",
+                    help="Xóa đúng dòng chấm công đang chọn ở ô bên trái.",
+                ):
+                    cur_entry.labor_entries.pop(lb_labels.index(sel_lb_del))
+                    st.rerun()
 
     # --- 4. BẢNG VẬT TƯ NHẬP TRONG NGÀY ---
     with st.expander(f"🚚 Vật tư nhập công trường ngày {cur_entry.date} ({len(cur_entry.material_entries)} phiếu — {_fmt_vnd(day_mat_vnd)})", expanded=True):
@@ -320,33 +390,34 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 "Nhóm vật tư:",
                 MATERIAL_GROUP_OPTIONS,
                 key=f"p7_mt_grp_{cur_entry.date}_{ver}",
-                help="Chọn nhóm vật tư nhập (Bê tông thương phẩm và Thép xây dựng sẽ tự động đối chiếu với BOQ Bước 5).",
+                help="Chọn nhóm vật tư nhập (Bê tông thương phẩm, Cọc BTCT và Thép xây dựng tự động đối chiếu với BOQ Bước 5).",
             )
+        grp_idx = MATERIAL_GROUP_OPTIONS.index(mt_grp)
+        def_name, def_spec, def_unit, def_price = _default_material_preset(mt_grp, pf)
         with mc2:
             mt_name = st.text_input(
                 "Tên vật tư / Quy cách:",
-                value=f"Bê tông tươi {pf['concrete_grade']}" if mt_grp == "Bê tông thương phẩm" else (f"Thép cây {pf['rebar_grade']}" if mt_grp == "Thép xây dựng" else ""),
-                key=f"p7_mt_name_{cur_entry.date}_{ver}",
+                value=def_name,
+                key=f"p7_mt_name_{cur_entry.date}_{grp_idx}_{ver}",
                 help="Tên chi tiết, mác vật tư hoặc thương hiệu nhập về công trường.",
             )
         with mc3:
             mt_spec = st.text_input(
                 "Mã / Đường kính:",
-                value="Ø16" if mt_grp == "Thép xây dựng" else (pf["concrete_grade"] if mt_grp == "Bê tông thương phẩm" else ""),
-                key=f"p7_mt_spec_{cur_entry.date}_{ver}",
-                help="Với cốt thép ghi Ø6, Ø8, Ø10, Ø12, Ø14, Ø16, Ø18, Ø20, Ø22, Ø25 để đối chiếu tự động từng đường kính BOQ.",
+                value=def_spec,
+                key=f"p7_mt_spec_{cur_entry.date}_{grp_idx}_{ver}",
+                help="Với cốt thép có thể ghi Ø16, D16, phi16 hoặc 16 — hệ thống tự chuẩn hóa thành Ø16 để đối chiếu BOQ.",
             )
         with mc4:
-            default_u = "m³" if mt_grp == "Bê tông thương phẩm" else ("kg" if mt_grp == "Thép xây dựng" else "bao")
             mt_unit = st.selectbox(
                 "Đơn vị tính:",
                 UNIT_OPTIONS,
-                index=UNIT_OPTIONS.index(default_u) if default_u in UNIT_OPTIONS else 0,
-                key=f"p7_mt_unit_{cur_entry.date}_{ver}",
+                index=UNIT_OPTIONS.index(def_unit) if def_unit in UNIT_OPTIONS else 0,
+                key=f"p7_mt_unit_{cur_entry.date}_{grp_idx}_{ver}",
                 help="Đơn vị đo lường theo phiếu giao hàng của nhà cung cấp.",
             )
 
-        mc5, mc6, mc7, mc8, mc9 = st.columns([0.9, 1.1, 1.1, 0.9, 0.9])
+        mc5, mc6, mc7, mc8 = st.columns([0.9, 1.1, 1.1, 0.9])
         with mc5:
             mt_qty = float(
                 st.number_input(
@@ -355,7 +426,7 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     max_value=1_000_000.0,
                     value=10.0,
                     step=1.0,
-                    key=f"p7_mt_qty_{cur_entry.date}_{ver}",
+                    key=f"p7_mt_qty_{cur_entry.date}_{grp_idx}_{ver}",
                     help="Khối lượng vật tư thực nhận tại công trường trong ngày.",
                 )
             )
@@ -365,61 +436,81 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     "Đơn giá (VNĐ):",
                     min_value=0.0,
                     max_value=500_000_000.0,
-                    value=1_450_000.0 if mt_grp == "Bê tông thương phẩm" else (16_500.0 if mt_grp == "Thép xây dựng" else 95_000.0),
+                    value=def_price,
                     step=1_000.0,
-                    key=f"p7_mt_price_{cur_entry.date}_{ver}",
-                    help="Đơn giá nhập thực tế (VNĐ/đơn vị) phục vụ quản lý dòng tiền công trường.",
+                    key=f"p7_mt_price_{cur_entry.date}_{grp_idx}_{ver}",
+                    help="Đơn giá nhập thực tế (VNĐ/đơn vị) tự gợi ý theo nhóm vật tư để quản lý chi phí công trường.",
                 )
             )
         with mc7:
             mt_sup = st.text_input(
-                "Nhà cung cấp / Số phiếu:",
+                "Nhà cung cấp / Trạm trộn:",
                 value="",
                 key=f"p7_mt_sup_{cur_entry.date}_{ver}",
-                help="Tên nhà cung cấp vật tư và mã phiếu giao hàng / hóa đơn.",
+                help="Tên nhà cung cấp vật tư, đại lý thép hoặc trạm trộn bê tông thương phẩm.",
             )
         with mc8:
+            mt_doc_no = st.text_input(
+                "Số phiếu giao / Hóa đơn:",
+                value="",
+                key=f"p7_mt_docno_{cur_entry.date}_{ver}",
+                help="Số phiếu giao hàng / phiếu xuất trạm để truy xuất khi thanh quyết toán & nghiệm thu đầu vào.",
+            )
+
+        mc9, mc10, mc11 = st.columns([0.8, 1.0, 1.8])
+        with mc9:
             mt_cocq = st.checkbox(
                 "Đủ CO/CQ",
                 value=True,
                 key=f"p7_mt_cocq_{cur_entry.date}_{ver}",
-                help="Đánh dấu nếu lô hàng có đủ chứng chỉ xuất xứ (CO), chứng chỉ chất lượng (CQ) hoặc phiếu xuất xưởng trạm trộn.",
+                help="Đánh dấu nếu lô hàng có đủ chứng chỉ xuất xứ (CO), chứng chỉ chất lượng (CQ) hoặc phiếu xuất xưởng.",
             )
-        with mc9:
+        with mc10:
             mt_qc = st.selectbox(
-                "Kiểm tra QC:",
+                "Kiểm tra QC đầu vào:",
                 ["Đạt", "Chờ thí nghiệm", "Từ chối trả về"],
                 key=f"p7_mt_qc_{cur_entry.date}_{ver}",
-                help="Trạng thái kiểm tra đầu vào tại công trường (lô 'Từ chối trả về' sẽ không cộng vào chi phí & khối lượng lũy kế).",
+                help="Trạng thái kiểm tra đầu vào tại công trường (lô 'Từ chối trả về' sẽ không cộng vào chi phí & lũy kế BOQ).",
+            )
+        with mc11:
+            mt_note = st.text_input(
+                "Ghi chú lô vật tư (độ sụt / vị trí tập kết):",
+                value="",
+                key=f"p7_mt_note_{cur_entry.date}_{ver}",
+                help="Ví dụ: Độ sụt 12cm, xe trộn số 3, đổ dầm sàn Tầng 2.",
             )
 
-        b_add_mt, b_del_mt = st.columns([1.2, 1.0])
-        with b_add_mt:
-            if st.button("➕ Ghi phiếu nhập vật tư", type="primary", width="stretch", key=f"p7_btn_add_mt_{cur_entry.date}_{ver}"):
-                cur_entry.material_entries.append(
-                    DailyMaterialEntry(
-                        material_group=mt_grp,
-                        material_name=mt_name or mt_grp,
-                        spec_code=mt_spec,
-                        unit=mt_unit,
-                        quantity=mt_qty,
-                        unit_price_vnd=mt_price,
-                        supplier=mt_sup,
-                        has_co_cq=mt_cocq,
-                        qc_status=mt_qc,
-                    )
+        if st.button(
+            "➕ Ghi phiếu nhập vật tư",
+            type="primary",
+            width="stretch",
+            key=f"p7_btn_add_mt_{cur_entry.date}_{ver}",
+            help="Lưu phiếu nhập vật tư vào sổ nhật ký ngày đang chọn và tự động cộng lũy kế đối chiếu BOQ.",
+        ):
+            norm_spec = normalize_rebar_spec_code(mt_spec, mt_name) if "thép" in mt_grp.lower() else mt_spec.strip()
+            cur_entry.material_entries.append(
+                DailyMaterialEntry(
+                    material_group=mt_grp,
+                    material_name=mt_name or mt_grp,
+                    spec_code=norm_spec,
+                    unit=mt_unit,
+                    quantity=mt_qty,
+                    unit_price_vnd=mt_price,
+                    supplier=mt_sup,
+                    delivery_note_no=mt_doc_no,
+                    has_co_cq=mt_cocq,
+                    qc_status=mt_qc,
+                    note=mt_note,
                 )
-                st.rerun()
-        with b_del_mt:
-            if cur_entry.material_entries and st.button("🗑️ Xóa phiếu vật tư cuối", width="stretch", key=f"p7_btn_del_mt_{cur_entry.date}_{ver}"):
-                cur_entry.material_entries.pop()
-                st.rerun()
+            )
+            st.rerun()
 
         if cur_entry.material_entries:
             st.dataframe(
                 pd.DataFrame(
                     [
                         {
+                            "TT": idx + 1,
                             "Nhóm vật tư": x.material_group,
                             "Tên vật tư": x.material_name,
                             "Quy cách": x.spec_code,
@@ -427,16 +518,36 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                             "Số lượng": x.quantity,
                             "Đơn giá (VNĐ)": int(x.unit_price_vnd),
                             "Thành tiền (VNĐ)": int(x.total_cost_vnd),
-                            "NCC / Phiếu": x.supplier,
+                            "NCC / Số phiếu": f"{x.supplier} / {x.delivery_note_no}".strip(" /"),
                             "CO/CQ": "✅ Có" if x.has_co_cq else "⚠️ Thiếu",
                             "QC": x.qc_status,
                         }
-                        for x in cur_entry.material_entries
+                        for idx, x in enumerate(cur_entry.material_entries)
                     ]
                 ),
                 width="stretch",
                 hide_index=True,
             )
+            dm1, dm2 = st.columns([2.2, 0.9], gap="small")
+            mt_labels = [f"#{i + 1} — {x.material_name} ({x.quantity:g} {x.unit}, {_fmt_vnd(x.total_cost_vnd)})" for i, x in enumerate(cur_entry.material_entries)]
+            with dm1:
+                sel_mt_del = st.selectbox(
+                    "Chọn phiếu vật tư cần xóa:",
+                    mt_labels,
+                    index=len(mt_labels) - 1,
+                    key=f"p7_sel_del_mt_{cur_entry.date}_{ver}",
+                    help="Chọn chính xác phiếu vật tư muốn xóa khỏi ngày nhật ký này.",
+                )
+            with dm2:
+                st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "🗑️ Xóa phiếu đã chọn",
+                    width="stretch",
+                    key=f"p7_btn_del_mt_{cur_entry.date}_{ver}",
+                    help="Xóa đúng phiếu vật tư đang chọn ở ô bên trái.",
+                ):
+                    cur_entry.material_entries.pop(mt_labels.index(sel_mt_del))
+                    st.rerun()
 
     # --- 5. TỔNG HỢP LŨY KẾ NHÂN CÔNG & ĐỐI CHIẾU VẬT TƯ VS BOQ BƯỚC 5 ---
     with st.expander("📊 Tổng hợp Lũy kế Nhân công theo Tổ đội & Đối chiếu Vật tư thực nhập vs BOQ", expanded=bool(summ["boq_compare_rows"])):
@@ -452,4 +563,4 @@ def render_site_diary_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
             if summ["boq_compare_rows"]:
                 st.dataframe(pd.DataFrame(summ["boq_compare_rows"]), width="stretch", hide_index=True)
             else:
-                st.caption("Nhập dữ liệu bê tông / thép hoặc chạy Bước 5 BOQ để bật đối chiếu kiểm soát hao hụt tự động.")
+                st.caption("Nhập dữ liệu bê tông / thép / cọc hoặc chạy Bước 5 BOQ để bật đối chiếu kiểm soát hao hụt tự động.")

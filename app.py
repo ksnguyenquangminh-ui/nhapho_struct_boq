@@ -71,9 +71,11 @@ def load_step_module(step_label: str) -> ModuleType:
 
 
 def clear_derived_caches(state: Dict) -> None:
-    """Dọn sạch toàn bộ bộ đệm tính toán cũ (Tab 1.6 -> Tab 6) khi nạp dự án mới hoặc tạo mới dự án."""
+    """Dọn sạch toàn bộ bộ đệm tính toán cũ (Tab 1.6 -> Quản Lý & Nghiệm Thu) khi nạp/tạo mới dự án."""
     for key in _DERIVED_CACHE_KEYS:
         state.pop(key, None)
+    for k in [str(k) for k in list(state.keys()) if str(k).startswith(("_p7_", "p7_selected_diary_date_", "p7_active_tab_"))]:
+        state.pop(k, None)
 
 
 def init_session_state() -> None:

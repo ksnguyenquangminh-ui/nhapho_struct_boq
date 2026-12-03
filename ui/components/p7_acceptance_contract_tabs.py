@@ -96,16 +96,28 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
             hide_index=True,
         )
 
-        # Cập nhật chi tiết 1 biên bản đang chọn
         rec_labels = [f"{r.record_no} — {r.title}" for _, r in shown_recs]
-        sel_rec_lbl = st.selectbox(
-            "✍️ Chọn Biên bản cần cập nhật ngày nghiệm thu, tiêu chí & kết luận:",
-            rec_labels,
-            key=f"p7_acc_edit_sel_{ver}",
-            help="Chọn biên bản cụ thể để cập nhật ngày nghiệm thu, trạng thái Đạt/Không đạt, tiêu chí kiểm tra và kết luận trước khi xuất Word.",
-        )
+        sr1, sr2 = st.columns([2.4, 0.8], gap="small")
+        with sr1:
+            sel_rec_lbl = st.selectbox(
+                "✍️ Chọn Biên bản cần cập nhật ngày nghiệm thu, tiêu chí & kết luận:",
+                rec_labels,
+                key=f"p7_acc_edit_sel_{ver}",
+                help="Chọn biên bản cụ thể để cập nhật ngày nghiệm thu, trạng thái Đạt/Không đạt, tiêu chí kiểm tra và kết luận trước khi xuất Word.",
+            )
         sel_orig_idx = shown_recs[rec_labels.index(sel_rec_lbl)][0]
         rec = sm.acceptance_records[sel_orig_idx]
+        with sr2:
+            st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+            if st.button(
+                "🗑️ Xóa BB này",
+                width="stretch",
+                key=f"p7_acc_del_{sel_orig_idx}_{ver}",
+                help="Xóa biên bản nghiệm thu đang chọn khỏi danh mục.",
+            ):
+                sm.acceptance_records.pop(sel_orig_idx)
+                st.rerun()
+
         with st.container(border=True):
             ec1, ec2, ec3 = st.columns([0.9, 1.0, 1.1])
             with ec1:
@@ -113,7 +125,7 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     "Ngày nghiệm thu (YYYY-MM-DD):",
                     value=rec.inspect_date or _date.today().strftime("%Y-%m-%d"),
                     key=f"p7_acc_dt_{sel_orig_idx}_{ver}",
-                    help="Ngày lập biên bản nghiệm thu hiện trường (ghi vào mẫu biên bản Word).",
+                    help="Ngày lập biên bản nghiệm thu hiện trường (tự định dạng chuẩn tiếng Việt khi xuất Word).",
                 )
             with ec2:
                 st_opts = ["Chưa thực hiện", "Đạt", "Không đạt - khắc phục"]
@@ -138,14 +150,22 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 key=f"p7_acc_crit_{sel_orig_idx}_{ver}",
                 help="Các thông số kỹ thuật, sai số cho phép, điều kiện đối chiếu bản vẽ & TCVN.",
             )
-            rec.conclusion = st.text_input(
-                "Kết luận nghiệm thu:",
-                value=rec.conclusion,
-                key=f"p7_acc_conc_{sel_orig_idx}_{ver}",
-                help="Nội dung kết luận in trực tiếp tại mục 7 của Biên bản nghiệm thu.",
-            )
+            ec4, ec5 = st.columns(2)
+            with ec4:
+                rec.conclusion = st.text_input(
+                    "Kết luận nghiệm thu:",
+                    value=rec.conclusion,
+                    key=f"p7_acc_conc_{sel_orig_idx}_{ver}",
+                    help="Nội dung kết luận in trực tiếp tại mục 7 của Biên bản nghiệm thu.",
+                )
+            with ec5:
+                rec.attachments_note = st.text_input(
+                    "Hồ sơ tài liệu kèm theo:",
+                    value=rec.attachments_note,
+                    key=f"p7_acc_att_{sel_orig_idx}_{ver}",
+                    help="Liệt kê bản vẽ, nhật ký, CO/CQ, phiếu LAS đính kèm biên bản.",
+                )
 
-    # Thêm biên bản phát sinh riêng
     with st.expander("➕ Thêm Biên bản Nghiệm thu bổ sung (nếu công trình có hạng mục đặc thù)", expanded=False):
         nc1, nc2, nc3 = st.columns(3)
         with nc1:
@@ -175,7 +195,11 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
             key=f"p7_new_acc_title_{ver}",
             help="Ví dụ: Nghiệm thu lắp đặt hệ thống PCCC / Hồ bơi / Bể phốt BTCT.",
         )
-        if st.button("➕ Thêm vào danh mục nghiệm thu", key=f"p7_btn_add_acc_{ver}"):
+        if st.button(
+            "➕ Thêm vào danh mục nghiệm thu",
+            key=f"p7_btn_add_acc_{ver}",
+            help="Thêm biên bản bổ sung vào danh mục hồ sơ nghiệm thu công trình.",
+        ):
             if n_title.strip():
                 sm.acceptance_records.append(
                     AcceptanceRecord(
@@ -190,7 +214,8 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
 
     # Sổ theo dõi lấy mẫu nén bê tông R7 / R28
     with st.expander(f"🧪 Sổ theo dõi Tổ mẫu Thí nghiệm Nén Bê tông R7 / R28 ({len(sm.concrete_samples)} tổ mẫu — TCVN 4453:1995 & TCVN 3118:2022)", expanded=True):
-        sc1, sc2, sc3, sc4, sc5, sc6 = st.columns([0.8, 1.2, 0.8, 0.7, 0.7, 0.7])
+        sc1, sc2, sc3, sc4 = st.columns([0.8, 1.3, 0.8, 0.7])
+        grade_keys = list(CONCRETE_CUBE_R28_MPA.keys())
         with sc1:
             s_code = st.text_input(
                 "Mã tổ mẫu:",
@@ -203,15 +228,15 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 "Cấu kiện đổ bê tông:",
                 value="Dầm – Sàn Tầng 2",
                 key=f"p7_smp_el_{ver}",
-                help="Tên cấu kiện/tầng tương ứng với tổ mẫu bê tông (TCVN 4453:1995: mỗi 20 m³ cột/dầm/sàn lấy tối thiểu 1 tổ mẫu).",
+                help="Tên cấu kiện/tầng tương ứng tổ mẫu (TCVN 4453:1995: mỗi 20 m³ cột/dầm/sàn lấy tối thiểu 1 tổ mẫu).",
             )
         with sc3:
             s_grade = st.selectbox(
                 "Cấp độ bền:",
-                list(CONCRETE_CUBE_R28_MPA.keys()),
-                index=list(CONCRETE_CUBE_R28_MPA.keys()).index(pf["concrete_grade"]) if pf["concrete_grade"] in CONCRETE_CUBE_R28_MPA else 3,
+                grade_keys,
+                index=grade_keys.index(pf["concrete_grade"]) if pf["concrete_grade"] in grade_keys else 3,
                 key=f"p7_smp_gr_{ver}",
-                help="Cấp độ bền chịu nén thiết kế (B20→R28≥25.7 MPa; B25→R28≥32.1 MPa; B30→R28≥38.5 MPa theo TCVN 5574:2018).",
+                help="Cấp độ bền thiết kế (B20→R28≥25.7 MPa; B25→R28≥32.1 MPa; B30→R28≥38.5 MPa theo TCVN 5574:2018).",
             )
         with sc4:
             s_vol = float(
@@ -225,7 +250,16 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     help="Khối lượng bê tông đại diện của tổ mẫu.",
                 )
             )
+
+        sc5, sc6, sc7, sc8, sc9 = st.columns([0.9, 0.8, 0.8, 1.0, 0.9])
         with sc5:
+            s_slump = st.text_input(
+                "Độ sụt (cm):",
+                value="12 ± 2",
+                key=f"p7_smp_slump_{ver}",
+                help="Độ sụt đo thực tế tại hiện trường trước khi bơm/đổ bê tông (TCVN 3106:2022).",
+            )
+        with sc6:
             s_r7 = float(
                 st.number_input(
                     "R7 (MPa):",
@@ -237,7 +271,7 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     help="Kết quả nén mẫu 7 ngày tuổi (để 0 nếu chưa đến ngày nén; yêu cầu tham khảo ≥ 70% R28).",
                 )
             )
-        with sc6:
+        with sc7:
             s_r28 = float(
                 st.number_input(
                     "R28 (MPa):",
@@ -249,25 +283,42 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     help="Kết quả nén mẫu chuẩn 28 ngày tuổi từ phòng thí nghiệm LAS-XD (TCVN 3118:2022).",
                 )
             )
-        sb1, sb2 = st.columns([1.2, 1.0])
-        with sb1:
-            if st.button("➕ Lưu tổ mẫu bê tông", type="primary", width="stretch", key=f"p7_btn_add_smp_{ver}"):
-                smp = ConcreteTestSample(
-                    sample_code=s_code,
-                    cast_date=_date.today().strftime("%Y-%m-%d"),
-                    element_name=s_el,
-                    concrete_grade=s_grade,
-                    volume_m3=s_vol,
-                    r7_mpa=s_r7,
-                    r28_mpa=s_r28,
-                )
-                smp.result_status = evaluate_concrete_sample_status(smp)
-                sm.concrete_samples.append(smp)
-                st.rerun()
-        with sb2:
-            if sm.concrete_samples and st.button("🗑️ Xóa tổ mẫu cuối", width="stretch", key=f"p7_btn_del_smp_{ver}"):
-                sm.concrete_samples.pop()
-                st.rerun()
+        with sc8:
+            s_lab = st.text_input(
+                "Phòng thí nghiệm LAS-XD:",
+                value="Phòng LAS-XD",
+                key=f"p7_smp_lab_{ver}",
+                help="Tên đơn vị thí nghiệm hợp chuẩn thực hiện nén mẫu bê tông.",
+            )
+        with sc9:
+            s_rep = st.text_input(
+                "Số phiếu KQ:",
+                value="",
+                key=f"p7_smp_rep_{ver}",
+                help="Số hiệu phiếu kết quả thí nghiệm nén mẫu của phòng LAS-XD.",
+            )
+        if st.button(
+            "➕ Lưu tổ mẫu bê tông mới",
+            type="primary",
+            width="stretch",
+            key=f"p7_btn_add_smp_{ver}",
+            help="Ghi nhận tổ mẫu bê tông mới vào sổ theo dõi thí nghiệm LAS-XD.",
+        ):
+            smp = ConcreteTestSample(
+                sample_code=s_code,
+                cast_date=_date.today().strftime("%Y-%m-%d"),
+                element_name=s_el,
+                concrete_grade=s_grade,
+                volume_m3=s_vol,
+                slump_cm=s_slump,
+                r7_mpa=s_r7,
+                r28_mpa=s_r28,
+                lab_name=s_lab,
+                report_no=s_rep,
+            )
+            smp.result_status = evaluate_concrete_sample_status(smp)
+            sm.concrete_samples.append(smp)
+            st.rerun()
 
         if sm.concrete_samples:
             st.dataframe(
@@ -279,9 +330,11 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                             "Cấu kiện": s.element_name,
                             "Mác BT": s.concrete_grade,
                             "KL (m³)": s.volume_m3,
+                            "Độ sụt": s.slump_cm,
                             "R7 (MPa)": s.r7_mpa,
                             "R28 (MPa)": s.r28_mpa,
-                            "R28 yêu cầu (MPa)": CONCRETE_CUBE_R28_MPA.get(s.concrete_grade.upper(), 32.1),
+                            "R28 yc": CONCRETE_CUBE_R28_MPA.get(s.concrete_grade.upper(), 32.1),
+                            "Phòng LAS / Phiếu": f"{s.lab_name} / {s.report_no}".strip(" /"),
                             "Đánh giá TCVN 3118": evaluate_concrete_sample_status(s),
                         }
                         for s in sm.concrete_samples
@@ -290,6 +343,75 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 width="stretch",
                 hide_index=True,
             )
+            smp_lbls = [f"{s.sample_code} — {s.element_name} ({s.concrete_grade}, đổ {s.cast_date})" for s in sm.concrete_samples]
+            su1, su2 = st.columns([2.3, 0.8], gap="small")
+            with su1:
+                sel_smp_lbl = st.selectbox(
+                    "✍️ Chọn tổ mẫu đã đúc để cập nhật kết quả nén R7 / R28 & Số phiếu LAS:",
+                    smp_lbls,
+                    key=f"p7_smp_edit_sel_{ver}",
+                    help="Dùng khi đã có phiếu kết quả nén 7 ngày hoặc 28 ngày từ phòng thí nghiệm LAS-XD.",
+                )
+            smp_idx = smp_lbls.index(sel_smp_lbl)
+            cur_smp = sm.concrete_samples[smp_idx]
+            with su2:
+                st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "🗑️ Xóa tổ mẫu này",
+                    width="stretch",
+                    key=f"p7_btn_del_smp_{smp_idx}_{ver}",
+                    help="Xóa tổ mẫu đang chọn khỏi sổ theo dõi thí nghiệm.",
+                ):
+                    sm.concrete_samples.pop(smp_idx)
+                    st.rerun()
+            with st.container(border=True):
+                ue1, ue2, ue3, ue4, ue5 = st.columns([0.8, 0.8, 0.8, 1.1, 0.9])
+                with ue1:
+                    cur_smp.slump_cm = st.text_input(
+                        "Độ sụt (cm):",
+                        value=cur_smp.slump_cm,
+                        key=f"p7_esmp_slump_{smp_idx}_{ver}",
+                        help="Cập nhật độ sụt đo thực tế của tổ mẫu đang chọn.",
+                    )
+                with ue2:
+                    cur_smp.r7_mpa = float(
+                        st.number_input(
+                            "Cập nhật R7 (MPa):",
+                            min_value=0.0,
+                            max_value=100.0,
+                            value=float(cur_smp.r7_mpa),
+                            step=0.5,
+                            key=f"p7_esmp_r7_{smp_idx}_{ver}",
+                            help="Nhập kết quả nén 7 ngày tuổi mới nhận về từ phòng LAS-XD.",
+                        )
+                    )
+                with ue3:
+                    cur_smp.r28_mpa = float(
+                        st.number_input(
+                            "Cập nhật R28 (MPa):",
+                            min_value=0.0,
+                            max_value=100.0,
+                            value=float(cur_smp.r28_mpa),
+                            step=0.5,
+                            key=f"p7_esmp_r28_{smp_idx}_{ver}",
+                            help="Nhập kết quả nén 28 ngày tuổi chuẩn TCVN 3118:2022 để tự động đánh giá Đạt/Không đạt.",
+                        )
+                    )
+                with ue4:
+                    cur_smp.lab_name = st.text_input(
+                        "Phòng LAS-XD:",
+                        value=cur_smp.lab_name,
+                        key=f"p7_esmp_lab_{smp_idx}_{ver}",
+                        help="Tên phòng thí nghiệm thực hiện nén tổ mẫu.",
+                    )
+                with ue5:
+                    cur_smp.report_no = st.text_input(
+                        "Số phiếu KQ:",
+                        value=cur_smp.report_no,
+                        key=f"p7_esmp_rep_{smp_idx}_{ver}",
+                        help="Số phiếu kết quả thí nghiệm lưu vào hồ sơ nghiệm thu.",
+                    )
+                cur_smp.result_status = evaluate_concrete_sample_status(cur_smp)
 
 
 def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
@@ -350,11 +472,18 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 )
             )
 
-        c5, c6, c7, c8 = st.columns(4)
+        c5, c6, c7, c8, c9 = st.columns([0.9, 0.8, 0.8, 0.8, 0.9])
         with c5:
+            ct.start_date = st.text_input(
+                "Ngày khởi công:",
+                value=ct.start_date,
+                key=f"p7_ct_start_{ver}",
+                help="Ngày khởi công chính thức ghi trên lệnh khởi công / hợp đồng (YYYY-MM-DD).",
+            )
+        with c6:
             ct.duration_days = int(
                 st.number_input(
-                    "Tiến độ hợp đồng (ngày):",
+                    "Tiến độ (ngày):",
                     min_value=15,
                     max_value=1000,
                     value=int(ct.duration_days),
@@ -363,44 +492,44 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                     help="Tổng thời gian thi công cam kết trong hợp đồng (ngày lịch).",
                 )
             )
-        with c6:
+        with c7:
             ct.advance_pct = float(
                 st.number_input(
-                    "Tỷ lệ tạm ứng (%):",
+                    "Tạm ứng (%):",
                     min_value=0.0,
                     max_value=50.0,
                     value=float(ct.advance_pct),
                     step=5.0,
                     key=f"p7_ct_adv_{ver}",
-                    help="Tỷ lệ tạm ứng ngay khi ký hợp đồng (thông thường 10%–20%, không vượt 50% theo NĐ 37/2015).",
+                    help="Tỷ lệ tạm ứng khi ký hợp đồng (thông thường 10%–20%, không vượt 50% theo NĐ 37/2015).",
                 )
             )
-        with c7:
+        with c8:
             ct.retention_pct = float(
                 st.number_input(
-                    "Giữ lại bảo hành (%):",
+                    "Giữ bảo hành (%):",
                     min_value=0.0,
                     max_value=10.0,
                     value=float(ct.retention_pct),
                     step=1.0,
                     key=f"p7_ct_ret_{ver}",
-                    help="Mức tiền giữ lại bảo hành công trình (thông thường 3%–5% giá trị quyết toán theo NĐ 06/2021 Điều 28).",
+                    help="Mức tiền giữ lại bảo hành công trình (thông thường 3%–5% theo NĐ 06/2021 Điều 28).",
                 )
             )
-        with c8:
+        with c9:
             ct.warranty_months = int(
                 st.number_input(
-                    f"Bảo hành (tháng, ≥{pf['min_warranty_months']}th):",
+                    f"Bảo hành (≥{pf['min_warranty_months']}th):",
                     min_value=6,
                     max_value=120,
-                    value=max(int(ct.warranty_months), int(pf["min_warranty_months"])),
+                    value=max(6, min(120, int(ct.warranty_months))),
                     step=6,
                     key=f"p7_ct_war_{ver}",
-                    help=f"Điều 28 NĐ 06/2021/NĐ-CP: tối thiểu {pf['min_warranty_months']} tháng cho công trình {pf['building_grade']} (12 tháng Cấp III/IV; 24 tháng Cấp II trở lên).",
+                    help=f"Điều 28 NĐ 06/2021: tối thiểu {pf['min_warranty_months']} tháng cho công trình {pf['building_grade']}.",
                 )
             )
 
-        p1, p2 = st.columns(2)
+        p1, p2, p3 = st.columns([1.2, 1.0, 0.8])
         with p1:
             ct.party_a_name = st.text_input(
                 "Bên A — Chủ đầu tư:",
@@ -409,13 +538,78 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 help="Họ tên hoặc đơn vị Chủ đầu tư ký hợp đồng.",
             )
         with p2:
+            ct.party_a_rep = st.text_input(
+                "Đại diện Bên A:",
+                value=ct.party_a_rep or pf["client_name"],
+                key=f"p7_ct_parep_{ver}",
+                help="Người đại diện ký hợp đồng và hồ sơ thanh toán của Bên A.",
+            )
+        with p3:
+            ct.party_a_id = st.text_input(
+                "CCCD / MST Bên A:",
+                value=ct.party_a_id,
+                key=f"p7_ct_paid_{ver}",
+                help="Số căn cước công dân hoặc mã số thuế của Chủ đầu tư.",
+            )
+
+        q1, q2, q3 = st.columns([1.2, 1.0, 0.8])
+        with q1:
             ct.party_b_name = st.text_input(
                 "Bên B — Nhà thầu thi công:",
                 value=ct.party_b_name,
                 key=f"p7_ct_pb_{ver}",
                 help="Tên pháp nhân nhà thầu thi công xây dựng.",
             )
-        if not summ["warranty_ok"]:
+        with q2:
+            ct.party_b_rep = st.text_input(
+                "Đại diện Bên B:",
+                value=ct.party_b_rep,
+                key=f"p7_ct_pbrep_{ver}",
+                help="Người đại diện pháp luật ký hợp đồng của nhà thầu.",
+            )
+        with q3:
+            ct.party_b_tax_id = st.text_input(
+                "Mã số thuế Bên B:",
+                value=ct.party_b_tax_id,
+                key=f"p7_ct_pbtax_{ver}",
+                help="Mã số thuế doanh nghiệp của nhà thầu thi công.",
+            )
+
+        t1, t2, t3 = st.columns([1.2, 0.8, 0.8])
+        with t1:
+            ct.bank_account_note = st.text_input(
+                "Tài khoản ngân hàng thanh toán:",
+                value=ct.bank_account_note,
+                key=f"p7_ct_bank_{ver}",
+                help="Số tài khoản, ngân hàng và tên chủ tài khoản nhận thanh toán theo hợp đồng.",
+            )
+        with t2:
+            ct.warranty_structure_months = int(
+                st.number_input(
+                    "Bảo hành kết cấu (tháng):",
+                    min_value=12,
+                    max_value=120,
+                    value=int(ct.warranty_structure_months),
+                    step=12,
+                    key=f"p7_ct_war_st_{ver}",
+                    help="Thời hạn nhà thầu cam kết bảo hành riêng cho phần kết cấu chịu lực (thường 60 tháng = 5 năm).",
+                )
+            )
+        with t3:
+            st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+            ct.vat_included = st.checkbox(
+                "Giá HĐ đã gồm VAT",
+                value=bool(ct.vat_included),
+                key=f"p7_ct_vat_{ver}",
+                help="Đánh dấu nếu giá trị hợp đồng đã bao gồm thuế giá trị gia tăng (VAT).",
+            )
+        ct.special_terms = st.text_input(
+            "Điều khoản bổ sung / Ghi chú pháp lý:",
+            value=ct.special_terms,
+            key=f"p7_ct_terms_{ver}",
+            help="Các thỏa thuận riêng về phạt chậm tiến độ, thay đổi chủng loại vật tư, điều chỉnh giá...",
+        )
+        if int(ct.warranty_months) < int(pf["min_warranty_months"]):
             st.warning(f"⚠️ Thời hạn bảo hành đang nhập ({ct.warranty_months} tháng) thấp hơn mức tối thiểu {pf['min_warranty_months']} tháng theo Điều 28 NĐ 06/2021/NĐ-CP cho {pf['building_grade']}.")
 
     # 2. Phụ lục phát sinh tăng / giảm
@@ -454,24 +648,31 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 key=f"p7_add_stat_{ver}",
                 help="Chỉ các phụ lục trạng thái 'Đã duyệt' mới cộng vào Giá trị Hợp đồng sau điều chỉnh.",
             )
-        ab1, ab2 = st.columns([1.2, 1.0])
-        with ab1:
-            if st.button("➕ Thêm Phụ lục phát sinh", type="primary", width="stretch", key=f"p7_btn_add_pl_{ver}"):
-                if a_desc.strip() and a_amt > 0:
-                    sm.addenda.append(
-                        ContractAddendum(
-                            addendum_no=f"PL-{len(sm.addenda) + 1:02d}",
-                            date=_date.today().strftime("%Y-%m-%d"),
-                            description=a_desc.strip(),
-                            change_type=a_type,
-                            amount_vnd=a_amt,
-                            status=a_stat,
-                        )
+        a_reason = st.text_input(
+            "Nguyên nhân / Căn cứ phát sinh:",
+            value="Thay đổi theo yêu cầu Chủ đầu tư",
+            key=f"p7_add_rsn_{ver}",
+            help="Ghi rõ căn cứ kỹ thuật hoặc yêu cầu bằng văn bản của Chủ đầu tư.",
+        )
+        if st.button(
+            "➕ Thêm Phụ lục phát sinh",
+            type="primary",
+            width="stretch",
+            key=f"p7_btn_add_pl_{ver}",
+            help="Lưu phụ lục phát sinh vào danh sách và tự động cộng vào giá trị hợp đồng nếu trạng thái là 'Đã duyệt'.",
+        ):
+            if a_desc.strip() and a_amt > 0:
+                sm.addenda.append(
+                    ContractAddendum(
+                        addendum_no=f"PL-{len(sm.addenda) + 1:02d}",
+                        date=_date.today().strftime("%Y-%m-%d"),
+                        description=a_desc.strip(),
+                        change_type=a_type,
+                        amount_vnd=a_amt,
+                        reason=a_reason,
+                        status=a_stat,
                     )
-                    st.rerun()
-        with ab2:
-            if sm.addenda and st.button("🗑️ Xóa phụ lục cuối", width="stretch", key=f"p7_btn_del_pl_{ver}"):
-                sm.addenda.pop()
+                )
                 st.rerun()
 
         if sm.addenda:
@@ -484,6 +685,7 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                             "Nội dung": a.description,
                             "Loại": a.change_type,
                             "Giá trị điều chỉnh (VNĐ)": int(a.signed_amount_vnd),
+                            "Nguyên nhân": a.reason,
                             "Trạng thái": a.status,
                         }
                         for a in sm.addenda
@@ -492,19 +694,65 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 width="stretch",
                 hide_index=True,
             )
+            pl_lbls = [f"{a.addendum_no} — {a.description} ({a.signed_amount_vnd:+,.0f} đ)" for a in sm.addenda]
+            ep1, ep2, ep3 = st.columns([1.8, 1.0, 0.8], gap="small")
+            with ep1:
+                sel_pl = st.selectbox(
+                    "Chọn phụ lục cần đổi trạng thái / xóa:",
+                    pl_lbls,
+                    key=f"p7_pl_edit_sel_{ver}",
+                    help="Chọn phụ lục để duyệt ('Đang trình' → 'Đã duyệt') hoặc xóa bỏ.",
+                )
+            pl_idx = pl_lbls.index(sel_pl)
+            with ep2:
+                st_pl_opts = ["Đã duyệt", "Đang trình", "Từ chối"]
+                sm.addenda[pl_idx].status = st.selectbox(
+                    "Cập nhật trạng thái:",
+                    st_pl_opts,
+                    index=st_pl_opts.index(sm.addenda[pl_idx].status) if sm.addenda[pl_idx].status in st_pl_opts else 0,
+                    key=f"p7_pl_est_{pl_idx}_{ver}",
+                    help="Thay đổi trạng thái phê duyệt phụ lục (tự động cập nhật Giá trị HĐ sau điều chỉnh).",
+                )
+            with ep3:
+                st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "🗑️ Xóa PL này",
+                    width="stretch",
+                    key=f"p7_btn_del_pl_{pl_idx}_{ver}",
+                    help="Xóa phụ lục phát sinh đang chọn.",
+                ):
+                    sm.addenda.pop(pl_idx)
+                    st.rerun()
 
     # 3. Lịch thanh toán theo đợt gắn mốc nghiệm thu
     with st.expander(f"💳 Tiến độ Thanh toán theo Đợt & Mốc Nghiệm thu ({len(sm.payment_milestones)} đợt)", expanded=True):
-        if st.button(
-            "🔄 Tự tạo Lịch thanh toán 6 đợt chuẩn theo Giá trị HĐ hiện tại",
-            width="stretch",
-            key=f"p7_gen_pay_{ver}",
-            help="Tự động chia các đợt thanh toán theo tỷ lệ tạm ứng, các mốc nghiệm thu giai đoạn và giữ lại bảo hành.",
-        ):
-            sm.payment_milestones = generate_default_payment_milestones(
-                pf, summ["revised_contract_vnd"], ct.advance_pct, ct.retention_pct
-            )
-            st.rerun()
+        pb1, pb2 = st.columns(2, gap="small")
+        with pb1:
+            if st.button(
+                "🔁 Tính lại tiền Phải thu theo HĐ mới (Giữ nguyên đã thu)",
+                type="primary",
+                width="stretch",
+                key=f"p7_recalc_pay_{ver}",
+                help="Cập nhật lại cột Phải thu = (% HĐ × Giá trị HĐ sau điều chỉnh) cho tất cả các đợt mà KHÔNG làm mất số tiền đã thu & ngày thanh toán cũ.",
+            ):
+                for m in sm.payment_milestones:
+                    m.amount_due_vnd = round(summ["revised_contract_vnd"] * float(m.pct_contract) / 100.0, 0)
+                st.rerun()
+        with pb2:
+            if st.button(
+                "🔄 Tạo mới Lịch 6 đợt mặc định (Reset lịch thanh toán)",
+                width="stretch",
+                key=f"p7_gen_pay_{ver}",
+                help="Khởi tạo lại 6 đợt thanh toán tiêu chuẩn theo tỷ lệ tạm ứng & giữ lại bảo hành hiện tại.",
+            ):
+                sm.payment_milestones = generate_default_payment_milestones(
+                    pf, summ["revised_contract_vnd"], ct.advance_pct, ct.retention_pct
+                )
+                st.rerun()
+
+        tot_pct_pay = round(sum(float(m.pct_contract or 0.0) for m in sm.payment_milestones), 1)
+        if sm.payment_milestones and abs(tot_pct_pay - 100.0) > 0.15:
+            st.warning(f"⚠️ Tổng tỷ lệ thanh toán các đợt hiện bằng **{tot_pct_pay:.1f}%** (chưa bằng đúng **100.0%** giá trị hợp đồng). Hãy điều chỉnh % các đợt cho khớp.")
 
         if sm.payment_milestones:
             st.dataframe(
@@ -526,41 +774,87 @@ def render_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
                 width="stretch",
                 hide_index=True,
             )
-            pay_lbls = [f"{m.stage_no} — {m.milestone_name}" for m in sm.payment_milestones]
-            sel_pay_lbl = st.selectbox(
-                "✍️ Chọn Đợt thanh toán để cập nhật số tiền đã thu:",
-                pay_lbls,
-                key=f"p7_pay_edit_sel_{ver}",
-                help="Chọn đợt thanh toán để ghi nhận số tiền Chủ đầu tư đã chuyển và ngày thanh toán thực tế.",
-            )
+            pay_lbls = [f"{m.stage_no} — {m.milestone_name} ({m.pct_contract:.1f}%)" for m in sm.payment_milestones]
+            ps1, ps2 = st.columns([2.3, 0.8], gap="small")
+            with ps1:
+                sel_pay_lbl = st.selectbox(
+                    "✍️ Chọn Đợt thanh toán để cập nhật % HĐ, số tiền đã thu & trạng thái:",
+                    pay_lbls,
+                    key=f"p7_pay_edit_sel_{ver}",
+                    help="Chọn đợt thanh toán để ghi nhận số tiền thực nhận hoặc điều chỉnh tỷ lệ % hợp đồng.",
+                )
             p_idx = pay_lbls.index(sel_pay_lbl)
             pm = sm.payment_milestones[p_idx]
-            pc1, pc2, pc3 = st.columns(3)
-            with pc1:
-                pm.amount_paid_vnd = float(
-                    st.number_input(
-                        "Số tiền đã thanh toán (VNĐ):",
-                        min_value=0.0,
-                        max_value=500_000_000_000.0,
-                        value=float(pm.amount_paid_vnd),
-                        step=5_000_000.0,
-                        key=f"p7_pay_amt_{p_idx}_{ver}",
-                        help="Số tiền thực nhận từ Chủ đầu tư cho đợt thanh toán này.",
+            with ps2:
+                st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "🗑️ Xóa đợt này",
+                    width="stretch",
+                    key=f"p7_pay_del_{p_idx}_{ver}",
+                    help="Xóa đợt thanh toán đang chọn khỏi lịch thanh toán.",
+                ):
+                    sm.payment_milestones.pop(p_idx)
+                    st.rerun()
+
+            with st.container(border=True):
+                pc0, pc1, pc2, pc3 = st.columns([0.8, 1.1, 0.9, 0.9])
+                with pc0:
+                    new_pct = float(
+                        st.number_input(
+                            "% Hợp đồng:",
+                            min_value=0.0,
+                            max_value=100.0,
+                            value=float(pm.pct_contract),
+                            step=1.0,
+                            key=f"p7_pay_pct_{p_idx}_{ver}",
+                            help="Tỷ lệ % của đợt thanh toán trên tổng giá trị hợp đồng (tự cập nhật số tiền phải thu).",
+                        )
                     )
+                    if abs(new_pct - float(pm.pct_contract)) > 1e-6:
+                        pm.pct_contract = new_pct
+                        pm.amount_due_vnd = round(summ["revised_contract_vnd"] * new_pct / 100.0, 0)
+                with pc1:
+                    pm.amount_paid_vnd = float(
+                        st.number_input(
+                            "Số tiền đã thanh toán (VNĐ):",
+                            min_value=0.0,
+                            max_value=500_000_000_000.0,
+                            value=float(pm.amount_paid_vnd),
+                            step=5_000_000.0,
+                            key=f"p7_pay_amt_{p_idx}_{ver}",
+                            help="Số tiền thực nhận từ Chủ đầu tư cho đợt thanh toán này.",
+                        )
+                    )
+                with pc2:
+                    pm.paid_date = st.text_input(
+                        "Ngày nhận tiền (YYYY-MM-DD):",
+                        value=pm.paid_date,
+                        key=f"p7_pay_dt_{p_idx}_{ver}",
+                        help="Ngày thực nhận chuyển khoản/tiền mặt theo chứng từ thanh toán.",
+                    )
+                with pc3:
+                    p_opts = ["Chưa thanh toán", "Đã đề nghị", "Đã thanh toán"]
+                    pm.status = st.selectbox(
+                        "Trạng thái đợt:",
+                        p_opts,
+                        index=p_opts.index(pm.status) if pm.status in p_opts else 0,
+                        key=f"p7_pay_st_{p_idx}_{ver}",
+                        help="Cập nhật tiến độ giải ngân của đợt thanh toán.",
+                    )
+
+        if st.button(
+            "➕ Thêm 1 đợt thanh toán bổ sung",
+            key=f"p7_pay_add_custom_{ver}",
+            help="Thêm một đợt thanh toán tùy chỉnh vào cuối lịch thanh toán hiện tại.",
+        ):
+            rem_pct = max(0.0, round(100.0 - tot_pct_pay, 1))
+            sm.payment_milestones.append(
+                PaymentMilestone(
+                    stage_no=f"Đợt {len(sm.payment_milestones) + 1}",
+                    milestone_name="Đợt thanh toán bổ sung / Phát sinh",
+                    linked_acceptance="Biên bản nghiệm thu tương ứng",
+                    pct_contract=rem_pct,
+                    amount_due_vnd=round(summ["revised_contract_vnd"] * rem_pct / 100.0, 0),
                 )
-            with pc2:
-                pm.paid_date = st.text_input(
-                    "Ngày nhận tiền (YYYY-MM-DD):",
-                    value=pm.paid_date,
-                    key=f"p7_pay_dt_{p_idx}_{ver}",
-                    help="Ngày thực nhận chuyển khoản/tiền mặt theo chứng từ thanh toán.",
-                )
-            with pc3:
-                p_opts = ["Chưa thanh toán", "Đã đề nghị", "Đã thanh toán"]
-                pm.status = st.selectbox(
-                    "Trạng thái đợt:",
-                    p_opts,
-                    index=p_opts.index(pm.status) if pm.status in p_opts else 0,
-                    key=f"p7_pay_st_{p_idx}_{ver}",
-                    help="Cập nhật tiến độ giải ngân của đợt thanh toán.",
-                )
+            )
+            st.rerun()

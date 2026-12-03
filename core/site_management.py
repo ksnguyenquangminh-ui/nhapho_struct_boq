@@ -9,6 +9,7 @@ Lõi nghiệp vụ phân hệ Quản Lý & Nghiệm Thu Công trình Nhà dân d
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Any, Dict, List
 
@@ -81,6 +82,20 @@ SITE_STANDARDS_OVERVIEW_MD: str = r"""
 """
 
 
+def normalize_rebar_spec_code(spec_code: str, material_name: str = "") -> str:
+    """Chuẩn hóa ký hiệu đường kính thép ('16', 'd16', 'phi 16', 'Ø 16' -> 'Ø16') để khớp 100% BOQ Bước 5."""
+    for raw in (spec_code, material_name):
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        m = re.search(r"(?:Ø|ø|phi|fi|d|D)\s*(\d{1,2})\b", s, flags=re.IGNORECASE)
+        if m:
+            return f"Ø{int(m.group(1))}"
+        if raw == spec_code and re.fullmatch(r"\d{1,2}", s):
+            return f"Ø{int(s)}"
+    return str(spec_code or "").strip()
+
+
 def get_min_warranty_months_by_grade(building_grade: str) -> int:
     """Thời hạn bảo hành tối thiểu theo Điều 28 Nghị định 06/2021/NĐ-CP (12 tháng Cấp III/IV; 24 tháng Cấp II trở lên)."""
     g = str(building_grade or "").strip().lower()
@@ -130,6 +145,7 @@ def resolve_effective_site_profile(
             "has_transfer_beam": bool(st_i.has_transfer_beam),
             "boq_concrete_m3": float(st_i.est_concrete_m3),
             "boq_rebar_kg": float(st_i.est_rebar_kg),
+            "boq_pile_md": 0.0,
             "boq_rebar_by_diam": {},
             "boq_estimated_cost_vnd": 0.0,
         }
@@ -141,22 +157,28 @@ def resolve_effective_site_profile(
         story_names.append("Tầng Mái")
     kpi = getattr(boq_report, "kpi", {}) if boq_report is not None else {}
     rebar_by_d = getattr(boq_report, "rebar_by_diameter_gross", {}) if boq_report is not None else {}
+    boq_pile_md = 0.0
+    if boq_report is not None:
+        for _ew in (getattr(boq_report, "earthwork_items", None) or []):
+            if str(getattr(_ew, "unit", "") or "").strip().lower() == "md":
+                boq_pile_md += float(getattr(_ew, "gross_qty", getattr(_ew, "net_qty", 0.0)) or 0.0)
     est_cost = float(kpi.get("estimated_rough_cost_vnd", 0.0) or 0.0)
     if est_cost <= 0.0 and float(info.total_floor_area_m2 or 0.0) > 0.0:
         est_cost = round(float(info.total_floor_area_m2) * 3_800_000.0, -5)
+    st_sup = sm.standalone_info
     return {
         "mode": "linked",
         "mode_label": "Quản lý công trình đồng bộ sau 6 bước thiết kế",
         "project_name": info.project_name,
         "location": info.location,
-        "address": info.location,
+        "address": st_sup.address or info.location,
         "client_name": info.client_name,
-        "client_phone": "",
-        "contractor_name": "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA",
-        "site_manager_name": info.engineer_name or "KS. Nguyễn Quang Minh",
-        "supervisor_name": sm.standalone_info.supervisor_name,
-        "design_consultant_name": "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA",
-        "permit_number": sm.standalone_info.permit_number,
+        "client_phone": st_sup.client_phone,
+        "contractor_name": st_sup.contractor_name or "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA",
+        "site_manager_name": info.engineer_name or st_sup.site_manager_name or "KS. Nguyễn Quang Minh",
+        "supervisor_name": st_sup.supervisor_name,
+        "design_consultant_name": st_sup.design_consultant_name or "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA",
+        "permit_number": st_sup.permit_number,
         "num_stories": int(info.num_stories),
         "story_names": story_names,
         "total_floor_area_m2": float(info.total_floor_area_m2),
@@ -170,6 +192,7 @@ def resolve_effective_site_profile(
         "has_transfer_beam": bool(getattr(info, "planted_columns", None)),
         "boq_concrete_m3": float(kpi.get("total_concrete_gross_m3", 0.0) or 0.0),
         "boq_rebar_kg": float(kpi.get("total_rebar_gross_kg", 0.0) or 0.0),
+        "boq_pile_md": round(boq_pile_md, 1),
         "boq_rebar_by_diam": dict(rebar_by_d or {}),
         "boq_estimated_cost_vnd": est_cost,
     }
@@ -423,6 +446,7 @@ def summarize_site_management(
     material_by_group: Dict[str, Dict[str, Any]] = {}
     actual_concrete_m3 = 0.0
     actual_rebar_kg = 0.0
+    actual_pile_md = 0.0
     actual_rebar_by_diam: Dict[str, float] = defaultdict(float)
 
     for entry in sm.diary_entries:
@@ -450,16 +474,32 @@ def summarize_site_management(
             unit_low = str(mt.unit).lower()
             if "bê tông" in grp_low and "m" in unit_low:
                 actual_concrete_m3 += qty
+            elif "cọc" in grp_low and "md" in unit_low:
+                actual_pile_md += qty
             elif "thép" in grp_low:
                 kg_val = qty * 1000.0 if ("tấn" in unit_low or "tan" in unit_low) else qty
                 actual_rebar_kg += kg_val
-                sp = str(mt.spec_code or "").strip().upper().replace("D", "Ø")
+                sp = normalize_rebar_spec_code(mt.spec_code, mt.material_name)
                 if sp.startswith("Ø"):
                     actual_rebar_by_diam[sp] += kg_val
 
     boq_conc = float(profile.get("boq_concrete_m3", 0.0) or 0.0)
     boq_reb = float(profile.get("boq_rebar_kg", 0.0) or 0.0)
+    boq_pile = float(profile.get("boq_pile_md", 0.0) or 0.0)
     boq_compare_rows: List[Dict[str, Any]] = []
+    if boq_pile > 0.0 or actual_pile_md > 0.0:
+        pct_p = round((actual_pile_md / boq_pile * 100.0), 1) if boq_pile > 0.0 else 0.0
+        boq_compare_rows.append(
+            {
+                "Hạng mục vật tư": "Cọc BTCT đúc sẵn (tổng chiều dài ép)",
+                "Đơn vị": "md",
+                "Dự toán / BOQ": round(boq_pile, 1),
+                "Thực nhập lũy kế": round(actual_pile_md, 1),
+                "Còn lại / Chênh lệch": round(boq_pile - actual_pile_md, 1),
+                "Tỷ lệ thực nhập (%)": pct_p,
+                "Cảnh báo": "⚠️ Vượt BOQ > 5%" if (boq_pile > 0 and pct_p > 105.0) else ("✅ Trong dự toán" if boq_pile > 0 else "— Chưa nhập BOQ"),
+            }
+        )
     if boq_conc > 0.0 or actual_concrete_m3 > 0.0:
         pct_c = round((actual_concrete_m3 / boq_conc * 100.0), 1) if boq_conc > 0.0 else 0.0
         boq_compare_rows.append(
@@ -532,6 +572,7 @@ def summarize_site_management(
         "material_by_group": list(material_by_group.values()),
         "actual_concrete_m3": round(actual_concrete_m3, 2),
         "actual_rebar_kg": round(actual_rebar_kg, 1),
+        "actual_pile_md": round(actual_pile_md, 1),
         "boq_compare_rows": boq_compare_rows,
         "acceptance_total": n_acc_tot,
         "acceptance_passed": n_acc_pass,

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
+import json
 import re
 from datetime import datetime
+from typing import List
 
 import streamlit as st
 
@@ -28,7 +32,7 @@ from models.site_management_model import SiteManagementData
 from ui.components.p7_acceptance_contract_tabs import render_acceptance_tab, render_contract_tab
 from ui.components.p7_diary_tab import render_site_diary_tab
 from ui.components.sidebar import STEPS, request_scroll_to_top
-from ui.ui_helpers import render_input_auto_legend, render_lazy_tab_bar, render_zone_header
+from ui.ui_helpers import render_input_auto_legend, render_zone_header
 from ui.workflow_ui import inject_workflow_css
 
 
@@ -37,17 +41,63 @@ def _slugify(name: str) -> str:
     return s[:40] or "CongTrinh"
 
 
+def _render_p7_tab_bar(tab_keys: List[str], state_key: str) -> str:
+    """Thanh chuyển 4 tab lười của Quản Lý & Nghiệm Thu (độc lập, tránh mọi lỗi TypeError tham số)."""
+    cur = st.session_state.get(state_key, tab_keys[0])
+    if cur not in tab_keys:
+        cur = tab_keys[0]
+        st.session_state[state_key] = cur
+    cols = st.columns(len(tab_keys), gap="small")
+    for idx, lbl in enumerate(tab_keys):
+        is_act = lbl == cur
+        with cols[idx]:
+            if st.button(
+                lbl,
+                key=f"{state_key}_btn_{idx}",
+                type="primary" if is_act else "secondary",
+                width="stretch",
+                help=f"Mở mục {lbl}",
+            ):
+                if cur != lbl:
+                    st.session_state[state_key] = lbl
+                    st.rerun()
+    return cur
+
+
+def _ensure_linked_boq_report(info: ProjectInfo):
+    """Tự động khôi phục boq_report từ Bước 4–5 khi người dùng mở lại file .json và vào thẳng chế độ linked."""
+    boq_rep = st.session_state.get("boq_report")
+    if boq_rep is not None:
+        return boq_rep
+    res = st.session_state.get("results")
+    if res is not None and (getattr(res, "beam_results", None) or getattr(res, "column_results", None)):
+        try:
+            from core.boq import BOQSettings
+            from core.boq.boq_aggregator import aggregate_project_boq, sync_boq_report_with_bbs
+
+            boq_cfg = st.session_state.get("boq_settings") or BOQSettings()
+            boq_rep = aggregate_project_boq(info, res, boq_cfg)
+            n_p = len(inspect.signature(sync_boq_report_with_bbs).parameters)
+            if n_p >= 4:
+                sync_boq_report_with_bbs(info, res, boq_rep, boq_cfg)
+            elif n_p == 3:
+                sync_boq_report_with_bbs(info, res, boq_rep)
+            st.session_state["boq_report"] = boq_rep
+            return boq_rep
+        except Exception:
+            return None
+    return None
+
+
 def _is_6_steps_completed() -> bool:
     """Kiểm tra công trình đã hoàn tất quy trình thiết kế 6 bước (đã xác nhận Bước 6 hoặc đủ kết quả Bước 4–5)."""
     if is_node_confirmed("step6"):
         return True
     res = st.session_state.get("results")
-    boq = st.session_state.get("boq_report")
     return bool(
         res is not None
         and getattr(res, "beam_results", None)
         and getattr(res, "column_results", None)
-        and boq is not None
     )
 
 
@@ -246,10 +296,7 @@ def _render_standalone_project_info_table(info: ProjectInfo, ver: int) -> None:
 
 
 def _render_entry_mode_gate(info: ProjectInfo, ver: int) -> bool:
-    """
-    Hiển thị bảng 2 nút lựa chọn khi người dùng mở Quản Lý & Nghiệm Thu lúc chưa hoàn tất 6 bước thiết kế.
-    Trả về True nếu đã được phép vào giao diện làm việc, False nếu đang dừng ở màn hình chọn chế độ.
-    """
+    """Hiển thị bảng 2 nút lựa chọn khi người dùng mở Quản Lý & Nghiệm Thu lúc chưa hoàn tất 6 bước thiết kế."""
     sm: SiteManagementData = info.site_management
     steps_ready = _is_6_steps_completed()
 
@@ -261,7 +308,6 @@ def _render_entry_mode_gate(info: ProjectInfo, ver: int) -> bool:
     if sm.mode == "standalone":
         return True
 
-    # Chưa hoàn tất 6 bước và chưa chọn chế độ quản lý trực tiếp -> hiện bảng 2 lựa chọn
     render_zone_header(
         "🧭 Chọn phương thức khởi tạo Quản Lý & Nghiệm Thu Công trình",
         "input",
@@ -294,7 +340,7 @@ def _render_entry_mode_gate(info: ProjectInfo, ver: int) -> bool:
             st.subheader("2️⃣ Quản lý công trình sau 6 bước")
             st.markdown(
                 "- **Tự động đồng bộ 100%** tên công trình, lưới trục, số tầng, loại móng/hầm/thang máy/dầm chuyển từ Bước 1–4.\n"
-                "- **Tự động đối chiếu khối lượng vật tư nhập hàng ngày (Bê tông & Thép từng Ø6–Ø25) với BOQ/BBS Bước 5** để cảnh báo vượt dự toán.\n"
+                "- **Tự động đối chiếu khối lượng vật tư nhập hàng ngày (Bê tông, Cọc BTCT & Thép Ø6–Ø25) với BOQ/BBS Bước 5** để cảnh báo vượt dự toán.\n"
                 "- Yêu cầu hoàn tất tuần tự quy trình thiết kế từ **Bước 1 → Bước 6** trước khi đồng bộ."
             )
             if st.button(
@@ -341,11 +387,14 @@ def render() -> None:
         return
 
     sm: SiteManagementData = info.site_management
-    _ensure_initial_templates(info, boq_report=boq_report if sm.mode == "linked" else None)
-    summ = summarize_site_management(info, boq_report=boq_report if sm.mode == "linked" else None)
+    if sm.mode == "linked":
+        boq_report = _ensure_linked_boq_report(info)
+
+    eff_boq = boq_report if sm.mode == "linked" else None
+    _ensure_initial_templates(info, boq_report=eff_boq)
+    summ = summarize_site_management(info, boq_report=eff_boq)
     pf = summ["profile"]
 
-    # Thanh trạng thái chế độ + Nút chuyển chế độ nhanh
     b_info, b_sw = st.columns([3.0, 1.2], gap="small")
     with b_info:
         st.info(
@@ -372,11 +421,52 @@ def render() -> None:
                 sm.mode = "standalone"
                 st.rerun()
 
-    # Nếu đang ở chế độ Quản lý trực tiếp công trình mới -> hiện bảng thông tin công trình nhập riêng
     if sm.mode == "standalone":
         _render_standalone_project_info_table(info, ver)
+    else:
+        with st.expander("📋 Thông tin bổ sung hiện trường (TVGS, Số GPXD, Địa chỉ chi tiết, Nhà thầu — Chế độ đồng bộ 6 bước)", expanded=False):
+            st_l = sm.standalone_info
+            l1, l2, l3 = st.columns(3)
+            with l1:
+                st_l.address = st.text_input(
+                    "Địa chỉ xây dựng chi tiết:",
+                    value=st_l.address or info.location,
+                    key=f"p7_lk_addr_{ver}",
+                    help="Số nhà, đường, phường/xã in trên Sổ nhật ký & Biên bản nghiệm thu.",
+                )
+                st_l.permit_number = st.text_input(
+                    "Số Giấy phép xây dựng (GPXD):",
+                    value=st_l.permit_number,
+                    key=f"p7_lk_gpxd_{ver}",
+                    help="Số GPXD đưa vào Hồ sơ nghiệm thu & Phụ lục VIb NĐ 06/2021.",
+                )
+            with l2:
+                st_l.supervisor_name = st.text_input(
+                    "Tư vấn giám sát (TVGS):",
+                    value=st_l.supervisor_name,
+                    key=f"p7_lk_sup_{ver}",
+                    help="Họ tên/đơn vị Tư vấn giám sát ký trên Nhật ký và Biên bản nghiệm thu.",
+                )
+                st_l.contractor_name = st.text_input(
+                    "Nhà thầu thi công:",
+                    value=st_l.contractor_name,
+                    key=f"p7_lk_ctr_{ver}",
+                    help="Tên nhà thầu thi công in trên Sổ nhật ký & Bộ biên bản nghiệm thu.",
+                )
+            with l3:
+                info.engineer_name = st.text_input(
+                    "Chỉ huy trưởng / Kỹ sư chủ trì:",
+                    value=info.engineer_name or st_l.site_manager_name,
+                    key=f"p7_lk_mgr_{ver}",
+                    help="Đồng bộ trực tiếp với tên kỹ sư trên Bước 1 và khung ký hồ sơ thi công.",
+                )
+                st_l.client_phone = st.text_input(
+                    "SĐT liên hệ Chủ đầu tư:",
+                    value=st_l.client_phone,
+                    key=f"p7_lk_cph_{ver}",
+                    help="Số điện thoại Chủ đầu tư phục vụ liên hệ hiện trường.",
+                )
 
-    # 4 thẻ KPI tổng quan hiện trường
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("📓 Nhật ký & Tiến độ", f"{summ['total_diary_days']} ngày", f"Tiến độ: {summ['latest_progress_pct']:.0f}%")
     m2.metric("👷 Nhân công lũy kế", f"{summ['total_man_days']:.1f} công", f"{summ['total_labor_cost_vnd']:,.0f} đ")
@@ -389,9 +479,8 @@ def render() -> None:
         "📜 3. Hợp đồng, Phát sinh & Thanh toán",
         "📦 4. Xuất Hồ sơ (Word / Excel / ZIP)",
     ]
-    active_tab = render_lazy_tab_bar(tab_keys, state_key=f"p7_active_tab_{ver}")
+    active_tab = _render_p7_tab_bar(tab_keys, state_key=f"p7_active_tab_{ver}")
 
-    eff_boq = boq_report if sm.mode == "linked" else None
     if active_tab == tab_keys[0]:
         render_site_diary_tab(info, eff_boq, ver)
     elif active_tab == tab_keys[1]:
@@ -407,59 +496,77 @@ def render() -> None:
         slug = _slugify(pf["project_name"])
         stamp = datetime.now().strftime("%Y%m%d")
 
-        diary_bytes = export_site_diary_word_bytes(info, boq_report=eff_boq)
-        acc_bytes = export_acceptance_dossier_word_bytes(info, boq_report=eff_boq)
-        ct_bytes = export_contract_payment_word_bytes(info, boq_report=eff_boq)
-        xlsx_bytes = export_site_management_excel_bytes(info, boq_report=eff_boq)
-        zip_bytes = export_site_management_zip_bytes(info, boq_report=eff_boq, slug=slug)
+        _exp_sig = hashlib.md5(
+            json.dumps({"sm": sm.to_dict(), "pf": pf}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+        _cached_exp = st.session_state.get("_p7_export_cache_bundle")
+        if st.session_state.get("_p7_export_cache_sig") != _exp_sig or not isinstance(_cached_exp, dict):
+            _b_diary = export_site_diary_word_bytes(info, boq_report=eff_boq)
+            _b_acc = export_acceptance_dossier_word_bytes(info, boq_report=eff_boq)
+            _b_ct = export_contract_payment_word_bytes(info, boq_report=eff_boq)
+            _b_xlsx = export_site_management_excel_bytes(info, boq_report=eff_boq)
+            _b_zip = export_site_management_zip_bytes(
+                info,
+                boq_report=eff_boq,
+                slug=slug,
+                prebuilt={"diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "xlsx": _b_xlsx},
+            )
+            _cached_exp = {"diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "xlsx": _b_xlsx, "zip": _b_zip}
+            st.session_state["_p7_export_cache_sig"] = _exp_sig
+            st.session_state["_p7_export_cache_bundle"] = _cached_exp
 
         d1, d2 = st.columns(2, gap="medium")
         with d1:
             st.download_button(
                 "📓 Tải Sổ Nhật ký Thi công + Chấm công & Vật tư (.docx)",
-                data=diary_bytes,
+                data=_cached_exp["diary"],
                 file_name=f"SoNhatKyThiCong_{slug}_{stamp}.docx",
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 width="stretch",
                 type="primary",
                 key=f"p7_dl_diary_{ver}",
+                help="Tải file Word Sổ Nhật ký Thi công chuẩn Phụ lục IIa NĐ 06/2021 kèm bảng chấm công & nhập vật tư từng ngày.",
             )
             st.download_button(
                 "📜 Tải Hồ sơ Hợp đồng, Phát sinh & Thanh toán (.docx)",
-                data=ct_bytes,
+                data=_cached_exp["ct"],
                 file_name=f"QuanLyHopDong_ThanhToan_{slug}_{stamp}.docx",
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 width="stretch",
                 key=f"p7_dl_ct_{ver}",
+                help="Tải file Word tổng hợp Hợp đồng, Phụ lục phát sinh tăng/giảm & Tiến độ thanh toán chuẩn TT 02/2023/TT-BXD.",
             )
         with d2:
             st.download_button(
                 "✅ Tải Bộ Hồ sơ Biên bản Nghiệm thu Công trình (.docx)",
-                data=acc_bytes,
+                data=_cached_exp["acc"],
                 file_name=f"HoSoNghiemThu_{slug}_{stamp}.docx",
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 width="stretch",
                 type="primary",
                 key=f"p7_dl_acc_{ver}",
+                help="Tải trọn bộ Biên bản Nghiệm thu công trình dân dụng + Sổ mẫu nén R7/R28 + Phụ lục VIb NĐ 06/2021.",
             )
             st.download_button(
                 "📊 Tải Bảng Tổng hợp Chấm công, Vật tư vs BOQ & Dòng tiền (.xlsx)",
-                data=xlsx_bytes,
+                data=_cached_exp["xlsx"],
                 file_name=f"TongHopQuanLyCongTrinh_{slug}_{stamp}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 width="stretch",
                 key=f"p7_dl_xlsx_{ver}",
+                help="Tải file Excel 6 sheet đối soát nhân công, vật tư nhập vs BOQ Bước 5, nghiệm thu & dòng tiền.",
             )
 
         st.divider()
         st.download_button(
             "📦 TẢI TRỌN BỘ HỒ SƠ QUẢN LÝ & NGHIỆM THU (Nhật ký + Nghiệm thu + Hợp đồng + Excel .zip)",
-            data=zip_bytes,
+            data=_cached_exp["zip"],
             file_name=f"BoHoSoQuanLyNghiemThu_{slug}_{stamp}.zip",
             mime="application/zip",
             width="stretch",
             type="primary",
             key=f"p7_dl_zip_{ver}",
+            help="Tải gọn cả 4 file hồ sơ Quản Lý & Nghiệm Thu trong 1 tệp nén ZIP.",
         )
         with st.expander("📚 Cơ sở Pháp lý & Tiêu chuẩn hiện hành áp dụng", expanded=False):
             st.markdown(SITE_STANDARDS_OVERVIEW_MD)

@@ -55,6 +55,20 @@ def _fmt_vnd(v: float) -> str:
     return f"{float(v or 0.0):,.0f}"
 
 
+def _fmt_vn_date(date_str: str, long_form: bool = True) -> str:
+    """Định dạng ngày chuẩn thể thức văn bản hành chính Việt Nam."""
+    raw = str(date_str or "").strip()
+    if not raw:
+        return "ngày .... tháng .... năm 20...." if long_form else "—"
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            dt = datetime.strptime(raw[:10], fmt)
+            return f"ngày {dt.day:02d} tháng {dt.month:02d} năm {dt.year}" if long_form else dt.strftime("%d/%m/%Y")
+        except ValueError:
+            continue
+    return raw
+
+
 def export_site_diary_word_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
     """Xuất Sổ Nhật ký Thi công Xây dựng (.docx) chuẩn Phụ lục IIa NĐ 06/2021/NĐ-CP kèm Chấm công & Vật tư nhập ngày."""
     sm: SiteManagementData = info.site_management
@@ -89,7 +103,7 @@ def export_site_diary_word_bytes(info: ProjectInfo, boq_report: Any = None) -> b
         for idx, entry in enumerate(sorted(sm.diary_entries, key=lambda x: x.date), 1):
             _add_paragraph(
                 doc,
-                f"NGÀY THỨ {idx:02d} — NGÀY {entry.date} | Hạng mục/Vị trí: {entry.story_zone} | Tiến độ: {entry.progress_pct:.0f}%",
+                f"NGÀY THỨ {idx:02d} — {_fmt_vn_date(entry.date, True).upper()} | Hạng mục/Vị trí: {entry.story_zone} | Tiến độ: {entry.progress_pct:.0f}%",
                 size_pt=10.5,
                 bold=True,
                 space_before=10,
@@ -177,7 +191,7 @@ def export_acceptance_dossier_word_bytes(info: ProjectInfo, boq_report: Any = No
         doc,
         ["Số BB", "Phân loại", "Giai đoạn", "Nội dung nghiệm thu", "Tiêu chuẩn căn cứ", "Ngày NT", "Trạng thái"],
         [
-            [r.record_no, r.category, r.stage, r.title, r.standard_ref, r.inspect_date or "—", r.status]
+            [r.record_no, r.category, r.stage, r.title, r.standard_ref, _fmt_vn_date(r.inspect_date, False), r.status]
             for r in sm.acceptance_records
         ]
         or [["—", "—", "—", "Chưa khởi tạo danh mục nghiệm thu", "—", "—", "—"]],
@@ -192,7 +206,7 @@ def export_acceptance_dossier_word_bytes(info: ProjectInfo, boq_report: Any = No
             [
                 [
                     s.sample_code,
-                    s.cast_date,
+                    _fmt_vn_date(s.cast_date, False),
                     s.element_name,
                     s.concrete_grade,
                     f"{s.volume_m3:.1f}",
@@ -213,7 +227,7 @@ def export_acceptance_dossier_word_bytes(info: ProjectInfo, boq_report: Any = No
         _add_national_header(
             doc,
             f"BIÊN BẢN {rec.category.upper()}",
-            f"Số: {rec.record_no}  •  Ngày nghiệm thu: {rec.inspect_date or '.... / .... / 20....'}",
+            f"Số: {rec.record_no}  •  Lập {_fmt_vn_date(rec.inspect_date, True)}",
         )
         _add_paragraph(doc, f"1. Công trình: {pf['project_name']} — Địa điểm: {pf['address']}.", size_pt=9.8)
         _add_paragraph(doc, f"2. Đối tượng nghiệm thu: {rec.title} (Vị trí/Phạm vi: {rec.location_zone or rec.stage}).", size_pt=9.8, bold=True)
@@ -239,6 +253,30 @@ def export_acceptance_dossier_word_bytes(info: ProjectInfo, boq_report: Any = No
             font_size=9.2,
         )
 
+    doc.add_page_break()
+    _add_paragraph(
+        doc,
+        "PHẦN IV. DANH MỤC HỒ SƠ HOÀN THÀNH CÔNG TRÌNH BÀN GIAO (PHỤ LỤC VIb — NĐ 06/2021/NĐ-CP)",
+        size_pt=11.0,
+        bold=True,
+        space_before=4,
+        space_after=4,
+    )
+    _add_styled_table(
+        doc,
+        ["TT", "Tên tài liệu hồ sơ hoàn thành công trình", "Đơn vị lập / Lưu trữ", "Tình trạng"],
+        [
+            ["1", f"Giấy phép xây dựng (Số: {pf['permit_number'] or '—'}) & Hồ sơ pháp lý liên quan", "Chủ đầu tư", "Bản sao / Bản chính"],
+            ["2", "Hồ sơ thiết kế bản vẽ thi công & Thuyết minh tính toán kết cấu (Bước 1–6)", pf["design_consultant_name"], "Đã phê duyệt"],
+            ["3", f"Sổ Nhật ký thi công xây dựng công trình ({summ['total_diary_days']} ngày ghi chép)", pf["contractor_name"], "Đầy đủ chữ ký"],
+            ["4", f"Bộ Biên bản nghiệm thu vật liệu, công việc, giai đoạn & hoàn thành ({summ['acceptance_passed']}/{summ['acceptance_total']} ĐẠT)", "CĐT – TVGS – Nhà thầu", "Lưu hồ sơ bàn giao"],
+            ["5", f"Chứng chỉ CO/CQ vật liệu & Phiếu kết quả thí nghiệm nén BT/kéo thép LAS-XD ({len(sm.concrete_samples)} tổ mẫu)", "Phòng LAS-XD", "Kèm phiếu gốc"],
+            ["6", "Bản vẽ hoàn công kiến trúc, kết cấu & sơ đồ hệ thống Điện – Nước âm tường/sàn", pf["contractor_name"], "Ký xác nhận 3 bên"],
+            ["7", f"Hợp đồng ({sm.contract.contract_no}), Phụ lục phát sinh, Quyết toán & Phiếu bảo hành ({sm.contract.warranty_months} tháng)", "Chủ đầu tư & Nhà thầu", "Đã đối chiếu"],
+        ],
+        font_size=8.6,
+    )
+
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -261,12 +299,13 @@ def export_contract_payment_word_bytes(info: ProjectInfo, boq_report: Any = None
         doc,
         ["Điều khoản Hợp đồng", "Thông tin ghi nhận"],
         [
-            ["Số Hợp đồng / Ngày ký", f"{ct.contract_no} (Ngày {ct.sign_date})"],
+            ["Số Hợp đồng / Ngày ký", f"{ct.contract_no} (Ký {_fmt_vn_date(ct.sign_date, True)})"],
             ["Công trình / Địa điểm", f"{pf['project_name']} — {pf['address']}"],
-            ["Bên A (Chủ đầu tư)", f"{ct.party_a_name or pf['client_name'] or '—'} | Đại diện: {ct.party_a_rep or '—'}"],
-            ["Bên B (Nhà thầu thi công)", f"{ct.party_b_name} | Đại diện: {ct.party_b_rep}"],
+            ["Bên A (Chủ đầu tư)", f"{ct.party_a_name or pf['client_name'] or '—'} | Đại diện: {ct.party_a_rep or '—'} | CCCD/MST: {ct.party_a_id or '—'}"],
+            ["Bên B (Nhà thầu thi công)", f"{ct.party_b_name} | Đại diện: {ct.party_b_rep} | MST: {ct.party_b_tax_id or '—'}"],
+            ["Tài khoản thanh toán", ct.bank_account_note or "Theo thỏa thuận hợp đồng"],
             ["Hình thức hợp đồng", f"{ct.contract_type} ({'Đã gồm VAT' if ct.vat_included else 'Chưa gồm VAT'})"],
-            ["Thời gian thi công", f"Khởi công {ct.start_date} — Thời hạn {ct.duration_days} ngày"],
+            ["Thời gian thi công", f"Khởi công {_fmt_vn_date(ct.start_date, False)} — Thời hạn {ct.duration_days} ngày"],
             ["Giá trị Hợp đồng gốc", f"{_fmt_vnd(summ['original_contract_vnd'])} VNĐ"],
             ["Tổng Phụ lục phát sinh đã duyệt", f"{summ['approved_addenda_vnd']:+,.0f} VNĐ"],
             ["Giá trị Hợp đồng sau điều chỉnh", f"{_fmt_vnd(summ['revised_contract_vnd'])} VNĐ"],
@@ -445,13 +484,23 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
     return buf.getvalue()
 
 
-def export_site_management_zip_bytes(info: ProjectInfo, boq_report: Any = None, slug: str = "CongTrinh") -> bytes:
-    """Đóng gói trọn bộ 4 hồ sơ Quản Lý & Nghiệm Thu thành 1 file ZIP."""
+def export_site_management_zip_bytes(
+    info: ProjectInfo,
+    boq_report: Any = None,
+    slug: str = "CongTrinh",
+    prebuilt: dict[str, bytes] | None = None,
+) -> bytes:
+    """Đóng gói trọn bộ 4 hồ sơ Quản Lý & Nghiệm Thu thành 1 file ZIP (tái sử dụng bytes đã tạo để tránh xuất trùng 2 lần)."""
     stamp = datetime.now().strftime("%Y%m%d")
+    pb = prebuilt or {}
+    b_diary = pb.get("diary") or export_site_diary_word_bytes(info, boq_report=boq_report)
+    b_acc = pb.get("acc") or export_acceptance_dossier_word_bytes(info, boq_report=boq_report)
+    b_ct = pb.get("ct") or export_contract_payment_word_bytes(info, boq_report=boq_report)
+    b_xlsx = pb.get("xlsx") or export_site_management_excel_bytes(info, boq_report=boq_report)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"01_SoNhatKyThiCong_{slug}_{stamp}.docx", export_site_diary_word_bytes(info, boq_report=boq_report))
-        zf.writestr(f"02_HoSoNghiemThu_{slug}_{stamp}.docx", export_acceptance_dossier_word_bytes(info, boq_report=boq_report))
-        zf.writestr(f"03_QuanLyHopDong_ThanhToan_{slug}_{stamp}.docx", export_contract_payment_word_bytes(info, boq_report=boq_report))
-        zf.writestr(f"04_BangTongHop_ChamCong_VatTu_HopDong_{slug}_{stamp}.xlsx", export_site_management_excel_bytes(info, boq_report=boq_report))
+        zf.writestr(f"01_SoNhatKyThiCong_{slug}_{stamp}.docx", b_diary)
+        zf.writestr(f"02_HoSoNghiemThu_{slug}_{stamp}.docx", b_acc)
+        zf.writestr(f"03_QuanLyHopDong_ThanhToan_{slug}_{stamp}.docx", b_ct)
+        zf.writestr(f"04_BangTongHop_ChamCong_VatTu_HopDong_{slug}_{stamp}.xlsx", b_xlsx)
     return buf.getvalue()
