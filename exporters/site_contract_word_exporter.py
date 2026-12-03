@@ -209,7 +209,8 @@ def export_construction_contract_word_bytes(
             ["Tên đơn vị / Cá nhân", ct.party_a_name or pf["client_name"] or "................................................", ct.party_b_name],
             ["Người đại diện", ct.party_a_rep or pf["client_name"] or "................................................", ct.party_b_rep],
             ["CCCD / Mã số thuế", ct.party_a_id or "................................................", ct.party_b_tax_id or "................................................"],
-            ["Địa chỉ công trình / Trụ sở", pf["address"] or pf["location"], pf["location"]],
+            ["Địa chỉ liên hệ / Trụ sở", getattr(ct, "party_a_address", "") or pf["address"] or pf["location"], getattr(ct, "party_b_address", "") or pf["location"]],
+            ["Số điện thoại liên hệ", getattr(ct, "party_a_phone", "") or "................................................", getattr(ct, "party_b_phone", "") or "................................................"],
             ["Tài khoản thanh toán", "Theo thỏa thuận chuyển khoản / tiền mặt", ct.bank_account_note or "Theo thông báo tài khoản chính thức của Bên B"],
         ],
         font_size=9.5,
@@ -297,11 +298,17 @@ def export_construction_contract_word_bytes(
     q_grand_vnd = round(q_sub_after_disc + q_vat_vnd, 0)
 
     if sm.quote_items:
+        diff_ct_q = round(val_orig - q_grand_vnd, 0)
+        recon_note = (
+            f" Tổng cộng Phụ lục 01 = {_fmt_vnd(q_grand_vnd)} VNĐ (khớp 100% giá trị Hợp đồng tại Điều 4.1)."
+            if abs(diff_ct_q) < 1000.0
+            else f" Tổng cộng Phụ lục 01 = {_fmt_vnd(q_grand_vnd)} VNĐ (chênh {diff_ct_q:+,.0f} VNĐ so với Điều 4.1 theo thỏa thuận làm tròn / chốt trọn gói giữa hai bên; hai bên thống nhất lấy giá trị tại Điều 4.1 làm căn cứ thanh toán chính thức)."
+        )
         _add_clause(
             doc,
             f"Cơ cấu theo Bảng Báo giá chi tiết đính kèm Phụ lục 01: Phần Thô = {_fmt_vnd(q_rough_vnd)} VNĐ; "
             f"Phần Hoàn Thiện = {_fmt_vnd(q_finish_vnd)} VNĐ; "
-            f"Chiết khấu = {_fmt_vnd(q_disc_vnd)} VNĐ; Thuế VAT ({sm.quote_vat_pct:.1f}%) = {_fmt_vnd(q_vat_vnd)} VNĐ.",
+            f"Chiết khấu = {_fmt_vnd(q_disc_vnd)} VNĐ; Thuế VAT ({sm.quote_vat_pct:.1f}%) = {_fmt_vnd(q_vat_vnd)} VNĐ.{recon_note}",
             bold_prefix="4.2. Cơ cấu giá trị Phần Thô & Phần Hoàn Thiện: ",
         )
     _add_clause(

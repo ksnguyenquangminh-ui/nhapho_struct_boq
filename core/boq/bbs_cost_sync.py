@@ -116,6 +116,8 @@ def sync_boq_report_with_bbs(
                 it.net_qty = round(float(it.net_qty or 0.0) * sc_net, 1)
                 it.gross_qty = round(float(it.gross_qty or 0.0) * sc_gross, 1)
                 it.waste_pct = round(((it.gross_qty / max(it.net_qty, 1e-6)) - 1.0) * 100.0, 2)
+                base_note = str(it.formula_note or "").split(" [Đồng bộ BBS 11.7m")[0]
+                it.formula_note = f"{base_note} [Đồng bộ BBS 11.7m: k_tịnh={sc_net:.3f}, k_mua={sc_gross:.3f}]"
 
     # Cập nhật KPI tổng hợp BOQ khớp 100% với BBS & Cắt thép 11.7m
     floor_area = max(float(report.kpi.get("total_floor_area_m2", info.total_floor_area_m2) or 1.0), 1.0)

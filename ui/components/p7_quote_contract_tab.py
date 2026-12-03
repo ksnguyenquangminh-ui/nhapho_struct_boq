@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 from typing import Any
 
 import pandas as pd
@@ -599,6 +602,22 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
                 help="Số căn cước công dân hoặc mã số thuế của Chủ đầu tư.",
             )
 
+        pa_a1, pa_a2 = st.columns([1.6, 1.0])
+        with pa_a1:
+            ed_pa_addr = st.text_input(
+                "Địa chỉ Bên A (Chủ đầu tư):",
+                value=getattr(ct, "party_a_address", "") or pf["address"],
+                key=f"p7_ct_pa_addr_{ver}",
+                help="Địa chỉ thường trú / liên hệ của Chủ đầu tư ghi tại Điều 1 Hợp đồng thi công.",
+            )
+        with pa_a2:
+            ed_pa_phone = st.text_input(
+                "SĐT Bên A:",
+                value=getattr(ct, "party_a_phone", ""),
+                key=f"p7_ct_pa_phone_{ver}",
+                help="Số điện thoại liên hệ chính thức của Chủ đầu tư.",
+            )
+
         q1c, q2c, q3c = st.columns([1.2, 1.0, 0.8])
         with q1c:
             ed_pb = st.text_input(
@@ -620,6 +639,22 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
                 value=ct.party_b_tax_id,
                 key=f"p7_ct_pbtax_{ver}",
                 help="Mã số thuế doanh nghiệp của nhà thầu thi công.",
+            )
+
+        pb_a1, pb_a2 = st.columns([1.6, 1.0])
+        with pb_a1:
+            ed_pb_addr = st.text_input(
+                "Địa chỉ trụ sở Bên B (Nhà thầu):",
+                value=getattr(ct, "party_b_address", "") or pf["location"],
+                key=f"p7_ct_pb_addr_{ver}",
+                help="Địa chỉ trụ sở đăng ký kinh doanh của Nhà thầu ghi tại Điều 1 Hợp đồng thi công.",
+            )
+        with pb_a2:
+            ed_pb_phone = st.text_input(
+                "SĐT Bên B:",
+                value=getattr(ct, "party_b_phone", ""),
+                key=f"p7_ct_pb_phone_{ver}",
+                help="Số điện thoại liên hệ chính thức của Nhà thầu thi công.",
             )
 
         t1, t2, t3 = st.columns([1.2, 0.8, 0.8])
@@ -657,6 +692,30 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
             help="Các thỏa thuận riêng về phạt chậm tiến độ, thay đổi chủng loại vật tư, điều chỉnh giá...",
         )
 
+        _q_sub_now = sum(q.total_vnd for q in (sm.quote_items or []))
+        _q_after_disc = max(0.0, _q_sub_now - max(0.0, float(sm.quote_discount_vnd or 0.0)))
+        _q_grand_now = round(_q_after_disc * (1.0 + max(0.0, float(sm.quote_vat_pct or 0.0)) / 100.0), 0)
+        if sm.quote_items and abs(float(ct.original_value_vnd or 0.0) - _q_grand_now) >= 1000.0:
+            _m_col1, _m_col2 = st.columns([2.2, 1.0], gap="small")
+            with _m_col1:
+                st.warning(
+                    f"⚠️ **Lệch tiền giữa Hợp đồng (Điều 4.1) và Phụ lục 01 Báo giá:** "
+                    f"HĐ gốc = **{_fmt_vnd(ct.original_value_vnd)} đ** vs Tổng Báo giá = **{_fmt_vnd(_q_grand_now)} đ** "
+                    f"(chênh {ct.original_value_vnd - _q_grand_now:+,.0f} đ)."
+                )
+            with _m_col2:
+                st.markdown("<div style='height:0.25rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "🔄 Đồng bộ Giá HĐ = Báo giá",
+                    width="stretch",
+                    key=f"p7_ct_sync_val_quote_{ver}",
+                    help="Cập nhật ngay Giá trị Hợp đồng gốc bằng đúng Tổng cộng Bảng Báo giá để Điều 4.1 khớp 100% với Phụ lục 01.",
+                ):
+                    ct.original_value_vnd = float(_q_grand_now)
+                    st.session_state.pop(f"p7_ct_val_{ver}", None)
+                    _clear_export_cache()
+                    st.rerun()
+
         if ed_war < int(pf["min_warranty_months"]):
             st.warning(
                 f"⚠️ Thời hạn bảo hành đang nhập ({ed_war} tháng) thấp hơn mức tối thiểu {pf['min_warranty_months']} tháng "
@@ -682,9 +741,13 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
             ct.party_a_name = ed_pa
             ct.party_a_rep = ed_parep
             ct.party_a_id = ed_paid
+            ct.party_a_address = ed_pa_addr
+            ct.party_a_phone = ed_pa_phone
             ct.party_b_name = ed_pb
             ct.party_b_rep = ed_pbrep
             ct.party_b_tax_id = ed_pbtax
+            ct.party_b_address = ed_pb_addr
+            ct.party_b_phone = ed_pb_phone
             ct.bank_account_note = ed_bank
             ct.warranty_structure_months = ed_war_st
             ct.vat_included = ed_vat
@@ -695,7 +758,18 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
 
         from exporters.site_contract_word_exporter import export_construction_contract_word_bytes
 
-        _ct_word_quick = export_construction_contract_word_bytes(info, boq_report=boq_report)
+        _ct_q_sig = hashlib.md5(
+            json.dumps({"sm": sm.to_dict(), "pf": pf}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+        if (
+            st.session_state.get("_p7_ct_word_quick_sig") == _ct_q_sig
+            and st.session_state.get("_p7_ct_word_quick_bytes") is not None
+        ):
+            _ct_word_quick = st.session_state["_p7_ct_word_quick_bytes"]
+        else:
+            _ct_word_quick = export_construction_contract_word_bytes(info, boq_report=boq_report)
+            st.session_state["_p7_ct_word_quick_sig"] = _ct_q_sig
+            st.session_state["_p7_ct_word_quick_bytes"] = _ct_word_quick
         st.download_button(
             "📄 Xuất Hợp đồng Thi công Nhà phố chuẩn TCVN (.docx — 14 Điều khoản + Phụ lục Báo giá)",
             data=_ct_word_quick,

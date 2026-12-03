@@ -529,6 +529,8 @@ def render() -> None:
     elif active_tab == tab_keys[1]:
         render_site_diary_tab(info, eff_boq, ver)
     elif active_tab == tab_keys[2]:
+        st.session_state.pop("_p7_export_cache_bundle", None)
+        st.session_state.pop("_p7_export_cache_sig", None)
         render_acceptance_tab(info, eff_boq, ver)
     elif active_tab == tab_keys[3]:
         render_addenda_payments_tab(info, eff_boq, ver)

@@ -168,66 +168,103 @@ def design_boundary_strap_beam(
     concrete_grade: str = "B25",
     main_rebar_grade: str = "CB400-V",
     stirrup_rebar_grade: str = "CB240-T",
+    soil_R0_kPa: float | None = None,
+    edge_footing_B_m: float | None = None,
 ) -> Dict[str, Any]:
     """
-    Tính Dầm giằng cân bằng (Strap Beam) khử lệch tâm cho móng biên sát ranh đất nhà hàng xóm:
-    - Độ lệch tâm mép cột biên so với tâm móng biên: e = L_móng_biên / 2 - h_cột / 2.
-    - Lực cân bằng truyền sang móng trong: R_cân_bằng = N_biên * e / (L_trục - e).
-    - Mô-men uốn âm lớn nhất trên dầm giằng (căng thớ TRÊN): M_strap = N_biên * e (kN·m).
-    - Lực cắt trên dầm giằng: V_strap = R_cân_bằng.
+    Tính Dầm giằng cân bằng (Strap Beam) khử lệch tâm cho móng biên sát ranh đất — hợp nhất dùng chung 100% lõi
+    `design_eccentric_footing_and_strap_beam` (core/design/foundation_settlement_eccentric.py) với QC-07.
     """
+    from core.design.foundation_settlement_eccentric import design_eccentric_footing_and_strap_beam
+
     L_ax = max(1.5, float(axis_span_m))
     L_f = max(0.8, float(edge_footing_L_m))
+    B_f = max(0.8, float(edge_footing_B_m)) if edge_footing_B_m is not None else max(1.0, L_f)
     h_c_m = max(0.18, float(edge_col_h_mm) / 1000.0)
     e_m = max(0.05, 0.5 * L_f - 0.5 * h_c_m)
-    lever_m = max(0.8, L_ax - e_m)
 
     N1 = max(10.0, float(N_edge_kN))
     N2 = max(10.0, float(N_inner_kN))
-    # Phản lực móng biên tăng lên R1 = N1 * L_ax / lever_m; lực nâng giảm tải lên móng trong dR = N1 * e / lever_m
-    R_edge_soil_kN = N1 * L_ax / lever_m
-    delta_R_uplift_kN = N1 * e_m / lever_m
-    R_inner_net_kN = N2 - delta_R_uplift_kN
-    uplift_ok = R_inner_net_kN > 0.15 * N2
 
-    M_strap_neg_kNm = round(N1 * e_m, 2)
-    V_strap_kN = round(delta_R_uplift_kN, 2)
+    tmp_info = ProjectInfo()
+    tmp_info.materials.concrete_grade = concrete_grade
+    tmp_info.materials.main_rebar_grade = main_rebar_grade
+    tmp_info.materials.stirrup_rebar_grade = stirrup_rebar_grade
+    if soil_R0_kPa is not None and float(soil_R0_kPa) > 0:
+        tmp_info.soil.soil_bearing_R0_kPa = float(soil_R0_kPa)
 
-    bm = design_beam(
-        beam_id="GIANG-CAN-BANG",
-        story_name="Phần Móng",
-        span_m=L_ax,
-        b_mm=int(strap_b_mm),
-        h_mm=int(strap_h_mm),
-        M_left_neg_kNm=M_strap_neg_kNm,
-        M_mid_pos_kNm=round(0.25 * M_strap_neg_kNm, 2),
-        M_right_neg_kNm=round(0.50 * M_strap_neg_kNm, 2),
-        V_max_kN=V_strap_kN,
-        concrete_grade=concrete_grade,
-        main_rebar_grade=main_rebar_grade,
-        stirrup_rebar_grade=stirrup_rebar_grade,
+    found_rec: Dict[str, Any] = {
+        "foundation_id": "M-BIEN-RANH",
+        "foundation_type": "Móng đơn",
+        "L_m": L_f,
+        "B_m": B_f,
+        "Df_m": 1.5,
+        "N_design_kN": N1,
+        "N_std_kN": round(N1 / 1.15, 1),
+    }
+    if soil_R0_kPa is not None and float(soil_R0_kPa) > 0:
+        found_rec["R0_base_kPa"] = float(soil_R0_kPa)
+
+    core_res = design_eccentric_footing_and_strap_beam(
+        info=tmp_info,
+        found_rec=found_rec,
+        eccentricity_m=e_m,
+        strap_span_m=L_ax,
+        strap_b_mm=int(strap_b_mm),
+        strap_h_mm=int(strap_h_mm),
+        inner_col_N_min_kN=round(N2 / 1.15, 1),
     )
-    ok = (bm.overall_status == "ĐẠT") and uplift_ok
+
+    M_strap_neg_kNm = round(float(core_res.get("M_strap_top_kNm", 0.0) or 0.0), 2)
+    Mu_strap_kNm = round(float(core_res.get("Mu_strap_kNm", 0.0) or 0.0), 2)
+    V_strap_kN = round(float(core_res.get("V_strap_kN", 0.0) or 0.0), 2)
+    R_edge_soil_kN = round(float(core_res.get("R_A_des_kN", 0.0) or 0.0), 1)
+    delta_R_uplift_kN = round(float(core_res.get("dN_inner_des_kN", 0.0) or 0.0), 1)
+    R_inner_net_kN = round(N2 - delta_R_uplift_kN, 1)
+
+    uplift_ok = bool(core_res.get("uplift_ok", True))
+    beam_ok = (
+        bool(core_res.get("section_flex_ok", True))
+        and bool(core_res.get("duct_ok", True))
+        and (Mu_strap_kNm >= M_strap_neg_kNm - 0.1)
+        and bool(core_res.get("shear_ok", True))
+        and uplift_ok
+    )
+    soil_ok = bool(core_res.get("with_strap_ok", True))
+    # Khi caller truyền sức chịu tải nền R0 thực tế -> kiểm định cả đáy móng; ngược lại đánh giá riêng Dầm giằng + Chống nhổ
+    ok = (beam_ok and soil_ok) if soil_R0_kPa is not None else beam_ok
+
+    top_lbl = str(core_res.get("top_rebar_label") or "3Ø16")
+    bot_lbl = str(core_res.get("bot_rebar_label") or "2Ø16")
+    stir_lbl = str(core_res.get("stirrup_label") or "Ø8a150/200")
+    soil_desc = str(core_res.get("with_strap_desc") or "")
+    fail_reasons = list(core_res.get("fail_reasons") or [])
+
     return {
+        "engine": "unified_foundation_settlement_eccentric",
         "eccentricity_m": round(e_m, 3),
-        "R_edge_soil_kN": round(R_edge_soil_kN, 1),
-        "delta_R_uplift_kN": round(delta_R_uplift_kN, 1),
-        "R_inner_net_kN": round(R_inner_net_kN, 1),
+        "R_edge_soil_kN": R_edge_soil_kN,
+        "delta_R_uplift_kN": delta_R_uplift_kN,
+        "R_inner_net_kN": R_inner_net_kN,
         "uplift_ok": uplift_ok,
+        "beam_ok": beam_ok,
+        "footing_soil_ok": soil_ok,
+        "with_strap_desc": soil_desc,
         "M_strap_neg_kNm": M_strap_neg_kNm,
+        "Mu_strap_kNm": Mu_strap_kNm,
         "V_strap_kN": V_strap_kN,
-        "top_rebar_label": bm.top_left.rebar_label,
-        "bot_rebar_label": bm.bot_mid.rebar_label,
-        "stirrup_label": bm.shear.label,
+        "top_rebar_label": top_lbl,
+        "bot_rebar_label": bot_lbl,
+        "stirrup_label": stir_lbl,
+        "fail_reasons": fail_reasons,
         "overall_status": "ĐẠT" if ok else "KHÔNG ĐẠT",
         "note": (
-            f"Giằng cân bằng {strap_b_mm}×{strap_h_mm} khử lệch tâm e={e_m:.2f}m: "
-            f"Thép TRÊN (chịu kéo chính) {bm.top_left.rebar_label}, Dưới {bm.bot_mid.rebar_label}, Đai {bm.shear.label}."
+            f"Giằng cân bằng {strap_b_mm}×{strap_h_mm} (lõi chung QC-07) khử lệch tâm e={e_m:.2f}m: "
+            f"Thép TRÊN {top_lbl}, Dưới {bot_lbl}, Đai {stir_lbl}."
             if ok
-            else "Cần tăng tiết diện dầm giằng cân bằng hoặc tăng tải móng trong chống nhổ."
+            else ("; ".join(fail_reasons) or "Cần tăng tiết diện dầm giằng cân bằng hoặc mở rộng đáy móng biên.")
         ),
     }
-
 
 def check_and_design_combined_footing(
     N1_std_kN: float,

@@ -712,7 +712,11 @@ def export_report_to_pdf_bytes(
             else generate_project_bbs_items(info, results)
         )
         if bbs_items:
-            cut_res = optimize_rebar_cutting(bbs_items)
+            from exporters.report_dot16_20_sections import (
+                append_dot16_20_pdf_sections,
+                compute_synced_cutting_for_report,
+            )
+            cut_res, _g_mode_p, _g_lbl_p = compute_synced_cutting_for_report(info, bbs_items, boq_report)
             c_rows = [
                 [
                     str(r["Đường kính"]),
@@ -730,6 +734,7 @@ def export_report_to_pdf_bytes(
                     rows=c_rows,
                     col_ratios=[1.2, 2.2, 1.4, 1.8, 1.8, 1.6],
                 )
+            append_dot16_20_pdf_sections(pdf, info, results, boq_report, cut_res, _g_lbl_p)
     except Exception as exc:
         logger.warning("Không tạo được bảng BBS trong PDF: %s", exc)
 

@@ -673,11 +673,19 @@ def build_interactive_3d_html(
           const alongX = dx >= dy;
           const ix0 = x0 + c, ix1 = x1 - c, iy0 = y0 + c, iy1 = y1 - c, iz0 = z0 + c, iz1 = z1 - c;
           if (ix1 <= ix0 || iy1 <= iy0 || iz1 <= iz0) return;
+          const hasBeamExtra = String(rebarTxt || '').includes('+');
           if (alongX) {
             pushSeg(longPts, x0, iy0, iz0, x1, iy0, iz0);
             pushSeg(longPts, x0, iy1, iz0, x1, iy1, iz0);
             pushSeg(longPts, x0, iy0, iz1, x1, iy0, iz1);
             pushSeg(longPts, x0, iy1, iz1, x1, iy1, iz1);
+            if (hasBeamExtra) {
+              const ym = 0.5 * (iy0 + iy1);
+              // Thanh tăng cường gối 2 đầu (L/4) lớp trên & tăng cường nhịp giữa lớp dưới
+              pushSeg(longPts, x0, ym, iz1 - 0.025, x0 + 0.28 * dx, ym, iz1 - 0.025);
+              pushSeg(longPts, x1 - 0.28 * dx, ym, iz1 - 0.025, x1, ym, iz1 - 0.025);
+              pushSeg(longPts, x0 + 0.15 * dx, ym, iz0 + 0.025, x1 - 0.15 * dx, ym, iz0 + 0.025);
+            }
             const nS = Math.max(4, Math.min(18, Math.round(dx / 0.28)));
             for (let i = 0; i <= nS; i++) {
               const xc = x0 + 0.08 + (dx - 0.16) * (i / nS);
@@ -691,6 +699,12 @@ def build_interactive_3d_html(
             pushSeg(longPts, ix1, y0, iz0, ix1, y1, iz0);
             pushSeg(longPts, ix0, y0, iz1, ix0, y1, iz1);
             pushSeg(longPts, ix1, y0, iz1, ix1, y1, iz1);
+            if (hasBeamExtra) {
+              const xm = 0.5 * (ix0 + ix1);
+              pushSeg(longPts, xm, y0, iz1 - 0.025, xm, y0 + 0.28 * dy, iz1 - 0.025);
+              pushSeg(longPts, xm, y1 - 0.28 * dy, iz1 - 0.025, xm, y1, iz1 - 0.025);
+              pushSeg(longPts, xm, y0 + 0.15 * dy, iz0 + 0.025, xm, y1 - 0.15 * dy, iz0 + 0.025);
+            }
             const nS = Math.max(4, Math.min(18, Math.round(dy / 0.28)));
             for (let i = 0; i <= nS; i++) {
               const yc = y0 + 0.08 + (dy - 0.16) * (i / nS);

@@ -576,16 +576,20 @@ def _apply_cutting_to_boq_report(
         if old_sum_net > 1e-3 and old_sum_gross > 1e-3:
             sc_net = new_net_kg / old_sum_net
             sc_gross = new_gross_kg / old_sum_gross
+            mode_short = {"pa1_similarity": "PA1", "pa2_by_story": "PA2"}.get(grouping_mode, "Gốc")
             for it in report.rebar_items:
                 it.net_qty = round(float(it.net_qty or 0.0) * sc_net, 1)
                 it.gross_qty = round(float(it.gross_qty or 0.0) * sc_gross, 1)
                 it.waste_pct = round(((it.gross_qty / max(it.net_qty, 1e-6)) - 1.0) * 100.0, 2)
+                base_note = str(it.formula_note or "").split(" [Đồng bộ BBS 11.7m")[0]
+                it.formula_note = f"{base_note} [Đồng bộ BBS 11.7m ({mode_short}): k_tịnh={sc_net:.3f}, k_mua={sc_gross:.3f}]"
         cur_g_sum = round(sum(float(it.gross_qty or 0.0) for it in report.rebar_items), 1)
         diff_g = round(new_gross_kg - cur_g_sum, 1)
         if abs(diff_g) >= 0.1:
             biggest = max(report.rebar_items, key=lambda x: float(x.gross_qty or 0.0))
             biggest.gross_qty = round(max(0.0, float(biggest.gross_qty or 0.0) + diff_g), 1)
             biggest.waste_pct = round(((biggest.gross_qty / max(biggest.net_qty, 1e-6)) - 1.0) * 100.0, 2)
+            biggest.formula_note = f"{biggest.formula_note} (bù làm tròn {diff_g:+.1f} kg)"
 
     # Tổng hợp lại cột Cốt thép theo tầng trực tiếp từ report.rebar_items (lệch = 0.0 kg so với KPI)
     if report.story_summary_table and report.rebar_items:

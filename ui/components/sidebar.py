@@ -819,6 +819,9 @@ def render_sidebar() -> str:
         up_rev = int(st.session_state.get("_sb_up_rev", 0))
 
         def _apply_loaded_project(loaded_info: ProjectInfo, geom: BuildingGeometry, res: ProjectResults, label: str) -> None:
+            from utils.perf_cache import evict_heavy_export_caches
+
+            evict_heavy_export_caches(st.session_state, clear_all_project_caches=True)
             st.session_state.project_info = loaded_info
             st.session_state.geometry = geom
             st.session_state.results = res

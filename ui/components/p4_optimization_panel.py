@@ -61,7 +61,7 @@ def render_step4_optimization_and_special_checks(
 
         # --- TAB 2: Móng lệch tâm giáp ranh nhà phố ---
         with t2:
-            st.caption("Tính toán nhanh phương án khử lệch tâm cho trục cột biên sát ranh nhà hàng xóm (Dầm giằng cân bằng Strap Beam hoặc Móng hợp khối Combined Footing).")
+            st.caption("ℹ️ Công cụ kiểm tra & tính thử độc lập (hợp nhất chung lõi công thức Strap Beam với QC-07; thay đổi tại đây chưa tự cộng thêm vào BOQ trừ khi bạn cập nhật tiết diện Giằng móng ở Bước 1).")
             f_list = results.foundation_results or []
             def_n1 = float(f_list[0].get("N_design_kN", 380.0)) if f_list else 380.0
             def_n2 = float(f_list[-1].get("N_design_kN", 520.0)) if len(f_list) > 1 else 520.0
@@ -89,6 +89,7 @@ def render_step4_optimization_and_special_checks(
             strap = design_boundary_strap_beam(
                 n_edge, n_in, ax_l, lf_edge, int(info.preliminary.col_h_mm or 300),
                 sb_b, sb_h, info.materials.concrete_grade, info.materials.main_rebar_grade, info.materials.stirrup_rebar_grade,
+                soil_R0_kPa=r_net,
             )
             comb = check_and_design_combined_footing(
                 n_edge / 1.15, n_in / 1.15, ax_l, r_net, 0.65,
@@ -100,7 +101,8 @@ def render_step4_optimization_and_special_checks(
                 st.info(
                     f"- Độ lệch tâm `e = {strap['eccentricity_m']:.2f} m` • `M_giằng(-) = {strap['M_strap_neg_kNm']:.1f} kN·m` • `V = {strap['V_strap_kN']:.1f} kN`\n"
                     f"- Phản lực móng biên `R1 = {strap['R_edge_soil_kN']:.1f} kN` • Móng trong còn `R2 = {strap['R_inner_net_kN']:.1f} kN`\n"
-                    f"- **Bố trí thép:** Trên `{strap['top_rebar_label']}` | Dưới `{strap['bot_rebar_label']}` | Đai `{strap['stirrup_label']}`"
+                    f"- **Bố trí thép:** Trên `{strap['top_rebar_label']}` | Dưới `{strap['bot_rebar_label']}` | Đai `{strap['stirrup_label']}`\n"
+                    f"- **Kiểm tra nền đáy móng biên:** {strap.get('with_strap_desc', '—')}"
                 )
             with r_c2:
                 st.markdown(f"**Phương án B — Móng Hợp Khối 2 Cột (`{comb['overall_status']}`):**")

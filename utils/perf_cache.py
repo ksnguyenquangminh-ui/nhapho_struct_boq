@@ -346,3 +346,59 @@ def clear_all_perf_caches() -> None:
         _cached_plotly_figure_impl,
     ):
         fn.clear()
+
+
+def evict_heavy_export_caches(
+    session_state: Any,
+    keep_step: Optional[str] = None,
+    clear_all_project_caches: bool = False,
+) -> int:
+    """
+    Giải phóng bộ đệm tệp nhị phân lớn (Word/PDF/Excel/DXF/ZIP) khỏi st.session_state
+    khi chuyển bước hoặc mở dự án mới để tránh tràn giới hạn ~1 GB RAM trên Streamlit Cloud.
+    """
+    import gc
+
+    removed = 0
+    if clear_all_project_caches:
+        keys = (
+            "_p6_export_cache_bundle",
+            "_p6_export_cache_sig",
+            "_p6_dl_done",
+            "_p7_export_cache_bundle",
+            "_p7_export_cache_sig",
+            "_p7_ct_word_quick_bytes",
+            "_p7_ct_word_quick_sig",
+            "_p5_grp_cmp_data",
+            "_p5_grp_cmp_sig",
+            "boq_final_bundle",
+            "boq_report",
+            "boq_sync_sig",
+            "boq_bbs_sync_info",
+            "boq_effective_results",
+            "boq_grouping_mode",
+            "_sb_proj_bytes_key",
+            "_sb_proj_bytes_val",
+        )
+        for k in keys:
+            if k in session_state:
+                session_state.pop(k, None)
+                removed += 1
+        if removed:
+            gc.collect()
+        return removed
+
+    step_str = str(keep_step or "")
+    if "6." not in step_str:
+        for k in ("_p6_export_cache_bundle", "_p6_export_cache_sig"):
+            if k in session_state:
+                session_state.pop(k, None)
+                removed += 1
+    if "Quản Lý" not in step_str:
+        for k in ("_p7_export_cache_bundle", "_p7_export_cache_sig", "_p7_ct_word_quick_bytes", "_p7_ct_word_quick_sig"):
+            if k in session_state:
+                session_state.pop(k, None)
+                removed += 1
+    if removed:
+        gc.collect()
+    return removed

@@ -1083,7 +1083,11 @@ def _append_chapters_4_5(
                 else generate_project_bbs_items(info, results)
             )
             if bbs_items:
-                cut_res = optimize_rebar_cutting(bbs_items)
+                from exporters.report_dot16_20_sections import (
+                    append_dot16_20_word_sections,
+                    compute_synced_cutting_for_report,
+                )
+                cut_res, _g_mode_w, _g_lbl_w = compute_synced_cutting_for_report(info, bbs_items, boq_report)
                 tots = cut_res["totals"]
                 _add_paragraph(
                     doc,
@@ -1119,5 +1123,6 @@ def _append_chapters_4_5(
                         cut_rows,
                         font_size=8.8,
                     )
+                append_dot16_20_word_sections(doc, info, results, boq_report, cut_res, _g_lbl_w)
         except Exception as exc:
             _record_export_warning("Mục 5.2 (Bảng BBS & tối ưu cắt thép 11.7m)", exc)

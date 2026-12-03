@@ -437,9 +437,13 @@ class ContractInfo:
     party_a_name: str = ""
     party_a_rep: str = ""
     party_a_id: str = ""
+    party_a_address: str = ""
+    party_a_phone: str = ""
     party_b_name: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
     party_b_rep: str = "Giám đốc — KS. Nguyễn Quang Minh"
     party_b_tax_id: str = ""
+    party_b_address: str = ""
+    party_b_phone: str = ""
     bank_account_note: str = ""
     special_terms: str = "Hai bên tuân thủ NĐ 37/2015/NĐ-CP, NĐ 50/2021/NĐ-CP, TT 02/2023/TT-BXD và NĐ 06/2021/NĐ-CP."
 
@@ -462,6 +466,10 @@ class ContractInfo:
             party_a_name=str(d.get("party_a_name", "") or ""),
             party_a_rep=str(d.get("party_a_rep", "") or ""),
             party_a_id=str(d.get("party_a_id", "") or ""),
+            party_a_address=str(d.get("party_a_address", "") or ""),
+            party_a_phone=str(d.get("party_a_phone", "") or ""),
+            party_b_address=str(d.get("party_b_address", "") or ""),
+            party_b_phone=str(d.get("party_b_phone", "") or ""),
             party_b_name=str(
                 d.get("party_b_name", "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA")
                 or "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
