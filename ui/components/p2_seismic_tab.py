@@ -188,6 +188,13 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
             st.rerun()
 
     st.caption(f"📌 **Gợi ý từ Bước 1:** {sug_note}")
+    with st.expander(
+        "📖 Hướng dẫn Động đất: Khi nào CẦN bật / Khi nào bỏ qua • Ảnh hưởng nội lực–thép • Yêu cầu cấu tạo đặc biệt DCM (TCVN 9386:2012)",
+        expanded=False,
+    ):
+        from core.analysis.advanced_and_seismic_guides import SEISMIC_ACTIVATION_GUIDE_MD
+
+        st.markdown(SEISMIC_ACTIVATION_GUIDE_MD)
 
     # Bố trí biểu đồ phía trên cụm điều khiển phụ (theo chuẩn UX đã chốt)
     lt_rep = _get_cached_load_transfer_report(info, layers)

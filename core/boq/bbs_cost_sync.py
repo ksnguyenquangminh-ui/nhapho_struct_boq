@@ -54,6 +54,7 @@ def sync_boq_report_with_bbs(
         tie_beam_b_mm=int(cfg.tie_beam_b_mm),
         tie_beam_h_mm=int(cfg.tie_beam_h_mm),
         tie_beam_d_mm=int(cfg.tie_beam_rebar_diam_mm),
+        num_lintels_per_floor=int(cfg.num_lintels_per_floor),
     )
     if not bbs_items:
         return {

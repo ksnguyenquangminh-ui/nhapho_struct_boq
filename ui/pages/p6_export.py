@@ -317,6 +317,7 @@ def render() -> None:
             boq_cfg.tie_beam_b_mm,
             boq_cfg.tie_beam_h_mm,
             boq_cfg.tie_beam_rebar_diam_mm,
+            num_lintels_per_floor=boq_cfg.num_lintels_per_floor,
         )
         bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items)
 

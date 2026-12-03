@@ -1341,6 +1341,13 @@ def render() -> None:
             "🤖 Tiết diện dầm/cột/sàn & cầu thang lấy từ **Bước 1**; "
             "Preset hoàn thiện, tường, tải đặc biệt, Gió (TCVN 2737) & Động đất (TCVN 9386) đồng bộ 100% từ **Bước 2**."
         )
+        with st.expander(
+            "📖 Hướng dẫn khi nào cần bật Động đất (TCVN 9386:2012) • Ảnh hưởng nội lực/thép & Yêu cầu cấu tạo đặc biệt DCM",
+            expanded=False,
+        ):
+            from core.analysis.advanced_and_seismic_guides import SEISMIC_ACTIVATION_GUIDE_MD
+
+            st.markdown(SEISMIC_ACTIVATION_GUIDE_MD)
 
     from ui.components.p3_advanced_panel import render_advanced_mechanics_results_panel, render_advanced_mechanics_toggles
     _adv_tuple = render_advanced_mechanics_toggles(info, ver, include_seismic=bool(include_seismic))

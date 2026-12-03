@@ -226,16 +226,37 @@ def build_3d_beam_hand_check(sf_model: Dict[str, Any], beam_id: str, combo_code:
     A, Iy, Iz, J = m.section_properties()
     E = m.E_kN_m2
     G = m.G_kN_m2
-    k_loc = _local_stiffness_3d(E, G, A, Iy, Iz, J, L)
+    _use_t3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+    _ri3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+    _rj3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+    if _use_t3 or _ri3 > 1e-9 or _rj3 > 1e-9:
+        from core.analysis.advanced_fem_mechanics import (
+            fixed_end_point_3d_timoshenko_rigid,
+            fixed_end_udl_3d_rigid,
+            local_stiffness_3d_timoshenko,
+        )
+        k_loc, _ai3, _aj3, _l03, _phiy3, _phiz3 = local_stiffness_3d_timoshenko(
+            E, G, A, Iy, Iz, J, L, use_timoshenko=_use_t3, rigid_i_m=_ri3, rigid_j_m=_rj3
+        )
+    else:
+        k_loc = _local_stiffness_3d(E, G, A, Iy, Iz, J, L)
+        _ai3, _aj3, _l03, _phiy3 = 0.0, 0.0, L, 0.0
+    # _local_stiffness_3d_for_member(marker)
     T = _transformation_3d(R)
 
     c_u, c_p = (sf_model.get("combo_member_loads") or {}).get(combo_code, ({}, {}))
     w_down = float(c_u.get(m.id, 0.0))
     pts = list(c_p.get(m.id, []))
 
-    f_fix = _fixed_end_udl_local_3d(w_down, L)
+    if _ai3 > 1e-9 or _aj3 > 1e-9:
+        f_fix = fixed_end_udl_3d_rigid(w_down, L, _ai3, _aj3)
+    else:
+        f_fix = _fixed_end_udl_local_3d(w_down, L)
     for a_m, p_down in pts:
-        f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
+        if _use_t3 or _ai3 > 1e-9 or _aj3 > 1e-9:
+            f_fix = f_fix + fixed_end_point_3d_timoshenko_rigid(float(p_down), float(a_m), L, _ai3, _aj3, phi_y=_phiy3)
+        else:
+            f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
 
     ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
     uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
@@ -248,7 +269,7 @@ def build_3d_beam_hand_check(sf_model: Dict[str, Any], beam_id: str, combo_code:
     vz_j_hand = -float(f_loc[8])
     m_left_hand = float(f_loc[4])
     m_right_hand = -float(f_loc[10])
-    t_hand = float(abs(G * J / L * (u_loc[9] - u_loc[3])))
+    t_hand = float(abs(k_loc[3, 3] * (u_loc[9] - u_loc[3])))
 
     m_half = m_left_hand + vz_i_hand * (0.5 * L) - 0.5 * w_down * (0.5 * L) ** 2
     for a_m, p_down in pts:
@@ -339,7 +360,17 @@ def build_3d_column_hand_check(sf_model: Dict[str, Any], col_id: str, combo_code
     A, Iy, Iz, J = m.section_properties()
     E = m.E_kN_m2
     G = m.G_kN_m2
-    k_loc = _local_stiffness_3d(E, G, A, Iy, Iz, J, L)
+    _use_ct3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+    _cri3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+    _crj3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+    if _use_ct3 or _cri3 > 1e-9 or _crj3 > 1e-9:
+        from core.analysis.advanced_fem_mechanics import local_stiffness_3d_timoshenko
+        k_loc, _, _, _, _, _ = local_stiffness_3d_timoshenko(
+            E, G, A, Iy, Iz, J, L, use_timoshenko=_use_ct3, rigid_i_m=_cri3, rigid_j_m=_crj3
+        )
+    else:
+        k_loc = _local_stiffness_3d(E, G, A, Iy, Iz, J, L)
+    # _col_tim3_marker
     T = _transformation_3d(R)
 
     ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
@@ -448,15 +479,40 @@ def build_3d_joint_equilibrium_check(sf_model: Dict[str, Any], combo_code: str) 
         ni, nj = nmap[m.node_i], nmap[m.node_j]
         L, R = _local_axes_3d(ni, nj)
         A, Iy, Iz, J = m.section_properties()
-        k_loc = _local_stiffness_3d(m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L)
+        _ut_j3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+        _ri_j3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        _rj_j3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        if _ut_j3 or _ri_j3 > 1e-9 or _rj_j3 > 1e-9:
+            from core.analysis.advanced_fem_mechanics import (
+                fixed_end_point_3d_timoshenko_rigid,
+                fixed_end_udl_3d_rigid,
+                local_stiffness_3d_timoshenko,
+            )
+
+            k_loc, _ai_j3, _aj_j3, _, _phiy_j3, _ = local_stiffness_3d_timoshenko(
+                m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L, use_timoshenko=_ut_j3, rigid_i_m=_ri_j3, rigid_j_m=_rj_j3
+            )
+        else:
+            k_loc = _local_stiffness_3d(m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L)
+            _ai_j3, _aj_j3, _phiy_j3 = 0.0, 0.0, 0.0
+        # _jnt_tim3_marker
         T = _transformation_3d(R)
 
         f_fix = np.zeros(12, dtype=float)
         if m.member_type == "beam":
             w_down = float(c_u.get(m.id, 0.0))
-            f_fix = _fixed_end_udl_local_3d(w_down, L)
+            f_fix = (
+                fixed_end_udl_3d_rigid(w_down, L, _ai_j3, _aj_j3)
+                if (_ai_j3 > 1e-9 or _aj_j3 > 1e-9)
+                else _fixed_end_udl_local_3d(w_down, L)
+            )
             for a_m, p_down in c_p.get(m.id, []):
-                f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
+                if _ut_j3 or _ai_j3 > 1e-9 or _aj_j3 > 1e-9:
+                    f_fix = f_fix + fixed_end_point_3d_timoshenko_rigid(
+                        float(p_down), float(a_m), L, _ai_j3, _aj_j3, phi_y=_phiy_j3
+                    )
+                else:
+                    f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
 
         ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
         uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
@@ -705,6 +761,18 @@ def build_space_frame_calc_memo(
                 + rf"($\Delta F_x = {j_hc['diaph_transfer_Fx_kN']:+.2f}$ kN, $\Delta F_y = {j_hc['diaph_transfer_Fy_kN']:+.2f}$ kN) "
                 + "là lực tương tác truyền qua bản sàn cứng sang các trục khung khác trong cùng tầng (tổng cân bằng toàn tầng bằng 0, đúng nguyên lý Master-Slave của ETABS)."
             )
+
+    from core.analysis.advanced_and_seismic_guides import (
+        build_advanced_mechanics_memo_section,
+        build_seismic_calc_memo_section,
+    )
+
+    _eq_memo_3d = build_seismic_calc_memo_section(info, full_building=res3d, mode="3D")
+    if _eq_memo_3d:
+        lines.append(_eq_memo_3d)
+    _adv_memo_3d = build_advanced_mechanics_memo_section(info, full_building=res3d, mode="3D")
+    if _adv_memo_3d:
+        lines.append(_adv_memo_3d)
 
     return "\n".join(lines)
 

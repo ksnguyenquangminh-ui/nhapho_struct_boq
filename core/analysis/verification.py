@@ -406,7 +406,23 @@ def verify_joint_equilibrium(bundle, combo_code: str = "ULS-1") -> List[JointEqu
         if L <= 1e-9:
             continue
         c, s = dx / L, dy / L
-        k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
+        _use_tim = bool(getattr(m, "use_timoshenko", False))
+        _ri = float(getattr(m, "rigid_i_m", 0.0) or 0.0)
+        _rj = float(getattr(m, "rigid_j_m", 0.0) or 0.0)
+        if _use_tim or _ri > 1e-9 or _rj > 1e-9:
+            from core.analysis.advanced_fem_mechanics import (
+                fixed_end_point_2d_timoshenko_rigid,
+                fixed_end_udl_2d_rigid,
+                local_stiffness_2d_timoshenko,
+            )
+            _g_kN_m2 = m.E_kN_m2 / (2.0 * (1.0 + float(getattr(m, "nu", 0.20) or 0.20)))
+            k_loc, _ai_eff, _aj_eff, _, _phi_eff = local_stiffness_2d_timoshenko(
+                m.E_kN_m2, _g_kN_m2, m.area_m2, m.inertia_m4, L,
+                use_timoshenko=_use_tim, rigid_i_m=_ri, rigid_j_m=_rj,
+            )
+        else:
+            k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
+            _ai_eff, _aj_eff, _phi_eff = 0.0, 0.0, 0.0
         T = _transformation_matrix(c, s)
 
         ui = sol.displacements[m.node_i]
@@ -414,13 +430,22 @@ def verify_joint_equilibrium(bundle, combo_code: str = "ULS-1") -> List[JointEqu
         u_e = np.array([ui[0], ui[1], ui[2], uj[0], uj[1], uj[2]], dtype=float)
 
         w_down = float(udls.get(m.id, 0.0))
-        f_fix_loc = _fixed_end_forces_local(w_down * c, -w_down * s, L)
+        if _ai_eff > 1e-9 or _aj_eff > 1e-9:
+            f_fix_loc = fixed_end_udl_2d_rigid(w_down * c, -w_down * s, L, _ai_eff, _aj_eff)
+        else:
+            f_fix_loc = _fixed_end_forces_local(w_down * c, -w_down * s, L)
         for a_m, p_down in point_loads.get(m.id, []):
             if abs(p_down) <= 1e-9 or not (0.0 < float(a_m) < L):
                 continue
-            f_fix_loc = f_fix_loc + _fixed_end_forces_point_local(
-                float(p_down) * c, -float(p_down) * s, float(a_m), L
-            )
+            if _use_tim or _ai_eff > 1e-9 or _aj_eff > 1e-9:
+                f_fix_loc = f_fix_loc + fixed_end_point_2d_timoshenko_rigid(
+                    float(p_down) * c, -float(p_down) * s, float(a_m), L,
+                    _ai_eff, _aj_eff, phi=_phi_eff,
+                )
+            else:
+                f_fix_loc = f_fix_loc + _fixed_end_forces_point_local(
+                    float(p_down) * c, -float(p_down) * s, float(a_m), L
+                )
         f_glob = T.T @ (k_loc @ (T @ u_e) + f_fix_loc)
 
         accum[m.node_i][0] += float(f_glob[0])

@@ -27,7 +27,9 @@ class LintelDesignResult:
     note: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d.setdefault("kind", "lintel")
+        return d
 
 
 @dataclass
@@ -57,7 +59,9 @@ class UndergroundTankResult:
     a_crc_wall_mm: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d.setdefault("kind", "tank")
+        return d
 
 
 def design_lintel(

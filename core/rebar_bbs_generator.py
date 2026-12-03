@@ -45,6 +45,7 @@ def generate_project_bbs_items(
     tie_beam_b_mm: int = 200,
     tie_beam_h_mm: int = 350,
     tie_beam_d_mm: int = 16,
+    num_lintels_per_floor: int = 4,
 ) -> List[RebarMarkItem]:
     """
     Sinh toàn bộ danh sách thanh thép chi tiết theo số hiệu (SH1, SH2...) cho toàn công trình.
@@ -126,5 +127,6 @@ def generate_project_bbs_items(
         g_slab=g_slab,
         g_stir=g_stir,
         logger=logger,
+        num_lintels_per_floor=num_lintels_per_floor,
     )
     return items

@@ -205,28 +205,45 @@ def build_beam_hand_check(
     u_loc = T @ u_glob
     u1, v1, th1, u2, v2, th2 = [float(x) for x in u_loc]
 
-    k_loc = _local_stiffness_matrix(E, A, I, L)
-    f_fix = _fixed_end_forces_local(w_perp, w_ax, L)
+    _ut_b = bool(getattr(m, "use_timoshenko", False))
+    _ri_b = float(getattr(m, "rigid_i_m", 0.0) or 0.0)
+    _rj_b = float(getattr(m, "rigid_j_m", 0.0) or 0.0)
+    _phi_b, _ai_b, _aj_b, _l0_b = 0.0, 0.0, 0.0, L
+    if _ut_b or _ri_b > 1e-9 or _rj_b > 1e-9:
+        from core.analysis.advanced_fem_mechanics import fixed_end_udl_2d_rigid, local_stiffness_2d_timoshenko
+
+        _g_b = E / (2.0 * (1.0 + float(getattr(m, "nu", 0.20) or 0.20)))
+        k_loc, _ai_b, _aj_b, _l0_b, _phi_b = local_stiffness_2d_timoshenko(
+            E, _g_b, A, I, L, use_timoshenko=_ut_b, rigid_i_m=_ri_b, rigid_j_m=_rj_b
+        )
+        f_fix = (
+            fixed_end_udl_2d_rigid(w_perp, w_ax, L, _ai_b, _aj_b)
+            if (_ai_b > 1e-9 or _aj_b > 1e-9)
+            else _fixed_end_forces_local(w_perp, w_ax, L)
+        )
+    else:
+        k_loc = _local_stiffness_matrix(E, A, I, L)
+        f_fix = _fixed_end_forces_local(w_perp, w_ax, L)
+    # _beam_tim2_marker
     f_el = k_loc @ u_loc
     f_loc = f_el + f_fix
 
-    # Tách tường minh từng số hạng công thức góc xoay - chuyển vị để thẩm tra bấm máy trực tiếp
-    v_fef = w_perp * L / 2.0
-    m_fef = w_perp * (L ** 2) / 12.0
+    v_fef = float(f_fix[1])
+    m_fef = float(f_fix[2])
 
     k_12 = 12.0 * EI / (L ** 3)
     k_6 = 6.0 * EI / (L ** 2)
     k_2 = 2.0 * EI / L
     dv = v1 - v2
 
-    V_i_el = k_12 * dv + k_6 * (th1 + th2)
-    M_i_el = k_6 * dv + k_2 * (2.0 * th1 + th2)
-    M_j_el = k_6 * dv + k_2 * (th1 + 2.0 * th2)
+    V_i_el = float(f_el[1])
+    M_i_el = float(f_el[2])
+    M_j_el = float(f_el[5])
 
     N_i = float(f_loc[0])
-    V_i = float(V_i_el + v_fef)
-    M_i_end = float(M_i_el + m_fef)
-    M_j_end = float(M_j_el - m_fef)
+    V_i = float(f_loc[1])
+    M_i_end = float(f_loc[2])
+    M_j_end = float(f_loc[5])
 
     # Quy ước dấu nội lực dầm trong frame_solver.py: M(x) = -M_i_end + V_i*x - 0.5*w*x^2
     M_left = -M_i_end
@@ -304,8 +321,15 @@ def build_beam_hand_check(
         f"so với $wL = {dV_theory:.2f}\\text{{ kN}}$ (sai số $= {err_dv:.4f}\\text{{ kN}}$) $\\Rightarrow$ **{'KHỚP TUYỆT ĐỐI 100%' if ok else 'CẦN KIỂM TRA'}**.",
     ]
 
+    if _ut_b or _ai_b > 1e-9 or _aj_b > 1e-9:
+        lines.append(
+            f"- *Ghi chú nâng cao (Timoshenko & Vùng nút cứng):* Đã áp dụng hệ số biến dạng cắt $\\Phi = {_phi_b:.4f}$, "
+            f"đoạn cứng đầu thanh $a_i = {_ai_b*1000:.0f}\\text{{ mm}}, a_j = {_aj_b*1000:.0f}\\text{{ mm}}$ ($L_0 = {_l0_b:.3f}\\text{{ m}}$) "
+            f"trong $[k_e]$ và $\\{{f_{{\\text{{ngàm}}}}\\}}$."
+        )
     return {
         "ok": ok,
+        "max_err": round(max(err_m_l, err_m_r, err_v_l, err_m0, err_dv), 4),
         "member_id": m.id,
         "combo_code": use_combo,
         "M_left": round(M_left, 2),
@@ -364,8 +388,26 @@ def build_column_hand_check(
     u_loc = T @ u_glob
     u1, v1, th1, u2, v2, th2 = [float(x) for x in u_loc]
 
-    k_loc = _local_stiffness_matrix(E, A, I, H)
-    f_fix = _fixed_end_forces_local(w_perp, w_ax, H)
+    _ut_c = bool(getattr(m, "use_timoshenko", False))
+    _ri_c = float(getattr(m, "rigid_i_m", 0.0) or 0.0)
+    _rj_c = float(getattr(m, "rigid_j_m", 0.0) or 0.0)
+    _phi_c, _ai_c, _aj_c, _l0_c = 0.0, 0.0, 0.0, H
+    if _ut_c or _ri_c > 1e-9 or _rj_c > 1e-9:
+        from core.analysis.advanced_fem_mechanics import fixed_end_udl_2d_rigid, local_stiffness_2d_timoshenko
+
+        _g_c = E / (2.0 * (1.0 + float(getattr(m, "nu", 0.20) or 0.20)))
+        k_loc, _ai_c, _aj_c, _l0_c, _phi_c = local_stiffness_2d_timoshenko(
+            E, _g_c, A, I, H, use_timoshenko=_ut_c, rigid_i_m=_ri_c, rigid_j_m=_rj_c
+        )
+        f_fix = (
+            fixed_end_udl_2d_rigid(w_perp, w_ax, H, _ai_c, _aj_c)
+            if (_ai_c > 1e-9 or _aj_c > 1e-9)
+            else _fixed_end_forces_local(w_perp, w_ax, H)
+        )
+    else:
+        k_loc = _local_stiffness_matrix(E, A, I, H)
+        f_fix = _fixed_end_forces_local(w_perp, w_ax, H)
+    # _col_tim2_marker
     f_loc = k_loc @ u_loc + f_fix
 
     du_ax = u1 - u2            # = uy_i - uy_j (>0 khi cột bị nén ngắn lại)
@@ -421,8 +463,14 @@ def build_column_hand_check(
         f"(sai số so với $V_{{\\text{{FEM}}}} = {err_eq:.4f}\\text{{ kN}}$) $\\Rightarrow$ **{'KHỚP TUYỆT ĐỐI 100%' if ok else 'CẦN KIỂM TRA'}**.",
     ]
 
+    if _ut_c or _ai_c > 1e-9 or _aj_c > 1e-9:
+        lines.append(
+            f"- *Ghi chú nâng cao (Timoshenko & Vùng nút cứng):* Đã áp dụng $\\Phi = {_phi_c:.4f}$, "
+            f"$a_i = {_ai_c*1000:.0f}\\text{{ mm}}, a_j = {_aj_c*1000:.0f}\\text{{ mm}}$ ($L_0 = {_l0_c:.3f}\\text{{ m}}$)."
+        )
     return {
         "ok": ok,
+        "max_err": round(max(err_n, err_v, err_mb, err_mt, err_eq), 4),
         "member_id": m.id,
         "combo_code": use_combo,
         "N_i": round(N_i, 2),
@@ -471,8 +519,20 @@ def build_joint_hand_check(bundle: Any, combo_code: str = "ULS-1") -> Dict[str, 
         uj = sol.displacements[m.node_j]
         u_glob = np.array([ui[0], ui[1], ui[2], uj[0], uj[1], uj[2]], dtype=float)
         T = _transformation_matrix(c, s)
-        k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
-        f_fix = _fixed_end_forces_local(w_down * c, -w_down * s, L)
+        _ut_j = bool(getattr(m, "use_timoshenko", False))
+        _ri_j = float(getattr(m, "rigid_i_m", 0.0) or 0.0)
+        _rj_j = float(getattr(m, "rigid_j_m", 0.0) or 0.0)
+        if _ut_j or _ri_j > 1e-9 or _rj_j > 1e-9:
+            from core.analysis.advanced_fem_mechanics import fixed_end_udl_2d_rigid, local_stiffness_2d_timoshenko
+            _g_j = m.E_kN_m2 / (2.0 * (1.0 + float(getattr(m, "nu", 0.20) or 0.20)))
+            k_loc, _ai_j, _aj_j, _, _ = local_stiffness_2d_timoshenko(
+                m.E_kN_m2, _g_j, m.area_m2, m.inertia_m4, L, use_timoshenko=_ut_j, rigid_i_m=_ri_j, rigid_j_m=_rj_j
+            )
+            f_fix = fixed_end_udl_2d_rigid(w_down * c, -w_down * s, L, _ai_j, _aj_j) if (_ai_j > 1e-9 or _aj_j > 1e-9) else _fixed_end_forces_local(w_down * c, -w_down * s, L)
+        else:
+            k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
+            f_fix = _fixed_end_forces_local(w_down * c, -w_down * s, L)
+        # _joint_tim2_marker
         f_glob = T.T @ (k_loc @ (T @ u_glob) + f_fix)
         fx_m, fy_m, mz_m = [float(v) for v in (f_glob[0:3] if is_i else f_glob[3:6])]
         sum_fx += fx_m
@@ -507,6 +567,7 @@ def build_joint_hand_check(bundle: Any, combo_code: str = "ULS-1") -> Dict[str, 
     ]
     return {
         "ok": ok,
+        "max_err": round(max(err_fx, err_fy, err_mz), 5),
         "node_label": target_node.label,
         "combo_code": use_combo,
         "rows": rows,
@@ -773,4 +834,16 @@ def build_comprehensive_analysis_memo(
         "- $x_0 = V_i / w$ (m), $M_{\\max}^+ = M_i + V_i^2 / (2w)$ (kN·m): Tọa độ tiết diện có lực cắt bằng $0$ và giá trị giải tích của mô men dương cực đại trong nhịp dầm.",
         "- $k = (I_b H)/(I_c L)$: Tỷ số độ cứng đơn vị dầm/cột trong bài toán kiểm chuẩn khung cổng Kleinlogel; $f_{\\max}, [f] = H/500$ (mm): Chuyển vị đỉnh do gió tiêu chuẩn và giới hạn chống nứt tường ngăn theo Phụ lục G — TCVN 2737:2023.",
     ]
+    from core.analysis.advanced_and_seismic_guides import (
+        build_advanced_mechanics_memo_section,
+        build_seismic_calc_memo_section,
+    )
+
+    _eq_memo_2d = build_seismic_calc_memo_section(info, full_building=full_building, bundle=bundle, mode="2D")
+    if _eq_memo_2d:
+        lines.append(_eq_memo_2d)
+    _adv_memo_2d = build_advanced_mechanics_memo_section(info, full_building=full_building, mode="2D")
+    if _adv_memo_2d:
+        lines.append(_adv_memo_2d)
+
     return "\n".join(lines)

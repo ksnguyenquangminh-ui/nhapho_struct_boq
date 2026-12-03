@@ -7,6 +7,7 @@ from typing import Any, Tuple
 import pandas as pd
 import streamlit as st
 
+from core.analysis.advanced_and_seismic_guides import ADVANCED_MECHANICS_GUIDES
 from core.analysis.advanced_fem_mechanics import build_timoshenko_rigid_zone_memo
 from models.project_model import ProjectInfo
 from ui.ui_helpers import render_zone_header
@@ -125,6 +126,24 @@ def render_advanced_mechanics_toggles(
                     "• Gió ULS: $K_{\\text{lật}} \\ge 1.50$, $K_{\\text{trượt}} \\ge 1.30$\n"
                     "• Động đất: $K_{\\text{lật}} \\ge 1.25$, $K_{\\text{trượt}} \\ge 1.15$"
                 )
+
+        with st.expander(
+            "📖 Hướng dẫn chi tiết 3 bài toán nâng cao (Thông số là gì • Ảnh hưởng kết cấu • Khi nào NÊN bật / Bỏ qua • Cấu tạo đặc biệt TCVN)",
+            expanded=False,
+        ):
+            gt1, gt2, gt3 = st.tabs(
+                [
+                    "1️⃣ Biến dạng cắt Timoshenko & Vùng nút cứng",
+                    "2️⃣ Phổ phản ứng đa Mode RSA – CQC / SRSS",
+                    "3️⃣ Ổn định Chống lật & Chống trượt tổng thể",
+                ]
+            )
+            with gt1:
+                st.markdown(ADVANCED_MECHANICS_GUIDES["timoshenko_rigid_zones"])
+            with gt2:
+                st.markdown(ADVANCED_MECHANICS_GUIDES["rsa_cqc"])
+            with gt3:
+                st.markdown(ADVANCED_MECHANICS_GUIDES["global_stability"])
 
     return bool(en_tim), round(rz_fac, 2), bool(en_rsa and include_seismic), rsa_rule, round(rsa_zeta, 3), bool(en_stab)
 

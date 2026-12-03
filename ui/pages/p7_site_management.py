@@ -308,6 +308,16 @@ def _render_entry_mode_gate(info: ProjectInfo, ver: int) -> bool:
     if sm.mode == "standalone":
         return True
 
+    _has_saved_site_data = bool(
+        sm.diary_entries or sm.acceptance_records or sm.concrete_samples or sm.addenda
+    )
+    if sm.mode == "linked" and _has_saved_site_data:
+        st.info(
+            "📂 **Đã mở lại dữ liệu Quản Lý & Nghiệm Thu đã lưu từ file dự án (chế độ đồng bộ 6 bước).** "
+            "Nếu muốn cập nhật lại bảng đối chiếu BOQ mới nhất, hãy chạy lại Bước 3–5 rồi quay lại đây."
+        )
+        return True
+
     render_zone_header(
         "🧭 Chọn phương thức khởi tạo Quản Lý & Nghiệm Thu Công trình",
         "input",

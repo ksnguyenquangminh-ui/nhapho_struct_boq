@@ -21,6 +21,7 @@ def _append_superstructure_and_aux_bbs_items(
     g_slab: str,
     g_stir: str,
     logger: logging.Logger,
+    num_lintels_per_floor: int = 4,
 ) -> None:
     """Sinh các số hiệu thép cho Phần 3–6 (Cột, Dầm, Bản sàn, Sàn Tầng 1, Cầu thang & Cấu kiện phụ)."""
     # ==========================================================================
@@ -598,10 +599,11 @@ def _append_superstructure_and_aux_bbs_items(
             n_lb, d_lb = _extract_n_diam(str(aux.get("bot_rebar", "")), 2, 12)
             n_lt, d_lt = _extract_n_diam(str(aux.get("top_rebar", "")), 2, 10)
             sd_l, sp_l, _ = parse_stirrup_label(str(aux.get("stirrup", "")), 6, 150, 150)
-            n_lin_bbs = max(1, info.num_stories - 1) * 4
-            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép dưới lanh tô ({n_lb}Ø{d_lb})", d_lb, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lb, n_lin_bbs, "🤖 Mặc định", g_main)
-            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép trên lanh tô ({n_lt}Ø{d_lt})", d_lt, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lt, n_lin_bbs, "🤖 Mặc định", g_main)
-            _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép đai lanh tô (Ø{sd_l}a{sp_l})", sd_l, "STIRRUP_135", {"a": max(80, lt_b - 40), "b": max(80, lt_h - 40)}, int(math.ceil(lt_L / max(80, sp_l))) + 1, n_lin_bbs, "🤖 Mặc định", g_stir)
+            n_lin_bbs = max(1, info.num_stories - 1) * max(0, int(num_lintels_per_floor))
+            if n_lin_bbs > 0:
+                _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép dưới lanh tô ({n_lb}Ø{d_lb})", d_lb, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lb, n_lin_bbs, "🤖 Mặc định", g_main)
+                _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép trên lanh tô ({n_lt}Ø{d_lt})", d_lt, "U_HOOK_2", {"a": lt_L, "b": 100, "c": 100}, n_lt, n_lin_bbs, "🤖 Mặc định", g_main)
+                _add("Cấu kiện phụ", f"Lanh tô {lt_id} ({lt_b}×{lt_h})", f"Thép đai lanh tô (Ø{sd_l}a{sp_l})", sd_l, "STIRRUP_135", {"a": max(80, lt_b - 40), "b": max(80, lt_h - 40)}, int(math.ceil(lt_L / max(80, sp_l))) + 1, n_lin_bbs, "🤖 Mặc định", g_stir)
         elif kind == "tank":
             tk_name = str(aux.get("tank_type", "Bể ngầm BTCT"))
             tL = int(round(float(aux.get("inner_L_m", 2.6) or 2.6) * 1000))
