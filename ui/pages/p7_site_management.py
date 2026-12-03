@@ -27,6 +27,7 @@ from core.workflow_state import is_node_confirmed
 from exporters.site_docs_exporter import (
     export_acceptance_dossier_word_bytes,
     export_comparison_analytics_word_bytes,
+    export_construction_contract_word_bytes,
     export_contract_payment_word_bytes,
     export_quotation_word_bytes,
     export_site_diary_word_bytes,
@@ -537,7 +538,7 @@ def render() -> None:
         render_zone_header(
             "📦 Xuất Trọn Bộ Hồ sơ Báo giá, Nhật ký, Nghiệm thu, Hợp đồng & Báo cáo Phân tích So sánh",
             "auto",
-            "Đầy đủ 5 định dạng Word (.docx) in ký đóng dấu và Excel (.xlsx) 10 sheet đối soát kế toán công trường — kèm gói tải ZIP 1 chạm.",
+            "Đầy đủ 6 định dạng Word (.docx — gồm Hợp đồng Thi công chuẩn TCVN) và Excel (.xlsx) 10 sheet đối soát kế toán công trường — kèm gói tải ZIP 7 hồ sơ.",
         )
         slug = _slugify(pf["project_name"])
         stamp = datetime.now().strftime("%Y%m%d")
@@ -547,6 +548,7 @@ def render() -> None:
         ).hexdigest()
         _cached_exp = st.session_state.get("_p7_export_cache_bundle")
         if st.session_state.get("_p7_export_cache_sig") != _exp_sig or not isinstance(_cached_exp, dict):
+            _b_contract = export_construction_contract_word_bytes(info, boq_report=eff_boq)
             _b_quote = export_quotation_word_bytes(info, boq_report=eff_boq)
             _b_diary = export_site_diary_word_bytes(info, boq_report=eff_boq)
             _b_acc = export_acceptance_dossier_word_bytes(info, boq_report=eff_boq)
@@ -557,9 +559,10 @@ def render() -> None:
                 info,
                 boq_report=eff_boq,
                 slug=slug,
-                prebuilt={"quote": _b_quote, "diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "ana": _b_ana, "xlsx": _b_xlsx},
+                prebuilt={"contract_doc": _b_contract, "quote": _b_quote, "diary": _b_diary, "acc": _b_acc, "ct": _b_ct, "ana": _b_ana, "xlsx": _b_xlsx},
             )
             _cached_exp = {
+                "contract_doc": _b_contract,
                 "quote": _b_quote,
                 "diary": _b_diary,
                 "acc": _b_acc,
@@ -571,6 +574,16 @@ def render() -> None:
             st.session_state["_p7_export_cache_sig"] = _exp_sig
             st.session_state["_p7_export_cache_bundle"] = _cached_exp
 
+        st.download_button(
+            "📄 Tải Hợp đồng Thi công Xây dựng Nhà phố chuẩn TCVN (.docx — 14 Điều khoản + Phụ lục 01)",
+            data=_cached_exp["contract_doc"],
+            file_name=f"HopDongThiCong_NhaPho_ChuanTCVN_{slug}_{stamp}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            width="stretch",
+            type="primary",
+            key=f"p7_dl_contract_doc_{ver}",
+            help="Tải Hợp đồng Thi công Xây dựng Nhà phố chuẩn NĐ 37/2015, NĐ 50/2021, TT 02/2023 & hệ thống TCVN (5574, 4453, 9361, 9394, 4085, 9377, QCVN 18) sẵn sàng in ký đóng dấu.",
+        )
         d1, d2 = st.columns(2, gap="medium")
         with d1:
             st.download_button(
@@ -633,7 +646,7 @@ def render() -> None:
 
         st.divider()
         st.download_button(
-            "📦 TẢI TRỌN BỘ 6 HỒ SƠ QUẢN LÝ & NGHIỆM THU (Báo giá + Nhật ký + Nghiệm thu + Hợp đồng + Phân tích + Excel .zip)",
+            "📦 TẢI TRỌN BỘ 7 HỒ SƠ QUẢN LÝ & NGHIỆM THU (Hợp đồng TCVN + Báo giá + Nhật ký + Nghiệm thu + QLHĐ + Phân tích + Excel .zip)",
             data=_cached_exp["zip"],
             file_name=f"BoHoSoQuanLyNghiemThu_{slug}_{stamp}.zip",
             mime="application/zip",

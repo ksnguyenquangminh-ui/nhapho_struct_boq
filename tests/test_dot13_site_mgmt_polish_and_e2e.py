@@ -93,7 +93,7 @@ def test_dot13_vn_date_format_phuluc_vib_and_zip_prebuilt_reuse():
         info, slug="Dot13", prebuilt={"diary": b_diary, "acc": b_acc, "ct": b_ct, "xlsx": b_xlsx}
     )
     with zipfile.ZipFile(io.BytesIO(b_zip), "r") as zf:
-        assert len(zf.namelist()) == 6
+        assert len(zf.namelist()) == 7
 
 
 def test_dot13_e2e_apptest_site_management_gate_and_4_tabs():

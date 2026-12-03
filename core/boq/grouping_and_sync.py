@@ -17,7 +17,7 @@ from config.rebar_catalog import REBAR_CATALOG
 from core.boq import BOQSettings
 from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
 from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
-from core.rebar_bbs_cutting import RebarMarkItem, get_rebar_unit_weight, optimize_rebar_cutting
+from core.rebar_bbs_cutting import COILED_MAX_DIAMETER_MM, RebarMarkItem, get_rebar_unit_weight, optimize_rebar_cutting
 from core.rebar_bbs_generator import generate_project_bbs_items
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
@@ -512,57 +512,121 @@ def _apply_cutting_to_boq_report(
     cut_res: Dict[str, Any],
     grouping_mode: str,
     results_target: ProjectResults,
+    info: Optional[ProjectInfo] = None,
 ) -> Dict[str, Any]:
-    """Đồng bộ 100% bảng cốt thép trong BOQReport & ProjectResults.boq_summary theo đúng kết quả BBS/Cắt đã chọn."""
+    """Đồng bộ 100% KPI, bảng đường kính, bảng chi tiết rebar_items, bảng theo tầng story_summary_table & boq_summary."""
     tots = cut_res["totals"]
     old_gross_kg = float(report.kpi.get("total_rebar_gross_kg", 0.0) or 0.0)
-    new_net_kg = float(tots["design_kg"])
-    new_gross_kg = float(tots["purchase_kg"])
+    new_net_kg = round(float(tots["design_kg"]), 1)
+    new_gross_kg = round(float(tots["purchase_kg"]), 1)
+
+    stir_grade = info.materials.stirrup_rebar_grade if info is not None else "CB240-T"
+    slab_grade = info.materials.slab_rebar_grade if info is not None else "CB300-V"
+    main_grade = info.materials.main_rebar_grade if info is not None else "CB400-V"
 
     new_diam_table: List[Dict[str, Any]] = []
     new_rebar_by_diam: Dict[str, float] = {}
     for r in cut_res.get("summary_rows") or []:
         lbl = str(r["Đường kính"])
         d_mm = int(lbl.replace("Ø", ""))
+        des_kg = round(float(r.get("KL thiết kế (kg)", r["KL cần mua (kg)"])), 1)
         pur_kg = round(float(r["KL cần mua (kg)"]), 1)
-        new_rebar_by_diam[lbl] = pur_kg
-        uw = REBAR_CATALOG[d_mm].weight_kg_per_m if d_mm in REBAR_CATALOG else get_rebar_unit_weight(d_mm)
-        tot_m = round(pur_kg / max(uw, 1e-6), 1)
+        des_len = round(float(r.get("Tổng dài TK (m)", 0.0)), 1)
         n_bars = int(r["Số cây 11.7m cần mua"])
-        order_str = f"{n_bars} cây (11.7m)" if n_bars > 0 else "Thép cuộn"
+        uw = REBAR_CATALOG[d_mm].weight_kg_per_m if d_mm in REBAR_CATALOG else get_rebar_unit_weight(d_mm)
+        if d_mm <= COILED_MAX_DIAMETER_MM:
+            kind_lbl = f"Thép cuộn ({stir_grade})"
+            order_str = f"{pur_kg:,.1f} kg (cuộn)"
+        else:
+            grade_lbl = slab_grade if d_mm <= 10 else main_grade
+            kind_lbl = f"Thép cây 11.7m ({grade_lbl})"
+            order_str = f"{n_bars:,} cây 11.7m"
         pct = round(pur_kg / max(new_gross_kg, 1e-6) * 100.0, 1)
+        new_rebar_by_diam[lbl] = pur_kg
         new_diam_table.append(
             {
                 "Đường kính": lbl,
-                "Loại thép": r["Quy cách"],
+                "Loại thép": kind_lbl,
                 "Trọng lượng riêng (kg/m)": uw,
-                "Tổng chiều dài (m)": tot_m,
+                "Tổng chiều dài (m)": des_len,
                 "Quy đổi đặt hàng": order_str,
+                "Khối lượng tịnh (kg)": des_kg,
                 "Khối lượng tổng (kg)": pur_kg,
                 "Tỷ trọng (%)": pct,
             }
         )
 
+    # Bù sai số làm tròn 0.1 kg vào đường kính lớn nhất để sum(rebar_diameter_table) == new_gross_kg
+    if new_diam_table:
+        cur_d_sum = round(sum(float(x["Khối lượng tổng (kg)"]) for x in new_diam_table), 1)
+        diff_d = round(new_gross_kg - cur_d_sum, 1)
+        if abs(diff_d) >= 0.1:
+            big_d = max(new_diam_table, key=lambda x: float(x["Khối lượng tổng (kg)"]))
+            big_d["Khối lượng tổng (kg)"] = round(max(0.0, float(big_d["Khối lượng tổng (kg)"]) + diff_d), 1)
+            new_rebar_by_diam[big_d["Đường kính"]] = big_d["Khối lượng tổng (kg)"]
+
     report.rebar_by_diameter_kg = new_rebar_by_diam
     report.rebar_diameter_table = new_diam_table
-    # Alias cho Quản Lý & Nghiệm Thu đối chiếu trực tiếp theo đường kính
     setattr(report, "rebar_by_diameter_gross", dict(new_rebar_by_diam))
+
+    # Đồng bộ bảng chi tiết cấu kiện (report.rebar_items) khớp 100% tổng KL đặt mua BBS 11.7m
+    if report.rebar_items:
+        old_sum_net = sum(float(it.net_qty or 0.0) for it in report.rebar_items)
+        old_sum_gross = sum(float(it.gross_qty or 0.0) for it in report.rebar_items)
+        if old_sum_net > 1e-3 and old_sum_gross > 1e-3:
+            sc_net = new_net_kg / old_sum_net
+            sc_gross = new_gross_kg / old_sum_gross
+            for it in report.rebar_items:
+                it.net_qty = round(float(it.net_qty or 0.0) * sc_net, 1)
+                it.gross_qty = round(float(it.gross_qty or 0.0) * sc_gross, 1)
+                it.waste_pct = round(((it.gross_qty / max(it.net_qty, 1e-6)) - 1.0) * 100.0, 2)
+        cur_g_sum = round(sum(float(it.gross_qty or 0.0) for it in report.rebar_items), 1)
+        diff_g = round(new_gross_kg - cur_g_sum, 1)
+        if abs(diff_g) >= 0.1:
+            biggest = max(report.rebar_items, key=lambda x: float(x.gross_qty or 0.0))
+            biggest.gross_qty = round(max(0.0, float(biggest.gross_qty or 0.0) + diff_g), 1)
+            biggest.waste_pct = round(((biggest.gross_qty / max(biggest.net_qty, 1e-6)) - 1.0) * 100.0, 2)
+
+    # Tổng hợp lại cột Cốt thép theo tầng trực tiếp từ report.rebar_items (lệch = 0.0 kg so với KPI)
+    if report.story_summary_table and report.rebar_items:
+        rebar_by_lvl: Dict[str, float] = {}
+        for it in report.rebar_items:
+            rebar_by_lvl[it.story_name] = round(rebar_by_lvl.get(it.story_name, 0.0) + float(it.gross_qty or 0.0), 1)
+        seen_lvls = set()
+        for r in report.story_summary_table:
+            lvl_k = str(r.get("Hạng mục / Tầng", ""))
+            seen_lvls.add(lvl_k)
+            new_r_kg = round(rebar_by_lvl.get(lvl_k, 0.0), 1)
+            c_m3 = float(r.get("Bê tông (m³)", 0.0) or 0.0)
+            r["Cốt thép (kg)"] = new_r_kg
+            r["Hàm lượng thép (kg/m³ BT)"] = round(new_r_kg / c_m3, 1) if c_m3 > 1e-3 else 0.0
+        for lvl_k, val_kg in rebar_by_lvl.items():
+            if lvl_k not in seen_lvls and val_kg > 0.0:
+                report.story_summary_table.append(
+                    {
+                        "Hạng mục / Tầng": lvl_k,
+                        "Bê tông (m³)": 0.0,
+                        "Cốt thép (kg)": val_kg,
+                        "Ván khuôn (m²)": 0.0,
+                        "Hàm lượng thép (kg/m³ BT)": 0.0,
+                    }
+                )
 
     floor_m2 = max(1.0, float(report.kpi.get("total_floor_area_m2", 1.0) or 1.0))
     conc_m3 = float(report.kpi.get("total_concrete_gross_m3", 0.0) or 0.0)
-    report.kpi["total_rebar_net_kg"] = round(new_net_kg, 1)
-    report.kpi["total_rebar_gross_kg"] = round(new_gross_kg, 1)
+    report.kpi["total_rebar_net_kg"] = new_net_kg
+    report.kpi["total_rebar_gross_kg"] = new_gross_kg
     report.kpi["rebar_kg_per_m2"] = round(new_gross_kg / floor_m2, 1)
     report.kpi["rebar_kg_per_m3_conc"] = round(new_gross_kg / conc_m3, 1) if conc_m3 > 0 else 0.0
     report.kpi["grouping_mode"] = grouping_mode
     report.kpi["grouping_label"] = GROUPING_MODE_LABELS.get(grouping_mode, grouping_mode)
 
-    results_target.boq_summary.total_rebar_kg = round(new_gross_kg, 1)
+    results_target.boq_summary.total_rebar_kg = new_gross_kg
     results_target.boq_summary.rebar_by_diameter_kg = dict(new_rebar_by_diam)
     results_target.boq_summary.grouping_mode = grouping_mode
     results_target.boq_summary.grouping_label = GROUPING_MODE_LABELS.get(grouping_mode, grouping_mode)
-    results_target.boq_summary.rebar_design_kg = round(new_net_kg, 1)
-    results_target.boq_summary.rebar_purchase_kg = round(new_gross_kg, 1)
+    results_target.boq_summary.rebar_design_kg = new_net_kg
+    results_target.boq_summary.rebar_purchase_kg = new_gross_kg
     results_target.boq_summary.rebar_waste_pct = round(float(tots["overall_waste_pct"]), 2)
     results_target.boq_summary.sync_bbs_rebar = True
 
@@ -572,8 +636,8 @@ def _apply_cutting_to_boq_report(
         "grouping_label": GROUPING_MODE_LABELS.get(grouping_mode, grouping_mode),
         "n_marks": len(bbs_items),
         "old_boq_gross_kg": round(old_gross_kg, 1),
-        "new_bbs_net_kg": round(new_net_kg, 1),
-        "new_bbs_purchase_kg": round(new_gross_kg, 1),
+        "new_bbs_net_kg": new_net_kg,
+        "new_bbs_purchase_kg": new_gross_kg,
         "overall_waste_pct": round(float(tots["overall_waste_pct"]), 2),
         "reusable_kg": round(float(tots["reusable_kg"]), 1),
         "scrap_kg": round(float(tots["scrap_kg"]), 1),
@@ -613,7 +677,7 @@ def build_synchronized_boq_bundle(
     )
 
     if sync_bbs_rebar and bbs_items:
-        sync_info = _apply_cutting_to_boq_report(report, bbs_items, cut_res, mode, results)
+        sync_info = _apply_cutting_to_boq_report(report, bbs_items, cut_res, mode, results, info=info)
     else:
         setattr(report, "rebar_by_diameter_gross", dict(report.rebar_by_diameter_kg))
         report.kpi["grouping_mode"] = mode

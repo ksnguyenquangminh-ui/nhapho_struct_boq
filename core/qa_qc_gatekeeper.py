@@ -454,8 +454,10 @@ def evaluate_project_qa_qc(
             from models.project_model import get_effective_tie_beam_dims
 
             _tb_b, _tb_h = get_effective_tie_beam_dims(info)
+            _tb_d = int(getattr(boq_settings, "tie_beam_rebar_diam_mm", getattr(info.soil, "tie_beam_rebar_diam_mm", 16)) or 16)
+            _n_lin = int(getattr(boq_settings, "num_lintels_per_floor", 4) or 4) if boq_settings is not None else 4
             _boq_chk = aggregate_project_boq(info, results, boq_settings) if boq_settings is not None else aggregate_project_boq(info, results)
-            _bbs_chk = generate_project_bbs_items(info, results, tie_beam_b_mm=_tb_b, tie_beam_h_mm=_tb_h, num_lintels_per_floor=int(getattr(boq_settings, 'num_lintels_per_floor', 4) if 'boq_settings' in locals() and boq_settings is not None else 4))
+            _bbs_chk = generate_project_bbs_items(info, results, tie_beam_b_mm=_tb_b, tie_beam_h_mm=_tb_h, tie_beam_d_mm=_tb_d, num_lintels_per_floor=_n_lin)
             _boq_net = float(_boq_chk.kpi.get("total_rebar_net_kg", 0.0) or 0.0)
             _bbs_net = sum(float(it.total_weight_kg) for it in _bbs_chk)
             _diff_rebar_pct = abs(_bbs_net - _boq_net) / max(_boq_net, 1.0) * 100.0

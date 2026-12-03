@@ -544,6 +544,7 @@ class SiteManagementData:
     quote_rough_factor: float = 1.0
     quote_vat_pct: float = 0.0
     quote_discount_vnd: float = 0.0
+    quote_boq_sync_signature: str = ""
     material_catalog: List[MaterialCatalogItem] = field(default_factory=list)
     worker_roster: List[WorkerProfile] = field(default_factory=list)
     subcontract_expenses: List[SubcontractExpenseEntry] = field(default_factory=list)
@@ -570,6 +571,7 @@ class SiteManagementData:
             quote_rough_factor=max(0.0, float(data.get("quote_rough_factor", 1.0) if data.get("quote_rough_factor") is not None else 1.0)),
             quote_vat_pct=max(0.0, min(20.0, float(data.get("quote_vat_pct", 0.0) or 0.0))),
             quote_discount_vnd=max(0.0, float(data.get("quote_discount_vnd", 0.0) or 0.0)),
+            quote_boq_sync_signature=str(data.get("quote_boq_sync_signature", "") or ""),
             material_catalog=[MaterialCatalogItem.from_dict(x) for x in (data.get("material_catalog") or []) if isinstance(x, dict)],
             worker_roster=[WorkerProfile.from_dict(x) for x in (data.get("worker_roster") or []) if isinstance(x, dict)],
             subcontract_expenses=[SubcontractExpenseEntry.from_dict(x) for x in (data.get("subcontract_expenses") or []) if isinstance(x, dict)],

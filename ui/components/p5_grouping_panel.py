@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from dataclasses import asdict
+
 import pandas as pd
 import streamlit as st
 
@@ -45,7 +49,29 @@ def render_grouping_compare_panel(
             st.session_state["boq_grouping_mode"] = "original"
             return "original"
 
-        cmp = compare_grouping_options(info, results, boq_settings=boq_cfg)
+        cmp_sig = hashlib.md5(
+            json.dumps(
+                {
+                    "project": info.to_dict(),
+                    "slabs": results.slab_results,
+                    "beams": results.beam_results,
+                    "columns": results.column_results,
+                    "foundations": results.foundation_results,
+                    "stairs": results.stair_results,
+                    "aux": results.aux_results,
+                    "cfg": asdict(boq_cfg),
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()
+        if st.session_state.get("_p5_grp_cmp_sig") == cmp_sig and st.session_state.get("_p5_grp_cmp_data") is not None:
+            cmp = st.session_state["_p5_grp_cmp_data"]
+        else:
+            cmp = compare_grouping_options(info, results, boq_settings=boq_cfg)
+            st.session_state["_p5_grp_cmp_sig"] = cmp_sig
+            st.session_state["_p5_grp_cmp_data"] = cmp
         rec_mode = cmp["recommended_mode"]
 
         st.success(f"🏆 **Đề xuất tối ưu tự động:** {cmp['recommended_reason']}")

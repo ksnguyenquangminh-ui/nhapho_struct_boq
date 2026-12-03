@@ -301,4 +301,4 @@ def test_dot15_acceptance_save_persistence_analytics_variance_and_6_exports():
     assert "10_PhanTich_SoSanh" in wb.sheetnames
 
     with zipfile.ZipFile(io.BytesIO(b_zip), "r") as zf:
-        assert len(zf.namelist()) == 6
+        assert len(zf.namelist()) == 7

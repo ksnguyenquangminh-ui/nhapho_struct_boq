@@ -621,7 +621,12 @@ def build_interactive_3d_html(
       const pushSeg = (arr, x1, y1, z1, x2, y2, z2) => {
         arr.push(x1, z1, -y1, x2, z2, -y2);
       };
-      const addBoxRebar = (bb, grp) => {
+      const parseColBarCount = (txt) => {
+        const m = String(txt || '').match(/(\d+)\s*[ØΦD]/i);
+        const n = m ? parseInt(m[1], 10) : 4;
+        return (n >= 4 && n <= 12) ? n : 4;
+      };
+      const addBoxRebar = (bb, grp, rebarTxt) => {
         const x0 = bb[0], y0 = bb[1], z0 = bb[2], x1 = bb[3], y1 = bb[4], z1 = bb[5];
         const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
         if (dx <= 0.08 || dy <= 0.08 || dz <= 0.08) return;
@@ -633,6 +638,29 @@ def build_interactive_3d_html(
           pushSeg(longPts, ix1, iy0, z0, ix1, iy0, z1);
           pushSeg(longPts, ix0, iy1, z0, ix0, iy1, z1);
           pushSeg(longPts, ix1, iy1, z0, ix1, iy1, z1);
+          const nBarsCol = parseColBarCount(rebarTxt);
+          if (nBarsCol >= 6) {
+            if (dx >= dy) {
+              const xm = 0.5 * (ix0 + ix1);
+              pushSeg(longPts, xm, iy0, z0, xm, iy0, z1);
+              pushSeg(longPts, xm, iy1, z0, xm, iy1, z1);
+            } else {
+              const ym = 0.5 * (iy0 + iy1);
+              pushSeg(longPts, ix0, ym, z0, ix0, ym, z1);
+              pushSeg(longPts, ix1, ym, z0, ix1, ym, z1);
+            }
+          }
+          if (nBarsCol >= 8) {
+            if (dx >= dy) {
+              const ym = 0.5 * (iy0 + iy1);
+              pushSeg(longPts, ix0, ym, z0, ix0, ym, z1);
+              pushSeg(longPts, ix1, ym, z0, ix1, ym, z1);
+            } else {
+              const xm = 0.5 * (ix0 + ix1);
+              pushSeg(longPts, xm, iy0, z0, xm, iy0, z1);
+              pushSeg(longPts, xm, iy1, z0, xm, iy1, z1);
+            }
+          }
           const nS = Math.max(4, Math.min(14, Math.round(dz / 0.25)));
           for (let i = 0; i <= nS; i++) {
             const zc = z0 + 0.05 + (dz - 0.10) * (i / nS);
@@ -690,7 +718,7 @@ def build_interactive_3d_html(
       CATALOG.forEach(el => {
         if (!['col', 'neck', 'beam', 'tie', 'plinth', 'fnd'].includes(el.group)) return;
         const bxs = (el.boxes && el.boxes.length) ? el.boxes : [el.bbox];
-        bxs.forEach(b => addBoxRebar(b, el.group));
+        bxs.forEach(b => addBoxRebar(b, el.group, el.rebar_summary));
       });
 
       if (longPts.length) {

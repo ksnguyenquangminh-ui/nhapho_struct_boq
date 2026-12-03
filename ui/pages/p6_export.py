@@ -219,7 +219,7 @@ def render() -> None:
     # Bảng Kiểm soát Chất lượng Hồ sơ trước khi xuất (QA/QC Gatekeeper — 8 tiêu chí TCVN)
     qa_rep = evaluate_project_qa_qc(
         info=info,
-        results=results,
+        results=eff_results_export,
         full_res=st.session_state.get("building_analysis"),
         stale_parts=stale_parts,
         finishing_layers=layers,
@@ -302,7 +302,7 @@ def render() -> None:
         word_warnings: list[str] = []
         word_bytes = export_report_to_word_bytes(
             info,
-            results,
+            eff_results_export,
             boq_report,
             frame_bundle=frame_bundle,
             finishing_layers=layers,
@@ -313,7 +313,7 @@ def render() -> None:
         )
         pdf_bytes = export_report_to_pdf_bytes(
             info,
-            results,
+            eff_results_export,
             boq_report=boq_report,
             frame_bundle=frame_bundle,
             finishing_layers=layers,
@@ -323,7 +323,7 @@ def render() -> None:
         )
         qa_pdf_bytes = export_qa_qc_onepage_pdf_bytes(
             info,
-            results,
+            eff_results_export,
             qa_report=qa_rep,
             boq_report=boq_report,
             building_analysis=full_res,
@@ -336,11 +336,17 @@ def render() -> None:
             include_per_story_sheets=True,
             paper_size=dxf_paper_size,
         )
-        from exporters.dxf_shop_drawings import build_rebar_cutting_diagram_dxf_bytes
+        from exporters.dxf_shop_drawings import (
+            build_beam_column_detail_sheet_dxf_bytes,
+            build_rebar_cutting_diagram_dxf_bytes,
+        )
 
         bbs_items = final_bundle["bbs_items"]
         cut_res_p6 = final_bundle["cutting_result"]
         bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items, cut_res_p6)
+        dm_dxf_bytes = build_beam_column_detail_sheet_dxf_bytes(
+            info, eff_results_export, boq_settings=boq_cfg, sheet_code="KC-DM", paper_size=dxf_paper_size
+        )
         cut_dxf_bytes = build_rebar_cutting_diagram_dxf_bytes(
             info, bbs_items, cut_res=cut_res_p6, sheet_code="KC-CAT", paper_size=dxf_paper_size
         )
@@ -352,6 +358,7 @@ def render() -> None:
             zf.writestr(f"ThuyetMinh_{slug}_{stamp}.pdf", pdf_bytes)
             zf.writestr(f"PhieuThamTra_QAQC_{slug}_{stamp}.pdf", qa_pdf_bytes)
             zf.writestr(f"BanVeKetCau_{dxf_paper_size}_{slug}_{stamp}.dxf", dxf_bytes)
+            zf.writestr(f"KC-DM_ChiTiet_Dam_Cot_{dxf_paper_size}_{slug}_{stamp}.dxf", dm_dxf_bytes)
             zf.writestr(f"KC-CAT_SoDoCatThep_11m7_{slug}_{stamp}.dxf", cut_dxf_bytes)
             zf.writestr(f"BBS_CatThep_{slug}_{stamp}.xlsx", bbs_excel_bytes)
         zip_bytes = zip_buf.getvalue()
@@ -362,6 +369,8 @@ def render() -> None:
             "pdf_bytes": pdf_bytes,
             "qa_pdf_bytes": qa_pdf_bytes,
             "dxf_bytes": dxf_bytes,
+            "dm_dxf_bytes": dm_dxf_bytes,
+            "cut_dxf_bytes": cut_dxf_bytes,
             "bbs_excel_bytes": bbs_excel_bytes,
             "zip_bytes": zip_bytes,
             "n_bbs_items": len(bbs_items),
@@ -375,6 +384,8 @@ def render() -> None:
     pdf_bytes = cached_bundle["pdf_bytes"]
     qa_pdf_bytes = cached_bundle["qa_pdf_bytes"]
     dxf_bytes = cached_bundle["dxf_bytes"]
+    dm_dxf_bytes = cached_bundle["dm_dxf_bytes"]
+    cut_dxf_bytes = cached_bundle["cut_dxf_bytes"]
     bbs_excel_bytes = cached_bundle["bbs_excel_bytes"]
     zip_bytes = cached_bundle["zip_bytes"]
     n_bbs_items = cached_bundle["n_bbs_items"]
@@ -474,6 +485,32 @@ def render() -> None:
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "dxf"),
             key=f"p6_dl_dxf_{ver}",
+        )
+        render_action_button_marker(_is_dl_done("dxf_dm"))
+        st.download_button(
+            label="📐 Tải Chi tiết Dầm & Cột liên tầng (KC-DM .dxf)",
+            data=dm_dxf_bytes,
+            file_name=f"KC-DM_ChiTiet_Dam_Cot_{dxf_paper_size}_{slug}_{stamp}.dxf",
+            mime="application/dxf",
+            width="stretch",
+            disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "dxf_dm"),
+            key=f"p6_dl_dxf_dm_{ver}",
+            help="Tải riêng tờ triển khai thi công KC-DM gồm mặt cắt dọc dầm liên tục, 3 mặt cắt ngang 1-1/2-2/3-3 và trụ cột liên tầng từ móng lên mái.",
+        )
+        render_action_button_marker(_is_dl_done("dxf_cat"))
+        st.download_button(
+            label="✂️ Tải Sơ đồ Cắt thép 11.7m (KC-CAT .dxf)",
+            data=cut_dxf_bytes,
+            file_name=f"KC-CAT_SoDoCatThep_11m7_{slug}_{stamp}.dxf",
+            mime="application/dxf",
+            width="stretch",
+            disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "dxf_cat"),
+            key=f"p6_dl_dxf_cat_{ver}",
+            help="Tải riêng tờ bản vẽ sơ đồ cắt thép cây 11.7m đồng bộ đúng phương án gom nhóm PA1/PA2 để giao tổ sắt ngoài bãi.",
         )
 
     st.divider()

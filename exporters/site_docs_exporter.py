@@ -15,6 +15,10 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from core.site_analytics import build_site_comparison_analytics
+from exporters.site_contract_word_exporter import (
+    export_construction_contract_word_bytes,
+    vnd_to_vietnamese_words,
+)
 from core.site_management import (
     CONCRETE_CUBE_R28_MPA,
     compute_quote_totals,
@@ -759,6 +763,7 @@ def export_site_management_zip_bytes(
     """Đóng gói trọn bộ 6 hồ sơ Quản Lý & Nghiệm Thu thành 1 file ZIP (tái sử dụng bytes đã tạo để tránh xuất trùng 2 lần)."""
     stamp = datetime.now().strftime("%Y%m%d")
     pb = prebuilt or {}
+    b_contract = pb.get("contract_doc") or export_construction_contract_word_bytes(info, boq_report=boq_report)
     b_quote = pb.get("quote") or export_quotation_word_bytes(info, boq_report=boq_report)
     b_diary = pb.get("diary") or export_site_diary_word_bytes(info, boq_report=boq_report)
     b_acc = pb.get("acc") or export_acceptance_dossier_word_bytes(info, boq_report=boq_report)
@@ -767,6 +772,7 @@ def export_site_management_zip_bytes(
     b_xlsx = pb.get("xlsx") or export_site_management_excel_bytes(info, boq_report=boq_report)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"00_HopDongThiCong_NhaPho_ChuanTCVN_{slug}_{stamp}.docx", b_contract)
         zf.writestr(f"01_BangBaoGia_Tho_HoanThien_{slug}_{stamp}.docx", b_quote)
         zf.writestr(f"02_SoNhatKyThiCong_{slug}_{stamp}.docx", b_diary)
         zf.writestr(f"03_HoSoNghiemThu_{slug}_{stamp}.docx", b_acc)

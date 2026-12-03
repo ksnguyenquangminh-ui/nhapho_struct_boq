@@ -116,6 +116,7 @@ def _render_quote_section(
                 ):
                     keep_finish = [q for q in sm.quote_items if q.phase != "Phần Thô"]
                     new_rough = generate_rough_quote_items(info, boq_report, pf, default_multiplier=sm.quote_rough_factor)
+                    sm.quote_boq_sync_signature = str((getattr(boq_report, "kpi", None) or {}).get("final_sync_signature", "") or "")
                     sm.quote_items = new_rough + keep_finish
                     _clear_export_cache()
                     st.success("Đã cập nhật danh sách báo giá Phần Thô.")
@@ -412,6 +413,18 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
     q3.metric("💰 Tổng Báo Giá (sau VAT/CK)", _fmt_vnd(qt["grand_total_vnd"]), f"VAT: {_fmt_vnd(qt['vat_vnd'])}")
     q4.metric("📐 Đơn giá BQ / m² sàn", _fmt_vnd(qt["unit_price_per_m2_vnd"]), f"Sàn: {pf['total_floor_area_m2']:.1f} m²")
 
+    _boq_sig_now = str((getattr(boq_report, "kpi", None) or {}).get("final_sync_signature", "") or "")
+    if (
+        pf.get("mode") == "linked"
+        and boq_report is not None
+        and _boq_sig_now
+        and sm.quote_boq_sync_signature
+        and sm.quote_boq_sync_signature != _boq_sig_now
+    ):
+        st.warning(
+            f"⚠️ **Khối lượng BOQ Bước 5 vừa thay đổi** (Mã đồng bộ mới `{_boq_sig_now}` khác với Báo giá đang lưu `{sm.quote_boq_sync_signature}`). "
+            "Bấm nút **🔄 Làm mới từ BOQ Bước 5** trong bảng Phần Thô bên dưới để cập nhật Báo giá khớp 100% với Phương án gom nhóm mới nhất."
+        )
     _render_quote_section(sm, info, boq_report, pf, "Phần Thô", ver)
     _render_quote_section(sm, info, boq_report, pf, "Phần Hoàn Thiện", ver)
 
@@ -679,3 +692,16 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
             _clear_export_cache()
             st.success(f"✅ Đã lưu thông tin Hợp đồng {ct.contract_no} (Giá trị gốc: {_fmt_vnd(ct.original_value_vnd)}).")
             st.rerun()
+
+        from exporters.site_contract_word_exporter import export_construction_contract_word_bytes
+
+        _ct_word_quick = export_construction_contract_word_bytes(info, boq_report=boq_report)
+        st.download_button(
+            "📄 Xuất Hợp đồng Thi công Nhà phố chuẩn TCVN (.docx — 14 Điều khoản + Phụ lục Báo giá)",
+            data=_ct_word_quick,
+            file_name=f"HopDongThiCong_ChuanTCVN_{str(ct.contract_no).replace('/', '_')}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            width="stretch",
+            key=f"p7_ct_dl_word_quick_{ver}",
+            help="Xuất bản Hợp đồng Thi công Xây dựng Nhà phố hoàn chỉnh (14 điều khoản chuẩn NĐ 37/2015, NĐ 50/2021, TT 02/2023 & hệ TCVN 5574/4453/9361/9377) kèm Phụ lục Báo giá để in ký đóng dấu.",
+        )
