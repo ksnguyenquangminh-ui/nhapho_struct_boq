@@ -93,6 +93,9 @@ class TieBeamPairSpec:
     h_mm: int = 400
     name: str = "GM1"
     z_m: float = 0.0
+    dx_off_m: float = 0.0
+    dy_off_m: float = 0.0
+    position_role: str = ""
 
     @property
     def edge_key(self) -> Tuple[str, str]:
@@ -103,7 +106,8 @@ class TieBeamPairSpec:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "TieBeamPairSpec":
-        return cls(**data)
+        allowed = set(cls.__dataclass_fields__.keys())
+        return cls(**{k: v for k, v in data.items() if k in allowed})
 
 
 @dataclass
@@ -125,6 +129,9 @@ class PlinthBeamSpec:
     h_mm: int = 350
     name: str = "DK1"
     z_m: float = 0.0
+    dx_off_m: float = 0.0
+    dy_off_m: float = 0.0
+    position_role: str = ""
 
     @property
     def edge_key(self) -> Tuple[str, str]:
@@ -135,7 +142,8 @@ class PlinthBeamSpec:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "PlinthBeamSpec":
-        return cls(**data)
+        allowed = set(cls.__dataclass_fields__.keys())
+        return cls(**{k: v for k, v in data.items() if k in allowed})
 
 
 @dataclass
@@ -223,23 +231,30 @@ def generate_grid_segments(
     y_spans: Sequence[float],
     x_labels: Optional[Sequence[str]] = None,
     y_labels: Optional[Sequence[str]] = None,
+    active_axes: Optional[Sequence[str]] = None,
 ) -> List[GridSegment]:
-    """Sinh toàn bộ các cặp móng liền kề theo phương X và phương Y từ lưới trục."""
+    """Sinh các đoạn giằng móng / đà kiềng nối các cột hoạt động liền kề theo phương X và phương Y."""
     x_coords = _cumulative_coords(x_spans)
     y_coords = _cumulative_coords(y_spans)
 
     xl = list(x_labels) if x_labels and len(x_labels) == len(x_coords) else default_x_labels(len(x_coords))
     yl = list(y_labels) if y_labels and len(y_labels) == len(y_coords) else default_y_labels(len(y_coords))
+    act_set = set(active_axes) if active_axes is not None else None
 
     segments: List[GridSegment] = []
 
-    # Các nhịp theo phương X (nằm trên từng trục ngang A, B, ...)
+    # Các nhịp theo phương X (nằm trên từng trục ngang A, B, ...) — tự nối liền vượt qua giao trục bỏ cột
     for iy, ylab in enumerate(yl):
         y_val = y_coords[iy]
-        for ix in range(len(xl) - 1):
-            n1 = f"{ylab}{xl[ix]}"
-            n2 = f"{ylab}{xl[ix + 1]}"
-            seg_len = round(abs(x_coords[ix + 1] - x_coords[ix]), 4)
+        act_ixs = [
+            ix for ix in range(len(xl))
+            if (act_set is None or f"{xl[ix]}-{ylab}" in act_set)
+        ]
+        for k in range(len(act_ixs) - 1):
+            ix1, ix2 = act_ixs[k], act_ixs[k + 1]
+            n1 = f"{ylab}{xl[ix1]}"
+            n2 = f"{ylab}{xl[ix2]}"
+            seg_len = round(abs(x_coords[ix2] - x_coords[ix1]), 4)
             segments.append(
                 GridSegment(
                     segment_id=f"{n1}-{n2}",
@@ -247,21 +262,26 @@ def generate_grid_segments(
                     node_end=n2,
                     axis_dir="X",
                     axis_line=ylab,
-                    x1_m=x_coords[ix],
+                    x1_m=x_coords[ix1],
                     y1_m=y_val,
-                    x2_m=x_coords[ix + 1],
+                    x2_m=x_coords[ix2],
                     y2_m=y_val,
                     length_m=seg_len,
                 )
             )
 
-    # Các nhịp theo phương Y (nằm trên từng trục đứng 1, 2, ...)
+    # Các nhịp theo phương Y (nằm trên từng trục đứng 1, 2, ...) — tự nối liền vượt qua giao trục bỏ cột
     for ix, xlab in enumerate(xl):
         x_val = x_coords[ix]
-        for iy in range(len(yl) - 1):
-            n1 = f"{yl[iy]}{xlab}"
-            n2 = f"{yl[iy + 1]}{xlab}"
-            seg_len = round(abs(y_coords[iy + 1] - y_coords[iy]), 4)
+        act_iys = [
+            iy for iy in range(len(yl))
+            if (act_set is None or f"{xlab}-{yl[iy]}" in act_set)
+        ]
+        for k in range(len(act_iys) - 1):
+            iy1, iy2 = act_iys[k], act_iys[k + 1]
+            n1 = f"{yl[iy1]}{xlab}"
+            n2 = f"{yl[iy2]}{xlab}"
+            seg_len = round(abs(y_coords[iy2] - y_coords[iy1]), 4)
             segments.append(
                 GridSegment(
                     segment_id=f"{n1}-{n2}",
@@ -270,9 +290,9 @@ def generate_grid_segments(
                     axis_dir="Y",
                     axis_line=xlab,
                     x1_m=x_val,
-                    y1_m=y_coords[iy],
+                    y1_m=y_coords[iy1],
                     x2_m=x_val,
-                    y2_m=y_coords[iy + 1],
+                    y2_m=y_coords[iy2],
                     length_m=seg_len,
                 )
             )
@@ -297,12 +317,13 @@ def sync_substructure_with_grid(
     y_spans: Sequence[float],
     x_labels: Optional[Sequence[str]] = None,
     y_labels: Optional[Sequence[str]] = None,
+    active_axes: Optional[Sequence[str]] = None,
 ) -> SubstructureBeamConfig:
     """
-    Đồng bộ danh sách cặp giằng móng và đà kiềng mỗi khi Tab 1 (Thông tin dự án)
-    thay đổi lưới trục hoặc nhịp. Giữ lại các cấu hình cặp đã tồn tại.
+    Đồng bộ danh sách cặp giằng móng và đà kiềng mỗi khi Tab 1 thay đổi lưới trục, nhịp hoặc cột vẽ.
+    Giữ lại các cấu hình cặp đã tồn tại.
     """
-    segments = generate_grid_segments(x_spans, y_spans, x_labels, y_labels)
+    segments = generate_grid_segments(x_spans, y_spans, x_labels, y_labels, active_axes=active_axes)
     old_ties = {p.edge_key: p for p in config.tie_pairs}
     old_plinths = {b.edge_key: b for b in config.plinth_beams}
 
@@ -364,14 +385,15 @@ def apply_tie_direction_preset(
     y_spans: Sequence[float],
     x_labels: Optional[Sequence[str]] = None,
     y_labels: Optional[Sequence[str]] = None,
+    active_axes: Optional[Sequence[str]] = None,
 ) -> SubstructureBeamConfig:
     """
     Áp dụng lựa chọn nhanh phương giằng móng (none / X / Y / XY):
-    Đồng bộ đủ cả giằng móng và đà kiềng theo lưới trục, sau đó bật/tắt
+    Đồng bộ đủ cả giằng móng và đà kiềng theo các cột hoạt động, sau đó bật/tắt
     toàn bộ cặp giằng móng theo phương vừa chọn (giữ nguyên tiết diện đã chỉnh).
     """
     config.tie_direction_mode = direction_mode
-    sync_substructure_with_grid(config, x_spans, y_spans, x_labels, y_labels)
+    sync_substructure_with_grid(config, x_spans, y_spans, x_labels, y_labels, active_axes=active_axes)
     for pair in config.tie_pairs:
         pair.enabled = _is_dir_enabled(direction_mode, pair.axis_dir)
     return config
@@ -468,16 +490,52 @@ def get_or_sync_substructure_config(info: Any) -> SubstructureBeamConfig:
             default_plinth_h_mm=int(getattr(soil, "tie_beam_h_mm", 350) or 350),
         )
 
-    sync_substructure_with_grid(cfg, x_spans, y_spans, x_labels=x_labels, y_labels=y_labels)
+    active_axes = info.get_active_column_axes() if hasattr(info, "get_active_column_axes") else None
+    sync_substructure_with_grid(cfg, x_spans, y_spans, x_labels=x_labels, y_labels=y_labels, active_axes=active_axes)
+    _apply_column_edge_offsets_to_substructure(info, cfg)
     save_substructure_config(info, cfg)
     return cfg
+
+
+def _apply_column_edge_offsets_to_substructure(info: Any, cfg: SubstructureBeamConfig) -> None:
+    """Căn biên tự động cho Giằng móng & Đà kiềng dựa vào vị trí của 2 cột mà đoạn đó đi qua."""
+    grid = getattr(info, "grid", None)
+    if grid is None:
+        return
+    try:
+        from core.geometry.layout_resolver import resolve_substructure_beam_placement
+    except Exception:
+        return
+
+    xl = list(getattr(grid, "x_labels", []) or [])
+    yl = list(getattr(grid, "y_labels", []) or [])
+    node_to_axis = {f"{y_l}{x_l}": f"{x_l}-{y_l}" for x_l in xl for y_l in yl}
+
+    for seg in list(cfg.tie_pairs) + list(cfg.plinth_beams):
+        ax1 = node_to_axis.get(str(seg.node_start), "")
+        ax2 = node_to_axis.get(str(seg.node_end), "")
+        pl = resolve_substructure_beam_placement(
+            info,
+            seg.axis_dir,
+            ax1,
+            ax2,
+            float(seg.x1_m),
+            float(seg.y1_m),
+            float(seg.x2_m),
+            float(seg.y2_m),
+            int(seg.b_mm),
+        )
+        seg.dx_off_m = float(pl["dx_off_m"])
+        seg.dy_off_m = float(pl["dy_off_m"])
+        seg.position_role = str(pl["position_role"])
 
 
 def save_substructure_config(info: Any, cfg: SubstructureBeamConfig) -> ResolvedSubstructure:
     """
     Lưu cấu hình Phần ngầm vào ProjectInfo.soil.foundation_layout và trả về
-    ResolvedSubstructure đã tự động gán cao độ & khử trùng khi cổ cột = 0.
+    ResolvedSubstructure đã tự động gán cao độ, căn biên theo cột & khử trùng khi cổ cột = 0.
     """
+    _apply_column_edge_offsets_to_substructure(info, cfg)
     soil = getattr(info, "soil", None)
     neck_h = sync_foundation_depth_with_neck(info)
     resolved = resolve_substructure_beams(cfg, neck_column_height_m=neck_h, level1_z_m=0.0)

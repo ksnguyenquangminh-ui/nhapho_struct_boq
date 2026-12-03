@@ -34,7 +34,7 @@ from models.substructure_model import (
     sync_foundation_depth_with_neck,
 )
 from ui.components.foundation_plan_2d import (
-    auto_align_inside_boundary,
+    auto_align_foundations_from_columns,
     calc_auto_pile_cap_dims,
     ensure_foundation_layout,
     flip_all_orientations,
@@ -127,6 +127,7 @@ def _sync_draft_changes_into_layout(
                         it["b_m"] = round(max(0.6, b_val / 1000.0), 2)
                         it["l_m"] = round(max(0.6, h_val / 1000.0), 2)
 
+    auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
     st.session_state[snap_key] = cur_snap
 
 
@@ -176,12 +177,32 @@ def _build_cad_foundations_from_layout(info: Any, layout: Dict[str, Any]) -> Tup
                 if rx0 < bx_min - 1e-3 or rx1 > bx_max + 1e-3 or ry0 < by_min - 1e-3 or ry1 > by_max + 1e-3:
                     oob_codes.append(str(stp.get("code", "MB")))
     else:
+        from core.geometry.layout_resolver import resolve_column_placement
+
+        t1_s = info.stories[0] if getattr(info, "stories", None) else None
+        has_bm_c = bool(getattr(getattr(info, "basement", None), "enabled", False))
         for it in layout.get("items", []):
+            ax_id = str(it.get("axis", "") or "")
+            if ax_id and not it.get("is_custom", False) and hasattr(info, "is_column_active") and not info.is_column_active(ax_id):
+                continue
             bx_m, by_m = get_effective_footing_xy_dims(it, is_pile)
             ex = float(it.get("ecc_x_m", 0.0) or 0.0)
             ey = float(it.get("ecc_y_m", 0.0) or 0.0)
-            xc = float(it.get("x_col", 0.0) or 0.0)
-            yc = float(it.get("y_col", 0.0) or 0.0)
+            if ax_id and not it.get("is_custom", False):
+                if has_bm_c and hasattr(info, "get_basement_column_section_mm"):
+                    cb_mm, ch_mm = info.get_basement_column_section_mm(ax_id)
+                elif t1_s is not None and hasattr(info, "get_column_section_mm"):
+                    cb_mm, ch_mm = info.get_column_section_mm(t1_s, ax_id)
+                else:
+                    cb_mm, ch_mm = int(round(col_b_m * 1000)), int(round(col_h_m * 1000))
+                pl_c = resolve_column_placement(info, ax_id, cb_mm, ch_mm, use_eccentric=True)
+                xc, yc = float(pl_c["x_center_m"]), float(pl_c["y_center_m"])
+                c_dx_m, c_dy_m = float(pl_c["dim_x_m"]), float(pl_c["dim_y_m"])
+            else:
+                xc = float(it.get("x_col", 0.0) or 0.0)
+                yc = float(it.get("y_col", 0.0) or 0.0)
+                c_dx_m, c_dy_m = col_h_m, col_b_m
+
             n_piles = int(it.get("n_piles", 2) or 2) if is_pile else 0
             orient = str(it.get("orientation", "Phương X") or "Phương X")
             p_offs = get_pile_local_offsets(n_piles, orient, sp_m) if is_pile else []
@@ -200,7 +221,7 @@ def _build_cad_foundations_from_layout(info: Any, layout: Dict[str, Any]) -> Tup
                 {
                     "uid": str(it.get("uid", code)),
                     "name": code,
-                    "axis_id": str(it.get("axis", "")),
+                    "axis_id": ax_id,
                     "active": active,
                     "x_m": xc,
                     "y_m": yc,
@@ -212,8 +233,8 @@ def _build_cad_foundations_from_layout(info: Any, layout: Dict[str, Any]) -> Tup
                     "type": "pile" if is_pile else "single",
                     "n_piles": n_piles,
                     "pile_offsets_m": p_offs,
-                    "col_b_m": col_b_m,
-                    "col_h_m": col_h_m,
+                    "col_b_m": c_dx_m,
+                    "col_h_m": c_dy_m,
                 }
             )
 
@@ -302,27 +323,30 @@ def render_substructure_tie_plinth_editor(
             if getattr(st, "popover", None) is None and st.session_state.get(f"sub_fnd_guide_open_{ver}", False):
                 _render_foundation_tcvn_guide()
 
-            # 3 nút thao tác nhanh ngay trong Thiết lập chung: Tự căn ranh đất / Đảo hướng / Đặt đồng tâm
+            # Móng tự căn theo vị trí Cột (Cột góc / Cột biên / Cột giữa); giữ Đảo hướng & Đặt đồng tâm
+            st.caption("🏛️ **Vị trí móng tự động căn theo Cột** đã vẽ ở Tab 1 (chỉ sinh móng tại nơi có cột; Cột góc căn 2 biên, Cột biên căn 1 biên, Cột giữa đồng tâm).")
             ab1, ab2, ab3 = st.columns(3, gap="small")
             with ab1:
-                if st.button("🧲 Tự căn trong ranh đất", key=f"sub_fnd_auto_align_{ver}", width="stretch", type="primary"):
-                    auto_align_inside_boundary(info, layout)
-                    st.session_state[fnd_rev_key] = fnd_rev + 1
-                    st.rerun()
-            with ab2:
-                if st.button("🧭 Đảo hướng toàn bộ", key=f"sub_fnd_flip_all_{ver}", width="stretch"):
+                if st.button("🧭 Đảo hướng toàn bộ", key=f"sub_fnd_flip_all_{ver}", width="stretch", type="primary"):
                     flip_all_orientations(info, layout)
                     st.session_state[fnd_rev_key] = fnd_rev + 1
                     st.rerun()
-            with ab3:
+            with ab2:
                 if st.button("📐 Đặt đồng tâm (e=0)", key=f"sub_fnd_center_all_{ver}", width="stretch"):
                     if is_strip:
                         for stp in layout.get("strips", []):
+                            stp["concentric"] = True
                             stp["ecc_m"] = 0.0
                     else:
                         for it in layout.get("items", []):
+                            it["concentric"] = True
                             it["ecc_x_m"] = 0.0
                             it["ecc_y_m"] = 0.0
+                    st.session_state[fnd_rev_key] = fnd_rev + 1
+                    st.rerun()
+            with ab3:
+                if st.button("🏛️ Căn theo vị trí cột", key=f"sub_fnd_align_col_{ver}", width="stretch"):
+                    auto_align_foundations_from_columns(info, layout, force_non_concentric=True)
                     st.session_state[fnd_rev_key] = fnd_rev + 1
                     st.rerun()
 
@@ -457,6 +481,7 @@ def render_substructure_tie_plinth_editor(
                             float(layout.get("pile_edge_clear_m", 0.25) or 0.25),
                         )
                         cur_it["b_m"], cur_it["l_m"] = bx_a, ly_a
+                        auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
                         st.session_state[fnd_rev_key] = fnd_rev + 1
                         st.rerun()
                     else:
@@ -496,6 +521,7 @@ def render_substructure_tie_plinth_editor(
                 grid.y_spans_m,
                 x_labels=grid.x_labels,
                 y_labels=grid.y_labels,
+                active_axes=(info.get_active_column_axes() if hasattr(info, "get_active_column_axes") else None),
             )
             save_substructure_config(info, cfg)
             st.session_state[f"sub_tbl_rev_{ver}"] = tbl_rev + 1
@@ -930,8 +956,8 @@ def render_substructure_tie_plinth_editor(
         if show_bnd and show_fnd:
             if oob_codes:
                 st.warning(
-                    f"⚠️ Phát hiện **{len(oob_codes)} móng vượt ngoài ranh đất**: {', '.join(oob_codes[:8])}. "
-                    "Bấm nút **🧲 Tự căn trong ranh đất** ở mục Thiết lập chung bên trái để căn lệch tâm vào trong lô đất!"
+                    f"⚠️ Phát hiện **{len(oob_codes)} móng đang mở rộng ra ngoài biên lưới**: {', '.join(oob_codes[:8])}. "
+                    "Bấm **🏛️ Căn theo vị trí cột** để ép biên tự động theo cột góc/biên (hoặc giữ nguyên nếu cạnh đó là mặt thoáng)."
                 )
             else:
                 st.success("✅ Toàn bộ mặt bằng móng nằm gọn trong ranh đất công trình.")

@@ -324,6 +324,8 @@ _STAIR_TYPE_SHORT_TAGS = {
     "1_ve_thang": "1 VẾ (I)",
     "2_ve_chu_L": "2 VẾ (L)",
     "3_ve_chu_U": "3 VẾ (U)",
+    "3_ve_chu_U_2cn_chia_bac": "3 VẾ (2CN BẬC)",
+    "3_ve_chu_U_1cn_chia_bac": "3 VẾ (1CN BẬC)",
     "ban_gap_khuc": "ZICZAC",
 }
 
@@ -415,7 +417,7 @@ def _append_stairwell_tread_lines(
         return
 
     # 3. THANG 3 VẾ CHỮ U (2 CHIẾU NGHỈ — ÔM THANG MÁY / GIẾNG TRỜI)
-    if st_code == "3_ve_chu_U":
+    if st_code in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
         bw = 0.28 * lx
         bh = 0.28 * ly
         if sd == "Y":

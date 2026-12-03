@@ -287,6 +287,7 @@ class StoryBeam:
     h_mm: int = 400
     active: bool = True
     is_secondary: bool = False  # True nếu là dầm phụ do người dùng thêm vào ô sàn
+    position_role: str = ""     # "Dầm biên" | "Dầm giữa" ("" = tự suy theo biên lưới trục)
 
     @property
     def length_m(self) -> float:
@@ -394,6 +395,7 @@ def generate_default_story_beams(
                     h_mm=pre.main_beam_h_mm,
                     active=True,
                     is_secondary=False,
+                    position_role=("Dầm biên" if (iy == 0 or iy == len(y_labels) - 1) else "Dầm giữa"),
                 )
             )
 
@@ -412,6 +414,7 @@ def generate_default_story_beams(
                     h_mm=pre.sec_beam_h_mm,
                     active=True,
                     is_secondary=False,
+                    position_role=("Dầm biên" if (ix == 0 or ix == len(x_labels) - 1) else "Dầm giữa"),
                 )
             )
     return beams
@@ -515,6 +518,10 @@ class ProjectInfo:
     elevator: ElevatorConfig = field(default_factory=ElevatorConfig)
     basement: BasementConfig = field(default_factory=BasementConfig)
     planted_columns: List[PlantedColumnConfig] = field(default_factory=list)
+    column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Định vị & bật/tắt từng cột (Cột góc/biên/giữa)
+    column_draw_confirmed: bool = False       # Đã bấm 'Xác nhận vẽ cột' ở Tab Cột
+    beam_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ dầm' theo tầng
+    slab_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ sàn' theo tầng
     finishing_presets: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     wind_gf: float = 0.85
     wind_side_exposure: str = "Độc lập (không che chắn)"
@@ -1185,6 +1192,30 @@ class ProjectInfo:
         area += self.grid.total_width_m * (max(0.0, story.front_cantilever_m) + max(0.0, story.rear_cantilever_m))
         return round(area, 2)
 
+    def get_active_column_axes(self) -> List[str]:
+        """Trả về danh sách các trục cột đang được chọn vẽ & tính toán."""
+        from core.geometry.layout_resolver import get_active_column_axes as _get_act_cols
+        return _get_act_cols(self)
+
+    def is_column_active(self, axis_id: str) -> bool:
+        """Kiểm tra giao trục axis_id có bố trí cột hay không."""
+        from core.geometry.layout_resolver import is_column_active as _is_col_act
+        return _is_col_act(self, axis_id)
+
+    def get_column_placement(self, story: StoryConfig | None, axis_id: str, use_eccentric: bool = True) -> Dict[str, Any]:
+        """Trả về vị trí hình học thực (tâm, độ lệch biên, hộp bao) của cột tại axis_id."""
+        from core.geometry.layout_resolver import resolve_column_placement
+        if story is not None:
+            cb, ch = self.get_column_section_mm(story, axis_id)
+        else:
+            cb, ch = int(self.preliminary.col_b_mm), int(self.preliminary.col_h_mm)
+        return resolve_column_placement(self, axis_id, cb, ch, use_eccentric=use_eccentric)
+
+    def get_auto_elevator_shaft_dims(self) -> Dict[str, Any]:
+        """Tự động tính kích thước giếng thang máy từ thang 3 vế khi tích 'Lồng tâm thang bộ'."""
+        from core.geometry.layout_resolver import compute_auto_elevator_shaft_in_stair3
+        return compute_auto_elevator_shaft_in_stair3(self)
+
     def ensure_story_layouts(self, force_reset: bool = False) -> None:
         """Đồng bộ ô sàn, chiều dày sàn, cột theo nút trục, tọa độ dầm lưới, cầu thang & tường theo lưới trục hiện tại."""
         valid_bay_keys = {
@@ -1193,6 +1224,9 @@ class ProjectInfo:
             for iy in range(len(self.grid.y_spans_m))
         }
         valid_load_keys = valid_bay_keys | {"BC-FRONT", "BC-REAR"}
+        from core.geometry.layout_resolver import sync_column_layout_with_grid
+
+        sync_column_layout_with_grid(self)
         valid_col_axes = {
             make_column_axis_id(x_lbl, y_lbl)
             for x_lbl in self.grid.x_labels
@@ -1287,6 +1321,8 @@ class ProjectInfo:
                         nb.active = ob.active
                         nb.beam_type = ob.beam_type
                         nb.label = ob.label
+                        if getattr(ob, "position_role", ""):
+                            nb.position_role = ob.position_role
 
             cur_sec_beams: List[StoryBeam] = []
             if not force_reset:
@@ -1463,6 +1499,10 @@ class ProjectInfo:
             elevator=elevator,
             basement=basement,
             planted_columns=planted_columns,
+            column_layout=(dict(data.get("column_layout") or {}) if isinstance(data.get("column_layout"), dict) else {}),
+            column_draw_confirmed=bool(data.get("column_draw_confirmed", False)),
+            beam_draw_confirmed=(dict(data.get("beam_draw_confirmed") or {}) if isinstance(data.get("beam_draw_confirmed"), dict) else {}),
+            slab_draw_confirmed=(dict(data.get("slab_draw_confirmed") or {}) if isinstance(data.get("slab_draw_confirmed"), dict) else {}),
             finishing_presets=fin_presets,
             wind_gf=float(data.get("wind_gf", 0.85)),
             analysis_mode=(

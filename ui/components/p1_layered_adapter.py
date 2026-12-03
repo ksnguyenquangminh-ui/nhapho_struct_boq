@@ -1,7 +1,7 @@
 """
 ui/components/p1_layered_adapter.py
 Cầu nối chuyển đổi dữ liệu từ ProjectInfo sang bản vẽ mặt bằng 2D tách lớp
-và tạo chữ ký dữ liệu (payload) ổn định cho từng sub-tab của Bước 1.
+(sử dụng lõi hình học lệch biên SSOT) và tạo chữ ký dữ liệu (payload) ổn định cho từng sub-tab của Bước 1.
 """
 
 from __future__ import annotations
@@ -10,6 +10,11 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 import plotly.graph_objects as go
 
+from core.geometry.layout_resolver import (
+    resolve_beam_placement,
+    resolve_column_placement,
+    sync_column_layout_with_grid,
+)
 from models.project_model import ProjectInfo, make_column_axis_id, make_slab_panel_id
 from models.substructure_model import get_or_sync_substructure_config
 from utils.layered_plan_2d import plot_layered_story_plan
@@ -35,6 +40,9 @@ def build_layered_plan_for_subtab(
     pv_cant_h: Optional[Dict[str, int]] = None,
     highlight_stairwell: bool = False,
     height: int = 560,
+    show_cols: bool = True,
+    show_beams: bool = True,
+    show_slabs: bool = True,
 ) -> go.Figure:
     """Chuyển đổi dữ liệu của tầng hiện hành sang bản vẽ 2D tách lớp đúng cho từng sub-tab."""
     mode_map = {
@@ -49,6 +57,7 @@ def build_layered_plan_for_subtab(
     story = info.stories[max(0, min(story_index, len(info.stories) - 1))]
     xs = _cum_coords(list(grid.x_spans_m))
     ys = _cum_coords(list(grid.y_spans_m))
+    sync_column_layout_with_grid(info)
 
     pv_beam_dims = pv_beam_dims or {}
     pv_col_dims = pv_col_dims or {}
@@ -56,134 +65,154 @@ def build_layered_plan_for_subtab(
     pv_cant_h = pv_cant_h or {}
     conc_grade = str(getattr(info.materials, "concrete_grade", "B25") or "B25")
 
-    # 1. Danh sách Cột
+    # 1. Danh sách Cột (chỉ lấy các cột active & đặt đúng tọa độ lệch biên SSOT)
     columns: List[Dict[str, Any]] = []
-    def_cb = int(getattr(info.preliminary, "col_b_mm", 200) or 200)
-    def_ch = int(getattr(info.preliminary, "col_h_mm", 300) or 300)
-    col_secs = getattr(story, "column_sections", {}) or {}
-    for ix, xl in enumerate(grid.x_labels):
-        for iy, yl in enumerate(grid.y_labels):
-            ax = make_column_axis_id(xl, yl)
-            if ax in pv_col_dims:
-                cb, ch = pv_col_dims[ax]
-            elif ax in col_secs and isinstance(col_secs[ax], (tuple, list)) and len(col_secs[ax]) >= 2:
-                cb, ch = int(col_secs[ax][0]), int(col_secs[ax][1])
-            else:
-                cb, ch = def_cb, def_ch
-            columns.append(
+    if show_cols:
+        def_cb = int(getattr(info.preliminary, "col_b_mm", 200) or 200)
+        def_ch = int(getattr(info.preliminary, "col_h_mm", 300) or 300)
+        col_secs = getattr(story, "column_sections", {}) or {}
+        for ix, xl in enumerate(grid.x_labels):
+            for iy, yl in enumerate(grid.y_labels):
+                ax = make_column_axis_id(xl, yl)
+                if not info.is_column_active(ax):
+                    continue
+                if ax in pv_col_dims:
+                    cb, ch = pv_col_dims[ax]
+                elif ax in col_secs and isinstance(col_secs[ax], (tuple, list)) and len(col_secs[ax]) >= 2:
+                    cb, ch = int(col_secs[ax][0]), int(col_secs[ax][1])
+                else:
+                    cb, ch = def_cb, def_ch
+                pl = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+                columns.append(
+                    {
+                        "name": f"C-{ax}",
+                        "axis": ax,
+                        "role": pl["role"],
+                        "x_m": pl["x_center_m"],
+                        "y_m": pl["y_center_m"],
+                        "dx_m": pl["dx_m"],
+                        "dy_m": pl["dy_m"],
+                        "dim_x_m": pl["dim_x_m"],
+                        "dim_y_m": pl["dim_y_m"],
+                        "b_mm": int(cb),
+                        "h_mm": int(ch),
+                        "story_height_m": float(getattr(story, "height_m", 3.4) or 3.4),
+                        "concrete_grade": conc_grade,
+                    }
+                )
+
+    # 2. Danh sách Dầm (chỉ lấy dầm đang active & căn biên theo Dầm biên / Dầm giữa)
+    beams: List[Dict[str, Any]] = []
+    if show_beams:
+        for bm in getattr(story, "beams", []) or []:
+            if not getattr(bm, "active", True):
+                continue
+            bb, bh = pv_beam_dims.get(bm.beam_id, (int(bm.b_mm), int(bm.h_mm)))
+            pl_b = resolve_beam_placement(
+                info,
+                float(bm.x1_m),
+                float(bm.y1_m),
+                float(bm.x2_m),
+                float(bm.y2_m),
+                b_mm=int(bb),
+                position_role=str(getattr(bm, "position_role", "") or ""),
+                is_secondary=bool(getattr(bm, "is_secondary", False)),
+            )
+            beams.append(
                 {
-                    "name": f"C-{ax}",
-                    "axis": ax,
-                    "x_m": xs[ix],
-                    "y_m": ys[iy],
-                    "b_mm": int(cb),
-                    "h_mm": int(ch),
-                    "story_height_m": float(getattr(story, "height_m", 3.4) or 3.4),
+                    "name": str(bm.label or bm.beam_id),
+                    "beam_id": str(bm.beam_id),
+                    "beam_type": str(getattr(bm, "beam_type", "Dầm chính") or "Dầm chính"),
+                    "position_role": pl_b["position_role"],
+                    "is_secondary": bool(getattr(bm, "is_secondary", False)),
+                    "x1_m": pl_b["x1_m"],
+                    "y1_m": pl_b["y1_m"],
+                    "x2_m": pl_b["x2_m"],
+                    "y2_m": pl_b["y2_m"],
+                    "length_m": round(float(getattr(bm, "length_m", 0.0) or math.hypot(pl_b["x2_m"] - pl_b["x1_m"], pl_b["y2_m"] - pl_b["y1_m"])), 2),
+                    "b_mm": int(bb),
+                    "h_mm": int(bh),
                     "concrete_grade": conc_grade,
                 }
             )
 
-    # 2. Danh sách Dầm (chỉ lấy dầm đang active của tầng 2 -> mái)
-    beams: List[Dict[str, Any]] = []
-    for bm in getattr(story, "beams", []) or []:
-        if not getattr(bm, "active", True):
-            continue
-        bb, bh = pv_beam_dims.get(bm.beam_id, (int(bm.b_mm), int(bm.h_mm)))
-        x1_m, y1_m = float(bm.x1_m), float(bm.y1_m)
-        x2_m, y2_m = float(bm.x2_m), float(bm.y2_m)
-        beams.append(
-            {
-                "name": str(bm.label or bm.beam_id),
-                "beam_id": str(bm.beam_id),
-                "beam_type": str(getattr(bm, "beam_type", "Dầm chính") or "Dầm chính"),
-                "is_secondary": bool(getattr(bm, "is_secondary", False)),
-                "x1_m": x1_m,
-                "y1_m": y1_m,
-                "x2_m": x2_m,
-                "y2_m": y2_m,
-                "length_m": round(float(getattr(bm, "length_m", 0.0) or math.hypot(x2_m - x1_m, y2_m - y1_m)), 2),
-                "b_mm": int(bb),
-                "h_mm": int(bh),
-                "concrete_grade": conc_grade,
-            }
-        )
-
     # 3. Danh sách Ô sàn & Ban công
     slabs: List[Dict[str, Any]] = []
-    m_c, r_c = 0, 0
-    def_hs = int(getattr(info.preliminary, "slab_h_mm", 120) or 120)
-    for ix in range(len(grid.x_spans_m)):
-        for iy in range(len(grid.y_spans_m)):
-            kb = f"{ix}-{iy}"
-            md = info.get_bay_mode(story, ix, iy)
-            if md in ("Trống", "Cầu thang"):
-                continue
-            if md == "Sân thượng":
-                r_c += 1
-                sname = make_slab_panel_id(md, r_c)
-            else:
-                m_c += 1
-                sname = make_slab_panel_id(md, m_c)
-            hs_val = int(pv_bay_h.get(kb, story.bay_thickness_mm.get(kb, def_hs)))
-            lx_m = float(grid.x_spans_m[ix])
-            ly_m = float(grid.y_spans_m[iy])
-            ax_rng = f"({grid.x_labels[ix]}–{grid.x_labels[ix + 1]}) × ({grid.y_labels[iy]}–{grid.y_labels[iy + 1]})"
+    if show_slabs:
+        m_c, r_c = 0, 0
+        def_hs = int(getattr(info.preliminary, "slab_h_mm", 120) or 120)
+        for ix in range(len(grid.x_spans_m)):
+            for iy in range(len(grid.y_spans_m)):
+                kb = f"{ix}-{iy}"
+                md = info.get_bay_mode(story, ix, iy)
+                if md in ("Trống", "Cầu thang"):
+                    continue
+                if md == "Sân thượng":
+                    r_c += 1
+                    sname = make_slab_panel_id(md, r_c)
+                else:
+                    m_c += 1
+                    sname = make_slab_panel_id(md, m_c)
+                hs_val = int(pv_bay_h.get(kb, story.bay_thickness_mm.get(kb, def_hs)))
+                lx_m = float(grid.x_spans_m[ix])
+                ly_m = float(grid.y_spans_m[iy])
+                ax_rng = f"({grid.x_labels[ix]}–{grid.x_labels[ix + 1]}) × ({grid.y_labels[iy]}–{grid.y_labels[iy + 1]})"
+                slabs.append(
+                    {
+                        "name": sname,
+                        "bay_key": kb,
+                        "axis_range": ax_rng,
+                        "mode": md,
+                        "lx_m": lx_m,
+                        "ly_m": ly_m,
+                        "area_m2": round(lx_m * ly_m, 2),
+                        "x0_m": xs[ix],
+                        "y0_m": ys[iy],
+                        "x1_m": xs[ix + 1],
+                        "y1_m": ys[iy + 1],
+                        "thickness_mm": hs_val,
+                        "is_balcony": False,
+                    }
+                )
+
+        front_c = float(getattr(story, "front_cantilever_m", 0.0) or 0.0)
+        if front_c > 1e-4:
             slabs.append(
                 {
-                    "name": sname,
-                    "bay_key": kb,
-                    "axis_range": ax_rng,
-                    "mode": md,
-                    "lx_m": lx_m,
-                    "ly_m": ly_m,
-                    "area_m2": round(lx_m * ly_m, 2),
-                    "x0_m": xs[ix],
-                    "y0_m": ys[iy],
-                    "x1_m": xs[ix + 1],
-                    "y1_m": ys[iy + 1],
-                    "thickness_mm": hs_val,
-                    "is_balcony": False,
+                    "name": "BC-Trước",
+                    "mode": "Ban công mặt tiền",
+                    "axis_range": f"Mặt tiền (trục {grid.y_labels[0]})",
+                    "lx_m": float(xs[-1] - xs[0]),
+                    "ly_m": front_c,
+                    "area_m2": round(float(xs[-1] - xs[0]) * front_c, 2),
+                    "x0_m": xs[0],
+                    "y0_m": ys[0] - front_c,
+                    "x1_m": xs[-1],
+                    "y1_m": ys[0],
+                    "thickness_mm": int(pv_cant_h.get("front", getattr(story, "front_cantilever_h_mm", def_hs) or def_hs)),
+                    "is_balcony": True,
+                }
+            )
+        rear_c = float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)
+        if rear_c > 1e-4:
+            slabs.append(
+                {
+                    "name": "BC-Sau",
+                    "mode": "Ban công mặt hậu",
+                    "axis_range": f"Mặt hậu (trục {grid.y_labels[-1]})",
+                    "lx_m": float(xs[-1] - xs[0]),
+                    "ly_m": rear_c,
+                    "area_m2": round(float(xs[-1] - xs[0]) * rear_c, 2),
+                    "x0_m": xs[0],
+                    "y0_m": ys[-1],
+                    "x1_m": xs[-1],
+                    "y1_m": ys[-1] + rear_c,
+                    "thickness_mm": int(pv_cant_h.get("rear", getattr(story, "rear_cantilever_h_mm", def_hs) or def_hs)),
+                    "is_balcony": True,
                 }
             )
 
-    front_c = float(getattr(story, "front_cantilever_m", 0.0) or 0.0)
-    if front_c > 1e-4:
-        slabs.append(
-            {
-                "name": "BC-Trước",
-                "mode": "Ban công mặt tiền",
-                "axis_range": f"Mặt tiền (trục {grid.y_labels[0]})",
-                "lx_m": float(xs[-1] - xs[0]),
-                "ly_m": front_c,
-                "area_m2": round(float(xs[-1] - xs[0]) * front_c, 2),
-                "x0_m": xs[0],
-                "y0_m": ys[0] - front_c,
-                "x1_m": xs[-1],
-                "y1_m": ys[0],
-                "thickness_mm": int(pv_cant_h.get("front", getattr(story, "front_cantilever_h_mm", def_hs) or def_hs)),
-                "is_balcony": True,
-            }
-        )
-    rear_c = float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)
-    if rear_c > 1e-4:
-        slabs.append(
-            {
-                "name": "BC-Sau",
-                "mode": "Ban công mặt hậu",
-                "axis_range": f"Mặt hậu (trục {grid.y_labels[-1]})",
-                "lx_m": float(xs[-1] - xs[0]),
-                "ly_m": rear_c,
-                "area_m2": round(float(xs[-1] - xs[0]) * rear_c, 2),
-                "x0_m": xs[0],
-                "y0_m": ys[-1],
-                "x1_m": xs[-1],
-                "y1_m": ys[-1] + rear_c,
-                "thickness_mm": int(pv_cant_h.get("rear", getattr(story, "rear_cantilever_h_mm", def_hs) or def_hs)),
-                "is_balcony": True,
-            }
-        )
-
-    # 4. Thông số Ô Cầu thang (chỉ hiện nếu đang bật và thuộc phạm vi tầng)
+    # 4. Thông số Ô Cầu thang (+ Thang máy lồng tâm nếu bật)
     stair_dict: Optional[Dict[str, Any]] = None
     sw = getattr(info, "stairwell", None)
     if (
@@ -216,6 +245,15 @@ def build_layered_plan_for_subtab(
 
         st0_i = max(0, min(int(sw.start_story_index), len(info.stories) - 1))
         st1_i = max(0, min(int(sw.end_story_index), len(info.stories) - 1))
+        ev_cfg = getattr(info, "elevator", None)
+        ev_rect_m = None
+        ev_lbl = ""
+        if ev_cfg is not None and bool(getattr(ev_cfg, "enabled", False)):
+            ev_r = info.get_elevator_rect_in_bay(story_index)
+            if ev_r is not None:
+                ev_rect_m = list(ev_r)
+                ev_lbl = f"THANG MÁY {int(getattr(ev_cfg, 'capacity_kg', 450) or 450)}kg"
+
         stair_dict = {
             "name": f"CẦU THANG ({getattr(sw, 'stair_type_code', '2_ve_chu_U')})",
             "stair_type_code": str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U"),
@@ -235,6 +273,8 @@ def build_layered_plan_for_subtab(
             "landing_beam_h_mm": int(getattr(sw, "landing_beam_h_mm", 300) or 300),
             "flight1_steps": int(getattr(sw, "flight1_steps", 12) or 12),
             "middle_flight_steps": int(getattr(sw, "middle_flight_steps", 3) or 3),
+            "elevator_rect_m": ev_rect_m,
+            "elevator_label": ev_lbl,
             "highlight": False,
         }
 
@@ -282,12 +322,7 @@ def build_subtab_payload(
     all_detailed: List[Any],
     k_ecc: float,
 ) -> Dict[str, Any]:
-    """
-    Tạo chữ ký dữ liệu chuẩn cho từng sub-tab (col/beam/slab/stair/substructure/overview_3d).
-    Quan trọng: chỉ băm theo trạng thái hiệu lực (ưu tiên `draft`, không băm lặp kích thước cũ
-    trong `info.stories`) để khi Tab 6 Áp dụng đồng bộ ngược vào `info.stories`, việc quay lại
-    xem các tab đã xác nhận sẽ KHÔNG bị tự động đóng khóa trừ khi người dùng sửa thông số.
-    """
+    """Tạo chữ ký dữ liệu chuẩn cho từng sub-tab (col/beam/slab/stair/substructure/overview_3d)."""
     mat_sig = {
         "c": str(info.materials.concrete_grade),
         "m": str(info.materials.main_rebar_grade),
@@ -297,21 +332,27 @@ def build_subtab_payload(
 
     if subtab_id == "col":
         col_draft = _build_draft_by_category(draft, all_detailed, "Cột")
+        cmap = sync_column_layout_with_grid(info)
+        col_layout_sig = {
+            ax: (str(rec.get("role", "")), bool(rec.get("active", True)), int(rec.get("edge_x", 0)), int(rec.get("edge_y", 0)))
+            for ax, rec in sorted(cmap.items())
+        }
         return {
             "mat": mat_sig,
             "k_ecc": round(float(k_ecc), 3),
+            "col_layout": col_layout_sig,
             "col_draft": col_draft,
         }
 
     if subtab_id == "beam":
         beam_draft = _build_draft_by_category(draft, all_detailed, "Dầm")
-        # Chỉ băm cấu trúc/nhãn/trạng thái bật-tắt dầm (kích thước b, h đã nằm trong beam_draft)
         story_beams_meta = [
             [
                 (
                     str(b.beam_id),
                     str(b.label),
                     str(getattr(b, "beam_type", "")),
+                    str(getattr(b, "position_role", "")),
                     bool(b.active),
                     bool(b.is_secondary),
                     round(float(b.x1_m), 3),
@@ -331,7 +372,6 @@ def build_subtab_payload(
 
     if subtab_id == "slab":
         slab_draft = _build_draft_by_category(draft, all_detailed, "Sàn & Ban công")
-        # Chỉ băm chế độ ô sàn & vươn ban công (chiều dày h đã nằm trong slab_draft)
         story_slabs_meta = [
             {
                 "modes": {str(k): str(v) for k, v in (s.bay_modes or {}).items()},
@@ -357,6 +397,7 @@ def build_subtab_payload(
 
     if subtab_id == "stair":
         sw = info.stairwell
+        ev = info.elevator
         return {
             "enabled": bool(sw.enabled),
             "type": str(getattr(sw, "stair_type_code", "")),
@@ -377,6 +418,15 @@ def build_subtab_payload(
                 int(getattr(sw, "flight1_steps", 12) or 12),
                 int(getattr(sw, "middle_flight_steps", 3) or 3),
             ),
+            "elevator": (
+                bool(ev.enabled),
+                bool(ev.inside_stair_u3),
+                int(ev.capacity_kg),
+                str(ev.shaft_type),
+                round(float(ev.shaft_w_m), 2),
+                round(float(ev.shaft_l_m), 2),
+                round(float(ev.pit_depth_m), 2),
+            ),
         }
 
     if subtab_id == "substructure":
@@ -395,14 +445,15 @@ def build_subtab_payload(
             "sub_v2": sub_cfg.to_dict(),
         }
 
-    # overview_3d: toàn bộ cấu kiện + phần ngầm + cầu thang + sàn tầng 1
     sub_cfg = get_or_sync_substructure_config(info)
     all_draft_norm = {
         str(el.uid): (_norm_dim_pair(draft.get(el.uid)) or (int(el.cur_b_mm), int(el.cur_h_mm)))
         for el in all_detailed
     }
+    cmap = sync_column_layout_with_grid(info)
     return {
         "mat": mat_sig,
+        "col_layout": {ax: (rec.get("role"), bool(rec.get("active", True))) for ax, rec in sorted(cmap.items())},
         "draft": all_draft_norm,
         "sub_v2": sub_cfg.to_dict(),
         "stair_enabled": bool(info.stairwell.enabled),

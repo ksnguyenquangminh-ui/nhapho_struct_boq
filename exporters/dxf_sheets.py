@@ -77,10 +77,12 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
                 if _ek in _drawn_keys:
                     continue
                 _drawn_keys.add(_ek)
-                _x1 = ox + float(_sg.x1_m) * 1000.0
-                _y1 = oy + float(_sg.y1_m) * 1000.0
-                _x2 = ox + float(_sg.x2_m) * 1000.0
-                _y2 = oy + float(_sg.y2_m) * 1000.0
+                _dx_o = float(getattr(_sg, "dx_off_m", 0.0) or 0.0) * 1000.0
+                _dy_o = float(getattr(_sg, "dy_off_m", 0.0) or 0.0) * 1000.0
+                _x1 = ox + float(_sg.x1_m) * 1000.0 + _dx_o
+                _y1 = oy + float(_sg.y1_m) * 1000.0 + _dy_o
+                _x2 = ox + float(_sg.x2_m) * 1000.0 + _dx_o
+                _y2 = oy + float(_sg.y2_m) * 1000.0 + _dy_o
                 _hw = max(90.0, float(_sg.b_mm) / 2.0)
                 _lay_seg = "TIE_BEAM" if str(_sg.name).upper().startswith("DK") else "SEC_BEAM"
                 if abs(_y2 - _y1) <= 1.0:

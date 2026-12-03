@@ -262,6 +262,8 @@ def _build_detailed_elements(
         for x_lbl in grid.x_labels:
             for y_lbl in grid.y_labels:
                 ax = make_column_axis_id(x_lbl, y_lbl)
+                if not info.is_column_active(ax):
+                    continue
                 c_t1 = col_story_map.get((0, ax))
                 n_bm = round((c_t1.cum_des_kN if c_t1 else 0.0) + float(nk_des_map.get(ax, 0.0) or 0.0), 1)
                 pos_type = c_t1.position_type if c_t1 else "Cột"
@@ -302,6 +304,8 @@ def _build_detailed_elements(
         for x_lbl in grid.x_labels:
             for y_lbl in grid.y_labels:
                 ax = make_column_axis_id(x_lbl, y_lbl)
+                if not info.is_column_active(ax):
+                    continue
                 c_item = col_story_map.get((s_idx, ax))
                 n_design_story = round(c_item.cum_des_kN, 1) if c_item else 0.0
                 pos_type = c_item.position_type if c_item else "Cột"
@@ -350,6 +354,8 @@ def _build_detailed_elements(
 
     if ftype == "Móng băng":
         for x_lbl in grid.x_labels:
+            if not any(info.is_column_active(make_column_axis_id(x_lbl, yl)) for yl in grid.y_labels):
+                continue
             f_id = make_foundation_id(ftype, x_lbl)
             f_item = fnd_by_id.get(f_id)
             sum_n_std = round(f_item.N_std_total_kN, 1) if f_item else 0.0
@@ -388,6 +394,8 @@ def _build_detailed_elements(
         for x_lbl in grid.x_labels:
             for y_lbl in grid.y_labels:
                 ax = make_column_axis_id(x_lbl, y_lbl)
+                if not info.is_column_active(ax):
+                    continue
                 c_t1 = t1_by_axis.get(ax)
                 if c_t1 is None:
                     continue
@@ -678,7 +686,9 @@ def calc_preliminary_sizing(
 
     # 4. SƠ BỘ TIẾT DIỆN CỘT (đọc trực tiếp từ báo cáo truyền tải 4 cấp Tab 2)
     lt_report = build_full_load_transfer_report(info, finishing_layers=finishing_layers)
-    t1_cols = [c for c in lt_report.column_story_items if c.story_index == 0]
+    t1_cols = [c for c in lt_report.column_story_items if c.story_index == 0 and info.is_column_active(c.axis_id)]
+    if not t1_cols:
+        t1_cols = [c for c in lt_report.column_story_items if c.story_index == 0]
     gov_col = max(t1_cols, key=lambda c: c.cum_des_kN)
     n_stories = max(len(info.stories), 1)
     gov_avg_trib = round(

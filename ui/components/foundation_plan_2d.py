@@ -56,9 +56,16 @@ def get_grid_coords_and_labels(info: ProjectInfo) -> Tuple[List[float], List[str
 
 
 def _grid_signature(info: ProjectInfo) -> str:
+    from core.geometry.layout_resolver import sync_column_layout_with_grid
+
     xs = ",".join(f"{float(v):.3f}" for v in info.grid.x_spans_m)
     ys = ",".join(f"{float(v):.3f}" for v in info.grid.y_spans_m)
-    return f"{xs}|{ys}"
+    cmap = sync_column_layout_with_grid(info)
+    col_sig = ";".join(
+        f"{ax}:{int(bool(r.get('active', True)))}:{r.get('edge_x', 0)},{r.get('edge_y', 0)}"
+        for ax, r in sorted(cmap.items())
+    )
+    return f"{xs}|{ys}|{col_sig}"
 
 
 def get_pile_local_offsets(n_piles: int, orientation: str, spacing_m: float) -> List[Tuple[float, float]]:
@@ -150,9 +157,97 @@ def _estimate_default_sizes(info: ProjectInfo) -> Tuple[float, float, float, int
     return iso_b, iso_l, strip_w, n_pile_mid
 
 
-def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y") -> Dict[str, Any]:
-    """Khởi tạo cấu hình Mặt bằng Móng 2D đồng bộ 100% với Hệ lưới trục chuẩn."""
+def _get_ground_col_sec_mm(info: ProjectInfo, axis_id: str) -> Tuple[int, int]:
+    bm = getattr(info, "basement", None)
+    if bm is not None and bool(getattr(bm, "enabled", False)) and hasattr(info, "get_basement_column_section_mm"):
+        return info.get_basement_column_section_mm(axis_id)
+    if info.stories:
+        return info.get_column_section_mm(info.stories[0], axis_id)
+    return int(getattr(info.preliminary, "col_b_mm", 200) or 200), int(getattr(info.preliminary, "col_h_mm", 300) or 300)
+
+
+def auto_align_foundations_from_columns(
+    info: ProjectInfo,
+    layout: Dict[str, Any],
+    force_non_concentric: bool = False,
+) -> int:
+    """
+    Tự động căn vị trí & độ lệch tâm toàn bộ móng dựa trực tiếp vào vị trí Cột (Cột góc / Cột biên / Cột giữa):
+    - Cột góc: tự ép biên 2 trục.
+    - Cột biên: tự ép biên 1 trục.
+    - Cột giữa: tự đặt đồng tâm.
+    - Các móng đang đánh dấu `concentric=True` giữ đồng tâm (trừ khi force_non_concentric=True).
+    """
+    from core.geometry.layout_resolver import (
+        resolve_footing_eccentricity_from_column,
+        sync_column_layout_with_grid,
+    )
+
+    cmap = sync_column_layout_with_grid(info)
+    ft = str(info.soil.foundation_type)
+    is_pile = ft == "Móng cọc ép"
+    changed = 0
+
+    for it in layout.get("items", []):
+        if it.get("is_custom", False):
+            continue
+        ax = str(it.get("axis", "") or "")
+        if ax not in cmap:
+            continue
+        if force_non_concentric:
+            it["concentric"] = False
+        is_conc = bool(it.get("concentric", False))
+        dx, dy = get_effective_footing_xy_dims(it, is_pile=is_pile)
+        cb, ch = _get_ground_col_sec_mm(info, ax)
+        res = resolve_footing_eccentricity_from_column(
+            info, ax, dx, dy, cb, ch, concentric=is_conc
+        )
+        old_ex = float(it.get("ecc_x_m", 0.0) or 0.0)
+        old_ey = float(it.get("ecc_y_m", 0.0) or 0.0)
+        it["x_col"] = round(float(res["x_col_m"]), 3)
+        it["y_col"] = round(float(res["y_col_m"]), 3)
+        it["col_role"] = str(res["role"])
+        it["ecc_x_m"] = round(float(res["ecc_x_m"]), 3)
+        it["ecc_y_m"] = round(float(res["ecc_y_m"]), 3)
+        if abs(it["ecc_x_m"] - old_ex) > 1e-4 or abs(it["ecc_y_m"] - old_ey) > 1e-4:
+            changed += 1
+
+    # Căn tự động dải Móng băng theo biên cột đi qua
     x_coords, x_labels, y_coords, y_labels = get_grid_coords_and_labels(info)
+    for stp in layout.get("strips", []):
+        if force_non_concentric:
+            stp["concentric"] = False
+        is_conc = bool(stp.get("concentric", False))
+        w = float(stp.get("width_m", 1.2) or 1.2)
+        old_e = float(stp.get("ecc_m", 0.0) or 0.0)
+        if is_conc:
+            new_e = 0.0
+        else:
+            adir = str(stp.get("axis_dir", "Y")).upper()
+            albl = str(stp.get("axis_label", "")).replace("Trục", "").strip()
+            if adir == "Y":
+                ex_vals = [int(cmap[f"{albl}-{yl}"].get("edge_x", 0)) for yl in y_labels if f"{albl}-{yl}" in cmap and cmap[f"{albl}-{yl}"].get("active", True)]
+                ex_dir = ex_vals[0] if (ex_vals and all(v == ex_vals[0] for v in ex_vals)) else 0
+                new_e = round(ex_dir * (0.5 * w), 3) if ex_dir != 0 else 0.0
+            else:
+                ey_vals = [int(cmap[f"{xl}-{albl}"].get("edge_y", 0)) for xl in x_labels if f"{xl}-{albl}" in cmap and cmap[f"{xl}-{albl}"].get("active", True)]
+                ey_dir = ey_vals[0] if (ey_vals and all(v == ey_vals[0] for v in ey_vals)) else 0
+                new_e = round(ey_dir * (0.5 * w), 3) if ey_dir != 0 else 0.0
+        stp["ecc_m"] = new_e
+        stp["ext_start_m"] = 0.0
+        stp["ext_end_m"] = 0.0
+        if abs(new_e - old_e) > 1e-4:
+            changed += 1
+
+    return changed
+
+
+def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y") -> Dict[str, Any]:
+    """Khởi tạo cấu hình Mặt bằng Móng 2D đồng bộ 100% với các Cột đang vẽ (vị trí có cột mới có móng)."""
+    from core.geometry.layout_resolver import COLUMN_ROLE_CORNER, COLUMN_ROLE_EDGE, sync_column_layout_with_grid
+
+    x_coords, x_labels, y_coords, y_labels = get_grid_coords_and_labels(info)
+    cmap = sync_column_layout_with_grid(info)
     iso_b, iso_l, strip_w, n_pile_mid = _estimate_default_sizes(info)
     pile_sec = int(info.soil.pile_section_mm or 250)
     spacing_d = 3.0
@@ -164,8 +259,13 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
 
     for iy, (yc, yl) in enumerate(zip(y_coords, y_labels)):
         for ix, (xc, xl) in enumerate(zip(x_coords, x_labels)):
-            is_corner = (ix in (0, nx - 1)) and (iy in (0, ny - 1))
-            is_edge = (ix in (0, nx - 1)) or (iy in (0, ny - 1))
+            ax = f"{xl}-{yl}"
+            crec = cmap.get(ax)
+            if crec is not None and not bool(crec.get("active", True)):
+                continue
+            role = str(crec.get("role", "")) if crec else ""
+            is_corner = (role == COLUMN_ROLE_CORNER) or ((ix in (0, nx - 1)) and (iy in (0, ny - 1)))
+            is_edge = (role == COLUMN_ROLE_EDGE) or (ix in (0, nx - 1)) or (iy in (0, ny - 1))
             n_p = max(2, n_pile_mid - 1) if is_corner else n_pile_mid
             orient_p = "Phương Y" if n_p == 2 else "Phương X"
             if info.soil.foundation_type == "Móng cọc ép":
@@ -182,11 +282,13 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
                 {
                     "uid": f"F_{xl}_{yl}",
                     "code": f"{code_prefix}{idx_counter}",
-                    "axis": f"{xl}-{yl}",
+                    "axis": ax,
+                    "col_role": role,
                     "x_col": round(xc, 3),
                     "y_col": round(yc, 3),
                     "active": True,
                     "is_custom": False,
+                    "concentric": False,
                     "orientation": orient_init,
                     "b_m": b_init,
                     "l_m": l_init,
@@ -199,8 +301,10 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
             idx_counter += 1
 
     strips: List[Dict[str, Any]] = []
-    # Dải dọc phương Y (tại các trục X: 1, 2...)
+    # Dải dọc phương Y (chỉ sinh trên trục X có ít nhất 1 cột hoạt động)
     for ix, (xc, xl) in enumerate(zip(x_coords, x_labels)):
+        if not any(cmap.get(f"{xl}-{yl}", {}).get("active", True) for yl in y_labels):
+            continue
         strips.append(
             {
                 "uid": f"SY_{xl}",
@@ -209,15 +313,18 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
                 "axis_label": f"Trục {xl}",
                 "coord_m": round(xc, 3),
                 "active": strip_direction in ("Y", "XY"),
+                "concentric": False,
                 "width_m": strip_w,
                 "beam_w_m": 0.30,
                 "ecc_m": 0.0,
-                "ext_start_m": 0.15,
-                "ext_end_m": 0.15,
+                "ext_start_m": 0.0,
+                "ext_end_m": 0.0,
             }
         )
-    # Dải ngang phương X (tại các trục Y: A, B, C...)
+    # Dải ngang phương X (chỉ sinh trên trục Y có ít nhất 1 cột hoạt động)
     for iy, (yc, yl) in enumerate(zip(y_coords, y_labels)):
+        if not any(cmap.get(f"{xl}-{yl}", {}).get("active", True) for xl in x_labels):
+            continue
         strips.append(
             {
                 "uid": f"SX_{yl}",
@@ -226,15 +333,16 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
                 "axis_label": f"Trục {yl}",
                 "coord_m": round(yc, 3),
                 "active": strip_direction in ("X", "XY"),
+                "concentric": False,
                 "width_m": strip_w,
                 "beam_w_m": 0.30,
                 "ecc_m": 0.0,
-                "ext_start_m": 0.15,
-                "ext_end_m": 0.15,
+                "ext_start_m": 0.0,
+                "ext_end_m": 0.0,
             }
         )
 
-    return {
+    layout = {
         "grid_sig": _grid_signature(info),
         "foundation_type": info.soil.foundation_type,
         "strip_direction": strip_direction,
@@ -244,10 +352,12 @@ def build_default_foundation_layout(info: ProjectInfo, strip_direction: str = "Y
         "tie_beam_b_mm": int(getattr(info.soil, "tie_beam_b_mm", 200) or 200),
         "tie_beam_h_mm": int(getattr(info.soil, "tie_beam_h_mm", 350) or 350),
         "show_boundary": True,
-        "boundary_offset_m": 0.15,
+        "boundary_offset_m": 0.0,
         "items": items,
         "strips": strips,
     }
+    auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
+    return layout
 
 
 def ensure_foundation_layout(info: ProjectInfo) -> Dict[str, Any]:
@@ -259,7 +369,32 @@ def ensure_foundation_layout(info: ProjectInfo) -> Dict[str, Any]:
 
     if not isinstance(cur, dict) or not cur.get("items") or cur.get("grid_sig") != sig:
         prev_sdir = cur.get("strip_direction", "Y") if isinstance(cur, dict) else "Y"
-        soil.foundation_layout = build_default_foundation_layout(info, strip_direction=prev_sdir)
+        old_items_by_ax = {
+            str(it.get("axis", "")): it
+            for it in (cur.get("items", []) if isinstance(cur, dict) else [])
+            if isinstance(it, dict) and not it.get("is_custom", False)
+        }
+        old_custom = [
+            it for it in (cur.get("items", []) if isinstance(cur, dict) else [])
+            if isinstance(it, dict) and it.get("is_custom", False)
+        ]
+        fresh = build_default_foundation_layout(info, strip_direction=prev_sdir)
+        for it in fresh["items"]:
+            prev = old_items_by_ax.get(str(it.get("axis", "")))
+            if prev is not None and prev.get("orientation"):
+                it["orientation"] = prev["orientation"]
+                it["b_m"] = float(prev.get("b_m", it["b_m"]))
+                it["l_m"] = float(prev.get("l_m", it["l_m"]))
+                it["h_m"] = float(prev.get("h_m", it["h_m"]))
+                it["n_piles"] = int(prev.get("n_piles", it["n_piles"]))
+                it["concentric"] = bool(prev.get("concentric", False))
+        fresh["items"].extend(old_custom)
+        if isinstance(cur, dict) and "substructure_v2" in cur:
+            fresh["substructure_v2"] = cur["substructure_v2"]
+        if isinstance(cur, dict) and "ground_floor_slab" in cur:
+            fresh["ground_floor_slab"] = cur["ground_floor_slab"]
+        auto_align_foundations_from_columns(info, fresh, force_non_concentric=False)
+        soil.foundation_layout = fresh
         return soil.foundation_layout
 
     # Nếu vừa đổi giải pháp móng (ví dụ Móng đơn <-> Móng cọc ép), tự cập nhật lại ký hiệu & kích thước đài hợp lý
@@ -284,6 +419,7 @@ def ensure_foundation_layout(info: ProjectInfo) -> Dict[str, Any]:
                 it["b_m"] = round(min(2.6, max(0.9, iso_b)), 2)
                 it["l_m"] = round(min(3.0, max(1.0, iso_l)), 2)
         cur["foundation_type"] = ft
+        auto_align_foundations_from_columns(info, cur, force_non_concentric=False)
 
     return cur
 
@@ -375,6 +511,7 @@ def flip_all_orientations(info: ProjectInfo, layout: Dict[str, Any]) -> None:
                 bx, ly = calc_auto_pile_cap_dims(int(it.get("n_piles", 2)), new_o, pile_sec, sp_d, ec_m)
                 it["b_m"] = bx
                 it["l_m"] = ly
+        auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
 
 
 def plot_foundation_plan_2d(
@@ -814,17 +951,23 @@ def plot_foundation_plan_2d(
                 )
             )
 
-    # 5. Vẽ tiết diện cột BTCT tại các giao trục (luôn nổi trên cùng)
-    col_hw = 0.13
-    for xc in x_coords:
-        for yc in y_coords:
+    # 5. Vẽ tiết diện cột BTCT chỉ tại các giao trục có cột hoạt động (đúng tọa độ lệch biên SSOT)
+    from core.geometry.layout_resolver import resolve_column_placement
+
+    for xl in x_labels:
+        for yl in y_labels:
+            ax_c = f"{xl}-{yl}"
+            if not info.is_column_active(ax_c):
+                continue
+            cb_c, ch_c = _get_ground_col_sec_mm(info, ax_c)
+            pl_c = resolve_column_placement(info, ax_c, cb_c, ch_c, use_eccentric=True)
             shapes.append(
                 dict(
                     type="rect",
-                    x0=xc - col_hw,
-                    y0=yc - col_hw,
-                    x1=xc + col_hw,
-                    y1=yc + col_hw,
+                    x0=pl_c["x0_m"],
+                    y0=pl_c["y0_m"],
+                    x1=pl_c["x1_m"],
+                    y1=pl_c["y1_m"],
                     line=dict(color=col_line, width=1.0),
                     fillcolor=col_fill,
                 )
@@ -963,8 +1106,8 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
     # Hàng nút thao tác nhanh
     tb1, tb2, tb3, tb4, tb5 = st.columns([1.25, 1.35, 1.15, 1.15, 1.10], gap="small")
     with tb1:
-        if st.button("🧲 Tự căn trong ranh đất", key=f"fnd_auto_align_{ver}", width="stretch", type="primary"):
-            auto_align_inside_boundary(info, layout)
+        if st.button("🏛️ Căn theo vị trí cột", key=f"fnd_auto_align_{ver}", width="stretch", type="primary"):
+            auto_align_foundations_from_columns(info, layout, force_non_concentric=True)
             st.session_state[rev_key] += 1
             st.rerun()
     with tb2:
@@ -976,9 +1119,11 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
         if st.button("📐 Đặt đồng tâm (e=0)", key=f"fnd_center_all_{ver}", width="stretch"):
             if is_strip:
                 for stp in layout.get("strips", []):
+                    stp["concentric"] = True
                     stp["ecc_m"] = 0.0
             else:
                 for it in layout.get("items", []):
+                    it["concentric"] = True
                     it["ecc_x_m"] = 0.0
                     it["ecc_y_m"] = 0.0
             st.session_state[rev_key] += 1

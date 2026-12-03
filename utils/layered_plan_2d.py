@@ -116,16 +116,21 @@ def plot_layered_story_plan(
             cx, cy = float(c["x_m"]), float(c["y_m"])
             b_mm = int(c.get("b_mm", 200))
             h_mm = int(c.get("h_mm", 300))
-            bx, hy = b_mm / 1000.0, h_mm / 1000.0
+            bx = float(c.get("dim_x_m") or (b_mm / 1000.0))
+            hy = float(c.get("dim_y_m") or (h_mm / 1000.0))
             cname = str(c.get("name", "C1"))
             axis_id = str(c.get("axis", "") or cname.replace("C-", ""))
+            role_txt = str(c.get("role", "") or "")
+            dx_off = float(c.get("dx_m", 0.0) or 0.0)
+            dy_off = float(c.get("dy_m", 0.0) or 0.0)
             st_h = c.get("story_height_m")
             c_grade = str(c.get("concrete_grade", "") or "")
             area_cm2 = (b_mm * h_mm) / 100.0
 
             h_lines = [
-                f"<b>🏛️ Cột {cname}</b> (Trục {axis_id})",
+                f"<b>🏛️ Cột {cname}</b> (Trục {axis_id}" + (f" — {role_txt}" if role_txt else "") + ")",
                 f"Tiết diện: <b>{b_mm} × {h_mm} mm</b> (A = {area_cm2:.0f} cm²)",
+                f"Lệch tâm trục: <b>Δx = {dx_off*1000:+.0f} mm, Δy = {dy_off*1000:+.0f} mm</b>",
                 f"Đợt cột: <b>{floor_label}</b>" + (f" | H = {float(st_h):.2f} m" if st_h is not None else ""),
             ]
             if c_grade:
@@ -206,8 +211,9 @@ def plot_layered_story_plan(
                 y1 + ny * half_w, None,
             ])
 
+            pos_role = str(b.get("position_role", "") or "")
             h_lines = [
-                f"<b>➖ Dầm {bname}</b> ({btype})",
+                f"<b>➖ Dầm {bname}</b> ({btype}" + (f" • {pos_role}" if pos_role else "") + ")",
                 f"Tiết diện: <b>{b_mm} × {h_mm} mm</b> | Nhịp L = <b>{length_m:.2f} m</b>",
                 f"Mặt bằng: <b>{floor_label}</b>",
             ]
@@ -259,8 +265,8 @@ def plot_layered_story_plan(
         ctx_cy: List[Optional[float]] = []
         for c in columns:
             cx, cy = float(c["x_m"]), float(c["y_m"])
-            cb = int(c.get("b_mm", 200)) / 1000.0
-            ch = int(c.get("h_mm", 300)) / 1000.0
+            cb = float(c.get("dim_x_m") or (int(c.get("b_mm", 200)) / 1000.0))
+            ch = float(c.get("dim_y_m") or (int(c.get("h_mm", 300)) / 1000.0))
             x0c, x1c = cx - cb / 2.0, cx + cb / 2.0
             y0c, y1c = cy - ch / 2.0, cy + ch / 2.0
             ctx_cx.extend([x0c, x1c, x1c, x0c, x0c, None])

@@ -379,7 +379,7 @@ def _render_stair_subtab() -> None:
     extra_spec = ""
     if sel_stype == "2_ve_chu_L":
         extra_spec = f" • Chia bậc: Vế 1 = {f1_steps_in} bậc / Vế 2 = {max(3, n_steps - f1_steps_in)} bậc"
-    elif sel_stype == "3_ve_chu_U":
+    elif sel_stype in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
         extra_spec = f" • Vế giữa = {mid_steps_in} bậc (2 chiếu nghỉ)"
 
     st.info(

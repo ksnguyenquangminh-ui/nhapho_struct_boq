@@ -94,6 +94,8 @@ def _cached_building_3d_html_impl(
     default_color_mode: str,
     show_status_mode: bool,
     controls_bottom: bool,
+    show_xray: bool = True,
+    floating_info: bool = False,
 ) -> str:
     from core.design.status_map_3d import enrich_3d_catalog_with_design_results
     from ui.components.model_3d_viewer import _build_scene_core, build_interactive_3d_html
@@ -121,8 +123,7 @@ def _cached_building_3d_html_impl(
         chart_height=chart_height,
         scene_payload=scene_payload,
         show_status_mode=show_status_mode,
-        controls_bottom=controls_bottom,
-    )
+        controls_bottom=controls_bottom, show_xray=show_xray, floating_info=floating_info)
 
 
 def cached_building_3d_html(
@@ -133,8 +134,7 @@ def cached_building_3d_html(
     chart_height: int = 520,
     default_color_mode: str = "type",
     show_status_mode: bool = True,
-    controls_bottom: bool = False,
-) -> str:
+    controls_bottom: bool = False, show_xray: bool = True, floating_info: bool = False) -> str:
     sig = compute_md5_sig(
         {
             "info": compute_info_sig(info),
@@ -143,7 +143,7 @@ def cached_building_3d_html(
             "chart_height": int(chart_height),
             "default_color_mode": str(default_color_mode),
             "show_status_mode": bool(show_status_mode),
-            "controls_bottom": bool(controls_bottom),
+            "controls_bottom": bool(controls_bottom), "show_xray": bool(show_xray), "floating_info": bool(floating_info),
         }
     )
     return _cached_building_3d_html_impl(

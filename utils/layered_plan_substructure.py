@@ -325,15 +325,19 @@ def plot_substructure_cad_tcvn(
                 bgcolor="rgba(11,15,20,0.82)",
             )
 
-    # 2. VẼ GIẰNG MÓNG (nét liền cyan tại cao độ z_tie_m)
+    # 2. VẼ GIẰNG MÓNG (nét liền cyan tại cao độ z_tie_m — căn biên đúng theo cột đi qua)
     tie_legend_added = False
     for t in (resolved.active_tie_beams if show_tie_beams else []):
+        tx1 = float(t.x1_m) + float(getattr(t, "dx_off_m", 0.0) or 0.0)
+        ty1 = float(t.y1_m) + float(getattr(t, "dy_off_m", 0.0) or 0.0)
+        tx2 = float(t.x2_m) + float(getattr(t, "dx_off_m", 0.0) or 0.0)
+        ty2 = float(t.y2_m) + float(getattr(t, "dy_off_m", 0.0) or 0.0)
         _add_beam_double_line(
             fig,
-            t.x1_m,
-            t.y1_m,
-            t.x2_m,
-            t.y2_m,
+            tx1,
+            ty1,
+            tx2,
+            ty2,
             width_m=t.b_mm / 1000.0,
             line_color=CAD_TIE_LINE,
             fill_color=CAD_TIE_FILL,
@@ -347,7 +351,7 @@ def plot_substructure_cad_tcvn(
         )
         tie_legend_added = True
 
-        mx, my = (t.x1_m + t.x2_m) / 2.0, (t.y1_m + t.y2_m) / 2.0
+        mx, my = (tx1 + tx2) / 2.0, (ty1 + ty2) / 2.0
         is_vert = t.axis_dir == "Y"
         fig.add_annotation(
             x=mx - (0.20 if is_vert else 0.0),
@@ -363,8 +367,8 @@ def plot_substructure_cad_tcvn(
     plinth_legend_added = False
     for p in (resolved.active_plinth_beams if show_plinth_beams else []):
         off = 0.04 if not resolved.same_elevation else 0.0
-        ox = off if p.axis_dir == "Y" else 0.0
-        oy = -off if p.axis_dir == "X" else 0.0
+        ox = (off if p.axis_dir == "Y" else 0.0) + float(getattr(p, "dx_off_m", 0.0) or 0.0)
+        oy = (-off if p.axis_dir == "X" else 0.0) + float(getattr(p, "dy_off_m", 0.0) or 0.0)
 
         _add_beam_double_line(
             fig,
@@ -385,7 +389,7 @@ def plot_substructure_cad_tcvn(
         )
         plinth_legend_added = True
 
-        mx, my = (p.x1_m + p.x2_m) / 2.0, (p.y1_m + p.y2_m) / 2.0
+        mx, my = (p.x1_m + p.x2_m) / 2.0 + ox, (p.y1_m + p.y2_m) / 2.0 + oy
         is_vert = p.axis_dir == "Y"
         fig.add_annotation(
             x=mx + (0.22 if is_vert else 0.0),

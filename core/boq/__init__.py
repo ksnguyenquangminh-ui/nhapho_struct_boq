@@ -223,6 +223,8 @@ def get_story_columns_detailed(
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
             ax = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                continue
             cid = make_column_full_id(xl, yl, s_idx)
             matched = by_col_id.get(cid) or by_axis.get(ax)
 
@@ -621,6 +623,8 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
         for xl in info.grid.x_labels:
             for yl in info.grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
                 f_id = make_foundation_id(ftype, ax)
                 saved = info.foundation_prelim_dims.get(f_id)
                 n_piles = int(saved[0]) if (saved and len(saved) >= 2 and saved[0] >= 1) else 3
@@ -657,6 +661,8 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
             ax = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                continue
             f_id = make_foundation_id(ftype, ax)
             saved = info.foundation_prelim_dims.get(f_id)
             b_m = round(saved[0] / 1000.0, 2) if (saved and len(saved) >= 2 and saved[0] >= 500) else 1.4

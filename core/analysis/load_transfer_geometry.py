@@ -179,7 +179,7 @@ def _split_stairwell_region(
     stc = str(stair_type_code or "2_ve_chu_U")
 
     # Thang chữ L (2 vế vuông góc) & Thang 3 vế ôm giếng trời -> truyền 2 phương về các dầm biên
-    if stc in ("2_ve_chu_L", "3_ve_chu_U"):
+    if stc in ("2_ve_chu_L", "3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
         sp_mode, a_b, a_t, a_l, a_r = classify_and_split_panel(lx_m, ly_m, bot_ok, top_ok, left_ok, right_ok)
         tot = a_b + a_t + a_l + a_r
         if tot <= 1e-12:

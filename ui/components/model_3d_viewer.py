@@ -145,9 +145,11 @@ def render_building_3d_inline(
     show_status_mode: bool = False,
     controls_bottom: bool = True,
     chart_height: int = 520,
-    iframe_height: int = 790,
+    iframe_height: int = 670,
+    show_xray: bool = False,
+    floating_info: bool = True,
 ) -> None:
-    """Nhúng trực tiếp Mô hình 3D Three.js (không expander/toggle), thanh công cụ dưới bản vẽ & ẩn Bản đồ Đạt/Không đạt ở Bước 1."""
+    """Nhúng trực tiếp Mô hình 3D sơ bộ (HUD nổi ngay trên khung bản vẽ, ẩn panel dưới & ẩn X-ray ở Bước 1)."""
     from utils.perf_cache import cached_building_3d_html
 
     res_obj = results if results is not None else st.session_state.get("results")
@@ -160,5 +162,7 @@ def render_building_3d_inline(
         default_color_mode=default_color_mode,
         show_status_mode=show_status_mode,
         controls_bottom=controls_bottom,
+        show_xray=show_xray,
+        floating_info=floating_info,
     )
     st.iframe(html_3d, height=iframe_height, width="stretch")

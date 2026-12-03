@@ -336,7 +336,11 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
 
     # 4. Toàn bộ Cột (2 phương X-Y)
     psi_val = float(st.session_state.get(f"p4_col_psi_{ver}", 0.8))
-    results.column_results = [_design_column_two_directions(c_env, info, psi_val) for c_env in full_res.all_column_envelopes]
+    results.column_results = [
+        _design_column_two_directions(c_env, info, psi_val)
+        for c_env in full_res.all_column_envelopes
+        if not hasattr(info, "is_column_active") or info.is_column_active(c_env.axis_label)
+    ]
     reapply_saved_overrides(info, results, "column")
     st.session_state.p4_col_sync_sig = cur_sig
 
@@ -347,7 +351,10 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
 
     # 5. Toàn bộ Móng (đồng bộ cổ cột T1, chiều dài cọc, γ_tb & phản lực Tab 2 + FEM)
     base_loads = compute_all_column_base_loads(info=info, finishing_layers=layers)
-    base_loads_dicts = [x.to_dict() for x in base_loads]
+    base_loads_dicts = [
+        x.to_dict() for x in base_loads
+        if not hasattr(info, "is_column_active") or info.is_column_active(x.axis_id)
+    ]
     st.session_state.all_column_base_loads = base_loads_dicts
     use_fem_m_all = bool(st.session_state.get(f"f_use_fem_m_{ver}", True))
     sync_t1_cols_all = bool(st.session_state.get(f"f_sync_t1_cols_{ver}", True))

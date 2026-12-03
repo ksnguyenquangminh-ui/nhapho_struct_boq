@@ -573,31 +573,21 @@ def plot_master_grid_plan(
                 font=dict(family="Consolas, Arial, sans-serif", size=9.5, color=bay_lbl_c),
             )
 
-    # Cột đúng tỷ lệ tiết diện vẽ bằng rect shape + Trace 2/2 marker tương tác
-    story0 = info.stories[0] if info.stories else None
-    col_mx, col_my, col_txt = [], [], []
+    # Lưới trục thuần (Tab Thông tin dự án): KHÔNG vẽ cột hay bất kỳ kết cấu nào — chỉ giao điểm lưới trục
+    node_mx, node_my, node_txt = [], [], []
     for x, xl in zip(x_coords, info.grid.x_labels):
         for y, yl in zip(y_coords, info.grid.y_labels):
             ax = make_column_axis_id(xl, yl)
-            cb_mm, ch_mm = info.get_column_section_mm(story0, ax) if story0 else (info.preliminary.col_b_mm, info.preliminary.col_h_mm)
-            hx = max(0.11, (ch_mm / 1000.0) / 2.0)
-            hy = max(0.11, (cb_mm / 1000.0) / 2.0)
-            fig.add_shape(
-                type="rect",
-                x0=x - hx, y0=y - hy, x1=x + hx, y1=y + hy,
-                fillcolor=col_fill,
-                line=dict(color=col_line, width=1.1),
-            )
-            col_mx.append(x)
-            col_my.append(y)
-            col_txt.append(f"Cột {ax} ({cb_mm}×{ch_mm} mm) | ({x:.2f}m, {y:.2f}m)")
+            node_mx.append(x)
+            node_my.append(y)
+            node_txt.append(f"Giao trục {ax} | ({x:.2f}m, {y:.2f}m)")
 
     fig.add_trace(
         go.Scatter(
-            x=col_mx, y=col_my, mode="markers",
-            marker=dict(symbol="square", size=11, color=col_fill, line=dict(color=col_line, width=1.2)),
-            name=f"Vị trí cột chung ({len(col_mx)} trục)",
-            hovertext=col_txt, hoverinfo="text",
+            x=node_mx, y=node_my, mode="markers",
+            marker=dict(symbol="cross-thin-open", size=7, color=axis_line_c, line=dict(color=axis_line_c, width=1.0)),
+            name=f"Giao trục lưới ({len(node_mx)} điểm)",
+            hovertext=node_txt, hoverinfo="text",
         )
     )
 

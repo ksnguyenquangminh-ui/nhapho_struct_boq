@@ -644,22 +644,30 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
         ])
 
     elif "3_ve" in code:
-        type_vi = "Thang 3 vế chữ U"
+        is_2cn_w = "2cn_chia_bac" in code
+        is_1cn_w = "1cn_chia_bac" in code
+        if is_2cn_w:
+            type_vi = "Thang 3 vế chữ U (2 CN chia bậc)"
+        elif is_1cn_w:
+            type_vi = "Thang 3 vế chữ U (1 CN chia bậc)"
+        else:
+            type_vi = "Thang 3 vế chữ U"
         fw_eff = min(max(flight_w, 0.55), W * 0.36)
         lw_eff = min(max(landing_w, fw_eff), L * 0.42)
         u_split = max(0.35, L - lw_eff)
 
         add_uv_poly([(0.0, 0.0), (u_split, 0.0), (u_split, fw_eff), (0.0, fw_eff)], fill_col, line_col, 1.7)
-        add_uv_poly([(u_split, 0.0), (L, 0.0), (L, fw_eff), (u_split, fw_eff)], "rgba(116, 192, 252, 0.18)", line_col, 1.5)
+        add_uv_poly([(u_split, 0.0), (L, 0.0), (L, fw_eff), (u_split, fw_eff)], fill_col if (is_2cn_w or is_1cn_w) else "rgba(116, 192, 252, 0.18)", line_col, 1.5)
         add_uv_poly([(u_split, fw_eff), (L, fw_eff), (L, W - fw_eff), (u_split, W - fw_eff)], fill_col, line_col, 1.7)
-        add_uv_poly([(u_split, W - fw_eff), (L, W - fw_eff), (L, W), (u_split, W)], "rgba(116, 192, 252, 0.18)", line_col, 1.5)
+        add_uv_poly([(u_split, W - fw_eff), (L, W - fw_eff), (L, W), (u_split, W)], fill_col if is_2cn_w else "rgba(116, 192, 252, 0.18)", line_col, 1.5)
         add_uv_poly([(0.0, W - fw_eff), (u_split, W - fw_eff), (u_split, W), (0.0, W)], fill_col, line_col, 1.7)
 
         dcn_segs.append(((u_split, 0.0), (u_split, W)))
 
-        n_mid = max(2, min(mid_steps, max(2, n_steps - 4)))
-        n_side1 = max(2, min(f1_steps, (n_steps - n_mid) // 2 + 1))
-        n_side3 = max(2, n_steps - n_mid - n_side1)
+        winder_cnt = 4 if is_2cn_w else (2 if is_1cn_w else 0)
+        n_mid = max(2, min(mid_steps, max(2, n_steps - winder_cnt - 4)))
+        n_side1 = max(2, min(f1_steps, (n_steps - winder_cnt - n_mid) // 2 + 1))
+        n_side3 = max(2, n_steps - winder_cnt - n_mid - n_side1)
 
         for k in range(1, n_side1):
             uk = u_split * (k / float(n_side1))
@@ -670,6 +678,18 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
         for k in range(1, n_side3):
             uk = u_split * (k / float(n_side3))
             tread_segs.append(((uk, W - fw_eff), (uk, W)))
+
+        # Vẽ bậc chéo trên chiếu nghỉ chia bậc
+        if is_2cn_w or is_1cn_w:
+            # Chiếu nghỉ 1 (góc dưới-trên u_split..L, 0..fw_eff)
+            tread_segs.append(((u_split, fw_eff), (L, 0.0)))
+            tread_segs.append(((u_split, fw_eff), (u_split + 0.55 * lw_eff, 0.0)))
+            tread_segs.append(((u_split, fw_eff), (L, 0.45 * fw_eff)))
+        if is_2cn_w:
+            # Chiếu nghỉ 2 (góc u_split..L, W-fw_eff..W)
+            tread_segs.append(((u_split, W - fw_eff), (L, W)))
+            tread_segs.append(((u_split, W - fw_eff), (u_split + 0.55 * lw_eff, W)))
+            tread_segs.append(((u_split, W - fw_eff), (L, W - 0.45 * fw_eff)))
 
         add_uv_arrow_path([
             (u_split * 0.10, fw_eff * 0.5),
@@ -753,6 +773,41 @@ def _draw_stair_cad_plan(fig: go.Figure, stair: Dict[str, Any]) -> None:
 
     add_uv_segments(tread_segs, tread_col, lw_px=1.05, dash="solid", tag="stair_treads")
     add_uv_segments(dcn_segs, dcn_col, lw_px=1.6, dash="dash", tag="stair_dcn")
+
+    ev_rect = stair.get("elevator_rect_m")
+    if isinstance(ev_rect, (list, tuple)) and len(ev_rect) == 4:
+        ex0, ey0, ex1, ey1 = [float(v) for v in ev_rect]
+        ev_lbl = str(stair.get("elevator_label", "THANG MÁY") or "THANG MÁY")
+        _add_rect(
+            fig, ex0, ey0, ex1, ey1,
+            line_color="#38D9A9",
+            fill_color="rgba(56, 217, 169, 0.18)",
+            line_width=1.8,
+            dash="solid",
+            hover=f"<b>🛗 {ev_lbl}</b><br>Lọt lòng: {abs(ex1 - ex0):.2f} × {abs(ey1 - ey0):.2f} m",
+            layer_tag="elevator",
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[ex0, ex1, None, ex0, ex1],
+                y=[ey0, ey1, None, ey1, ey0],
+                mode="lines",
+                line=dict(color="#38D9A9", width=1.0, dash="dot"),
+                hoverinfo="skip",
+                showlegend=False,
+                meta={"layer": "elevator_x"},
+            )
+        )
+        fig.add_annotation(
+            x=0.5 * (ex0 + ex1),
+            y=0.5 * (ey0 + ey1),
+            text=f"<b>{ev_lbl}</b><br>{abs(ex1 - ex0):.2f}×{abs(ey1 - ey0):.2f}m",
+            showarrow=False,
+            font=dict(size=8.8, color="#C3FAE8", family="Consolas, monospace"),
+            bgcolor="rgba(11,15,20,0.85)",
+            bordercolor="#38D9A9",
+            borderwidth=1.0,
+        )
 
     # Lớp điểm bắt hover 3×3 bên trong ô cầu thang
     hx_s, hy_s, ht_s = [], [], []

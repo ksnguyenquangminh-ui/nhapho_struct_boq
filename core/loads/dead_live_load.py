@@ -287,7 +287,9 @@ def calc_stairwell_plan_loads(
         "2_ve_chu_U": "Thang 2 vế chữ U (có chiếu nghỉ)",
         "1_ve_thang": "Thang 1 vế thẳng (chữ I — không DCN)",
         "2_ve_chu_L": "Thang 2 vế chữ L (vuông góc 90°)",
-        "3_ve_chu_U": "Thang 3 vế chữ U (2 chiếu nghỉ — ôm thang máy)",
+        "3_ve_chu_U": "Thang 3 vế chữ U (2 chiếu nghỉ phẳng — ôm thang máy)",
+        "3_ve_chu_U_2cn_chia_bac": "Thang 3 vế chữ U — 2 chiếu nghỉ đều chia bậc",
+        "3_ve_chu_U_1cn_chia_bac": "Thang 3 vế chữ U — 1 chiếu nghỉ chia bậc",
         "ban_gap_khuc": "Thang bản gấp khúc (Ziczac — 2 lớp thép)",
     }
 
@@ -352,15 +354,24 @@ def calc_stairwell_plan_loads(
         A_la = min(0.42 * A_well_cap, l_cn * l_cn) if has_well_area else (l_cn * l_cn)
         A_fl = min(max(0.0, A_well_cap - A_la), fw * (max(1, f1 - 1) + max(1, f2 - 1)) * tread_m)
         transfer_desc = "Truyền 2P về hệ dầm biên bao quanh ô thang + 1 DCN góc"
-    elif stype == "3_ve_chu_U":
+    elif stype in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
         n_dcn = 2
+        winder_n = 4 if stype == "3_ve_chu_U_2cn_chia_bac" else (2 if stype == "3_ve_chu_U_1cn_chia_bac" else 0)
         mid = max(2, min(8, int(getattr(stairwell, "middle_flight_steps", 3) or 3)))
-        rem = max(6, n_tot - mid)
+        rem = max(6, n_tot - mid - winder_n)
         f1 = _math.ceil(rem / 2)
         f3 = rem - f1
-        A_la = min(0.38 * A_well_cap, 2.0 * fw * lw) if has_well_area else (2.0 * fw * lw)
-        A_fl = min(max(0.0, A_well_cap - A_la), fw * (max(1, f1 - 1) + max(1, mid - 1) + max(1, f3 - 1)) * tread_m)
-        transfer_desc = "Truyền 2P về hệ dầm bao quanh + 2 DCN (đã trừ lỗ rỗng thang máy / giếng trời)"
+        raw_la_tot = min(0.38 * A_well_cap, 2.0 * fw * lw) if has_well_area else (2.0 * fw * lw)
+        # Chiếu nghỉ chia bậc mang thêm tải xây bậc tương đương vế thang
+        winder_la = raw_la_tot if stype == "3_ve_chu_U_2cn_chia_bac" else (0.5 * raw_la_tot if stype == "3_ve_chu_U_1cn_chia_bac" else 0.0)
+        A_la = max(0.0, raw_la_tot - winder_la)
+        A_fl = min(max(0.0, A_well_cap - A_la), fw * (max(1, f1 - 1) + max(1, mid - 1) + max(1, f3 - 1)) * tread_m + winder_la)
+        if stype == "3_ve_chu_U_2cn_chia_bac":
+            transfer_desc = "Thang 3 vế (2 chiếu nghỉ chia bậc): truyền 2P về hệ dầm bao quanh + 2 DCN"
+        elif stype == "3_ve_chu_U_1cn_chia_bac":
+            transfer_desc = "Thang 3 vế (1 chiếu nghỉ chia bậc + 1 CN phẳng): truyền 2P về hệ dầm bao quanh + 2 DCN"
+        else:
+            transfer_desc = "Truyền 2P về hệ dầm bao quanh + 2 DCN (đã trừ lỗ rỗng thang máy / giếng trời)"
     else:  # 2_ve_chu_U & ban_gap_khuc
         n_dcn = 1
         f1 = _math.ceil(n_tot / 2)

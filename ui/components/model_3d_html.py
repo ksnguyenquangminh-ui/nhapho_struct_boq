@@ -16,6 +16,8 @@ def build_interactive_3d_html(
     scene_payload: Optional[Dict[str, Any]] = None,
     show_status_mode: bool = True,
     controls_bottom: bool = False,
+    show_xray: bool = True,
+    floating_info: bool = False,
 ) -> str:
     """Trình xem Three.js WebGL 60 FPS — Raycaster click tức thì, xoay mượt không lag, bật/tắt lớp & góc nhìn client-side."""
     if scene_payload is None:
@@ -62,6 +64,27 @@ def build_interactive_3d_html(
   body { margin: 0; padding: 0; background: __BG__; color: __FG__; }
   .wrap { display: flex; flex-direction: column; border: 1px solid __BORDER__; border-radius: 10px; overflow: hidden; background: __BG__; }
   .wrap.hide-status #modeBar { display: none !important; }
+  .wrap.hide-xray .xray-toggle { display: none !important; }
+  .wrap.floating-info #infoPanel { display: none !important; }
+  #hudCard {
+    display: none; position: absolute; top: 10px; left: 10px; z-index: 48;
+    width: min(370px, calc(100% - 24px)); max-height: calc(100% - 56px); overflow-y: auto;
+    background: __HUD_BG__; color: __FG__; border: 1.5px solid #F43F5E; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42); padding: 10px 12px; backdrop-filter: blur(6px);
+  }
+  .hud-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border-bottom: 1px solid __BORDER__; padding-bottom: 6px; margin-bottom: 6px;
+  }
+  .hud-ttl { font-size: 13px; font-weight: 700; color: #FB7185; }
+  .hud-close {
+    background: transparent; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
+    padding: 1px 7px; font-size: 12px; cursor: pointer;
+  }
+  .hud-tbl { width: 100%; border-collapse: collapse; font-size: 11.8px; }
+  .hud-tbl th, .hud-tbl td { text-align: left; padding: 3px 6px; border-bottom: 1px solid __BORDER__; vertical-align: top; }
+  .hud-tbl th { width: 108px; color: __MUTED__; font-weight: 600; }
+  .hud-tbl tr:last-child th, .hud-tbl tr:last-child td { border-bottom: none; }
   .wrap.controls-bottom #stageWrap { order: 1; }
   .wrap.controls-bottom .hdr { order: 2; border-top: 1px solid __BORDER__; border-bottom: 1px solid __BORDER__; }
   .wrap.controls-bottom .layers { order: 3; }
@@ -164,7 +187,7 @@ def build_interactive_3d_html(
     <label><input type="checkbox" data-layer="fnd" checked /><span class="dot" style="background:#10B981"></span>Móng &amp; Cọc</label>
     <label><input type="checkbox" data-layer="levels" checked /><span class="dot" style="background:#38BDF8"></span>Cos cao độ</label>
     <label><input type="checkbox" id="chkEdges" checked />Viền cạnh CAD</label>
-    <label title="Làm trong suốt bê tông để soi lồng thép dọc, thép đai và giao cắt nút khung dầm-cột"><input type="checkbox" id="chkXrayRebar" /><span class="dot" style="background:#EF4444"></span>🦴 X-ray Lồng thép 3D</label>
+    <label class="xray-toggle" title="Làm trong suốt bê tông để soi lồng thép dọc, thép đai và giao cắt nút khung dầm-cột"><input type="checkbox" id="chkXrayRebar" /><span class="dot" style="background:#EF4444"></span>🦴 X-ray Lồng thép 3D</label>
   </div>
   <div id="modeBar" class="mode-bar">
     <div class="mode-btns">
@@ -182,7 +205,8 @@ def build_interactive_3d_html(
   </div>
   <div id="stageWrap">
     <canvas id="stageCanvas"></canvas>
-    <div class="hint-pill">Kéo trái: Xoay 360° · Kéo phải: Di chuyển · Lăn chuột: Zoom · Click: Soi cấu kiện (Click lại cùng chỗ để chọn lớp sau)</div>
+    <div id="hudCard"></div>
+    <div class="hint-pill">Kéo trái: Xoay 360° · Kéo phải: Di chuyển · Lăn chuột: Zoom · Click: Xem thông tin trực tiếp trên mô hình</div>
   </div>
   <div id="infoPanel" class="info-panel">
     <div class="info-empty">💡 Bấm chuột trực tiếp lên bất kỳ khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> — cấu kiện phát sáng đỏ và bảng thông số bật ra ngay lập tức (không lag, không mất góc xoay).</div>
@@ -216,36 +240,64 @@ def build_interactive_3d_html(
 
   let highlightFn = function() {};
 
+  const FLOATING_INFO = __FLOATING_INFO__;
+  const ALLOW_XRAY = __ALLOW_XRAY__;
+
   function renderInfo(el) {
     const badge = document.getElementById('liveBadge');
     const panel = document.getElementById('infoPanel');
+    const hud = document.getElementById('hudCard');
     if (!el) {
       sel.value = '';
       badge.className = 'badge';
       badge.textContent = '🖱️ Click trực tiếp lên bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết';
-      panel.innerHTML = '<div class="info-empty">💡 Bấm chuột trực tiếp lên khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> để xem bảng thông số chi tiết.</div>';
+      if (hud) { hud.style.display = 'none'; hud.innerHTML = ''; }
+      if (panel) {
+        panel.innerHTML = '<div class="info-empty">💡 Bấm chuột trực tiếp lên khối <b>Cột, Cổ móng, Dầm, Đà kiềng, Sàn Tầng 1 → Tầng Mái, Ban công, Cầu thang hoặc Móng</b> để xem bảng thông số chi tiết.</div>';
+      }
       highlightFn(null);
       return;
     }
     sel.value = el.uid;
     badge.className = 'badge active';
     badge.textContent = '🔍 Đang chọn: ' + el.name + '  |  ' + el.category + '  |  ' + el.dimensions;
-    panel.innerHTML =
-      '<div class="info-title">📋 Thông tin chi tiết cấu kiện: ' + esc(el.name) + '</div>' +
-      '<table class="prop-tbl">' +
-      '<tr><th>Tên / Ký hiệu cấu kiện</th><td><b>' + esc(el.name) + '</b></td></tr>' +
-      '<tr><th>Loại cấu kiện</th><td>' + esc(el.category) + '</td></tr>' +
-      '<tr><th>Kích thước hình học</th><td><b>' + esc(el.dimensions) + '</b></td></tr>' +
-      '<tr><th>Vị trí lưới trục / Ô sàn</th><td>' + esc(el.location) + '</td></tr>' +
-      '<tr><th>Tầng / Mặt bằng &amp; Cao độ</th><td>' + esc(el.level) + '</td></tr>' +
-      '<tr><th>Vật liệu thiết kế</th><td>' + esc(el.material) + '</td></tr>' +
-      (el.check_status && el.check_status !== 'NONE'
-        ? '<tr><th>Trạng thái kiểm tra TCVN</th><td><span class="st-tag st-' + esc(el.check_status) + '">' + esc(el.status_label || el.check_status) + '</span></td></tr>' +
-          '<tr><th>Cốt thép bố trí (Bước 4)</th><td><b>' + esc(el.rebar_summary || '—') + '</b></td></tr>' +
-          '<tr><th>Chỉ số chịu lực / Hàm lượng</th><td>' + esc(el.check_metric || '—') + '</td></tr>'
-        : '') +
-      '<tr><th>Ghi chú kỹ thuật</th><td>' + esc(el.note) + '</td></tr>' +
-      '</table>';
+
+    const statusRows = (el.check_status && el.check_status !== 'NONE')
+      ? '<tr><th>Trạng thái kiểm tra TCVN</th><td><span class="st-tag st-' + esc(el.check_status) + '">' + esc(el.status_label || el.check_status) + '</span></td></tr>' +
+        '<tr><th>Cốt thép bố trí (Bước 4)</th><td><b>' + esc(el.rebar_summary || '—') + '</b></td></tr>' +
+        '<tr><th>Chỉ số chịu lực / Hàm lượng</th><td>' + esc(el.check_metric || '—') + '</td></tr>'
+      : '';
+
+    if (FLOATING_INFO && hud) {
+      hud.innerHTML =
+        '<div class="hud-hdr"><div class="hud-ttl">📋 ' + esc(el.name) + '</div>' +
+        '<button type="button" class="hud-close" id="btnHudClose">✕</button></div>' +
+        '<table class="hud-tbl">' +
+        '<tr><th>Loại cấu kiện</th><td>' + esc(el.category) + '</td></tr>' +
+        '<tr><th>Kích thước</th><td><b>' + esc(el.dimensions) + '</b></td></tr>' +
+        '<tr><th>Vị trí</th><td>' + esc(el.location) + '</td></tr>' +
+        '<tr><th>Tầng / Cao độ</th><td>' + esc(el.level) + '</td></tr>' +
+        '<tr><th>Vật liệu</th><td>' + esc(el.material) + '</td></tr>' +
+        statusRows +
+        '<tr><th>Ghi chú</th><td>' + esc(el.note) + '</td></tr>' +
+        '</table>';
+      hud.style.display = 'block';
+      const btnClose = document.getElementById('btnHudClose');
+      if (btnClose) btnClose.addEventListener('click', function(ev) { ev.stopPropagation(); renderInfo(null); });
+    } else if (panel) {
+      panel.innerHTML =
+        '<div class="info-title">📋 Thông tin chi tiết cấu kiện: ' + esc(el.name) + '</div>' +
+        '<table class="prop-tbl">' +
+        '<tr><th>Tên / Ký hiệu cấu kiện</th><td><b>' + esc(el.name) + '</b></td></tr>' +
+        '<tr><th>Loại cấu kiện</th><td>' + esc(el.category) + '</td></tr>' +
+        '<tr><th>Kích thước hình học</th><td><b>' + esc(el.dimensions) + '</b></td></tr>' +
+        '<tr><th>Vị trí lưới trục / Ô sàn</th><td>' + esc(el.location) + '</td></tr>' +
+        '<tr><th>Tầng / Mặt bằng &amp; Cao độ</th><td>' + esc(el.level) + '</td></tr>' +
+        '<tr><th>Vật liệu thiết kế</th><td>' + esc(el.material) + '</td></tr>' +
+        statusRows +
+        '<tr><th>Ghi chú kỹ thuật</th><td>' + esc(el.note) + '</td></tr>' +
+        '</table>';
+    }
     highlightFn(el);
   }
 
@@ -758,7 +810,7 @@ def build_interactive_3d_html(
     }
 
     const chkXray = document.getElementById('chkXrayRebar');
-    if (chkXray) {
+    if (chkXray && ALLOW_XRAY) {
       chkXray.addEventListener('change', function() { applyXrayMode(this.checked); });
     }
 
@@ -948,10 +1000,18 @@ def build_interactive_3d_html(
         wrap_cls_parts.append("hide-status")
     if controls_bottom:
         wrap_cls_parts.append("controls-bottom")
+    if not show_xray:
+        wrap_cls_parts.append("hide-xray")
+    if floating_info:
+        wrap_cls_parts.append("floating-info")
     wrap_cls = " ".join(wrap_cls_parts)
+    hud_bg = "rgba(15, 23, 42, 0.93)" if dark_bg else "rgba(255, 255, 255, 0.95)"
 
     return (
         tpl.replace("__BG__", bg)
+        .replace("__HUD_BG__", hud_bg)
+        .replace("__FLOATING_INFO__", "true" if floating_info else "false")
+        .replace("__ALLOW_XRAY__", "true" if show_xray else "false")
         .replace("__CARD_BG__", card_bg)
         .replace("__BORDER__", border)
         .replace("__FG__", fg)

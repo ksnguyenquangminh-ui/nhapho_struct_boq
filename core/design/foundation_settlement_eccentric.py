@@ -321,6 +321,12 @@ def infer_default_edge_eccentricity_m(info: ProjectInfo, found_rec: Dict[str, An
 
     # Đọc offset tùy chỉnh từ Mặt bằng Móng 2D nếu có lưu trên info.soil
     flay = getattr(info.soil, "foundation_layout", None) or {}
+    if isinstance(flay, dict) and isinstance(flay.get("items"), list):
+        for _it in flay["items"]:
+            if isinstance(_it, dict) and str(_it.get("axis", "")).strip() == ax:
+                e_it = max(abs(float(_it.get("ecc_x_m", 0.0) or 0.0)), abs(float(_it.get("ecc_y_m", 0.0) or 0.0)))
+                if e_it > 0.01:
+                    return round(e_it, 2), round(span_x, 2), f"Đồng bộ trực tiếp độ lệch tâm từ vị trí cột {ax} ({_it.get('col_role', 'Cột biên')})"
     custom_map = flay.get("offsets") if isinstance(flay, dict) else None
     if not custom_map:
         custom_map = getattr(info.soil, "foundation_plan_offsets", None) or getattr(info.soil, "footing_offsets", None)

@@ -339,7 +339,9 @@ def _build_scene_core(
     t1_s = info.stories[0] if info.stories else None
     first_st_name = t1_s.name if t1_s else "Tầng 1"
 
-    # 1. CỘT THÂN
+    from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
+
+    # 1. CỘT THÂN (đúng tọa độ lệch biên SSOT & chỉ vẽ cột đang bật)
     if show_columns:
         for s_idx, st_cfg in enumerate(info.stories):
             z0, z1 = z_levels[s_idx], z_levels[s_idx + 1]
@@ -347,32 +349,35 @@ def _build_scene_core(
             for x, xl in zip(xs, info.grid.x_labels):
                 for y, yl in zip(ys, info.grid.y_labels):
                     ax = make_column_axis_id(xl, yl)
+                    if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                        continue
                     cb, ch = info.get_column_section_mm(st_cfg, ax)
-                    hx = max(0.10, (ch / 1000.0) / 2.0)
-                    hy = max(0.10, (cb / 1000.0) / 2.0)
+                    pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True)
                     uid = f"COL-{ax}-S{s_idx + 1}"
-                    bb = (x - hx, y - hy, z0, x + hx, y + hy, z1)
+                    bb = (pl_c["x0_m"], pl_c["y0_m"], z0, pl_c["x1_m"], pl_c["y1_m"], z1)
                     _append_box(c_buf, ex, ey, ez, *bb, uid=uid)
                     _register_element(
                         catalog,
                         uid=uid,
                         group="col",
                         name=f"Cột C{ax}-T{s_idx + 1}",
-                        category="Cột BTCT (Phần thân)",
+                        category=f"Cột BTCT ({pl_c['role']})",
                         dimensions=f"b×h = {cb}×{ch} mm • Chiều cao H = {st_cfg.height_m:.2f} m",
-                        location=f"Giao trục {xl}-{yl} • Tọa độ ({x:.2f} m, {y:.2f} m)",
+                        location=f"Giao trục {xl}-{yl} • Tâm thực ({pl_c['x_center_m']:.2f}, {pl_c['y_center_m']:.2f}) m • Lệch ({pl_c['dx_m']*1000:+.0f}, {pl_c['dy_m']*1000:+.0f}) mm",
                         level=f"{st_cfg.name} ({scope_txt}) • Cos +{z0:.2f} → +{z1:.2f} m",
                         material=mat_frame,
                         note=f"Cột chịu nén lệch tâm 2 phương X–Y; công năng {st_cfg.usage}.",
                         bbox=bb,
                     )
 
-    # 1b. CỘT TẦNG HẦM (khi bật hầm) HOẶC CỔ MÓNG / CỔ CỘT (khi không có hầm)
+    # 1b. CỘT TẦNG HẦM (khi bật hầm) HOẶC CỔ MÓNG / CỔ CỘT (đúng tọa độ lệch biên & cột active)
     if neck_h_m > 1e-4 and (show_columns or show_foundations):
         _bm_lbl_3d = ("Bán hầm" if str(getattr(_bm_3d_cfg, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm") if _has_bm_3d else "Cổ móng"
         for x, xl in zip(xs, info.grid.x_labels):
             for y, yl in zip(ys, info.grid.y_labels):
                 ax = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
                 if _has_bm_3d:
                     cb, ch = info.get_basement_column_section_mm(ax)
                     uid = f"CH-{ax}"
@@ -391,9 +396,8 @@ def _build_scene_core(
                     col_dim = f"b×h = {cb}×{ch} mm • Chiều cao H_cổ = {neck_h_m:.2f} m"
                     col_lvl = f"Cổ móng (Móng → {first_st_name}) • Cos -{neck_h_m:.2f} → ±0.00 m"
                     col_note = "Đốt cổ cột nối từ mặt móng lên cốt ±0.00; thép chờ đồng bộ ≥ cột Tầng 1."
-                hx = max(0.11, (ch / 1000.0) / 2.0)
-                hy = max(0.11, (cb / 1000.0) / 2.0)
-                bb = (x - hx, y - hy, z_col_bot, x + hx, y + hy, 0.0)
+                pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True)
+                bb = (pl_c["x0_m"], pl_c["y0_m"], z_col_bot, pl_c["x1_m"], pl_c["y1_m"], 0.0)
                 _append_box(nk_buf, ex, ey, ez, *bb, uid=uid)
                 _register_element(
                     catalog,
@@ -402,14 +406,14 @@ def _build_scene_core(
                     name=col_nm,
                     category=col_cat,
                     dimensions=col_dim,
-                    location=f"Giao trục {xl}-{yl} • Tọa độ ({x:.2f} m, {y:.2f} m)",
+                    location=f"Giao trục {xl}-{yl} ({pl_c['role']}) • Tâm thực ({pl_c['x_center_m']:.2f}, {pl_c['y_center_m']:.2f}) m",
                     level=col_lvl,
                     material=mat_frame,
                     note=col_note,
                     bbox=bb,
                 )
 
-    # 2. HỆ DẦM THÂN & ĐÀ KIỀNG
+    # 2. HỆ DẦM THÂN & ĐÀ KIỀNG (căn biên Dầm biên / Dầm giữa chuẩn SSOT)
     if show_beams:
         for s_idx, st_cfg in enumerate(info.stories):
             z_top = z_levels[s_idx + 1]
@@ -417,25 +421,32 @@ def _build_scene_core(
             for b_idx, bm in enumerate(st_cfg.beams):
                 if not bm.active:
                     continue
-                bw = max(0.12, bm.b_mm / 1000.0)
                 bh = max(0.20, bm.h_mm / 1000.0)
-                x0, x1 = min(bm.x1_m, bm.x2_m), max(bm.x1_m, bm.x2_m)
-                y0, y1 = min(bm.y1_m, bm.y2_m), max(bm.y1_m, bm.y2_m)
-                span_l = math.hypot(x1 - x0, y1 - y0)
+                pl_b = resolve_beam_placement(
+                    info,
+                    float(bm.x1_m),
+                    float(bm.y1_m),
+                    float(bm.x2_m),
+                    float(bm.y2_m),
+                    b_mm=int(bm.b_mm),
+                    position_role=str(getattr(bm, "position_role", "") or ""),
+                    is_secondary=bool(getattr(bm, "is_secondary", False)),
+                )
+                bx0, by0, bx1, by1 = pl_b["bbox_2d"]
+                span_l = math.hypot(pl_b["x2_m"] - pl_b["x1_m"], pl_b["y2_m"] - pl_b["y1_m"])
                 uid = f"BM-S{s_idx + 1}-{b_idx}-{bm.beam_id}"
-                if abs(x1 - x0) >= abs(y1 - y0):
-                    bb = (x0, y0 - bw / 2.0, z_top - bh, x1, y0 + bw / 2.0, z_top)
-                    dir_txt = f"Phương X (từ x={x0:.2f}m → {x1:.2f}m, y={y0:.2f}m)"
-                else:
-                    bb = (x0 - bw / 2.0, y0, z_top - bh, x0 + bw / 2.0, y1, z_top)
-                    dir_txt = f"Phương Y (từ y={y0:.2f}m → {y1:.2f}m, x={x0:.2f}m)"
+                bb = (bx0, by0, z_top - bh, bx1, by1, z_top)
+                dir_txt = (
+                    f"{pl_b['position_role']} — Phương {pl_b['orientation']} "
+                    f"({pl_b['x1_m']:.2f},{pl_b['y1_m']:.2f}) → ({pl_b['x2_m']:.2f},{pl_b['y2_m']:.2f}) m"
+                )
                 _append_box(b_buf, ex, ey, ez, *bb, uid=uid)
                 _register_element(
                     catalog,
                     uid=uid,
                     group="beam",
                     name=f"{bm.label or bm.beam_id} ({slab_lvl})",
-                    category=f"Hệ Dầm ({bm.beam_type})",
+                    category=f"Hệ Dầm ({bm.beam_type} • {pl_b['position_role']})",
                     dimensions=f"b×h = {bm.b_mm}×{bm.h_mm} mm • Nhịp L = {span_l:.2f} m",
                     location=dir_txt,
                     level=f"{slab_lvl} • Cao độ đỉnh dầm +{z_top:.2f} m",
@@ -454,15 +465,17 @@ def _build_scene_core(
         _sub_cfg_3d = get_or_sync_substructure_config(info)
         _resolved_sub_3d = resolve_substructure_beams(_sub_cfg_3d, neck_column_height_m=neck_h_m)
 
-        # 2a. Hệ GIẰNG MÓNG (GM) đọc chính xác từng đoạn & phương từ Tab 5 (Phần ngầm) tại cốt -H_cổ
+        # 2a. Hệ GIẰNG MÓNG (GM) đọc đúng tọa độ căn biên theo cột từ Tab 5 (Phần ngầm)
         for _tb in _resolved_sub_3d.active_tie_beams:
             _tb_b = max(0.10, float(_tb.b_mm) / 1000.0)
             _tb_h = max(0.15, float(_tb.h_mm) / 1000.0)
             _half_b = _tb_b / 2.0
             _z_top = round(float(_resolved_sub_3d.z_tie_m), 3)
             _z_bot = round(_z_top - _tb_h, 3)
-            _x1, _y1 = float(_tb.x1_m), float(_tb.y1_m)
-            _x2, _y2 = float(_tb.x2_m), float(_tb.y2_m)
+            _dx_o = float(getattr(_tb, "dx_off_m", 0.0) or 0.0)
+            _dy_o = float(getattr(_tb, "dy_off_m", 0.0) or 0.0)
+            _x1, _y1 = float(_tb.x1_m) + _dx_o, float(_tb.y1_m) + _dy_o
+            _x2, _y2 = float(_tb.x2_m) + _dx_o, float(_tb.y2_m) + _dy_o
             if str(_tb.axis_dir).upper() == "X" or abs(_x2 - _x1) >= abs(_y2 - _y1):
                 _ym = 0.5 * (_y1 + _y2)
                 bb = (min(_x1, _x2), _ym - _half_b, _z_bot, max(_x1, _x2), _ym + _half_b, _z_top)
@@ -481,19 +494,21 @@ def _build_scene_core(
                 location=f"Trục {_tb.axis_line} (phương {_tb.axis_dir}) • Nhịp {_tb.node_start}–{_tb.node_end}",
                 level=f"Đỉnh đài/móng • Cos {_z_bot:+.2f} → {_z_top:+.2f} m",
                 material=mat_fnd,
-                note="Giằng móng đồng bộ trực tiếp từ Tab 5 (Phần ngầm), nối trực tiếp giữa các đài/móng.",
+                note="Giằng móng tự động căn biên theo các cột đi qua (đồng bộ từ Tab 5).",
                 bbox=bb,
             )
 
-        # 2b. Hệ ĐÀ KIỀNG (ĐK) đọc chính xác từng đoạn đã khử trùng từ Tab 5 (Phần ngầm) tại cốt ±0.00
+        # 2b. Hệ ĐÀ KIỀNG (ĐK) đọc đúng tọa độ căn biên theo cột từ Tab 5 (Phần ngầm)
         for _pb in _resolved_sub_3d.active_plinth_beams:
             _pb_b = max(0.10, float(_pb.b_mm) / 1000.0)
             _pb_h = max(0.15, float(_pb.h_mm) / 1000.0)
             _half_b = _pb_b / 2.0
             _z_top = round(float(_resolved_sub_3d.z_plinth_m), 3)
             _z_bot = round(_z_top - _pb_h, 3)
-            _x1, _y1 = float(_pb.x1_m), float(_pb.y1_m)
-            _x2, _y2 = float(_pb.x2_m), float(_pb.y2_m)
+            _dx_o = float(getattr(_pb, "dx_off_m", 0.0) or 0.0)
+            _dy_o = float(getattr(_pb, "dy_off_m", 0.0) or 0.0)
+            _x1, _y1 = float(_pb.x1_m) + _dx_o, float(_pb.y1_m) + _dy_o
+            _x2, _y2 = float(_pb.x2_m) + _dx_o, float(_pb.y2_m) + _dy_o
             if str(_pb.axis_dir).upper() == "X" or abs(_x2 - _x1) >= abs(_y2 - _y1):
                 _ym = 0.5 * (_y1 + _y2)
                 bb = (min(_x1, _x2), _ym - _half_b, _z_bot, max(_x1, _x2), _ym + _half_b, _z_top)
@@ -512,7 +527,7 @@ def _build_scene_core(
                 location=f"Trục {_pb.axis_line} (phương {_pb.axis_dir}) • Nhịp {_pb.node_start}–{_pb.node_end}",
                 level=f"{first_st_name} (Cốt ±0.00) • Cos {_z_bot:+.2f} → {_z_top:+.2f} m",
                 material=mat_frame,
-                note="Đà kiềng tại cốt ±0.00 nối đỉnh cổ cột, đỡ tường xây và sàn Tầng 1 (đồng bộ từ Tab 5).",
+                note="Đà kiềng tại cốt ±0.00 tự động căn biên theo các cột đi qua (đồng bộ từ Tab 5).",
                 bbox=bb,
             )
     # 3. BẢN SÀN NỀN TẦNG 1 (±0.00) + BẢN SÀN TẦNG 2 → TẦNG MÁI & BAN CÔNG
@@ -849,62 +864,95 @@ def _build_scene_core(
                 boxes=[oh_bb],
             )
 
-    # 5. HỆ MÓNG & CỌC ÉP
+    # 5. HỆ MÓNG & CỌC ÉP (đọc trực tiếp từ foundation_layout bám theo cột thực tế)
     if show_foundations:
+        from ui.components.foundation_plan_2d import (
+            ensure_foundation_layout,
+            get_effective_footing_xy_dims,
+            get_pile_local_offsets,
+        )
+
+        f_lay = ensure_foundation_layout(info)
+        is_pile_3d = ftype == "Móng cọc ép"
         if ftype == "Móng băng":
-            for x, xl in zip(xs, info.grid.x_labels):
-                uid = f"FND-MB-{xl}"
-                bb = (x - 0.65, -0.5, z_bot_f, x + 0.65, max_y + 0.5, z_top_f)
+            for stp in f_lay.get("strips", []):
+                if not bool(stp.get("active", True)):
+                    continue
+                w_m = float(stp.get("width_m", 1.2) or 1.2)
+                ecc_m = float(stp.get("ecc_m", 0.0) or 0.0)
+                coord_m = float(stp.get("coord_m", 0.0) or 0.0)
+                adir = str(stp.get("axis_dir", "Y")).upper()
+                code_s = str(stp.get("code", "MB"))
+                uid = f"FND-{code_s}"
+                if adir == "X":
+                    bb = (0.0, coord_m + ecc_m - w_m / 2.0, z_bot_f, max_x, coord_m + ecc_m + w_m / 2.0, z_top_f)
+                    len_s = max_x
+                else:
+                    bb = (coord_m + ecc_m - w_m / 2.0, 0.0, z_bot_f, coord_m + ecc_m + w_m / 2.0, max_y, z_top_f)
+                    len_s = max_y
                 _append_box(f_buf, ex, ey, ez, *bb, uid=uid)
                 _register_element(
                     catalog,
                     uid=uid,
                     group="fnd",
-                    name=f"Móng băng MB-Trục {xl}",
+                    name=f"Móng băng {code_s}",
                     category=f"Hệ Móng ({ftype})",
-                    dimensions=f"B = 1.30 m • H = {f_h:.2f} m • Dài = {max_y + 1.0:.2f} m",
-                    location=f"Dọc trục {xl} (x = {x:.2f} m)",
+                    dimensions=f"B = {w_m:.2f} m • H = {f_h:.2f} m • Dài = {len_s:.2f} m",
+                    location=f"{stp.get('axis_label', '')} (Phương {adir}) • Lệch tâm e = {ecc_m:+.2f} m",
                     level=f"Phần Móng • Cos {z_bot_f:.2f} → {z_top_f:.2f} m",
                     material=mat_fnd,
-                    note="Móng băng BTCT đỡ hàng cột dọc nhà.",
+                    note="Móng băng BTCT tự căn biên theo hàng cột thực tế.",
                     bbox=bb,
                 )
         else:
-            fl = 1.45 if ftype == "Móng cọc ép" else 1.55
-            fb = 1.15 if ftype == "Móng cọc ép" else 1.55
-            for x, xl in zip(xs, info.grid.x_labels):
-                for y, yl in zip(ys, info.grid.y_labels):
-                    ax = make_column_axis_id(xl, yl)
-                    uid = f"FND-{ax}"
-                    bb = (x - fl / 2.0, y - fb / 2.0, z_bot_f, x + fl / 2.0, y + fb / 2.0, z_top_f)
-                    _append_box(f_buf, ex, ey, ez, *bb, uid=uid)
-                    pile_boxes: List[Tuple[float, float, float, float, float, float]] = []
-                    if ftype == "Móng cọc ép":
-                        dp = max(0.20, (info.soil.pile_section_mm or 250) / 1000.0)
-                        p_vis_len = min(3.2, max(2.0, float(getattr(info.soil, "pile_length_m", 12.0)) * 0.22))
-                        for dx_p in (-0.38, 0.38):
-                            pb = (x + dx_p - dp / 2.0, y - dp / 2.0, z_bot_f - p_vis_len, x + dx_p + dp / 2.0, y + dp / 2.0, z_bot_f)
-                            _append_box(p_buf, ex, ey, ez, *pb, uid=uid)
-                            pile_boxes.append(pb)
-                    pile_note = (
-                        f"Đài cọc ép BTCT tiết diện cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm} mm, L_cọc ≈ {getattr(info.soil, 'pile_length_m', 12.0):.1f} m."
-                        if ftype == "Móng cọc ép"
-                        else f"Móng đơn BTCT đặt trên nền đất {info.soil.soil_type}."
-                    )
-                    _register_element(
-                        catalog,
-                        uid=uid,
-                        group="fnd",
-                        name=f"Móng M-{ax}",
-                        category=f"Hệ Móng ({ftype})",
-                        dimensions=f"L×B×H ≈ {fl:.2f}×{fb:.2f}×{f_h:.2f} m (mô hình 3D sơ bộ)",
-                        location=f"Giao trục {xl}-{yl} • Tọa độ ({x:.2f} m, {y:.2f} m)",
-                        level=f"Phần Móng • Cos {z_bot_f:.2f} → {z_top_f:.2f} m",
-                        material=mat_fnd,
-                        note=pile_note,
-                        bbox=bb,
-                        piles=pile_boxes or None,
-                    )
+            dp = max(0.20, (info.soil.pile_section_mm or 250) / 1000.0)
+            sp_m = round(dp * float(f_lay.get("pile_spacing_d", 3.0) or 3.0), 3)
+            p_vis_len = min(3.2, max(2.0, float(getattr(info.soil, "pile_length_m", 12.0)) * 0.22))
+            for it in f_lay.get("items", []):
+                if not bool(it.get("active", True)):
+                    continue
+                ax = str(it.get("axis", "") or "")
+                if ax and not it.get("is_custom", False) and hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
+                dx_f, dy_f = get_effective_footing_xy_dims(it, is_pile=is_pile_3d)
+                hm_f = max(0.30, float(it.get("h_m", f_h) or f_h))
+                z_b_i = round(z_top_f - hm_f, 3)
+                xc_f = float(it.get("x_col", 0.0) or 0.0)
+                yc_f = float(it.get("y_col", 0.0) or 0.0)
+                ex_f = float(it.get("ecc_x_m", 0.0) or 0.0)
+                ey_f = float(it.get("ecc_y_m", 0.0) or 0.0)
+                xf, yf = xc_f + ex_f, yc_f + ey_f
+                uid = f"FND-{ax or it.get('code', 'M')}"
+                bb = (xf - dx_f / 2.0, yf - dy_f / 2.0, z_b_i, xf + dx_f / 2.0, yf + dy_f / 2.0, z_top_f)
+                _append_box(f_buf, ex, ey, ez, *bb, uid=uid)
+                pile_boxes: List[Tuple[float, float, float, float, float, float]] = []
+                n_p = int(it.get("n_piles", 2) or 2) if is_pile_3d else 0
+                if is_pile_3d:
+                    p_offs = get_pile_local_offsets(n_p, str(it.get("orientation", "Phương X") or "Phương X"), sp_m)
+                    for ox_p, oy_p in p_offs:
+                        px, py = xf + ox_p, yf + oy_p
+                        pb = (px - dp / 2.0, py - dp / 2.0, z_b_i - p_vis_len, px + dp / 2.0, py + dp / 2.0, z_b_i)
+                        _append_box(p_buf, ex, ey, ez, *pb, uid=uid)
+                        pile_boxes.append(pb)
+                pile_note = (
+                    f"Đài {n_p} cọc ép {info.soil.pile_section_mm}×{info.soil.pile_section_mm} mm, L_cọc ≈ {getattr(info.soil, 'pile_length_m', 12.0):.1f} m."
+                    if is_pile_3d
+                    else f"Móng đơn BTCT căn tự động theo vị trí cột ({it.get('col_role', 'Cột')})."
+                )
+                _register_element(
+                    catalog,
+                    uid=uid,
+                    group="fnd",
+                    name=f"Móng {it.get('code', 'M')} ({ax})",
+                    category=f"Hệ Móng ({ftype})",
+                    dimensions=f"X×Y×H = {dx_f:.2f}×{dy_f:.2f}×{hm_f:.2f} m" + (f" • {n_p} cọc" if is_pile_3d else ""),
+                    location=f"Trục {ax} • Tâm móng ({xf:.2f}, {yf:.2f}) m • Lệch tâm e=({ex_f:+.2f}, {ey_f:+.2f}) m",
+                    level=f"Phần Móng • Cos {z_b_i:.2f} → {z_top_f:.2f} m",
+                    material=mat_fnd,
+                    note=pile_note,
+                    bbox=bb,
+                    piles=pile_boxes or None,
+                )
 
     # 6. COS TÊN TẦNG, CAO ĐỘ TỪNG TẦNG & NHÃN LƯỚI TRỤC
     levels_info: List[Tuple[float, str, str]] = []

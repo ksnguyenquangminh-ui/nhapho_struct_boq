@@ -15,7 +15,9 @@ STAIR_TYPE_OPTIONS: Dict[str, str] = {
     "2_ve_chu_U": "Thang 2 vế chữ U (có chiếu nghỉ)",
     "1_ve_thang": "Thang 1 vế thẳng (chữ I — không DCN)",
     "2_ve_chu_L": "Thang 2 vế chữ L (vuông góc 90°)",
-    "3_ve_chu_U": "Thang 3 vế chữ U (2 chiếu nghỉ — ôm thang máy)",
+    "3_ve_chu_U": "Thang 3 vế chữ U (2 chiếu nghỉ phẳng — ôm thang máy)",
+    "3_ve_chu_U_2cn_chia_bac": "Thang 3 vế chữ U — 2 chiếu nghỉ đều chia bậc",
+    "3_ve_chu_U_1cn_chia_bac": "Thang 3 vế chữ U — 1 chiếu nghỉ chia bậc",
     "ban_gap_khuc": "Thang bản gấp khúc (Ziczac — 2 lớp thép)",
 }
 
@@ -194,23 +196,35 @@ def design_staircase(
             f"Thang chữ L ({f1_steps} + {f2_steps} bậc): chiếu nghỉ góc bố trí thép 2 phương đều; "
             f"tính khống chế theo vế dài ({gov_steps} bậc) & tách thép góc lõm."
         )
-    elif stype == "3_ve_chu_U":
+    elif stype in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
         num_flights = 3
         num_landings = 2
         has_dcn = True
-        mid_steps = max(2, min(int(middle_flight_steps or 3), max(2, n_tot - 8)))
-        rem_steps = max(6, n_tot - mid_steps)
+        winder_steps = 4 if stype == "3_ve_chu_U_2cn_chia_bac" else (2 if stype == "3_ve_chu_U_1cn_chia_bac" else 0)
+        mid_steps = max(2, min(int(middle_flight_steps or 3), max(2, n_tot - winder_steps - 6)))
+        rem_steps = max(6, n_tot - mid_steps - winder_steps)
         f1_steps = math.ceil(rem_steps / 2)
         f3_steps = rem_steps - f1_steps
         gov_steps = max(f1_steps, f3_steps, mid_steps)
         flight_run_m = round(max(1, gov_steps - 1) * (step_tread_mm / 1000.0), 2)
         calc_span_m = round(flight_run_m + eff_landing_w, 2)
-        moment_span_div = 10.0
-        moment_sup_div = 12.0
-        detail_note = (
-            f"Thang 3 vế ({f1_steps} + {mid_steps} + {f3_steps} bậc, 2 chiếu nghỉ): "
-            f"bố trí 2 dầm chiếu nghỉ đỡ vế giữa & tách thép góc lõm tại cả 2 chiếu nghỉ."
-        )
+        moment_span_div = 9.5 if winder_steps > 0 else 10.0
+        moment_sup_div = 11.5 if winder_steps > 0 else 12.0
+        if stype == "3_ve_chu_U_2cn_chia_bac":
+            detail_note = (
+                f"Thang 3 vế — 2 chiếu nghỉ chia bậc ({f1_steps} + 2 bậc chéo CN1 + {mid_steps} + 2 bậc chéo CN2 + {f3_steps} bậc): "
+                f"tăng dày bản & bố trí thép 2 phương tại cả 2 chiếu nghỉ chia bậc, tách thép góc lõm."
+            )
+        elif stype == "3_ve_chu_U_1cn_chia_bac":
+            detail_note = (
+                f"Thang 3 vế — 1 chiếu nghỉ chia bậc ({f1_steps} + 2 bậc chéo CN1 + {mid_steps} + CN2 phẳng + {f3_steps} bậc): "
+                f"bố trí thép 2 phương vùng bậc chéo CN1, DCN tại CN2 phẳng & tách thép góc lõm."
+            )
+        else:
+            detail_note = (
+                f"Thang 3 vế ({f1_steps} + {mid_steps} + {f3_steps} bậc, 2 chiếu nghỉ phẳng): "
+                f"bố trí 2 dầm chiếu nghỉ đỡ vế giữa & tách thép góc lõm tại cả 2 chiếu nghỉ."
+            )
     elif stype == "ban_gap_khuc":
         num_flights = 2
         num_landings = 1
@@ -318,7 +332,7 @@ def design_staircase(
     # 5. Thiết kế Dầm chiếu nghỉ (nếu dạng thang có chiếu nghỉ)
     if has_dcn:
         # Thang 3 vế: mỗi DCN nhận thêm phản lực từ vế giữa (~1.25x tải chiếu nghỉ 2 vế)
-        dcn_factor = 1.25 if stype == "3_ve_chu_U" else 1.0
+        dcn_factor = 1.25 if stype in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac") else 1.0
         reaction_from_stair_kN_m = 0.5 * q_eq_des * calc_span_m * dcn_factor
         beam_sw = (landing_beam_b_mm / 1000.0) * (landing_beam_h_mm / 1000.0) * 25.0 * 1.1 * gn
         wall_h_dcn = max(0.5, story_height_m - landing_beam_h_mm / 1000.0)
