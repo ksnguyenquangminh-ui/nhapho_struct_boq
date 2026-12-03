@@ -242,6 +242,9 @@ def export_report_to_word_bytes(
         render_beam_fn=render_beam_elevation_png,
         render_col_fn=render_column_nm_png,
     )
+    from exporters.word_report_advanced import append_advanced_mechanics_word_section
+
+    append_advanced_mechanics_word_section(doc, info, building_analysis, _add_paragraph, _add_styled_table)
     _append_chapters_4_5(
         doc=doc,
         info=info,

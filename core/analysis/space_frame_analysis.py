@@ -818,6 +818,9 @@ def analyze_full_building_3d(
             iz_scale=0.5 if m.member_type == "beam" else 0.7,
             j_scale=0.5 if m.member_type == "beam" else 0.7,
             custom_props=m.custom_props,
+            use_timoshenko=bool(getattr(m, "use_timoshenko", False)),
+            rigid_i_m=float(getattr(m, "rigid_i_m", 0.0) or 0.0),
+            rigid_j_m=float(getattr(m, "rigid_j_m", 0.0) or 0.0),
         )
         for m in solve_members
     ]
@@ -826,6 +829,45 @@ def analyze_full_building_3d(
         if nodal_springs_3d
         else None
     )
+
+    # 5d-bis. Áp dụng Biến dạng cắt Timoshenko & Vùng nút cứng (Rigid End-Zones) nếu người dùng bật công tắc
+    _en_tim_3d = bool(getattr(info, "enable_timoshenko_rigid_zones", False))
+    _rz_3d = max(0.0, min(1.0, float(getattr(info, "rigid_zone_factor", 0.50) or 0.50)))
+    if _en_tim_3d:
+        _col_x_n: Dict[int, float] = {}
+        _col_y_n: Dict[int, float] = {}
+        _bm_h_n: Dict[int, float] = {}
+        for _m3 in solve_members:
+            if _m3.custom_props is not None:
+                continue
+            if _m3.member_type == "column":
+                # Quy ước section_properties 3D: cạnh h_mm dọc phương X, cạnh b_mm dọc phương Y
+                _hx_m = float(_m3.h_mm) / 1000.0
+                _hy_m = float(_m3.b_mm) / 1000.0
+                _col_x_n[_m3.node_i] = max(_col_x_n.get(_m3.node_i, 0.0), _hx_m)
+                _col_x_n[_m3.node_j] = max(_col_x_n.get(_m3.node_j, 0.0), _hx_m)
+                _col_y_n[_m3.node_i] = max(_col_y_n.get(_m3.node_i, 0.0), _hy_m)
+                _col_y_n[_m3.node_j] = max(_col_y_n.get(_m3.node_j, 0.0), _hy_m)
+            elif _m3.member_type == "beam":
+                _hb_m = float(_m3.h_mm) / 1000.0
+                _bm_h_n[_m3.node_i] = max(_bm_h_n.get(_m3.node_i, 0.0), _hb_m)
+                _bm_h_n[_m3.node_j] = max(_bm_h_n.get(_m3.node_j, 0.0), _hb_m)
+        for _m3 in solve_members:
+            if _m3.custom_props is not None:
+                continue
+            _m3.use_timoshenko = True
+            if _m3.member_type == "beam":
+                _cmap = _col_x_n if str(_m3.axis_dir).upper() == "X" else _col_y_n
+                _m3.rigid_i_m = round(0.5 * _cmap.get(_m3.node_i, 0.0) * _rz_3d, 4)
+                _m3.rigid_j_m = round(0.5 * _cmap.get(_m3.node_j, 0.0) * _rz_3d, 4)
+            elif _m3.member_type == "column":
+                _m3.rigid_i_m = round(0.5 * _bm_h_n.get(_m3.node_i, 0.0) * _rz_3d, 4)
+                _m3.rigid_j_m = round(0.5 * _bm_h_n.get(_m3.node_j, 0.0) * _rz_3d, 4)
+        # Đồng bộ sang members_cracked để Modal 3D & chuyển vị SLS gió/động đất dùng cùng giả định
+        for _mc3, _ms3 in zip(members_cracked, solve_members):
+            _mc3.use_timoshenko = _ms3.use_timoshenko
+            _mc3.rigid_i_m = _ms3.rigid_i_m
+            _mc3.rigid_j_m = _ms3.rigid_j_m
 
     # 5e. Phân tích Dao động riêng 3D (Modal Eigenvalue) & Tải trọng Động đất TCVN 9386:2012 (khi include_seismic=True)
     modal_3d: Dict[str, Any] = {}
@@ -1268,6 +1310,53 @@ def analyze_full_building_3d(
     max_drift_x_3d, story_drift_x_3d, torsion_ratio_x, _ = _build_story_drifts(sol_sls_wx, 0)
     max_drift_y_3d, story_drift_y_3d, torsion_ratio_y, _ = _build_story_drifts(sol_sls_wy, 1)
 
+    # 7b. Phân tích Phổ phản ứng đa Mode RSA (CQC / SRSS) & Ổn định Chống lật/Chống trượt tổng thể (khi bật công tắc)
+    rsa_3d: Dict[str, Any] = {}
+    _en_rsa_3d = bool(include_seismic and getattr(info, "enable_seismic_rsa_cqc", False))
+    if _en_rsa_3d and modal_3d.get("ok") and eq_res_3d_x is not None and eq_res_3d_y is not None:
+        from core.analysis.advanced_fem_mechanics import solve_seismic_rsa_3d
+
+        rsa_3d = solve_seismic_rsa_3d(
+            info=info,
+            solve_nodes=solve_nodes,
+            solve_members=solve_members,
+            node_grid=node_grid,
+            diaph_lvls=diaph_lvls,
+            nodal_springs=nodal_springs_3d or None,
+            modal_3d=modal_3d,
+            mass_rows=_mass_rows_3d,
+            eq_res_x=eq_res_3d_x,
+            eq_res_y=eq_res_3d_y,
+            x_shares=x_shares,
+            y_shares=y_shares,
+            rule=str(getattr(info, "rsa_combination_rule", "CQC") or "CQC"),
+            zeta=float(getattr(info, "rsa_damping_ratio", 0.05) or 0.05),
+        )
+
+    stability_3d: Dict[str, Any] = {}
+    if bool(getattr(info, "enable_global_stability_check", False)):
+        from core.analysis.advanced_fem_mechanics import evaluate_global_stability
+
+        stability_3d = evaluate_global_stability(
+            info=info,
+            finishing_layers=finishing_layers,
+            lt_report=lt_report,
+            include_wind=bool(include_wind),
+            include_seismic=bool(include_seismic),
+            eq_res_x=eq_res_3d_x,
+            eq_res_y=eq_res_3d_y,
+        )
+
+    # Giải thêm tổ hợp trọng lực động đất thuần G_k + psi_2*Q_k (khi bật RSA để cộng ±E_RSA vào bao nội lực)
+    sol_eq_grav_3d = None
+    if rsa_3d.get("ok"):
+        _psi2_r = float(getattr(getattr(info, "seismic", None), "psi_2", 0.30) or 0.30)
+        _u_eg, _p_eg = _combine_member_loads(1.0, _psi2_r, std_mode=True)
+        _n_eg = _combine_nodal(1.0, _psi2_r, 0.0, 0.0, std_mode=True)
+        sol_eq_grav_3d = solve_space_frame_3d(
+            solve_nodes, solve_members, _n_eg, _u_eg, "EQ-GRAV", _p_eg, diaph_lvls, nodal_springs=nodal_springs_3d or None
+        )
+
     # 8. Tổng hợp Envelopes Dầm, Đà kiềng, Cột, Cổ móng & Phản lực Móng (tương thích 100% FullBuildingAnalysis)
     beam_torsion_map: Dict[str, float] = {}
 
@@ -1301,6 +1390,26 @@ def analyze_full_building_3d(
             if mf.M_max_abs_kNm > gov_m_abs:
                 gov_m_abs = mf.M_max_abs_kNm
                 gov_combo = code
+
+        # Hợp nhất đáp ứng Phổ phản ứng đa mode RSA (G_k + psi_2*Q_k ± E_RSA) khi người dùng bật RSA-CQC/SRSS
+        if sol_eq_grav_3d is not None and mid in (rsa_3d.get("beam_rsa_forces") or {}):
+            _gf = sol_eq_grav_3d.member_forces[mid]
+            _rf = rsa_3d["beam_rsa_forces"][mid]
+            for _sgn in (1.0, -1.0):
+                _ml_c = _gf.M_left_kNm + _sgn * _rf["M_left_eq"]
+                _mr_c = _gf.M_right_kNm + _sgn * _rf["M_right_eq"]
+                if _ml_c < 0.0:
+                    m_left_neg = max(m_left_neg, abs(_ml_c))
+                else:
+                    m_left_pos = max(m_left_pos, _ml_c)
+                if _mr_c < 0.0:
+                    m_right_neg = max(m_right_neg, abs(_mr_c))
+                else:
+                    m_right_pos = max(m_right_pos, _mr_c)
+            v_max = max(v_max, _gf.V_max_abs_kN + _rf["V_eq"])
+            t_max = max(t_max, abs(_gf.T_kNm) + _rf["T_eq"])
+            if max(m_left_neg, m_right_neg, m_left_pos, m_right_pos) > gov_m_abs + 1e-3:
+                gov_combo = f"RSA-{rsa_3d.get('rule', 'CQC')}"
 
         beam_torsion_map[mid] = round(t_max, 3)
         return BeamEnvelope(
@@ -1383,6 +1492,34 @@ def analyze_full_building_3d(
                 gov_combo = code
             vx_max = max(vx_max, mf.Vx_col_max_kN)
             vy_max = max(vy_max, mf.Vy_col_max_kN)
+
+        # Hợp nhất đáp ứng Phổ phản ứng đa mode RSA (G_k + psi_2*Q_k ± E_RSA) cho cột khi bật RSA-CQC/SRSS
+        if sol_eq_grav_3d is not None and cid in (rsa_3d.get("col_rsa_forces") or {}):
+            _cg = sol_eq_grav_3d.member_forces[cid]
+            _cr = rsa_3d["col_rsa_forces"][cid]
+            _n_hi = _cg.N_max_comp_kN + _cr["N_eq"]
+            _n_lo = _cg.N_max_comp_kN - _cr["N_eq"]
+            _mx_r = _cg.Mx_col_max_kNm + _cr["Mx_eq"]
+            _my_r = _cg.My_col_max_kNm + _cr["My_eq"]
+            _m_any_r = max(_mx_r, _my_r)
+            if _n_hi > n_max:
+                n_max = _n_hi
+                m_corr_nmax = _m_any_r
+            if _n_lo < n_min:
+                n_min = _n_lo
+                m_corr_nmin = _m_any_r
+            if _mx_r > mx_max:
+                mx_max = _mx_r
+                n_corr_mx = _n_hi
+            if _my_r > my_max:
+                my_max = _my_r
+                n_corr_my = _n_hi
+            if _m_any_r > m_max_any:
+                m_max_any = _m_any_r
+                n_corr_mmax = _n_hi
+                gov_combo = f"RSA-{rsa_3d.get('rule', 'CQC')}"
+            vx_max = max(vx_max, _cg.Vx_col_max_kN + _cr["Vx_eq"])
+            vy_max = max(vy_max, _cg.Vy_col_max_kN + _cr["Vy_eq"])
 
         return ColumnEnvelope(
             member_id=cid,
@@ -1511,6 +1648,10 @@ def analyze_full_building_3d(
         "modal_T1_s": float(modal_3d.get("T1_s", 0.0)) if modal_3d else 0.0,
         "seismic_Fb_X_kN": float(eq_sum_3d.get("Fb_X_kN", 0.0)) if eq_sum_3d else 0.0,
         "seismic_Fb_Y_kN": float(eq_sum_3d.get("Fb_Y_kN", 0.0)) if eq_sum_3d else 0.0,
+        "timoshenko_rigid_zones": bool(_en_tim_3d),
+        "rigid_zone_factor": _rz_3d if _en_tim_3d else 0.0,
+        "rsa_enabled": bool(rsa_3d.get("ok")),
+        "stability_enabled": bool(stability_3d.get("enabled")),
     }
 
     # Bổ sung các tổ hợp SLS vào bảng tổ hợp 3D & tập nghiệm trực quan
@@ -1643,4 +1784,14 @@ def analyze_full_building_3d(
         include_seismic=bool(include_seismic),
         seismic_summary=eq_sum_3d,
         modal_analysis=modal_3d,
+        advanced_options={
+            "enable_timoshenko_rigid_zones": bool(_en_tim_3d),
+            "rigid_zone_factor": _rz_3d,
+            "enable_seismic_rsa_cqc": bool(getattr(info, "enable_seismic_rsa_cqc", False)),
+            "rsa_combination_rule": str(getattr(info, "rsa_combination_rule", "CQC") or "CQC"),
+            "rsa_damping_ratio": float(getattr(info, "rsa_damping_ratio", 0.05) or 0.05),
+            "enable_global_stability_check": bool(getattr(info, "enable_global_stability_check", False)),
+        },
+        rsa_analysis=rsa_3d,
+        stability_summary=stability_3d,
     )

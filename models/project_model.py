@@ -524,6 +524,12 @@ class ProjectInfo:
     special_loads: List[SpecialLoadItem] = field(default_factory=list)
     analysis_mode: str = "2D"                # Nguồn nội lực FEM chuyển sang Bước 4–5–6 ("2D" | "3D")
     rigid_diaphragm_3d: bool = True           # Bật/tắt Sàn cứng (Master-Slave Rigid Diaphragm) cho mô hình 3D
+    enable_timoshenko_rigid_zones: bool = False  # Bật/tắt biến dạng cắt Timoshenko & vùng nút cứng (TCVN 5574 & 9386 §4.3.1)
+    rigid_zone_factor: float = 0.50              # Hệ số cứng hóa vùng nút giao dầm-cột (0.0..1.0; khuyến nghị 0.50 cho BTCT)
+    enable_seismic_rsa_cqc: bool = False         # Bật/tắt Phân tích Phổ phản ứng đa Mode RSA-CQC/SRSS (TCVN 9386 §4.3.3.3)
+    rsa_combination_rule: str = "CQC"            # Quy tắc tổ hợp đa mode ("CQC" | "SRSS")
+    rsa_damping_ratio: float = 0.05              # Tỷ số cản nhớt kết cấu zeta (5% cho BTCT theo TCVN 9386 §3.2.2.2)
+    enable_global_stability_check: bool = False  # Bật/tắt Kiểm tra Ổn định Chống lật & Chống trượt tổng thể (TCVN 2737/9362/9386)
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
     stories: List[StoryConfig] = field(
         default_factory=lambda: [
@@ -1463,6 +1469,14 @@ class ProjectInfo:
                 else "2D"
             ),
             rigid_diaphragm_3d=bool(data.get("rigid_diaphragm_3d", True)),
+            enable_timoshenko_rigid_zones=bool(data.get("enable_timoshenko_rigid_zones", False)),
+            rigid_zone_factor=max(0.0, min(1.0, float(data.get("rigid_zone_factor", 0.50)))),
+            enable_seismic_rsa_cqc=bool(data.get("enable_seismic_rsa_cqc", False)),
+            rsa_combination_rule=(
+                "SRSS" if str(data.get("rsa_combination_rule", "CQC") or "CQC").upper() == "SRSS" else "CQC"
+            ),
+            rsa_damping_ratio=max(0.01, min(0.15, float(data.get("rsa_damping_ratio", 0.05)))),
+            enable_global_stability_check=bool(data.get("enable_global_stability_check", False)),
             seismic=SeismicConfig(
                 enabled=bool((data.get("seismic") or {}).get("enabled", False)),
                 region_key=str((data.get("seismic") or {}).get("region_key", "TP. Hồ Chí Minh (Nội thành, Tân Phú, Thủ Đức)")),

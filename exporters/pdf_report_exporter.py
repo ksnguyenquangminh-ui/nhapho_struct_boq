@@ -441,6 +441,18 @@ def export_report_to_pdf_bytes(
                     f"Lệch tầng d_r·ν/h = {float(_eq_sm_p.get('max_dr_nu_ratio', 0.0)):.4f}/{float(_eq_sm_p.get('limit_ratio', 0.005)):.4f}, "
                     f"P-Δ θ = {float(_eq_sm_p.get('max_theta', 0.0)):.4f} → {'ĐẠT' if (_eq_sm_p.get('drift_ok', True) and _eq_sm_p.get('pdelta_ok', True)) else 'CẦN KIỂM TRA'}.",
                 )
+            _adv_p = getattr(building_analysis, "advanced_options", None) or {}
+            _rsa_p = getattr(building_analysis, "rsa_analysis", None) or {}
+            _stb_p = getattr(building_analysis, "stability_summary", None) or {}
+            _adv_notes = []
+            if _adv_p.get("enable_timoshenko_rigid_zones"):
+                _adv_notes.append(f"Timoshenko & Vùng nút cứng (ρ_rz={float(_adv_p.get('rigid_zone_factor', 0.5)):.2f}, TCVN 5574 & 9386 §4.3.1)")
+            if _rsa_p.get("ok"):
+                _adv_notes.append(f"RSA-{_rsa_p.get('rule', 'CQC')} ({_rsa_p.get('n_modes_used', 0)} mode, V_X={_rsa_p.get('Vb_RSA_X_scaled_kN', 0):.1f}, V_Y={_rsa_p.get('Vb_RSA_Y_scaled_kN', 0):.1f} kN)")
+            if _stb_p.get("enabled"):
+                _adv_notes.append(f"Ổn định tổng thể: min K_lật={_stb_p.get('min_K_overturn', 0):.2f}, min K_trượt={_stb_p.get('min_K_slide', 0):.2f} ({'ĐẠT' if _stb_p.get('ok') else 'KHÔNG ĐẠT'})")
+            if _adv_notes:
+                pdf.add_paragraph("Cơ học nâng cao đang bật: " + " | ".join(_adv_notes) + ".")
         if _is_3d_pdf and building_analysis is not None and getattr(building_analysis, "space_frame_model", None):
             try:
                 from core.analysis.space_frame_audit_report import (

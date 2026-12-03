@@ -133,11 +133,18 @@ def evaluate_project_qa_qc(
         has_eq_qc = bool(getattr(full_res, "include_seismic", False) and eq_sm.get("enabled"))
         eq_dr_ok = bool(eq_sm.get("drift_ok", True)) if has_eq_qc else True
         eq_pd_ok = bool(eq_sm.get("pdelta_ok", True)) if has_eq_qc else True
-        dr_ok = dx_ok and dy_ok and eq_dr_ok and eq_pd_ok
+        stab_sm = getattr(full_res, "stability_summary", None) or {}
+        has_stab_qc = bool(stab_sm.get("enabled"))
+        stab_ok = bool(stab_sm.get("ok", True)) if has_stab_qc else True
+        dr_ok = dx_ok and dy_ok and eq_dr_ok and eq_pd_ok and stab_ok
         eq_detail_s = (
             f" | Động đất: max d_r·ν/h={float(eq_sm.get('max_dr_nu_ratio', 0.0)):.4f}/{float(eq_sm.get('limit_ratio', 0.005)):.4f}, "
             f"θ_PΔ={float(eq_sm.get('max_theta', 0.0)):.3f}"
             if has_eq_qc
+            else ""
+        ) + (
+            f" | Ổn định tổng thể: K_lật={float(stab_sm.get('min_K_overturn', 0.0)):.2f}, K_trượt={float(stab_sm.get('min_K_slide', 0.0)):.2f}"
+            if has_stab_qc
             else ""
         )
         checks.append(

@@ -64,6 +64,9 @@ class FullBuildingAnalysis:
     include_seismic: bool = False
     seismic_summary: Dict[str, Any] = field(default_factory=dict)
     modal_analysis: Dict[str, Any] = field(default_factory=dict)
+    advanced_options: Dict[str, Any] = field(default_factory=dict)
+    rsa_analysis: Dict[str, Any] = field(default_factory=dict)
+    stability_summary: Dict[str, Any] = field(default_factory=dict)
 
 
 def _find_dp_wall_segment(info: ProjectInfo, story: StoryConfig, beam: StoryBeam) -> WallSegment | None:
@@ -666,4 +669,23 @@ def analyze_full_building(
         drift_y_ok=(round(max_drift_y, 2) <= drift_limit + 1e-4) and all(d.ok for d in best_drift_y),
         include_seismic=bool(include_seismic),
         seismic_summary=eq_sum_2d,
+        advanced_options={
+            "enable_timoshenko_rigid_zones": bool(getattr(info, "enable_timoshenko_rigid_zones", False)),
+            "rigid_zone_factor": float(getattr(info, "rigid_zone_factor", 0.50) or 0.50),
+            "enable_seismic_rsa_cqc": bool(getattr(info, "enable_seismic_rsa_cqc", False)),
+            "rsa_combination_rule": str(getattr(info, "rsa_combination_rule", "CQC") or "CQC"),
+            "rsa_damping_ratio": float(getattr(info, "rsa_damping_ratio", 0.05) or 0.05),
+            "enable_global_stability_check": bool(getattr(info, "enable_global_stability_check", False)),
+        },
+        stability_summary=(
+            __import__("core.analysis.advanced_fem_mechanics", fromlist=["evaluate_global_stability"]).evaluate_global_stability(
+                info=info,
+                finishing_layers=finishing_layers,
+                lt_report=lt_report,
+                include_wind=bool(include_wind),
+                include_seismic=bool(include_seismic),
+            )
+            if bool(getattr(info, "enable_global_stability_check", False))
+            else {}
+        ),
     )

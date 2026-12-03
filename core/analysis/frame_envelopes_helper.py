@@ -210,6 +210,32 @@ def _solve_frame_and_build_bundle(
         )
         if c.limit_state == "TTGH1"
     ]
+    # Áp dụng Biến dạng cắt Timoshenko & Vùng nút cứng (Rigid End-Zones) nếu người dùng bật công tắc (TCVN 5574 & 9386 §4.3.1)
+    _en_tim_2d = bool(getattr(info, "enable_timoshenko_rigid_zones", False))
+    if _en_tim_2d:
+        _rz_2d = max(0.0, min(1.0, float(getattr(info, "rigid_zone_factor", 0.50) or 0.50)))
+        _col_h_at_n: Dict[int, float] = {}
+        _bm_h_at_n: Dict[int, float] = {}
+        for _mm in _solve_members:
+            if _mm.member_type == "column" and _mm.custom_area_m2 is None:
+                _hm = float(_mm.h_mm) / 1000.0
+                _col_h_at_n[_mm.node_i] = max(_col_h_at_n.get(_mm.node_i, 0.0), _hm)
+                _col_h_at_n[_mm.node_j] = max(_col_h_at_n.get(_mm.node_j, 0.0), _hm)
+            elif _mm.member_type == "beam":
+                _hm = float(_mm.h_mm) / 1000.0
+                _bm_h_at_n[_mm.node_i] = max(_bm_h_at_n.get(_mm.node_i, 0.0), _hm)
+                _bm_h_at_n[_mm.node_j] = max(_bm_h_at_n.get(_mm.node_j, 0.0), _hm)
+        for _mm in _solve_members:
+            if _mm.custom_area_m2 is not None:
+                continue
+            _mm.use_timoshenko = True
+            if _mm.member_type == "beam":
+                _mm.rigid_i_m = round(0.5 * _col_h_at_n.get(_mm.node_i, 0.0) * _rz_2d, 4)
+                _mm.rigid_j_m = round(0.5 * _col_h_at_n.get(_mm.node_j, 0.0) * _rz_2d, 4)
+            elif _mm.member_type == "column":
+                _mm.rigid_i_m = round(0.5 * _bm_h_at_n.get(_mm.node_i, 0.0) * _rz_2d, 4)
+                _mm.rigid_j_m = round(0.5 * _bm_h_at_n.get(_mm.node_j, 0.0) * _rz_2d, 4)
+
     # Chuẩn bị độ cứng sau nứt & kiểm tra trước P-Delta động đất để nhân khuếch đại 1/(1-θ) vào EQ-1/EQ-2 (TCVN 9386 §4.4.2.2)
     cracked_members = [
         FrameMember(
@@ -224,6 +250,9 @@ def _solve_frame_and_build_bundle(
             udl_kN_m=m.udl_kN_m,
             custom_area_m2=m.custom_area_m2,
             custom_inertia_m4=m.custom_inertia_m4,
+            use_timoshenko=bool(getattr(m, "use_timoshenko", False)),
+            rigid_i_m=float(getattr(m, "rigid_i_m", 0.0) or 0.0),
+            rigid_j_m=float(getattr(m, "rigid_j_m", 0.0) or 0.0),
         )
         for m in _solve_members
     ]

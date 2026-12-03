@@ -28,6 +28,10 @@ class FrameMember:
     udl_kN_m: float = 0.0  # Tải phân bố đều hướng thẳng đứng xuống dưới trên dầm (kN/m)
     custom_area_m2: float | None = None
     custom_inertia_m4: float | None = None
+    use_timoshenko: bool = False
+    rigid_i_m: float = 0.0
+    rigid_j_m: float = 0.0
+    nu: float = 0.20
 
     @property
     def area_m2(self) -> float:
@@ -179,14 +183,33 @@ def solve_frame_2d(
             raise ValueError(f"Phần tử {m.id} có chiều dài bằng 0.")
         c, s = dx / L, dy / L
 
-        k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
+        _use_tim = bool(getattr(m, "use_timoshenko", False))
+        _ri = float(getattr(m, "rigid_i_m", 0.0) or 0.0)
+        _rj = float(getattr(m, "rigid_j_m", 0.0) or 0.0)
+        if _use_tim or _ri > 1e-9 or _rj > 1e-9:
+            from core.analysis.advanced_fem_mechanics import (
+                fixed_end_point_2d_timoshenko_rigid,
+                fixed_end_udl_2d_rigid,
+                local_stiffness_2d_timoshenko,
+            )
+            _g_kN_m2 = m.E_kN_m2 / (2.0 * (1.0 + float(getattr(m, "nu", 0.20) or 0.20)))
+            k_loc, _ai_eff, _aj_eff, _l0_eff, _phi_eff = local_stiffness_2d_timoshenko(
+                m.E_kN_m2, _g_kN_m2, m.area_m2, m.inertia_m4, L,
+                use_timoshenko=_use_tim, rigid_i_m=_ri, rigid_j_m=_rj,
+            )
+        else:
+            k_loc = _local_stiffness_matrix(m.E_kN_m2, m.area_m2, m.inertia_m4, L)
+            _ai_eff, _aj_eff, _phi_eff = 0.0, 0.0, 0.0
         T = _transformation_matrix(c, s)
         k_glob = T.T @ k_loc @ T
 
         w_global_down = member_udls.get(m.id, m.udl_kN_m) if member_udls is not None else m.udl_kN_m
         w_perp_down = w_global_down * c
         w_axial = -w_global_down * s
-        f_fix_loc = _fixed_end_forces_local(w_perp_down, w_axial, L)
+        if _ai_eff > 1e-9 or _aj_eff > 1e-9:
+            f_fix_loc = fixed_end_udl_2d_rigid(w_perp_down, w_axial, L, _ai_eff, _aj_eff)
+        else:
+            f_fix_loc = _fixed_end_forces_local(w_perp_down, w_axial, L)
 
         loc_pts: List[Tuple[float, float, float]] = []
         raw_pts = member_point_loads.get(m.id, []) if member_point_loads is not None else []
@@ -195,7 +218,12 @@ def solve_frame_2d(
                 continue
             p_perp = p_down * c
             p_ax = -p_down * s
-            f_fix_loc = f_fix_loc + _fixed_end_forces_point_local(p_perp, p_ax, float(a_m), L)
+            if _use_tim or _ai_eff > 1e-9 or _aj_eff > 1e-9:
+                f_fix_loc = f_fix_loc + fixed_end_point_2d_timoshenko_rigid(
+                    p_perp, p_ax, float(a_m), L, _ai_eff, _aj_eff, phi=_phi_eff
+                )
+            else:
+                f_fix_loc = f_fix_loc + _fixed_end_forces_point_local(p_perp, p_ax, float(a_m), L)
             loc_pts.append((float(a_m), float(p_perp), float(p_ax)))
 
         f_eq_glob = -(T.T @ f_fix_loc)

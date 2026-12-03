@@ -1342,7 +1342,12 @@ def render() -> None:
             "Preset hoàn thiện, tường, tải đặc biệt, Gió (TCVN 2737) & Động đất (TCVN 9386) đồng bộ 100% từ **Bước 2**."
         )
 
-    _cur_opts = (bool(include_wind), bool(use_wall_layout), bool(include_seismic))
+    from ui.components.p3_advanced_panel import render_advanced_mechanics_results_panel, render_advanced_mechanics_toggles
+    _adv_tuple = render_advanced_mechanics_toggles(info, ver, include_seismic=bool(include_seismic))
+    # Cập nhật lại chữ ký hình học/cấu hình sau khi người dùng thay đổi công tắc nâng cao
+    cur_sig = _compute_structural_model_sig(info, layers)
+    base_sig = _compute_base_structural_sig(info, layers)
+    _cur_opts = (bool(include_wind), bool(use_wall_layout), bool(include_seismic), _adv_tuple)
 
     def _invalidate_step4_to_6_caches(_inv_list: list | None = None) -> None:
         for _stale_k in ("p4_beam_sync_sig", "p4_col_sync_sig", "p4_fnd_sync_sig"):
@@ -1501,6 +1506,8 @@ def render() -> None:
                     "Hãy nhấn lại nút **🚀 Chạy giải Khung phẳng 2D Toàn công trình** để cập nhật nội lực mới."
                 )
             render_seismic_and_modal_panel(info, res2d_cur, ver, mode="2D")
+            from ui.components.p3_advanced_panel import render_advanced_mechanics_results_panel
+            render_advanced_mechanics_results_panel(info, res2d_cur, ver, mode="2D")
             _render_p3_results_fragment(info, res2d_cur, ver)
 
     elif active_main_tab == main_tabs[1]:

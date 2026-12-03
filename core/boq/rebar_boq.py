@@ -226,7 +226,14 @@ def calc_rebar_boq(
             top_c = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
             bot_c = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
             tot_c = max(4, top_c + bot_c)
-            d_max = max(int(tl.get("main_diam_mm", 0) or 0), int(bm.get("main_diam_mm", 0) or 0), int(tr.get("main_diam_mm", 0) or 0))
+            d_max = max(
+                int(tl.get("main_diam_mm", 0) or 0),
+                int(tl.get("add_diam_mm", 0) or 0),
+                int(bm.get("main_diam_mm", 0) or 0),
+                int(bm.get("add_diam_mm", 0) or 0),
+                int(tr.get("main_diam_mm", 0) or 0),
+                int(tr.get("add_diam_mm", 0) or 0),
+            )
             if d_max >= 12 and tot_c * (d_max ** 2) > best_c * (best_d ** 2):
                 best_c, best_d = tot_c, d_max
         if best_d >= 12:
@@ -541,14 +548,21 @@ def calc_rebar_boq(
             l_e = float(aux.get("shaft_l_m", 1.6) or 1.6)
             pit_d = float(aux.get("pit_depth_m", 1.4) or 1.4)
             h_sh = float(aux.get("total_shaft_height_m", 10.0) or 10.0)
-            perim_e = 2.0 * (w_e + l_e)
+            pw_e = float(aux.get("pit_wall_mm", 200) or 200) / 1000.0
+            perim_e = 2.0 * (w_e + l_e + 2.0 * pw_e)
             dw_p, sw_p = _parse_mesh_label(str(aux.get("pit_wall_rebar_label", "Ø10a150")), 10, 150)
             db_p, sb_p = _parse_mesh_label(str(aux.get("pit_slab_rebar_label", "Ø12a150")), 12, 150)
-            add_bar(dw_p, 4.0 * (perim_e * pit_d / max(sw_p / 1000.0, 0.05)) * 1.15, b_ev)
-            add_bar(db_p, 4.0 * (w_e * l_e / max(sb_p / 1000.0, 0.05)) * 1.15, b_ev)
+            sw_pm = max(sw_p / 1000.0, 0.05)
+            sb_pm = max(sb_p / 1000.0, 0.05)
+            add_bar(dw_p, 2.0 * (perim_e / sw_pm) * (pit_d + 0.85) + 2.0 * (pit_d / sw_pm) * (perim_e + 1.60), b_ev)
+            add_bar(db_p, 4.0 * ((w_e + 2.0 * pw_e) * (l_e + 2.0 * pw_e) / sb_pm) * 1.12, b_ev)
             if aux.get("shaft_type") == "vach_btct":
                 dv_s, sv_s = _parse_mesh_label(str(aux.get("shaft_wall_rebar_v", "Ø10a150")), 10, 150)
-                add_bar(dv_s, 4.0 * (perim_e * h_sh * 0.80 / max(sv_s / 1000.0, 0.05)) * 1.12, b_ev)
+                sv_sm = max(sv_s / 1000.0, 0.05)
+                # Thép đứng 2 lớp (trừ 20% mặt cửa, có nối chồng 40d) + thép ngang 2 lớp (có móc neo góc)
+                l_sh_v = 2.0 * ((perim_e * 0.80) / sv_sm) * (h_sh + 0.40) * _lap_multiplier(dv_s, False)
+                l_sh_h = (h_sh / sv_sm) * (2.4 * (w_e + 0.46) + 4.0 * (l_e + 0.46))
+                add_bar(dv_s, l_sh_v + l_sh_h, b_ev)
             else:
                 col_bars = _parse_bar_groups(str(aux.get("shaft_col_rebar", "4Ø16")), [(4, 16)])
                 for n_b, d_b in col_bars:
@@ -582,12 +596,21 @@ def calc_rebar_boq(
             dw_i, sw_i = _parse_mesh_label(str(aux.get("wall_rebar_v_inner", "Ø12a150")), 12, 150)
             dh_w, sh_w = _parse_mesh_label(str(aux.get("wall_rebar_h", "Ø10a180")), 10, 180)
             ds_b, ss_b = _parse_mesh_label(str(aux.get("slab_rebar_label", "Ø12a150")), 12, 150)
-            # Vách đứng mặt ngoài + mặt trong (mỗi mặt 1 lớp) & thép ngang 2 mặt
-            add_bar(dw_o, (area_wall_b / max(sw_o / 1000.0, 0.05)) * 1.18, b_bm)
-            add_bar(dw_i, (area_wall_b / max(sw_i / 1000.0, 0.05)) * 1.15, b_bm)
-            add_bar(dh_w, 2.0 * (area_wall_b / max(sh_w / 1000.0, 0.05)) * 1.12, b_bm)
-            # Bản đáy 2 phương 2 lớp
-            add_bar(ds_b, 4.0 * (area_slab_b / max(ss_b / 1000.0, 0.05)) * 1.15, b_bm)
+            tw_b = float(aux.get("wall_thick_mm", 250) or 250) / 1000.0
+            tb_b = float(aux.get("bottom_slab_mm", 300) or 300) / 1000.0
+            # Vách đứng mặt ngoài + mặt trong (kể ngàm bản đáy tb_b + móc neo 2 đầu đồng bộ BBS)
+            add_bar(dw_o, (perim_b / max(sw_o / 1000.0, 0.05)) * (ch_b + tb_b + 0.70), b_bm)
+            add_bar(dw_i, (perim_b / max(sw_i / 1000.0, 0.05)) * (ch_b + tb_b + 0.60), b_bm)
+            # Thép ngang vách 2 lớp (kể chiều dày góc vách + móc neo + nối chồng 40d)
+            l_bm_h = 2.0 * (ch_b / max(sh_w / 1000.0, 0.05)) * (2.0 * (w_b + 2.0 * tw_b + 0.50) + 2.0 * (l_b + 2.0 * tw_b + 0.50)) * _lap_multiplier(dh_w, True)
+            add_bar(dh_w, l_bm_h, b_bm)
+            # Bản đáy phủ bì 2 phương 2 lớp (kể móc biên & nối chồng 40d)
+            ss_bm = max(ss_b / 1000.0, 0.05)
+            l_bm_s = (
+                2.0 * (l_b / ss_bm) * (w_b + 2.0 * tw_b + 0.44)
+                + 2.0 * (w_b / ss_bm) * (l_b + 2.0 * tw_b + 0.44)
+            ) * _lap_multiplier(ds_b, True)
+            add_bar(ds_b, l_bm_s, b_bm)
             if aux.get("has_ramp"):
                 r_area = float(aux.get("ramp_length_m", 5.5) or 5.5) * float(aux.get("ramp_width_m", 2.8) or 2.8)
                 dr_b, sr_b = _parse_mesh_label(str(aux.get("ramp_rebar_label", "Ø12a150")), 12, 150)

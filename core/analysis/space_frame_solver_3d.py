@@ -35,6 +35,9 @@ class FrameMember3D:
     iz_scale: float = 1.0  # Hệ số chiết giảm độ cứng uốn mặt phẳng x'-y'
     j_scale: float = 1.0   # Hệ số chiết giảm độ cứng xoắn
     custom_props: Optional[Tuple[float, float, float, float]] = None  # (A, Iy, Iz, J) cho lõi vách tương đương
+    use_timoshenko: bool = False
+    rigid_i_m: float = 0.0
+    rigid_j_m: float = 0.0
 
     @property
     def area_m2(self) -> float:
@@ -267,16 +270,37 @@ def solve_space_frame_3d(
 
         L, R = _local_axes_3d(ni, nj)
         A, Iy, Iz, J = m.section_properties()
-        k_loc = _local_stiffness_3d(m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L)
+        _use_tim3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+        _ri3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        _rj3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        if _use_tim3 or _ri3 > 1e-9 or _rj3 > 1e-9:
+            from core.analysis.advanced_fem_mechanics import (
+                fixed_end_point_3d_timoshenko_rigid,
+                fixed_end_udl_3d_rigid,
+                local_stiffness_3d_timoshenko,
+            )
+            k_loc, _ai3, _aj3, _l03, _phiy3, _phiz3 = local_stiffness_3d_timoshenko(
+                m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L,
+                use_timoshenko=_use_tim3, rigid_i_m=_ri3, rigid_j_m=_rj3,
+            )
+        else:
+            k_loc = _local_stiffness_3d(m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L)
+            _ai3, _aj3, _phiy3 = 0.0, 0.0, 0.0
         T = _transformation_3d(R)
         k_glob = T.T @ k_loc @ T
 
         w_down = float(member_udls.get(m.id, 0.0)) if m.member_type == "beam" else 0.0
         m_pts = list(pts_map.get(m.id, [])) if m.member_type == "beam" else []
 
-        f_fix_loc = _fixed_end_udl_local_3d(w_down, L)
+        if _ai3 > 1e-9 or _aj3 > 1e-9:
+            f_fix_loc = fixed_end_udl_3d_rigid(w_down, L, _ai3, _aj3)
+        else:
+            f_fix_loc = _fixed_end_udl_local_3d(w_down, L)
         for a_m, p_down in m_pts:
-            f_fix_loc += _fixed_end_point_local_3d(p_down, a_m, L)
+            if _use_tim3 or _ai3 > 1e-9 or _aj3 > 1e-9:
+                f_fix_loc = f_fix_loc + fixed_end_point_3d_timoshenko_rigid(p_down, a_m, L, _ai3, _aj3, phi_y=_phiy3)
+            else:
+                f_fix_loc += _fixed_end_point_local_3d(p_down, a_m, L)
 
         f_eq_glob = -(T.T @ f_fix_loc)
 
