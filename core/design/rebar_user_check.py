@@ -8,6 +8,8 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.design.rebar_spacing_check import check_beam_rebar_layout_tcvn, check_column_rebar_layout_tcvn
+
 _CONCRETE_FALLBACK: Dict[str, Tuple[float, float]] = {
     "B15": (8.5, 0.75),
     "B20": (11.5, 0.90),
@@ -285,51 +287,59 @@ def apply_user_beam_override(
         as_req = float(z.get("As_req_mm2", 0.0) or 0.0)
         m_des = abs(float(z.get("moment_kNm", z.get("M_kNm", z.get("M_design_kNm", 0.0))) or 0.0))
 
-        # Ước lượng a_tt (1 lớp nếu <= 3 thanh, 2 lớp nếu có thép tăng cường/nhiều thanh)
-        a_tt = 35.0 if ac_i == 0 else 55.0
-        h0 = max(100.0, h_mm - a_tt)
+        # Kiểm tra khe hở thông thủy t0 & tự tách 2 lớp tính chính xác trọng tâm a_tt, h0 thực tế (TCVN 5574:2018 §10.3.1)
+        is_top_z = key in ("top_left", "top_right")
+        lay_u = check_beam_rebar_layout_tcvn(
+            int(b_mm), int(h_mm), mc_i, md_i, ac_i, ad_i, stirrup_diam_mm=int(stirrup_d), is_top=is_top_z
+        )
+        h0 = lay_u.h0_eff_mm
         mu_cap, xi, ductile = _calc_flexural_capacity_kNm(as_prov, b_mm, h0, mat["Rb"], mat["Rs"], mat["xi_R"])
         mu_pct = round(100.0 * as_prov / (b_mm * h0), 2)
-
-        # Kiểm tra khe hở thông thủy lớp 1 (lớp ngoài)
-        n_layer1 = max(2, mc_i)
-        clear_gap = (b_mm - 2.0 * 25.0 - 2.0 * int(stirrup_d) - n_layer1 * md_i) / max(1, n_layer1 - 1)
-        min_gap_req = max(float(md_i), min_clear)
+        clear_gap = lay_u.clear_spacing_l1_mm
 
         issues: List[str] = []
         if as_prov + 1e-3 < as_req:
             issues.append(f"As chọn ({as_prov:.0f}) < As yc ({as_req:.0f} mm²)")
         if m_des > 0.1 and mu_cap + 1e-3 < m_des:
-            issues.append(f"Mu ({mu_cap:.1f}) < M ({m_des:.1f} kNm)")
+            issues.append(f"Mu ({mu_cap:.1f}) < M ({m_des:.1f} kNm, h0={h0:.0f}mm)")
         if not ductile:
             issues.append(f"ξ={xi:.3f} > ξR={mat['xi_R']:.3f}")
         if mu_pct < mu_min_pct:
             issues.append(f"μ={mu_pct:.2f}% < 0.10%")
-        if clear_gap < min_gap_req - 0.5:
-            issues.append(f"Khe hở thép lớp 1 = {clear_gap:.0f}mm < {min_gap_req:.0f}mm")
+        if not lay_u.spacing_ok:
+            issues.append(lay_u.note)
 
         ok = len(issues) == 0
         if not ok:
             all_ok = False
 
+        base_lbl = format_beam_bars_label(mc_i, md_i, ac_i, ad_i)
+        if lay_u.layers_used == 2 and "2 lớp" not in base_lbl:
+            base_lbl = f"{base_lbl} (2 lớp)"
         z["main_count"] = mc_i
         z["main_diam_mm"] = md_i
         z["add_count"] = ac_i
         z["add_diam_mm"] = ad_i
         z["As_prov_mm2"] = as_prov
-        z["rebar_label"] = format_beam_bars_label(mc_i, md_i, ac_i, ad_i)
+        z["rebar_label"] = base_lbl
+        z["add_in_layer1"] = (lay_u.layers_used == 1)
+        z["h0_eff_mm"] = h0
+        z["clear_spacing_mm"] = clear_gap
+        z["rebar_layers"] = lay_u.layers_used
+        z["spacing_ok"] = lay_u.spacing_ok
         z["Mu_kNm"] = mu_cap
         z["mu_pct"] = mu_pct
         record[key] = z
 
+        split_tag = f" | 2 lớp h0={h0:.0f}mm" if lay_u.layers_used == 2 else ""
         checks.append(
             {
                 "Vị trí": title,
                 "Thép chọn": z["rebar_label"],
                 "As yc / chọn (mm²)": f"{as_req:.0f} / {as_prov:.0f}",
                 "Khả năng chịu lực": f"Mu = {mu_cap:.1f} kNm",
-                "μ (%) / Khe hở": f"{mu_pct:.2f}% | t={clear_gap:.0f}mm",
-                "Kết quả": "✅ ĐẠT" if ok else f"❌ KHÔNG ĐẠT ({'; '.join(issues)})",
+                "μ (%) / Khe hở": f"{mu_pct:.2f}% | t={clear_gap:.0f}mm{split_tag}",
+                "Kết quả": ("✅ ĐẠT (tự tách 2 lớp)" if lay_u.auto_split_2layers else "✅ ĐẠT") if ok else f"❌ KHÔNG ĐẠT ({'; '.join(issues)})",
             }
         )
 
@@ -476,7 +486,8 @@ def apply_user_column_override(
     gov_y = "Phương Y" in str(record.get("governing_dir", ""))
     b_calc, h_calc = (h_mm, b_mm) if gov_y else (b_mm, h_mm)
     H_mm = max(2200.0, float(record.get("height_m", 3.4) or 3.4) * 1000.0)
-    a_c = 40.0
+    col_lay_u = check_column_rebar_layout_tcvn(int(b_mm), int(h_mm), cnt, d_i, stirrup_diam_mm=int(stirrup_d))
+    a_c = col_lay_u.a_eff_mm
     h0 = max(100.0, h_calc - a_c)
     as_one_side = 0.5 * as_prov
     Mu_pure_kNm, _, _ = _calc_flexural_capacity_kNm(as_one_side, b_calc, h0, mat["Rb"], mat["Rs"], mat["xi_R"])
@@ -524,6 +535,8 @@ def apply_user_column_override(
         long_issues.append("Số thanh thép dọc cột nên là số chẵn đối xứng")
     if d_i < 12:
         long_issues.append("Đường kính thép dọc cột phải ≥ Ø12")
+    if not col_lay_u.spacing_ok:
+        long_issues.append(col_lay_u.note)
     if dc_axial > 1.0:
         if is_tension_col:
             long_issues.append(f"Kéo N_t ({n_des_kN:.0f}) > N_t0 ({Nt_axial_kN:.0f} kN)")
@@ -561,6 +574,9 @@ def apply_user_column_override(
     record["stirrup_diam_mm"] = int(stirrup_d)
     record["stirrup_s_sup_mm"] = s_sup
     record["stirrup_s_mid_mm"] = s_mid
+    record["clear_spacing_mm"] = col_lay_u.min_clear_mm
+    record["spacing_ok"] = col_lay_u.spacing_ok
+    record["h0_eff_mm"] = col_lay_u.h0_x_mm
     record["overall_status"] = "ĐẠT" if all_ok else "KHÔNG ĐẠT"
     record["rebar_source"] = "✍️ Người dùng chọn"
 

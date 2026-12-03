@@ -716,6 +716,9 @@ def render() -> None:
     else:
         _render_found_stair_aux_tab()
 
+    from ui.components.p4_optimization_panel import render_step4_optimization_and_special_checks
+    render_step4_optimization_and_special_checks(info, results, ver)
+
     # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 4 -> Mở khóa Bước 5 (5. Bóc Khối Lượng BOQ/BBS)
     _p4_wf_payload = {
         "model_sig": _p4_msig,

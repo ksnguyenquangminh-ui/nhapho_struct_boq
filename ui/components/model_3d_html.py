@@ -164,6 +164,7 @@ def build_interactive_3d_html(
     <label><input type="checkbox" data-layer="fnd" checked /><span class="dot" style="background:#10B981"></span>Móng &amp; Cọc</label>
     <label><input type="checkbox" data-layer="levels" checked /><span class="dot" style="background:#38BDF8"></span>Cos cao độ</label>
     <label><input type="checkbox" id="chkEdges" checked />Viền cạnh CAD</label>
+    <label title="Làm trong suốt bê tông để soi lồng thép dọc, thép đai và giao cắt nút khung dầm-cột"><input type="checkbox" id="chkXrayRebar" /><span class="dot" style="background:#EF4444"></span>🦴 X-ray Lồng thép 3D</label>
   </div>
   <div id="modeBar" class="mode-bar">
     <div class="mode-btns">
@@ -598,6 +599,127 @@ def build_interactive_3d_html(
       requestRender();
     });
 
+    // Chế độ X-ray soi lồng thép 3D (dựng lười 1 lần duy nhất khi bật -> 0ms khi tắt)
+    const rebarXrayGroup = new THREE.Group();
+    rebarXrayGroup.visible = false;
+    scene.add(rebarXrayGroup);
+    let xrayBuilt = false;
+    let xrayEnabled = false;
+    const xrayConcreteMat = new THREE.MeshLambertMaterial({
+      color: DARK_BG ? 0x94A3B8 : 0x64748B,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+
+    function buildRebarXrayGeometry() {
+      if (xrayBuilt) return;
+      xrayBuilt = true;
+      const longPts = [];
+      const stirPts = [];
+      const pushSeg = (arr, x1, y1, z1, x2, y2, z2) => {
+        arr.push(x1, z1, -y1, x2, z2, -y2);
+      };
+      const addBoxRebar = (bb, grp) => {
+        const x0 = bb[0], y0 = bb[1], z0 = bb[2], x1 = bb[3], y1 = bb[4], z1 = bb[5];
+        const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        if (dx <= 0.08 || dy <= 0.08 || dz <= 0.08) return;
+        const c = 0.035;
+        if (grp === 'col' || grp === 'neck') {
+          const ix0 = x0 + c, ix1 = x1 - c, iy0 = y0 + c, iy1 = y1 - c;
+          if (ix1 <= ix0 || iy1 <= iy0) return;
+          pushSeg(longPts, ix0, iy0, z0, ix0, iy0, z1);
+          pushSeg(longPts, ix1, iy0, z0, ix1, iy0, z1);
+          pushSeg(longPts, ix0, iy1, z0, ix0, iy1, z1);
+          pushSeg(longPts, ix1, iy1, z0, ix1, iy1, z1);
+          const nS = Math.max(4, Math.min(14, Math.round(dz / 0.25)));
+          for (let i = 0; i <= nS; i++) {
+            const zc = z0 + 0.05 + (dz - 0.10) * (i / nS);
+            pushSeg(stirPts, ix0, iy0, zc, ix1, iy0, zc);
+            pushSeg(stirPts, ix1, iy0, zc, ix1, iy1, zc);
+            pushSeg(stirPts, ix1, iy1, zc, ix0, iy1, zc);
+            pushSeg(stirPts, ix0, iy1, zc, ix0, iy0, zc);
+          }
+        } else if (grp === 'beam' || grp === 'tie' || grp === 'plinth') {
+          const alongX = dx >= dy;
+          const ix0 = x0 + c, ix1 = x1 - c, iy0 = y0 + c, iy1 = y1 - c, iz0 = z0 + c, iz1 = z1 - c;
+          if (ix1 <= ix0 || iy1 <= iy0 || iz1 <= iz0) return;
+          if (alongX) {
+            pushSeg(longPts, x0, iy0, iz0, x1, iy0, iz0);
+            pushSeg(longPts, x0, iy1, iz0, x1, iy1, iz0);
+            pushSeg(longPts, x0, iy0, iz1, x1, iy0, iz1);
+            pushSeg(longPts, x0, iy1, iz1, x1, iy1, iz1);
+            const nS = Math.max(4, Math.min(18, Math.round(dx / 0.28)));
+            for (let i = 0; i <= nS; i++) {
+              const xc = x0 + 0.08 + (dx - 0.16) * (i / nS);
+              pushSeg(stirPts, xc, iy0, iz0, xc, iy1, iz0);
+              pushSeg(stirPts, xc, iy1, iz0, xc, iy1, iz1);
+              pushSeg(stirPts, xc, iy1, iz1, xc, iy0, iz1);
+              pushSeg(stirPts, xc, iy0, iz1, xc, iy0, iz0);
+            }
+          } else {
+            pushSeg(longPts, ix0, y0, iz0, ix0, y1, iz0);
+            pushSeg(longPts, ix1, y0, iz0, ix1, y1, iz0);
+            pushSeg(longPts, ix0, y0, iz1, ix0, y1, iz1);
+            pushSeg(longPts, ix1, y0, iz1, ix1, y1, iz1);
+            const nS = Math.max(4, Math.min(18, Math.round(dy / 0.28)));
+            for (let i = 0; i <= nS; i++) {
+              const yc = y0 + 0.08 + (dy - 0.16) * (i / nS);
+              pushSeg(stirPts, ix0, yc, iz0, ix1, yc, iz0);
+              pushSeg(stirPts, ix1, yc, iz0, ix1, yc, iz1);
+              pushSeg(stirPts, ix1, yc, iz1, ix0, yc, iz1);
+              pushSeg(stirPts, ix0, yc, iz1, ix0, yc, iz0);
+            }
+          }
+        } else if (grp === 'fnd') {
+          const zMesh = z0 + Math.min(0.08, dz * 0.2);
+          const nx = Math.max(3, Math.min(8, Math.round(dx / 0.25)));
+          const ny = Math.max(3, Math.min(8, Math.round(dy / 0.25)));
+          for (let i = 0; i <= nx; i++) {
+            const xc = x0 + 0.06 + (dx - 0.12) * (i / nx);
+            pushSeg(longPts, xc, y0 + 0.06, zMesh, xc, y1 - 0.06, zMesh);
+          }
+          for (let j = 0; j <= ny; j++) {
+            const yc = y0 + 0.06 + (dy - 0.12) * (j / ny);
+            pushSeg(longPts, x0 + 0.06, yc, zMesh + 0.015, x1 - 0.06, yc, zMesh + 0.015);
+          }
+        }
+      };
+
+      CATALOG.forEach(el => {
+        if (!['col', 'neck', 'beam', 'tie', 'plinth', 'fnd'].includes(el.group)) return;
+        const bxs = (el.boxes && el.boxes.length) ? el.boxes : [el.bbox];
+        bxs.forEach(b => addBoxRebar(b, el.group));
+      });
+
+      if (longPts.length) {
+        const gL = new THREE.BufferGeometry();
+        gL.setAttribute('position', new THREE.Float32BufferAttribute(longPts, 3));
+        rebarXrayGroup.add(new THREE.LineSegments(gL, new THREE.LineBasicMaterial({ color: 0xEF4444 })));
+      }
+      if (stirPts.length) {
+        const gS = new THREE.BufferGeometry();
+        gS.setAttribute('position', new THREE.Float32BufferAttribute(stirPts, 3));
+        rebarXrayGroup.add(new THREE.LineSegments(gS, new THREE.LineBasicMaterial({ color: 0x38BDF8, transparent: true, opacity: 0.78 })));
+      }
+    }
+
+    function applyXrayMode(on) {
+      xrayEnabled = !!on;
+      if (xrayEnabled) buildRebarXrayGeometry();
+      rebarXrayGroup.visible = xrayEnabled;
+      pickableMeshes.forEach(m => {
+        m.material = xrayEnabled ? xrayConcreteMat : getMeshDisplayMat(m);
+      });
+      requestRender();
+    }
+
+    const chkXray = document.getElementById('chkXrayRebar');
+    if (chkXray) {
+      chkXray.addEventListener('change', function() { applyXrayMode(this.checked); });
+    }
+
     const btnModeType = document.getElementById('btnModeType');
     const btnModeStatus = document.getElementById('btnModeStatus');
     const statusLegend = document.getElementById('statusLegend');
@@ -620,7 +742,7 @@ def build_interactive_3d_html(
       btnModeType.classList.toggle('active', currentColorMode === 'type');
       btnModeStatus.classList.toggle('active', currentColorMode === 'status');
       pickableMeshes.forEach(m => {
-        m.material = getMeshDisplayMat(m);
+        m.material = xrayEnabled ? xrayConcreteMat : getMeshDisplayMat(m);
       });
       requestRender();
     }

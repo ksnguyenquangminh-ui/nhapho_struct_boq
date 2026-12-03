@@ -77,7 +77,7 @@ def test_p11_dxf_multi_story_sheets_and_bbs_detail_a3_a2():
     assert b"KHO A2" in dxf_a2
 
     sheet_map = export_per_story_dxf_sheets_map(info, res, paper_size="A3")
-    assert len(sheet_map) == len(info.stories) + 1
+    assert len(sheet_map) == len(info.stories) + 2  # KC-01 + KC-02..KC-0N + KC-DM
     assert "KC-01_TongThe_ChiTiet.dxf" in sheet_map
     assert all(len(v) > 2000 for v in sheet_map.values())
 

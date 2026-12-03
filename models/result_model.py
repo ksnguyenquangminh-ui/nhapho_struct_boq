@@ -12,6 +12,13 @@ class BOQSummary:
     total_formwork_m2: float = 0.0
     total_rebar_kg: float = 0.0
     rebar_by_diameter_kg: Dict[str, float] = field(default_factory=dict)
+    grouping_mode: str = "original"  # original | pa1_similarity | pa2_by_story
+    grouping_label: str = "Thiết kế chi tiết (chưa gom)"
+    rebar_design_kg: float = 0.0
+    rebar_purchase_kg: float = 0.0
+    rebar_waste_pct: float = 0.0
+    sync_bbs_rebar: bool = True
+    final_sync_signature: str = ""
 
 
 @dataclass
@@ -33,6 +40,12 @@ class ProjectResults:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ProjectResults":
         boq_data = data.get("boq_summary", {})
+        if isinstance(boq_data, dict):
+            valid_keys = set(BOQSummary.__dataclass_fields__.keys())
+            boq_clean = {k: v for k, v in boq_data.items() if k in valid_keys}
+            boq_obj = BOQSummary(**boq_clean)
+        else:
+            boq_obj = BOQSummary()
         return cls(
             slab_results=data.get("slab_results", []),
             beam_results=data.get("beam_results", []),
@@ -43,5 +56,5 @@ class ProjectResults:
             neck_column_results=data.get("neck_column_results", []),
             tie_beam_results=data.get("tie_beam_results", []),
             rebar_overrides=data.get("rebar_overrides", {}),
-            boq_summary=BOQSummary(**boq_data) if boq_data else BOQSummary(),
+            boq_summary=boq_obj,
         )

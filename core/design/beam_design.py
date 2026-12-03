@@ -7,6 +7,7 @@ from typing import Any, Dict, Tuple
 from config.boq_norms import MIN_CONCRETE_COVER_MM
 from config.materials import calc_alpha_R, get_concrete, get_rebar
 from config.rebar_catalog import BEAM_COL_DIAMETERS, REBAR_CATALOG, get_rebar_area_mm2
+from core.design.rebar_spacing_check import check_beam_rebar_layout_tcvn
 
 
 @dataclass
@@ -26,6 +27,10 @@ class BeamFlexureDesign:
     ok: bool
     note: str = ""
     add_in_layer1: bool = True  # True: tăng cường nằm chung hàng 1 | False: tách lên hàng 2 đối xứng
+    h0_eff_mm: float = 0.0
+    clear_spacing_mm: float = 0.0
+    rebar_layers: int = 1
+    spacing_ok: bool = True
 
 
 @dataclass
@@ -190,6 +195,10 @@ def _design_beam_section_flexure(
             ok=True,
             note="Bố trí cấu tạo tối thiểu",
             add_in_layer1=in_l1,
+            h0_eff_mm=round(check_beam_rebar_layout_tcvn(b_mm, h_mm, n_m, d_m, n_a, d_a, 8, is_top).h0_eff_mm, 1),
+            clear_spacing_mm=check_beam_rebar_layout_tcvn(b_mm, h_mm, n_m, d_m, n_a, d_a, 8, is_top).clear_spacing_l1_mm,
+            rebar_layers=1 if in_l1 else 2,
+            spacing_ok=True,
         )
 
     alpha_m = (moment_kNm * 1e6) / (Rb_MPa * b_mm * (h0_mm ** 2))
@@ -218,46 +227,60 @@ def _design_beam_section_flexure(
 
     n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
 
-    h0_eff = h0_mm
-    if not in_l1:
-        h0_2l = float(h_mm - (a_mm + 22))
-        alpha_2l = (moment_kNm * 1e6) / (Rb_MPa * b_mm * (h0_2l ** 2))
-        if alpha_2l > alpha_R:
-            return BeamFlexureDesign(
-                location=location,
-                moment_kNm=round(moment_kNm, 2),
-                alpha_m=round(alpha_2l, 4),
-                As_calc_mm2=as_calc,
-                As_req_mm2=as_req,
-                rebar_label="KHÔNG ĐẠT (2 lớp vượt αR)",
-                main_count=n_m,
-                main_diam_mm=d_m,
-                add_count=n_a,
-                add_diam_mm=d_a,
-                As_prov_mm2=0.0,
-                mu_pct=0.0,
-                ok=False,
-                note=f"Tách 2 lớp giảm h0={h0_2l:.0f}mm làm αm ({alpha_2l:.3f}) > αR ({alpha_R:.3f}): Cần tăng chiều cao h dầm",
-                add_in_layer1=False,
-            )
-        h0_eff = h0_2l
-        alpha_m = alpha_2l
-        xi_2l = 1.0 - math.sqrt(max(0.0, 1.0 - 2.0 * alpha_2l))
-        as_calc_2l = round((xi_2l * Rb_MPa * b_mm * h0_2l) / Rs_MPa, 1)
-        as_req_2l = max(as_calc_2l, as_min)
-        if as_req_2l > as_req:
-            as_calc = as_calc_2l
-            as_req = as_req_2l
-        if as_req > as_prov:
-            n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
+    # Kiểm tra khoảng hở thông thủy t0 & tính lại chính xác trọng tâm a_tt, h0_eff khi tách 2 lớp (TCVN 5574:2018 §10.3.1)
+    lay_chk = check_beam_rebar_layout_tcvn(b_mm, h_mm, n_m, d_m, n_a, d_a, stirrup_diam_mm=8, is_top=is_top)
+    h0_eff = lay_chk.h0_eff_mm
+    for _iter in range(2):
+        if h0_eff < h0_mm - 0.5 or lay_chk.layers_used >= 2:
+            alpha_eff = (moment_kNm * 1e6) / (Rb_MPa * b_mm * (h0_eff ** 2))
+            if alpha_eff > alpha_R:
+                return BeamFlexureDesign(
+                    location=location,
+                    moment_kNm=round(moment_kNm, 2),
+                    alpha_m=round(alpha_eff, 4),
+                    As_calc_mm2=as_calc,
+                    As_req_mm2=as_req,
+                    rebar_label="KHÔNG ĐẠT (2 lớp vượt αR)",
+                    main_count=n_m,
+                    main_diam_mm=d_m,
+                    add_count=n_a,
+                    add_diam_mm=d_a,
+                    As_prov_mm2=0.0,
+                    mu_pct=0.0,
+                    ok=False,
+                    note=f"Tách 2 lớp giảm h0 thực={h0_eff:.0f}mm (a_tt={lay_chk.a_eff_mm:.0f}mm) làm αm ({alpha_eff:.3f}) > αR ({alpha_R:.3f}): Cần tăng h dầm",
+                    add_in_layer1=False,
+                    h0_eff_mm=h0_eff,
+                    clear_spacing_mm=lay_chk.clear_spacing_l1_mm,
+                    rebar_layers=lay_chk.layers_used,
+                    spacing_ok=lay_chk.spacing_ok,
+                )
+            alpha_m = alpha_eff
+            xi_eff = 1.0 - math.sqrt(max(0.0, 1.0 - 2.0 * alpha_eff))
+            as_calc_eff = round((xi_eff * Rb_MPa * b_mm * h0_eff) / Rs_MPa, 1)
+            as_req_eff = max(as_calc_eff, round(mu_min * b_mm * h0_eff, 1))
+            if as_req_eff > as_req:
+                as_calc = as_calc_eff
+                as_req = as_req_eff
+            if as_req > as_prov:
+                n_m, d_m, n_a, d_a, as_prov, lbl, in_l1 = _select_beam_longitudinal_rebar(as_req, b_mm, is_top)
+                lay_chk = check_beam_rebar_layout_tcvn(b_mm, h_mm, n_m, d_m, n_a, d_a, stirrup_diam_mm=8, is_top=is_top)
+                h0_eff = lay_chk.h0_eff_mm
+                continue
+        break
 
+    in_l1 = (lay_chk.layers_used == 1)
     mu_pct = round(as_prov / (b_mm * h0_eff) * 100.0, 2)
-    is_ok = (as_prov >= as_req) and (mu_pct <= 2.5)
+    is_ok = (as_prov >= as_req) and (mu_pct <= 2.5) and lay_chk.spacing_ok
     note = ""
-    if as_prov < as_req:
+    if not lay_chk.spacing_ok:
+        note = lay_chk.note
+    elif as_prov < as_req:
         note = "Không đủ chỗ bố trí thép — tăng tiết diện dầm"
     elif mu_pct > 2.5:
         note = f"Hàm lượng thép cao ({mu_pct}% > 2.5%) — nên tăng h dầm"
+    elif lay_chk.layers_used == 2:
+        note = f"Tách 2 lớp (a_tt={lay_chk.a_eff_mm:.0f}mm, h0={h0_eff:.0f}mm, t0={lay_chk.clear_spacing_l1_mm:.0f}mm)"
 
     return BeamFlexureDesign(
         location=location,
@@ -275,6 +298,10 @@ def _design_beam_section_flexure(
         ok=is_ok,
         note=note,
         add_in_layer1=in_l1,
+        h0_eff_mm=h0_eff,
+        clear_spacing_mm=lay_chk.clear_spacing_l1_mm,
+        rebar_layers=lay_chk.layers_used,
+        spacing_ok=lay_chk.spacing_ok,
     )
 
 

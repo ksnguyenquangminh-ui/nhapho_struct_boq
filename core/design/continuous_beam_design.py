@@ -6,6 +6,7 @@ toàn tuyến & hợp nhất tính toán cốt thép tại các Gối giữa the
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.design.rebar_spacing_check import check_beam_rebar_layout_tcvn
 from core.design.rebar_user_check import (
     _calc_flexural_capacity_kNm,
     _get_mat_params,
@@ -125,16 +126,14 @@ def _select_extra_bars_for_zone(
     for ac in (1, 2, 3, 4):
         for ad in pref_diams:
             # Không đặt 1 thanh lẻ ở hàng 2 nếu hàng 1 không đủ chỗ nhét giữa
-            fits_l1 = _layer1_clear_ok(b_mm, main_cnt + ac, max(main_d, ad), is_top=is_top, d_stir=d_stir)
-            if ac == 1 and not fits_l1 and b_mm < 220:
+            lay_cand = check_beam_rebar_layout_tcvn(int(b_mm), int(h_mm), main_cnt, main_d, ac, ad, stirrup_diam_mm=d_stir, is_top=is_top)
+            if not lay_cand.spacing_ok:
                 continue
-            if ac >= 3 and not _layer1_clear_ok(b_mm, ac, ad, is_top=is_top, d_stir=d_stir):
-                continue
-
+            fits_l1 = (lay_cand.layers_used == 1)
             as_tot = round(as_main + bar_area_mm2(ac, ad), 1)
             if as_tot + 1e-3 < as_req:
                 continue
-            h0_use = h0_1 if fits_l1 else h0_2
+            h0_use = lay_cand.h0_eff_mm
             mu_cap, xi_v, duct = _calc_flexural_capacity_kNm(as_tot, b_mm, h0_use, Rb, Rs, xi_R)
             if (m_abs > 0.1 and mu_cap + 1e-3 < m_abs) or not duct:
                 continue
@@ -380,17 +379,27 @@ def apply_continuous_beam_design_rules(
         uni_top_c, uni_top_d = _select_unified_continuous_bars(min_b, top_main_pairs, is_top=True, d_stir=max_d_stir)
         uni_bot_c, uni_bot_d = _select_unified_continuous_bars(min_b, bot_main_pairs, is_top=False, d_stir=max_d_stir)
 
-        def _update_zone(zone_dict: Dict[str, Any], b_mm: float, h_mm: float, mc: int, md: int, ac: int, ad: int, as_p: float, mu_c: float, ok_z: bool) -> None:
-            h0_approx = max(100.0, h_mm - (38.0 if ac == 0 else 56.0))
+        def _update_zone(zone_dict: Dict[str, Any], b_mm: float, h_mm: float, mc: int, md: int, ac: int, ad: int, as_p: float, mu_c: float, ok_z: bool, is_top_z: bool = True) -> None:
+            lay = check_beam_rebar_layout_tcvn(int(b_mm), int(h_mm), int(mc), int(md), int(ac), int(ad) if int(ac) > 0 else 0, stirrup_diam_mm=max_d_stir, is_top=is_top_z)
+            h0_real = max(100.0, lay.h0_eff_mm)
+            mu_real, xi_real, duct_real = _calc_flexural_capacity_kNm(as_p, b_mm, h0_real, Rb, Rs, xi_R)
+            m_req_z = abs(float(zone_dict.get("governing_shared_M_kNm", zone_dict.get("moment_kNm", zone_dict.get("M_kNm", 0.0))) or 0.0))
+            ok_real = bool(ok_z) and lay.spacing_ok and duct_real and (m_req_z <= 0.1 or mu_real + 1e-3 >= m_req_z)
             zone_dict["main_count"] = int(mc)
             zone_dict["main_diam_mm"] = int(md)
             zone_dict["add_count"] = int(ac)
             zone_dict["add_diam_mm"] = int(ad) if int(ac) > 0 else 0
             zone_dict["As_prov_mm2"] = round(as_p, 1)
-            zone_dict["rebar_label"] = format_beam_bars_label(mc, md, ac, ad)
-            zone_dict["mu_pct"] = round(100.0 * as_p / max(b_mm * h0_approx, 1.0), 2)
-            zone_dict["Mu_kNm"] = round(mu_c, 2)
-            zone_dict["ok"] = bool(ok_z)
+            lbl_z = format_beam_bars_label(mc, md, ac, ad)
+            zone_dict["rebar_label"] = f"{lbl_z} (2 lớp)" if (lay.layers_used == 2 and "2 lớp" not in lbl_z) else lbl_z
+            zone_dict["add_in_layer1"] = (lay.layers_used == 1)
+            zone_dict["h0_eff_mm"] = lay.h0_eff_mm
+            zone_dict["clear_spacing_mm"] = lay.clear_spacing_l1_mm
+            zone_dict["rebar_layers"] = lay.layers_used
+            zone_dict["spacing_ok"] = lay.spacing_ok
+            zone_dict["mu_pct"] = round(100.0 * as_p / max(b_mm * h0_real, 1.0), 2)
+            zone_dict["Mu_kNm"] = round(mu_real, 2)
+            zone_dict["ok"] = ok_real
 
         # 1) Tính & thống nhất cho từng GỐI GIỮA k (nối giữa nhịp k-1 bên trái và nhịp k bên phải)
         for k in range(1, n_sp):
@@ -460,7 +469,7 @@ def apply_continuous_beam_design_rules(
             ac, ad, as_p, mu_c, ok_b = _select_extra_bars_for_zone(
                 as_b, m_b, float(sp["b_mm"]), float(sp["h_mm"]), uni_bot_c, uni_bot_d, Rb, Rs, xi_R, is_top=False
             )
-            _update_zone(z_b, float(sp["b_mm"]), float(sp["h_mm"]), uni_bot_c, uni_bot_d, ac, ad, as_p, mu_c, ok_b)
+            _update_zone(z_b, float(sp["b_mm"]), float(sp["h_mm"]), uni_bot_c, uni_bot_d, ac, ad, as_p, mu_c, ok_b, is_top_z=False)
 
             # Cập nhật lại kết luận đạt/không đạt cho nhịp sau đồng bộ
             flex_ok = bool(sp["top_left"].get("ok", True)) and bool(sp["bot_mid"].get("ok", True)) and bool(sp["top_right"].get("ok", True))

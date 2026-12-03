@@ -48,6 +48,10 @@ def _setup_layers(doc) -> None:
         ("TEXT", 3, "CONTINUOUS", 18),        # Xanh lá, ghi chú kỹ thuật
         ("TITLE", 2, "CONTINUOUS", 25),       # Vàng, tiêu đề bản vẽ
         ("TITLEBLOCK", 7, "CONTINUOUS", 35),  # Khung tên & khung bản vẽ
+        ("FOUND", 32, "CONTINUOUS", 35),      # Nét bê tông móng & tường chắn đất 0.35mm
+        ("BEAM", 7, "CONTINUOUS", 35),        # Nét bao dầm / dầm chuyển 0.35mm
+        ("SLAB", 142, "CONTINUOUS", 25),      # Nét bản sàn 0.25mm
+        ("BORDER", 7, "CONTINUOUS", 50),      # Khung viền tờ bản vẽ A3/A2 0.50mm
     ]
     if "CENTER" not in doc.linetypes:
         doc.linetypes.add("CENTER", pattern=[1.25, 0.75, -0.125, 0.125, -0.125])
@@ -61,6 +65,19 @@ def _setup_layers(doc) -> None:
                 linetype=ltype if ltype in doc.linetypes else "CONTINUOUS",
                 lineweight=lw,
             )
+    if "TCVN_STYLE" not in doc.styles:
+        try:
+            doc.styles.add("TCVN_STYLE", font="simplex.shx")
+        except Exception as exc:
+            logger.warning("Không thể khởi tạo TextStyle TCVN_STYLE trong DXF: %s", exc)
+    if "TCVN_DIM" not in doc.dimstyles:
+        try:
+            ds = doc.dimstyles.new("TCVN_DIM")
+            ds.dxf.dimtxt = 140.0
+            ds.dxf.dimasz = 85.0
+            ds.dxf.dimdec = 0
+        except Exception as exc:
+            logger.warning("Không thể khởi tạo DimStyle TCVN_DIM trong DXF: %s", exc)
 
 
 def _add_bar_callout_dxf(msp, x_pt: float, y_pt: float, x_tag: float, y_tag: float, mark_no: str, note: str, r: float = 95.0) -> None:
@@ -102,8 +119,8 @@ def _add_label(
     ).set_placement((x, y), align=align)
 
 
-def _add_dim_h(msp, x0: float, x1: float, y_dim: float, y_ref: float, tick: float = 90.0, txt_h: float = 150.0) -> None:
-    """Vẽ đường kích thước ngang chuẩn CAD kèm gạch chéo 45° (đơn vị mm)."""
+def _add_dim_h(msp, x0: float, x1: float, y_dim: float, y_ref: float, tick: float = 90.0, txt_h: float = 150.0, value_override: Optional[str] = None) -> None:
+    """Vẽ đường kích thước ngang chuẩn CAD kèm gạch chéo 45° (đơn vị mm; hỗ trợ value_override cho mặt cắt phóng tỷ lệ)."""
     if abs(x1 - x0) <= 1.0:
         return
     ext = tick * 1.1 if y_dim >= y_ref else -tick * 1.1
@@ -113,11 +130,12 @@ def _add_dim_h(msp, x0: float, x1: float, y_dim: float, y_ref: float, tick: floa
     msp.add_line((x0 - tick * 0.65, y_dim - tick * 0.65), (x0 + tick * 0.65, y_dim + tick * 0.65), dxfattribs={"layer": "DIM"})
     msp.add_line((x1 - tick * 0.65, y_dim - tick * 0.65), (x1 + tick * 0.65, y_dim + tick * 0.65), dxfattribs={"layer": "DIM"})
     lbl_y = y_dim + (txt_h * 0.95 if y_dim >= y_ref else -txt_h * 0.95)
-    _add_label(msp, f"{int(round(abs(x1 - x0)))}", 0.5 * (x0 + x1), lbl_y, height=txt_h, layer="DIM")
+    dim_txt = str(value_override) if value_override is not None else f"{int(round(abs(x1 - x0)))}"
+    _add_label(msp, dim_txt, 0.5 * (x0 + x1), lbl_y, height=txt_h, layer="DIM")
 
 
-def _add_dim_v(msp, y0: float, y1: float, x_dim: float, x_ref: float, tick: float = 90.0, txt_h: float = 150.0) -> None:
-    """Vẽ đường kích thước đứng chuẩn CAD kèm gạch chéo 45° (đơn vị mm)."""
+def _add_dim_v(msp, y0: float, y1: float, x_dim: float, x_ref: float, tick: float = 90.0, txt_h: float = 150.0, value_override: Optional[str] = None) -> None:
+    """Vẽ đường kích thước đứng chuẩn CAD kèm gạch chéo 45° (đơn vị mm; hỗ trợ value_override cho mặt cắt phóng tỷ lệ)."""
     if abs(y1 - y0) <= 1.0:
         return
     ext = tick * 1.1 if x_dim >= x_ref else -tick * 1.1
@@ -127,7 +145,8 @@ def _add_dim_v(msp, y0: float, y1: float, x_dim: float, x_ref: float, tick: floa
     msp.add_line((x_dim - tick * 0.65, y0 - tick * 0.65), (x_dim + tick * 0.65, y0 + tick * 0.65), dxfattribs={"layer": "DIM"})
     msp.add_line((x_dim - tick * 0.65, y1 - tick * 0.65), (x_dim + tick * 0.65, y1 + tick * 0.65), dxfattribs={"layer": "DIM"})
     lbl_x = x_dim + (txt_h * 1.1 if x_dim >= x_ref else -txt_h * 1.1)
-    _add_label(msp, f"{int(round(abs(y1 - y0)))}", lbl_x, 0.5 * (y0 + y1), height=txt_h, layer="DIM", rotation=90.0)
+    dim_txt = str(value_override) if value_override is not None else f"{int(round(abs(y1 - y0)))}"
+    _add_label(msp, dim_txt, lbl_x, 0.5 * (y0 + y1), height=txt_h, layer="DIM", rotation=90.0)
 
 
 def _draw_stairwell_dxf(
@@ -500,12 +519,26 @@ def _draw_beam_elevation_dxf(
         )
         _add_label(msp, f"+{ac}D{ad} (L/3)", sp_x1[-1] - cut_r * 0.5, y_top + 240.0, height=115.0, layer="REBAR_EXTRA")
 
+    # Đánh dấu 3 tuyến mặt cắt 1-1 (Gối trái), 2-2 (Giữa nhịp 1), 3-3 (Gối giữa / Gối phải)
+    sec_marks = [
+        (sp_x0[0] + min(350.0, 0.10 * spans_mm[0]), "1-1"),
+        (0.5 * (sp_x0[0] + sp_x1[0]), "2-2"),
+        ((sp_x1[0] - min(350.0, 0.10 * spans_mm[0])) if n_sp >= 2 else (sp_x1[-1] - min(350.0, 0.10 * spans_mm[-1])), "3-3"),
+    ]
+    for sx_m, sm_lbl in sec_marks:
+        msp.add_line((sx_m, oy - 360.0), (sx_m, y_top + 460.0), dxfattribs={"layer": "CALLOUT"})
+        _add_label(msp, sm_lbl, sx_m, y_top + 590.0, height=110.0, layer="CALLOUT")
+        _add_label(msp, sm_lbl, sx_m, oy - 480.0, height=110.0, layer="CALLOUT")
+
+    # Đường dim tổng tuyến dầm & ghi chú neo lan >= 35d
+    if n_sp >= 2:
+        _add_dim_h(msp, col_x0[0], col_x1[n_sp], oy - 1650.0, oy - 950.0, tick=75.0, txt_h=130.0)
     _add_label(
         msp,
-        f"{title} | CHAY SUOT TREN {t_mc}D{t_md} - DUOI {b_mc}D{b_md}",
+        f"{title} | CHAY SUOT TREN {t_mc}D{t_md} - DUOI {b_mc}D{b_md} | NEO lan>=35d",
         0.5 * (ox + x_end),
-        oy - 1750.0,
-        height=180.0,
+        oy - 2050.0,
+        height=175.0,
         layer="TITLE",
     )
     return x_end
@@ -547,8 +580,24 @@ def _draw_beam_section_dxf(
         y1 = (h_mm - (cover + d_st + d_m / 2.0)) if is_top else (cover + d_st + d_m / 2.0)
 
         if n_a <= 0 or d_a <= 0:
-            for xm in xs_m:
+            min_cl0 = max(30.0, float(d_m)) if is_top else max(25.0, float(d_m))
+            cl0 = (avail_w - n_m * d_m) / max(n_m - 1, 1)
+            if cl0 >= min_cl0 - 0.5 or n_m <= 2:
+                for xm in xs_m:
+                    msp.add_circle((ox + xm * scale, oy + y1 * scale), (d_m / 2.0) * scale, dxfattribs={"layer": "REBAR"})
+                return
+            # Tự tách sang 2 lớp đối xứng nếu xếp 1 lớp bị kẹt đá (TCVN 5574 §10.3.1)
+            n1_s = max(2, int(math.ceil(n_m / 2.0)))
+            n2_s = max(0, n_m - n1_s)
+            xs_1 = [margin_m + i * (b_mm - 2.0 * margin_m) / max(1, n1_s - 1) for i in range(n1_s)]
+            for xm in xs_1:
                 msp.add_circle((ox + xm * scale, oy + y1 * scale), (d_m / 2.0) * scale, dxfattribs={"layer": "REBAR"})
+            if n2_s > 0:
+                dy_s = float(d_m) + min_cl0
+                y2_s = (y1 - dy_s) if is_top else (y1 + dy_s)
+                xs_2 = [xs_1[0], xs_1[-1]] if n2_s == 2 else xs_1[:n2_s]
+                for xa in xs_2:
+                    msp.add_circle((ox + xa * scale, oy + y2_s * scale), (d_m / 2.0) * scale, dxfattribs={"layer": "REBAR_EXTRA"})
             return
 
         d_max = max(d_m, d_a)
@@ -584,9 +633,9 @@ def _draw_beam_section_dxf(
         msp.add_circle((ox + xm_s, oy + bh * 0.5), 6.0 * scale, dxfattribs={"layer": "REBAR_EXTRA"})
         msp.add_circle((ox + bw - xm_s, oy + bh * 0.5), 6.0 * scale, dxfattribs={"layer": "REBAR_EXTRA"})
 
-    # Đường kích thước b x h chuẩn CAD gạch chéo 45° (hiển thị đúng giá trị thật mm)
-    _add_dim_h(msp, ox, ox + bw, oy - 140.0, oy - 20.0, tick=32.0, txt_h=85.0)
-    _add_dim_v(msp, oy, oy + bh, ox - 160.0, ox - 20.0, tick=32.0, txt_h=85.0)
+    # Đường kích thước b x h chuẩn CAD gạch chéo 45° (hiển thị đúng giá trị thật b_mm, h_mm không bị nhân scale)
+    _add_dim_h(msp, ox, ox + bw, oy - 140.0, oy - 20.0, tick=32.0, txt_h=85.0, value_override=str(int(b_mm)))
+    _add_dim_v(msp, oy, oy + bh, ox - 160.0, ox - 20.0, tick=32.0, txt_h=85.0, value_override=str(int(h_mm)))
     _add_bar_callout_dxf(msp, ox + bw - s_off, oy + bh * 0.5, ox + bw + 260.0, oy + bh * 0.5, "5", f"Dai {stirrup_label}", r=65.0)
 
     _add_label(msp, title, ox + bw / 2.0, oy - 340.0, height=125.0, layer="TITLE")
@@ -655,8 +704,8 @@ def _draw_column_elevation_and_section_dxf(
     for cx, cy in coords:
         msp.add_circle((ox + cx * scale, oy + cy * scale), (d_bar / 2.0) * scale, dxfattribs={"layer": "REBAR"})
 
-    _add_dim_h(msp, ox, ox + cw, oy - 140.0, oy - 20.0, tick=32.0, txt_h=85.0)
-    _add_dim_v(msp, oy, oy + ch, ox - 160.0, ox - 20.0, tick=32.0, txt_h=85.0)
+    _add_dim_h(msp, ox, ox + cw, oy - 140.0, oy - 20.0, tick=32.0, txt_h=85.0, value_override=str(int(h_mm)))
+    _add_dim_v(msp, oy, oy + ch, ox - 160.0, ox - 20.0, tick=32.0, txt_h=85.0, value_override=str(int(b_mm)))
     _add_label(msp, f"MAT CAT COT {cid}", ox + cw / 2.0, oy - 320.0, height=125.0, layer="TITLE")
     _add_label(msp, f"{b_mm}x{h_mm} | {n_bars}D{d_bar} | Dai {stirrup_label}", ox + cw / 2.0, oy - 420.0, height=95.0)
 
@@ -680,7 +729,7 @@ def _draw_column_elevation_and_section_dxf(
         msp.add_line((ex + 70.0, yc), (ex + ew - 70.0, yc), dxfattribs={"layer": "STIRRUP"})
         yc += 95.0 if (is_short_sc or yc < ey + z_dense or yc > ey + eh - z_dense) else 190.0
 
-    _add_dim_v(msp, ey, ey + eh, ex + ew + 380.0, ex + ew + 60.0, tick=60.0, txt_h=115.0)
+    _add_dim_v(msp, ey, ey + eh, ex + ew + 380.0, ex + ew + 60.0, tick=60.0, txt_h=115.0, value_override=str(int(round(H_mm))))
     _col_note_cad = (
         f"H={int(round(H_mm))}mm | COT NGAN CHIEU NGHI (DAI a100 SUOT THAN)"
         if is_short_sc

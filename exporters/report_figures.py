@@ -529,3 +529,164 @@ def _render_column_nm_png_impl(info: ProjectInfo, col_rec: Dict[str, Any]) -> Op
     _draw_panel(140, 1020, 150, 960, bx["mx_curve"], bx["nx_curve"], bx["Mx_design_kNm"], bx["Mux_N_kNm"], "Tương tác N – Mx (phương h)", "#1D4ED8", "#DBEAFE")
     _draw_panel(1200, 2080, 150, 960, bx["my_curve"], bx["ny_curve"], bx["My_design_kNm"], bx["Muy_N_kNm"], "Tương tác N – My (phương b)", "#15803D", "#DCFCE7")
     return _finish_png(img, 1100, 540)
+
+
+# ==============================================================================
+# CHUẨN HÓA ẢNH 2D NỀN TRẮNG IN ẤN CHO WORD / PDF & SƠ ĐỒ CẮT THÉP 11.7M PNG
+# ==============================================================================
+def ensure_white_print_png(png_bytes: Optional[bytes], add_border: bool = True) -> Optional[bytes]:
+    """
+    Chuẩn hóa ảnh PNG nhúng vào Thuyết minh Word / PDF sang nền trắng tinh (#FFFFFF) nét in ấn sắc nét:
+    - Chuyển kênh alpha trong suốt sang nền trắng thuần.
+    - Nếu phát hiện ảnh chụp nền tối (Dark Mode, trung bình sáng góc < 60), tự động đảo vùng nền tối sang trắng
+      và đóng viền khung kỹ thuật mảnh để in giấy A4 đẹp & tiết kiệm mực.
+    """
+    if not png_bytes:
+        return png_bytes
+    try:
+        raw_img = Image.open(io.BytesIO(png_bytes))
+        if raw_img.mode in ("RGBA", "LA") or ("transparency" in raw_img.info):
+            rgba = raw_img.convert("RGBA")
+            white_bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            rgb = Image.alpha_composite(white_bg, rgba).convert("RGB")
+        else:
+            rgb = raw_img.convert("RGB")
+
+        arr = np.asarray(rgb, dtype=np.uint8)
+        h, w, _ = arr.shape
+        # Kiểm tra độ sáng 4 góc để nhận diện ảnh Dark Mode
+        corners = np.concatenate(
+            [
+                arr[: min(12, h), : min(12, w)].reshape(-1, 3),
+                arr[: min(12, h), max(0, w - 12) :].reshape(-1, 3),
+                arr[max(0, h - 12) :, : min(12, w)].reshape(-1, 3),
+                arr[max(0, h - 12) :, max(0, w - 12) :].reshape(-1, 3),
+            ],
+            axis=0,
+        )
+        if float(corners.mean()) < 60.0:
+            # Đảo độ sáng nền tối sang trắng cho bản in giấy
+            inv = (255 - arr).astype(np.uint8)
+            rgb = Image.fromarray(inv, mode="RGB")
+
+        if add_border:
+            draw = ImageDraw.Draw(rgb)
+            draw.rectangle([0, 0, w - 1, h - 1], outline="#CBD5E1", width=2)
+
+        buf = io.BytesIO()
+        rgb.save(buf, format="PNG", optimize=True)
+        return buf.getvalue()
+    except Exception as exc:
+        logger.warning("Không thể chuẩn hóa ảnh nền trắng in ấn (%s); giữ nguyên ảnh gốc.", exc)
+        return png_bytes
+
+
+def render_rebar_cutting_diagram_png(
+    info: ProjectInfo,
+    cut_res: Dict[str, Any],
+    max_patterns: int = 14,
+) -> Optional[bytes]:
+    """Vẽ Sơ đồ cắt thép cây 11.7m nền trắng (#FFFFFF) độ phân giải cao 2x để in cho tổ sắt công trường & nhúng Word/PDF."""
+    patterns = list((cut_res or {}).get("cutting_patterns") or [])[:max_patterns]
+    if not patterns:
+        return None
+    stock_len_m = float((cut_res or {}).get("stock_len_m", 11.7) or 11.7)
+    tots = (cut_res or {}).get("totals") or {}
+
+    n_rows = len(patterns)
+    W = 2200
+    row_h = 84
+    H = max(560, 260 + n_rows * row_h + 90)
+    img = Image.new("RGB", (W, H), "#FFFFFF")
+    draw = ImageDraw.Draw(img)
+
+    f_title = _load_font(32, bold=True)
+    f_sub = _load_font(22, bold=False)
+    f_lbl = _load_font(20, bold=True)
+    f_sm = _load_font(18, bold=False)
+
+    _draw_centered_text(
+        draw,
+        W / 2.0,
+        46,
+        f"SƠ ĐỒ CẮT THÉP CÂY {stock_len_m:.1f}m — {info.project_name.upper()}",
+        f_title,
+        "#0F172A",
+    )
+    _draw_centered_text(
+        draw,
+        W / 2.0,
+        88,
+        f"Tổng KL thiết kế: {float(tots.get('design_kg', 0.0)):,.1f} kg  |  "
+        f"KL đặt mua 11.7m: {float(tots.get('purchase_kg', 0.0)):,.1f} kg  |  "
+        f"Hao hụt: {float(tots.get('overall_waste_pct', 0.0)):.2f}%  |  "
+        f"Đề-xê tái dùng: {float(tots.get('reusable_kg', 0.0)):,.1f} kg",
+        f_sub,
+        "#334155",
+    )
+
+    # Chú giải màu chuẩn in ấn nền trắng
+    leg_y = 132
+    draw.rectangle([280, leg_y - 12, 315, leg_y + 12], fill="#DBEAFE", outline="#1D4ED8", width=2)
+    draw.text((326, leg_y - 12), "Đoạn cắt hữu ích (kèm SH & L)", font=f_sm, fill="#0F172A")
+    draw.rectangle([760, leg_y - 12, 795, leg_y + 12], fill="#FEF3C7", outline="#D97706", width=2)
+    draw.text((806, leg_y - 12), "Đề-xê tái dùng (≥ 1.0m)", font=f_sm, fill="#0F172A")
+    draw.rectangle([1180, leg_y - 12, 1215, leg_y + 12], fill="#F1F5F9", outline="#64748B", width=2)
+    draw.text((1226, leg_y - 12), "Phế liệu vụn (< 1.0m)", font=f_sm, fill="#0F172A")
+
+    x_bar0, x_bar1 = 360.0, 1790.0
+    bar_w = x_bar1 - x_bar0
+    seg_palette = ["#DBEAFE", "#DCFCE7", "#EDE9FE", "#E0F2FE", "#FCE7F3"]
+    seg_outline = ["#1D4ED8", "#15803D", "#6D28D9", "#0369A1", "#BE185D"]
+
+    y_cur = 185.0
+    for idx, pat in enumerate(patterns):
+        diam_s = str(pat.get("Đường kính", "Ø16"))
+        code_s = str(pat.get("Tổ hợp cắt", f"P-{idx+1}"))
+        qty_s = int(pat.get("Số cây 11.7m", 1) or 1)
+        rem_m = float(pat.get("_rem_m", pat.get("Phần dư / cây (m)", 0.0)) or 0.0)
+        cuts_raw = list(pat.get("_cuts_raw") or [])
+
+        # Nhãn bên trái
+        draw.text((34, y_cur + 12), f"{code_s[:18]}", font=f_lbl, fill="#0F172A")
+        draw.text((34, y_cur + 38), f"{diam_s} × {qty_s} cây", font=f_sm, fill="#1D4ED8")
+
+        # Khung ngoài cây 11.7m
+        bh = 52.0
+        draw.rectangle([x_bar0, y_cur + 8, x_bar1, y_cur + 8 + bh], fill="#FFFFFF", outline="#0F172A", width=3)
+
+        cx = x_bar0
+        for s_i, (mk, seg_m) in enumerate(cuts_raw):
+            sw = max(8.0, min(x_bar1 - cx, (float(seg_m) / stock_len_m) * bar_w))
+            fc = seg_palette[s_i % len(seg_palette)]
+            oc = seg_outline[s_i % len(seg_outline)]
+            draw.rectangle([cx, y_cur + 8, cx + sw, y_cur + 8 + bh], fill=fc, outline=oc, width=2)
+            if sw >= 120.0:
+                _draw_centered_text(draw, cx + sw / 2.0, y_cur + 8 + bh / 2.0, f"{mk} ({float(seg_m):.2f}m)", f_sm, "#0F172A")
+            elif sw >= 55.0:
+                _draw_centered_text(draw, cx + sw / 2.0, y_cur + 8 + bh / 2.0, f"{float(seg_m):.2f}", f_sm, "#0F172A")
+            cx += sw
+
+        if x_bar1 - cx > 4.0:
+            is_reus = rem_m >= 1.0 - 1e-6
+            r_fc = "#FEF3C7" if is_reus else "#F1F5F9"
+            r_oc = "#D97706" if is_reus else "#64748B"
+            draw.rectangle([cx, y_cur + 8, x_bar1, y_cur + 8 + bh], fill=r_fc, outline=r_oc, width=2)
+            if x_bar1 - cx >= 70.0:
+                _draw_centered_text(draw, 0.5 * (cx + x_bar1), y_cur + 8 + bh / 2.0, f"{rem_m:.2f}m", f_sm, "#92400E" if is_reus else "#475569")
+
+        # Tóm tắt bên phải
+        draw.text((x_bar1 + 18, y_cur + 12), f"Hữu ích: {stock_len_m - rem_m:.2f}m", font=f_sm, fill="#0F172A")
+        draw.text((x_bar1 + 18, y_cur + 38), f"Dư: {rem_m:.2f}m ({'Tái dùng' if rem_m >= 1.0 else 'Vụn'})", font=f_sm, fill="#B45309" if rem_m >= 1.0 else "#64748B")
+        y_cur += row_h
+
+    # Thước chia mét ở chân sơ đồ
+    y_axis = y_cur + 16
+    draw.line([(x_bar0, y_axis), (x_bar1, y_axis)], fill="#334155", width=2)
+    for m_tick in (0, 2, 4, 6, 8, 10, 11.7):
+        tx = x_bar0 + (m_tick / stock_len_m) * bar_w
+        draw.line([(tx, y_axis - 8), (tx, y_axis + 8)], fill="#334155", width=2)
+        _draw_centered_text(draw, tx, y_axis + 24, f"{m_tick:g}m", f_sm, "#334155")
+
+    out_h = max(320, int(H / 2))
+    return ensure_white_print_png(_finish_png(img, 1100, out_h), add_border=True)

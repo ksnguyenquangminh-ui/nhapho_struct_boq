@@ -190,7 +190,9 @@ def _add_figure_png(doc: Document, png_bytes: bytes | None, caption: str, width_
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_img.paragraph_format.space_before = Pt(6)
     p_img.paragraph_format.space_after = Pt(2)
-    p_img.add_run().add_picture(io.BytesIO(png_bytes), width=Cm(width_cm))
+    from exporters.report_figures import ensure_white_print_png
+    clean_png = ensure_white_print_png(png_bytes) or png_bytes
+    p_img.add_run().add_picture(io.BytesIO(clean_png), width=Cm(width_cm))
     _add_paragraph(doc, caption, size_pt=9.5, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_before=1, space_after=6)
 
 

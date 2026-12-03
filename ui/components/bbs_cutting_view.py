@@ -88,7 +88,13 @@ def render_unified_rebar_tab(
     from utils.perf_cache import cached_bbs_items, cached_rebar_cutting
 
     dk_b, dk_h, dk_d = _get_tie_beam_cfg()
-    items = cached_bbs_items(info, results, dk_b, dk_h, dk_d)
+    final_bundle = st.session_state.get("boq_final_bundle")
+    eff_res_bbs = (
+        final_bundle["effective_results"]
+        if isinstance(final_bundle, dict) and final_bundle.get("effective_results") is not None
+        else results
+    )
+    items = cached_bbs_items(info, eff_res_bbs, dk_b, dk_h, dk_d)
     kpi = getattr(report, "kpi", {}) or {}
     rebar_items = getattr(report, "rebar_items", []) or []
     rebar_diam_tbl = getattr(report, "rebar_diameter_table", []) or []
@@ -130,12 +136,24 @@ def render_unified_rebar_tab(
     with p4:
         reus_min = st.number_input("✍️ Đề-xê tái dùng (m)", 0.5, 3.0, 1.0, 0.1, key=f"uni_cut_reus_{ver}", help="Ngưỡng chiều dài đoạn thép thừa tối thiểu (m) có thể tận dụng lại làm thép râu/thép cấu tạo thay vì tính vào phế liệu.")
 
-    cut_res = cached_rebar_cutting(
-        items,
-        stock_len_m=float(stock_len),
-        kerf_m=float(kerf_mm) / 1000.0,
-        lap_multiplier=float(lap_mult),
-        reusable_min_m=float(reus_min),
+    is_pa2_default = (
+        isinstance(final_bundle, dict)
+        and final_bundle.get("grouping_mode") == "pa2_by_story"
+        and abs(float(stock_len) - STANDARD_BAR_LENGTH_M) < 1e-6
+        and int(kerf_mm) == 5
+        and int(lap_mult) == 40
+        and abs(float(reus_min) - 1.0) < 1e-6
+    )
+    cut_res = (
+        final_bundle["cutting_result"]
+        if is_pa2_default and isinstance(final_bundle.get("cutting_result"), dict)
+        else cached_rebar_cutting(
+            items,
+            stock_len_m=float(stock_len),
+            kerf_m=float(kerf_mm) / 1000.0,
+            lap_multiplier=float(lap_mult),
+            reusable_min_m=float(reus_min),
+        )
     )
     tots = cut_res["totals"]
     all_rows = build_bbs_table_rows(items)
@@ -311,3 +329,31 @@ def render_unified_rebar_tab(
         if show_all_pat or p["Đường kính"] == sel_d
     ]
     st.dataframe(pd.DataFrame(pat_rows), width="stretch", hide_index=True)
+
+    from exporters.dxf_shop_drawings import build_rebar_cutting_diagram_dxf_bytes
+    from exporters.report_figures import render_rebar_cutting_diagram_png
+
+    dl_c1, dl_c2 = st.columns(2, gap="small")
+    with dl_c1:
+        cut_dxf_bytes = build_rebar_cutting_diagram_dxf_bytes(info, items, cut_res=cut_res, sheet_code="KC-CAT", paper_size="A3")
+        st.download_button(
+            "📐 Tải Bản vẽ Sơ đồ Cắt thép 11.7m AutoCAD (.dxf)",
+            data=cut_dxf_bytes,
+            file_name="KC-CAT_SoDoCatThep_11m7.dxf",
+            mime="application/dxf",
+            width="stretch",
+            key=f"uni_dl_cut_dxf_{ver}",
+            help="Xuất tờ bản vẽ AutoCAD (.dxf) khung A3 thể hiện từng cây thép 11.7m và đoạn cắt cho đội sắt công trường.",
+        )
+    with dl_c2:
+        cut_png_bytes = render_rebar_cutting_diagram_png(info, cut_res)
+        if cut_png_bytes:
+            st.download_button(
+                "🖨️ Tải Sơ đồ Cắt thép 11.7m nền trắng in A4 (.png)",
+                data=cut_png_bytes,
+                file_name="SoDoCatThep_11m7_InAn.png",
+                mime="image/png",
+                width="stretch",
+                key=f"uni_dl_cut_png_{ver}",
+                help="Tải hình ảnh sơ đồ cắt thép cây 11.7m nền trắng sắc nét để in giấy A4 giao thẳng tổ sắt ngoài bãi.",
+            )

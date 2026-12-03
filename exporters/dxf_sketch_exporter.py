@@ -37,6 +37,10 @@ from exporters.dxf_primitives import (  # noqa: F401
     _draw_stairwell_dxf,
     _setup_layers,
 )
+from exporters.dxf_shop_drawings import (  # noqa: F401
+    build_beam_column_detail_sheet_dxf_bytes,
+    draw_continuous_column_stack_dxf,
+)
 from exporters.dxf_sheets import (  # noqa: F401
     _build_basement_sheet_dxf_bytes,
     _build_story_sheet_dxf_bytes,
@@ -73,6 +77,9 @@ def export_per_story_dxf_sheets_map(
         sheets["KC-HAM_TangHam_TuongChan.dxf"] = _build_basement_sheet_dxf_bytes(
             info, results, sheet_code="KC-HAM", paper_size=paper_size
         )
+    sheets["KC-DM_ChiTiet_Dam_Cot.dxf"] = build_beam_column_detail_sheet_dxf_bytes(
+        info, results, boq_settings=boq_settings, sheet_code="KC-DM", paper_size=paper_size
+    )
     if any(bool(getattr(pc, "enabled", True)) for pc in (getattr(info, "planted_columns", None) or [])):
         sheets["KC-DC_DamChuyen_CotCay.dxf"] = _build_transfer_beam_sheet_dxf_bytes(
             info, results, sheet_code="KC-DC", paper_size=paper_size

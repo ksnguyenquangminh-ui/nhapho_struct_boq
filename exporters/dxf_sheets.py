@@ -445,10 +445,12 @@ def _draw_bbs_detail_table_dxf(
     max_rows: int = 36,
 ) -> Tuple[float, float]:
     """Vẽ Bảng Thống kê Số hiệu thép chi tiết (BBS theo SH1, SH2...) trực tiếp trên bản vẽ CAD."""
-    col_ws = [720.0, 1750.0, 2600.0, 620.0, 1050.0, 900.0, 1100.0, 1050.0]
+    from exporters.dxf_shop_drawings import draw_rebar_shape_mini_dxf
+
+    col_ws = [680.0, 1650.0, 2250.0, 1050.0, 600.0, 980.0, 860.0, 1050.0, 1020.0]
     tot_w = sum(col_ws)
-    row_h = 300.0
-    headers = ["SH", "CAU KIEN", "VI TRI / HINH DANG", "DK", "DAI (MM)", "SL THANH", "TONG DAI (M)", "KL (KG)"]
+    row_h = 310.0
+    headers = ["SH", "CAU KIEN", "VI TRI", "HINH DANG", "DK", "DAI (MM)", "SL THANH", "TONG DAI (M)", "KL (KG)"]
     _add_label(
         msp,
         f"BANG THONG KE SO HIEU COT THEP CHI TIET (BBS - {len(bbs_items)} SO HIEU SH)",
@@ -477,8 +479,9 @@ def _draw_bbs_detail_table_dxf(
             cy,
             [
                 str(getattr(it, "mark", "")),
-                str(getattr(it, "element_name", ""))[:22],
-                str(getattr(it, "position_note", ""))[:32],
+                str(getattr(it, "element_name", ""))[:20],
+                str(getattr(it, "position_note", ""))[:28],
+                "",
                 f"D{int(getattr(it, 'diameter_mm', 0) or 0)}",
                 f"{len_mm}",
                 f"{n_tot_bars}",
@@ -486,13 +489,15 @@ def _draw_bbs_detail_table_dxf(
                 f"{tot_kg:.1f}",
             ],
         )
+        shape_x0 = ox + sum(col_ws[:3])
+        draw_rebar_shape_mini_dxf(msp, shape_x0, cy - row_h / 2.0, col_ws[3], row_h, str(getattr(it, "shape_code", "STRAIGHT")))
         cy -= row_h
     if len(bbs_items) > len(shown):
         rest = bbs_items[len(shown):]
         rest_kg = sum(float(getattr(x, "total_weight_kg", 0.0) or 0.0) for x in rest)
         _row(
             cy,
-            ["...", f"+{len(rest)} SH KHAC", "XEM FULL TRONG FILE EXCEL BBS", "-", "-", "-", "-", f"{rest_kg:.1f}"],
+            ["...", f"+{len(rest)} SH KHAC", "XEM FULL TRONG FILE EXCEL BBS", "-", "-", "-", "-", "-", f"{rest_kg:.1f}"],
             "TITLE",
         )
         cy -= row_h

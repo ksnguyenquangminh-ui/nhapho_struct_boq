@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Tuple
 from config.boq_norms import MIN_CONCRETE_COVER_MM
 from config.materials import calc_xi_R, get_concrete, get_rebar
 from config.rebar_catalog import get_rebar_area_mm2
+from core.design.rebar_spacing_check import check_column_rebar_layout_tcvn
 
 
 @dataclass
@@ -31,6 +32,9 @@ class ColumnDesignResult:
     stirrup_label: str
     overall_status: str
     note: str = ""
+    clear_spacing_mm: float = 0.0
+    spacing_ok: bool = True
+    h0_eff_mm: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -211,11 +215,13 @@ def _select_column_rebar(
         for d in diams:
             area = get_rebar_area_mm2(d, n)
             if area >= as_total_req_mm2 and (area * eff + 1e-6 >= as_calc_need):
-                candidates.append((area, n, d, f"{n}Ø{d}"))
+                sp_chk = check_column_rebar_layout_tcvn(b_mm, h_mm, n, d, stirrup_diam_mm=8 if d >= 18 else 6)
+                sp_pen = 0 if sp_chk.spacing_ok else 1
+                candidates.append((sp_pen, area, n, d, f"{n}Ø{d}"))
 
     if candidates:
-        candidates.sort(key=lambda x: (x[0], x[1]))
-        area, n, d, lbl = candidates[0]
+        candidates.sort(key=lambda x: (x[0], x[1], x[2]))
+        _, area, n, d, lbl = candidates[0]
         return n, d, round(area, 1), lbl
 
     max_area = get_rebar_area_mm2(25, valid_counts[-1])
@@ -290,8 +296,12 @@ def design_column(
     s_end = 100
     stirrup_label = f"Ø{d_stir}a{s_end}/{s_mid}"
 
+    col_sp = check_column_rebar_layout_tcvn(b_mm, h_mm, n_bar, d_bar, stirrup_diam_mm=d_stir)
     note = ""
-    if as_prov < as_total_req or (as_prov * eff_r + 1e-6 < as_total_calc) or mu_total_pct > 6.0:
+    if not col_sp.spacing_ok:
+        status = "KHÔNG ĐẠT"
+        note = col_sp.note
+    elif as_prov < as_total_req or (as_prov * eff_r + 1e-6 < as_total_calc) or mu_total_pct > 6.0:
         status = "KHÔNG ĐẠT"
         note = f"Hàm lượng thép vượt giới hạn ({mu_total_pct}%) — cần tăng tiết diện cột"
     elif mu_total_pct > 3.5:
@@ -308,6 +318,9 @@ def design_column(
         rebar_count=n_bar, rebar_diam_mm=d_bar, rebar_label=label,
         As_total_prov_mm2=as_prov, mu_total_pct=mu_total_pct,
         stirrup_label=stirrup_label, overall_status=status, note=note,
+        clear_spacing_mm=col_sp.min_clear_mm,
+        spacing_ok=col_sp.spacing_ok,
+        h0_eff_mm=col_sp.h0_x_mm,
     )
 
 

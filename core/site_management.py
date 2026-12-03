@@ -440,7 +440,7 @@ def resolve_effective_site_profile(
     if not any("mái" in s.lower() for s in story_names):
         story_names.append("Tầng Mái")
     kpi = getattr(boq_report, "kpi", {}) if boq_report is not None else {}
-    rebar_by_d = getattr(boq_report, "rebar_by_diameter_gross", {}) if boq_report is not None else {}
+    rebar_by_d = (getattr(boq_report, "rebar_by_diameter_gross", None) or getattr(boq_report, "rebar_by_diameter_kg", {})) if boq_report is not None else {}
     boq_pile_md = 0.0
     if boq_report is not None:
         for _ew in (getattr(boq_report, "earthwork_items", None) or []):

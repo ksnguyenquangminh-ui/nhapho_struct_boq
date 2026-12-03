@@ -73,28 +73,34 @@ def _render_p7_tab_bar(tab_keys: List[str], state_key: str) -> str:
 
 
 def _ensure_linked_boq_report(info: ProjectInfo):
-    """Tự động khôi phục boq_report từ Bước 4–5 khi người dùng mở lại file .json và vào thẳng chế độ linked."""
+    """Tự động khôi phục đúng 1 nguồn boq_report đã chốt ở Bước 5–6 (theo đúng PA gom nhóm & BBS) khi mở chế độ linked."""
     boq_rep = st.session_state.get("boq_report")
-    if boq_rep is not None:
-        return boq_rep
     res = st.session_state.get("results")
+    saved_mode = (
+        st.session_state.get("boq_grouping_mode")
+        or (getattr(getattr(res, "boq_summary", None), "grouping_mode", "original") if res is not None else "original")
+        or "original"
+    )
+    if boq_rep is not None and boq_rep.kpi.get("grouping_mode", saved_mode) == saved_mode:
+        return boq_rep
     if res is not None and (getattr(res, "beam_results", None) or getattr(res, "column_results", None)):
         try:
             from core.boq import BOQSettings
-            from core.boq.boq_aggregator import aggregate_project_boq, sync_boq_report_with_bbs
+            from core.boq.grouping_and_sync import build_synchronized_boq_bundle
 
             boq_cfg = st.session_state.get("boq_settings") or BOQSettings()
-            boq_rep = aggregate_project_boq(info, res, boq_cfg)
-            n_p = len(inspect.signature(sync_boq_report_with_bbs).parameters)
-            if n_p >= 4:
-                sync_boq_report_with_bbs(info, res, boq_rep, boq_cfg)
-            elif n_p == 3:
-                sync_boq_report_with_bbs(info, res, boq_rep)
+            sync_on = bool(getattr(getattr(res, "boq_summary", None), "sync_bbs_rebar", True))
+            bundle = build_synchronized_boq_bundle(
+                info, res, boq_cfg, grouping_mode=saved_mode, sync_bbs_rebar=sync_on
+            )
+            boq_rep = bundle["boq_report"]
             st.session_state["boq_report"] = boq_rep
+            st.session_state["boq_final_bundle"] = bundle
+            st.session_state["boq_grouping_mode"] = saved_mode
             return boq_rep
         except Exception:
-            return None
-    return None
+            return boq_rep
+    return boq_rep
 
 
 def _is_6_steps_completed() -> bool:
@@ -425,9 +431,15 @@ def render() -> None:
 
     b_info, b_sw = st.columns([3.0, 1.2], gap="small")
     with b_info:
+        _sync_tag = ""
+        if eff_boq is not None and getattr(eff_boq, "kpi", None):
+            _gl = eff_boq.kpi.get("grouping_label", "")
+            _fs = eff_boq.kpi.get("final_sync_signature", "")
+            if _gl or _fs:
+                _sync_tag = f"  •  🔗 **Khối lượng đồng bộ BOQ–Bước 6:** {_gl} (`{_fs}`)"
         st.info(
             f"📌 **Chế độ đang hoạt động:** {pf['mode_label']}  •  **Công trình:** {pf['project_name']} "
-            f"({pf['num_stories']} tầng, {pf['building_grade']}, {pf['foundation_type']})"
+            f"({pf['num_stories']} tầng, {pf['building_grade']}, {pf['foundation_type']}){_sync_tag}"
         )
     with b_sw:
         if sm.mode == "standalone":

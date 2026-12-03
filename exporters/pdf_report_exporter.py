@@ -255,7 +255,9 @@ class _PdfDocBuilder:
         if not png_bytes:
             return
         try:
-            fig = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+            from exporters.report_figures import ensure_white_print_png
+            clean_bytes = ensure_white_print_png(png_bytes) or png_bytes
+            fig = Image.open(io.BytesIO(clean_bytes)).convert("RGB")
         except Exception as exc:
             logger.warning("Không thể nhúng hình '%s' vào PDF: %s", caption, exc)
             return

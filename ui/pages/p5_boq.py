@@ -12,6 +12,8 @@ import streamlit as st
 from core.boq import BOQSettings
 from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
 from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
+from core.boq.grouping_and_sync import GROUPING_MODE_LABELS, build_synchronized_boq_bundle
+from ui.components.p5_grouping_panel import render_grouping_compare_panel
 from ui.components.cost_compare_view import render_cost_and_compare_tab
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
@@ -38,8 +40,9 @@ def compute_boq_sync_sig(
     results: ProjectResults,
     settings: BOQSettings | None = None,
     sync_bbs_rebar: bool = True,
+    grouping_mode: str = "original",
 ) -> str:
-    """Tạo chữ ký MD5 cho đầu vào BOQ (ProjectInfo + kết quả thiết kế Bước 4 + BOQSettings + cờ BBS)."""
+    """Tạo chữ ký MD5 cho đầu vào BOQ (ProjectInfo + kết quả thiết kế Bước 4 + BOQSettings + cờ BBS + PA gom nhóm)."""
     cfg = settings or BOQSettings()
     payload = json.dumps(
         {
@@ -52,6 +55,7 @@ def compute_boq_sync_sig(
             "aux": results.aux_results,
             "settings": asdict(cfg),
             "sync_bbs_rebar": bool(sync_bbs_rebar),
+            "grouping_mode": str(grouping_mode or "original"),
         },
         sort_keys=True,
         ensure_ascii=False,
@@ -278,12 +282,13 @@ def render() -> None:
             value=True,
             key=f"p5_sync_bbs_chk_{ver}", help="Bật để lấy khối lượng cốt thép BOQ trực tiếp từ tổng bảng BBS & sơ đồ cắt cây 11.7m (ưu tiên các thanh thép đã tự chọn ở Bước 4)."
         )
-        cur_sig = compute_boq_sync_sig(info, results, cur_cfg, sync_bbs_rebar=sync_bbs_rebar)
+        grouping_mode = render_grouping_compare_panel(info, results, cur_cfg, ver)
+        cur_sig = compute_boq_sync_sig(info, results, cur_cfg, sync_bbs_rebar=sync_bbs_rebar, grouping_mode=grouping_mode)
 
         if st.session_state.get("boq_report") is not None and st.session_state.get("boq_sync_sig") != cur_sig:
             st.warning(
-                "⚠️ Mô hình Tab 1, kết quả thiết kế Bước 4, chế độ BBS hoặc thông số hao hụt/đào đất vừa thay đổi sau lần chạy BOQ gần nhất. "
-                "Vui lòng nhấn nút chạy lại bên dưới để cập nhật số liệu đồng bộ."
+                "⚠️ Mô hình Tab 1, kết quả thiết kế Bước 4, phương án gom nhóm PA1/PA2, chế độ BBS hoặc thông số hao hụt vừa thay đổi. "
+                "Vui lòng nhấn nút chạy lại bên dưới để chốt khối lượng đồng bộ cho cả 3 tab (BOQ ↔ Xuất HS ↔ Quản Lý)."
             )
         p5_is_done = (
             st.session_state.get("boq_report") is not None
@@ -292,29 +297,34 @@ def render() -> None:
         render_action_button_marker(p5_is_done)
         if st.button(
             (
-                "✅ Đã bóc tách đồng bộ Khối lượng Toàn công trình (Đã khóa)"
+                "✅ Đã bóc tách & chốt Khối lượng Đồng bộ 3 Tab (Đã khóa)"
                 if p5_is_done
-                else "🚀 Chạy Bóc tách Khối lượng Toàn công trình"
+                else "🚀 Chạy Bóc tách & Chốt Khối lượng Đồng bộ Toàn công trình"
             ),
             type="primary",
             disabled=p5_is_done,
             key=f"p5_run_boq_{ver}",
+            help="Chạy bóc tách BOQ + BBS 11.7m theo đúng Phương án gom nhóm đã chọn và khóa đồng bộ 1 nguồn khối lượng sang Bước 6 & Quản Lý.",
         ):
             st.session_state.boq_settings = cur_cfg
-            report = aggregate_project_boq(info, results, cur_cfg)
-            if sync_bbs_rebar:
-                sync_res = sync_boq_report_with_bbs(info, results, report, cur_cfg)
-                st.session_state.boq_bbs_sync_info = sync_res
-            else:
-                st.session_state.boq_bbs_sync_info = None
-            st.session_state.boq_report = report
-            st.session_state.boq_sync_sig = cur_sig
-            extra_sync_msg = (
-                f" • Đã hợp nhất 100% cốt thép theo BBS ({sync_res['n_marks']} số hiệu SH, cắt cây 11.7m = {sync_res['new_bbs_purchase_kg']:,.1f} kg)."
-                if (sync_bbs_rebar and st.session_state.get("boq_bbs_sync_info", {}).get("synced"))
-                else ""
+            bundle = build_synchronized_boq_bundle(
+                info, results, cur_cfg, grouping_mode=grouping_mode, sync_bbs_rebar=sync_bbs_rebar
             )
-            st.session_state["_p5_flash_msg"] = f"Đã hoàn tất bóc tách khối lượng toàn bộ công trình và đồng bộ vào hồ sơ dự án!{extra_sync_msg}"
+            sync_res = bundle["sync_info"]
+            st.session_state.boq_grouping_mode = grouping_mode
+            st.session_state.boq_effective_results = bundle["effective_results"]
+            st.session_state.boq_final_bundle = bundle
+            st.session_state.boq_bbs_sync_info = sync_res if sync_bbs_rebar else None
+            st.session_state.boq_report = bundle["boq_report"]
+            st.session_state.boq_sync_sig = cur_sig
+            st.session_state.pop("_p6_export_cache_sig", None)
+            st.session_state.pop("_p7_export_cache_sig", None)
+            extra_sync_msg = (
+                f" • Phương án: {GROUPING_MODE_LABELS[grouping_mode]} • {sync_res['n_marks']} SH, mua cây 11.7m = {sync_res['new_bbs_purchase_kg']:,.1f} kg (Mã đồng bộ: {bundle['final_sync_signature']})."
+                if (sync_bbs_rebar and isinstance(sync_res, dict) and sync_res.get("synced"))
+                else f" • Phương án: {GROUPING_MODE_LABELS[grouping_mode]} (Mã đồng bộ: {bundle['final_sync_signature']})."
+            )
+            st.session_state["_p5_flash_msg"] = f"Đã hoàn tất bóc tách và đồng bộ 1 nguồn khối lượng cho BOQ ↔ Xuất HS ↔ Quản Lý!{extra_sync_msg}"
             st.rerun()
         _p5_msg = st.session_state.pop("_p5_flash_msg", None)
         if _p5_msg:
@@ -379,7 +389,7 @@ def render() -> None:
         _render_boq_tabs(info, report, ver)
 
     # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 5 -> Mở khóa Bước 6 (6. Bản Vẽ & Hồ Sơ)
-    _p5_wf_payload = {"boq_sig": cur_sig, "sync_bbs": bool(sync_bbs_rebar)}
+    _p5_wf_payload = {"boq_sig": cur_sig, "sync_bbs": bool(sync_bbs_rebar), "grouping_mode": grouping_mode}
     if p5_is_done:
         def _on_p5_invalidated(_inv_list: list) -> None:
             st.session_state.pop("_p6_dl_done", None)
@@ -427,13 +437,17 @@ def render() -> None:
                 width="stretch",
             ):
                 st.session_state.boq_settings = cur_cfg
-                _rep5 = aggregate_project_boq(info, results, cur_cfg)
-                if sync_bbs_rebar:
-                    st.session_state.boq_bbs_sync_info = sync_boq_report_with_bbs(info, results, _rep5, cur_cfg)
-                else:
-                    st.session_state.boq_bbs_sync_info = None
-                st.session_state.boq_report = _rep5
+                _b5 = build_synchronized_boq_bundle(
+                    info, results, cur_cfg, grouping_mode=grouping_mode, sync_bbs_rebar=sync_bbs_rebar
+                )
+                st.session_state.boq_grouping_mode = grouping_mode
+                st.session_state.boq_effective_results = _b5["effective_results"]
+                st.session_state.boq_final_bundle = _b5
+                st.session_state.boq_bbs_sync_info = _b5["sync_info"] if sync_bbs_rebar else None
+                st.session_state.boq_report = _b5["boq_report"]
                 st.session_state.boq_sync_sig = cur_sig
+                st.session_state.pop("_p6_export_cache_sig", None)
+                st.session_state.pop("_p7_export_cache_sig", None)
                 st.session_state.pop("_p6_dl_done", None)
                 commit_node("step5", _p5_wf_payload, invalidate_downstream=True)
                 st.session_state["_p5_flash_msg"] = (

@@ -16,6 +16,7 @@ from core.boq import BOQSettings
 from core.qa_qc_gatekeeper import evaluate_project_qa_qc
 from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
 from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
+from core.boq.grouping_and_sync import GROUPING_MODE_LABELS, build_synchronized_boq_bundle
 from core.loads.dead_live_load import get_default_finishing_layers
 from core.rebar_bbs_generator import export_bbs_cutting_excel_bytes, generate_project_bbs_items
 from exporters.dxf_sketch_exporter import export_sketches_to_dxf_bytes
@@ -156,19 +157,43 @@ def render() -> None:
         )
     export_disabled = bool(stale_parts) and not allow_stale_export
 
-    # Đảm bảo BOQReport luôn là bản mới nhất khớp với ProjectInfo + Results + BOQSettings + BBS 11.7m
+    # Đảm bảo BOQReport, Effective Results & BBS luôn đồng bộ 100% theo Phương án gom nhóm đã chốt ở Bước 5
     boq_cfg: BOQSettings = st.session_state.get("boq_settings") or BOQSettings()
-    sync_bbs_on = bool(st.session_state.get(f"p5_sync_bbs_chk_{ver}", True))
-    expected_boq_sig = compute_boq_sync_sig(info, results, boq_cfg, sync_bbs_rebar=sync_bbs_on)
+    sync_bbs_on = bool(st.session_state.get(f"p5_sync_bbs_chk_{ver}", getattr(results.boq_summary, "sync_bbs_rebar", True)))
+    grouping_mode = (
+        st.session_state.get("boq_grouping_mode")
+        or getattr(results.boq_summary, "grouping_mode", "original")
+        or "original"
+    )
+    expected_boq_sig = compute_boq_sync_sig(
+        info, results, boq_cfg, sync_bbs_rebar=sync_bbs_on, grouping_mode=grouping_mode
+    )
     boq_report: BOQReport | None = st.session_state.get("boq_report")
-    if boq_report is None or st.session_state.get("boq_sync_sig") != expected_boq_sig:
-        boq_report = aggregate_project_boq(info, results, boq_cfg)
-        if sync_bbs_on:
-            st.session_state.boq_bbs_sync_info = sync_boq_report_with_bbs(info, results, boq_report, boq_cfg)
-        else:
-            st.session_state.boq_bbs_sync_info = None
+    final_bundle = st.session_state.get("boq_final_bundle")
+    if (
+        boq_report is None
+        or final_bundle is None
+        or st.session_state.get("boq_sync_sig") != expected_boq_sig
+    ):
+        final_bundle = build_synchronized_boq_bundle(
+            info, results, boq_cfg, grouping_mode=grouping_mode, sync_bbs_rebar=sync_bbs_on
+        )
+        boq_report = final_bundle["boq_report"]
+        st.session_state.boq_grouping_mode = grouping_mode
+        st.session_state.boq_effective_results = final_bundle["effective_results"]
+        st.session_state.boq_final_bundle = final_bundle
+        st.session_state.boq_bbs_sync_info = final_bundle["sync_info"] if sync_bbs_on else None
         st.session_state.boq_report = boq_report
         st.session_state.boq_sync_sig = expected_boq_sig
+    eff_results_export: ProjectResults = final_bundle["effective_results"]
+    st.info(
+        f"🔗 **Nguồn khối lượng chốt đồng bộ (Bước 5 BOQ ↔ Bước 6 Xuất HS ↔ Quản Lý):** "
+        f"{GROUPING_MODE_LABELS.get(grouping_mode, grouping_mode)} • "
+        f"Bê tông **{boq_report.kpi['total_concrete_gross_m3']:.2f} m³** • "
+        f"Cốt thép **{boq_report.kpi['total_rebar_gross_kg']:,.1f} kg** • "
+        f"Ván khuôn **{boq_report.kpi['total_formwork_gross_m2']:.1f} m²** "
+        f"*(Mã đồng bộ: `{boq_report.kpi.get('final_sync_signature', '')}`)*"
+    )
 
     # Bảng trạng thái hoàn thiện hồ sơ
     st.subheader("📋 Kiểm tra mức độ hoàn tất dữ liệu trước khi xuất")
@@ -263,7 +288,7 @@ def render() -> None:
 
     # Đệm bộ file xuất theo chữ ký để không dựng lại Word/PDF/Excel/DXF/ZIP ở mỗi lần rerun trên Cloud
     export_cache_sig = hashlib.md5(
-        f"{expected_boq_sig}|{model_sig}|{id(full_res)}|{id(frame_bundle)}|{k_ecc:.4f}|{stamp}|{slug}|{int(sync_bbs_on)}|{dxf_paper_size}".encode("utf-8")
+        f"{expected_boq_sig}|{model_sig}|{id(full_res)}|{id(frame_bundle)}|{k_ecc:.4f}|{stamp}|{slug}|{int(sync_bbs_on)}|{grouping_mode}|{dxf_paper_size}".encode("utf-8")
     ).hexdigest()
 
     cached_bundle = (
@@ -306,20 +331,19 @@ def render() -> None:
         )
         dxf_bytes = export_sketches_to_dxf_bytes(
             info,
-            results,
+            eff_results_export,
             boq_settings=boq_cfg,
             include_per_story_sheets=True,
             paper_size=dxf_paper_size,
         )
-        bbs_items = generate_project_bbs_items(
-            info,
-            results,
-            boq_cfg.tie_beam_b_mm,
-            boq_cfg.tie_beam_h_mm,
-            boq_cfg.tie_beam_rebar_diam_mm,
-            num_lintels_per_floor=boq_cfg.num_lintels_per_floor,
+        from exporters.dxf_shop_drawings import build_rebar_cutting_diagram_dxf_bytes
+
+        bbs_items = final_bundle["bbs_items"]
+        cut_res_p6 = final_bundle["cutting_result"]
+        bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items, cut_res_p6)
+        cut_dxf_bytes = build_rebar_cutting_diagram_dxf_bytes(
+            info, bbs_items, cut_res=cut_res_p6, sheet_code="KC-CAT", paper_size=dxf_paper_size
         )
-        bbs_excel_bytes = export_bbs_cutting_excel_bytes(info, bbs_items)
 
         zip_buf = io.BytesIO()
         with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -328,6 +352,7 @@ def render() -> None:
             zf.writestr(f"ThuyetMinh_{slug}_{stamp}.pdf", pdf_bytes)
             zf.writestr(f"PhieuThamTra_QAQC_{slug}_{stamp}.pdf", qa_pdf_bytes)
             zf.writestr(f"BanVeKetCau_{dxf_paper_size}_{slug}_{stamp}.dxf", dxf_bytes)
+            zf.writestr(f"KC-CAT_SoDoCatThep_11m7_{slug}_{stamp}.dxf", cut_dxf_bytes)
             zf.writestr(f"BBS_CatThep_{slug}_{stamp}.xlsx", bbs_excel_bytes)
         zip_bytes = zip_buf.getvalue()
 
