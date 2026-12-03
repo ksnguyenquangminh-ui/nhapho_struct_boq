@@ -773,7 +773,7 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
         st.download_button(
             "📄 Xuất Hợp đồng Thi công Nhà phố chuẩn TCVN (.docx — 14 Điều khoản + Phụ lục Báo giá)",
             data=_ct_word_quick,
-            file_name=f"HopDongThiCong_ChuanTCVN_{str(ct.contract_no).replace('/', '_')}.docx",
+            file_name=f"HopDongThiCong_ChuanTCVN_{re.sub(r'[\\/:*?"<>|\s]+', '_', str(ct.contract_no or 'HD').strip()).strip('_') or 'HD'}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             width="stretch",
             key=f"p7_ct_dl_word_quick_{ver}",
