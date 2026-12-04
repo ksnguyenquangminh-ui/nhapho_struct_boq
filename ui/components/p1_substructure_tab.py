@@ -1,15 +1,21 @@
 """
 ui/components/p1_substructure_tab.py
-Giao diện hợp nhất dạng Workbench 2 cột (Trái: Sub-tab gọn | Phải: Bản vẽ Sticky cố định) cho Tab 5: 'Phần ngầm'.
+Giao diện hợp nhất dạng Workbench 2 cột (Trái: Sub-tab gọn | Phải: Bản vẽ Sticky thông minh) cho Tab 5: 'Phần ngầm'.
 
-Bố cục Cột trái (chuyển nhanh bằng thanh Sub-tab ngang — không phải cuộn dài):
-  1. 🧱 Móng        : Thanh căn chỉnh nhanh + Thông số đặc thù loại móng + Bảng Sơ bộ Móng + Chỉnh nhanh từng móng (liền mạch).
+Bố cục Cột trái:
+  1. 🧱 Móng        : Khối hợp nhất [Thao tác nhanh + Quy cách + Tinh chỉnh từng móng (Móng góc/biên/giữa + nút Xác nhận thay đổi)]
+                      đặt PHÍA TRÊN Bảng Sơ bộ Kích thước Móng (mặc định rỗng khi chưa nhấn Đề xuất sơ bộ theo số tầng).
   2. 🔗 Giằng móng  : Phương bố trí + Gán nhanh b×h + Bảng từng cặp giằng móng.
-  3. 📏 Đà kiềng    : Gán nhanh b×h + Bật/tắt nhanh + Bảng nhịp đà kiềng (kèm trạng thái khử trùng).
+  3. 📏 Đà kiềng    : Gán nhanh b×h + Bật/tắt nhanh + Bảng nhịp đà kiềng có cột Vị trí ĐK (Tự động / Đà kiềng biên / Đà kiềng giữa / Biên đảo chiều).
   4. 🚗 Ram dốc Hầm : (Chỉ hiện khi bật Tầng hầm ở Tab 1) Cấu tạo hình học Ram dốc + thẻ dẫn hướng sang Bước 2 → Tải trọng Hầm.
 
-Cột phải (ghim cố định bằng CSS position: sticky):
-  1 Bản vẽ Phần ngầm duy nhất (Mặt bằng 2D / Mặt đứng 2D cao độ) luôn đứng yên trong tầm nhìn khi chỉnh bất kỳ mục nào bên trái.
+Cột phải (Sticky):
+  - Không vẽ đường ranh đất thừa (nhà phố lưới trục trùng ranh đất).
+  - Tự động bật/tắt 3 lớp theo cao độ & sub-tab đang đứng:
+    + Chung cao độ (H_cổ = 0, không hầm): mặc định hiện cả 3 lớp (Móng + Giằng móng + Đà kiềng).
+    + Khác cao độ: vào tab Móng / Giằng móng mặc định hiện Móng + Giằng móng (ẩn Đà kiềng);
+      vào tab Đà kiềng mặc định chỉ hiện Đà kiềng (ẩn Móng + Giằng móng).
+    + Người dùng vẫn có thể tự tích bật/tắt bất kỳ nút Hiện nào theo nhu cầu.
 """
 
 from __future__ import annotations
@@ -50,9 +56,107 @@ _STRIP_DIR_LABELS = {
     "XY": "Giao thoa cả 2 phương (X & Y)",
 }
 
+_FND_POS_MODE_OPTIONS = [
+    ("auto", "Tự động (theo cột)"),
+    ("corner", "Móng góc"),
+    ("edge", "Móng biên"),
+    ("inner", "Móng giữa"),
+]
+_FND_POS_CODE_TO_LBL = dict(_FND_POS_MODE_OPTIONS)
+_FND_POS_CODES = [c for c, _ in _FND_POS_MODE_OPTIONS]
+
+_EDGE_SIDE_OPTIONS = [
+    ("auto", "Tự động theo lưới"),
+    ("x+", "Ép biên Trái (X+)"),
+    ("x-", "Ép biên Phải (X-)"),
+    ("y+", "Ép biên Trước (Y+)"),
+    ("y-", "Ép biên Sau (Y-)"),
+]
+_EDGE_SIDE_CODES = [c for c, _ in _EDGE_SIDE_OPTIONS]
+_EDGE_SIDE_TO_LBL = dict(_EDGE_SIDE_OPTIONS)
+
+_CORNER_SIDE_OPTIONS = [
+    ("auto", "Tự động theo góc lưới"),
+    ("x+y+", "Góc Trái – Trước (X+, Y+)"),
+    ("x-y+", "Góc Phải – Trước (X-, Y+)"),
+    ("x+y-", "Góc Trái – Sau (X+, Y-)"),
+    ("x-y-", "Góc Phải – Sau (X-, Y-)"),
+]
+_CORNER_SIDE_CODES = [c for c, _ in _CORNER_SIDE_OPTIONS]
+_CORNER_SIDE_TO_LBL = dict(_CORNER_SIDE_OPTIONS)
+
+_STRIP_POS_OPTIONS = [
+    ("auto", "Tự động (theo cột)"),
+    ("edge", "Móng biên"),
+    ("inner", "Móng giữa"),
+    ("edge_flip", "Biên đảo chiều"),
+]
+_STRIP_POS_CODES = [c for c, _ in _STRIP_POS_OPTIONS]
+_STRIP_POS_TO_LBL = dict(_STRIP_POS_OPTIONS)
+
+_DK_POS_MODE_TO_LBL = {
+    "auto": "Tự động",
+    "edge": "Đà kiềng biên",
+    "inner": "Đà kiềng giữa",
+    "edge_flip": "Biên đảo chiều",
+}
+_DK_POS_LBL_TO_MODE = {v: k for k, v in _DK_POS_MODE_TO_LBL.items()}
+_DK_POS_LABELS = list(_DK_POS_MODE_TO_LBL.values())
+
+
+def get_default_substructure_layer_visibility(
+    active_sub: str,
+    same_elevation: bool,
+) -> Tuple[bool, bool, bool]:
+    """
+    Trả về bộ mặc định (show_fnd, show_tie, show_dk) theo cao độ & sub-tab đang chọn:
+    - Chung 1 cao độ (same_elevation=True): hiện mặc định cả 3 lớp (True, True, True).
+    - Khác cao độ (same_elevation=False):
+      + Tab 'plinth' (Đà kiềng): chỉ hiện Đà kiềng (False, False, True).
+      + Tab 'fnd' / 'tie' / khác: hiện Móng + Giằng móng, ẩn Đà kiềng (True, True, False).
+    """
+    if bool(same_elevation):
+        return (True, True, True)
+    if str(active_sub or "fnd") == "plinth":
+        return (False, False, True)
+    return (True, True, False)
+
+
+def _encode_edge_side(ex: Optional[int], ey: Optional[int], pos_ov: str) -> str:
+    if pos_ov == "corner":
+        if ex in (-1, 1) and ey in (-1, 1):
+            return f"x{'+' if ex > 0 else '-'}y{'+' if ey > 0 else '-'}"
+        return "auto"
+    if pos_ov == "edge":
+        if ex == 1 and ey not in (-1, 1):
+            return "x+"
+        if ex == -1 and ey not in (-1, 1):
+            return "x-"
+        if ey == 1 and ex not in (-1, 1):
+            return "y+"
+        if ey == -1 and ex not in (-1, 1):
+            return "y-"
+        return "auto"
+    return "auto"
+
+
+def _decode_edge_side(side_code: str) -> Tuple[Optional[int], Optional[int]]:
+    mapping: Dict[str, Tuple[Optional[int], Optional[int]]] = {
+        "auto": (None, None),
+        "x+": (1, None),
+        "x-": (-1, None),
+        "y+": (None, 1),
+        "y-": (None, -1),
+        "x+y+": (1, 1),
+        "x-y+": (-1, 1),
+        "x+y-": (1, -1),
+        "x-y-": (-1, -1),
+    }
+    return mapping.get(str(side_code or "auto"), (None, None))
+
 
 def _inject_sticky_substructure_css() -> None:
-    """Ghim cột Bản vẽ Phần ngầm bên phải cố định khi cuộn trang (tương thích Chrome/Edge/Firefox)."""
+    """Ghim cột Bản vẽ Phần ngầm bên phải cố định khi cuộn trang."""
     st.markdown(
         """
 <style>
@@ -81,7 +185,7 @@ def _render_foundation_tcvn_guide() -> None:
 | :--- | :--- | :--- |
 | **Khoảng cách tim cọc** | $s \ge 3d$ với cọc ma sát (nhà phố thường dùng $3.0d$); có thể giảm tới $2.5d$ với cọc chống đặt vào lớp đất tốt/đá. | **TCVN 10304:2025** *(Thiết kế móng cọc)* / TCVN 10304:2014 |
 | **Mép cọc → mép đài** | $\ge \max(0.5d,\; 150\text{–}250\text{ mm})$; thực tế thi công nhà phố chọn $200\text{–}250\text{ mm}$ để đảm bảo chiều dài neo thép đài & chống chọc thủng. | **TCVN 10304:2025** & **TCVN 5574:2018** |
-| **Biên lưới & Lệch tâm** | Móng biên không được lấn sang đất liền kề. Dùng **🏛️ Căn theo vị trí cột** kết hợp **Giằng móng / Đà kiềng** để khử mô-men lệch tâm. | **TCVN 9362:2012** *(Thiết kế nền nhà và công trình)* |
+| **Tự căn theo cột biên/góc** | Hệ thống tự ép mép ngoài Móng góc (2 biên), Móng biên (1 biên) và đặt đồng tâm Móng giữa; có thể tùy biến lại từng móng khi cần. | **TCVN 9362:2012** *(Thiết kế nền nhà và công trình)* |
 | **Chiều sâu chôn móng $D_f$** | Tự động lấy bằng **Chiều dài cổ cột** (hoặc sâu đáy hầm) từ Tab 1; đáy móng đặt vào lớp đất tự nhiên ổn định. | **TCVN 9362:2012** |
 | **Chiều cao đài móng $H$** | Móng đơn: $H \ge 400\text{–}500\text{ mm}$; Đài cọc: $H \ge 600\text{–}800\text{ mm}$ (ngàm đầu cọc $100\text{ mm}$ & chống chọc thủng). | **TCVN 5574:2018** & **TCVN 10304:2025** |
 """
@@ -116,6 +220,48 @@ def _pick_closest_opt(val: float, options: List[int]) -> int:
     return options[-1]
 
 
+def sync_single_foundation_to_draft(
+    info: Any,
+    item_or_strip: Dict[str, Any],
+    fnd_els: Optional[List[Any]],
+    draft: Optional[Dict[str, Tuple[int, int]]],
+) -> int:
+    """Đồng bộ trực tiếp 1 móng / dải móng vừa xác nhận thay đổi vào bảng Sơ bộ Kích thước (draft)."""
+    if not fnd_els or draft is None:
+        return 0
+    ft = str(getattr(info.soil, "foundation_type", "Móng đơn") or "Móng đơn")
+    is_pile = ft == "Móng cọc ép"
+    is_strip = ft == "Móng băng"
+    updated = 0
+    for el in fnd_els:
+        el_id = str(getattr(el, "element_id", "") or "")
+        if is_strip:
+            code = str(item_or_strip.get("code", "") or "")
+            albl = str(item_or_strip.get("axis_label", "") or "")
+            if (code and code in el_id) or (albl and albl in el_id):
+                w_mm = int(round(float(item_or_strip.get("width_m", 1.2)) * 1000))
+                h_cur = int(draft[el.uid][1]) if el.uid in draft else int(getattr(el, "rec_h_mm", 500) or 500)
+                draft[el.uid] = (w_mm, h_cur)
+                updated += 1
+        else:
+            ax = str(item_or_strip.get("axis", "") or "")
+            code = str(item_or_strip.get("code", "") or "")
+            ax_alt = ax.replace("-", "")
+            if (ax and ax in el_id) or (ax_alt and ax_alt in el_id) or (code and code in el_id):
+                if is_pile:
+                    draft[el.uid] = (
+                        int(item_or_strip.get("n_piles", 2) or 2),
+                        int(round(float(item_or_strip.get("h_m", 0.70) or 0.70) * 1000)),
+                    )
+                else:
+                    draft[el.uid] = (
+                        int(round(float(item_or_strip.get("b_m", 1.20) or 1.20) * 1000)),
+                        int(round(float(item_or_strip.get("l_m", 1.40) or 1.40) * 1000)),
+                    )
+                updated += 1
+    return updated
+
+
 def suggest_substructure_by_stories(
     info: Any,
     fnd_els: Optional[List[Any]] = None,
@@ -147,7 +293,6 @@ def suggest_substructure_by_stories(
     sp_d = float(layout.get("pile_spacing_d", 3.0) or 3.0)
     ec_m = float(layout.get("pile_edge_clear_m", 0.25) or 0.25)
 
-    # Tải tiêu chuẩn trung bình mỗi tầng nhà phố BTCT (sàn + tường + dầm cột + hoạt tải)
     q_floor_kN_m2 = 12.5
 
     if is_strip:
@@ -168,6 +313,8 @@ def suggest_substructure_by_stories(
         for stp in layout.get("strips", []):
             stp["width_m"] = round(w_req, 2)
             stp["beam_w_m"] = bw_req
+            stp["position_override"] = "auto"
+            stp["manual_ecc"] = False
         fnd_desc = f"Móng băng B={w_req:.1f} m (dầm {int(bw_req*1000)} mm)"
     elif is_pile:
         p_allow = max(80.0, p_tk / 1.15)
@@ -182,6 +329,8 @@ def suggest_substructure_by_stories(
             bx, ly = calc_auto_pile_cap_dims(n_p, str(it.get("orientation", "Phương X")), pile_sec, sp_d, ec_m)
             it["b_m"], it["l_m"] = bx, ly
             it["h_m"] = 0.65 if n_p <= 2 else (0.75 if n_p <= 4 else 0.85)
+            it["position_override"] = "auto"
+            it["manual_ecc"] = False
             pile_counts.append(n_p)
         lo_p = min(pile_counts) if pile_counts else 2
         hi_p = max(pile_counts) if pile_counts else 2
@@ -200,6 +349,8 @@ def suggest_substructure_by_stories(
             it["b_m"] = round(b_m, 2)
             it["l_m"] = round(l_m, 2)
             it["h_m"] = h_m
+            it["position_override"] = "auto"
+            it["manual_ecc"] = False
             b_list.append(b_m)
         lo_b = min(b_list) if b_list else 1.2
         hi_b = max(b_list) if b_list else 1.4
@@ -235,24 +386,17 @@ def suggest_substructure_by_stories(
 
     save_substructure_config(info, cfg)
 
-    # Đồng bộ lại draft bảng sơ bộ (nếu đang mở trong UI)
+    layout["prelim_suggested"] = True
+    layout["prelim_suggested_ftype"] = ft
+
+    # Đồng bộ lại draft bảng sơ bộ
     if fnd_els and draft is not None:
-        for el in fnd_els:
-            el_id = str(getattr(el, "element_id", "") or "")
-            if is_strip:
-                for stp in layout.get("strips", []):
-                    if str(stp.get("code", "")) in el_id or str(stp.get("axis_label", "")) in el_id:
-                        draft[el.uid] = (int(round(float(stp["width_m"]) * 1000)), int(round(float(stp.get("beam_w_m", 0.3)) * 1000)))
-            else:
-                for it in layout.get("items", []):
-                    ax = str(it.get("axis", "") or "")
-                    code = str(it.get("code", "") or "")
-                    ax_alt = ax.replace("-", "")
-                    if (ax and ax in el_id) or (ax_alt and ax_alt in el_id) or (code and code in el_id):
-                        if is_pile:
-                            draft[el.uid] = (int(it.get("n_piles", 2)), int(round(float(it.get("h_m", 0.7)) * 1000)))
-                        else:
-                            draft[el.uid] = (int(round(float(it.get("b_m", 1.2)) * 1000)), int(round(float(it.get("l_m", 1.4)) * 1000)))
+        if is_strip:
+            for stp in layout.get("strips", []):
+                sync_single_foundation_to_draft(info, stp, fnd_els, draft)
+        else:
+            for it in layout.get("items", []):
+                sync_single_foundation_to_draft(info, it, fnd_els, draft)
 
     warn_msg = ""
     if ft == "Móng đơn" and (r0 < 100.0 or n_st >= 4):
@@ -272,7 +416,7 @@ def suggest_substructure_by_stories(
         "plinth_sec_mm": (dk_b, dk_h),
         "summary_text": (
             f"Đã đề xuất sơ bộ cho nhà {n_st} tầng{' (+Hầm)' if has_bm else ''}: "
-            f"{fnd_desc} • Giằng móng {tie_b}×{tie_h} mm • Đà kiềng {dk_b}×{dk_h} mm (đã tự căn theo vị trí cột)."
+            f"{fnd_desc} • Giằng móng {tie_b}×{tie_h} mm • Đà kiềng {dk_b}×{dk_h} mm (đã tự căn biên theo cột)."
         ),
         "warning_text": warn_msg,
     }
@@ -287,7 +431,7 @@ def _sync_draft_changes_into_layout(
 ) -> None:
     """
     Khi người dùng vừa sửa kích thước / số cọc trong Bảng Sơ bộ Móng (draft),
-    đồng bộ tức thì vào layout['items'] để Chỉnh nhanh từng móng & Bản vẽ Phần ngầm cập nhật ngay.
+    đồng bộ tức thì vào layout['items'] để Bản vẽ Phần ngầm cập nhật ngay.
     """
     if not fnd_els or not draft:
         return
@@ -344,8 +488,7 @@ def _build_cad_foundations_from_layout(
     layout: Dict[str, Any],
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
     """
-    Trích xuất danh sách móng đơn / đài cọc, móng băng và danh sách lỗi vượt ranh đất
-    trực tiếp từ foundation_layout (nguồn duy nhất đã đồng bộ Sơ bộ + Chỉnh từng móng).
+    Trích xuất danh sách móng đơn / đài cọc, móng băng trực tiếp từ foundation_layout.
     """
     soil = getattr(info, "soil", None)
     grid = getattr(info, "grid", None)
@@ -362,7 +505,7 @@ def _build_cad_foundations_from_layout(
     x_max = sum(float(s) for s in grid.x_spans_m)
     y_max = sum(float(s) for s in grid.y_spans_m)
     b_off = max(0.0, float(layout.get("boundary_offset_m", 0.15) or 0.0))
-    show_bnd = bool(layout.get("show_boundary", True))
+    show_bnd = bool(layout.get("show_boundary", False))
     bx_min, bx_max = -b_off, x_max + b_off
     by_min, by_max = -b_off, y_max + b_off
 
@@ -464,13 +607,18 @@ def render_substructure_tie_plinth_editor(
     draft: Optional[Dict[str, Tuple[int, int]]] = None,
     plotly_cfg: Optional[Dict[str, Any]] = None,
     render_foundation_inputs_cb: Optional[Callable[[], bool]] = None,
+    is_prelim_suggested: bool = True,
 ) -> Tuple[SubstructureBeamConfig, ResolvedSubstructure]:
     """
-    Giao diện Phần ngầm Workbench 2 cột (Cột trái Sub-tab ngang | Cột phải Bản vẽ Sticky cố định).
+    Giao diện Phần ngầm Workbench 2 cột (Cột trái Sub-tab ngang | Cột phải Bản vẽ Sticky thông minh).
     """
     _inject_sticky_substructure_css()
     neck_h = sync_foundation_depth_with_neck(info)
     layout = ensure_foundation_layout(info)
+    # Luôn tự động căn biên móng góc / móng biên / móng giữa theo vị trí cột (tôn trọng các móng đã tùy biến)
+    auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
+    layout["show_boundary"] = False
+
     cfg = get_or_sync_substructure_config(info)
     soil = getattr(info, "soil", None)
     grid = getattr(info, "grid", None)
@@ -503,16 +651,17 @@ def render_substructure_tie_plinth_editor(
         )
     elif abs(neck_h) <= 1e-6:
         st.warning(
-            f"📌 **Đồng bộ Tab 1:** **Df = H_cổ = 0.00 m** → **Giằng móng** và **Đà kiềng** chung cao độ **{z_plinth_str}**. "
-            "Hệ thống tự động **loại bỏ Đà kiềng** tại các nhịp đã bố trí Giằng móng."
+            f"📌 **Đồng bộ Tab 1:** **Df = H_cổ = 0.00 m** → **Móng, Giằng móng và Đà kiềng** nằm chung cao độ **{z_plinth_str}** "
+            "(bản vẽ mặc định hiện cả 3 lớp; tự động loại bỏ Đà kiềng tại nhịp trùng Giằng móng)."
         )
     else:
         st.info(
             f"📌 **Đồng bộ Tab 1 (Chỉ đọc):** **Df = H_cổ = {neck_h:.2f} m** • "
-            f"**Đà kiềng:** **{z_plinth_str}** • **Giằng móng & Đỉnh móng:** **{z_tie_str}**."
+            f"**{_dk_lbl_ui}:** **{z_plinth_str}** • **Giằng móng & Đỉnh móng:** **{z_tie_str}** "
+            "*(bản vẽ tự động tách hiển thị theo cao độ của từng tab)*."
         )
 
-    left_col, right_col = st.columns([1.12, 1.28], gap="medium")
+    left_col, right_col = st.columns([1.14, 1.26], gap="medium")
     tbl_rev = int(st.session_state.get(f"sub_tbl_rev_{ver}", 0))
     fnd_rev_key = f"sub_fnd_rev_{ver}"
     fnd_rev = int(st.session_state.get(fnd_rev_key, 0))
@@ -534,41 +683,38 @@ def render_substructure_tie_plinth_editor(
             format_func=lambda k: sub_labels[k],
             horizontal=True,
             key=f"sub_work_section_{ver}",
-            help="Chuyển nhanh giữa Móng, Giằng móng, Đà kiềng (và Ram dốc Hầm nếu có) ngay cạnh Bản vẽ Phần ngầm cố định bên phải — không cần cuộn trang.",
+            help="Chuyển nhanh giữa Móng, Giằng móng, Đà kiềng (và Ram dốc Hầm nếu có) ngay cạnh Bản vẽ Phần ngầm cố định bên phải.",
         )
 
         # ==================================================================
-        # SUB-TAB 1: MÓNG (GỘP LIỀN MẠCH: CĂN CHỈNH + SƠ BỘ + CHỈNH TỪNG MÓNG)
+        # SUB-TAB 1: MÓNG
+        #   Thứ tự: [1] Khối gộp Thao tác nhanh + Quy cách + Tinh chỉnh từng móng (Móng góc/biên/giữa + nút Xác nhận)
+        #           [2] Bảng Sơ bộ Kích thước Móng (rỗng nếu chưa bấm Đề xuất sơ bộ theo số tầng)
         # ==================================================================
         if active_sub == "fnd":
             with st.container(border=True):
-                gh1, gh2 = st.columns([2.2, 0.95], gap="small")
+                gh1, gh2 = st.columns([2.1, 1.0], gap="small")
                 with gh1:
-                    st.markdown("**⚙️ Thao tác nhanh & Quy cách Móng**")
+                    st.markdown("**⚙️ Quy cách & Tinh chỉnh từng móng (tự căn theo cột)**")
                 with gh2:
                     _pop = getattr(st, "popover", None)
                     if _pop is not None:
                         with _pop("📖 Hướng dẫn TCVN", width="stretch"):
                             _render_foundation_tcvn_guide()
-                    elif st.button("📖 Hướng dẫn TCVN", key=f"sub_fnd_guide_btn_{ver}", width="stretch"):
+                    elif st.button(
+                        "📖 Hướng dẫn TCVN",
+                        key=f"sub_fnd_guide_btn_{ver}",
+                        width="stretch",
+                        help="Mở bảng hướng dẫn chọn thông số mặt bằng móng theo TCVN 9362, 5574 và 10304.",
+                    ):
                         st.session_state[f"sub_fnd_guide_open_{ver}"] = not st.session_state.get(f"sub_fnd_guide_open_{ver}", False)
 
                 if getattr(st, "popover", None) is None and st.session_state.get(f"sub_fnd_guide_open_{ver}", False):
                     _render_foundation_tcvn_guide()
 
-                ab1, ab2, ab3 = st.columns(3, gap="small")
+                # Hàng nút thao tác nhanh (đã bỏ nút Căn theo vị trí cột vì hệ thống tự căn liên tục)
+                ab1, ab2 = st.columns(2, gap="small")
                 with ab1:
-                    if st.button(
-                        "🏛️ Căn theo vị trí cột",
-                        key=f"sub_fnd_align_col_{ver}",
-                        width="stretch",
-                        type="primary",
-                        help="Tự ép biên 2 cạnh cho cột góc, 1 cạnh cho cột biên và đặt đồng tâm cho cột giữa dựa trên hệ cột Tab 1.",
-                    ):
-                        auto_align_foundations_from_columns(info, layout, force_non_concentric=True)
-                        st.session_state[fnd_rev_key] = fnd_rev + 1
-                        st.rerun()
-                with ab2:
                     if st.button(
                         "🧭 Đảo hướng toàn bộ",
                         key=f"sub_fnd_flip_all_{ver}",
@@ -576,22 +722,27 @@ def render_substructure_tie_plinth_editor(
                         help="Đảo nhanh hướng đặt cạnh dài toàn bộ đế móng / đài cọc giữa Phương X và Phương Y.",
                     ):
                         flip_all_orientations(info, layout)
+                        auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
                         st.session_state[fnd_rev_key] = fnd_rev + 1
                         st.rerun()
-                with ab3:
+                with ab2:
                     if st.button(
-                        "📐 Đặt đồng tâm (e=0)",
+                        "📐 Đặt đồng tâm tất cả (e=0)",
                         key=f"sub_fnd_center_all_{ver}",
                         width="stretch",
-                        help="Đưa toàn bộ móng về trạng thái đồng tâm với tim cột (ex = ey = 0).",
+                        help="Đặt toàn bộ móng về trạng thái Móng giữa đồng tâm với tim cột (ex = ey = 0).",
                     ):
                         if is_strip:
                             for stp in layout.get("strips", []):
+                                stp["position_override"] = "inner"
                                 stp["concentric"] = True
+                                stp["manual_ecc"] = False
                                 stp["ecc_m"] = 0.0
                         else:
                             for it in layout.get("items", []):
+                                it["position_override"] = "inner"
                                 it["concentric"] = True
+                                it["manual_ecc"] = False
                                 it["ecc_x_m"] = 0.0
                                 it["ecc_y_m"] = 0.0
                         st.session_state[fnd_rev_key] = fnd_rev + 1
@@ -644,17 +795,13 @@ def render_substructure_tie_plinth_editor(
                         for it in layout.get("items", []):
                             bx, ly = calc_auto_pile_cap_dims(int(it.get("n_piles", 2)), it.get("orientation", "Phương X"), pile_sec, new_sp, new_ec)
                             it["b_m"], it["l_m"] = bx, ly
+                        auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
                         st.session_state[fnd_rev_key] = fnd_rev + 1
                         st.rerun()
 
-            # Bảng Sơ bộ Kích thước Móng (đồng bộ 2 chiều)
-            if render_foundation_inputs_cb is not None:
-                render_foundation_inputs_cb()
-                _sync_draft_changes_into_layout(info, layout, fnd_els, draft, ver)
+                st.divider()
+                st.markdown("**🎯 Chọn & tinh chỉnh từng móng (tự phát sáng trên bản vẽ bên phải)**")
 
-            # Chọn & chỉnh nhanh từng móng — đặt liền mạch ngay sát Bảng sơ bộ trong cùng không gian Móng
-            with st.container(border=True):
-                st.markdown("**🎯 Tinh chỉnh cục bộ từng móng (tự phát sáng trên bản vẽ bên phải)**")
                 if is_strip:
                     strips = layout.get("strips", [])
                     strip_map = {f"{s['code']} — {s['axis_label']} (Phương {s['axis_dir']})": s for s in strips}
@@ -663,19 +810,33 @@ def render_substructure_tie_plinth_editor(
                             "✍️ Chọn dải móng băng cần chỉnh:",
                             list(strip_map.keys()),
                             key=f"sub_pick_strip_{ver}",
-                            help="Chọn dải móng băng cụ thể để chỉnh bề rộng cánh B, dầm móng hoặc độ dịch tâm e.",
+                            help="Chọn dải móng băng cụ thể để tùy biến vị trí biên/giữa, bề rộng cánh B, dầm móng hoặc độ dịch tâm e.",
                         )
                         cur_s = strip_map[sel_lbl]
                         highlight_uid = str(cur_s["uid"])
+
+                        cur_s_pos = str(cur_s.get("position_override", "auto") or "auto")
+                        if cur_s_pos not in _STRIP_POS_CODES:
+                            cur_s_pos = "auto"
+                        ed_s_pos = st.radio(
+                            "✍️ Xác định vị trí dải móng:",
+                            options=_STRIP_POS_CODES,
+                            index=_STRIP_POS_CODES.index(cur_s_pos),
+                            format_func=lambda c: _STRIP_POS_TO_LBL[c],
+                            horizontal=True,
+                            key=f"sub_fs_pos_{highlight_uid}_{fnd_rev}",
+                            help="Hệ thống tự căn theo cột biên/giữa; chọn Móng biên, Móng giữa hoặc Biên đảo chiều để tùy biến nếu cần.",
+                        )
+
                         sc1, sc2 = st.columns(2, gap="small")
                         with sc1:
-                            cur_s["active"] = st.checkbox(
+                            ed_s_act = st.checkbox(
                                 "Bật dải móng này",
                                 value=bool(cur_s.get("active", True)),
                                 key=f"sub_fs_act_{highlight_uid}_{fnd_rev}",
-                                help="Bật hoặc tắt dải móng băng đang chọn khỏi mô hình phần ngầm và bóc tách BOQ.",
+                                help="Bật hoặc tắt dải móng băng đang chọn khỏi mô hình phần ngầm và BOQ.",
                             )
-                            cur_s["width_m"] = float(
+                            ed_s_w = float(
                                 st.number_input(
                                     "✍️ Bề rộng B (m)",
                                     0.6,
@@ -687,7 +848,7 @@ def render_substructure_tie_plinth_editor(
                                 )
                             )
                         with sc2:
-                            cur_s["ecc_m"] = float(
+                            ed_s_e = float(
                                 st.slider(
                                     "✍️ Lệch tâm e (m)",
                                     -1.5,
@@ -695,10 +856,10 @@ def render_substructure_tie_plinth_editor(
                                     float(cur_s.get("ecc_m", 0.0)),
                                     0.05,
                                     key=f"sub_fs_e_{highlight_uid}_{fnd_rev}",
-                                    help="Độ dịch bản móng băng vào trong biên nhà (m).",
+                                    help="Độ dịch bản móng băng so với tim trục (m); kéo tay nếu muốn ghi đè độ lệch tâm tự tính.",
                                 )
                             )
-                            cur_s["beam_w_m"] = float(
+                            ed_s_bw = float(
                                 st.number_input(
                                     "✍️ Bề rộng dầm móng (m)",
                                     0.20,
@@ -709,6 +870,35 @@ def render_substructure_tie_plinth_editor(
                                     help="Bề rộng sườn dầm móng băng (m), thường ≥ bề rộng cổ cột + 50–100 mm.",
                                 )
                             )
+
+                        if st.button(
+                            "✅ Xác nhận thay đổi móng",
+                            key=f"sub_btn_confirm_fnd_strip_{ver}",
+                            width="stretch",
+                            type="primary",
+                            help="Áp dụng thay đổi của dải móng đang chọn vào mặt bằng và tự động cập nhật xuống Bảng Sơ bộ kích thước móng.",
+                        ):
+                            old_e = float(cur_s.get("ecc_m", 0.0) or 0.0)
+                            cur_s["active"] = bool(ed_s_act)
+                            cur_s["width_m"] = round(ed_s_w, 2)
+                            cur_s["beam_w_m"] = round(ed_s_bw, 2)
+                            cur_s["position_override"] = ed_s_pos
+                            cur_s["concentric"] = (ed_s_pos == "inner")
+                            if abs(ed_s_e - old_e) > 1e-4 and ed_s_pos == cur_s_pos:
+                                cur_s["ecc_m"] = round(ed_s_e, 3)
+                                cur_s["manual_ecc"] = True
+                            else:
+                                cur_s["manual_ecc"] = False
+                                auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
+                            sync_single_foundation_to_draft(info, cur_s, fnd_els, draft)
+                            if "prelim_reset_rev" in st.session_state:
+                                st.session_state.prelim_reset_rev = int(st.session_state.prelim_reset_rev) + 1
+                            st.session_state.pop(f"_sub_fnd_draft_snap_{ver}", None)
+                            st.session_state[fnd_rev_key] = fnd_rev + 1
+                            st.session_state[f"_sub_fnd_confirm_msg_{ver}"] = (
+                                f"Đã cập nhật **{cur_s['code']}** ({_STRIP_POS_TO_LBL[ed_s_pos]}, B={cur_s['width_m']:.2f} m) vào Bảng Sơ bộ & Bản vẽ."
+                            )
+                            st.rerun()
                 else:
                     items = layout.get("items", [])
                     item_map = {f"{it['code']} — Trục {it['axis']} ({it['x_col']:.2f}, {it['y_col']:.2f})": it for it in items}
@@ -717,14 +907,49 @@ def render_substructure_tie_plinth_editor(
                             "✍️ Chọn móng / đài cọc cần chỉnh:",
                             list(item_map.keys()),
                             key=f"sub_pick_item_{ver}",
-                            help="Chọn từng móng đơn hoặc đài cọc tại nút trục để chỉnh kích thước B×L×H, số cọc hoặc độ lệch tâm ex/ey.",
+                            help="Chọn từng móng đơn hoặc đài cọc tại nút trục để tùy biến vị trí góc/biên/giữa và kích thước B×L×H.",
                         )
                         cur_it = item_map[sel_lbl]
                         highlight_uid = str(cur_it["uid"])
 
+                        cur_pos = str(cur_it.get("position_override", "auto") or "auto")
+                        if cur_pos not in _FND_POS_CODES:
+                            cur_pos = "auto"
+                        ed_pos = st.radio(
+                            "✍️ Xác định vị trí móng:",
+                            options=_FND_POS_CODES,
+                            index=_FND_POS_CODES.index(cur_pos),
+                            format_func=lambda c: _FND_POS_CODE_TO_LBL[c],
+                            horizontal=True,
+                            key=f"sub_fi_pos_{highlight_uid}_{fnd_rev}",
+                            help="Hệ thống tự căn theo cột góc/biên/giữa; chọn Móng góc, Móng biên hoặc Móng giữa để tùy biến lại nếu cần.",
+                        )
+
+                        ed_side_code = "auto"
+                        if ed_pos == "edge":
+                            cur_side = _encode_edge_side(cur_it.get("edge_x_override"), cur_it.get("edge_y_override"), "edge")
+                            ed_side_code = st.selectbox(
+                                "✍️ Cạnh ép biên cho Móng biên:",
+                                options=_EDGE_SIDE_CODES,
+                                index=_EDGE_SIDE_CODES.index(cur_side) if cur_side in _EDGE_SIDE_CODES else 0,
+                                format_func=lambda c: _EDGE_SIDE_TO_LBL[c],
+                                key=f"sub_fi_edge_side_{highlight_uid}_{fnd_rev}",
+                                help="Chọn cạnh biên muốn ép mép ngoài móng phẳng trục lưới (hoặc để Tự động theo cạnh gần nhất).",
+                            )
+                        elif ed_pos == "corner":
+                            cur_side = _encode_edge_side(cur_it.get("edge_x_override"), cur_it.get("edge_y_override"), "corner")
+                            ed_side_code = st.selectbox(
+                                "✍️ Góc ép biên cho Móng góc:",
+                                options=_CORNER_SIDE_CODES,
+                                index=_CORNER_SIDE_CODES.index(cur_side) if cur_side in _CORNER_SIDE_CODES else 0,
+                                format_func=lambda c: _CORNER_SIDE_TO_LBL[c],
+                                key=f"sub_fi_corner_side_{highlight_uid}_{fnd_rev}",
+                                help="Chọn góc 2 cạnh muốn ép mép ngoài móng phẳng 2 trục biên (hoặc để Tự động theo góc lưới).",
+                            )
+
                         ic1, ic2 = st.columns(2, gap="small")
                         with ic1:
-                            cur_it["active"] = st.checkbox(
+                            ed_act = st.checkbox(
                                 "Bật móng này",
                                 value=bool(cur_it.get("active", True)),
                                 key=f"sub_fi_act_{highlight_uid}_{fnd_rev}",
@@ -732,7 +957,7 @@ def render_substructure_tie_plinth_editor(
                             )
                             orient_opts = ["Phương X", "Phương Y"]
                             cur_or = str(cur_it.get("orientation", "Phương X"))
-                            new_or = st.selectbox(
+                            ed_or = st.selectbox(
                                 "✍️ Hướng móng:",
                                 orient_opts,
                                 index=orient_opts.index(cur_or) if cur_or in orient_opts else 0,
@@ -742,7 +967,7 @@ def render_substructure_tie_plinth_editor(
                         with ic2:
                             if is_pile:
                                 old_np = int(cur_it.get("n_piles", 2) or 2)
-                                new_np = int(
+                                ed_np = int(
                                     st.number_input(
                                         "✍️ Số lượng cọc (1–6)",
                                         1,
@@ -755,8 +980,8 @@ def render_substructure_tie_plinth_editor(
                                 )
                             else:
                                 old_np = 0
-                                new_np = 0
-                            cur_it["h_m"] = float(
+                                ed_np = 0
+                            ed_h = float(
                                 st.number_input(
                                     "✍️ Chiều cao móng H (m)",
                                     0.30,
@@ -768,27 +993,9 @@ def render_substructure_tie_plinth_editor(
                                 )
                             )
 
-                        if is_pile and (new_np != old_np or new_or != cur_or):
-                            cur_it["n_piles"] = new_np
-                            cur_it["orientation"] = new_or
-                            pile_sec = int(getattr(info.soil, "pile_section_mm", 250) or 250)
-                            bx_a, ly_a = calc_auto_pile_cap_dims(
-                                new_np,
-                                new_or,
-                                pile_sec,
-                                float(layout.get("pile_spacing_d", 3.0) or 3.0),
-                                float(layout.get("pile_edge_clear_m", 0.25) or 0.25),
-                            )
-                            cur_it["b_m"], cur_it["l_m"] = bx_a, ly_a
-                            auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
-                            st.session_state[fnd_rev_key] = fnd_rev + 1
-                            st.rerun()
-                        else:
-                            cur_it["orientation"] = new_or
-
                         id1, id2 = st.columns(2, gap="small")
                         with id1:
-                            cur_it["b_m"] = float(
+                            ed_b = float(
                                 st.number_input(
                                     "✍️ Cạnh B / X (m)",
                                     0.60,
@@ -800,7 +1007,7 @@ def render_substructure_tie_plinth_editor(
                                 )
                             )
                         with id2:
-                            cur_it["l_m"] = float(
+                            ed_l = float(
                                 st.number_input(
                                     "✍️ Cạnh L / Y (m)",
                                     0.60,
@@ -814,7 +1021,7 @@ def render_substructure_tie_plinth_editor(
 
                         ie1, ie2 = st.columns(2, gap="small")
                         with ie1:
-                            cur_it["ecc_x_m"] = float(
+                            ed_ex = float(
                                 st.slider(
                                     "✍️ Lệch tâm e_x (m)",
                                     -1.50,
@@ -822,11 +1029,11 @@ def render_substructure_tie_plinth_editor(
                                     float(cur_it.get("ecc_x_m", 0.0)),
                                     0.05,
                                     key=f"sub_fi_ex_{highlight_uid}_{fnd_rev}",
-                                    help="Độ dịch tâm đế móng theo phương X so với tim cột (m).",
+                                    help="Độ dịch tâm đế móng theo phương X so với tim cột (m); để nguyên để hệ thống tự căn theo vị trí móng đã chọn.",
                                 )
                             )
                         with ie2:
-                            cur_it["ecc_y_m"] = float(
+                            ed_ey = float(
                                 st.slider(
                                     "✍️ Lệch tâm e_y (m)",
                                     -1.50,
@@ -834,9 +1041,95 @@ def render_substructure_tie_plinth_editor(
                                     float(cur_it.get("ecc_y_m", 0.0)),
                                     0.05,
                                     key=f"sub_fi_ey_{highlight_uid}_{fnd_rev}",
-                                    help="Độ dịch tâm đế móng theo phương Y so với tim cột (m).",
+                                    help="Độ dịch tâm đế móng theo phương Y so với tim cột (m); để nguyên để hệ thống tự căn theo vị trí móng đã chọn.",
                                 )
                             )
+
+                        if st.button(
+                            "✅ Xác nhận thay đổi móng",
+                            key=f"sub_btn_confirm_fnd_item_{ver}",
+                            width="stretch",
+                            type="primary",
+                            help="Áp dụng toàn bộ thay đổi của móng đang chọn (vị trí góc/biên/giữa, kích thước, số cọc, lệch tâm) và tự cập nhật xuống Bảng Sơ bộ kích thước.",
+                        ):
+                            old_ex = float(cur_it.get("ecc_x_m", 0.0) or 0.0)
+                            old_ey = float(cur_it.get("ecc_y_m", 0.0) or 0.0)
+                            old_side = _encode_edge_side(cur_it.get("edge_x_override"), cur_it.get("edge_y_override"), cur_pos)
+
+                            cur_it["active"] = bool(ed_act)
+                            cur_it["orientation"] = ed_or
+                            cur_it["h_m"] = round(ed_h, 2)
+                            cur_it["position_override"] = ed_pos
+                            cur_it["concentric"] = (ed_pos == "inner")
+                            ex_ov, ey_ov = _decode_edge_side(ed_side_code)
+                            cur_it["edge_x_override"] = ex_ov
+                            cur_it["edge_y_override"] = ey_ov
+
+                            if is_pile:
+                                cur_it["n_piles"] = ed_np
+                                if ed_np != old_np or ed_or != cur_or:
+                                    pile_sec = int(getattr(info.soil, "pile_section_mm", 250) or 250)
+                                    bx_a, ly_a = calc_auto_pile_cap_dims(
+                                        ed_np,
+                                        ed_or,
+                                        pile_sec,
+                                        float(layout.get("pile_spacing_d", 3.0) or 3.0),
+                                        float(layout.get("pile_edge_clear_m", 0.25) or 0.25),
+                                    )
+                                    cur_it["b_m"], cur_it["l_m"] = bx_a, ly_a
+                                else:
+                                    cur_it["b_m"], cur_it["l_m"] = round(ed_b, 2), round(ed_l, 2)
+                            else:
+                                cur_it["b_m"], cur_it["l_m"] = round(ed_b, 2), round(ed_l, 2)
+
+                            user_dragged_ecc = (abs(ed_ex - old_ex) > 1e-4 or abs(ed_ey - old_ey) > 1e-4)
+                            changed_pos_rule = (ed_pos != cur_pos) or (ed_side_code != old_side)
+                            if user_dragged_ecc and not changed_pos_rule:
+                                cur_it["ecc_x_m"] = round(ed_ex, 3)
+                                cur_it["ecc_y_m"] = round(ed_ey, 3)
+                                cur_it["manual_ecc"] = True
+                            else:
+                                cur_it["manual_ecc"] = False
+                                auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
+
+                            sync_single_foundation_to_draft(info, cur_it, fnd_els, draft)
+                            if "prelim_reset_rev" in st.session_state:
+                                st.session_state.prelim_reset_rev = int(st.session_state.prelim_reset_rev) + 1
+                            st.session_state.pop(f"_sub_fnd_draft_snap_{ver}", None)
+                            st.session_state[fnd_rev_key] = fnd_rev + 1
+                            dim_txt = (
+                                f"{cur_it['n_piles']} cọc, đài {cur_it['b_m']:.2f}×{cur_it['l_m']:.2f}×{cur_it['h_m']:.2f} m"
+                                if is_pile
+                                else f"{cur_it['b_m']:.2f}×{cur_it['l_m']:.2f}×{cur_it['h_m']:.2f} m"
+                            )
+                            st.session_state[f"_sub_fnd_confirm_msg_{ver}"] = (
+                                f"Đã xác nhận **{cur_it['code']}** ({_FND_POS_CODE_TO_LBL[ed_pos]} • {dim_txt}) và đồng bộ xuống Bảng Sơ bộ."
+                            )
+                            st.rerun()
+
+                _cfm_msg = st.session_state.pop(f"_sub_fnd_confirm_msg_{ver}", None)
+                if _cfm_msg:
+                    st.success(f"✅ {_cfm_msg}")
+
+            # [2] BẢNG SƠ BỘ KÍCH THƯỚC MÓNG (ĐẶT BÊN DƯỚI KHỐI TINH CHỈNH; RỖNG KHI CHƯA BẤM ĐỀ XUẤT SƠ BỘ)
+            if is_prelim_suggested:
+                if render_foundation_inputs_cb is not None:
+                    render_foundation_inputs_cb()
+                    _sync_draft_changes_into_layout(info, layout, fnd_els, draft, ver)
+            else:
+                with st.container(border=True):
+                    st.markdown(f"**📋 Bảng Sơ bộ Kích thước {ft} (0 móng — Chưa đề xuất)**")
+                    if is_pile:
+                        empty_cols = ["🤖 Ký hiệu", "🤖 Vị trí", "✍️ Số cọc", "✍️ H đài (mm)", "🤖 Trạng thái"]
+                    elif is_strip:
+                        empty_cols = ["🤖 Ký hiệu", "🤖 Trục", "✍️ Bề rộng B (mm)", "✍️ Chiều cao H (mm)", "🤖 Trạng thái"]
+                    else:
+                        empty_cols = ["🤖 Ký hiệu", "🤖 Vị trí", "✍️ Cạnh B (mm)", "✍️ Cạnh L (mm)", "🤖 Trạng thái"]
+                    st.dataframe(pd.DataFrame(columns=empty_cols), width="stretch", hide_index=True, height=90)
+                    st.warning(
+                        "📌 Bảng sơ bộ kích thước hiện đang rỗng. Nhấn nút **● Đề xuất sơ bộ theo số tầng** "
+                        "(màu đỏ ở phía trên) để tự động tính sơ bộ và điền bảng."
+                    )
 
         # ==================================================================
         # SUB-TAB 2: GIẰNG MÓNG (CỐT ĐỈNH MÓNG)
@@ -963,7 +1256,7 @@ def render_substructure_tie_plinth_editor(
                             tie_by_id[pid].h_mm = int(row["h (mm)"] or 400)
 
         # ==================================================================
-        # SUB-TAB 3: ĐÀ KIỀNG (CỐT TẦNG 1: ±0.000 m)
+        # SUB-TAB 3: ĐÀ KIỀNG (CỐT TẦNG 1: ±0.000 m — CÓ XÁC ĐỊNH ĐÀ KIỀNG BIÊN / GIỮA)
         # ==================================================================
         elif active_sub == "plinth":
             with st.container(border=True):
@@ -1025,22 +1318,33 @@ def render_substructure_tie_plinth_editor(
                         st.session_state[f"sub_tbl_rev_{ver}"] = tbl_rev + 1
                         st.rerun()
 
+                st.caption(
+                    "🧭 **Căn biên Đà kiềng:** Chọn cột **Vị trí ĐK** là *Đà kiềng biên* (mép ngoài phẳng trục biên, ăn vào trong nhà), "
+                    "*Đà kiềng giữa* (đồng tâm trục) hoặc *Tự động* theo cột biên/giữa."
+                )
+
                 active_tie_edges = {p.edge_key for p in cfg.tie_pairs if p.enabled}
                 same_elev = abs(neck_h) <= 1e-6
 
                 dk_rows = []
                 for b in cfg.plinth_beams:
                     is_suppressed = same_elev and b.enabled and (b.edge_key in active_tie_edges)
+                    pm = str(getattr(b, "position_mode", "auto") or "auto")
+                    pm_lbl = _DK_POS_MODE_TO_LBL.get(pm, "Tự động")
+                    is_edge_eff = abs(float(getattr(b, "dx_off_m", 0.0) or 0.0)) > 1e-5 or abs(float(getattr(b, "dy_off_m", 0.0) or 0.0)) > 1e-5
+                    align_txt = "Tự loại (trùng GM)" if is_suppressed else (
+                        ("Biên (căn mép)" if is_edge_eff else "Giữa (đồng tâm)") if b.enabled else "—"
+                    )
                     dk_rows.append(
                         {
                             "segment_id": b.segment_id,
                             "Bố trí": bool(b.enabled),
                             "Tên ĐK": str(b.name),
-                            "Phương": str(b.axis_dir),
-                            "L (m)": round(float(b.length_m), 2),
+                            "Vị trí ĐK": pm_lbl,
                             "b (mm)": int(b.b_mm),
                             "h (mm)": int(b.h_mm),
-                            "Trạng thái": "Tự loại (trùng GM)" if is_suppressed else ("Cốt ±0.000" if b.enabled else "—"),
+                            "L (m)": round(float(b.length_m), 2),
+                            "Căn biên": align_txt,
                         }
                     )
                 dk_df = pd.DataFrame(dk_rows)
@@ -1049,22 +1353,29 @@ def render_substructure_tie_plinth_editor(
                     key=f"sub_plinth_ed_{ver}_{tbl_rev}",
                     hide_index=True,
                     width="stretch",
-                    height=min(360, 44 + 35 * max(1, len(dk_rows))),
+                    height=min(380, 44 + 35 * max(1, len(dk_rows))),
                     column_config={
                         "segment_id": st.column_config.TextColumn("Nhịp trục", disabled=True, width="small"),
                         "Bố trí": st.column_config.CheckboxColumn("ĐK?", width="small"),
                         "Tên ĐK": st.column_config.TextColumn("Ký hiệu", width="small"),
-                        "Phương": st.column_config.TextColumn("Phương", disabled=True, width="small"),
-                        "L (m)": st.column_config.NumberColumn("L (m)", disabled=True, format="%.2f", width="small"),
+                        "Vị trí ĐK": st.column_config.SelectboxColumn(
+                            "Vị trí ĐK",
+                            options=_DK_POS_LABELS,
+                            required=True,
+                            width="medium",
+                            help="Xác định đoạn đà kiềng là Đà kiềng biên (căn mép ngoài phẳng trục) hay Đà kiềng giữa (đồng tâm trục).",
+                        ),
                         "b (mm)": st.column_config.NumberColumn("b (mm)", min_value=150, max_value=500, step=10, width="small"),
                         "h (mm)": st.column_config.NumberColumn("h (mm)", min_value=200, max_value=800, step=50, width="small"),
-                        "Trạng thái": st.column_config.TextColumn("Cao độ / Trạng thái", disabled=True, width="medium"),
+                        "L (m)": st.column_config.NumberColumn("L (m)", disabled=True, format="%.2f", width="small"),
+                        "Căn biên": st.column_config.TextColumn("Căn biên thực tế", disabled=True, width="medium"),
                     },
                 )
                 for idx, row in edited_dk_df.iterrows():
                     if idx < len(cfg.plinth_beams):
                         cfg.plinth_beams[idx].enabled = bool(row["Bố trí"])
                         cfg.plinth_beams[idx].name = str(row["Tên ĐK"] or f"DK{idx+1}").strip()
+                        cfg.plinth_beams[idx].position_mode = _DK_POS_LBL_TO_MODE.get(str(row["Vị trí ĐK"] or "Tự động"), "auto")
                         cfg.plinth_beams[idx].b_mm = int(row["b (mm)"] or 200)
                         cfg.plinth_beams[idx].h_mm = int(row["h (mm)"] or 350)
 
@@ -1149,15 +1460,27 @@ def render_substructure_tie_plinth_editor(
 
                 st.info(
                     "🏗️ **Áp lực đất–nước, hoạt tải mặt đất ngoài, mực nước ngầm & giải pháp chống đẩy nổi Tầng hầm** "
-                    "đã được tách riêng sang **Bước 2 → 5. Tải trọng Hầm** để đảm bảo đúng quy trình Hình học (B1) → Tải trọng (B2)."
+                    "nằm tại **Bước 2 → 5. Tải trọng Hầm**."
                 )
 
     # Lưu đồng bộ toàn bộ thay đổi trước khi dựng Bản vẽ Phần ngầm Sticky bên phải
     resolved = save_substructure_config(info, cfg)
     summary = resolved.boq_summary()
-    layout["show_boundary"] = True
-    bnd_off = float(layout.get("boundary_offset_m", 0.15) or 0.15)
-    foundations_cad, strips_cad, oob_codes = _build_cad_foundations_from_layout(info, layout)
+    foundations_cad, strips_cad, _ = _build_cad_foundations_from_layout(info, layout)
+
+    # Tự động cập nhật mặc định 3 checkbox hiển thị khi đổi sub-tab hoặc thay đổi trạng thái chung/khác cao độ;
+    # nếu người dùng đang đứng cùng sub-tab & tự tích bật/tắt thì tôn trọng lựa chọn của người dùng.
+    vis_ctx_key = f"_sub_vis_ctx_{ver}"
+    cur_vis_ctx = (str(active_sub), bool(resolved.same_elevation))
+    fnd_cb_key = f"sub_show_fnd_{ver}"
+    tie_cb_key = f"sub_show_tie_{ver}"
+    dk_cb_key = f"sub_show_dk_{ver}"
+    if st.session_state.get(vis_ctx_key) != cur_vis_ctx:
+        def_fnd, def_tie, def_dk = get_default_substructure_layer_visibility(active_sub, resolved.same_elevation)
+        st.session_state[fnd_cb_key] = def_fnd
+        st.session_state[tie_cb_key] = def_tie
+        st.session_state[dk_cb_key] = def_dk
+        st.session_state[vis_ctx_key] = cur_vis_ctx
 
     with right_col:
         st.markdown(f"#### 📐 Bản vẽ Phần ngầm (Móng — Giằng móng — {_dk_lbl_ui})")
@@ -1176,22 +1499,19 @@ def render_substructure_tie_plinth_editor(
         with t1:
             show_fnd = st.checkbox(
                 "☑️ Hiện Móng",
-                value=True,
-                key=f"sub_show_fnd_{ver}",
-                help="Bật/tắt hiển thị lớp đế móng hoặc đài cọc trên bản vẽ phần ngầm 2D.",
+                key=fnd_cb_key,
+                help="Bật/tắt hiển thị lớp đế móng hoặc đài cọc trên bản vẽ phần ngầm 2D (tự chọn mặc định theo cao độ & tab đang mở).",
             )
         with t2:
             show_tie = st.checkbox(
                 "☑️ Hiện Giằng móng",
-                value=True,
-                key=f"sub_show_tie_{ver}",
+                key=tie_cb_key,
                 help="Bật/tắt hiển thị hệ giằng móng (cốt đỉnh móng) trên bản vẽ phần ngầm 2D.",
             )
         with t3:
             show_dk = st.checkbox(
                 f"☑️ Hiện {_dk_lbl_ui}",
-                value=True,
-                key=f"sub_show_dk_{ver}",
+                key=dk_cb_key,
                 help="Bật/tắt hiển thị hệ Đà kiềng / Dầm nắp hầm tại cốt ±0.000 trên bản vẽ phần ngầm 2D.",
             )
 
@@ -1227,7 +1547,7 @@ def render_substructure_tie_plinth_editor(
         sig_payload = {
             "mode": view_mode,
             "ft": ft,
-            "show": [show_fnd, show_tie, show_dk, True, bnd_off],
+            "show": [show_fnd, show_tie, show_dk, False, 0.0],
             "hl": highlight_uid,
             "cut": [cut_dir, cut_axis],
             "neck_h": neck_h,
@@ -1281,8 +1601,8 @@ def render_substructure_tie_plinth_editor(
                     show_foundations=show_fnd,
                     show_tie_beams=show_tie,
                     show_plinth_beams=show_dk,
-                    show_boundary=True,
-                    boundary_offset_m=bnd_off,
+                    show_boundary=False,
+                    boundary_offset_m=0.0,
                     highlight_uid=highlight_uid,
                     strips=strips_cad,
                 ),
@@ -1295,15 +1615,6 @@ def render_substructure_tie_plinth_editor(
                 key=f"substructure_cad_{ver}_{cad_sig}",
                 config=plotly_cfg or {"scrollZoom": True, "displaylogo": False},
             )
-
-        if show_fnd:
-            if oob_codes:
-                st.warning(
-                    f"⚠️ Phát hiện **{len(oob_codes)} móng mở rộng ngoài biên lưới**: {', '.join(oob_codes[:8])}. "
-                    "Vào mục **🧱 1. Móng → 🏛️ Căn theo vị trí cột** để tự ép biên (hoặc giữ nguyên nếu là mặt thoáng)."
-                )
-            else:
-                st.success("✅ Toàn bộ mặt bằng móng nằm gọn trong ranh giới lưới trục công trình.")
 
         m1, m2, m3 = st.columns(3, gap="small")
         m1.metric("Giằng móng hiệu lực", f"{summary['tie_count']} đoạn", f"ΣL = {summary['tie_length_total_m']} m")

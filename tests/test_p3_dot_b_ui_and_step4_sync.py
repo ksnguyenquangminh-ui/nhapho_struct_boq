@@ -166,7 +166,7 @@ def test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4() -> None:
         _click(f"nav_next_step1_{sid}")
     _click(f"nhapho_prelim_apply_v2_{ver}")
     _click(f"ov_next_step2_{ver}")
-    for sid in ("slab", "wall", "wind", "seismic"):
+    for sid in ("slab", "wall", "wind", "seismic", "basement"):
         _click(f"p2_conf_btn_{sid}_{ver}")
         _click(f"p2_nav_next_{sid}_{ver}")
     _click(f"confirm_btn_step2_{ver}")

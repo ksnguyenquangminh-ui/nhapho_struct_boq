@@ -104,6 +104,9 @@ def test_dot8_step2_workflow_seismic_subtab_and_payload_dirty_fix():
     assert is_p2_subtab_unlocked("seismic", store=store) is True
     assert is_p2_subtab_unlocked("transfer", store=store) is False
     commit_p2_subtab("seismic", {"a": 1}, store=store)
+    assert is_p2_subtab_unlocked("basement", store=store) is True
+    assert is_p2_subtab_unlocked("transfer", store=store) is False
+    commit_p2_subtab("basement", {"a": 1}, store=store)
     assert is_p2_subtab_unlocked("transfer", store=store) is True
 
     info = ProjectInfo()

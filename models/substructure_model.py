@@ -96,6 +96,7 @@ class TieBeamPairSpec:
     dx_off_m: float = 0.0
     dy_off_m: float = 0.0
     position_role: str = ""
+    position_mode: str = "auto"
 
     @property
     def edge_key(self) -> Tuple[str, str]:
@@ -132,6 +133,7 @@ class PlinthBeamSpec:
     dx_off_m: float = 0.0
     dy_off_m: float = 0.0
     position_role: str = ""
+    position_mode: str = "auto"
 
     @property
     def edge_key(self) -> Tuple[str, str]:
@@ -350,6 +352,7 @@ def sync_substructure_with_grid(
                 b_mm=prev_tie.b_mm if prev_tie is not None else config.default_tie_b_mm,
                 h_mm=prev_tie.h_mm if prev_tie is not None else config.default_tie_h_mm,
                 name=prev_tie.name if prev_tie is not None else f"GM{seg.axis_dir}1",
+                position_mode=getattr(prev_tie, "position_mode", "auto") if prev_tie is not None else "auto",
             )
         )
 
@@ -370,6 +373,7 @@ def sync_substructure_with_grid(
                 b_mm=prev_plinth.b_mm if prev_plinth is not None else config.default_plinth_b_mm,
                 h_mm=prev_plinth.h_mm if prev_plinth is not None else config.default_plinth_h_mm,
                 name=prev_plinth.name if prev_plinth is not None else f"DK{seg.axis_dir}1",
+                position_mode=getattr(prev_plinth, "position_mode", "auto") if prev_plinth is not None else "auto",
             )
         )
 
@@ -524,6 +528,7 @@ def _apply_column_edge_offsets_to_substructure(info: Any, cfg: SubstructureBeamC
             float(seg.x2_m),
             float(seg.y2_m),
             int(seg.b_mm),
+            position_mode=str(getattr(seg, "position_mode", "auto") or "auto"),
         )
         seg.dx_off_m = float(pl["dx_off_m"])
         seg.dy_off_m = float(pl["dy_off_m"])

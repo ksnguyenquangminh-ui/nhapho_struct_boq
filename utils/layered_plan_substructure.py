@@ -367,8 +367,9 @@ def plot_substructure_cad_tcvn(
     plinth_legend_added = False
     for p in (resolved.active_plinth_beams if show_plinth_beams else []):
         off = 0.04 if not resolved.same_elevation else 0.0
-        ox = (off if p.axis_dir == "Y" else 0.0) + float(getattr(p, "dx_off_m", 0.0) or 0.0)
-        oy = (-off if p.axis_dir == "X" else 0.0) + float(getattr(p, "dy_off_m", 0.0) or 0.0)
+        _vis_off = off if (show_tie_beams and show_plinth_beams and abs(float(getattr(p, "dx_off_m", 0.0) or 0.0)) < 1e-6 and abs(float(getattr(p, "dy_off_m", 0.0) or 0.0)) < 1e-6) else 0.0
+        ox = (_vis_off if p.axis_dir == "Y" else 0.0) + float(getattr(p, "dx_off_m", 0.0) or 0.0)
+        oy = (-_vis_off if p.axis_dir == "X" else 0.0) + float(getattr(p, "dy_off_m", 0.0) or 0.0)
 
         _add_beam_double_line(
             fig,

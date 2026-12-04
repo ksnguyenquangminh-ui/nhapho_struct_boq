@@ -34,20 +34,33 @@ def test_dot38b_tab5_removes_redundant_boundary_and_has_sticky_subtabs():
     assert "sub_btn_suggest_stories_" in geo_src
 
 
+def _make_project_with_stories(n_stories: int) -> ProjectInfo:
+    import copy
+
+    p = ProjectInfo()
+    p.ensure_story_layouts()
+    while len(p.stories) > n_stories:
+        p.stories.pop()
+    while len(p.stories) < n_stories:
+        clone = copy.deepcopy(p.stories[-1])
+        clone.name = f"Tầng {len(p.stories) + 1}"
+        p.stories.append(clone)
+    p.ensure_story_layouts()
+    return p
+
+
 def test_dot38b_suggest_substructure_by_stories_keeps_type_and_scales():
     """Nút Đề xuất sơ bộ theo số tầng giữ đúng loại móng và tự tăng kích thước móng/cọc/GM/ĐK hợp lý."""
     # 1. Móng cọc ép: 2 tầng vs 5 tầng
-    p_low = ProjectInfo(num_stories=2)
+    p_low = _make_project_with_stories(2)
     p_low.soil.foundation_type = "Móng cọc ép"
     p_low.soil.pile_capacity_kN = 300.0
-    p_low.ensure_story_layouts()
     res_low = suggest_substructure_by_stories(p_low)
     piles_low = max(int(it["n_piles"]) for it in p_low.soil.foundation_layout["items"])
 
-    p_high = ProjectInfo(num_stories=5)
+    p_high = _make_project_with_stories(5)
     p_high.soil.foundation_type = "Móng cọc ép"
     p_high.soil.pile_capacity_kN = 300.0
-    p_high.ensure_story_layouts()
     res_high = suggest_substructure_by_stories(p_high)
     piles_high = max(int(it["n_piles"]) for it in p_high.soil.foundation_layout["items"])
 
@@ -57,10 +70,9 @@ def test_dot38b_suggest_substructure_by_stories_keeps_type_and_scales():
     assert res_high["tie_sec_mm"][1] >= res_low["tie_sec_mm"][1]
 
     # 2. Móng đơn trên nền yếu nhà 5 tầng -> giữ nguyên loại móng nhưng phải phát cảnh báo gợi ý
-    p_warn = ProjectInfo(num_stories=5)
+    p_warn = _make_project_with_stories(5)
     p_warn.soil.foundation_type = "Móng đơn"
     p_warn.soil.soil_bearing_R0_kPa = 80.0
-    p_warn.ensure_story_layouts()
     res_warn = suggest_substructure_by_stories(p_warn)
     assert p_warn.soil.foundation_type == "Móng đơn"
     assert res_warn["warning_text"] != ""

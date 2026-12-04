@@ -193,11 +193,24 @@ def auto_align_foundations_from_columns(
             continue
         if force_non_concentric:
             it["concentric"] = False
-        is_conc = bool(it.get("concentric", False))
+            it["manual_ecc"] = False
+        if bool(it.get("manual_ecc", False)) and not force_non_concentric:
+            continue
+        pos_ov = str(it.get("position_override", "auto") or "auto").strip().lower()
+        is_conc = bool(it.get("concentric", False)) if pos_ov == "auto" else (pos_ov == "inner")
         dx, dy = get_effective_footing_xy_dims(it, is_pile=is_pile)
         cb, ch = _get_ground_col_sec_mm(info, ax)
         res = resolve_footing_eccentricity_from_column(
-            info, ax, dx, dy, cb, ch, concentric=is_conc
+            info,
+            ax,
+            dx,
+            dy,
+            cb,
+            ch,
+            concentric=is_conc,
+            position_override=pos_ov,
+            edge_x_override=it.get("edge_x_override"),
+            edge_y_override=it.get("edge_y_override"),
         )
         old_ex = float(it.get("ecc_x_m", 0.0) or 0.0)
         old_ey = float(it.get("ecc_y_m", 0.0) or 0.0)
@@ -209,12 +222,18 @@ def auto_align_foundations_from_columns(
         if abs(it["ecc_x_m"] - old_ex) > 1e-4 or abs(it["ecc_y_m"] - old_ey) > 1e-4:
             changed += 1
 
-    # Căn tự động dải Móng băng theo biên cột đi qua
+    # Căn tự động dải Móng băng theo biên cột đi qua (tôn trọng position_override & manual_ecc)
     x_coords, x_labels, y_coords, y_labels = get_grid_coords_and_labels(info)
+    max_x = float(x_coords[-1]) if x_coords else 4.0
+    max_y = float(y_coords[-1]) if y_coords else 4.5
     for stp in layout.get("strips", []):
         if force_non_concentric:
             stp["concentric"] = False
-        is_conc = bool(stp.get("concentric", False))
+            stp["manual_ecc"] = False
+        if bool(stp.get("manual_ecc", False)) and not force_non_concentric:
+            continue
+        pos_ov = str(stp.get("position_override", "auto") or "auto").strip().lower()
+        is_conc = bool(stp.get("concentric", False)) if pos_ov == "auto" else (pos_ov == "inner")
         w = float(stp.get("width_m", 1.2) or 1.2)
         old_e = float(stp.get("ecc_m", 0.0) or 0.0)
         if is_conc:
@@ -222,14 +241,24 @@ def auto_align_foundations_from_columns(
         else:
             adir = str(stp.get("axis_dir", "Y")).upper()
             albl = str(stp.get("axis_label", "")).replace("Trục", "").strip()
+            coord = float(stp.get("coord_m", 0.0) or 0.0)
             if adir == "Y":
                 ex_vals = [int(cmap[f"{albl}-{yl}"].get("edge_x", 0)) for yl in y_labels if f"{albl}-{yl}" in cmap and cmap[f"{albl}-{yl}"].get("active", True)]
-                ex_dir = ex_vals[0] if (ex_vals and all(v == ex_vals[0] for v in ex_vals)) else 0
-                new_e = round(ex_dir * (0.5 * w), 3) if ex_dir != 0 else 0.0
+                col_dir = ex_vals[0] if (ex_vals and all(v == ex_vals[0] for v in ex_vals)) else 0
+                grid_dir = 1 if coord <= 0.5 * max_x else -1
             else:
                 ey_vals = [int(cmap[f"{xl}-{albl}"].get("edge_y", 0)) for xl in x_labels if f"{xl}-{albl}" in cmap and cmap[f"{xl}-{albl}"].get("active", True)]
-                ey_dir = ey_vals[0] if (ey_vals and all(v == ey_vals[0] for v in ey_vals)) else 0
-                new_e = round(ey_dir * (0.5 * w), 3) if ey_dir != 0 else 0.0
+                col_dir = ey_vals[0] if (ey_vals and all(v == ey_vals[0] for v in ey_vals)) else 0
+                grid_dir = 1 if coord <= 0.5 * max_y else -1
+
+            if pos_ov == "edge":
+                eff_dir = col_dir if col_dir != 0 else grid_dir
+                new_e = round(eff_dir * (0.5 * w), 3)
+            elif pos_ov == "edge_flip":
+                eff_dir = -(col_dir if col_dir != 0 else grid_dir)
+                new_e = round(eff_dir * (0.5 * w), 3)
+            else:
+                new_e = round(col_dir * (0.5 * w), 3) if col_dir != 0 else 0.0
         stp["ecc_m"] = new_e
         stp["ext_start_m"] = 0.0
         stp["ext_end_m"] = 0.0

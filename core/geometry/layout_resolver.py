@@ -486,14 +486,17 @@ def resolve_footing_eccentricity_from_column(
     col_b_mm: int,
     col_h_mm: int,
     concentric: bool = False,
+    position_override: str = "auto",
+    edge_x_override: Optional[int] = None,
+    edge_y_override: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Tính tự động tọa độ tâm móng & độ lệch tâm thực dựa trực tiếp vào vị trí cột (Cột góc / Cột biên / Cột giữa):
-    - Nếu concentric=True: tâm móng trùng tâm cột thực (e_x_real = 0, e_y_real = 0).
-    - Nếu concentric=False:
-      + Cột góc: tự ép mép ngoài móng phẳng cả 2 biên trục góc.
-      + Cột biên: tự ép mép ngoài móng phẳng 1 biên trục, đồng tâm phương còn lại.
-      + Cột giữa: tự đặt đồng tâm cột.
+    Tính tự động tọa độ tâm móng & độ lệch tâm thực dựa vào vị trí cột (Cột góc / Cột biên / Cột giữa)
+    hoặc tùy biến vị trí móng của người dùng (`position_override`: auto / corner / edge / inner):
+    - Nếu concentric=True hoặc position_override='inner': tâm móng trùng tâm cột thực (e_x = e_y = 0).
+    - Nếu position_override='corner': ép mép ngoài móng phẳng cả 2 biên (ưu tiên edge_x/y_override nếu có).
+    - Nếu position_override='edge': ép mép ngoài móng phẳng 1 biên (ưu tiên edge_x/y_override hoặc biên gần nhất).
+    - Nếu position_override='auto': tự nhận diện theo vị trí cột góc / biên / giữa.
     """
     col_p = resolve_column_placement(info, axis_id, col_b_mm, col_h_mm, use_eccentric=True)
     xc = float(col_p["x_center_m"])
@@ -502,6 +505,40 @@ def resolve_footing_eccentricity_from_column(
     yg = float(col_p["y_grid_m"])
     ex_dir = int(col_p["edge_x"])
     ey_dir = int(col_p["edge_y"])
+    eff_role = col_p["role"]
+
+    grid = getattr(info, "grid", None)
+    max_x = sum(float(s) for s in getattr(grid, "x_spans_m", [4.0])) if grid is not None else 4.0
+    max_y = sum(float(s) for s in getattr(grid, "y_spans_m", [4.5])) if grid is not None else 4.5
+    near_ex = 1 if xg <= 0.5 * max_x else -1
+    near_ey = 1 if yg <= 0.5 * max_y else -1
+
+    pos_ov = str(position_override or "auto").strip().lower()
+    if pos_ov == "inner":
+        ex_dir, ey_dir = 0, 0
+        eff_role = globals().get("COLUMN_ROLE_INNER", "Cột giữa")
+        concentric = True
+    elif pos_ov == "corner":
+        ex_dir = int(edge_x_override) if edge_x_override in (-1, 1) else (ex_dir if ex_dir in (-1, 1) else near_ex)
+        ey_dir = int(edge_y_override) if edge_y_override in (-1, 1) else (ey_dir if ey_dir in (-1, 1) else near_ey)
+        eff_role = globals().get("COLUMN_ROLE_CORNER", "Cột góc")
+        concentric = False
+    elif pos_ov == "edge":
+        if edge_x_override in (-1, 1) and edge_y_override not in (-1, 1):
+            ex_dir, ey_dir = int(edge_x_override), 0
+        elif edge_y_override in (-1, 1) and edge_x_override not in (-1, 1):
+            ex_dir, ey_dir = 0, int(edge_y_override)
+        elif (ex_dir in (-1, 1)) ^ (ey_dir in (-1, 1)):
+            pass
+        else:
+            dist_x = min(abs(xg), abs(max_x - xg))
+            dist_y = min(abs(yg), abs(max_y - yg))
+            if dist_x <= dist_y:
+                ex_dir, ey_dir = near_ex, 0
+            else:
+                ex_dir, ey_dir = 0, near_ey
+        eff_role = globals().get("COLUMN_ROLE_EDGE", "Cột biên")
+        concentric = False
 
     dx_f = max(0.4, float(dim_x_m))
     dy_f = max(0.4, float(dim_y_m))
@@ -527,7 +564,9 @@ def resolve_footing_eccentricity_from_column(
     ecc_y = round(yf - yc, 4)
     return {
         "axis_id": axis_id,
-        "role": col_p["role"],
+        "role": eff_role,
+        "edge_x": ex_dir,
+        "edge_y": ey_dir,
         "active": col_p["active"],
         "x_grid_m": round(xg, 4),
         "y_grid_m": round(yg, 4),
@@ -554,11 +593,14 @@ def resolve_substructure_beam_placement(
     x2_grid: float,
     y2_grid: float,
     b_mm: int,
+    position_mode: str = "auto",
 ) -> Dict[str, Any]:
     """
-    Căn biên Giằng móng & Đà kiềng tự động dựa vào vị trí của 2 cột mà nó đi qua:
-    - Nếu cả 2 cột cùng ép biên về 1 phía (VD: cả 2 cột biên trái edge_x=+1) -> ép mép ngoài GM/ĐK phẳng mặt ngoài cột.
-    - Nếu đi qua cột giữa hoặc khác hướng -> đặt đồng tâm trục lưới.
+    Căn biên Giằng móng & Đà kiềng dựa vào vị trí của 2 cột đi qua hoặc chỉ định thủ công (`position_mode`):
+    - 'auto': tự căn biên nếu cả 2 cột cùng ép biên về 1 phía (hoặc nằm trùng trục biên lưới), ngược lại đồng tâm.
+    - 'edge': ép là dầm biên (mép ngoài phẳng đường trục lưới, ăn vào phía trong nhà).
+    - 'edge_flip': ép là dầm biên nhưng đảo chiều ép mép sang phía ngược lại.
+    - 'inner': đặt là dầm giữa (đồng tâm trục lưới, dx_off = dy_off = 0).
     """
     cmap = sync_column_layout_with_grid(info)
     c1 = cmap.get(axis_id_start) or {}
@@ -566,7 +608,12 @@ def resolve_substructure_beam_placement(
     b_m = max(0.12, float(b_mm) / 1000.0)
     half_b = 0.5 * b_m
 
+    grid = getattr(info, "grid", None)
+    max_x = sum(float(s) for s in getattr(grid, "x_spans_m", [4.0])) if grid is not None else 4.0
+    max_y = sum(float(s) for s in getattr(grid, "y_spans_m", [4.5])) if grid is not None else 4.5
+
     d_u = str(axis_dir or "X").upper()
+    pmode = str(position_mode or "auto").strip().lower()
     dx_off = 0.0
     dy_off = 0.0
     role = BEAM_POS_INNER
@@ -574,15 +621,64 @@ def resolve_substructure_beam_placement(
     if d_u == "X":
         ey1 = int(c1.get("edge_y", 0))
         ey2 = int(c2.get("edge_y", 0))
-        if ey1 != 0 and ey1 == ey2:
-            dy_off = ey1 * half_b
+        col_sign = ey1 if (ey1 != 0 and ey1 == ey2) else 0
+        y_mid = 0.5 * (float(y1_grid) + float(y2_grid))
+        if abs(y_mid) <= 1e-4:
+            grid_sign = 1
+        elif abs(y_mid - max_y) <= 1e-4:
+            grid_sign = -1
+        else:
+            grid_sign = 1 if y_mid <= 0.5 * max_y else -1
+
+        if pmode == "inner":
+            dy_off = 0.0
+            role = BEAM_POS_INNER
+        elif pmode == "edge":
+            sign = col_sign if col_sign != 0 else grid_sign
+            dy_off = sign * half_b
             role = BEAM_POS_EDGE
+        elif pmode == "edge_flip":
+            sign = -(col_sign if col_sign != 0 else grid_sign)
+            dy_off = sign * half_b
+            role = BEAM_POS_EDGE
+        else:
+            # auto: theo 2 cột biên hoặc trùng biên lưới ngoài cùng
+            eff_sign = col_sign
+            if eff_sign == 0 and (abs(y_mid) <= 1e-4 or abs(y_mid - max_y) <= 1e-4):
+                eff_sign = grid_sign
+            if eff_sign != 0:
+                dy_off = eff_sign * half_b
+                role = BEAM_POS_EDGE
     else:
         ex1 = int(c1.get("edge_x", 0))
         ex2 = int(c2.get("edge_x", 0))
-        if ex1 != 0 and ex1 == ex2:
-            dx_off = ex1 * half_b
+        col_sign = ex1 if (ex1 != 0 and ex1 == ex2) else 0
+        x_mid = 0.5 * (float(x1_grid) + float(x2_grid))
+        if abs(x_mid) <= 1e-4:
+            grid_sign = 1
+        elif abs(x_mid - max_x) <= 1e-4:
+            grid_sign = -1
+        else:
+            grid_sign = 1 if x_mid <= 0.5 * max_x else -1
+
+        if pmode == "inner":
+            dx_off = 0.0
+            role = BEAM_POS_INNER
+        elif pmode == "edge":
+            sign = col_sign if col_sign != 0 else grid_sign
+            dx_off = sign * half_b
             role = BEAM_POS_EDGE
+        elif pmode == "edge_flip":
+            sign = -(col_sign if col_sign != 0 else grid_sign)
+            dx_off = sign * half_b
+            role = BEAM_POS_EDGE
+        else:
+            eff_sign = col_sign
+            if eff_sign == 0 and (abs(x_mid) <= 1e-4 or abs(x_mid - max_x) <= 1e-4):
+                eff_sign = grid_sign
+            if eff_sign != 0:
+                dx_off = eff_sign * half_b
+                role = BEAM_POS_EDGE
 
     return {
         "position_role": role,

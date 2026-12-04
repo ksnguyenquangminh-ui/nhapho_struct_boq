@@ -370,8 +370,14 @@ def _render_foundation_workspace(
         f"Nguồn địa chất đang đồng bộ: {src_lbl} • Đổi địa chất tại Tab 1: Thông tin dự án",
     )
 
+    from ui.workflow_ui import inject_workflow_css
+    inject_workflow_css()
+    if not isinstance(getattr(soil, "foundation_layout", None), dict):
+        soil.foundation_layout = {}
+    _lay_state = soil.foundation_layout
+
     f_types = ["Móng đơn", "Móng băng", "Móng cọc ép"]
-    c1, c2, c3 = st.columns([1.15, 0.95, 1.05], gap="small")
+    c1, c2, c3 = st.columns([1.15, 0.90, 1.15], gap="small")
     with c1:
         soil.foundation_type = st.selectbox(
             "✍️ Giải pháp móng dự kiến",
@@ -390,19 +396,36 @@ def _render_foundation_workspace(
             help="Tự động đồng bộ bằng Chiều dài cổ cột (hoặc sâu đáy hầm) khai báo ở Tab 1 — Thông tin dự án (chỉ đọc).",
             key=f"fnd_df_synced_neck_{ver}_{float(soil.foundation_depth_m):.2f}",
         )
+
+    _is_prelim_suggested = (
+        bool(_lay_state.get("prelim_suggested", False))
+        and str(_lay_state.get("prelim_suggested_ftype", "")) == str(soil.foundation_type)
+    )
     with c3:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        st.markdown(
+            f'<span class="{"ng-btn-green" if _is_prelim_suggested else "ng-btn-red"}" style="display:none"></span>',
+            unsafe_allow_html=True,
+        )
+        _sug_btn_lbl = (
+            "✓ Đã đề xuất sơ bộ theo số tầng"
+            if _is_prelim_suggested
+            else "● Đề xuất sơ bộ theo số tầng"
+        )
         if st.button(
-            "⚡ Đề xuất sơ bộ theo số tầng",
+            _sug_btn_lbl,
             key=f"sub_btn_suggest_stories_{ver}",
             width="stretch",
-            type="primary",
-            help="Tự ước tính nhanh kích thước Móng / Số cọc, Giằng móng và Đà kiềng dựa trên Số tầng, Lưới trục và Địa chất SSOT từ Tab 1 (giữ nguyên Loại móng đang chọn).",
+            help="Chưa nhấn (màu đỏ): Bảng sơ bộ móng mặc định rỗng. Nhấn để tự đề xuất kích thước Móng / Số cọc, Giằng móng và Đà kiềng theo Số tầng & Địa chất Tab 1 (chuyển màu xanh).",
         ):
             from ui.components.p1_substructure_tab import suggest_substructure_by_stories
             _sug_res = suggest_substructure_by_stories(info, fnd_els=fnd_els, draft=draft)
+            soil.foundation_layout["prelim_suggested"] = True
+            soil.foundation_layout["prelim_suggested_ftype"] = str(soil.foundation_type)
             st.session_state[f"sub_fnd_rev_{ver}"] = int(st.session_state.get(f"sub_fnd_rev_{ver}", 0)) + 1
             st.session_state[f"sub_tbl_rev_{ver}"] = int(st.session_state.get(f"sub_tbl_rev_{ver}", 0)) + 1
+            if "prelim_reset_rev" in st.session_state:
+                st.session_state.prelim_reset_rev = int(st.session_state.prelim_reset_rev) + 1
             st.session_state.pop(f"_sub_fnd_draft_snap_{ver}", None)
             st.session_state[f"_sub_suggest_feedback_{ver}"] = _sug_res
             _invalidate_prelim_cache()
@@ -592,5 +615,6 @@ def _render_foundation_workspace(
         draft=draft,
         plotly_cfg=_PLOTLY_CFG,
         render_foundation_inputs_cb=_render_foundation_table_inside_part1,
+        is_prelim_suggested=_is_prelim_suggested,
     )
     return bool(_fnd_changed_box[0])

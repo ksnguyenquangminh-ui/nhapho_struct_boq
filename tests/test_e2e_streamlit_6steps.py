@@ -77,7 +77,7 @@ def test_e2e_full_6_steps_workflow_and_revisit() -> None:
     _click_and_run(at, f"ov_next_step2_{ver}", "step1_to_step2")
 
     # --- B??C 2: 3 tab t?i tr?ng con + tab Truy?n t?i (step2) -> B??c 3 ---
-    for sid in ("slab", "wall", "wind", "seismic"):
+    for sid in ("slab", "wall", "wind", "seismic", "basement"):
         _click_and_run(at, f"p2_conf_btn_{sid}_{ver}", f"step2_confirm_{sid}")
         _click_and_run(at, f"p2_nav_next_{sid}_{ver}", f"step2_next_{sid}")
 
