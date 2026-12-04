@@ -13,6 +13,24 @@ from models.project_model import ProjectInfo
 from ui.ui_helpers import render_zone_header
 
 
+def get_advanced_mechanics_opts_tuple(
+    info: ProjectInfo,
+    include_seismic: bool = False,
+) -> Tuple[bool, float, bool, str, float, bool, bool, bool, bool]:
+    """Nguồn duy nhất (SSOT) tạo tuple 9 phần tử cho 6 tùy chọn cơ học nâng cao Bước 3 ↔ Bước 4."""
+    return (
+        bool(getattr(info, "enable_timoshenko_rigid_zones", False)),
+        round(float(getattr(info, "rigid_zone_factor", 0.50) or 0.50), 2),
+        bool(getattr(info, "enable_seismic_rsa_cqc", False)) and bool(include_seismic),
+        str(getattr(info, "rsa_combination_rule", "CQC") or "CQC"),
+        round(float(getattr(info, "rsa_damping_ratio", 0.05) or 0.05), 3),
+        bool(getattr(info, "enable_global_stability_check", False)),
+        bool(getattr(info, "use_eccentric_fem_coords", False)),
+        bool(getattr(info, "enable_short_column_fem_3d", False)),
+        bool(getattr(info, "enable_ssi_foundation_springs", False)),
+    )
+
+
 def render_advanced_mechanics_toggles(
     info: ProjectInfo,
     ver: int,
@@ -222,7 +240,11 @@ def render_advanced_mechanics_toggles(
             )
             st.markdown(vb_res["memo_md"])
 
-    return bool(en_tim), round(rz_fac, 2), bool(en_rsa and include_seismic), rsa_rule, round(rsa_zeta, 3), bool(en_stab), bool(en_ecc), bool(en_sc3d), bool(en_ssi)
+    return (
+        bool(en_tim), round(rz_fac, 2), bool(en_rsa) and bool(include_seismic),
+        str(rsa_rule), round(rsa_zeta, 3), bool(en_stab),
+        bool(en_ecc), bool(en_sc3d), bool(en_ssi),
+    )
 
 
 def render_advanced_mechanics_results_panel(info: ProjectInfo, res: Any, ver: int, mode: str = "3D") -> None:

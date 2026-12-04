@@ -156,8 +156,8 @@ def test_batch1_effective_foundation_embedment_and_basement_no_wall_double_count
     bm_res = design_basement_system(info, lt_report=lt)
     W = info.grid.total_width_m
     L = info.grid.total_length_m
-    A_out = (W + 0.5) * (L + 0.5)
+    A_out = W * L
     tot_bldg_des = max(lt.total_at_t1_cols_des_kN, lt.total_at_t1_cols_std_kN * 1.18)
-    g_bot_lean = 25.0 * (A_out * 0.35) + 22.0 * ((W + 0.7) * (L + 0.7) * 0.10)
+    g_bot_lean = 25.0 * (A_out * 0.35) + 22.0 * ((W + 0.2) * (L + 0.2) * 0.10)
     expected_no_double = (tot_bldg_des + 1.10 * g_bot_lean) / A_out
     assert abs(bm_res.slab_soil_pressure_des_kPa - expected_no_double) < 0.5

@@ -9,16 +9,14 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from core.boq import BOQSettings
-from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
-from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
+from core.boq import BOQSettings, get_ground_slab_boq_details, get_substructure_boq_details
+from core.boq.boq_aggregator import BOQReport
 from core.boq.grouping_and_sync import GROUPING_MODE_LABELS, build_synchronized_boq_bundle
-from ui.components.p5_grouping_panel import render_grouping_compare_panel
-from ui.components.cost_compare_view import render_cost_and_compare_tab
+from core.workflow_state import commit_node, evaluate_node_status
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
-from core.boq import get_ground_slab_boq_details, get_substructure_boq_details
-from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
+from ui.components.cost_compare_view import render_cost_and_compare_tab
+from ui.components.p5_grouping_panel import render_grouping_compare_panel
 from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 from ui.ui_helpers import (
     render_action_button_marker,

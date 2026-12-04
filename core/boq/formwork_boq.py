@@ -259,6 +259,19 @@ def calc_formwork_boq(
             if story.rear_cantilever_m > 0:
                 h_rc = float(getattr(story, "rear_cantilever_h_mm", int(h_slab_avg_m * 1000))) / 1000.0
                 fw_slab_edge += (2.0 * story.rear_cantilever_m + info.grid.total_width_m) * h_rc
+            _lc_fw = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+            if _lc_fw > 0.01:
+                h_lc = float(getattr(story, "left_cantilever_h_mm", int(h_slab_avg_m * 1000)) or int(h_slab_avg_m * 1000)) / 1000.0
+                fw_slab_edge += (2.0 * _lc_fw + info.grid.total_length_m) * h_lc
+            _rgc_fw = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+            if _rgc_fw > 0.01:
+                h_rgc = float(getattr(story, "right_cantilever_h_mm", int(h_slab_avg_m * 1000)) or int(h_slab_avg_m * 1000)) / 1000.0
+                fw_slab_edge += (2.0 * _rgc_fw + info.grid.total_length_m) * h_rgc
+            for _op_fw in (getattr(story, "slab_openings", None) or []):
+                _ow = float(_op_fw.get("width_m", 0.0) or 0.0) if isinstance(_op_fw, dict) else 0.0
+                _ol = float(_op_fw.get("length_m", 0.0) or 0.0) if isinstance(_op_fw, dict) else 0.0
+                if _ow > 0.05 and _ol > 0.05:
+                    fw_slab_edge += 2.0 * (_ow + _ol) * h_slab_avg_m
         fw_slab = max(0.0, area_gross - deduct_beams_cols) + fw_slab_edge
         src_txt = "thiết kế Bước 4" if slab_from_des else "mặt bằng Tab 1 (trừ ô Trống + gồm BC)"
         ns, gs = apply_waste(fw_slab, waste)

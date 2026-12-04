@@ -392,6 +392,46 @@ def _build_scene_core(
                     note="Bản sàn công-xôn vươn mặt hậu.",
                     bbox=bb,
                 )
+            lc = max(0.0, float(getattr(st_cfg, "left_cantilever_m", 0.0) or 0.0))
+            if lc > 0.05:
+                h_lc_mm = int(getattr(st_cfg, "left_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
+                h_lc = max(0.08, float(h_lc_mm) / 1000.0)
+                uid = f"BC-L-S{s_idx + 1}"
+                bb = (-lc, 0.0, z_top - h_lc, 0.0, max_y, z_top)
+                _append_box(bc_buf, ex, ey, ez, *bb, uid=uid)
+                _register_element(
+                    catalog,
+                    uid=uid,
+                    group="balcony",
+                    name=f"Ban công Trái — {slab_lvl}",
+                    category="Ban công / Ô văng công-xôn",
+                    dimensions=f"Dài × Vươn = {max_y:.2f}×{lc:.2f} m • Dày h = {h_lc_mm} mm",
+                    location=f"Hông trái (vươn ra ngoài trục {info.grid.x_labels[0]}: x = -{lc:.2f} → 0.00 m)",
+                    level=f"{slab_lvl} • Cao độ +{z_top:.2f} m",
+                    material=mat_slab,
+                    note="Bản sàn công-xôn vươn hông trái (lô góc).",
+                    bbox=bb,
+                )
+            rgc = max(0.0, float(getattr(st_cfg, "right_cantilever_m", 0.0) or 0.0))
+            if rgc > 0.05:
+                h_rgc_mm = int(getattr(st_cfg, "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
+                h_rgc = max(0.08, float(h_rgc_mm) / 1000.0)
+                uid = f"BC-RGT-S{s_idx + 1}"
+                bb = (max_x, 0.0, z_top - h_rgc, max_x + rgc, max_y, z_top)
+                _append_box(bc_buf, ex, ey, ez, *bb, uid=uid)
+                _register_element(
+                    catalog,
+                    uid=uid,
+                    group="balcony",
+                    name=f"Ban công Phải — {slab_lvl}",
+                    category="Ban công / Ô văng công-xôn",
+                    dimensions=f"Dài × Vươn = {max_y:.2f}×{rgc:.2f} m • Dày h = {h_rgc_mm} mm",
+                    location=f"Hông phải (vươn ra ngoài trục {info.grid.x_labels[-1]}: x = {max_x:.2f} → {max_x + rgc:.2f} m)",
+                    level=f"{slab_lvl} • Cao độ +{z_top:.2f} m",
+                    material=mat_slab,
+                    note="Bản sàn công-xôn vươn hông phải (lô góc).",
+                    bbox=bb,
+                )
 
     # 4. BẢN CẦU THANG BỘ 2 VẾ (2 bản thang nghiêng + 1 chiếu nghỉ / tầng)
     if show_stairs and info.stairwell.enabled:
@@ -501,7 +541,8 @@ def _build_scene_core(
         z_bm_top = 0.0
         z_bm_flr = -ch_b
         z_bm_bot = z_bm_flr - tb_b
-        slab_bb = (x_min_b - tw_b, y_min_b - tw_b, z_bm_bot, x_max_b + tw_b, y_max_b + tw_b, z_bm_flr)
+        # Mép ngoài vách & bản đáy hầm trùng đúng biên lưới trục (x_min_b..x_max_b, y_min_b..y_max_b)
+        slab_bb = (x_min_b, y_min_b, z_bm_bot, x_max_b, y_max_b, z_bm_flr)
         _append_box(f_buf, ex, ey, ez, *slab_bb, uid="BSM-SLAB")
         _register_element(
             catalog,
@@ -509,8 +550,8 @@ def _build_scene_core(
             group="fnd",
             name="Bản đáy chống thấm Tầng hầm",
             category="Bản đáy hầm BTCT chống thấm",
-            dimensions=f"{x_max_b - x_min_b + 2*tw_b:.2f}×{y_max_b - y_min_b + 2*tw_b:.2f} m • Dày {bm.bottom_slab_mm} mm",
-            location="Toàn mặt bằng tầng hầm",
+            dimensions=f"{x_max_b - x_min_b:.2f}×{y_max_b - y_min_b:.2f} m • Dày {bm.bottom_slab_mm} mm",
+            location="Toàn mặt bằng tầng hầm (trong biên lưới trục)",
             level=f"Cos {z_bm_bot:.2f} → {z_bm_flr:.2f} m",
             material=mat_slab,
             note="Bản đáy BTCT chống thấm chịu áp lực đẩy nổi nước ngầm (a_crc <= 0.20 mm).",
@@ -518,10 +559,10 @@ def _build_scene_core(
             boxes=[slab_bb],
         )
         wall_defs = [
-            ("BSM-WALL-L", "Vách chắn đất Trái (Trục X đầu)", (x_min_b - tw_b, y_min_b - tw_b, z_bm_flr, x_min_b, y_max_b + tw_b, z_bm_top)),
-            ("BSM-WALL-R", "Vách chắn đất Phải (Trục X cuối)", (x_max_b, y_min_b - tw_b, z_bm_flr, x_max_b + tw_b, y_max_b + tw_b, z_bm_top)),
-            ("BSM-WALL-F", "Vách chắn đất Trước (Trục Y đầu)", (x_min_b, y_min_b - tw_b, z_bm_flr, x_max_b, y_min_b, z_bm_top)),
-            ("BSM-WALL-B", "Vách chắn đất Sau (Trục Y cuối)", (x_min_b, y_max_b, z_bm_flr, x_max_b, y_max_b + tw_b, z_bm_top)),
+            ("BSM-WALL-L", "Vách chắn đất Trái (Trục X đầu)", (x_min_b, y_min_b, z_bm_flr, x_min_b + tw_b, y_max_b, z_bm_top)),
+            ("BSM-WALL-R", "Vách chắn đất Phải (Trục X cuối)", (x_max_b - tw_b, y_min_b, z_bm_flr, x_max_b, y_max_b, z_bm_top)),
+            ("BSM-WALL-F", "Vách chắn đất Trước (Trục Y đầu)", (x_min_b + tw_b, y_min_b, z_bm_flr, x_max_b - tw_b, y_min_b + tw_b, z_bm_top)),
+            ("BSM-WALL-B", "Vách chắn đất Sau (Trục Y cuối)", (x_min_b + tw_b, y_max_b - tw_b, z_bm_flr, x_max_b - tw_b, y_max_b, z_bm_top)),
         ]
         for w_uid, w_name, w_bb in wall_defs:
             _append_box(f_buf, ex, ey, ez, *w_bb, uid=w_uid)
@@ -662,7 +703,8 @@ def _build_scene_core(
                 if not bool(it.get("active", True)):
                     continue
                 ax = str(it.get("axis", "") or "")
-                if ax and not it.get("is_custom", False) and hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                _f3d_si = -1 if bool(getattr(getattr(info, "basement", None), "enabled", False)) else 0
+                if ax and not it.get("is_custom", False) and hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=_f3d_si):
                     continue
                 dx_f, dy_f = get_effective_footing_xy_dims(it, is_pile=is_pile_3d)
                 hm_f = max(0.30, float(it.get("h_m", f_h) or f_h))

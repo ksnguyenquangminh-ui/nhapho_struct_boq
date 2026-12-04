@@ -42,6 +42,7 @@ STEP2_SUBTABS: List[Tuple[str, str]] = [
     ("wall", "Tải Tường (Dầm & Sàn)"),
     ("wind", "Tải Gió (TCVN 2737:2023)"),
     ("seismic", "Động đất (TCVN 9386:2012)"),
+    ("basement", "Tải trọng Hầm (Đất – Nước)"),
     ("transfer", "Sơ đồ Truyền tải (Sàn → Móng)"),
 ]
 
@@ -50,6 +51,7 @@ STEP2_SUBTAB_NODES: List[str] = [
     "step2_wall",
     "step2_wind",
     "step2_seismic",
+    "step2_basement",
     "step2",
 ]
 

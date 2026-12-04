@@ -1,0 +1,51 @@
+=== PY_COMPILE CHECK ===
+  OK: core/workflow_state.py
+  OK: ui/components/p2_pro_widgets.py
+  OK: ui/components/p2_ground_loads.py
+  OK: ui/components/p2_basement_tab.py
+  OK: ui/pages/p2_loads.py
+  OK: ui/components/p1_geotech_foundation.py
+  OK: ui/components/p1_substructure_tab.py
+  OK: tests/test_dot37c_basement_ssot_and_grid_bounds.py
+  OK: tests/test_dot8_seismic_modal_and_fixes.py
+  OK: tests/test_dot38b_tab5_redesign_and_step2_basement.py
+
+=== TARGETED TESTS (hygiene + widget help + dot37c + dot8 + dot38b) ===
+...........F..F..                                                        [100%]
+================================== FAILURES ===================================
+________ test_dot8_step2_workflow_seismic_subtab_and_payload_dirty_fix ________
+
+    def test_dot8_step2_workflow_seismic_subtab_and_payload_dirty_fix():
+        """Kh\xf3a tu\u1ea7n t\u1ef1 B\u01b0\u1edbc 2 g\u1ed3m \u0111\u1ee7 5 sub-tab (c\xf3 seismic) v\xe0 build_step2_payload b\u1eaft \u0111\xfang wind_gf/parapet/special_loads/seismic."""
+        assert [k for k, _ in STEP2_SUBTABS] == ["slab", "wall", "wind", "seismic", "basement", "transfer"]
+        assert "step2_seismic" in STEP2_SUBTAB_NODES
+    
+        store = {}
+        assert is_p2_subtab_unlocked("slab", store=store) is True
+        assert is_p2_subtab_unlocked("seismic", store=store) is False
+        commit_p2_subtab("slab", {"a": 1}, store=store)
+        commit_p2_subtab("wall", {"a": 1}, store=store)
+        commit_p2_subtab("wind", {"a": 1}, store=store)
+        assert is_p2_subtab_unlocked("seismic", store=store) is True
+        assert is_p2_subtab_unlocked("transfer", store=store) is False
+        commit_p2_subtab("seismic", {"a": 1}, store=store)
+>       assert is_p2_subtab_unlocked("transfer", store=store) is True
+E       AssertionError: assert False is True
+E        +  where False = is_p2_subtab_unlocked('transfer', store={'ng_workflow_state': {'active_step': 'step1', 'active_p1_top_tab': 'project_info', 'active_p1_subtab': 'col', 'active_p2_subtab': 'slab', ...}})
+
+tests\test_dot8_seismic_modal_and_fixes.py:107: AssertionError
+______ test_dot38b_suggest_substructure_by_stories_keeps_type_and_scales ______
+
+    def test_dot38b_suggest_substructure_by_stories_keeps_type_and_scales():
+        """N\xfat \u0110\u1ec1 xu\u1ea5t s\u01a1 b\u1ed9 theo s\u1ed1 t\u1ea7ng gi\u1eef \u0111\xfang lo\u1ea1i m\xf3ng v\xe0 t\u1ef1 t\u0103ng k\xedch th\u01b0\u1edbc m\xf3ng/c\u1ecdc/GM/\u0110K h\u1ee3p l\xfd."""
+        # 1. M\xf3ng c\u1ecdc \xe9p: 2 t\u1ea7ng vs 5 t\u1ea7ng
+>       p_low = ProjectInfo(num_stories=2)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: ProjectInfo.__init__() got an unexpected keyword argument 'num_stories'
+
+tests\test_dot38b_tab5_redesign_and_step2_basement.py:40: TypeError
+=========================== short test summary info ===========================
+FAILED tests/test_dot8_seismic_modal_and_fixes.py::test_dot8_step2_workflow_seismic_subtab_and_payload_dirty_fix
+FAILED tests/test_dot38b_tab5_redesign_and_step2_basement.py::test_dot38b_suggest_substructure_by_stories_keeps_type_and_scales
+2 failed, 15 passed in 12.98s
+EXIT CODE: 1

@@ -180,14 +180,24 @@ def check_beam_sls_tcvn5574(
     """
     Kiểm tra đầy đủ TTGH2 cho 1 nhịp dầm theo TCVN 5574:2018 & Phụ lục G — TCVN 2737:2023:
     - Bề rộng khe nứt dài hạn (<= 0.30 mm) & ngắn hạn (<= 0.40 mm) tại Nhịp & Gối bất lợi.
-    - Độ võng dài hạn f <= [f] = L / 250 (nhà ở có tường ngăn/trát).
+    - Độ võng dài hạn f <= [f] = L / 250 (dầm thường/vượt nhịp dùng nhịp thực effective_span_m)
+      và [f] = 2·L_cs / 250 (dầm công-xôn theo Phụ lục G — TCVN 2737:2023).
     """
     Rb_ser, Rbt_ser, Eb = _get_conc_sls(concrete_grade)
     b_mm = float(beam_rec.get("b_mm", 200))
     h_mm = float(beam_rec.get("h_mm", 400))
-    L_m = max(1.0, float(beam_rec.get("span_m", 4.0) or 4.0))
+    is_cant = bool(beam_rec.get("is_cantilever", False)) or (
+        str(beam_rec.get("topology_role", "") or "").strip().lower() == "cantilever"
+    )
+    raw_span_m = float(beam_rec.get("span_m", 0.0) or 0.0)
+    eff_span_m = float(beam_rec.get("effective_span_m", 0.0) or 0.0)
+    is_bridging = (not is_cant) and (eff_span_m > raw_span_m + 1e-4)
+    if is_cant:
+        L_m = max(0.3, eff_span_m if eff_span_m > 1e-4 else (raw_span_m if raw_span_m > 1e-4 else 1.5))
+    else:
+        L_m = max(1.0, max(raw_span_m, eff_span_m) if (raw_span_m > 1e-4 or eff_span_m > 1e-4) else 4.0)
     L_mm = L_m * 1000.0
-    is_cont = bool(beam_rec.get("is_continuous", False))
+    is_cont = bool(beam_rec.get("is_continuous", False)) and (not is_cant)
 
     tl = beam_rec.get("top_left", {})
     bm = beam_rec.get("bot_mid", {})
@@ -243,13 +253,29 @@ def check_beam_sls_tcvn5574(
         a_cov_mm=42.0 if int(sup_z.get("add_count", 0)) == 0 else 55.0,
     )
 
-    # Độ võng dài hạn f theo tích phân độ cong (TCVN 5574:2018 §8.2.3.1)
-    # Với dầm liên tục hoặc dầm có mô-men âm 2 gối đáng kể -> giảm hệ số võng từ 5/48 xuống 1/12 (0.083)
-    s_coeff = (1.0 / 12.0) if is_cont else ((1.0 / 10.5) if (m_tl_u > 0.3 * m_mid_u and m_tr_u > 0.3 * m_mid_u) else (5.0 / 48.0))
-    # Độ cong hiệu dụng giữa nhịp xét thêm ảnh hưởng giảm độ cứng ở gối nếu gối nứt mạnh
-    curv_eff = max(mid_res["curv_long_1_mm"], 0.45 * sup_res["curv_long_1_mm"])
-    f_long_mm = round(s_coeff * (L_mm ** 2) * curv_eff, 2)
-    f_allow_mm = round(L_mm / 250.0, 2)  # Giới hạn chống nứt tường ngăn (Phụ lục G — TCVN 2737:2023)
+    # Độ võng dài hạn f theo tích phân độ cong (TCVN 5574:2018 §8.2.3.1 & TCVN 2737:2023 Phụ lục G)
+    if is_cant:
+        # Dầm công-xôn: võng chi phối bởi độ cong gối ngàm (s_m = 1/4 = 0.25 cho tải phân bố đều);
+        # nhịp tính toán cho độ võng giới hạn lấy 2·L_cs theo TCVN 2737:2023 Phụ lục G (Bảng G.1).
+        s_coeff = 0.25
+        curv_eff = max(sup_res["curv_long_1_mm"], 0.35 * mid_res["curv_long_1_mm"])
+        f_long_mm = round(s_coeff * (L_mm ** 2) * curv_eff, 2)
+        f_allow_mm = round((2.0 * L_mm) / 250.0, 2)
+        scheme_label = "Dầm công-xôn"
+        f_allow_formula = "2L_cs/250"
+        d_eff_display = sup_res["D_eff_kNm2"]
+        span_sym = "L_{cs}"
+    else:
+        # Với dầm liên tục hoặc dầm có mô-men âm 2 gối đáng kể -> giảm hệ số võng từ 5/48 xuống 1/12 (0.083)
+        s_coeff = (1.0 / 12.0) if is_cont else ((1.0 / 10.5) if (m_tl_u > 0.3 * m_mid_u and m_tr_u > 0.3 * m_mid_u) else (5.0 / 48.0))
+        # Độ cong hiệu dụng giữa nhịp xét thêm ảnh hưởng giảm độ cứng ở gối nếu gối nứt mạnh
+        curv_eff = max(mid_res["curv_long_1_mm"], 0.45 * sup_res["curv_long_1_mm"])
+        f_long_mm = round(s_coeff * (L_mm ** 2) * curv_eff, 2)
+        f_allow_mm = round(L_mm / 250.0, 2)  # Giới hạn chống nứt tường ngăn (Phụ lục G — TCVN 2737:2023)
+        scheme_label = "Dầm liên tục" if is_cont else ("Dầm vượt nhịp" if is_bridging else "Dầm đơn")
+        f_allow_formula = "L/250"
+        d_eff_display = mid_res["D_eff_kNm2"]
+        span_sym = "L_{eff}" if is_bridging else "L"
 
     a_long_max = max(mid_res["a_crc_long_mm"], sup_res["a_crc_long_mm"])
     a_short_max = max(mid_res["a_crc_short_mm"], sup_res["a_crc_short_mm"])
@@ -258,7 +284,7 @@ def check_beam_sls_tcvn5574(
     overall_ok = crack_ok and defl_ok
 
     memo_lines = [
-        f"**Thuyết minh kiểm tra TTGH2 (Nứt & Võng dài hạn) — Dầm `{beam_rec.get('beam_id', '')}` ({int(b_mm)}×{int(h_mm)} mm, $L = {L_m:.2f}\\text{{ m}}$)**",
+        f"**Thuyết minh kiểm tra TTGH2 (Nứt & Võng dài hạn) — Dầm `{beam_rec.get('beam_id', '')}` ({int(b_mm)}×{int(h_mm)} mm, ${span_sym} = {L_m:.2f}\\text{{ m}}$)**",
         f"1. **Vật liệu TTGH2 ({concrete_grade} / {main_rebar_grade}):** $R_{{b,ser}} = {Rb_ser}\\text{{ MPa}}$, $R_{{bt,ser}} = {Rbt_ser}\\text{{ MPa}}$, $E_b = {Eb:,.0f}\\text{{ MPa}}$, $E_s = {_ES_MPA:,.0f}\\text{{ MPa}}$; hệ số quy đổi TTGH1→TTGH2 $\\gamma_{{f,tb}} = {gf:.2f}$ (dài hạn {int(lt_r * 100)}%).",
         f"2. **Kiểm tra khe nứt tại Giữa nhịp ($M_{{ser}}^+ = {mid_res['M_ser_kNm']:.2f}\\text{{ kN·m}}$, $M_{{crc}} = {mid_res['M_crc_kNm']:.2f}\\text{{ kN·m}}$):** "
         + (
@@ -275,15 +301,18 @@ def check_beam_sls_tcvn5574(
             else "Chưa xuất hiện khe nứt ($M_{ser} \\le M_{crc} \\Rightarrow a_{crc} = 0.000\\text{ mm}$)."
         ),
         f"4. **Kiểm tra độ võng dài hạn (Phụ lục G — TCVN 2737:2023):** "
-        f"Sơ đồ **{'Dầm liên tục' if is_cont else 'Dầm đơn'}** ($s_m = {s_coeff:.4f}$), độ cứng uốn dài hạn hiệu dụng $D_{{eff}} = {mid_res['D_eff_kNm2']:,.1f}\\text{{ kN·m}}^2$ "
-        f"$\\Rightarrow f = {f_long_mm:.2f}\\text{{ mm}} {'\\le' if defl_ok else '>'} [f] = L/250 = {f_allow_mm:.2f}\\text{{ mm}}$ "
+        f"Sơ đồ **{scheme_label}** ($s_m = {s_coeff:.4f}$), độ cứng uốn dài hạn hiệu dụng $D_{{eff}} = {d_eff_display:,.1f}\\text{{ kN·m}}^2$ "
+        f"$\\Rightarrow f = {f_long_mm:.2f}\\text{{ mm}} {'\\le' if defl_ok else '>'} [f] = {f_allow_formula} = {f_allow_mm:.2f}\\text{{ mm}}$ "
         f"$\\Rightarrow$ **{'✅ ĐẠT TTGH2' if overall_ok else '❌ KHÔNG ĐẠT TTGH2 (nên tăng chiều cao h hoặc tăng thép)'}**.",
     ]
 
     return {
         "beam_id": beam_rec.get("beam_id", ""),
         "story_name": beam_rec.get("story_name", ""),
-        "L_m": L_m,
+        "L_m": round(L_m, 3),
+        "effective_span_m": round(L_m, 3),
+        "is_cantilever": is_cant,
+        "f_allow_formula": f_allow_formula,
         "section": f"{int(b_mm)}×{int(h_mm)}",
         "mid": mid_res,
         "sup": sup_res,
@@ -293,6 +322,7 @@ def check_beam_sls_tcvn5574(
         "a_crc_allow_long_mm": 0.30,
         "a_crc_allow_short_mm": 0.40,
         "f_long_mm": f_long_mm,
+        "f_total_mm": f_long_mm,
         "f_allow_mm": f_allow_mm,
         "crack_ok": crack_ok,
         "defl_ok": defl_ok,

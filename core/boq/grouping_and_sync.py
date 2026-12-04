@@ -9,13 +9,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from config.rebar_catalog import REBAR_CATALOG
 from core.boq import BOQSettings
-from core.boq.bbs_cost_sync import sync_boq_report_with_bbs
 from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
 from core.rebar_bbs_cutting import COILED_MAX_DIAMETER_MM, RebarMarkItem, get_rebar_unit_weight, optimize_rebar_cutting
 from core.rebar_bbs_generator import generate_project_bbs_items

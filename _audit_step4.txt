@@ -1,0 +1,3911 @@
+# AUDIT BUOC 4: UI THIET KE COT THEP, CORE DESIGN & CAD SSOT
+
+DANH SACH FILE BUOC 4:
+  - ui/pages/p4_rebar_design.py (861 dong)
+  - ui/components/p4_column_tab.py (447 dong)
+  - ui/components/p4_design_helpers.py (825 dong)
+  - ui/components/p4_found_stair_aux_tab.py (632 dong)
+  - ui/components/p4_optimization_panel.py (155 dong)
+  - ui/components/p4_slab_beam_tabs.py (765 dong)
+  - ui/components/step4_failure_advisor.py (1001 dong)
+  - core/design/advanced_tcvn_checks.py (41 dong)
+  - core/design/aux_elements.py (364 dong)
+  - core/design/basement_design.py (784 dong)
+  - core/design/beam_design.py (784 dong)
+  - core/design/column_design.py (406 dong)
+  - core/design/column_fiber_biaxial.py (287 dong)
+  - core/design/continuous_beam_design.py (486 dong)
+  - core/design/elevator_design.py (400 dong)
+  - core/design/foundation_design.py (899 dong)
+  - core/design/foundation_settlement_eccentric.py (682 dong)
+  - core/design/preliminary_sizing.py (849 dong)
+  - core/design/rebar_spacing_check.py (272 dong)
+  - core/design/rebar_user_check.py (791 dong)
+  - core/design/section_upsizer.py (404 dong)
+  - core/design/slab_continuity.py (234 dong)
+  - core/design/slab_design.py (402 dong)
+  - core/design/stair_design.py (530 dong)
+  - core/design/status_map_3d.py (321 dong)
+  - core/design/structural_optimization_suite.py (558 dong)
+  - core/design/tcvn_anchorage_biaxial_checks.py (626 dong)
+  - core/design/tcvn_sls_crack_checks.py (517 dong)
+  - core/design/transfer_beam_design.py (347 dong)
+  - core/cad/detailing_specs.py (934 dong)
+  - core/cad/plan_detailing_specs.py (937 dong)
+
+=== AST UNUSED IMPORTS CHECK (UI BUOC 4) ===
+  ui/pages/p4_rebar_design.py: 63 unused -> L4:apply_section_upsize_plan, L4:suggest_failed_beams_upsize_plan, L4:suggest_failed_columns_upsize_plan, L9:get_story_slab_level_name, L12:hashlib, L14:json, L16:asdict, L17:Tuple, L19:pd, L25:build_bay_subpanels, L25:build_full_load_transfer_report, L26:EDGE_CONDITION_LABELS
+  ui/components/p4_column_tab.py: 0 unused
+  ui/components/p4_design_helpers.py: 0 unused
+  ui/components/p4_found_stair_aux_tab.py: 5 unused -> L10:build_full_load_transfer_report, L10:compute_all_column_base_loads, L11:design_lintel, L11:design_underground_tank, L25:plot_stair_plan_schematic_2d
+  ui/components/p4_optimization_panel.py: 1 unused -> L3:annotations
+  ui/components/p4_slab_beam_tabs.py: 0 unused
+  ui/components/step4_failure_advisor.py: 0 unused
+
+================================================================================
+FILE: ui/pages/p4_rebar_design.py (861 dong)
+================================================================================
+"""Trang 4: Thiết kế cốt thép Sàn, Dầm, Cột, Cổ móng, Đà kiềng, Móng, Cầu thang và Cấu kiện phụ."""
+
+from ui.components.model_3d_viewer import render_building_3d_expander
+from core.design.section_upsizer import (
+    apply_section_upsize_plan,
+    suggest_failed_beams_upsize_plan,
+    suggest_failed_columns_upsize_plan,
+)
+from models.project_model import get_story_slab_level_name
+"""Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
+
+import hashlib
+import inspect
+import json
+import logging
+from dataclasses import asdict
+from typing import Any, Dict, List, Tuple
+
+import pandas as pd
+import streamlit as st
+
+logger = logging.getLogger(__name__)
+
+from config.load_standards import IMPORTANCE_FACTORS, LIVE_LOAD_PRESETS
+from core.analysis.load_transfer import build_bay_subpanels, build_full_load_transfer_report, compute_all_column_base_loads
+from core.analysis.slab_analysis import EDGE_CONDITION_LABELS
+from core.design.aux_elements import design_lintel, design_underground_tank
+from core.design.beam_design import design_beam
+from core.design.advanced_tcvn_checks import (
+    check_beam_end_anchorage_tcvn5574,
+    check_beam_sls_tcvn5574,
+    check_column_biaxial_tcvn5574,
+    plot_column_nm_interaction_2d,
+)
+from core.design.continuous_beam_design import apply_continuous_beam_design_rules, group_beam_lines
+from core.design.column_design import design_column, design_column_biaxial
+from core.design.foundation_design import (
+    design_isolated_footing,
+    design_pile_cap,
+    design_strip_footing,
+    ensure_pile_cap_cage_fields,
+)
+from core.design.slab_design import design_slab_panel
+from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads, design_staircase, design_two_flight_staircase
+from core.loads.dead_live_load import (
+    calc_slab_partition_wall_equiv_load,
+    get_default_finishing_layers,
+    resolve_finishing_layers_for_preset,
+)
+from models.geometry_model import BuildingGeometry, SlabPanel
+from models.project_model import (
+    ProjectInfo,
+    make_beam_full_id,
+    make_column_axis_id,
+    make_column_full_id,
+    make_foundation_id,
+    make_slab_panel_id,
+    make_story_tag,
+)
+from models.result_model import ProjectResults
+from ui.components.metric_cards import render_design_status_cards
+from ui.components.rebar_override_panel import (
+    reapply_saved_overrides,
+    render_beam_override_panel,
+    render_column_override_panel,
+    render_foundation_override_panel,
+    render_slab_override_panel,
+    render_stair_override_panel,
+)
+from ui.ui_helpers import (
+    render_action_button_marker,
+    render_input_auto_legend,
+    render_lazy_tab_bar,
+    render_zone_header,
+)
+from utils.calc_notes import (
+    build_aux_calc_memo,
+    build_beam_calc_memo,
+    build_column_calc_memo,
+    build_foundation_calc_memo,
+    build_slab_calc_memo,
+    build_stair_calc_memo,
+)
+from utils.plotting import plot_beam_section, plot_column_section
+from ui.components.rebar_drawings_2d import (
+    plot_beam_longitudinal_2d,
+    plot_continuous_beam_longitudinal_2d,
+    plot_column_elevation_2d,
+    plot_foundation_detail_2d,
+    plot_slab_cross_section_x_2d,
+    plot_slab_long_section_y_2d,
+    plot_slab_rebar_plan_2d,
+    plot_stair_plan_schematic_2d,
+    plot_stair_section_2d,
+)
+from utils.validators import (
+    calc_anchorage_and_lap,
+    validate_beam_detailing,
+    validate_column_detailing,
+)
+from ui.components.foundation_advanced_view import render_foundation_settlement_and_strap_panel
+from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
+from ui.components.step4_failure_advisor import (
+    collect_failed_elements,
+    compute_step4_results_sig,
+    render_step4_failure_advisor_panel,
+)
+
+_fragment = getattr(st, "fragment", lambda fn: fn)
+_PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
+_SLAB_DESIGN_PARAMS = set(inspect.signature(design_slab_panel).parameters.keys())
+
+# Tái xuất các khối chức năng đã tách để bảo toàn 100% tương thích import cũ
+from ui.components.p4_design_helpers import (
+    _compute_sync_sig,
+    _check_step3_sync_warnings,
+    _autogenerate_slabs_with_keys,
+    _autogenerate_slabs_from_grid,
+    _calc_beam_balcony_torsion_kNm,
+    _extract_fnd_biaxial_moments,
+    _format_prelim_fnd_label,
+    _design_column_two_directions_uniaxial,
+    _design_column_two_directions,
+    _compute_stairwell_sync_sig,
+    _compute_structural_sig_p4,
+    design_neck_columns_and_tie_beams,
+)
+from ui.components.p4_slab_beam_tabs import (
+    _render_slab_design_tab,
+    _render_beam_design_tab,
+)
+from ui.components.p4_column_tab import (
+    _render_column_psi_guide,
+    _render_column_design_tab,
+)
+from ui.components.p4_found_stair_aux_tab import (
+    _render_foundation_subtab,
+    _render_stair_subtab,
+    _render_aux_subtab,
+    _render_found_stair_aux_tab,
+)
+
+
+def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: ProjectResults, ver: int) -> Dict[str, Any]:
+    """Chạy đồng bộ 1 chạm toàn bộ chuỗi: (FEM Bước 3 nếu cũ) -> Sàn -> Dầm -> Cột -> Móng -> Cầu thang."""
+    from core.analysis.building_analysis import analyze_full_building
+    from core.analysis.space_frame_analysis import analyze_full_building_3d
+
+    layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+    cur_sig = _compute_sync_sig(info, layers)
+    struct_sig = _compute_structural_sig_p4(info, layers)
+    want_mode = str(getattr(info, "analysis_mode", "2D") or "2D").upper()
+    if want_mode not in ("2D", "3D"):
+        want_mode = "2D"
+
+    # 1. Đảm bảo nội lực FEM Bước 3 đã mới nhất & đúng nguồn 2D/3D đã chọn
+    full_res = st.session_state.get("building_analysis")
+    cur_res_mode = str(getattr(full_res, "analysis_mode", "2D") or "2D").upper() if full_res is not None else ""
+    fem_recomputed = False
+    if (
+        full_res is None
+        or cur_res_mode != want_mode
+        or st.session_state.get("_p3_solved_sig") != struct_sig
+        or _check_step3_sync_warnings(info, full_res)
+    ):
+        inc_wind = bool(st.session_state.get(f"p3_inc_wind_{ver}", True))
+        use_wall = bool(st.session_state.get(f"p3_use_wall_{ver}", True))
+        inc_seismic = bool(
+            st.session_state.get(
+                f"p3_inc_seismic_{ver}",
+                bool(getattr(getattr(info, "seismic", None), "enabled", False)),
+            )
+        )
+        res2d = analyze_full_building(
+            info=info,
+            finishing_layers=layers,
+            include_wind=inc_wind,
+            use_wall_layout=use_wall,
+            include_seismic=inc_seismic,
+        )
+        st.session_state["building_analysis_2d"] = res2d
+        if want_mode == "3D":
+            rigid_diaph = bool(getattr(info, "rigid_diaphragm_3d", True))
+            full_res = analyze_full_building_3d(
+                info=info,
+                finishing_layers=layers,
+                include_wind=inc_wind,
+                use_wall_layout=use_wall,
+                rigid_diaphragm=rigid_diaph,
+                res2d_ref=res2d,
+                include_seismic=inc_seismic,
+            )
+            st.session_state["building_analysis_3d"] = full_res
+        else:
+            full_res = res2d
+        st.session_state.building_analysis = full_res
+        st.session_state._p3_solved_sig = struct_sig
+        st.session_state._p3_solved_opts = (inc_wind, use_wall, inc_seismic)
+        st.session_state._p3_active_mode = want_mode
+        st.session_state.pop("_p3_eq_cache_id", None)
+        if full_res.frame_bundles:
+            st.session_state.frame_bundle = next(iter(full_res.frame_bundles.values()))
+        fem_recomputed = True
+
+    # 2. Bản sàn BTCT (đồng bộ ô sàn từ Tab 1 + Preset hoàn thiện & tường ngăn Tab 2)
+    expected_slabs, bay_key_map = _autogenerate_slabs_with_keys(info)
+    prev_edge_map = {(s.story_name, s.id): s.edge_condition for s in (geom.slabs or [])}
+    for sp in expected_slabs:
+        if (sp.story_name, sp.id) in prev_edge_map:
+            sp.edge_condition = prev_edge_map[(sp.story_name, sp.id)]
+    geom.slabs = expected_slabs
+    partition_load = 0.0
+    bc_railing_load = max(0.0, float(getattr(info, "balcony_railing_kN_m", 0.0) or 0.0))
+
+    story_tag_map = {st_cfg.name: make_story_tag(idx) for idx, st_cfg in enumerate(info.stories)}
+    computed_slabs: List[Dict[str, Any]] = []
+    for panel in geom.slabs:
+        panel_layers = layers
+        preset_lbl = "Mặc định"
+        extra_part_gk = partition_load
+        extra_dead_gk = 0.0
+        qk_ov: float | None = None
+
+        mapped = bay_key_map.get((panel.story_name, panel.id))
+        if mapped is not None:
+            s_idx, b_key, eff_area = mapped
+            st_cfg = info.stories[s_idx]
+            bay_cfg = info.get_bay_load_config(st_cfg, b_key)
+            preset_lbl = bay_cfg.finishing_preset
+            panel_layers = resolve_finishing_layers_for_preset(
+                bay_cfg.finishing_preset,
+                custom_presets=info.finishing_presets,
+                fallback_layers=layers,
+            )
+            pw_res = calc_slab_partition_wall_equiv_load(
+                info.get_bay_partition_walls(st_cfg, b_key),
+                max(eff_area, 1e-6),
+            )
+            spec_gk_m2 = sum(
+                max(0.0, float(sp.gk_kN))
+                for sp in info.special_loads
+                if sp.story_index == s_idx and sp.bay_key == b_key
+            ) / max(eff_area, 1e-6)
+            spec_qk_m2 = sum(
+                max(0.0, float(sp.qk_kN))
+                for sp in info.special_loads
+                if sp.story_index == s_idx and sp.bay_key == b_key
+            ) / max(eff_area, 1e-6)
+            extra_part_gk += float(bay_cfg.partition_equiv_kN_m2) + float(pw_res["equiv_gk_kN_m2"])
+            extra_dead_gk = float(bay_cfg.extra_dead_kN_m2) + float(spec_gk_m2)
+            if bay_cfg.qk_override_kN_m2 >= 0.0:
+                qk_ov = float(bay_cfg.qk_override_kN_m2) + float(spec_qk_m2)
+            elif spec_qk_m2 > 0.0:
+                base_qk = LIVE_LOAD_PRESETS.get(panel.usage, LIVE_LOAD_PRESETS["A1_PHONG_O"]).qk_kN_m2
+                qk_ov = round(base_qk + float(spec_qk_m2), 3)
+
+        call_kwargs: Dict[str, Any] = {
+            "panel": panel,
+            "concrete_grade": info.materials.concrete_grade,
+            "rebar_grade": info.materials.slab_rebar_grade,
+            "finishing_layers": panel_layers,
+            "partition_load_kN_m2": round(extra_part_gk + (0.0 if "extra_dead_kN_m2" in _SLAB_DESIGN_PARAMS else extra_dead_gk), 3),
+            "cantilever_edge_line_load_kN_m": bc_railing_load if panel.edge_condition == "cong_xon" else 0.0,
+        }
+        if "extra_dead_kN_m2" in _SLAB_DESIGN_PARAMS:
+            call_kwargs["extra_dead_kN_m2"] = round(extra_dead_gk, 3)
+        if "qk_override_kN_m2" in _SLAB_DESIGN_PARAMS and qk_ov is not None:
+            call_kwargs["qk_override_kN_m2"] = qk_ov
+        if "gamma_n" in _SLAB_DESIGN_PARAMS:
+            call_kwargs["gamma_n"] = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+
+        d_sl = design_slab_panel(**call_kwargs).to_dict()
+        s_tag = story_tag_map.get(panel.story_name, "")
+        d_sl["full_panel_id"] = f"{d_sl['panel_id']}-{s_tag}" if s_tag and not d_sl["panel_id"].endswith(f"-{s_tag}") else d_sl["panel_id"]
+        d_sl["finishing_preset"] = preset_lbl
+        d_sl["partition_extra_gk_kN_m2"] = round(extra_part_gk + extra_dead_gk, 2)
+        if mapped is not None:
+            s_idx_m, b_key_m, eff_area_m = mapped
+            d_sl["bay_key"] = b_key_m
+            d_sl["net_area_m2"] = round(float(eff_area_m), 3)
+            if "-" in str(b_key_m) and not str(b_key_m).startswith("BC"):
+                try:
+                    _ix_m, _iy_m = [int(v) for v in str(b_key_m).split("-", 1)]
+                    _sw_g = info.analyze_bay_stairwell_geometry(s_idx_m, _ix_m, _iy_m)
+                    d_sl["stair_opening_area_m2"] = round(float(_sw_g["sw_area_m2"]), 3)
+                    d_sl["opening_deducted_in_dims"] = bool(_sw_g["opening_deducted_in_dims"])
+                    d_sl["unsubtracted_void_m2"] = round(float(_sw_g["unsubtracted_void_m2"]), 3)
+                    if _sw_g["sw_rect"] is not None:
+                        d_sl["stair_opening_rect_m"] = [round(float(v), 3) for v in _sw_g["sw_rect"]]
+                        d_sl["opening_free_edges"] = list(_sw_g["free_edges"])
+                    _gt_ops_m = [
+                        op for op in (getattr(info.stories[s_idx_m], "slab_openings", None) or [])
+                        if isinstance(op, dict) and str(op.get("bay_key", "")) == str(b_key_m)
+                    ]
+                    if _gt_ops_m:
+                        _gt_a_m = round(sum(max(0.0, float(o.get("width_m", 0.0) or 0.0)) * max(0.0, float(o.get("length_m", 0.0) or 0.0)) for o in _gt_ops_m), 3)
+                        d_sl["gt_opening_area_m2"] = _gt_a_m
+                        d_sl["unsubtracted_void_m2"] = round(float(d_sl.get("unsubtracted_void_m2", 0.0) or 0.0) + _gt_a_m, 3)
+                        d_sl["opening_rebar_note"] = f"Lỗ mở giếng trời ({_gt_a_m:.2f} m²): gia cường 2Ø12 mỗi cạnh lỗ (TCVN 5574:2018)"
+                except Exception as exc:
+                    logger.warning("Không thể phân tích hình học lỗ mở cầu thang cho ô sàn %s (tầng %s): %s", b_key_m, s_idx_m, exc)
+        computed_slabs.append(d_sl)
+
+    from core.design.slab_continuity import apply_continuous_slab_support_balancing
+    apply_continuous_slab_support_balancing(info, computed_slabs)
+    results.slab_results = computed_slabs
+    reapply_saved_overrides(info, results, "slab")
+    st.session_state.p4_slab_sync_sig = cur_sig
+
+    # 3. Toàn bộ Dầm (DC + DD + DP) + Quy tắc Dầm liên tục
+    designed_beams: List[Dict[str, Any]] = []
+    for b_env in full_res.all_beam_envelopes:
+        _t_bc, _t_bc_ctx = _calc_beam_balcony_torsion_kNm(info, b_env, layers, railing_line_load_kN_m=bc_railing_load)
+        _t_3d = abs(float(getattr(b_env, "T_max_kNm", 0.0) or 0.0))
+        if _t_3d > _t_bc + 1e-4:
+            _t_kNm = round(_t_3d, 3)
+            _t_ctx = f"Xoắn khung không gian 3D FEM (T={_t_3d:.2f} kNm)" + (f" | {_t_bc_ctx}" if _t_bc_ctx else "")
+        else:
+            _t_kNm = _t_bc
+            _t_ctx = _t_bc_ctx + (f" | 3D FEM T={_t_3d:.2f} kNm" if (_t_3d > 0.05 and _t_bc_ctx) else "")
+        d_bm = design_beam(
+            beam_id=b_env.member_id,
+            story_name=b_env.story_name,
+            span_m=b_env.span_m,
+            b_mm=b_env.b_mm,
+            h_mm=b_env.h_mm,
+            M_left_neg_kNm=b_env.M_left_neg_kNm,
+            M_mid_pos_kNm=b_env.M_mid_pos_kNm,
+            M_right_neg_kNm=b_env.M_right_neg_kNm,
+            V_max_kN=b_env.V_max_kN,
+            concrete_grade=info.materials.concrete_grade,
+            main_rebar_grade=info.materials.main_rebar_grade,
+            stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
+            T_max_kNm=_t_kNm,
+            torsion_note_context=_t_ctx,
+            M_left_pos_kNm=getattr(b_env, "M_left_pos_kNm", 0.0),
+            M_right_pos_kNm=getattr(b_env, "M_right_pos_kNm", 0.0),
+        ).to_dict()
+        d_bm["beam_type"] = getattr(b_env, "beam_type", "Dầm chính")
+        d_bm["axis_label"] = getattr(b_env, "axis_label", "")
+        designed_beams.append(d_bm)
+    apply_continuous_beam_design_rules(info, designed_beams)
+    from core.design.tcvn_sls_crack_checks import check_beam_sls_tcvn5574
+    from core.geometry.topology_validator import validate_story_topology as _val_bm_topo
+
+    _topo_by_st_name = {st_it.name: _val_bm_topo(info, si_it) for si_it, st_it in enumerate(info.stories)}
+    for _dbm in designed_beams:
+        _st_t = _topo_by_st_name.get(str(_dbm.get("story_name", "")))
+        _raw_bid = str(_dbm.get("beam_id", ""))
+        _base_bid = _raw_bid.split("-T")[0] if "-T" in _raw_bid else _raw_bid
+        _b_tinfo = _st_t.beam_roles.get(_base_bid) if _st_t is not None else None
+        if _b_tinfo is not None:
+            _dbm["topology_role"] = _b_tinfo.role
+            _dbm["is_cantilever"] = bool(_b_tinfo.is_cantilever)
+            _dbm["effective_span_m"] = float(_b_tinfo.effective_span_m)
+            if _b_tinfo.is_cantilever and isinstance(_dbm.get("top_left"), dict):
+                _old_tn = str(_dbm["top_left"].get("note", "") or "")
+                _cs_note = f"Dầm công-xôn (L_cs={_b_tinfo.effective_span_m:.2f}m): thép lớp trên chạy suốt neo ngược ≥ 1.5L_cs"
+                if _cs_note not in _old_tn:
+                    _dbm["top_left"]["note"] = f"{_old_tn}; {_cs_note}".strip("; ")
+        _sp_b = max(float(_dbm.get("span_m", 0.0) or 0.0), float(_dbm.get("effective_span_m", 0.0) or 0.0))
+        _check_sls_cond = (_sp_b >= 5.5) or (bool(_dbm.get("is_cantilever", False)) and _sp_b >= 1.5)
+        if _check_sls_cond:
+            _sls_b = check_beam_sls_tcvn5574(
+                _dbm,
+                concrete_grade=info.materials.concrete_grade,
+                main_rebar_grade=info.materials.main_rebar_grade,
+            )
+            _dbm["sls_long_span_checked"] = True
+            _dbm["sls_f_mm"] = float(_sls_b.get("f_total_mm", 0.0) or 0.0)
+            _dbm["sls_f_allow_mm"] = float(_sls_b.get("f_allow_mm", 0.0) or 0.0)
+            _dbm["sls_a_crc_mm"] = float(_sls_b.get("a_crc_long_mm", 0.0) or 0.0)
+            _dbm["sls_ok"] = bool(_sls_b.get("overall_ok", True))
+            if not _dbm["sls_ok"]:
+                _dbm["overall_status"] = "KHÔNG ĐẠT (TTGH2 Võng/Nứt)"
+                _bm_n_old = str((_dbm.get("bot_mid") or {}).get("note", "") or "")
+                _sls_warn = f"Vượt TTGH2 (f={_dbm['sls_f_mm']:.1f}/{_dbm['sls_f_allow_mm']:.1f}mm, a_crc={_dbm['sls_a_crc_mm']:.3f}mm) — tăng chiều cao h dầm"
+                if isinstance(_dbm.get("bot_mid"), dict):
+                    _dbm["bot_mid"]["note"] = f"{_bm_n_old}; {_sls_warn}".strip("; ")
+    results.beam_results = designed_beams
+    reapply_saved_overrides(info, results, "beam")
+    st.session_state.p4_beam_sync_sig = cur_sig
+
+    # 4. Toàn bộ Cột (2 phương X-Y)
+    psi_val = float(st.session_state.get(f"p4_col_psi_{ver}", 0.8))
+    _st_idx_p4 = {st_it.name: si_it for si_it, st_it in enumerate(info.stories)}
+    results.column_results = [
+        _design_column_two_directions(c_env, info, psi_val)
+        for c_env in full_res.all_column_envelopes
+        if not hasattr(info, "is_column_active") or info.is_column_active(c_env.axis_label, story_index=_st_idx_p4.get(c_env.story_name))
+    ]
+    reapply_saved_overrides(info, results, "column")
+    st.session_state.p4_col_sync_sig = cur_sig
+
+    # 4b. Thiết kế tự động Cổ móng (CM-...) & Hệ Đà kiềng (DK-... tại cốt ±0.00)
+    nk_res, dk_res = design_neck_columns_and_tie_beams(info, full_res, results.column_results, psi_val=psi_val)
+    results.neck_column_results = nk_res
+    results.tie_beam_results = dk_res
+
+    # 5. Toàn bộ Móng (đồng bộ cổ cột T1, chiều dài cọc, γ_tb & phản lực Tab 2 + FEM)
+    base_loads = compute_all_column_base_loads(info=info, finishing_layers=layers)
+    base_loads_dicts = [
+        x.to_dict() for x in base_loads
+        if not hasattr(info, "is_column_active") or info.is_column_active(x.axis_id)
+    ]
+    st.session_state.all_column_base_loads = base_loads_dicts
+    use_fem_m_all = bool(st.session_state.get(f"f_use_fem_m_{ver}", True))
+    sync_t1_cols_all = bool(st.session_state.get(f"f_sync_t1_cols_{ver}", True))
+    def_col_b_all = int(st.session_state.get(f"f_col_b_{ver}", int(info.preliminary.col_b_mm)))
+    def_col_h_all = int(st.session_state.get(f"f_col_h_{ver}", int(info.preliminary.col_h_mm)))
+    fem_sup_map = ({r.axis_label: r for r in full_res.all_support_envelopes} if use_fem_m_all else {})
+    m_ratio = float(st.session_state.get(f"f_m_ratio_{ver}", 0.06))
+    pile_len = min(35.0, max(4.0, float(getattr(info.soil, "pile_length_m", 12.0) or 12.0)))
+    gamma_tb = 20.0  # Dung trọng trung bình khối bê tông móng + đất đắp (TCVN 9362:2012)
+    t1_story = info.stories[0] if info.stories else None
+    pre = info.preliminary
+    _has_bm_fnd = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    _df_fnd_eff = (
+        float(info.get_effective_foundation_embedment_m())
+        if hasattr(info, "get_effective_foundation_embedment_m")
+        else float(info.soil.foundation_depth_m)
+    )
+
+    f_results: List[Dict[str, Any]] = []
+    if info.soil.foundation_type == "Móng băng":
+        for x_lbl in info.grid.x_labels:
+            axis_cols = [c for c in base_loads_dicts if c["axis_id"].startswith(f"{x_lbl}-")]
+            tot_n_std = sum(
+                max(c["N_std_total_kN"], float(getattr(fem_sup_map.get(c["axis_id"]), "N_std_kN", 0.0)))
+                if c["axis_id"] in fem_sup_map
+                else c["N_std_total_kN"]
+                for c in axis_cols
+            )
+            tot_n_des = sum(
+                max(c["N_design_total_kN"], float(fem_sup_map[c["axis_id"]].N_max_kN))
+                if c["axis_id"] in fem_sup_map
+                else c["N_design_total_kN"]
+                for c in axis_cols
+            )
+            f_id = make_foundation_id("Móng băng", x_lbl)
+            avg_span = sum(info.grid.y_spans_m) / max(len(info.grid.y_spans_m), 1)
+            d_f = design_strip_footing(
+                f_id,
+                f"Trục {x_lbl}",
+                info.grid.total_length_m,
+                avg_span,
+                round(tot_n_std, 1),
+                round(tot_n_des, 1),
+                info.soil.soil_bearing_R0_kPa,
+                _df_fnd_eff,
+                info.materials.concrete_grade,
+                info.materials.main_rebar_grade,
+                info.materials.stirrup_rebar_grade,
+                gamma_tb_kN_m3=gamma_tb,
+            ).to_dict()
+            d_f["col_neck_label"] = "Dầm móng băng"
+            d_f["load_source"] = "Tab 2 + FEM"
+            d_f["prelim_ref"] = _format_prelim_fnd_label(info, f_id)
+            f_results.append(d_f)
+    elif info.soil.foundation_type == "Móng đơn":
+        for col in base_loads_dicts:
+            ax_id = col["axis_id"]
+            f_id = make_foundation_id("Móng đơn", ax_id)
+            if sync_t1_cols_all:
+                if _has_bm_fnd and hasattr(info, "get_basement_column_section_mm"):
+                    ax_b, ax_h = info.get_basement_column_section_mm(ax_id)
+                elif t1_story is not None:
+                    ax_b, ax_h = info.get_column_section_mm(t1_story, ax_id)
+                else:
+                    ax_b, ax_h = (def_col_b_all, def_col_h_all)
+            else:
+                ax_b, ax_h = (def_col_b_all, def_col_h_all)
+            fem_r = fem_sup_map.get(ax_id)
+            n_std_use = round(max(col["N_std_total_kN"], float(getattr(fem_r, "N_std_kN", 0.0))), 1) if fem_r else col["N_std_total_kN"]
+            n_des_use = round(max(col["N_design_total_kN"], float(fem_r.N_max_kN)), 1) if fem_r else col["N_design_total_kN"]
+            m_des_use, mx_des_u, my_des_u, mx_std_u, my_std_u = _extract_fnd_biaxial_moments(fem_r, n_des_use, m_ratio)
+            d_f = design_isolated_footing(
+                f_id,
+                ax_id,
+                n_std_use,
+                n_des_use,
+                m_des_use,
+                ax_b,
+                ax_h,
+                info.soil.soil_bearing_R0_kPa,
+                _df_fnd_eff,
+                info.materials.concrete_grade,
+                info.materials.main_rebar_grade,
+                gamma_tb_kN_m3=gamma_tb,
+                Mx_design_kNm=mx_des_u,
+                My_design_kNm=my_des_u,
+                Mx_std_kNm=mx_std_u,
+                My_std_kNm=my_std_u,
+            ).to_dict()
+            d_f["col_neck_label"] = f"{ax_b}×{ax_h}"
+            d_f["load_source"] = "Tab 2 + M_FEM" if fem_r is not None else "Tab 2 + M/N"
+            d_f["prelim_ref"] = _format_prelim_fnd_label(info, f_id)
+            f_results.append(d_f)
+    else:
+        for col in base_loads_dicts:
+            ax_id = col["axis_id"]
+            f_id = make_foundation_id("Móng cọc ép", ax_id)
+            if sync_t1_cols_all:
+                if _has_bm_fnd and hasattr(info, "get_basement_column_section_mm"):
+                    ax_b, ax_h = info.get_basement_column_section_mm(ax_id)
+                elif t1_story is not None:
+                    ax_b, ax_h = info.get_column_section_mm(t1_story, ax_id)
+                else:
+                    ax_b, ax_h = (def_col_b_all, def_col_h_all)
+            else:
+                ax_b, ax_h = (def_col_b_all, def_col_h_all)
+            fem_r = fem_sup_map.get(ax_id)
+            n_std_use = round(max(col["N_std_total_kN"], float(getattr(fem_r, "N_std_kN", 0.0))), 1) if fem_r else col["N_std_total_kN"]
+            n_des_use = round(max(col["N_design_total_kN"], float(fem_r.N_max_kN)), 1) if fem_r else col["N_design_total_kN"]
+            m_des_use, mx_des_u, my_des_u, _mxs, _mys = _extract_fnd_biaxial_moments(fem_r, n_des_use, m_ratio)
+            d_f = design_pile_cap(
+                f_id,
+                ax_id,
+                n_std_use,
+                n_des_use,
+                m_des_use,
+                ax_b,
+                ax_h,
+                info.soil.pile_section_mm,
+                info.soil.pile_capacity_kN,
+                _df_fnd_eff,
+                info.materials.concrete_grade,
+                info.materials.main_rebar_grade,
+                pile_len,
+                Mx_design_kNm=mx_des_u,
+                My_design_kNm=my_des_u,
+                gamma_tb_kN_m3=20.0,
+                N_min_design_kN=(float(getattr(fem_r, 'N_min_kN', n_des_use)) if fem_r is not None else None),
+                H_design_kN=(float(getattr(fem_r, 'H_max_kN', 0.0) or 0.0) if fem_r is not None else 0.0),
+                Hx_design_kN=(float(getattr(fem_r, 'Hx_max_kN', 0.0) or 0.0) if fem_r is not None else 0.0),
+                Hy_design_kN=(float(getattr(fem_r, 'Hy_max_kN', 0.0) or 0.0) if fem_r is not None else 0.0),
+            ).to_dict()
+            d_f["col_neck_label"] = f"{ax_b}×{ax_h}"
+            d_f["load_source"] = "Tab 2 + M_FEM" if fem_r is not None else "Tab 2 + M/N"
+            d_f["prelim_ref"] = _format_prelim_fnd_label(info, f_id)
+            f_results.append(d_f)
+
+    results.foundation_results = f_results
+    reapply_saved_overrides(info, results, "foundation")
+    st.session_state.p4_fnd_sync_sig = cur_sig
+
+    # 6. Cầu thang bộ (nếu bật ở Tab 1)
+    sw = info.stairwell
+    if sw.enabled and info.stories:
+        s0 = max(0, min(int(sw.start_story_index), len(info.stories) - 1))
+        s1 = max(s0, min(int(sw.end_story_index), len(info.stories) - 1))
+        st_height = float(max(info.stories[i].height_m for i in range(s0, s1 + 1)))
+        bay_lx = float(info.grid.x_spans_m[sw.bay_ix])
+        bay_ly = float(info.grid.y_spans_m[sw.bay_iy])
+        raw_well = (bay_lx if sw.full_bay else float(sw.width_m)) if str(sw.span_direction).upper() == "Y" else (bay_ly if sw.full_bay else float(sw.length_m))
+        well_w = round(min(4.8, max(1.8, float(raw_well))), 2)
+        story_range_lbl = f"{info.stories[s0].name} → {info.stories[s1].name}"
+        sel_stype = str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U")
+        if sel_stype not in STAIR_TYPE_OPTIONS:
+            sel_stype = "2_ve_chu_U"
+        n_steps = int(sw.num_steps)
+        dcn_h = int(sw.landing_beam_h_mm)
+        res_st = design_staircase(
+            stair_id="THANG-1",
+            story_name=story_range_lbl,
+            story_height_m=st_height,
+            total_steps=n_steps,
+            step_tread_mm=float(sw.tread_mm),
+            flight_width_m=float(sw.flight_width_m),
+            landing_width_m=float(sw.landing_width_m),
+            stairwell_width_m=well_w,
+            waist_thickness_mm=int(sw.waist_mm),
+            concrete_grade=info.materials.concrete_grade,
+            slab_rebar_grade=info.materials.slab_rebar_grade,
+            main_rebar_grade=info.materials.main_rebar_grade,
+            stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
+            stair_type_code=sel_stype,
+            landing_beam_h_mm=dcn_h,
+            flight1_steps=int(getattr(sw, "flight1_steps", round(n_steps * 0.55))),
+            middle_flight_steps=int(getattr(sw, "middle_flight_steps", 3)),
+            gamma_n=float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0)),
+        )
+        d_st = res_st.to_dict()
+        d_st["landing_beam_h_mm"] = dcn_h
+        d_st["well_width_m"] = well_w
+        d_st["_stair_sync_sig"] = _compute_stairwell_sync_sig(sw)
+        d_st["bay_key"] = f"{sw.bay_ix}-{sw.bay_iy}"
+        d_st["span_direction"] = sw.span_direction
+        d_st["story_range"] = story_range_lbl
+        results.stair_results = [d_st]
+        reapply_saved_overrides(info, results, "stair")
+    else:
+        results.stair_results = []
+
+    # 7. Bán hầm / Tầng hầm BTCT (chỉ giữ tính cốt thép Tầng hầm ở Bước 4; bỏ Lanh tô, Bể ngầm, Thép hố thang, Dầm chuyển/Cột cấy)
+    bm_aux_list = []
+    if getattr(info, "basement", None) is not None and info.basement.enabled:
+        from core.design.basement_design import design_basement_system
+
+        bm_res = design_basement_system(
+            info,
+            full_res=full_res,
+            lt_report=st.session_state.get("_lt_cache_report"),
+        )
+        bm_aux_list.append(bm_res.to_dict())
+    results.aux_results = bm_aux_list
+
+    # Đánh dấu BOQ & cache xuất hồ sơ cần cập nhật lại theo kết quả mới
+    st.session_state.pop("boq_sync_sig", None)
+    st.session_state.pop("_p6_export_cache_sig", None)
+    st.session_state.pop("_p6_export_cache_bundle", None)
+
+    return {
+        "fem_recomputed": fem_recomputed,
+        "n_slabs": len(results.slab_results),
+        "n_beams": len(results.beam_results),
+        "n_cols": len(results.column_results),
+        "n_fnds": len(results.foundation_results),
+        "n_stairs": len(results.stair_results),
+    }
+
+
+def render() -> None:
+    info: ProjectInfo = st.session_state.project_info
+    geom: BuildingGeometry = st.session_state.geometry
+    results: ProjectResults = st.session_state.results
+    ver: int = st.session_state.get("project_version", 0)
+    info.ensure_story_layouts()
+
+    inject_workflow_css()
+    st.header("4. Thiết kế, Bố trí Cốt thép & Thuyết minh Toàn công trình")
+    render_input_auto_legend()
+    _p4_want_mode = str(getattr(info, "analysis_mode", "2D") or "2D").upper()
+    _p4_mode_lbl = (
+        f"🧊 Khung không gian 3D (Sàn cứng Diaphragm: {'BẬT' if getattr(info, 'rigid_diaphragm_3d', True) else 'TẮT'})"
+        if _p4_want_mode == "3D"
+        else "📐 Khung phẳng 2D (Từng trục khung X–Y)"
+    )
+    st.caption(f"Nguồn nội lực Bước 3 đang truyền vào Thiết kế Cốt thép & Móng: **{_p4_mode_lbl}**")
+
+    _p4_layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+    _p4_msig = _compute_sync_sig(info, _p4_layers)
+    _p4_ssig = _compute_structural_sig_p4(info, _p4_layers)
+    _p4_stair_ok = (not info.stairwell.enabled) or (
+        bool(results.stair_results)
+        and results.stair_results[0].get("_stair_sync_sig") in (None, _compute_stairwell_sync_sig(info.stairwell))
+    )
+    p4_is_done = (
+        bool(results.slab_results)
+        and bool(results.beam_results)
+        and bool(results.column_results)
+        and bool(results.foundation_results)
+        and _p4_stair_ok
+        and st.session_state.get("_p3_solved_sig") == _p4_ssig
+        and str(getattr(st.session_state.get("building_analysis"), "analysis_mode", "2D") or "2D").upper() == _p4_want_mode
+        and st.session_state.get("p4_slab_sync_sig") == _p4_msig
+        and st.session_state.get("p4_beam_sync_sig") == _p4_msig
+        and st.session_state.get("p4_col_sync_sig") == _p4_msig
+        and st.session_state.get("p4_fnd_sync_sig") == _p4_msig
+    )
+
+    failed_items = collect_failed_elements(info, results)
+    res_sig_p4 = compute_step4_results_sig(results)
+    fail_show_key = f"_p4_show_fail_panel_{ver}"
+    fail_dismiss_key = f"_p4_fail_dismissed_sig_{ver}"
+    fail_dismissed = bool(failed_items) and (st.session_state.get(fail_dismiss_key) == res_sig_p4)
+
+    bar_l, bar_r = st.columns([1.40, 1.05], gap="small")
+    with bar_l:
+        render_action_button_marker(p4_is_done)
+        if st.button(
+            (
+                "✅ Đã chạy đồng bộ toàn bộ Thiết kế Bước 4 (Đã khóa — tự mở khi dữ liệu thay đổi)"
+                if p4_is_done
+                else "🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4 (FEM → Sàn → Dầm → Cột → Móng → Thang)"
+            ),
+            type="primary",
+            disabled=p4_is_done,
+            width="stretch",
+            key=f"p4_run_all_sync_{ver}",
+        ):
+            with st.spinner("Đang chạy đồng bộ toàn bộ cấu kiện kết cấu công trình..."):
+                stat = _run_all_step4_design(info, geom, results, ver)
+            st.session_state.pop(fail_dismiss_key, None)
+            st.session_state[fail_show_key] = False
+            n_fail_now = len(collect_failed_elements(info, results))
+            fem_msg = "Đã tự cập nhật lại FEM Bước 3 • " if stat["fem_recomputed"] else ""
+            warn_tail = (
+                f" ⚠️ Phát hiện **{n_fail_now} cấu kiện KHÔNG ĐẠT** — bấm nút cảnh báo kế bên để xem nguyên nhân & nâng kích thước."
+                if n_fail_now > 0
+                else " ✅ Toàn bộ cấu kiện đều ĐẠT khả năng chịu tải!"
+            )
+            st.session_state["_p4_flash_msg"] = (
+                f"{fem_msg}Hoàn tất đồng bộ 100%: **{stat['n_slabs']} ô sàn** · **{stat['n_beams']} đoạn dầm** · "
+                f"**{stat['n_cols']} đoạn cột** · **{stat['n_fnds']} móng** · **{stat['n_stairs']} cầu thang**!{warn_tail}"
+            )
+            st.rerun()
+        _p4_msg = st.session_state.pop("_p4_flash_msg", None)
+        if _p4_msg:
+            st.success(_p4_msg)
+    with bar_r:
+        if failed_items and not fail_dismissed:
+            render_action_button_marker(False)
+            if st.button(
+                f"⚠️ Cảnh báo: {len(failed_items)} cấu kiện KHÔNG ĐẠT — Xem & Nâng kích thước",
+                type="primary",
+                width="stretch",
+                key=f"p4_open_fail_adv_btn_{ver}",
+            ):
+                st.session_state[fail_show_key] = not st.session_state.get(fail_show_key, False)
+                st.rerun()
+        elif failed_items and fail_dismissed:
+            render_action_button_marker(False)
+            if st.button(
+                f"🔴 Còn {len(failed_items)} cấu kiện KHÔNG ĐẠT (Đã ẩn) — Mở xem & Tăng tiết diện",
+                width="stretch",
+                key=f"p4_reopen_fail_adv_btn_{ver}",
+            ):
+                st.session_state.pop(fail_dismiss_key, None)
+                st.session_state[fail_show_key] = True
+                st.rerun()
+        elif p4_is_done and not failed_items:
+            render_action_button_marker(True)
+            st.button(
+                "✅ 100% Cấu kiện ĐẠT khả năng chịu lực (Đã khóa tăng tiết diện)",
+                disabled=True,
+                width="stretch",
+                key=f"p4_all_ok_locked_btn_{ver}",
+            )
+        done_cnt = sum(
+            [
+                1 if results.slab_results else 0,
+                1 if results.beam_results else 0,
+                1 if results.column_results else 0,
+                1 if results.foundation_results else 0,
+                1 if (results.stair_results or not info.stairwell.enabled) else 0,
+            ]
+        )
+        st.caption(
+            f"📌 Trạng thái Bước 4: **{done_cnt}/5 hạng mục chính** đã có kết quả "
+            f"(Sàn: {len(results.slab_results)} · Dầm: {len(results.beam_results)} · "
+            f"Cột: {len(results.column_results)} · Móng: {len(results.foundation_results)} · "
+            f"Thang: {len(results.stair_results)})."
+        )
+
+    render_step4_failure_advisor_panel(info, results, failed_items, res_sig_p4, ver)
+
+    if done_cnt > 0:
+        render_building_3d_expander(
+            info,
+            key_prefix=f"p4_status3d_{ver}",
+            results=results,
+            default_color_mode="status",
+            expanded=False,
+        )
+
+    tab_labels = [
+        "📐 Bản sàn BTCT",
+        "➖ Toàn bộ Dầm (DC + DD + DP)",
+        "▮ Toàn bộ Cột (2 phương)",
+        "🏗️ Móng, Thang & Cấu kiện phụ",
+    ]
+    active_tab = render_lazy_tab_bar(tab_labels, key=f"nhapho_p4_nav_{ver}")
+
+    if active_tab == tab_labels[0]:
+        _render_slab_design_tab()
+    elif active_tab == tab_labels[1]:
+        _render_beam_design_tab()
+    elif active_tab == tab_labels[2]:
+        _render_column_design_tab()
+    else:
+        _render_found_stair_aux_tab()
+
+    from ui.components.p4_optimization_panel import render_step4_optimization_and_special_checks
+    render_step4_optimization_and_special_checks(info, results, ver)
+
+    # Thanh Xác nhận đồng bộ Đỏ <-> Xanh cho Bước 4 -> Mở khóa Bước 5 (5. Bóc Khối Lượng BOQ/BBS)
+    _p4_wf_payload = {
+        "model_sig": _p4_msig,
+        "struct_sig": _p4_ssig,
+        "results_sig": res_sig_p4,
+        "n_failed": len(failed_items),
+    }
+    if p4_is_done:
+        def _on_p4_invalidated(_inv_list: list) -> None:
+            st.session_state.pop("boq_sync_sig", None)
+            st.session_state.pop("_p6_dl_done", None)
+
+        render_confirm_and_nav_bar(
+            node_id="step4",
+            current_payload=_p4_wf_payload,
+            confirm_label="Xác nhận Cốt thép & Đồng bộ sang BOQ",
+            next_label="Tiếp tục: 5. BOQ",
+            prev_label="◀ Quay lại: 3. Nội lực",
+            dirty_warning_text=(
+                "⚠️ <b>Kết quả thiết kế thép/móng hoặc tiết diện vừa thay đổi!</b> "
+                "Vui lòng nhấn lại nút <b>«Xác nhận Cốt thép & Đồng bộ sang BOQ»</b> "
+                "để đồng bộ trước khi sang Bước 5."
+            ),
+            on_confirm=None,
+            on_invalidate_downstream=_on_p4_invalidated,
+        )
+    else:
+        from ui.workflow_ui import apply_workflow_navigation
+
+        _st4_status = evaluate_node_status("step4", _p4_wf_payload)
+        st.markdown("---")
+        if _st4_status == "dirty" or done_cnt > 0:
+            st.markdown(
+                '<div class="ng-dirty-banner">'
+                "⚠️ <b>Thiết kế Bước 4 chưa đủ 5/5 hạng mục hoặc mô hình Bước 1–3 vừa thay đổi!</b> "
+                "Nhấn nút <b>«Chạy đồng bộ Cốt thép & Xác nhận sang BOQ»</b> bên dưới để hoàn tất và mở khóa Bước 5."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        _c4_prev, _c4_conf, _c4_next = st.columns([1.0, 1.35, 1.0], gap="small")
+        with _c4_prev:
+            st.button(
+                "◀ Quay lại: 3. Nội lực",
+                key="nav_prev_step4_incomplete",
+                width="stretch",
+                on_click=apply_workflow_navigation,
+                args=("step3",),
+            )
+        with _c4_conf:
+            st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
+            if st.button(
+                "● Chạy đồng bộ Cốt thép & Xác nhận sang BOQ",
+                key="confirm_run_btn_step4",
+                width="stretch",
+            ):
+                with st.spinner("Đang chạy đồng bộ toàn bộ Thiết kế Bước 4..."):
+                    _run_all_step4_design(info, geom, results, ver)
+                _new_res_sig = compute_step4_results_sig(results)
+                _new_failed = collect_failed_elements(info, results)
+                commit_node(
+                    "step4",
+                    {
+                        "model_sig": _compute_sync_sig(info, _p4_layers),
+                        "struct_sig": _compute_structural_sig_p4(info, _p4_layers),
+                        "results_sig": _new_res_sig,
+                        "n_failed": len(_new_failed),
+                    },
+                    invalidate_downstream=True,
+                )
+                st.session_state["_p4_flash_msg"] = (
+                    "✅ Đã chạy xong và xác nhận đồng bộ Bước 4 — Bước **5. BOQ** đã mở khóa!"
+                )
+                try:
+                    st.rerun(scope="app")
+                except TypeError:
+                    st.rerun()
+        with _c4_next:
+            st.markdown('<span class="ng-btn-red-locked" style="display:none"></span>', unsafe_allow_html=True)
+            st.button(
+                "🔒 Tiếp tục: 5. BOQ",
+                key="nav_next_step4_locked",
+                disabled=True,
+                width="stretch",
+            )
+
+================================================================================
+FILE: ui/components/p4_column_tab.py (447 dong)
+================================================================================
+L1: """Giao diện tab thiết kế cốt thép Cột khung & hướng dẫn hệ số uốn dọc (Bước 4)."""
+L2: 
+L3: from core.design.section_upsizer import apply_section_upsize_plan, suggest_failed_columns_upsize_plan
+L4: """Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
+L5: 
+L6: import inspect
+L7: from typing import Dict, List
+L8: 
+L9: import pandas as pd
+L10: import streamlit as st
+L11: 
+L12: from core.analysis.load_transfer import compute_all_column_base_loads
+L13: from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574, plot_column_nm_interaction_2d
+L14: from core.design.slab_design import design_slab_panel
+L15: from core.loads.dead_live_load import get_default_finishing_layers
+L16: from models.project_model import ProjectInfo
+L17: from models.result_model import ProjectResults
+L18: from ui.components.metric_cards import render_design_status_cards
+L19: from ui.components.rebar_override_panel import render_column_override_panel
+L20: from ui.ui_helpers import render_action_button_marker, render_zone_header
+L21: from utils.calc_notes import build_column_calc_memo
+L22: from utils.plotting import plot_column_section
+L23: from ui.components.rebar_drawings_2d import plot_column_elevation_2d
+L24: from utils.validators import validate_column_detailing
+L25: 
+L26: _fragment = getattr(st, "fragment", lambda fn: fn)
+L27: _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
+L28: _SLAB_DESIGN_PARAMS = set(inspect.signature(design_slab_panel).parameters.keys())
+L29: 
+L30: from ui.components.p4_design_helpers import _check_step3_sync_warnings, _compute_sync_sig
+L33: def _render_column_psi_guide(selected_psi: float) -> None:
+L72: def _render_column_design_tab() -> None:
+
+================================================================================
+FILE: ui/components/p4_design_helpers.py (825 dong)
+================================================================================
+"""Các hàm lõi đồng bộ chữ ký, tự sinh ô sàn, tính cột 2 phương, Cổ móng và Đà kiềng cho Bước 4."""
+
+from models.project_model import get_story_slab_level_name
+"""Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
+
+import hashlib
+import inspect
+import json
+from dataclasses import asdict
+from typing import Any, Dict, List, Tuple
+
+import streamlit as st
+
+from config.load_standards import IMPORTANCE_FACTORS
+from core.analysis.load_transfer import build_bay_subpanels
+from core.design.beam_design import design_beam
+from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574
+from core.design.column_design import design_column, design_column_biaxial
+from core.design.slab_design import design_slab_panel
+from core.loads.dead_live_load import resolve_finishing_layers_for_preset
+from models.geometry_model import SlabPanel
+from models.project_model import (
+    ProjectInfo,
+    make_beam_full_id,
+    make_column_axis_id,
+    make_column_full_id,
+    make_slab_panel_id,
+)
+
+_fragment = getattr(st, "fragment", lambda fn: fn)
+_PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
+_SLAB_DESIGN_PARAMS = set(inspect.signature(design_slab_panel).parameters.keys())
+
+
+def _compute_sync_sig(info: ProjectInfo, layers: List[Any]) -> str:
+    """Tạo chữ ký MD5 cho mô hình Tab 1 + cấu hình tải trọng Tab 2 để phát hiện kết quả cũ (stale)."""
+    info_dict = info.to_dict()
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
+    layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
+    payload = json.dumps(
+        {"project": info_dict, "layers": layer_payload},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.md5(payload.encode("utf-8")).hexdigest()
+
+
+def _check_step3_sync_warnings(info: ProjectInfo, full_res: Any) -> List[str]:
+    """Kiểm tra xem kết quả FEM Bước 3 có đang khớp 1-1 tiết diện & số cấu kiện với Tab 1 hiện tại hay không."""
+    if full_res is None:
+        return []
+    warns: List[str] = []
+
+    expected_beams: Dict[str, Tuple[int, int]] = {}
+    for s_idx, story in enumerate(info.stories):
+        for bm in story.beams:
+            if bm.active:
+                expected_beams[make_beam_full_id(bm.label, s_idx)] = (int(bm.b_mm), int(bm.h_mm))
+    actual_beams = {b.member_id: (int(b.b_mm), int(b.h_mm)) for b in full_res.all_beam_envelopes}
+    if expected_beams != actual_beams:
+        warns.append(
+            f"Hệ dầm Tab 1 ({len(expected_beams)} dầm) khác với kết quả FEM Bước 3 ({len(actual_beams)} dầm hoặc đã đổi tiết diện b×h)."
+        )
+
+    expected_cols: Dict[str, Tuple[int, int]] = {}
+    for s_idx, story in enumerate(info.stories):
+        for xl in info.grid.x_labels:
+            for yl in info.grid.y_labels:
+                ax = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
+                    continue
+                expected_cols[make_column_full_id(xl, yl, s_idx)] = info.get_oriented_column_section_mm(story, ax, story_index=s_idx)
+    actual_cols = {c.member_id: (int(c.b_mm), int(c.h_mm)) for c in full_res.all_column_envelopes}
+    if expected_cols != actual_cols:
+        warns.append(
+            f"Tiết diện/số lượng cột Tab 1 ({len(expected_cols)} đoạn) khác với kết quả FEM Bước 3 ({len(actual_cols)} đoạn)."
+        )
+    return warns
+
+
+def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], Dict[Tuple[str, str], Tuple[int, str, float]]]:
+    """
+    Sinh danh sách ô sàn & ban công đồng bộ 100% với Tab 1 & Tab 2:
+    - Tự bỏ qua ô Trống và ô Cầu thang chiếm trọn ô (cầu thang tính riêng ở mục Cầu thang bộ).
+    - Tự áp dụng công năng riêng (SlabLoadConfig.usage_code) và chiều dày riêng từng ô/ban công.
+    - Trả kèm bảng ánh xạ (story_name, panel_id) -> (story_index, bay_key, eff_area_m2).
+    """
+    slabs: List[SlabPanel] = []
+    key_map: Dict[Tuple[str, str], Tuple[int, str, float]] = {}
+    nx, ny = len(info.grid.x_spans_m), len(info.grid.y_spans_m)
+    pre_hs = int(info.preliminary.slab_h_mm)
+
+    for s_idx, story in enumerate(info.stories):
+        slab_lvl_name = get_story_slab_level_name(info.stories, s_idx)
+        main_cnt = 0
+        roof_cnt = 0
+        for ix, lx in enumerate(info.grid.x_spans_m):
+            for iy, ly in enumerate(info.grid.y_spans_m):
+                mode = info.get_bay_mode(story, ix, iy)
+                sw_geom = info.analyze_bay_stairwell_geometry(s_idx, ix, iy)
+                _gt_op_a = sum(
+                    max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0))
+                    for op in (getattr(story, "slab_openings", None) or [])
+                    if isinstance(op, dict) and str(op.get("bay_key", "")) == f"{ix}-{iy}"
+                )
+                rem_area = max(0.0, float(sw_geom["net_area_m2"]) - _gt_op_a)
+                if sw_geom["is_full_opening"] or rem_area <= 1e-6:
+                    continue
+
+                if mode == "Sân thượng":
+                    roof_cnt += 1
+                    base_panel_id = make_slab_panel_id(mode, roof_cnt)
+                else:
+                    main_cnt += 1
+                    base_panel_id = make_slab_panel_id(mode, main_cnt)
+
+                is_x_edge = (ix == 0) or (ix == nx - 1)
+                is_y_edge = (iy == 0) or (iy == ny - 1)
+                if nx == 1 and ny == 1:
+                    edge = "4_ngam"
+                elif is_x_edge and is_y_edge:
+                    edge = "2_ngam_ke"
+                elif is_x_edge or is_y_edge:
+                    edge = "3_ngam_1_khop"
+                else:
+                    edge = "4_ngam"
+
+                # Đồng bộ điều kiện biên thực tế theo số cạnh dầm đỡ hợp lệ (tự chuyển Sàn công-xôn khi chỉ có 1 cạnh đỡ)
+                from core.geometry.topology_validator import validate_story_topology as _val_st_topo
+
+                _sr_topo = _val_st_topo(info, s_idx)
+                _sl_topo = _sr_topo.slab_roles.get(f"{ix}-{iy}")
+                if _sl_topo is not None and _sl_topo.edge_condition_override:
+                    edge = _sl_topo.edge_condition_override
+
+                # Khi ô sàn có lỗ mở cầu thang bán phần: hạ 1 bậc liên kết biên (do có cạnh tự do mép lỗ)
+                if sw_geom["sw_rect"] is not None:
+                    if edge == "4_ngam":
+                        edge = "3_ngam_1_khop"
+                    elif edge == "3_ngam_1_khop":
+                        edge = "2_ngam_ke"
+
+                bay_key = f"{ix}-{iy}"
+                bay_cfg = info.get_bay_load_config(story, bay_key)
+                eff_usage = bay_cfg.usage_code if bay_cfg.usage_code else ("I1_SAN_THUONG" if mode == "Sân thượng" else story.usage)
+                subpanels = build_bay_subpanels(info, story, ix, iy)
+                if len(subpanels) <= 1:
+                    des_lx = round(float(sw_geom["design_lx_m"]), 2)
+                    des_ly = round(float(sw_geom["design_ly_m"]), 2)
+                    slabs.append(
+                        SlabPanel(
+                            id=base_panel_id,
+                            story_name=slab_lvl_name,
+                            lx_m=des_lx,
+                            ly_m=des_ly,
+                            thickness_mm=info.get_bay_thickness_mm(story, ix, iy),
+                            usage=eff_usage,
+                            edge_condition=edge,
+                        )
+                    )
+                    key_map[(slab_lvl_name, base_panel_id)] = (s_idx, bay_key, rem_area)
+                else:
+                    area_scale = rem_area / max(lx * ly, 1e-6)
+                    for sp_i, sp in enumerate(subpanels, start=1):
+                        sub_id = f"{base_panel_id}-{sp_i}"
+                        slabs.append(
+                            SlabPanel(
+                                id=sub_id,
+                                story_name=slab_lvl_name,
+                                lx_m=round(float(sp["lx_m"]), 2),
+                                ly_m=round(float(sp["ly_m"]), 2),
+                                thickness_mm=info.get_bay_thickness_mm(story, ix, iy),
+                                usage=eff_usage,
+                                edge_condition=edge,
+                            )
+                        )
+                        key_map[(slab_lvl_name, sub_id)] = (s_idx, bay_key, max(float(sp["area_m2"]) * area_scale, 1e-6))
+
+        if story.front_cantilever_m > 0:
+            fc_h = int(getattr(story, "front_cantilever_h_mm", pre_hs))
+            bc_cfg = info.get_bay_load_config(story, "BC-FRONT")
+            bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+            fc_len = round(float(story.front_cantilever_m), 2)
+            slabs.append(
+                SlabPanel(
+                    id="BC-Truoc",
+                    story_name=slab_lvl_name,
+                    lx_m=fc_len,
+                    ly_m=info.grid.total_width_m,
+                    thickness_mm=fc_h,
+                    usage=bc_usage,
+                    edge_condition="cong_xon",
+                )
+            )
+            key_map[(slab_lvl_name, "BC-Truoc")] = (s_idx, "BC-FRONT", max(fc_len * info.grid.total_width_m, 1e-6))
+
+        if story.rear_cantilever_m > 0:
+            rc_h = int(getattr(story, "rear_cantilever_h_mm", pre_hs))
+            bc_cfg = info.get_bay_load_config(story, "BC-REAR")
+            bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+            rc_len = round(float(story.rear_cantilever_m), 2)
+            slabs.append(
+                SlabPanel(
+                    id="BC-Sau",
+                    story_name=slab_lvl_name,
+                    lx_m=rc_len,
+                    ly_m=info.grid.total_width_m,
+                    thickness_mm=rc_h,
+                    usage=bc_usage,
+                    edge_condition="cong_xon",
+                )
+            )
+            key_map[(slab_lvl_name, "BC-Sau")] = (s_idx, "BC-REAR", max(rc_len * info.grid.total_width_m, 1e-6))
+
+        for _side_attr, _h_attr, _bc_key, _bc_id in (
+            ("left_cantilever_m", "left_cantilever_h_mm", "BC-LEFT", "BC-Trai"),
+            ("right_cantilever_m", "right_cantilever_h_mm", "BC-RIGHT", "BC-Phai"),
+        ):
+            _sc_len = round(float(getattr(story, _side_attr, 0.0) or 0.0), 2)
+            if _sc_len > 0.01:
+                _sc_h = int(getattr(story, _h_attr, pre_hs) or pre_hs)
+                _bc_cfg = info.get_bay_load_config(story, _bc_key)
+                _bc_u = _bc_cfg.usage_code if _bc_cfg.usage_code else "A1_BAN_CONG"
+                slabs.append(
+                    SlabPanel(
+                        id=_bc_id,
+                        story_name=slab_lvl_name,
+                        lx_m=_sc_len,
+                        ly_m=info.grid.total_length_m,
+                        thickness_mm=_sc_h,
+                        usage=_bc_u,
+                        edge_condition="cong_xon",
+                    )
+                )
+                key_map[(slab_lvl_name, _bc_id)] = (s_idx, _bc_key, max(_sc_len * info.grid.total_length_m, 1e-6))
+
+    return slabs, key_map
+
+
+def _autogenerate_slabs_from_grid(info: ProjectInfo) -> List[SlabPanel]:
+    """Tự động sinh danh sách ô sàn & ban công đồng bộ 100% từ Tab 1 & Tab 2."""
+    slabs, _ = _autogenerate_slabs_with_keys(info)
+    return slabs
+
+
+def _calc_beam_balcony_torsion_kNm(info: ProjectInfo, b_env: Any, layers: List[Any], railing_line_load_kN_m: float | None = None) -> Tuple[float, str]:
+    """Tính mô-men xoắn T_max (kNm) tác dụng lên dầm biên trục trước/sau đỡ ban công công-xôn."""
+    from core.loads.dead_live_load import calc_slab_loads
+
+    ax_lbl = str(getattr(b_env, "axis_label", "") or "")
+    y_first = f"Trục {info.grid.y_labels[0]}" if info.grid.y_labels else ""
+    y_last = f"Trục {info.grid.y_labels[-1]}" if info.grid.y_labels else ""
+    x_first = f"Trục {info.grid.x_labels[0]}" if info.grid.x_labels else ""
+    x_last = f"Trục {info.grid.x_labels[-1]}" if info.grid.x_labels else ""
+    if ax_lbl not in (y_first, y_last, x_first, x_last):
+        return 0.0, ""
+
+    story = next((st_c for st_c in info.stories if st_c.name == b_env.story_name), None)
+    if story is None:
+        return 0.0, ""
+
+    is_x_side = ax_lbl in (x_first, x_last)
+    if not is_x_side:
+        is_front = ax_lbl == y_first
+        bc_len = float(story.front_cantilever_m if is_front else story.rear_cantilever_m)
+        bc_key = "BC-FRONT" if is_front else "BC-REAR"
+        bc_h = int(getattr(story, "front_cantilever_h_mm" if is_front else "rear_cantilever_h_mm", info.preliminary.slab_h_mm))
+        side_vi = "trước" if is_front else "sau"
+    else:
+        is_left = ax_lbl == x_first
+        bc_len = float(getattr(story, "left_cantilever_m" if is_left else "right_cantilever_m", 0.0) or 0.0)
+        bc_key = "BC-LEFT" if is_left else "BC-RIGHT"
+        bc_h = int(getattr(story, "left_cantilever_h_mm" if is_left else "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
+        side_vi = "hông trái" if is_left else "hông phải"
+    if bc_len <= 0.05:
+        return 0.0, ""
+    bc_cfg = info.get_bay_load_config(story, bc_key)
+    bc_fin = resolve_finishing_layers_for_preset(bc_cfg.finishing_preset, info.finishing_presets, layers)
+    bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+    qk_ov = bc_cfg.qk_override_kN_m2 if bc_cfg.qk_override_kN_m2 >= 0.0 else None
+    sl_bc = calc_slab_loads(
+        bc_h,
+        bc_usage,
+        bc_fin,
+        partition_load_kN_m2=bc_cfg.partition_equiv_kN_m2,
+        extra_dead_kN_m2=bc_cfg.extra_dead_kN_m2,
+        qk_override_kN_m2=qk_ov,
+    )
+    gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+    rail_k = 0.0 if railing_line_load_kN_m is None else max(0.0, float(railing_line_load_kN_m))
+    rail_d = max(0.0, rail_k) * 1.1
+    m_cant_m = (sl_bc["total_design_kN_m2"] * (bc_len ** 2) / 2.0 + rail_d * bc_len) * gamma_n
+
+    # Kiểm tra ô kề phía trong có bản sàn liên tục cân bằng hay để Trống (thông tầng)
+    if not is_x_side:
+        adj_iy = 0 if ax_lbl == y_first else max(0, len(info.grid.y_spans_m) - 1)
+        has_inner_slab = any(info.get_bay_mode(story, ix, adj_iy) != "Trống" for ix in range(len(info.grid.x_spans_m)))
+    else:
+        adj_ix = 0 if ax_lbl == x_first else max(0, len(info.grid.x_spans_m) - 1)
+        has_inner_slab = any(info.get_bay_mode(story, adj_ix, iy) != "Trống" for iy in range(len(info.grid.y_spans_m)))
+    k_compat = 0.5 if has_inner_slab else 1.0
+    T_max = round(k_compat * m_cant_m * float(b_env.span_m) / 2.0, 2)
+    ctx = (
+        f"Ban công {side_vi} L={bc_len:.2f}m "
+        + ("(xoắn tương thích k=0.5 do sàn trong liên tục)" if has_inner_slab else "(xoắn cân bằng 100%, ô kề trống)")
+    )
+    return T_max, ctx
+
+
+def _extract_fnd_biaxial_moments(
+    fem_r: Any, n_des_use: float, m_ratio: float
+) -> Tuple[float, float, float, float, float]:
+    """Trả về (m_eq_des, mx_des, my_des, mx_std, my_std) đồng bộ 2 phương từ gối FEM Bước 3."""
+    if fem_r is not None:
+        mx_d = abs(float(getattr(fem_r, "Mx_max_kNm", 0.0) or 0.0))
+        my_d = abs(float(getattr(fem_r, "My_max_kNm", 0.0) or 0.0))
+        if mx_d <= 1e-6 and my_d <= 1e-6:
+            mx_d = abs(float(getattr(fem_r, "M_max_kNm", 0.0) or 0.0))
+        if mx_d <= 1e-6 and my_d <= 1e-6:
+            mx_d = n_des_use * m_ratio
+        mx_s = abs(float(getattr(fem_r, "Mx_std_kNm", 0.0) or 0.0)) or (mx_d / 1.15)
+        my_s = abs(float(getattr(fem_r, "My_std_kNm", 0.0) or 0.0)) or (my_d / 1.15)
+        m_eq = round((mx_d ** 2 + my_d ** 2) ** 0.5 if (mx_d > 0 and my_d > 0) else max(mx_d, my_d), 1)
+        return m_eq, round(mx_d, 1), round(my_d, 1), round(mx_s, 1), round(my_s, 1)
+    mx_d = round(n_des_use * m_ratio, 1)
+    return mx_d, mx_d, 0.0, round(mx_d / 1.15, 1), 0.0
+
+
+def _format_prelim_fnd_label(info: ProjectInfo, f_id: str) -> str:
+    """Định dạng kích thước móng sơ bộ người dùng đã chọn ở Tab 1.6 để đối chiếu trực tiếp tại Tab 4."""
+    saved = info.foundation_prelim_dims.get(f_id)
+    if not saved or len(saved) < 2:
+        return "Chưa chốt Tab 1.6"
+    b_val, h_val = int(saved[0]), int(saved[1])
+    if info.soil.foundation_type == "Móng cọc ép":
+        return f"{b_val} cọc • H={h_val} mm"
+    if info.soil.foundation_type == "Móng băng":
+        return f"B={b_val} × H={h_val} mm"
+    return f"{b_val} × {h_val} mm"
+
+
+def _design_column_two_directions_uniaxial(
+    c_env: Any,
+    info: ProjectInfo,
+    psi_val: float,
+) -> Dict[str, Any]:
+    """
+    Kiểm tra cốt thép cột độc lập trên CẢ 2 phương uốn (X theo cạnh h, Y theo cạnh b)
+    và chọn phương khống chế bất lợi hơn, vẫn giữ nguyên tiết diện chuẩn (b_mm, h_mm) của Tab 1.
+    """
+    mx = float(getattr(c_env, "Mx_max_kNm", 0.0) or c_env.M_max_kNm)
+    my = float(getattr(c_env, "My_max_kNm", 0.0))
+    n_corr_x = float(getattr(c_env, "N_corr_Mx_kN", 0.0) or c_env.N_corr_Mmax_kN)
+    n_corr_y = float(getattr(c_env, "N_corr_My_kN", 0.0) or c_env.N_max_kN)
+
+    pairs_x = [
+        (c_env.N_max_kN, min(c_env.M_corr_Nmax_kNm, mx) if mx > 0 else c_env.M_corr_Nmax_kNm),
+        (n_corr_x, mx),
+    ]
+    res_x = design_column(
+        col_id=c_env.member_id,
+        story_name=c_env.story_name,
+        height_m=c_env.height_m,
+        b_mm=c_env.b_mm,
+        h_mm=c_env.h_mm,
+        pairs_N_M=pairs_x,
+        concrete_grade=info.materials.concrete_grade,
+        main_rebar_grade=info.materials.main_rebar_grade,
+        psi_length_factor=psi_val,
+    ).to_dict()
+
+    gov_dir = "Phương X (uốn theo h)"
+    chosen = res_x
+
+    if my > 1e-3:
+        pairs_y = [
+            (c_env.N_max_kN, min(c_env.M_corr_Nmax_kNm, my)),
+            (n_corr_y, my),
+        ]
+        res_y = design_column(
+            col_id=c_env.member_id,
+            story_name=c_env.story_name,
+            height_m=c_env.height_m,
+            b_mm=c_env.h_mm,
+            h_mm=c_env.b_mm,
+            pairs_N_M=pairs_y,
+            concrete_grade=info.materials.concrete_grade,
+            main_rebar_grade=info.materials.main_rebar_grade,
+            psi_length_factor=psi_val,
+        ).to_dict()
+
+        y_is_worse = (
+            res_y["As_total_req_mm2"] > res_x["As_total_req_mm2"] + 1e-3
+            or (res_y["overall_status"] != "ĐẠT" and res_x["overall_status"] == "ĐẠT")
+        )
+        if y_is_worse:
+            chosen = res_y
+            chosen["b_mm"] = int(c_env.b_mm)
+            chosen["h_mm"] = int(c_env.h_mm)
+            gov_dir = "Phương Y (uốn theo b)"
+
+    chosen["axis_label"] = c_env.axis_label
+    chosen["governing_dir"] = gov_dir
+    chosen["Mx_max_kNm"] = round(mx, 2)
+    chosen["My_max_kNm"] = round(my, 2)
+    chosen["N_lt_kN"] = round(float(getattr(c_env, "N_lt_kN", 0.0)), 2)
+    return chosen
+
+
+def _design_column_two_directions(c_env: Any, info: ProjectInfo, psi_val: float) -> Dict[str, Any]:
+    """Thiết kế cột xét đủ 2 phương phẳng X, Y và kiểm tra nén lệch tâm xiên đồng thời (N, Mx, My)."""
+    d_uni = _design_column_two_directions_uniaxial(c_env, info, psi_val)
+    n_max = float(getattr(c_env, "N_max_kN", d_uni.get("N_design_kN", 0.0)) or 0.0)
+    mx_max = abs(float(getattr(c_env, "Mx_max_kNm", 0.0) or 0.0))
+    my_max = abs(float(getattr(c_env, "My_max_kNm", 0.0) or 0.0))
+
+    triplets: List[Tuple[float, float, float]] = []
+    px = getattr(c_env, "pairs_N_Mx", None) or getattr(c_env, "pairs_x", None) or []
+    py = getattr(c_env, "pairs_N_My", None) or getattr(c_env, "pairs_y", None) or []
+    if px and py:
+        triplets.append((max(float(px[0][0]), float(py[0][0])), abs(float(px[0][1])), abs(float(py[0][1]))))
+        mx_env = max((abs(float(m)) for _, m in px), default=mx_max)
+        my_env = max((abs(float(m)) for _, m in py), default=my_max)
+        n_at_mx = max(px, key=lambda t: abs(float(t[1])))[0]
+        n_at_my = max(py, key=lambda t: abs(float(t[1])))[0]
+        triplets.append((float(n_at_mx), mx_env, 0.7 * my_env))
+        triplets.append((float(n_at_my), 0.7 * mx_env, my_env))
+    elif mx_max > 1e-3 and my_max > 1e-3:
+        n_cx = float(getattr(c_env, "N_corr_Mx_kN", 0.0) or n_max)
+        n_cy = float(getattr(c_env, "N_corr_My_kN", 0.0) or n_max)
+        triplets.extend(
+            [
+                (n_max, mx_max, 0.7 * my_max),
+                (n_max, 0.7 * mx_max, my_max),
+                (n_cx, mx_max, 0.7 * my_max),
+                (n_cy, 0.7 * mx_max, my_max),
+            ]
+        )
+    n_min_env = float(getattr(c_env, "N_min_kN", 0.0) or 0.0)
+    m_c_nmin = abs(float(getattr(c_env, "M_corr_Nmin_kNm", 0.0) or 0.0))
+    if n_min_env < n_max - 1e-3 and (mx_max > 1e-3 or my_max > 1e-3 or m_c_nmin > 1e-3):
+        mx_at_nmin = min(mx_max, max(m_c_nmin, 0.7 * mx_max)) if mx_max > 1e-3 else 0.0
+        my_at_nmin = min(my_max, max(m_c_nmin, 0.7 * my_max)) if my_max > 1e-3 else 0.0
+        n_min_use = n_min_env if n_min_env < -1e-3 else max(1.0, n_min_env)
+        triplets.append((n_min_use, mx_at_nmin, 0.7 * my_max))
+        triplets.append((n_min_use, 0.7 * mx_max, my_at_nmin))
+
+    if triplets and any(mx > 1e-3 and my > 1e-3 for _, mx, my in triplets):
+        b_mm = int(d_uni.get("b_mm", 200))
+        h_mm = int(d_uni.get("h_mm", 200))
+        biax = design_column_biaxial(
+            col_id=str(d_uni.get("col_id", "")),
+            story_name=str(d_uni.get("story_name", "")),
+            height_m=float(d_uni.get("height_m", 3.4)),
+            b_mm=b_mm,
+            h_mm=h_mm,
+            triplets_N_Mx_My=triplets,
+            concrete_grade=info.materials.concrete_grade,
+            main_rebar_grade=info.materials.main_rebar_grade,
+            psi_length_factor=psi_val,
+        )
+        uni_fail = "KHÔNG ĐẠT" in str(d_uni.get("overall_status", ""))
+        biax_fail = "KHÔNG ĐẠT" in biax.overall_status
+        if (biax_fail and not uni_fail) or (biax.As_total_req_mm2 > float(d_uni.get("As_total_req_mm2", 0.0)) + 1e-6):
+            for k in (
+                "N_design_kN", "M_design_kNm", "slenderness_lambda", "eta_factor",
+                "eccentricity_case", "As_total_calc_mm2", "As_total_req_mm2",
+                "rebar_count", "rebar_diam_mm", "rebar_label", "As_total_prov_mm2",
+                "mu_total_pct", "stirrup_label", "overall_status", "note",
+            ):
+                d_uni[k] = getattr(biax, k)
+            d_uni["governing_dir"] = "Xiên 2P (X+Y)"
+        d_uni["biaxial_checked"] = True
+    d_uni["psi_length_factor"] = psi_val
+
+    # Hậu kiểm Bresler 2 phương đồng bộ 100% với bộ cảnh báo:
+    # Nếu tiết diện hiện tại chỉ thiếu thép nhẹ -> tự nâng 1-2 bậc đường kính (giữ μ <= 3.5%) thay vì ép tăng bê tông vô lý.
+    if "KHÔNG ĐẠT" not in str(d_uni.get("overall_status", "")):
+        from core.design.column_design import get_rebar_area_mm2
+
+        b_chk = int(d_uni.get("b_mm", 200) or 200)
+        h_chk = int(d_uni.get("h_mm", 300) or 300)
+        chk_rec = dict(d_uni)
+        chk_rec.setdefault("Mx_max_kNm", mx_max)
+        chk_rec.setdefault("My_max_kNm", my_max)
+        bx_now = check_column_biaxial_tcvn5574(chk_rec, info.materials.concrete_grade, info.materials.main_rebar_grade)
+
+        if not bool(bx_now.get("ok", True)):
+            valid_counts = [4, 6] if max(b_chk, h_chk) <= 350 else [4, 6, 8]
+            diams = [14, 16, 18, 20, 22, 25]
+            cur_as = float(d_uni.get("As_total_prov_mm2", 0.0) or 0.0)
+            cands = []
+            for nb in valid_counts:
+                for db in diams:
+                    ar = float(get_rebar_area_mm2(db, nb))
+                    mu_c = (ar / max(b_chk * h_chk, 1.0)) * 100.0
+                    if ar > cur_as + 1e-3 and mu_c <= 3.5 + 1e-6:
+                        cands.append((ar, nb, db, mu_c))
+            cands.sort(key=lambda x: (x[0], x[1]))
+
+            found_rebar = None
+            for ar, nb, db, mu_c in cands:
+                trial = dict(chk_rec)
+                trial["rebar_count"] = nb
+                trial["rebar_diam_mm"] = db
+                bx_tr = check_column_biaxial_tcvn5574(trial, info.materials.concrete_grade, info.materials.main_rebar_grade)
+                if bool(bx_tr.get("ok", False)):
+                    found_rebar = (ar, nb, db, mu_c, bx_tr)
+                    break
+
+            if found_rebar is not None:
+                ar, nb, db, mu_c, bx_tr = found_rebar
+                d_stir = 8 if db >= 18 else 6
+                s_mid = min(200, int(15 * db))
+                d_uni["rebar_count"] = nb
+                d_uni["rebar_diam_mm"] = db
+                d_uni["rebar_label"] = f"{nb}Ø{db}"
+                d_uni["As_total_prov_mm2"] = round(ar, 1)
+                d_uni["mu_total_pct"] = round(mu_c, 2)
+                d_uni["stirrup_label"] = f"Ø{d_stir}a100/{s_mid}"
+                d_uni["overall_status"] = "ĐẠT"
+                extra_n = f"Nâng thép đạt lệch tâm xiên 2P (D/C={bx_tr['dc_bresler']:.2f})"
+                d_uni["note"] = f"{d_uni.get('note', '')}; {extra_n}".strip("; ")
+            else:
+                d_uni["overall_status"] = "KHÔNG ĐẠT"
+                extra_n = f"Không đạt nén lệch tâm xiên 2P (D/C={bx_now['dc_bresler']:.2f} > 1.00 ở μ ≤ 3.5%) — cần tăng tiết diện cột"
+                d_uni["note"] = f"{d_uni.get('note', '')}; {extra_n}".strip("; ")
+
+    # Kiểm tra hiệu ứng Cột ngắn (Short Column) tại các cột biên ôm dầm chiếu nghỉ ô Cầu thang
+    _sc_axes, _sc_stories = _get_stair_short_column_axes(info)
+    _ax_cur = str(d_uni.get("axis_label", "") or "")
+    _st_cur = str(d_uni.get("story_name", "") or "")
+    if _ax_cur in _sc_axes and _st_cur in _sc_stories:
+        _h_st_m = max(2.2, float(d_uni.get("height_m", 3.4) or 3.4))
+        _h_short_mm = 0.5 * _h_st_m * 1000.0
+        _b_sc = int(d_uni.get("b_mm", 200) or 200)
+        _h_sc = int(d_uni.get("h_mm", 300) or 300)
+        _slend_short = _h_short_mm / max(float(max(_b_sc, _h_sc)), 100.0)
+        _v_env = max(
+            abs(float(getattr(c_env, "V_max_kN", 0.0) or 0.0)),
+            abs(float(getattr(c_env, "Vx_max_kN", 0.0) or 0.0)),
+            abs(float(getattr(c_env, "Vy_max_kN", 0.0) or 0.0)),
+        )
+        # Hệ số khuếch đại lực cắt cột ngắn k_V = 1.50 (do dầm chiếu nghỉ chia đôi nhịp cột làm tăng độ cứng cắt)
+        _v_short_des = round(1.50 * _v_env, 2)
+        from config.materials import get_concrete as _get_conc_sc, get_rebar as _get_reb_sc
+        from config.rebar_catalog import REBAR_CATALOG as _RC_SC
+        from core.design.beam_design import _calc_beam_shear_qu_kN as _calc_sc_qu_kN
+
+        _conc_sc = _get_conc_sc(info.materials.concrete_grade)
+        _rstir_sc = _get_reb_sc(info.materials.stirrup_rebar_grade)
+        _b_sh = min(_b_sc, _h_sc)
+        _h_sh = max(_b_sc, _h_sc)
+        _h0_sc = max(120.0, float(_h_sh) - 40.0)
+        _q_crush_sc = round(0.30 * _conc_sc.Rb * float(_b_sh) * _h0_sc / 1000.0, 1)
+        _d_init_sc = 10 if (_v_short_des > 0.65 * _q_crush_sc or int(d_uni.get("rebar_diam_mm", 16) or 16) >= 22) else 8
+        _d_stir_sc = _d_init_sc
+        _qu_sc = 0.0
+        for _d_try in ([10] if _d_init_sc == 10 else [8, 10]):
+            _asw_sc = 2.0 * float(_RC_SC[_d_try].area_mm2)
+            _qsw_sc = (_rstir_sc.Rsw * _asw_sc) / 100.0
+            _qu_try = float(_calc_sc_qu_kN(_b_sh, _h0_sc, _conc_sc.Rbt, _qsw_sc))
+            _d_stir_sc = _d_try
+            _qu_sc = _qu_try
+            if _qu_try >= _v_short_des - 1e-4:
+                break
+        _q_cap_sc = round(min(_q_crush_sc, _qu_sc), 1)
+        d_uni["short_column_stair"] = True
+        d_uni["V_short_col_kN"] = _v_short_des
+        d_uni["Q_short_col_cap_kN"] = _q_cap_sc
+        d_uni["stirrup_label"] = f"Ø{_d_stir_sc}a100 (suốt chiều cao — cột ngắn chiếu nghỉ)"
+        if _v_short_des > _q_crush_sc + 1e-4:
+            d_uni["overall_status"] = "KHÔNG ĐẠT"
+            _sc_note = (
+                f"Cột ngắn chiếu nghỉ (H_ngắn/h={_slend_short:.1f}): "
+                f"1.5·V={_v_short_des:.1f} > 0.3·Rb·b·h0={_q_crush_sc:.1f} kN — tăng tiết diện cột"
+            )
+        elif _v_short_des > _qu_sc + 1e-4:
+            d_uni["overall_status"] = "KHÔNG ĐẠT"
+            _sc_note = (
+                f"Cột ngắn chiếu nghỉ (H_ngắn/h={_slend_short:.1f}): "
+                f"1.5·V={_v_short_des:.1f} > Qu(Ø{_d_stir_sc}a100)={_qu_sc:.1f} kN — tăng tiết diện cột"
+            )
+        else:
+            _sc_note = (
+                f"Cột ngắn chiếu nghỉ cầu thang (H_ngắn/h={_slend_short:.1f}, "
+                f"1.5·V={_v_short_des:.1f} ≤ Qu={_q_cap_sc:.1f} kN): đã thắt đai dày Ø{_d_stir_sc}a100 suốt thân cột"
+            )
+        d_uni["note"] = f"{d_uni.get('note', '')}; {_sc_note}".strip("; ")
+
+    return d_uni
+
+
+def _get_stair_short_column_axes(info: ProjectInfo) -> Tuple[set, set]:
+    """Trả về (tập trục cột biên ôm dầm chiếu nghỉ, tập tên tầng có cầu thang) để kiểm soát cột ngắn."""
+    sw = getattr(info, "stairwell", None)
+    if sw is None or not bool(getattr(sw, "enabled", False)) or not info.stories:
+        return set(), set()
+    x_lbls = list(info.grid.x_labels or [])
+    y_lbls = list(info.grid.y_labels or [])
+    ix = int(getattr(sw, "bay_ix", 0) or 0)
+    iy = int(getattr(sw, "bay_iy", 0) or 0)
+    if not (0 <= ix < len(x_lbls) - 1 and 0 <= iy < len(y_lbls) - 1):
+        return set(), set()
+    s0 = max(0, min(int(getattr(sw, "start_story_index", 0) or 0), len(info.stories) - 1))
+    s1 = max(s0, min(int(getattr(sw, "end_story_index", len(info.stories) - 1)), len(info.stories) - 1))
+    st_names = {info.stories[i].name for i in range(s0, s1 + 1)}
+    span_dir = str(getattr(sw, "span_direction", "Y") or "Y").upper()
+    full_bay = bool(getattr(sw, "full_bay", True))
+    anchor = str(getattr(sw, "anchor", "Trái") or "Trái")
+    # Các trục cột biên của ô thang mà dầm chiếu nghỉ gối vào
+    c_bl = make_column_axis_id(x_lbls[ix], y_lbls[iy])
+    c_br = make_column_axis_id(x_lbls[ix + 1], y_lbls[iy])
+    c_tl = make_column_axis_id(x_lbls[ix], y_lbls[iy + 1])
+    c_tr = make_column_axis_id(x_lbls[ix + 1], y_lbls[iy + 1])
+    if full_bay:
+        axes = {c_bl, c_br, c_tl, c_tr}
+    elif span_dir == "Y":
+        axes = {c_bl, c_tl} if anchor == "Trái" else ({c_br, c_tr} if anchor == "Phải" else {c_bl, c_br, c_tl, c_tr})
+    else:
+        axes = {c_bl, c_br} if anchor == "Dưới" else ({c_tl, c_tr} if anchor == "Trên" else {c_bl, c_br, c_tl, c_tr})
+    return axes, st_names
+
+
+def _compute_stairwell_sync_sig(sw: Any) -> str:
+    payload = (
+        bool(sw.enabled),
+        str(getattr(sw, "stair_type_code", "2_ve_chu_U")),
+        int(sw.bay_ix),
+        int(sw.bay_iy),
+        bool(sw.full_bay),
+        str(sw.span_direction),
+        int(sw.start_story_index),
+        int(sw.end_story_index),
+        int(sw.num_steps),
+        float(sw.tread_mm),
+        int(sw.waist_mm),
+        float(sw.flight_width_m),
+        float(sw.landing_width_m),
+        int(sw.landing_beam_h_mm),
+        int(getattr(sw, "flight1_steps", 12)),
+        int(getattr(sw, "middle_flight_steps", 3)),
+    )
+    return hashlib.md5(str(payload).encode("utf-8")).hexdigest()
+
+
+def _compute_structural_sig_p4(info: ProjectInfo, layers: List[Any]) -> str:
+    """Chữ ký kết cấu khớp 100% với _compute_structural_model_sig ở Bước 3."""
+    info_dict = info.to_dict()
+    for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
+        info_dict.pop(meta_k, None)
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
+    layer_sig = (
+        [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in layers]
+        if layers is not None
+        else []
+    )
+    raw = json.dumps({"project": info_dict, "layers": layer_sig}, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.md5(raw).hexdigest()
+
+
+def design_neck_columns_and_tie_beams(
+    info: ProjectInfo,
+    full_res: Any,
+    ground_column_results: List[Dict[str, Any]],
+    psi_val: float = 0.8,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Thiết kế cốt thép tự động cho 2 cấu kiện ngầm từ nội lực bao FEM Bước 3:
+    1. Cổ móng (CM-...): nén lệch tâm xiên 2 phương & tự động khống chế thép chờ ≥ thép cột Tầng 1 cùng trục.
+    2. Hệ Đà kiềng (DK-... tại cốt ±0.00): tính uốn + cắt theo TCVN 5574:2018.
+    """
+    import math as _m
+
+    first_st_name = info.stories[0].name if info.stories else "Tầng 1"
+    t1_col_by_axis: Dict[str, Dict[str, Any]] = {}
+    for cr in ground_column_results or []:
+        if cr.get("story_name") == first_st_name and cr.get("axis_label"):
+            t1_col_by_axis[str(cr["axis_label"])] = cr
+
+    neck_results: List[Dict[str, Any]] = []
+    for nk_env in getattr(full_res, "all_neck_column_envelopes", None) or []:
+        rec = _design_column_two_directions(nk_env, info, psi_val)
+        ax_l = str(rec.get("axis_label", "") or "")
+        t1_ref = t1_col_by_axis.get(ax_l)
+        if t1_ref is not None:
+            as_nk = float(rec.get("As_total_prov_mm2", 0.0) or 0.0)
+            as_t1 = float(t1_ref.get("As_total_prov_mm2", 0.0) or 0.0)
+            d_nk = int(rec.get("rebar_diam_mm", 16) or 16)
+            d_t1 = int(t1_ref.get("rebar_diam_mm", 16) or 16)
+            c_nk = int(rec.get("rebar_count", 4) or 4)
+            c_t1 = int(t1_ref.get("rebar_count", 4) or 4)
+            if as_t1 > as_nk + 1e-3 or (d_t1 > d_nk and c_t1 >= c_nk):
+                rec["rebar_count"] = c_t1
+                rec["rebar_diam_mm"] = d_t1
+                rec["rebar_label"] = str(t1_ref.get("rebar_label", f"{c_t1}Ø{d_t1}"))
+                rec["As_total_prov_mm2"] = round(as_t1, 1)
+                area_c = max(float(rec.get("b_mm", 200)) * float(rec.get("h_mm", 300)), 1.0)
+                rec["mu_total_pct"] = round(100.0 * as_t1 / area_c, 2)
+                rec["sync_note"] = f"Đồng bộ ≥ cột {first_st_name} ({rec['rebar_label']})"
+            else:
+                _nk_lbl = str(rec.get("story_name", "Cổ móng") or "Cổ móng")
+                rec["sync_note"] = f"Theo nội lực {_nk_lbl} (≥ cột {first_st_name})"
+        else:
+            _nk_lbl = str(rec.get("story_name", "Cổ móng") or "Cổ móng")
+            rec["sync_note"] = f"Theo nội lực {_nk_lbl}"
+        neck_results.append(rec)
+
+    from config.materials import get_rebar
+    from models.project_model import get_tie_beam_role_meta
+
+    tb_meta = get_tie_beam_role_meta(info)
+    rb_mat = get_rebar(info.materials.main_rebar_grade)
+    Rs_tie = max(210.0, float(getattr(rb_mat, "Rs_MPa", getattr(rb_mat, "Rs", 350.0))))
+
+    # Tra phản lực chân cột FEM để tính lực giằng dọc trục đài cọc N_tie = max(|V_chân|, 0.10*N_max)
+    sup_envs = list(getattr(full_res, "all_support_envelopes", None) or [])
+    max_sup_N = max((float(getattr(s, "N_max_kN", 0.0) or 0.0) for s in sup_envs), default=0.0)
+    max_sup_V = max((abs(float(getattr(s, "V_max_kN", 0.0) or 0.0)) for s in sup_envs), default=0.0)
+    max_sup_M = max((abs(float(getattr(s, "M_max_kNm", 0.0) or 0.0)) for s in sup_envs), default=0.0)
+
+    tie_results: List[Dict[str, Any]] = []
+    best_cnt_sol, best_d_sol = 4, 16
+    for dk_env in getattr(full_res, "all_tie_beam_envelopes", None) or []:
+        ax_txt = str(getattr(dk_env, "axis_label", "") or "")
+        ax_tok = ax_txt.replace("Trục", "").strip()
+        rel_sups = [s for s in sup_envs if ax_tok and ax_tok in str(getattr(s, "axis_label", "")).split("-")]
+        n_ref = max((float(getattr(s, "N_max_kN", 0.0) or 0.0) for s in rel_sups), default=max_sup_N)
+        v_ref = max((abs(float(getattr(s, "V_max_kN", 0.0) or 0.0)) for s in rel_sups), default=max_sup_V)
+        m_ref = max((abs(float(getattr(s, "M_max_kNm", 0.0) or 0.0)) for s in rel_sups), default=max_sup_M)
+
+        n_tie_kN = round(max(v_ref, 0.10 * n_ref), 1) if tb_meta["has_foundation_tie"] else round(v_ref, 1)
+        m_extra_end = round(0.35 * m_ref, 2) if tb_meta["has_foundation_tie"] else 0.0
+
+        m_left_des = max(float(dk_env.M_left_neg_kNm or 0.0), m_extra_end)
+        m_right_des = max(float(dk_env.M_right_neg_kNm or 0.0), m_extra_end)
+        m_mid_des = float(dk_env.M_mid_pos_kNm or 0.0)
+
+        d_dk = design_beam(
+            beam_id=dk_env.member_id,
+            story_name=tb_meta["level_desc"],
+            span_m=dk_env.span_m,
+            b_mm=dk_env.b_mm,
+            h_mm=dk_env.h_mm,
+            M_left_neg_kNm=m_left_des,
+            M_mid_pos_kNm=m_mid_des,
+            M_right_neg_kNm=m_right_des,
+            V_max_kN=dk_env.V_max_kN,
+            concrete_grade=info.materials.concrete_grade,
+            main_rebar_grade=info.materials.main_rebar_grade,
+            stirrup_rebar_grade=info.materials.stirrup_rebar_grade,
+            M_left_pos_kNm=getattr(dk_env, "M_left_pos_kNm", 0.0),
+            M_right_pos_kNm=getattr(dk_env, "M_right_pos_kNm", 0.0),
+        ).to_dict()
+
+        as_tie_req = round((n_tie_kN * 1000.0) / Rs_tie, 1) if n_tie_kN > 0 else 0.0
+        if as_tie_req > 0.0:
+            top_prov = min(
+                float((d_dk.get("top_left") or {}).get("As_prov_mm2", 0.0) or 0.0),
+                float((d_dk.get("top_right") or {}).get("As_prov_mm2", 0.0) or 0.0),
+            )
+            bot_prov = float((d_dk.get("bot_mid") or {}).get("As_prov_mm2", 0.0) or 0.0)
+            if (top_prov + bot_prov) < as_tie_req:
+                need_each = as_tie_req / 2.0
+                cand_bars = [(2, 16), (2, 18), (3, 16), (2, 20), (3, 18), (3, 20), (4, 18), (4, 20), (4, 22)]
+                chosen_n, chosen_d = 4, 22
+                for cn, cd in cand_bars:
+                    if cn * _m.pi * (cd ** 2) / 4.0 >= need_each:
+                        chosen_n, chosen_d = cn, cd
+                        break
+                new_as = round(chosen_n * _m.pi * (chosen_d ** 2) / 4.0, 1)
+                new_lbl = f"{chosen_n}Ø{chosen_d}"
+                for sec_k in ("top_left", "bot_mid", "top_right"):
+                    sec = d_dk.get(sec_k)
+                    if isinstance(sec, dict) and float(sec.get("As_prov_mm2", 0.0) or 0.0) < new_as:
+                        sec["main_count"] = chosen_n
+                        sec["main_diam_mm"] = chosen_d
+                        sec["add_count"] = 0
+                        sec["add_diam_mm"] = 0
+                        sec["As_prov_mm2"] = new_as
+                        sec["rebar_label"] = new_lbl
+
+        d_dk["M_left_neg_kNm"] = round(float((d_dk.get("top_left") or {}).get("moment_kNm", m_left_des) or 0.0), 2)
+        d_dk["M_mid_pos_kNm"] = round(float((d_dk.get("bot_mid") or {}).get("moment_kNm", m_mid_des) or 0.0), 2)
+        d_dk["M_right_neg_kNm"] = round(float((d_dk.get("top_right") or {}).get("moment_kNm", m_right_des) or 0.0), 2)
+        d_dk["V_max_kN"] = round(float((d_dk.get("shear") or {}).get("V_max_kN", dk_env.V_max_kN) or 0.0), 2)
+        d_dk["beam_type"] = tb_meta["display_name"]
+        d_dk["tie_role_code"] = tb_meta["short_code"]
+        d_dk["tie_placement"] = tb_meta["placement"]
+        d_dk["axis_label"] = ax_txt
+        d_dk["N_tie_kN"] = n_tie_kN
+        d_dk["As_tie_req_mm2"] = as_tie_req
+        d_dk["design_basis"] = (
+            "FEM khung 2D + mô-men/lực giằng đài cọc (0.10·N_max)"
+            if tb_meta["has_foundation_tie"]
+            else "FEM khung phẳng 2D (tải tường + uốn khung cốt ±0.00)"
+        )
+        tie_results.append(d_dk)
+
+        tl = d_dk.get("top_left") or {}
+        bm = d_dk.get("bot_mid") or {}
+        tr = d_dk.get("top_right") or {}
+        c_top = max(int(tl.get("main_count", 2) or 2) + int(tl.get("add_count", 0) or 0), int(tr.get("main_count", 2) or 2) + int(tr.get("add_count", 0) or 0))
+        c_bot = int(bm.get("main_count", 2) or 2) + int(bm.get("add_count", 0) or 0)
+        c_tot = max(4, c_top + c_bot)
+        d_max = max(int(tl.get("main_diam_mm", 14) or 14), int(bm.get("main_diam_mm", 14) or 14), int(tr.get("main_diam_mm", 14) or 14))
+        if c_tot * (d_max ** 2) > best_cnt_sol * (best_d_sol ** 2):
+            best_cnt_sol, best_d_sol = c_tot, d_max
+
+    if tie_results and getattr(info, "soil", None) is not None:
+        info.soil.tie_beam_rebar_count = int(best_cnt_sol)
+        info.soil.tie_beam_rebar_diam_mm = int(best_d_sol)
+
+    return neck_results, tie_results
+
+================================================================================
+FILE: ui/components/p4_found_stair_aux_tab.py (632 dong)
+================================================================================
+L1: """Giao diện tab thiết kế Nền móng, Cầu thang bộ và Cấu kiện phụ (Bước 4)."""
+L2: 
+L3: """Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
+L4: 
+L5: import inspect
+L6: 
+L7: import pandas as pd
+L8: import streamlit as st
+L9: 
+L10: from core.analysis.load_transfer import build_full_load_transfer_report, compute_all_column_base_loads
+L11: from core.design.aux_elements import design_lintel, design_underground_tank
+L12: from core.design.foundation_design import ensure_pile_cap_cage_fields
+L13: from core.design.slab_design import design_slab_panel
+L14: from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
+L15: from core.loads.dead_live_load import get_default_finishing_layers
+L16: from models.project_model import ProjectInfo
+L17: from models.result_model import ProjectResults
+L18: from ui.components.metric_cards import render_design_status_cards
+L19: from ui.components.rebar_override_panel import (
+L20:     render_foundation_override_panel,
+L21:     render_stair_override_panel,
+L22: )
+L23: from ui.ui_helpers import render_action_button_marker, render_lazy_tab_bar, render_zone_header
+L24: from utils.calc_notes import build_aux_calc_memo, build_foundation_calc_memo, build_stair_calc_memo
+L25: from ui.components.rebar_drawings_2d import (
+L26:     plot_basement_rebar_plan_2d,
+L27:     plot_basement_section_2d,
+L28:     plot_beam_longitudinal_2d,
+L29:     plot_foundation_detail_2d,
+L30:     plot_stair_plan_schematic_2d,
+L43: def _render_foundation_subtab() -> None:
+L274:         def _dk_m_vals(item):
+L331: def _render_stair_subtab() -> None:
+L479: def _render_aux_subtab() -> None:
+L618: def _render_found_stair_aux_tab() -> None:
+
+================================================================================
+FILE: ui/components/p4_optimization_panel.py (155 dong)
+================================================================================
+L1: """Giao diện Bước 4: Tối ưu Tiết diện 2 chiều (VE), Móng lệch tâm giáp ranh, Lõi nút DCM thực tế, Ban công & Lỗ mở sàn."""
+L2: 
+L3: from __future__ import annotations
+L4: 
+L5: import pandas as pd
+L6: import streamlit as st
+L7: 
+L8: from core.design.structural_optimization_suite import (
+L9:     analyze_two_way_value_engineering,
+L10:     check_and_design_combined_footing,
+L11:     check_beam_column_joint_dcm_actual,
+L12:     check_cantilever_long_term_deflection,
+L13:     design_boundary_strap_beam,
+L14:     design_slab_opening_trimmer_rebar,
+L15: )
+L16: from models.project_model import ProjectInfo
+L17: from models.result_model import ProjectResults
+L18: 
+L19: 
+L20: def render_step4_optimization_and_special_checks(
+L21:     info: ProjectInfo,
+L22:     results: ProjectResults,
+L23:     ver: int,
+L24: ) -> None:
+L25:     """Hiển thị 4 mô-đun tối ưu hóa & kiểm tra đặc thù nhà phố ngay cuối Bước 4."""
+L26:     if not (results.beam_results or results.column_results or results.foundation_results):
+L27:         return
+L28: 
+L29:     with st.expander(
+L30:         "🛠️ Tối ưu Kết cấu Thực chiến (Value Engineering 2 chiều • Móng giáp ranh • Lõi nút DCM thực tế • Ban công & Lỗ mở)",
+
+================================================================================
+FILE: ui/components/p4_slab_beam_tabs.py (765 dong)
+================================================================================
+L1: """Giao diện tab thiết kế cốt thép Bản sàn & Dầm khung (Bước 4)."""
+L2: 
+L3: from core.design.section_upsizer import apply_section_upsize_plan, suggest_failed_beams_upsize_plan
+L4: from models.project_model import get_story_slab_level_name
+L5: """Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
+L6: 
+L7: import inspect
+L8: from typing import List
+L9: 
+L10: import pandas as pd
+L11: import streamlit as st
+L12: 
+L13: from config.load_standards import IMPORTANCE_FACTORS, LIVE_LOAD_PRESETS
+L14: from core.analysis.slab_analysis import EDGE_CONDITION_LABELS
+L15: from core.design.advanced_tcvn_checks import check_beam_end_anchorage_tcvn5574, check_beam_sls_tcvn5574
+L16: from core.design.continuous_beam_design import apply_continuous_beam_design_rules, group_beam_lines
+L17: from core.design.slab_design import design_slab_panel
+L18: from core.loads.dead_live_load import get_default_finishing_layers
+L19: from models.geometry_model import BuildingGeometry, SlabPanel
+L20: from models.project_model import ProjectInfo, make_story_tag
+L21: from models.result_model import ProjectResults
+L22: from ui.components.metric_cards import render_design_status_cards
+L23: from ui.components.rebar_override_panel import (
+L24:     reapply_saved_overrides,
+L25:     render_beam_override_panel,
+L26:     render_slab_override_panel,
+L27: )
+L28: from ui.ui_helpers import render_action_button_marker, render_zone_header
+L29: from utils.calc_notes import build_beam_calc_memo, build_slab_calc_memo
+L30: from utils.plotting import plot_beam_section
+L48: def _render_slab_design_tab() -> None:
+L296: def _render_beam_design_tab() -> None:
+
+================================================================================
+FILE: ui/components/step4_failure_advisor.py (1001 dong)
+================================================================================
+"""
+Bộ phát hiện cấu kiện KHÔNG ĐẠT khả năng chịu tải ở Bước 4, đề xuất nâng kích thước kèm
+nguyên nhân & giải pháp theo TCVN, và đồng bộ ngược kích thước mới về Thông số đầu vào Bước 1.
+"""
+
+import hashlib
+import json
+import math
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+import streamlit as st
+
+from core.design.advanced_tcvn_checks import check_beam_sls_tcvn5574, check_column_biaxial_tcvn5574
+from core.design.preliminary_sizing import calc_preliminary_sizing
+from core.loads.dead_live_load import get_default_finishing_layers
+from core.geotech_soil import calc_bearing_from_geotech, calc_pile_capacity_spt
+from models.project_model import ProjectInfo, make_beam_full_id, make_column_axis_id, make_column_full_id
+from models.result_model import ProjectResults
+from ui.ui_helpers import render_action_button_marker
+
+_SLAB_H_CANDIDATES = [100, 110, 120, 130, 140, 150, 160, 180, 200, 220]
+_BEAM_B_CANDIDATES = [200, 220, 250, 300, 350]
+_BEAM_H_CANDIDATES = [300, 350, 400, 450, 500, 550, 600, 650, 700, 800]
+_COL_B_CANDIDATES = [200, 220, 250, 300, 350, 400]
+_COL_H_CANDIDATES = [250, 300, 350, 400, 450, 500, 550, 600]
+_KEEP_LABEL = "Giữ nguyên (không đổi)"
+
+
+def compute_step4_results_sig(results: ProjectResults) -> str:
+    """Tạo chữ ký gọn của bộ kết quả Bước 4 hiện tại để quản lý trạng thái 'Bỏ qua cảnh báo'."""
+    payload = {
+        "slabs": [(r.get("story_name"), r.get("panel_id"), r.get("thickness_mm"), r.get("overall_status")) for r in (results.slab_results or [])],
+        "beams": [(r.get("beam_id"), r.get("b_mm"), r.get("h_mm"), r.get("overall_status")) for r in (results.beam_results or [])],
+        "cols": [(r.get("col_id"), r.get("b_mm"), r.get("h_mm"), r.get("rebar_label"), r.get("overall_status")) for r in (results.column_results or [])],
+        "fnds": [(r.get("foundation_id"), r.get("L_m"), r.get("B_m"), r.get("H_m"), r.get("pile_count"), r.get("overall_status")) for r in (results.foundation_results or [])],
+        "stairs": [(r.get("stair_id"), r.get("waist_thickness_mm"), r.get("landing_beam_h_mm"), r.get("overall_status")) for r in (results.stair_results or [])],
+    }
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    return hashlib.md5(raw).hexdigest()
+
+
+def _is_fail_status(val: Any) -> bool:
+    txt = str(val or "").upper()
+    return ("KHÔNG ĐẠT" in txt) or ("KHONG DAT" in txt) or ("VƯỢT" in txt)
+
+
+def _build_section_options(
+    cur_b: int,
+    cur_h: int,
+    b_list: List[int],
+    h_list: List[int],
+    rec_b: int,
+    rec_h: int,
+) -> Tuple[List[str], str]:
+    pairs: List[Tuple[int, int]] = []
+    for b in b_list:
+        for h in h_list:
+            if h < b:
+                continue
+            if b >= cur_b and h >= cur_h and (b > cur_b or h > cur_h):
+                if (b - cur_b) <= 150 and (h - cur_h) <= 300:
+                    pairs.append((b, h))
+    rec_pair = (max(cur_b, rec_b), max(cur_h, rec_h))
+    if rec_pair not in pairs:
+        pairs.append(rec_pair)
+    pairs = sorted(set(pairs), key=lambda p: (p[0] * p[1], p[1], p[0]))[:12]
+    rec_lbl = f"{rec_pair[0]}×{rec_pair[1]} mm"
+    opts = [f"{b}×{h} mm" for b, h in pairs] + [_KEEP_LABEL]
+    return opts, rec_lbl
+
+
+def _resolve_story_index(info: ProjectInfo, story_name: str) -> int:
+    for idx, st_cfg in enumerate(info.stories):
+        if st_cfg.name == story_name:
+            return idx
+    return -1
+
+
+def _set_bay_thickness_on_story(info: ProjectInfo, story_idx: int, bay_key: str, new_h_mm: int) -> bool:
+    """Ghi chiều dày sàn mới vào đúng thuộc tính lưu trữ của StoryConfig / ProjectInfo ở Bước 1."""
+    if story_idx < 0 or story_idx >= len(info.stories):
+        return False
+    story = info.stories[story_idx]
+    h_val = int(new_h_mm)
+    if bay_key == "BC-FRONT":
+        story.front_cantilever_h_mm = h_val
+        return True
+    if bay_key == "BC-REAR":
+        story.rear_cantilever_h_mm = h_val
+        return True
+
+    # Tìm đúng tên trường dict lưu chiều dày theo ô của StoryConfig
+    for attr in ("bay_thickness_mm", "bay_thicknesses_mm", "bay_thicknesses", "slab_thickness_map"):
+        if hasattr(story, attr):
+            cur_map = getattr(story, attr)
+            if isinstance(cur_map, dict):
+                cur_map[bay_key] = h_val
+                return True
+    # Dự phòng: nâng chiều dày sàn sơ bộ chung
+    info.preliminary.slab_h_mm = max(int(info.preliminary.slab_h_mm), h_val)
+    return True
+
+
+def collect_failed_elements(info: ProjectInfo, results: ProjectResults) -> List[Dict[str, Any]]:
+    """
+    Quét toàn bộ 5 nhóm cấu kiện ở Bước 4 (Sàn, Dầm, Cột, Móng, Cầu thang) để lập danh sách
+    các cấu kiện KHÔNG ĐẠT kèm kích thước đề xuất, danh sách lựa chọn và nguyên nhân – giải pháp.
+    """
+    failed: List[Dict[str, Any]] = []
+
+    # 1. BẢN SÀN BTCT
+    for r in (results.slab_results or []):
+        f_est = float(r.get("est_deflection_mm", 0.0) or 0.0)
+        f_all = float(r.get("allow_deflection_mm", 999.0) or 999.0)
+        defl_fail = f_est > f_all + 1e-4
+        if not (_is_fail_status(r.get("overall_status")) or defl_fail):
+            continue
+
+        cur_h = int(r.get("thickness_mm", 120) or 120)
+        step_up = 30 if (defl_fail and f_est > 1.25 * max(f_all, 1.0)) else 20
+        rec_h = min(220, max(cur_h + 10, int(math.ceil((cur_h + step_up) / 10.0) * 10)))
+        h_opts = [f"h = {h} mm" for h in _SLAB_H_CANDIDATES if h > cur_h]
+        if f"h = {rec_h} mm" not in h_opts:
+            h_opts.append(f"h = {rec_h} mm")
+            h_opts = sorted(set(h_opts), key=lambda s: int(re.search(r"\d+", s).group()))
+        h_opts.append(_KEEP_LABEL)
+
+        reasons: List[str] = []
+        if defl_fail:
+            reasons.append(f"Độ võng f = {f_est:.1f} mm > [f] = {f_all:.1f} mm (bản sàn quá mảnh so với nhịp {r.get('lx_m', 0):.2f}×{r.get('ly_m', 0):.2f} m).")
+        if _is_fail_status(r.get("overall_status")) and not defl_fail:
+            reasons.append("Không đạt điều kiện bền uốn (αm > αR) hoặc vượt hàm lượng cốt thép theo TCVN 5574:2018.")
+        solution = (
+            f"Nâng chiều dày bản sàn từ {cur_h} mm lên {rec_h} mm"
+            + (" (hoặc bổ sung dầm phụ DP chia nhỏ ô sàn ở Bước 1)." if defl_fail and "BC" not in str(r.get("panel_id", "")).upper() else ".")
+        )
+
+        pid = str(r.get("panel_id", "S1"))
+        st_name = str(r.get("story_name", ""))
+        failed.append(
+            {
+                "uid": f"SLAB|{st_name}|{pid}",
+                "kind": "slab",
+                "group": "📐 Bản sàn",
+                "element_id": str(r.get("full_panel_id") or pid),
+                "story_name": st_name,
+                "current_size": f"h = {cur_h} mm",
+                "recommended_size": f"h = {rec_h} mm",
+                "options": h_opts,
+                "reason": " ".join(reasons),
+                "solution": solution,
+                "meta": {"story_name": st_name, "panel_id": pid, "cur_h": cur_h},
+            }
+        )
+
+    # 2. HỆ DẦM (DC + DD + DP) — KIỂM TRA ĐỒNG THỜI BỀN TTGH1 (ULS) & VÕNG/NỨT TTGH2 (SLS)
+    from config.load_standards import IMPORTANCE_FACTORS as _IMP_F_ADV
+    _gn_adv = float(_IMP_F_ADV.get(getattr(info, "importance_class", ""), 1.0))
+    for r in (results.beam_results or []):
+        uls_fail = _is_fail_status(r.get("overall_status"))
+        sls = check_beam_sls_tcvn5574(
+            r,
+            info.materials.concrete_grade,
+            info.materials.main_rebar_grade,
+            gamma_n=_gn_adv,
+        )
+        sls_fail = not bool(sls.get("overall_ok", True))
+        if not (uls_fail or sls_fail):
+            continue
+
+        cur_b = int(r.get("b_mm", 200) or 200)
+        cur_h = int(r.get("h_mm", 400) or 400)
+        tl = r.get("top_left") or {}
+        bm = r.get("bot_mid") or {}
+        tr = r.get("top_right") or {}
+        sh = r.get("shear") or {}
+        tor = r.get("torsion") or {}
+
+        reasons = []
+        need_wider_b = False
+        if uls_fail:
+            if not bool(tl.get("ok", True)) or not bool(bm.get("ok", True)) or not bool(tr.get("ok", True)) or any(
+                _is_fail_status(z.get("rebar_label")) for z in (tl, bm, tr)
+            ):
+                reasons.append("Vượt khả năng chịu uốn (αm > αR), thiếu diện tích thép hoặc hở thông thủy lớp 1 quá chật.")
+            if not bool(sh.get("ok", True)) or float(sh.get("V_max_kN", 0.0) or 0.0) > float(sh.get("Qu_capacity_kN", 1e9) or 1e9) + 0.1:
+                reasons.append(f"Không đạt chịu cắt (V = {sh.get('V_max_kN', 0)} > Qu = {sh.get('Qu_capacity_kN', 0)} kN) hoặc vượt ứng suất nén nghiêng.")
+                need_wider_b = True
+            if not bool(tor.get("ok", True)):
+                reasons.append(f"Không đạt chịu xoắn dầm biên ban công (T = {tor.get('T_max_kNm', 0)} kNm > giới hạn bê tông).")
+                need_wider_b = True
+
+        if sls_fail:
+            if not bool(sls.get("defl_ok", True)):
+                reasons.append(
+                    f"Vượt độ võng dài hạn TTGH2 (f = {sls['f_long_mm']:.2f} mm > [f] = L/250 = {sls['f_allow_mm']:.2f} mm — Phụ lục G TCVN 2737:2023)."
+                )
+            if not bool(sls.get("crack_ok", True)):
+                reasons.append(
+                    f"Vượt bề rộng khe nứt TTGH2 (a_crc,dh = {sls['a_crc_long_max_mm']:.3f} mm [≤0.30]; "
+                    f"a_crc,nh = {sls['a_crc_short_max_mm']:.3f} mm [≤0.40] — TCVN 5574:2018)."
+                )
+
+        if not reasons:
+            reasons.append("Tiết diện dầm không đủ khả năng chịu lực hoặc biến dạng theo TCVN 5574:2018.")
+
+        defl_severe = (
+            (not bool(sls.get("defl_ok", True)))
+            and float(sls.get("f_long_mm", 0.0)) > 1.25 * max(float(sls.get("f_allow_mm", 1.0)), 1.0)
+        )
+        if sls_fail and (not uls_fail) and (not defl_severe):
+            rec_h = min(800, cur_h + 50)
+        else:
+            rec_h = min(800, cur_h + 100 if cur_h <= 450 else cur_h + 50)
+        rec_b = min(350, max(cur_b, 250 if (need_wider_b and cur_b < 250) else cur_b))
+        opts, rec_lbl = _build_section_options(cur_b, cur_h, _BEAM_B_CANDIDATES, _BEAM_H_CANDIDATES, rec_b, rec_h)
+        if sls_fail and not uls_fail:
+            solution = (
+                f"Tăng chiều cao dầm lên {rec_lbl} để tăng độ cứng uốn dài hạn D_eff, kéo độ võng f ≤ L/250 và bề rộng khe nứt a_crc về ngưỡng an toàn."
+            )
+        else:
+            solution = (
+                f"Tăng tiết diện dầm lên {rec_lbl} để tăng cánh tay đòn h₀, hạ αm, tăng sức kháng cắt/xoắn và khống chế võng – nứt TTGH2."
+            )
+
+        bid = str(r.get("beam_id", ""))
+        st_name = str(r.get("story_name", ""))
+        failed.append(
+            {
+                "uid": f"BEAM|{bid}",
+                "kind": "beam",
+                "group": f"➖ {r.get('beam_type', 'Dầm')}",
+                "element_id": bid,
+                "story_name": st_name,
+                "current_size": f"{cur_b}×{cur_h} mm",
+                "recommended_size": rec_lbl,
+                "options": opts,
+                "reason": " ".join(reasons),
+                "solution": solution,
+                "meta": {"beam_id": bid, "story_name": st_name, "cur_b": cur_b, "cur_h": cur_h},
+            }
+        )
+
+    # 3. HỆ CỘT (KIỂM TRA CẢ KẾT LUẬN ĐƠN PHƯƠNG & NÉN LỆCH TÂM XIÊN 2 PHƯƠNG)
+    for r in (results.column_results or []):
+        bx = check_column_biaxial_tcvn5574(r, info.materials.concrete_grade, info.materials.main_rebar_grade)
+        stat_fail = _is_fail_status(r.get("overall_status"))
+        biax_fail = not bool(bx.get("ok", True))
+        if not (stat_fail or biax_fail):
+            continue
+
+        cur_b = int(r.get("b_mm", 200) or 200)
+        cur_h = int(r.get("h_mm", 300) or 300)
+        nu_v = float(bx.get("nu_axial", 0.0) or 0.0)
+        dc_v = float(bx.get("dc_bresler", 0.0) or 0.0)
+        mu_p = float(r.get("mu_total_pct", 0.0) or 0.0)
+
+        reasons = []
+        if nu_v > 0.65:
+            reasons.append(f"Hệ số nén quy đổi cao (ν = {nu_v:.2f} > 0.65 — nguy cơ nén giòn bê tông).")
+        if biax_fail:
+            reasons.append(f"Không đạt nén lệch tâm xiên 2 phương (D/C xiên = {dc_v:.2f} > 1.00; rx={bx['rx']:.2f}, ry={bx['ry']:.2f}).")
+        if mu_p > 5.0 or (stat_fail and not reasons):
+            reasons.append(f"Hàm lượng thép dọc vượt ngưỡng cấu tạo (μ = {mu_p:.2f}%) hoặc độ mảnh lớn (λ = {r.get('slenderness_lambda', 0)}).")
+
+        # Tìm trực tiếp tiết diện cột nhỏ nhất đạt đồng thời ν <= 0.65 và D/C xiên <= 0.90 (dự phòng 12% hút mô-men FEM) ở μ <= 3.0%
+        from core.design.column_design import get_rebar_area_mm2
+
+        bump_b = (float(bx.get("ry", 0.0)) >= float(bx.get("rx", 0.0)) * 0.85) or (cur_b <= 200 and nu_v > 0.65)
+        rec_b = min(400, (250 if cur_b <= 220 else cur_b + 50) if bump_b else cur_b)
+        rec_h = min(600, max(rec_b, cur_h + 50 if cur_h < 500 else cur_h + 100))
+
+        cand_secs = [
+            (cb, ch)
+            for cb in _COL_B_CANDIDATES
+            for ch in _COL_H_CANDIDATES
+            if ch >= cb and cb >= cur_b and ch >= cur_h and (cb > cur_b or ch > cur_h)
+        ]
+        cand_secs.sort(key=lambda p: (p[0] * p[1], p[0], p[1]))
+        for cb, ch in cand_secs:
+            v_cnts = [4, 6] if max(cb, ch) <= 350 else [4, 6, 8]
+            # Lấy bố trí thép mục tiêu <= 3.0% để kiểm chứng khả năng đạt thoáng trong 1 lượt
+            feas_bars = [
+                (get_rebar_area_mm2(db, nb), nb, db)
+                for nb in v_cnts
+                for db in (14, 16, 18, 20, 22, 25)
+                if (get_rebar_area_mm2(db, nb) / (cb * ch)) * 100.0 <= 3.0
+            ]
+            if not feas_bars:
+                continue
+            _, nb_t, db_t = max(feas_bars, key=lambda x: x[0])
+            tr_rec = dict(r)
+            tr_rec["b_mm"] = cb
+            tr_rec["h_mm"] = ch
+            tr_rec["rebar_count"] = nb_t
+            tr_rec["rebar_diam_mm"] = db_t
+            tr_rec["governing_dir"] = "Xiên 2P (X+Y)"
+            tr_rec["Mx_max_kNm"] = float(r.get("Mx_max_kNm", r.get("M_design_kNm", 0.0)) or 0.0) * 1.12
+            tr_rec["My_max_kNm"] = float(r.get("My_max_kNm", 0.0) or 0.0) * 1.12
+            bx_t = check_column_biaxial_tcvn5574(tr_rec, info.materials.concrete_grade, info.materials.main_rebar_grade)
+            if bool(bx_t.get("ok", False)) and float(bx_t.get("dc_bresler", 9.9)) <= 0.92 and float(bx_t.get("nu_axial", 9.9)) <= 0.65:
+                rec_b, rec_h = cb, ch
+                break
+
+        opts, rec_lbl = _build_section_options(cur_b, cur_h, _COL_B_CANDIDATES, _COL_H_CANDIDATES, rec_b, rec_h)
+        solution = f"Tăng tiết diện cột lên {rec_lbl} (cân nhắc giữ đồng bộ cột các tầng bên dưới) để giảm ν, giảm độ mảnh và hạ D/C ≤ 1.0."
+
+        cid = str(r.get("col_id", ""))
+        st_name = str(r.get("story_name", ""))
+        ax_lbl = str(r.get("axis_label", "") or "")
+        failed.append(
+            {
+                "uid": f"COL|{cid}",
+                "kind": "column",
+                "group": "▮ Cột khung",
+                "element_id": cid,
+                "story_name": st_name,
+                "current_size": f"{cur_b}×{cur_h} mm",
+                "recommended_size": rec_lbl,
+                "options": opts,
+                "reason": " ".join(reasons),
+                "solution": solution,
+                "meta": {"col_id": cid, "story_name": st_name, "axis_label": ax_lbl, "cur_b": cur_b, "cur_h": cur_h},
+            }
+        )
+
+    # 4. NỀN MÓNG (ĐƠN / BĂNG / CỌC ÉP)
+    for r in (results.foundation_results or []):
+        if not _is_fail_status(r.get("overall_status")):
+            continue
+        fid = str(r.get("foundation_id", "M1"))
+        ftype = str(r.get("foundation_type", info.soil.foundation_type))
+        cur_H_mm = int(round(float(r.get("H_m", 0.6) or 0.6) * 1000))
+        cur_L = float(r.get("L_m", 1.5) or 1.5)
+        cur_B = float(r.get("B_m", 1.5) or 1.5)
+        punch_f = float(r.get("punch_force_kN", 0.0) or 0.0)
+        punch_c = float(r.get("punch_capacity_kN", 1e9) or 1e9)
+        punch_fail = punch_f > punch_c + 0.1
+
+        reasons = []
+        if punch_fail:
+            reasons.append(f"Không đạt chọc thủng (F = {punch_f:.1f} > F_ct = {punch_c:.1f} kN).")
+
+        if ftype == "Móng cọc ép":
+            p_max = float(r.get("P_max_pile_kN", 0.0) or 0.0)
+            p_all = float(r.get("P_allow_pile_kN", 1e9) or 1e9)
+            cur_sec = int(info.soil.pile_section_mm or 250)
+            cur_lp = float(getattr(info.soil, "pile_length_m", 12.0) or 12.0)
+            if p_max > p_all + 0.1:
+                reasons.append(f"Tải đầu cọc vượt sức chịu tải thiết kế (P_max = {p_max:.1f} > P_tk = {p_all:.1f} kN).")
+            if not reasons:
+                reasons.append("Đài cọc vượt giới hạn chịu lực hoặc kích thước cấu tạo.")
+
+            next_sec = 250 if cur_sec < 250 else 300
+            next_lp = min(35.0, cur_lp + 3.0)
+            cur_np = max(1, int(r.get("pile_count", 2) or 2))
+            opt_np = f"Tăng số cọc lên {min(10, cur_np + 1)} cọc (H={cur_H_mm}mm)"
+            opt_lp = f"Tăng dài cọc Lp={next_lp:.0f}m (cọc {cur_sec}×{cur_sec})"
+            opt_sec = f"Nâng tiết diện cọc {next_sec}×{next_sec}mm, Lp={next_lp:.0f}m"
+            opt_cap_h = f"Tăng chiều cao đài H={cur_H_mm + 200}mm"
+            opts = [opt_np, opt_lp, opt_sec, opt_cap_h, _KEEP_LABEL]
+            rec_lbl = opt_cap_h if (punch_fail and p_max <= p_all) else opt_np
+            solution = f"Khuyến nghị {rec_lbl} để tăng sức chịu tải cọc/đài theo TCVN 10304:2025."
+            cur_size = f"{cur_np} cọc {cur_sec} • H={cur_H_mm}mm"
+        else:
+            p_base = float(r.get("p_base_std_kPa", 0.0) or 0.0)
+            r_all = float(r.get("R0_allow_kPa", 1e9) or 1e9)
+            cur_df = float(info.soil.foundation_depth_m or 1.5)
+            if p_base > r_all + 0.1:
+                reasons.append(f"Áp lực đáy móng vượt cường độ đất nền (p = {p_base:.1f} > R = {r_all:.1f} kPa).")
+            if not reasons:
+                reasons.append("Móng nông vượt giới hạn kích thước tối đa hoặc chịu uốn/chọc thủng.")
+
+            opt_df = f"Tăng sâu chôn móng Df={min(3.5, round(cur_df + 0.4, 1)):.1f}m"
+            opt_strip = "Chuyển giải pháp -> Móng băng"
+            opt_pile = "Chuyển giải pháp -> Móng cọc ép"
+            opts = ([opt_strip, opt_pile, opt_df] if ftype == "Móng đơn" else [opt_pile, opt_df]) + [_KEEP_LABEL]
+            rec_lbl = opt_strip if (ftype == "Móng đơn" and p_base <= 1.5 * r_all) else opt_pile
+            solution = f"Đất nền yếu so với tải trọng chân cột — khuyến nghị {rec_lbl} để đảm bảo ổn định nền móng."
+            cur_size = f"{cur_L:.2f}×{cur_B:.2f}×{cur_H_mm}mm (Df={cur_df:.1f}m)"
+
+        failed.append(
+            {
+                "uid": f"FND|{fid}",
+                "kind": "foundation",
+                "group": f"⚓ {ftype}",
+                "element_id": f"{fid} ({r.get('axis_id', '')})",
+                "story_name": "Phần Móng",
+                "current_size": cur_size,
+                "recommended_size": rec_lbl,
+                "options": opts,
+                "reason": " ".join(reasons),
+                "solution": solution,
+                "meta": {"foundation_id": fid, "foundation_type": ftype, "cur_H_mm": cur_H_mm, "cur_pile_count": int(r.get("pile_count", 2) or 2)},
+            }
+        )
+
+    # 5. CẦU THANG BỘ
+    for r in (results.stair_results or []):
+        if not _is_fail_status(r.get("overall_status")):
+            continue
+        cur_w = int(info.stairwell.waist_mm or r.get("waist_thickness_mm", 120) or 120)
+        cur_dcn = int(info.stairwell.landing_beam_h_mm or r.get("landing_beam_h_mm", 300) or 300)
+        rec_w = min(200, cur_w + 20)
+        rec_dcn = min(500, cur_dcn + 50)
+        opts = [
+            f"Bản {rec_w}mm | DCN 200×{cur_dcn}",
+            f"Bản {rec_w}mm | DCN 200×{rec_dcn}",
+            f"Bản {min(200, cur_w + 30)}mm | DCN 200×{rec_dcn}",
+            _KEEP_LABEL,
+        ]
+        rec_lbl = opts[1]
+        failed.append(
+            {
+                "uid": "STAIR|THANG-1",
+                "kind": "stair",
+                "group": "🪜 Cầu thang",
+                "element_id": str(r.get("stair_id", "THANG-1")),
+                "story_name": str(r.get("story_name", "Toàn thang")),
+                "current_size": f"Bản {cur_w}mm | DCN 200×{cur_dcn}",
+                "recommended_size": rec_lbl,
+                "options": opts,
+                "reason": (
+                    f"Võng bản thang f = {r.get('est_deflection_mm', 0)} / [f] = {r.get('allow_deflection_mm', 0)} mm "
+                    f"hoặc bản thang / dầm chiếu nghỉ không đạt chịu lực."
+                ),
+                "solution": f"Tăng chiều dày bản thang lên {rec_w} mm và chiều cao DCN lên {rec_dcn} mm.",
+                "meta": {"cur_w": cur_w, "cur_dcn": cur_dcn},
+            }
+        )
+
+    return failed
+
+
+def apply_failed_size_upgrades(
+    info: ProjectInfo,
+    failed_items: List[Dict[str, Any]],
+    selected_map: Dict[str, str],
+) -> List[str]:
+    """
+    Điền trực tiếp các kích thước người dùng đã chọn vào Thông số đầu vào Bước 1 (ProjectInfo).
+    Trả về danh sách mô tả các thay đổi đã áp dụng.
+    """
+    applied_logs: List[str] = []
+    if any(not st.beams for st in info.stories):
+        info.ensure_story_layouts()
+
+    # Ánh xạ panel_id -> bay_key của Bước 1 để cập nhật chính xác từng ô sàn
+    slab_bay_lookup: Dict[Tuple[str, str], Tuple[int, str]] = {}
+    for s_idx, story in enumerate(info.stories):
+        main_cnt, roof_cnt = 0, 0
+        for ix in range(len(info.grid.x_spans_m)):
+            for iy in range(len(info.grid.y_spans_m)):
+                mode = info.get_bay_mode(story, ix, iy)
+                sw_full_here = (
+                    info.is_stairwell_on_story(s_idx)
+                    and bool(info.stairwell.full_bay)
+                    and info.stairwell.bay_ix == ix
+                    and info.stairwell.bay_iy == iy
+                )
+                if mode in ("Trống", "Cầu thang") or sw_full_here:
+                    continue
+                if mode == "Sân thượng":
+                    roof_cnt += 1
+                    base_pid = f"ST{roof_cnt}"
+                else:
+                    main_cnt += 1
+                    base_pid = f"S{main_cnt}"
+                slab_bay_lookup[(story.name, base_pid)] = (s_idx, f"{ix}-{iy}")
+        if story.front_cantilever_m > 0:
+            slab_bay_lookup[(story.name, "BC-Truoc")] = (s_idx, "BC-FRONT")
+        if story.rear_cantilever_m > 0:
+            slab_bay_lookup[(story.name, "BC-Sau")] = (s_idx, "BC-REAR")
+
+    for item in failed_items:
+        uid = item["uid"]
+        choice = str(selected_map.get(uid, _KEEP_LABEL) or _KEEP_LABEL).strip()
+        if not choice or choice == _KEEP_LABEL:
+            continue
+
+        kind = item["kind"]
+        meta = item["meta"]
+
+        if kind == "slab":
+            m = re.search(r"(\d+)", choice)
+            if not m:
+                continue
+            new_h = int(m.group(1))
+            st_name = meta["story_name"]
+            pid = meta["panel_id"]
+            base_pid = re.sub(r"-\d+$", "", pid)
+            pid_up = pid.upper()
+            if "TRUOC" in pid_up or "TRƯỚC" in pid_up or "FRONT" in pid_up:
+                mapped = (_resolve_story_index(info, st_name), "BC-FRONT")
+            elif "SAU" in pid_up or "REAR" in pid_up:
+                mapped = (_resolve_story_index(info, st_name), "BC-REAR")
+            else:
+                mapped = slab_bay_lookup.get((st_name, pid)) or slab_bay_lookup.get((st_name, base_pid))
+            if mapped is not None:
+                s_idx, b_key = mapped
+                _set_bay_thickness_on_story(info, s_idx, b_key, new_h)
+            else:
+                info.preliminary.slab_h_mm = max(int(info.preliminary.slab_h_mm), new_h)
+            applied_logs.append(f"Sàn {item['element_id']} ({st_name}): {item['current_size']} → {choice}")
+
+        elif kind == "beam":
+            m = re.search(r"(\d+)\s*[×xX]\s*(\d+)", choice)
+            if not m:
+                continue
+            new_b, new_h = int(m.group(1)), int(m.group(2))
+            bid = meta["beam_id"]
+            updated_bm = False
+            for s_idx, story in enumerate(info.stories):
+                for bm in story.beams:
+                    if bm.active and make_beam_full_id(bm.label, s_idx) == bid:
+                        bm.b_mm = new_b
+                        bm.h_mm = new_h
+                        updated_bm = True
+                        break
+                if updated_bm:
+                    break
+            if updated_bm:
+                applied_logs.append(f"Dầm {bid}: {item['current_size']} → {choice}")
+
+        elif kind == "column":
+            m = re.search(r"(\d+)\s*[×xX]\s*(\d+)", choice)
+            if not m:
+                continue
+            new_b, new_h = int(m.group(1)), int(m.group(2))
+            cid = meta["col_id"]
+            st_idx = _resolve_story_index(info, meta["story_name"])
+            ax_lbl = str(meta.get("axis_label") or "").strip()
+            if st_idx >= 0:
+                story = info.stories[st_idx]
+                if not ax_lbl:
+                    for xl in info.grid.x_labels:
+                        for yl in info.grid.y_labels:
+                            if make_column_full_id(xl, yl, st_idx) == cid:
+                                ax_lbl = make_column_axis_id(xl, yl)
+                                break
+                        if ax_lbl:
+                            break
+                if ax_lbl:
+                    story.column_sections[ax_lbl] = (new_b, new_h)
+                    # Đảm bảo nguyên tắc cấu tạo: cột các tầng dưới trên cùng trục >= cột tầng trên
+                    for low_idx in range(st_idx):
+                        low_st = info.stories[low_idx]
+                        lb, lh = info.get_column_section_mm(low_st, ax_lbl)
+                        if lb < new_b or lh < new_h:
+                            low_st.column_sections[ax_lbl] = (max(lb, new_b), max(lh, new_h))
+                    applied_logs.append(f"Cột {cid}: {item['current_size']} → {choice}")
+
+        elif kind == "foundation":
+            fid = meta["foundation_id"]
+            if "Móng băng" in choice:
+                info.soil.foundation_type = "Móng băng"
+                applied_logs.append(f"Móng {fid}: Chuyển giải pháp sang Móng băng")
+            elif "Móng cọc ép" in choice:
+                info.soil.foundation_type = "Móng cọc ép"
+                applied_logs.append(f"Móng {fid}: Chuyển giải pháp sang Móng cọc ép")
+            elif "Df=" in choice:
+                m_df = re.search(r"Df\s*=\s*([0-9.]+)", choice)
+                if m_df:
+                    info.soil.foundation_depth_m = float(m_df.group(1))
+                    if getattr(info.soil, "soil_input_mode", "quick_tcvn") == "geotech_report" and info.soil.soil_layers:
+                        bear = calc_bearing_from_geotech(info.soil.soil_layers, info.soil.foundation_depth_m)
+                        info.soil.soil_bearing_R0_kPa = float(bear["R_kPa"])
+                    applied_logs.append(f"Móng {fid}: Chiều sâu chôn móng Df → {info.soil.foundation_depth_m:.1f} m")
+            elif "Lp=" in choice:
+                m_sec = re.search(r"(\d+)\s*[×xX]\s*\d+", choice)
+                m_lp = re.search(r"Lp\s*=\s*([0-9.]+)", choice)
+                if m_sec:
+                    info.soil.pile_section_mm = int(m_sec.group(1))
+                if m_lp:
+                    info.soil.pile_length_m = float(m_lp.group(1))
+                if getattr(info.soil, "soil_input_mode", "quick_tcvn") == "geotech_report" and info.soil.soil_layers:
+                    p_res = calc_pile_capacity_spt(
+                        info.soil.soil_layers,
+                        df_m=info.soil.foundation_depth_m,
+                        pile_len_m=info.soil.pile_length_m,
+                        pile_sec_mm=info.soil.pile_section_mm,
+                        safety_factor=float(getattr(info.soil, "pile_safety_factor", 2.5)),
+                        importance_class=info.importance_class,
+                    )
+                    info.soil.pile_capacity_kN = float(p_res["P_design_kN"])
+                else:
+                    # Quy đổi sức chịu tải ước tính tăng theo tiết diện / chiều dài cọc khi chọn nhanh
+                    scale_p = (info.soil.pile_section_mm / 250.0) ** 1.4
+                    new_ptk = round(max(float(info.soil.pile_capacity_kN) + 75.0, 350.0 * scale_p) / 25.0) * 25.0
+                    info.soil.pile_capacity_kN = min(1200.0, float(new_ptk))
+                    info.soil.quick_pile_capacity_kN = float(info.soil.pile_capacity_kN)
+                applied_logs.append(
+                    f"Móng cọc {fid}: Cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm}, "
+                    f"Lp = {info.soil.pile_length_m:.0f} m (P_tk = {info.soil.pile_capacity_kN:.0f} kN)"
+                )
+            elif "số cọc lên" in choice:
+                m_np = re.search(r"lên\s*(\d+)\s*cọc", choice)
+                if m_np:
+                    new_np = int(m_np.group(1))
+                    prev = info.foundation_prelim_dims.get(fid)
+                    cur_h_c = int(prev[1]) if (prev and len(prev) >= 2) else int(meta.get("cur_H_mm", 700))
+                    info.foundation_prelim_dims[fid] = (new_np, cur_h_c)
+                    applied_logs.append(f"Móng {fid}: Số cọc đài → {new_np} cọc (H = {cur_h_c} mm)")
+            elif "H=" in choice:
+                m_h = re.search(r"H\s*=\s*(\d+)", choice)
+                if m_h:
+                    new_h_cap = int(m_h.group(1))
+                    prev = info.foundation_prelim_dims.get(fid)
+                    prev_b = int(prev[0]) if (prev and len(prev) >= 2) else int(meta.get("cur_pile_count", 3))
+                    info.foundation_prelim_dims[fid] = (prev_b, new_h_cap)
+                    applied_logs.append(f"Móng {fid}: Chiều cao đài sơ bộ → H = {new_h_cap} mm")
+
+        elif kind == "stair":
+            m_w = re.search(r"Bản\s*(\d+)", choice)
+            m_dcn = re.search(r"200[×xX](\d+)", choice)
+            if m_w:
+                info.stairwell.waist_mm = int(m_w.group(1))
+            if m_dcn:
+                info.stairwell.landing_beam_h_mm = int(m_dcn.group(1))
+            applied_logs.append(f"Cầu thang: Bản {info.stairwell.waist_mm} mm | DCN 200×{info.stairwell.landing_beam_h_mm} mm")
+
+    return applied_logs
+
+
+STALE_RECALC_SENTINEL = "__STALE_NEED_RECALC__"
+
+
+def invalidate_all_design_runs_for_recalc(session_state: Any, clear_p1_widgets: bool = True) -> None:
+    """
+    Đánh dấu toàn bộ dây chuyền Bước 2 (Tải trọng) → Bước 6 (Xuất hồ sơ) cần tính lại:
+    - Xóa toàn bộ cache tải trọng & truyền tải Bước 2 và gỡ Bước 2 khỏi _visited_steps.
+    - Gán sentinel STALE cho chữ ký Bước 3, 4, 5 để mọi nút chạy chuyển về MÀU ĐỎ và Bước 6 khóa xuất nháp cũ.
+    """
+    from ui.components.sidebar import STEPS
+
+    # 1. Xóa cache Bước 1 (sơ bộ), Bước 2 (truyền tải / tải trọng), Bước 3 & Bước 6 (xuất hồ sơ)
+    for k in (
+        "_lt_cache_key",
+        "_lt_cache_report",
+        "_prelim_cache_key",
+        "_prelim_cache_report",
+        "_p6_export_cache_sig",
+        "_p6_export_cache_bundle",
+        "_p6_dl_done",
+        "_p3_eq_cache_id",
+        "boq_bbs_sync_info",
+    ):
+        session_state.pop(k, None)
+
+    # Gỡ Bước 2 (Tải trọng) & Bước 5-6 khỏi danh sách đã hoàn tất để người dùng soát lại tải trọng mới
+    visited = session_state.get("_visited_steps")
+    if isinstance(visited, set):
+        for st_idx in (1, 2, 3, 4, 5):
+            if st_idx < len(STEPS):
+                visited.discard(STEPS[st_idx])
+
+    # 2. Đặt sentinel STALE cho chữ ký Bước 3, 4, 5 (không để None để p6_export nhận diện chuẩn)
+    for sig_k in (
+        "_p3_solved_sig",
+        "p4_slab_sync_sig",
+        "p4_beam_sync_sig",
+        "p4_col_sync_sig",
+        "p4_fnd_sync_sig",
+        "boq_sync_sig",
+    ):
+        session_state[sig_k] = STALE_RECALC_SENTINEL
+
+    # 3. Xóa cache khóa widget Tab 1 / Tab 2 nếu cần nạp giá trị mới từ info
+    for k in list(session_state.keys()):
+        if not isinstance(k, str):
+            continue
+        if k.startswith("_lt_cache") or k.startswith("_p2_cache") or k.startswith("p2_sync_sig"):
+            session_state.pop(k, None)
+        elif clear_p1_widgets and (
+            k.startswith("soil_ftype_")
+            or k.startswith("soil_df_")
+            or k.startswith("pile_sec_")
+            or k.startswith("pile_len_q_")
+            or k.startswith("geo_pile_len_")
+            or k.startswith("pile_cap_q_")
+            or k.startswith("slab_input_editor_")
+        ):
+            session_state.pop(k, None)
+
+
+def sync_upgrades_to_step1_draft(
+    info: ProjectInfo,
+    session_state: Any,
+    failed_items: List[Dict[str, Any]],
+    selected_map: Dict[str, str],
+    foundation_type_changed: bool = False,
+) -> Dict[str, Tuple[int, int]]:
+    """
+    Điền trực tiếp toàn bộ kích thước vừa nâng cấp từ Bước 4 vào bản nháp `prelim_draft_selections`
+    của Tab Thông số đầu vào (Bước 1), giữ nguyên `prelim_applied_snapshot` cũ để nút
+    '🔴 Có N thay đổi chưa lưu — Nhấn để Xác nhận Áp dụng lại' tự bật màu đỏ chờ người dùng xác nhận.
+    """
+    k_ecc = float(session_state.get("prelim_k_ecc", 1.25))
+    layers = session_state.get("slab_layers", get_default_finishing_layers())
+
+    # Bảo toàn snapshot cũ (trước khi nâng cấp) để nút Áp dụng ở Bước 1 báo đỏ đúng số cấu kiện thay đổi
+    old_draft = dict(session_state.get("prelim_draft_selections") or {})
+    if session_state.get("prelim_applied_snapshot") is None and old_draft:
+        session_state["prelim_applied_snapshot"] = {
+            k: (int(v[0]), int(v[1])) for k, v in old_draft.items()
+        }
+
+    # Tính lại bảng chi tiết sơ bộ theo info vừa nâng cấp để lấy đúng el.cur_b_mm, el.cur_h_mm mới nhất
+    prelim_rep = calc_preliminary_sizing(info, finishing_layers=layers, k_col_eccentricity=k_ecc)
+    new_draft: Dict[str, Tuple[int, int]] = {}
+    for el in prelim_rep.detailed_elements:
+        if foundation_type_changed and el.category == "Móng":
+            new_draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
+        else:
+            new_draft[el.uid] = (int(el.cur_b_mm), int(el.cur_h_mm))
+
+    session_state["prelim_draft_selections"] = new_draft
+    session_state["prelim_custom_applied"] = True
+    session_state["last_prelim_k_ecc"] = k_ecc
+    session_state["prelim_reset_rev"] = int(session_state.get("prelim_reset_rev", 0)) + 1
+    session_state["layout_rev"] = int(session_state.get("layout_rev", 0)) + 1
+    session_state["p1_sw_sync_rev"] = int(session_state.get("p1_sw_sync_rev", 0)) + 1
+
+    # Nếu chỉ đổi thông số cầu thang hoặc chiều sâu/chiều dài cọc (không làm khác draft) -> buộc nút Áp dụng bật đỏ
+    if session_state.get("prelim_applied_snapshot") == new_draft:
+        session_state["prelim_applied_snapshot"] = None
+
+    # Xác định sub-tab SỚM NHẤT bị thay đổi ở Bước 1 để người dùng xác nhận tuần tự không bỏ sót
+    picked_items = [
+        it for it in failed_items
+        if str(selected_map.get(it["uid"], _KEEP_LABEL) or _KEEP_LABEL).strip() not in ("", _KEEP_LABEL)
+    ]
+    _kind_to_sub = {
+        "column": "col",
+        "col": "col",
+        "beam": "beam",
+        "slab": "slab",
+        "stair": "stair",
+        "foundation": "substructure",
+        "substructure": "substructure",
+    }
+    _sub_order = ["col", "beam", "slab", "stair", "substructure", "overview_3d"]
+    _picked_subs = [_kind_to_sub[it["kind"]] for it in picked_items if it.get("kind") in _kind_to_sub]
+    if _picked_subs:
+        _earliest_sub = min(_picked_subs, key=lambda s: _sub_order.index(s))
+        session_state["_p1_force_input_subtab"] = _earliest_sub
+
+    for it in picked_items:
+        st_idx = _resolve_story_index(info, str(it.get("story_name", "")))
+        if st_idx >= 0:
+            session_state["_p1_force_story_idx"] = st_idx
+            break
+
+    return new_draft
+
+
+def redirect_to_step1_input_tab(
+    session_state: Any,
+    target_subtab: Optional[str] = None,
+    alerts: Optional[List[Dict[str, str]]] = None,
+) -> None:
+    """
+    Chuyển hướng ứng dụng về Bước 1 -> Tab Thông số đầu vào -> đúng sub-tab đầu tiên vừa tăng tiết diện:
+    - Hủy xác nhận từ đúng sub-tab bị sửa trở đi (col -> overview_3d), toàn bộ sub-tab Bước 2 (step2_slab..step2_wind)
+      và các bước chính Bước 2 -> Bước 6 để buộc xác nhận tuần tự và tính toán lại toàn bộ tải trọng & nội lực.
+    """
+    from ui.components.sidebar import STEPS
+    import core.workflow_state as _wf_mod
+
+    _alias = {
+        "column": "col",
+        "col": "col",
+        "beam": "beam",
+        "slab": "slab",
+        "stair": "stair",
+        "foundation": "substructure",
+        "substructure": "substructure",
+        "all": "overview_3d",
+        "overview_3d": "overview_3d",
+    }
+    raw_sub = target_subtab or session_state.get("_p1_force_input_subtab") or "col"
+    sub_id = _alias.get(str(raw_sub), "col")
+
+    session_state["nav_step"] = STEPS[0]
+    session_state["_p1_force_open_input_tab"] = True
+    session_state["_p1_force_input_subtab"] = sub_id
+    session_state["_need_scroll_top"] = True
+    session_state["_scroll_top_nonce"] = int(session_state.get("_scroll_top_nonce", 0)) + 1
+
+    wf = _wf_mod.get_workflow_state(session_state)
+    wf["active_step"] = "step1"
+    wf["active_p1_top_tab"] = "inputs"
+    wf["active_p1_subtab"] = sub_id
+    wf["active_p2_subtab"] = "slab"
+    if alerts is not None:
+        wf["design_feedback_alerts"] = alerts
+
+    ordered_nodes = _wf_mod.ORDERED_NODES
+    step2_sub_nodes = getattr(_wf_mod, "STEP2_SUBTAB_NODES", ("step2_slab", "step2_wall", "step2_wind", "step2"))
+    reset_node = f"step1_{sub_id}" if f"step1_{sub_id}" in ordered_nodes else "step1_col"
+    idx_reset = ordered_nodes.index(reset_node)
+    for nid in ordered_nodes[idx_reset:]:
+        wf["committed_hashes"].pop(nid, None)
+        wf["dirty_flags"][nid] = False
+    for p2_nid in step2_sub_nodes:
+        wf["committed_hashes"].pop(p2_nid, None)
+        wf["dirty_flags"][p2_nid] = False
+
+
+def sync_upsize_plan_and_return_to_step1(
+    info: ProjectInfo,
+    session_state: Any,
+    plan: Any,
+    source_label: str = "Bước 4",
+) -> None:
+    """
+    Hàm dùng chung cho mọi nút đề xuất tăng tiết diện (Bước 3 Drift, Bước 4 Dầm, Bước 4 Cột):
+    1. Đồng bộ tiết diện mới vào prelim_draft_selections của Bước 1 (giữ snapshot cũ để báo Đỏ).
+    2. Hủy toàn bộ cache & chữ ký Bước 2 -> Bước 6.
+    3. Hủy xác nhận từ sub-tab sớm nhất vừa thay đổi ở Bước 1 trở đi + toàn bộ Bước 2 -> Bước 6.
+    4. Tự động chuyển về Bước 1 (Thông số đầu vào) để người dùng xác nhận tuần tự qua từng bước.
+    """
+    k_ecc = float(session_state.get("prelim_k_ecc", 1.25))
+    layers = session_state.get("slab_layers", get_default_finishing_layers())
+
+    old_draft = dict(session_state.get("prelim_draft_selections") or {})
+    if session_state.get("prelim_applied_snapshot") is None and old_draft:
+        session_state["prelim_applied_snapshot"] = {
+            k: (int(v[0]), int(v[1])) for k, v in old_draft.items()
+        }
+
+    prelim_rep = calc_preliminary_sizing(info, finishing_layers=layers, k_col_eccentricity=k_ecc)
+    new_draft = {el.uid: (int(el.cur_b_mm), int(el.cur_h_mm)) for el in prelim_rep.detailed_elements}
+    session_state["prelim_draft_selections"] = new_draft
+    session_state["prelim_custom_applied"] = True
+    session_state["last_prelim_k_ecc"] = k_ecc
+    session_state["prelim_reset_rev"] = int(session_state.get("prelim_reset_rev", 0)) + 1
+    session_state["layout_rev"] = int(session_state.get("layout_rev", 0)) + 1
+    session_state["p1_sw_sync_rev"] = int(session_state.get("p1_sw_sync_rev", 0)) + 1
+    if session_state.get("prelim_applied_snapshot") == new_draft:
+        session_state["prelim_applied_snapshot"] = None
+
+    changes = list(getattr(plan, "changes", None) or [])
+    has_col = any("Cột" in str(getattr(c, "element_kind", "")) for c in changes)
+    has_beam = any("Dầm" in str(getattr(c, "element_kind", "")) for c in changes)
+    target_sub = "col" if has_col else ("beam" if has_beam else "overview_3d")
+
+    for c in changes:
+        st_idx = int(getattr(c, "story_index", -1))
+        if st_idx >= 0:
+            session_state["_p1_force_story_idx"] = st_idx
+            break
+
+    alerts = [
+        {
+            "element": f"{getattr(c, 'display_id', '')} ({getattr(c, 'story_name', '')})",
+            "issue": str(getattr(c, "reason", "")) or f"Tăng tiết diện từ {source_label}",
+            "suggestion": f"Đã cập nhật {getattr(c, 'old_b_mm', 0)}×{getattr(c, 'old_h_mm', 0)} → {getattr(c, 'new_b_mm', 0)}×{getattr(c, 'new_h_mm', 0)} mm",
+        }
+        for c in changes[:10]
+    ]
+
+    invalidate_all_design_runs_for_recalc(session_state, clear_p1_widgets=True)
+    redirect_to_step1_input_tab(session_state, target_subtab=target_sub, alerts=alerts)
+
+    summary_lines = [
+        f"{getattr(c, 'display_id', '')}: {getattr(c, 'old_b_mm', 0)}×{getattr(c, 'old_h_mm', 0)} → {getattr(c, 'new_b_mm', 0)}×{getattr(c, 'new_h_mm', 0)} mm"
+        for c in changes[:6]
+    ]
+    tail = f" (+{len(changes) - 6} cấu kiện khác)" if len(changes) > 6 else ""
+    session_state["_workflow_flash_msg"] = (
+        f"🔄 Đã cập nhật tăng tiết diện cho **{len(changes)} cấu kiện** từ **{source_label}** "
+        f"({'; '.join(summary_lines)}{tail}). "
+        f"Vui lòng xác nhận tuần tự từng tab ở **Bước 1 (Thông số đầu vào)** để tính toán lại đồng bộ **Tải trọng (Bước 2) → Nội lực (Bước 3) → Cốt thép (Bước 4)**."
+    )
+
+
+def render_step4_failure_advisor_panel(
+    info: ProjectInfo,
+    results: ProjectResults,
+    failed_items: List[Dict[str, Any]],
+    res_sig: str,
+    ver: int,
+) -> None:
+    """Hiển thị bảng cấu kiện KHÔNG ĐẠT cho phép chọn kích thước mới + đọc nguyên nhân/giải pháp + 2 nút Áp dụng / Bỏ qua."""
+    show_key = f"_p4_show_fail_panel_{ver}"
+    dismiss_key = f"_p4_fail_dismissed_sig_{ver}"
+    if not failed_items or not st.session_state.get(show_key, False):
+        return
+
+    with st.container(border=True):
+        st.error(
+            f"❌ **Cảnh báo ĐỎ: {len(failed_items)} Cấu kiện KHÔNG ĐẠT khả năng chịu tải / biến dạng (TCVN 5574:2018) — Đề xuất Nâng Kích Thước**"
+        )
+        st.caption(
+            "Chọn kích thước nâng cấp phù hợp cho từng cấu kiện bên dưới (hoặc để *Giữ nguyên*), "
+            "đọc nguyên nhân & giải pháp ở cột khuyến nghị, sau đó bấm **Áp dụng** để điền tự động về **Bước 1** "
+            "hoặc bấm **Bỏ qua** để tiếp tục các bước tiếp theo."
+        )
+
+        # Bộ lọc nhanh theo nhóm nếu có nhiều hơn 1 nhóm cấu kiện lỗi
+        groups = list(dict.fromkeys(it["group"] for it in failed_items))
+        if len(groups) > 1:
+            sel_groups = st.multiselect(
+                "✍️ Lọc theo nhóm cấu kiện không đạt:",
+                groups,
+                default=groups,
+                key=f"p4_fail_grp_flt_{ver}_{res_sig[:8]}", help="Chọn nhóm cấu kiện (Sàn, Dầm, Cột, Móng, Cầu thang) để tập trung xử lý các mục đang báo không đạt."
+            )
+            shown_items = [it for it in failed_items if it["group"] in sel_groups]
+        else:
+            shown_items = failed_items
+
+        # Tiêu đề bảng
+        h1, h2, h3, h4 = st.columns([1.15, 0.95, 1.35, 2.35], gap="small")
+        h1.markdown("**🤖 Cấu kiện & Tầng**")
+        h2.markdown("**🤖 Kích thước hiện tại**")
+        h3.markdown("**✍️ Chọn kích thước nâng cấp**")
+        h4.markdown("**💡 Khuyến nghị (Nguyên nhân & Giải pháp)**")
+        st.divider()
+
+        selected_map: Dict[str, str] = {}
+        for idx, item in enumerate(shown_items):
+            c1, c2, c3, c4 = st.columns([1.15, 0.95, 1.35, 2.35], gap="small")
+            with c1:
+                st.markdown(f"**{item['element_id']}**\n\n{item['group']} • {item['story_name']}")
+            with c2:
+                st.markdown(f"`{item['current_size']}`\n\n❌ **KHÔNG ĐẠT**")
+            with c3:
+                opts = item["options"]
+                def_idx = opts.index(item["recommended_size"]) if item["recommended_size"] in opts else 0
+                selected_map[item["uid"]] = st.selectbox(
+                    f"Kích thước {item['element_id']}",
+                    opts,
+                    index=def_idx,
+                    label_visibility="collapsed",
+                    key=f"p4_fail_pick_{ver}_{res_sig[:8]}_{idx}", help="Chọn kích thước tiết diện nâng cấp cho cấu kiện không đạt (mặc định là phương án đạt chuẩn nhỏ nhất hệ thống đề xuất)."
+                )
+            with c4:
+                st.markdown(
+                    f"**Nguyên nhân:** {item['reason']}\n\n"
+                    f"**Giải pháp:** {item['solution']}"
+                )
+            if idx < len(shown_items) - 1:
+                st.markdown("<hr style='margin: 6px 0; opacity: 0.25;'>", unsafe_allow_html=True)
+
+        st.divider()
+        b_apply, b_skip = st.columns([1.3, 1.0], gap="medium")
+        with b_apply:
+            render_action_button_marker(False)
+            if st.button(
+                "🔴 Đồng ý tăng tiết diện & Quay về Bước 1 (Thông số đầu vào)",
+                type="primary",
+                width="stretch",
+                key=f"p4_fail_apply_btn_{ver}_{res_sig[:8]}",
+            ):
+                old_ftype = str(info.soil.foundation_type)
+                logs = apply_failed_size_upgrades(info, shown_items, selected_map)
+                if logs:
+                    ftype_changed = str(info.soil.foundation_type) != old_ftype
+                    sync_upgrades_to_step1_draft(
+                        info,
+                        st.session_state,
+                        shown_items,
+                        selected_map,
+                        foundation_type_changed=ftype_changed,
+                    )
+                    _alerts = [
+                        {
+                            "element": f"{it['element_id']} ({it['story_name']})",
+                            "issue": it["reason"],
+                            "suggestion": f"Đã nâng: {it['current_size']} → {selected_map.get(it['uid'], it['recommended_size'])}",
+                        }
+                        for it in shown_items
+                        if str(selected_map.get(it["uid"], _KEEP_LABEL) or _KEEP_LABEL).strip() not in ("", _KEEP_LABEL)
+                    ][:10]
+                    invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=True)
+                    redirect_to_step1_input_tab(st.session_state, alerts=_alerts)
+                    st.session_state[show_key] = False
+                    st.session_state.pop(dismiss_key, None)
+                    summary_txt = "; ".join(logs[:6]) + (f" (+{len(logs) - 6} cấu kiện khác)" if len(logs) > 6 else "")
+                    st.session_state["_workflow_flash_msg"] = (
+                        f"🔄 Đã điền kích thước nâng cấp cho **{len(logs)} cấu kiện** vào **Thông số đầu vào** ({summary_txt}). "
+                        f"Vui lòng xác nhận tuần tự qua từng tab ở **Bước 1** để tính toán lại đồng bộ **Bước 2 (Tải trọng) → Bước 3 (Nội lực) → Bước 4 (Cốt thép)**."
+                    )
+                    try:
+                        st.rerun(scope="app")
+                    except TypeError:
+                        st.rerun()
+                else:
+                    st.info("Chưa có kích thước nào được thay đổi (đang để 'Giữ nguyên').")
+        with b_skip:
+            if st.button(
+                "⏭️ Bỏ qua cảnh báo & tiếp tục thiết kế",
+                width="stretch",
+                key=f"p4_fail_skip_btn_{ver}_{res_sig[:8]}",
+            ):
+                st.session_state[show_key] = False
+                st.session_state[dismiss_key] = res_sig
+                st.rerun()
+
+================================================================================
+FILE: core/design/advanced_tcvn_checks.py (41 dong)
+================================================================================
+L1: """Kiểm tra nâng cao theo TCVN 5574:2018 & TCVN 2737:2023:
+L2: 1. Dầm BTCT ở TTGH2: Bề rộng khe nứt (a_crc <= 0.30 mm) & Độ võng dài hạn (f <= [f]).
+L3: 2. Cột BTCT chịu nén lệch tâm xiên 2 phương (N - Mx - My) & Biểu đồ tương tác N-M."""
+L4: 
+L5: from core.design.tcvn_sls_crack_checks import (  # noqa: F401
+L6:     _CONC_SLS_TABLE,
+L7:     _ES_MPA,
+L8: )
+L9: from core.design.tcvn_sls_crack_checks import (  # noqa: F401
+L10:     _get_conc_sls,
+L11:     _calc_section_crack_and_curv,
+L12:     check_beam_sls_tcvn5574,
+L13:     _calc_strip_1m_crack_tcvn5574,
+L14:     check_slab_crack_tcvn5574,
+L15:     check_stair_crack_tcvn5574,
+L16: )
+L17: from core.design.tcvn_anchorage_biaxial_checks import (  # noqa: F401
+L18:     check_beam_end_anchorage_tcvn5574,
+L19:     _column_bar_coords,
+L20:     _compute_uniaxial_nm_curve,
+L21:     _interp_mu_at_n,
+L22:     check_column_biaxial_tcvn5574,
+L23:     plot_column_nm_interaction_2d,
+L24: )
+L25: 
+L26: __all__ = [
+L27:     "_CONC_SLS_TABLE",
+L28:     "_ES_MPA",
+L29:     "_get_conc_sls",
+L30:     "_calc_section_crack_and_curv",
+
+================================================================================
+FILE: core/design/aux_elements.py (364 dong)
+================================================================================
+L1: """Thiết kế các cấu kiện phụ nhà phố: Lanh tô cửa và Bể nước ngầm / Bể tự hoại BTCT."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass
+L5: from typing import Any, Dict
+L6: 
+L7: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L8: from config.rebar_catalog import REBAR_CATALOG, get_slab_rebar_area_mm2_per_m
+L9: from core.design.beam_design import design_beam
+L10: from core.loads.dead_live_load import calc_wall_line_load
+L11: 
+L12: 
+L13: @dataclass
+L14: class LintelDesignResult:
+L15:     lintel_id: str
+L16:     clear_span_m: float
+L17:     calc_span_m: float
+L18:     b_mm: int
+L19:     h_mm: int
+L20:     q_design_kN_m: float
+L21:     M_max_kNm: float
+L22:     V_max_kN: float
+L23:     top_rebar: str
+L24:     bot_rebar: str
+L25:     stirrup: str
+L26:     overall_status: str
+L27:     note: str = ""
+L28: 
+L29:     def to_dict(self) -> Dict[str, Any]:
+L30:         d = asdict(self)
+L36: class UndergroundTankResult:
+L61:     def to_dict(self) -> Dict[str, Any]:
+L67: def design_lintel(
+L187: def _calc_tank_crack_width_long_mm(
+L228: def _select_tank_mesh(
+L259: def design_underground_tank(
+
+================================================================================
+FILE: core/design/basement_design.py (784 dong)
+================================================================================
+L1: """
+L2: Thiết kế kết cấu Bán hầm / Tầng hầm BTCT chuẩn TCVN 5574:2018, TCVN 9362:2012 & TCVN 2737:2023:
+L3: 1. Tường chắn đất BTCT chịu áp lực đất chủ động/nghỉ (K_a, K_0), hoạt tải mặt đất ngoài và áp lực nước ngầm:
+L4:    - Tích phân chính xác biểu đồ áp lực phân tầng 2 vùng (đất khô trên MNN & đất đẩy nổi + nước thủy tĩnh dưới MNN).
+L5:    - Giải dầm đứng 1m ngàm đáy – khớp đỉnh, trích xuất phản lực ngang gối đỉnh truyền vào sàn Tầng 1.
+L6:    - Xét lực nén dọc từ tường bao & sàn trệt truyền xuống vách hầm, kiểm tra cắt V_max <= Q_b, ứng suất nén
+L7:      sigma_c <= R_b và bề rộng khe nứt chống thấm a_crc <= 0.20 mm theo h0 chính xác từng đường kính thép.
+L8: 2. Bản đáy chống thấm & Ổn định chống đẩy nổi (K_dn >= 1.15):
+L9:    - Đồng bộ trực tiếp tĩnh tải tiêu chuẩn & tải chân cột từ phần thân (FEM Bước 3 / Truyền tải Bước 2).
+L10:    - Kiểm tra đẩy nổi cả giai đoạn hoàn thiện và giai đoạn thi công phần hầm.
+L11:    - Kiểm tra bản đáy chịu tổ hợp bất lợi nhất giữa đẩy ngược thủy tĩnh, hoạt tải xe gara (4.0 kPa) và
+L12:      phản lực nền truyền từ công trình (kèm kiểm tra chọc thủng dưới chân cột theo TCVN 5574:2018 §8.1.4).
+L13: 3. Bản Ram dốc xuống hầm tính thép theo mô-men uốn thực tế (tự trọng + hoạt tải xe con gara).
+L14: 4. Tổng hợp khối lượng đào đất, BT lót, bê tông chống thấm, ván khuôn phục vụ đồng bộ BOQ ↔ BBS 11.7m.
+L15: """
+L16: 
+L17: from __future__ import annotations
+L18: 
+L19: import math
+L20: from dataclasses import asdict, dataclass
+L21: from typing import Any, Dict, Optional, Tuple
+L22: 
+L23: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L24: from config.rebar_catalog import REBAR_CATALOG, get_slab_rebar_area_mm2_per_m
+L25: from core.design.advanced_tcvn_checks import check_slab_crack_tcvn5574
+L26: from models.project_model import ProjectInfo
+L27: 
+L28: 
+L29: BASEMENT_MODE_LABELS = {
+L30:     "ban_ham": "Bán hầm (nổi 1 phần)",
+L42: class BasementDesignResult:
+L138:     def to_dict(self) -> Dict[str, Any]:
+L142: def _solve_propped_cantilever_wall_piecewise(
+L169:     def _q_load(x: float) -> float:
+L204: def _solve_propped_cantilever_wall(
+L220: def _eval_watertight_crack(
+L268: def _select_watertight_mesh(
+L339: def _extract_superstructure_loads_for_basement(
+L383: def design_basement_system(
+
+================================================================================
+FILE: core/design/beam_design.py (784 dong)
+================================================================================
+L1: """Tính toán và bố trí cốt thép dọc, cốt thép đai và kiểm tra xoắn dầm BTCT chuẩn TCVN 5574:2018."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass, field
+L5: from typing import Any, Dict, Tuple
+L6: 
+L7: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L8: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L9: from config.rebar_catalog import BEAM_COL_DIAMETERS, REBAR_CATALOG, get_rebar_area_mm2
+L10: from core.design.rebar_spacing_check import check_beam_rebar_layout_tcvn
+L11: 
+L12: 
+L13: @dataclass
+L14: class BeamFlexureDesign:
+L15:     location: str
+L16:     moment_kNm: float
+L17:     alpha_m: float
+L18:     As_calc_mm2: float
+L19:     As_req_mm2: float
+L20:     rebar_label: str
+L21:     main_count: int
+L22:     main_diam_mm: int
+L23:     add_count: int
+L24:     add_diam_mm: int
+L25:     As_prov_mm2: float
+L26:     mu_pct: float
+L27:     ok: bool
+L28:     note: str = ""
+L29:     add_in_layer1: bool = True  # True: tăng cường nằm chung hàng 1 | False: tách lên hàng 2 đối xứng
+L30:     h0_eff_mm: float = 0.0
+L37: class BeamShearDesign:
+L52: class BeamTorsionDesign:
+L67: class BeamDesignResult:
+L82:     def to_dict(self) -> Dict[str, Any]:
+L86: def _fits_single_layer(
+L102: def _select_beam_longitudinal_rebar(
+L163: def _design_beam_section_flexure(
+L309: def _calc_beam_shear_qu_kN(b_mm: int, h0_mm: float, Rbt_MPa: float, q_sw: float) -> float:
+L329: def _design_beam_shear(
+L430: def _design_beam_torsion(
+L619: def design_beam(
+
+================================================================================
+FILE: core/design/column_design.py (406 dong)
+================================================================================
+L1: """Tính toán cốt thép cột chịu nén lệch tâm phẳng & lệch tâm xiên 2 phương (N, Mx, My) theo TCVN 5574:2018."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass
+L5: from typing import Any, Dict, List, Tuple
+L6: 
+L7: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L8: from config.materials import calc_xi_R, get_concrete, get_rebar
+L9: from config.rebar_catalog import get_rebar_area_mm2
+L10: from core.design.rebar_spacing_check import check_column_rebar_layout_tcvn
+L11: 
+L12: 
+L13: @dataclass
+L14: class ColumnDesignResult:
+L15:     col_id: str
+L16:     story_name: str
+L17:     height_m: float
+L18:     b_mm: int
+L19:     h_mm: int
+L20:     N_design_kN: float
+L21:     M_design_kNm: float
+L22:     slenderness_lambda: float
+L23:     eta_factor: float
+L24:     eccentricity_case: str
+L25:     As_total_calc_mm2: float
+L26:     As_total_req_mm2: float
+L27:     rebar_count: int
+L28:     rebar_diam_mm: int
+L29:     rebar_label: str
+L30:     As_total_prov_mm2: float
+L39:     def to_dict(self) -> Dict[str, Any]:
+L43: def _calc_eta_factor(
+L80: def _solve_symmetrical_as_one_face(
+L118:     def _sigma_s_at(x_val: float) -> float:
+L122:     def _solve_x_for_as(as_val: float) -> float:
+L133:     def _moment_cap_for_as(as_val: float) -> float:
+L137:     def _solve_for_eta(eta_v: float) -> Tuple[float, str]:
+L192: def _effective_face_ratio(n_bars: int, b_mm: int, h_mm: int) -> float:
+L201: def _select_column_rebar(
+L231: def design_column(
+L327: def design_column_biaxial(
+L394:     def _rank(r: ColumnDesignResult) -> Tuple[int, float]:
+
+================================================================================
+FILE: core/design/column_fiber_biaxial.py (287 dong)
+================================================================================
+L1: """
+L2: core/design/column_fiber_biaxial.py
+L3: Kiểm tra cốt thép cột chịu nén lệch tâm xiên 2 phương (N, Mx, My) bằng phương pháp
+L4: Tích phân Thớ Phi tuyến (Fiber Section Integration) theo Mục 8.1.2.7 — TCVN 5574:2018.
+L5: """
+L6: 
+L7: from __future__ import annotations
+L8: 
+L9: import math
+L10: from typing import Any, Dict, List, Tuple
+L11: 
+L12: from config.materials import get_concrete, get_rebar
+L13: 
+L14: 
+L15: def _column_bar_positions_centered(
+L16:     b_mm: float,
+L17:     h_mm: float,
+L18:     rebar_count: int,
+L19:     cover_a_mm: float,
+L20: ) -> List[Tuple[float, float]]:
+L21:     """
+L22:     Tọa độ (x_mm, y_mm) của từng thanh thép dọc quanh tâm tiết diện (0, 0):
+L23:     - Trục x nằm dọc cạnh h_mm (mô-men Mx gây uốn dọc trục x, căng thớ ±h/2).
+L24:     - Trục y nằm dọc cạnh b_mm (mô-men My gây uốn dọc trục y, căng thớ ±b/2).
+L25:     """
+L26:     hx = max(20.0, 0.5 * h_mm - cover_a_mm)
+L27:     hy = max(20.0, 0.5 * b_mm - cover_a_mm)
+L28:     pts: List[Tuple[float, float]] = [
+L29:         (-hx, -hy),
+L30:         (+hx, -hy),
+L65: def _concrete_stress_tcvn(eps: float, Rb_MPa: float, eps_b0: float = 0.0020, eps_b2: float = 0.0035) -> float:
+L74: def _steel_stress_tcvn(eps: float, Rs_MPa: float, Rsc_MPa: float, Es_MPa: float) -> float:
+L84: def evaluate_column_biaxial_fiber_tcvn5574(
+L157:     def _eval_section_at_angle(alpha_rad: float) -> Tuple[float, float, float]:
+L164:         def _internal_forces(c_depth: float) -> Tuple[float, float, float]:
+
+================================================================================
+FILE: core/design/continuous_beam_design.py (486 dong)
+================================================================================
+L1: """
+L2: Lõi phân tách Dầm đơn (1 nhịp) vs Dầm liên tục (N nhịp), thống nhất cốt thép chạy suốt
+L3: toàn tuyến & hợp nhất tính toán cốt thép tại các Gối giữa theo TCVN 5574:2018.
+L4: """
+L5: 
+L6: import math
+L7: from typing import Any, Dict, List, Optional, Tuple
+L8: 
+L9: from core.design.rebar_spacing_check import check_beam_rebar_layout_tcvn
+L10: from core.design.rebar_user_check import (
+L11:     _calc_flexural_capacity_kNm,
+L12:     _get_mat_params,
+L13:     bar_area_mm2,
+L14:     format_beam_bars_label,
+L15: )
+L16: from models.project_model import ProjectInfo, StoryBeam, make_beam_full_id
+L17: 
+L18: _CANDIDATE_DIAMS = [12, 14, 16, 18, 20, 22, 25]
+L19: 
+L20: 
+L21: def _nearest_grid_label(val: float, coords: List[float], labels: List[str]) -> Optional[str]:
+L22:     for c, lbl in zip(coords, labels):
+L23:         if abs(val - float(c)) <= 0.08:
+L24:             return str(lbl)
+L25:     return None
+L26: 
+L27: 
+L28: def _resolve_support_name(
+L29:     x: float,
+L30:     y: float,
+L41: def _layer1_clear_ok(b_mm: float, n_bars: int, diam_mm: int, is_top: bool, d_stir: int = 8) -> bool:
+L49: def _select_unified_continuous_bars(
+L91: def _select_extra_bars_for_zone(
+L158: def _match_beam_geometry(
+L224: def group_beam_lines(
+L308: def apply_continuous_beam_design_rules(
+L382:         def _update_zone(zone_dict: Dict[str, Any], b_mm: float, h_mm: float, mc: int, md: int, ac: int, ad: int, as_p: float, mu_c: float, ok_z: bool, is_top_z: bool = True) -> None:
+
+================================================================================
+FILE: core/design/elevator_design.py (400 dong)
+================================================================================
+L1: """
+L2: Thiết kế kết cấu Thang máy gia đình chuẩn TCVN 5574:2018 & TCVN 6396 / EN 81-20:
+L3: 1. Hố pit BTCT chống thấm: Kiểm tra đẩy nổi, bản đáy chịu xung lực hãm phanh & phản lực nền, vách hố pit chịu áp lực đất + nước ngầm (a_crc <= 0.20mm).
+L4: 2. Giếng thang: Khung 4 cột BTCT + dầm giằng liên kết ray HOẶC Vách BTCT liền khối 2 lớp.
+L5: 3. Dầm đỉnh móc treo / Dầm đỡ máy kéo: Giải uốn-cắt TCVN 5574:2018 + móc treo palăng chữ U.
+L6: """
+L7: 
+L8: from __future__ import annotations
+L9: 
+L10: import math
+L11: from dataclasses import asdict, dataclass
+L12: from typing import Any, Dict
+L13: 
+L14: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L15: from config.rebar_catalog import REBAR_CATALOG, get_slab_rebar_area_mm2_per_m
+L16: from core.design.advanced_tcvn_checks import check_slab_crack_tcvn5574
+L17: from core.design.beam_design import design_beam
+L18: from models.project_model import ProjectInfo
+L19: 
+L20: 
+L21: @dataclass
+L22: class ElevatorDesignResult:
+L23:     elevator_id: str
+L24:     kind: str
+L25:     capacity_kg: int
+L26:     shaft_type: str
+L27:     shaft_type_label: str
+L28:     num_served_stories: int
+L29:     total_shaft_height_m: float
+L30:     shaft_w_m: float
+L81:     def to_dict(self) -> Dict[str, Any]:
+L85: def _select_2layer_mesh(
+L120: def design_elevator_system(
+
+================================================================================
+FILE: core/design/foundation_design.py (899 dong)
+================================================================================
+L1: """Thiết kế Móng đơn, Móng băng (TCVN 9362:2012) và Đài cọc ép (TCVN 10304:2025 & TCVN 5574:2018) — Hỗ trợ lệch tâm 2 phương N, Mx, My."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass
+L5: from typing import Any, Dict, List, Tuple
+L6: 
+L7: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L8: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L9: from config.rebar_catalog import REBAR_CATALOG, get_slab_rebar_area_mm2_per_m
+L10: 
+L11: FOUNDATION_REBAR_DIAMS: List[int] = [12, 14, 16, 18, 20]
+L12: FOUNDATION_SPACINGS_MM: List[int] = [200, 180, 150, 120, 100]
+L13: 
+L14: 
+L15: @dataclass
+L16: class FoundationDesignResult:
+L17:     foundation_id: str
+L18:     axis_id: str
+L19:     foundation_type: str        # "Móng đơn" | "Móng băng" | "Móng cọc ép"
+L20:     N_std_kN: float
+L21:     N_design_kN: float
+L22:     M_design_kNm: float
+L23:     # Kích thước hình học (phục vụ bóc tách BOQ Giai đoạn 5)
+L24:     L_m: float                  # Chiều dài móng/đài (m)
+L25:     B_m: float                  # Chiều rộng móng/đài (m)
+L26:     H_m: float                  # Chiều cao móng/đài (m)
+L27:     Df_m: float                 # Chiều sâu chôn móng (m)
+L28:     beam_b_mm: int = 0          # Bề rộng dầm móng băng (nếu là móng băng)
+L29:     beam_h_mm: int = 0          # Chiều cao dầm móng băng (nếu là móng băng)
+L30:     # Thông số cọc (nếu là móng cọc ép)
+L91:     def to_dict(self) -> Dict[str, Any]:
+L95: def _round_up_step(val: float, step: float = 0.1) -> float:
+L99: def _select_footing_rebar_1m(
+L138: def design_isolated_footing(
+L313: def design_strip_footing(
+L433: def _pile_layout(n_piles: int, d_m: float) -> Tuple[float, float, List[Tuple[float, float]]]:
+L493: def _calc_pile_group_efficiency(n_piles: int, spacing_ratio: float = 3.0) -> float:
+L517: def design_pile_cap(
+L859: def ensure_pile_cap_cage_fields(fnd_rec: Dict[str, Any]) -> Dict[str, Any]:
+
+================================================================================
+FILE: core/design/foundation_settlement_eccentric.py (682 dong)
+================================================================================
+L1: """
+L2: Kiểm tra Lún cộng tầng (TCVN 9362:2012 — Phụ lục C & E) và
+L3: Móng lệch tâm biên theo ranh đất + Thiết kế Đà kiềng gánh lệch tâm (Strap Beam — TCVN 5574:2018).
+L4: """
+L5: 
+L6: import math
+L7: from typing import Any, Dict, List, Optional, Tuple
+L8: 
+L9: import plotly.graph_objects as go
+L10: 
+L11: from core.design.rebar_user_check import (
+L12:     _calc_flexural_capacity_kNm,
+L13:     _get_mat_params,
+L14:     bar_area_mm2,
+L15: )
+L16: from core.geotech_soil import TCVN9362_SOIL_PRESETS
+L17: from models.project_model import ProjectInfo
+L18: 
+L19: 
+L20: def boussinesq_k0_center(L_m: float, B_m: float, z_m: float) -> float:
+L21:     """
+L22:     Hệ số tắt dần ứng suất phụ thêm K0 tại tâm diện tích chữ nhật L × B ở độ sâu z
+L23:     (nguyên lý tích phân Boussinesq — khớp Bảng C.1, Phụ lục C, TCVN 9362:2012).
+L24:     """
+L25:     if z_m <= 1e-6:
+L26:         return 1.0
+L27:     m = max(L_m, 0.05) / (2.0 * z_m)
+L28:     n = max(B_m, 0.05) / (2.0 * z_m)
+L29:     m2, n2 = m * m, n * n
+L30:     sq = math.sqrt(m2 + n2 + 1.0)
+L36: def _build_soil_profile(info: ProjectInfo) -> Tuple[List[Dict[str, float]], float, str]:
+L78: def _soil_at_depth(profile: List[Dict[str, float]], z: float) -> Dict[str, float]:
+L85: def _effective_gamma(gamma_nat: float, z_mid: float, gwl_m: float) -> float:
+L89: def calc_foundation_settlement_tcvn9362(
+L243: def plot_settlement_stress_profile_2d(settle_res: Dict[str, Any], dark_bg: bool = True) -> go.Figure:
+L309: def infer_default_edge_eccentricity_m(info: ProjectInfo, found_rec: Dict[str, Any]) -> Tuple[float, float, str]:
+L352: def design_eccentric_footing_and_strap_beam(
+L502:     def _strap_shear_cap(dw_mm: int, sw_mm: int) -> float:
+L584: def suggest_eccentric_strap_upgrades(
+L656: def suggest_settlement_stiffening_upgrades(
+L663:     def _build_opts(cb: int, ch: int, b_pool: List[int], h_pool: List[int]) -> List[Tuple[int, int]]:
+
+================================================================================
+FILE: core/design/preliminary_sizing.py (849 dong)
+================================================================================
+L1: """Xác định sơ bộ kích thước kết cấu toàn công trình (Sàn, Dầm, Cột, Móng) đồng bộ 100% nguồn truyền tải 4 cấp."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass, field
+L5: from typing import Any, Dict, List, Tuple
+L6: 
+L7: from config.materials import get_concrete
+L8: from core.analysis.load_transfer import (
+L9:     BuildingLoadTransferReport,
+L10:     build_bay_subpanels,
+L11:     build_full_load_transfer_report,
+L12:     ensure_layouts_preserving_walls,
+L13: )
+L14: from core.loads.dead_live_load import SlabLayer
+L15: from models.project_model import (
+L16:     PreliminarySizingConfig,
+L17:     ProjectInfo,
+L18:     make_beam_full_id,
+L19:     make_column_axis_id,
+L20:     make_column_full_id,
+L21:     make_foundation_id,
+L22:     make_slab_panel_id,
+L23:     make_story_tag,
+L24: )
+L25: 
+L26: 
+L27: @dataclass
+L28: class PreliminaryElementItem:
+L29:     element_name: str
+L30:     governing_input: str
+L39: class DetailedPreliminaryElement:
+L61: class PreliminarySizingReport:
+L70:     def to_dict(self) -> Dict[str, Any]:
+L74: def _round_up_mm(val_mm: float, step: int) -> int:
+L78: def _build_detailed_elements(
+L502: def apply_detailed_preliminary_to_project(
+L588: def calc_preliminary_sizing(
+
+================================================================================
+FILE: core/design/rebar_spacing_check.py (272 dong)
+================================================================================
+L1: """
+L2: core/design/rebar_spacing_check.py
+L3: Kiểm tra khoảng hở thông thủy cốt thép t0 chống kẹt đá bê tông, tự động tách 2 lớp thép đối xứng
+L4: và tính chính xác trọng tâm nhóm thép a_tt & chiều cao làm việc thực tế h0_eff cho Dầm và Cột
+L5: theo TCVN 5574:2018 Mục 10.3.1 & 10.3.8.
+L6: """
+L7: 
+L8: from __future__ import annotations
+L9: 
+L10: import math
+L11: from dataclasses import asdict, dataclass
+L12: from typing import Any, Dict, Tuple
+L13: 
+L14: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L15: 
+L16: 
+L17: def _bar_area(n: int, d_mm: int) -> float:
+L18:     return max(0, int(n)) * math.pi * (max(0, int(d_mm)) ** 2) / 4.0
+L19: 
+L20: 
+L21: @dataclass
+L22: class BeamRebarLayoutCheck:
+L23:     """Kết quả kiểm tra khoảng hở thông thủy, phân lớp thép và chiều cao làm việc thực tế h0 cho tiết diện Dầm."""
+L24: 
+L25:     b_mm: int
+L26:     h_mm: int
+L27:     is_top: bool
+L28:     layers_used: int
+L29:     layer1_count: int
+L30:     layer1_diam_mm: int
+L43:     def to_dict(self) -> Dict[str, Any]:
+L48: class ColumnRebarLayoutCheck:
+L65:     def to_dict(self) -> Dict[str, Any]:
+L69: def check_beam_rebar_layout_tcvn(
+L205: def check_column_rebar_layout_tcvn(
+
+================================================================================
+FILE: core/design/rebar_user_check.py (791 dong)
+================================================================================
+L1: """
+L2: Lõi kiểm tra lại cốt thép theo TCVN 5574:2018 khi người dùng tự chọn thép
+L3: (Sàn, Dầm, Cột, Móng, Cầu thang) & cơ chế lưu/khôi phục phương án mặc định hệ thống.
+L4: """
+L5: 
+L6: import copy
+L7: import math
+L8: import re
+L9: from typing import Any, Dict, List, Optional, Tuple
+L10: 
+L11: from core.design.rebar_spacing_check import check_beam_rebar_layout_tcvn, check_column_rebar_layout_tcvn
+L12: 
+L13: _CONCRETE_FALLBACK: Dict[str, Tuple[float, float]] = {
+L14:     "B15": (8.5, 0.75),
+L15:     "B20": (11.5, 0.90),
+L16:     "B25": (14.5, 1.05),
+L17:     "B30": (17.0, 1.15),
+L18:     "B35": (19.5, 1.30),
+L19:     "B40": (22.0, 1.40),
+L20: }
+L21: 
+L22: _REBAR_FALLBACK: Dict[str, Tuple[float, float, float, float]] = {
+L23:     "CB240-T": (210.0, 210.0, 170.0, 0.615),
+L24:     "CB300-T": (260.0, 260.0, 210.0, 0.583),
+L25:     "CB300-V": (260.0, 260.0, 210.0, 0.583),
+L26:     "CB400-V": (350.0, 350.0, 280.0, 0.533),
+L27:     "CB500-V": (435.0, 400.0, 300.0, 0.493),
+L28: }
+L29: 
+L30: STANDARD_BAR_DIAMS = [6, 8, 10, 12, 14, 16, 18, 20, 22, 25]
+L36: def _get_mat_params(concrete_grade: str, rebar_grade: str, stirrup_grade: str = "CB240-T") -> Dict[str, float]:
+L69: def bar_area_mm2(count: int, diam_mm: int) -> float:
+L73: def mesh_area_mm2_per_m(diam_mm: int, spacing_mm: int) -> float:
+L78: def parse_mesh_label(label: str, default_d: int = 10, default_s: int = 150) -> Tuple[int, int]:
+L86: def parse_stirrup_label(label: str, default_d: int = 8, default_s1: int = 100, default_s2: int = 200) -> Tuple[int, int, int]:
+L99: def parse_bars_label(label: str, default_n: int = 2, default_d: int = 16) -> Tuple[int, int, int, int]:
+L109: def format_beam_bars_label(main_cnt: int, main_d: int, add_cnt: int = 0, add_d: int = 0) -> str:
+L116: def _calc_flexural_capacity_kNm(As_mm2: float, b_mm: float, h0_mm: float, Rb: float, Rs: float, xi_R: float) -> Tuple[float, float, bool]:
+L128: def ensure_auto_backup(record: Dict[str, Any]) -> None:
+L135: def restore_auto_default(record: Dict[str, Any]) -> bool:
+L149: def is_user_overridden(record: Dict[str, Any]) -> bool:
+L156: def apply_user_slab_override(
+L252: def apply_user_beam_override(
+L458: def apply_user_column_override(
+L616: def apply_user_foundation_override(
+L721: def apply_user_stair_override(
+
+================================================================================
+FILE: core/design/section_upsizer.py (404 dong)
+================================================================================
+L1: """Trợ lý đề xuất & áp dụng tăng tiết diện tự động cho Cột / Dầm khi chuyển vị (Bước 3) hoặc chịu lực (Bước 4) không đạt."""
+L2: 
+L3: from dataclasses import dataclass, field
+L4: import math
+L5: import re
+L6: from typing import Any, Dict, List, Tuple
+L7: 
+L8: from models.project_model import ProjectInfo, WIND_SIDE_EXPOSURE_OPTIONS
+L9: 
+L10: # Thang tiết diện chuẩn thi công nhà phố Việt Nam (b_mm, h_mm)
+L11: COLUMN_SECTION_LADDER: List[Tuple[int, int]] = [
+L12:     (200, 200),
+L13:     (200, 250),
+L14:     (200, 300),
+L15:     (220, 300),
+L16:     (220, 350),
+L17:     (250, 350),
+L18:     (250, 400),
+L19:     (300, 400),
+L20:     (300, 450),
+L21:     (300, 500),
+L22:     (350, 500),
+L23: ]
+L24: 
+L25: MAIN_BEAM_SECTION_LADDER: List[Tuple[int, int]] = [
+L26:     (200, 300),
+L27:     (200, 350),
+L28:     (200, 400),
+L29:     (220, 450),
+L30:     (220, 500),
+L49: class SectionUpsizeChange:
+L63: class SectionUpsizePlan:
+L69:     def has_changes(self) -> bool:
+L73: def _step_up_ladder(
+L95: def _extract_axis_from_col_id(col_id: str) -> str:
+L100: def _strip_story_suffix(beam_id: str) -> str:
+L104: def apply_urban_wind_preset(info: ProjectInfo, preset_code: str) -> str:
+L120: def _enforce_column_vertical_continuity(
+L146: def suggest_drift_upsize_plan(info: ProjectInfo, full_res: Any) -> SectionUpsizePlan:
+L252: def suggest_failed_columns_upsize_plan(
+L314: def suggest_failed_beams_upsize_plan(
+L378: def apply_section_upsize_plan(info: ProjectInfo, plan: SectionUpsizePlan) -> Dict[str, int]:
+
+================================================================================
+FILE: core/design/slab_continuity.py (234 dong)
+================================================================================
+L1: """
+L2: core/design/slab_continuity.py
+L3: Cân bằng mô-men âm gối chung giữa các ô bản sàn liên tục (nhịp chênh lớn) và mép giao ban công
+L4: theo quy tắc phân phối lại đàn hồi–dẻo (TCVN 5574:2018 §8.1.2 & lý thuyết bản sàn liên tục Marcus).
+L5: """
+L6: 
+L7: from __future__ import annotations
+L8: 
+L9: import math
+L10: from typing import Any, Dict, List, Tuple
+L11: 
+L12: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L13: from config.materials import get_concrete, get_rebar
+L14: 
+L15: 
+L16: def _select_slab_rebar_tcvn(
+L17:     as_req_mm2_m: float,
+L18:     h_mm: int,
+L19:     is_top: bool = True,
+L20: ) -> Tuple[int, int, float, str]:
+L21:     """
+L22:     Chọn đường kính & bước cốt thép bản sàn chuẩn TCVN 5574:2018 §10.3.3:
+L23:     - Đường kính thông dụng bản sàn: Ø8, Ø10, Ø12, Ø14.
+L24:     - Bước thép tối đa: s_max = 200 mm (với h <= 150 mm) hoặc min(1.5*h, 200 mm).
+L25:     - Trả về (diam_mm, spacing_mm, As_prov_mm2_m, label).
+L26:     """
+L27:     s_max = 200 if h_mm <= 150 else min(int(1.5 * h_mm), 200)
+L28:     diams = (8, 10, 12, 14) if is_top else (8, 10, 12, 14)
+L29:     spacings = (200, 180, 150, 120, 100, 80)
+L30: 
+L50: def _parse_bay_ix_iy(bay_key: str) -> Tuple[int, int] | None:
+L60: def _read_slot_moment_kNm_m(rec: Dict[str, Any], slot_key: str) -> float:
+L76: def _read_slot_as_prov(slot: Dict[str, Any]) -> Tuple[str, float]:
+L83: def _rebar_moment_cap_kNm_m(as_prov_mm2_m: float, h_mm: int, Rb_MPa: float, Rs_MPa: float) -> float:
+L92: def _upgrade_slab_top_slot(
+L154: def apply_continuous_slab_support_balancing(
+L185:                 def _slot_for_axis(r: Dict[str, Any]) -> str:
+L214: def build_slab_continuity_memo(info: Any, slab_results: List[Dict[str, Any]]) -> str:
+
+================================================================================
+FILE: core/design/slab_design.py (402 dong)
+================================================================================
+L1: """Tính toán, bố trí cốt thép bản sàn (TCVN 5574:2018) và kiểm tra độ võng (TCVN 2737:2023) — Đồng bộ γ_n."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass
+L5: from typing import Any, Dict, List, Tuple
+L6: 
+L7: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L8: from config.load_standards import DEFLECTION_LIMITS
+L9: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L10: from config.rebar_catalog import (
+L11:     REBAR_CATALOG,
+L12:     SLAB_DIAMETERS,
+L13:     get_slab_rebar_area_mm2_per_m,
+L14: )
+L15: from core.analysis.slab_analysis import SlabInternalForces, analyze_slab_panel
+L16: from core.loads.dead_live_load import SlabLayer, calc_slab_loads
+L17: from models.geometry_model import SlabPanel
+L18: 
+L19: STANDARD_SPACINGS_MM: List[int] = [200, 180, 150, 120, 100]
+L20: 
+L21: 
+L22: @dataclass
+L23: class StripRebarDesign:
+L24:     moment_kNm_m: float
+L25:     h0_mm: float
+L26:     alpha_m: float
+L27:     As_calc_mm2_m: float
+L28:     As_req_mm2_m: float
+L29:     diameter_mm: int
+L30:     spacing_mm: int
+L38: class SlabDesignResult:
+L69:     def to_dict(self) -> Dict[str, Any]:
+L73: def _select_slab_rebar(
+L108: def _design_strip_1m(
+L175: def _estimate_deflection_mm(
+L222: def design_slab_panel(
+
+================================================================================
+FILE: core/design/stair_design.py (530 dong)
+================================================================================
+L1: """Thiết kế Cầu thang bộ BTCT đa dạng hình học (5 dạng thang phổ biến nhà phố) theo TCVN 5574:2018 & TCVN 2737:2023."""
+L2: 
+L3: import math
+L4: from dataclasses import asdict, dataclass
+L5: from typing import Any, Dict
+L6: 
+L7: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L8: from config.load_standards import DEFLECTION_LIMITS, LIVE_LOAD_PRESETS
+L9: from config.materials import calc_alpha_R, get_concrete, get_rebar
+L10: from config.rebar_catalog import REBAR_CATALOG, get_slab_rebar_area_mm2_per_m
+L11: from core.design.beam_design import design_beam
+L12: from core.loads.dead_live_load import calc_wall_line_load
+L13: 
+L14: STAIR_TYPE_OPTIONS: Dict[str, str] = {
+L15:     "2_ve_chu_U": "Thang 2 vế chữ U (có chiếu nghỉ)",
+L16:     "1_ve_thang": "Thang 1 vế thẳng (chữ I — không DCN)",
+L17:     "2_ve_chu_L": "Thang 2 vế chữ L (vuông góc 90°)",
+L18:     "3_ve_chu_U": "Thang 3 vế chữ U (2 chiếu nghỉ phẳng — ôm thang máy)",
+L19:     "3_ve_chu_U_2cn_chia_bac": "Thang 3 vế chữ U — 2 chiếu nghỉ đều chia bậc",
+L20:     "3_ve_chu_U_1cn_chia_bac": "Thang 3 vế chữ U — 1 chiếu nghỉ chia bậc",
+L21:     "ban_gap_khuc": "Thang bản gấp khúc (Ziczac — 2 lớp thép)",
+L22: }
+L23: 
+L24: 
+L25: @dataclass
+L26: class StairDesignResult:
+L27:     stair_id: str
+L28:     story_name: str
+L29:     story_height_m: float
+L30:     total_steps: int
+L80:     def to_dict(self) -> Dict[str, Any]:
+L84: def _select_stair_rebar(
+L111: def design_staircase(
+L446: def design_two_flight_staircase(
+L488: def calc_stairwell_plan_loads(info: Any, story_index: int = 0) -> Dict[str, Any]:
+
+================================================================================
+FILE: core/design/status_map_3d.py (321 dong)
+================================================================================
+L1: """Ánh xạ kết quả Thiết kế Bước 4 (Đạt / Sát ngưỡng / Không đạt + Cốt thép) lên danh mục cấu kiện 3D Three.js."""
+L2: 
+L3: import re
+L4: from typing import Any, Dict, List, Optional, Tuple
+L5: 
+L6: from models.project_model import ProjectInfo, get_story_slab_level_name
+L7: from models.result_model import ProjectResults
+L8: 
+L9: STATUS_ORDER = {"NONE": 0, "PASS": 1, "WARN": 2, "FAIL": 3}
+L10: 
+L11: STATUS_LABELS = {
+L12:     "PASS": "✅ ĐẠT",
+L13:     "WARN": "⚠️ SÁT NGƯỠNG",
+L14:     "FAIL": "❌ KHÔNG ĐẠT",
+L15:     "NONE": "⚪ CHƯA THIẾT KẾ",
+L16: }
+L17: 
+L18: 
+L19: def _is_fail_status(val: Any) -> bool:
+L20:     txt = str(val or "").upper()
+L21:     return ("KHÔNG ĐẠT" in txt) or ("KHONG DAT" in txt) or ("VƯỢT" in txt)
+L22: 
+L23: 
+L24: def _worst_status(cur: str, nxt: str) -> str:
+L25:     return nxt if STATUS_ORDER.get(nxt, 0) > STATUS_ORDER.get(cur, 0) else cur
+L26: 
+L27: 
+L28: def _eval_column_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
+L29:     mu = float(r.get("mu_total_pct", 0.0) or 0.0)
+L30:     eta = float(r.get("eta_factor", 1.0) or 1.0)
+L49: def _eval_beam_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
+L85: def _eval_slab_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
+L106: def _eval_foundation_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
+L128: def _eval_stair_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
+L138: def enrich_3d_catalog_with_design_results(
+
+================================================================================
+FILE: core/design/structural_optimization_suite.py (558 dong)
+================================================================================
+L1: """
+L2: core/design/structural_optimization_suite.py
+L3: Bộ công cụ tối ưu hóa kết cấu nhà phố thực chiến chuẩn TCVN 5574:2018 & TCVN 9386:2012:
+L4: 1. Tối ưu tiết diện 2 chiều (Value Engineering — phát hiện dư thừa & tính tiền tiết kiệm VNĐ).
+L5: 2. Móng lệch tâm giáp ranh nhà phố: Dầm giằng cân bằng (Strap Beam) & Móng hợp khối (Combined Footing).
+L6: 3. Kiểm tra Lực cắt lõi nút khung & Cột khỏe - Dầm yếu DCM theo chính thép bố trí thực tế Bước 4.
+L7: 4. Kiểm tra Võng dài hạn Ban công công-xôn & Tính cốt thép gia cường lỗ mở sàn.
+L8: """
+L9: 
+L10: from __future__ import annotations
+L11: 
+L12: import math
+L13: from typing import Any, Dict, List, Tuple
+L14: 
+L15: from config.materials import get_concrete, get_rebar
+L16: from config.rebar_catalog import get_rebar_area_mm2
+L17: from core.design.beam_design import design_beam
+L18: from core.design.rebar_user_check import _calc_flexural_capacity_kNm, _get_mat_params
+L19: from models.project_model import ProjectInfo
+L20: from models.result_model import ProjectResults
+L21: 
+L22: 
+L23: # ==============================================================================
+L24: # 1. TỐI ƯU HÓA TIẾT DIỆN 2 CHIỀU (VALUE ENGINEERING)
+L25: # ==============================================================================
+L26: def analyze_two_way_value_engineering(
+L27:     info: ProjectInfo,
+L28:     results: ProjectResults,
+L29:     concrete_price_vnd_m3: float = 1_550_000.0,
+L30:     formwork_price_vnd_m2: float = 210_000.0,
+L160: def design_boundary_strap_beam(
+L269: def check_and_design_combined_footing(
+L311:     def _pick_mesh(as_r: float) -> str:
+L338: def check_beam_column_joint_dcm_actual(
+L433: def check_cantilever_long_term_deflection(
+L472:     def _eff_D(m_kNm: float, alpha_e: float, eb_eff: float) -> float:
+L513: def design_slab_opening_trimmer_rebar(
+L534:     def _pick_edge_bars(as_each_side: float) -> str:
+
+================================================================================
+FILE: core/design/tcvn_anchorage_biaxial_checks.py (626 dong)
+================================================================================
+L1: """Kiểm tra neo cốt thép đầu dầm & biểu đồ tương tác nén uốn 2 phương cột (TCVN 5574:2018)."""
+L2: 
+L3: import math
+L4: from typing import Any, Dict, List, Optional, Tuple
+L5: import numpy as np
+L6: import plotly.graph_objects as go
+L7: from plotly.subplots import make_subplots
+L8: from core.design.rebar_user_check import _get_mat_params, bar_area_mm2
+L9: 
+L10: from core.design.tcvn_sls_crack_checks import (
+L11:     _ES_MPA,
+L12: )
+L13: 
+L14: from core.design.tcvn_sls_crack_checks import (
+L15:     _get_conc_sls,
+L16: )
+L17: 
+L18: 
+L19: def check_beam_end_anchorage_tcvn5574(
+L20:     info: Any,
+L21:     beam_results: List[Dict[str, Any]],
+L22:     col_cover_mm: float = 35.0,
+L23: ) -> List[Dict[str, Any]]:
+L24:     """
+L25:     Kiểm tra điều kiện neo cốt thép chịu kéo gối dầm vào Cột biên theo TCVN 5574:2018 (Mục 10.3.2 & 10.3.3):
+L26:     - Tính chiều dài neo cơ sở l_0,an = (Rs * d) / (4 * eta1 * eta2 * Rbt) và chiều dài neo yêu cầu l_an.
+L27:     - Đối chiếu chiều sâu cột dọc phương dầm (h_col theo phương X; b_col theo phương Y) sau khi trừ lớp bảo vệ + đai cột.
+L28:     - Cảnh báo khi thanh đường kính lớn (Ø18–Ø25) neo vào cột biên mỏng (VD: 200mm) không đủ đoạn thẳng ngang trước móc 90°.
+L29:     """
+L30:     import math as _math
+L64:     def _zone_max_diam(zone: Dict[str, Any]) -> int:
+L69:     def _max_safe_diam(l_horiz: float) -> int:
+L191: def _column_bar_coords(b_mm: float, h_mm: float, rebar_count: int, cover_a: float = 40.0) -> List[Tuple[float, float]]:
+L237: def _compute_uniaxial_nm_curve(
+L293: def _interp_mu_at_n(m_pts: List[float], n_pts: List[float], N_target: float) -> float:
+L314: def _check_column_biaxial_tcvn5574_core(
+L347:     def _calc_eta_dir(m_kNm: float, b_w: float, h_d: float, bar_depths: List[float]) -> float:
+L462: def plot_column_nm_interaction_2d(
+L589: def check_column_biaxial_tcvn5574(
+
+================================================================================
+FILE: core/design/tcvn_sls_crack_checks.py (517 dong)
+================================================================================
+L1: """Kiểm tra TTGH2 (khe nứt & độ võng dài hạn) cho Dầm, Sàn và Cầu thang theo TCVN 5574:2018."""
+L2: 
+L3: import math
+L4: from typing import Any, Dict, List, Optional, Tuple
+L5: import numpy as np
+L6: import plotly.graph_objects as go
+L7: from plotly.subplots import make_subplots
+L8: from core.design.rebar_user_check import _get_mat_params, bar_area_mm2
+L9: 
+L10: _CONC_SLS_TABLE: Dict[str, Tuple[float, float, float]] = {
+L11:     "B15": (11.0, 1.10, 24000.0),
+L12:     "B20": (15.0, 1.35, 27500.0),
+L13:     "B22.5": (16.5, 1.45, 28750.0),
+L14:     "B25": (18.5, 1.55, 30000.0),
+L15:     "B30": (22.0, 1.75, 32500.0),
+L16:     "B35": (25.5, 1.95, 34500.0),
+L17:     "B40": (29.0, 2.10, 36000.0),
+L18: }
+L19: _ES_MPA = 200000.0
+L20: 
+L21: 
+L22: def _get_conc_sls(concrete_grade: str) -> Tuple[float, float, float]:
+L23:     """Trả về (Rb_ser, Rbt_ser, Eb) đơn vị MPa — ưu tiên đồng bộ trực tiếp từ config/materials.py."""
+L24:     try:
+L25:         from config.materials import get_concrete
+L26:         c = get_concrete(concrete_grade)
+L27:         return float(c.Rbn), float(c.Rbtn), float(c.Eb)
+L28:     except Exception:
+L29:         return _CONC_SLS_TABLE.get(concrete_grade, (18.5, 1.55, 30000.0))
+L30: 
+L32: def _calc_section_crack_and_curv(
+L99:     def _solve_cracked_D(eb_eff: float, psi_s_val: float) -> Tuple[float, float]:
+L172: def check_beam_sls_tcvn5574(
+L305: def _calc_strip_1m_crack_tcvn5574(
+L366:     def _slab_cracked_D(eb_eff: float, psi_v: float) -> Tuple[float, float]:
+L431: def check_slab_crack_tcvn5574(
+L491: def check_stair_crack_tcvn5574(
+
+================================================================================
+FILE: core/design/transfer_beam_design.py (347 dong)
+================================================================================
+L1: """
+L2: Thiết kế kết cấu Dầm chuyển / Cột cấy chuẩn TCVN 5574:2018:
+L3: 1. Bản thân Cột cấy (bắt đầu từ Tầng 2 trở lên đặt trên dầm chuyển): tính nén lệch tâm (`design_column`).
+L4: 2. Cốt treo chống giật đứt tại nút giao Cột cấy – Dầm chuyển (vùng gia cường b_treo = h_c + 2*h_d):
+L5:    - Tính cốt đai treo kín (2 hoặc 4 nhánh) chịu toàn bộ lực tập trung chân cột cấy F_treo.
+L6:    - Tự động tính bổ sung cốt vai bò xiên 45° khi lực tập trung lớn hoặc vượt khả năng đai treo.
+L7: 3. Kiểm tra nén cục bộ dưới chân cột cấy (TCVN 5574:2018 §8.1.5) & kiểm tra nén cắt dầm chuyển tại mép cột.
+L8: 4. Tổng hợp khối lượng bê tông, ván khuôn & cốt thép cột cấy + cốt treo/vai bò đồng bộ BOQ ↔ BBS 11.7m.
+L9: """
+L10: 
+L11: from __future__ import annotations
+L12: 
+L13: import math
+L14: from dataclasses import asdict, dataclass
+L15: from typing import Any, Dict, List
+L16: 
+L17: from config.materials import get_concrete, get_rebar
+L18: from config.rebar_catalog import REBAR_CATALOG, get_rebar_area_mm2
+L19: from core.design.column_design import design_column
+L20: from models.project_model import PlantedColumnConfig, ProjectInfo
+L21: 
+L22: 
+L23: @dataclass
+L24: class TransferBeamDesignResult:
+L25:     col_id: str
+L26:     kind: str
+L27:     transfer_beam_id: str
+L28:     transfer_beam_label: str
+L29:     transfer_story_index: int
+L30:     transfer_story_name: str
+L89:     def to_dict(self) -> Dict[str, Any]:
+L93: def design_planted_column_transfer(
+L335: def design_all_transfer_systems(
+
+================================================================================
+FILE: core/cad/detailing_specs.py (934 dong)
+================================================================================
+L1: """Tầng SSOT hình học triển khai cốt thép Dầm & Cột (TCVN 5574:2018).
+L2: 
+L3: Cả Bản vẽ xem trước Bước 4 (Plotly) và Bộ xuất AutoCAD DXF (Bước 6) đều đọc trực tiếp từ module này
+L4: để bảo đảm khớp 1-1 tuyệt đối:
+L5: - Tọa độ thanh thép (hàng 1 / hàng 2), khe hở đá, móc neo 90° vào cột biên.
+L6: - 3 vùng cốt đai (50 | L_gối | L_nhịp | L_gối | 50) có tổng bằng đúng thông thủy nhịp.
+L7: - Vòng tròn số hiệu thanh (01, 02, 03...) đồng nhất giữa mặt cắt dọc, mặt cắt ngang MC 1-1..n-n và liên kết BBS (SH..).
+L8: - Tự động ngắt dòng có nét cắt gãy khi tuyến dầm dài vượt khổ giấy A3 tỷ lệ 1/25.
+L9: - Mặt bằng & Mặt cắt Cột (C1, C2...) tôn trọng ép biên và xoay tiết diện 0°/90° SSOT, có đai C khi >= 6 thanh.
+L10: """
+L11: 
+L12: from __future__ import annotations
+L13: 
+L14: import logging
+L15: import math
+L16: from dataclasses import dataclass, field
+L17: from typing import Any, Dict, List, Optional, Sequence, Tuple
+L18: 
+L19: from config.boq_norms import MIN_CONCRETE_COVER_MM
+L20: from core.design.rebar_user_check import parse_stirrup_label
+L21: from core.geometry.layout_resolver import resolve_column_placement
+L22: from models.project_model import ProjectInfo, make_column_axis_id
+L23: 
+L24: logger = logging.getLogger(__name__)
+L25: 
+L26: 
+L27: # ==============================================================================
+L28: # 1. CẤU TRÚC DỮ LIỆU SSOT CHO DẦM & CỘT
+L29: # ==============================================================================
+L30: @dataclass
+L31: class SectionBarDot:
+L42: class BeamBarSpec:
+L58:     def label(self) -> str:
+L63: class BeamSpanSpec:
+L86:     def stirrup_sup_label(self) -> str:
+L90:     def stirrup_mid_label(self) -> str:
+L95: class BeamCutSectionSpec:
+L123: class BeamRowSegment:
+L134: class BeamDetailingSpec:
+L152:     def title_label(self) -> str:
+L157: class ColumnSectionSpec:
+L178: class ColumnPlanItemSpec:
+L192: class ColumnStorySheetSpec:
+L207: def _round_50(val: float, minimum: float = 50.0) -> float:
+L211: def _fmt_mark(idx: int) -> str:
+L215: def _lookup_bbs_mark(
+L236: def _resolve_story_elevation_m(info: Optional[ProjectInfo], story_name: str, fallback: float = 3.4) -> float:
+L247: def compute_beam_section_bars_mm(
+L270:     def _layout_face(
+L341: def _short_beam_code(line_spans: Sequence[Dict[str, Any]], fallback: str = "D1") -> str:
+L351: def build_beam_detailing_spec(
+L704: def split_beam_spec_into_rows(
+L769: def build_column_section_spec(
+L843: def build_column_story_sheet_spec(
+
+================================================================================
+FILE: core/cad/plan_detailing_specs.py (937 dong)
+================================================================================
+L1: """Tầng SSOT hình học Mặt bằng & Chi tiết Móng (mbt1.pdf, m.pdf), Mặt bằng Dầm (mbd.pdf) và Mặt bằng Thép Sàn (3.pdf, s.pdf).
+L2: 
+L3: Cả Bản vẽ xem trước Bước 4 (Plotly) và Bộ xuất AutoCAD DXF (Bước 6) đều dùng chung các Spec này để khớp 1-1 tuyệt đối:
+L4: - Mặt bằng Móng – Giằng móng – Đà kiềng + Mặt cắt Gối & Nhịp Đà kiềng.
+L5: - Chi tiết từng nhóm Móng (M1, M2, M3...) gồm lưới cọc, BT lót 100, thép đáy/trên, cổ cột & đoạn nối thép 650mm.
+L6: - Mặt bằng Bố trí Dầm từng tầng theo đúng căn biên SSOT, ban công 4 phía, ô cầu thang/thang máy/giếng trời.
+L7: - Mặt bằng Thép Sàn tách rõ Lớp Dưới & Lớp Trên, nhận diện sàn nhấn WC (-0.050), ban công 4 phía và gia cường lỗ mở 2Ø12.
+L8: """
+L9: 
+L10: from __future__ import annotations
+L11: 
+L12: import logging
+L13: import math
+L14: from dataclasses import dataclass, field
+L15: from typing import Any, Dict, List, Optional, Sequence, Tuple
+L16: 
+L17: from core.design.rebar_user_check import parse_bars_label, parse_mesh_label, parse_stirrup_label
+L18: from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
+L19: from models.project_model import (
+L20:     ProjectInfo,
+L21:     get_effective_tie_beam_dims,
+L22:     get_story_slab_level_name,
+L23:     make_column_axis_id,
+L24:     make_slab_panel_id,
+L25: )
+L26: from models.result_model import ProjectResults
+L27: 
+L28: logger = logging.getLogger(__name__)
+L29: 
+L30: 
+L35: class FoundationTypeSpec:
+L64: class FoundationPlanInstanceSpec:
+L85: class TieBeamPlanItemSpec:
+L98: class TieBeamSectionSpec:
+L112: class FoundationPlanSheetSpec:
+L126: class BeamPlanItemSpec:
+L139: class OpeningRectSpec:
+L150: class BalconyRectSpec:
+L164: class BeamPlanSheetSpec:
+L180: class SlabPanelDetailSpec:
+L200: class SlabTopCapSpec:
+L214: class SlabPlanSheetSpec:
+L238: def _round_up_50(val_mm: float, min_mm: int = 600) -> int:
+L243: def _compute_pile_offsets_mm(n_piles: int, pile_sec_mm: int) -> List[Tuple[float, float]]:
+L267: def _extract_balconies_4_sides(
+L321: def _extract_story_openings_mm(info: ProjectInfo, s_idx: int) -> List[OpeningRectSpec]:
+L431: def build_foundation_plan_spec(
+L690: def build_beam_plan_spec(
+L770: def _pick_stronger_mesh(lbl_a: str, as_a: float, lbl_b: str, as_b: float) -> str:
+L778: def build_slab_plan_spec(

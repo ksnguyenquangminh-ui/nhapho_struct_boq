@@ -385,9 +385,10 @@ def _build_detailed_elements(
     fnd_by_id = {f.foundation_id: f for f in lt_report.foundation_items}
     t1_by_axis = {c.axis_id: c for c in lt_report.column_story_items if c.story_index == 0}
 
+    _fnd_base_si = -1 if bool(getattr(getattr(info, "basement", None), "enabled", False)) else 0
     if ftype == "Móng băng":
         for x_lbl in grid.x_labels:
-            if not any(info.is_column_active(make_column_axis_id(x_lbl, yl)) for yl in grid.y_labels):
+            if not any(info.is_column_active(make_column_axis_id(x_lbl, yl), story_index=_fnd_base_si) for yl in grid.y_labels):
                 continue
             f_id = make_foundation_id(ftype, x_lbl)
             f_item = fnd_by_id.get(f_id)
@@ -427,7 +428,7 @@ def _build_detailed_elements(
         for x_lbl in grid.x_labels:
             for y_lbl in grid.y_labels:
                 ax = make_column_axis_id(x_lbl, y_lbl)
-                if not info.is_column_active(ax):
+                if not info.is_column_active(ax, story_index=_fnd_base_si):
                     continue
                 c_t1 = t1_by_axis.get(ax)
                 if c_t1 is None:
@@ -723,7 +724,7 @@ def calc_preliminary_sizing(
 
     # 4. SƠ BỘ TIẾT DIỆN CỘT (đọc trực tiếp từ báo cáo truyền tải 4 cấp Tab 2)
     lt_report = build_full_load_transfer_report(info, finishing_layers=finishing_layers)
-    t1_cols = [c for c in lt_report.column_story_items if c.story_index == 0 and info.is_column_active(c.axis_id)]
+    t1_cols = [c for c in lt_report.column_story_items if c.story_index == 0 and info.is_column_active(c.axis_id, story_index=0)]
     if not t1_cols:
         t1_cols = [c for c in lt_report.column_story_items if c.story_index == 0]
     gov_col = max(t1_cols, key=lambda c: c.cum_des_kN)

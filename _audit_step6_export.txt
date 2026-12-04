@@ -1,0 +1,76 @@
+==============================================================================
+1. STEP 6 (3D WEBGL, WORD .DOCX, AUTOCAD .DXF, QA/QC) STATIC AUDIT
+==============================================================================
+- exporters/__init__.py (0 lines) | flags=['OK']
+- exporters/cad_standards.py (944 lines) | flags=['UNUSED_IMPORTS=1']
+    unused: [(16, 'math')]
+- exporters/dxf_construction_set.py (142 lines) | flags=['OK']
+- exporters/dxf_primitives.py (1027 lines) | flags=['UNUSED_IMPORTS=8', 'MISSING_story_index@[375]', 'ONLY_FRONT_REAR_BC']
+    unused: [(3, 'io'), (7, 'datetime'), (10, 'ezdxf'), (14, 'group_beam_lines'), (18, 'get_effective_tie_beam_dims'), (18, 'get_story_slab_level_name'), (18, 'make_slab_panel_id'), (18, 'resolve_effective_building_grade')]
+- exporters/dxf_sheet_beam_slab_plans.py (453 lines) | flags=['UNUSED_IMPORTS=1']
+    unused: [(7, 'Optional')]
+- exporters/dxf_sheet_beams_cols.py (752 lines) | flags=['UNUSED_IMPORTS=2']
+    unused: [(11, 'math'), (39, 'insert_bar_mark')]
+- exporters/dxf_sheet_foundations.py (434 lines) | flags=['UNUSED_IMPORTS=1']
+    unused: [(11, 'Sequence')]
+- exporters/dxf_sheet_kc01_notes.py (431 lines) | flags=['UNUSED_IMPORTS=1']
+    unused: [(14, 'List')]
+- exporters/dxf_sheet_stair_aux_bbs.py (599 lines) | flags=['UNUSED_IMPORTS=4', 'CHECK_BM_OUTER_OFFSET']
+    unused: [(5, 'io'), (8, 'Dict'), (25, 'create_standard_dxf_doc'), (26, 'insert_breakline')]
+- exporters/dxf_sheets.py (870 lines) | flags=['UNUSED_IMPORTS=14', 'MISSING_story_index@[130]', 'ONLY_FRONT_REAR_BC', 'CHECK_BM_OUTER_OFFSET']
+    unused: [(5, 'math'), (6, 'unicodedata'), (13, 'MIN_CONCRETE_COVER_MM'), (14, 'group_beam_lines'), (15, 'parse_stirrup_label'), (16, 'optimize_rebar_cutting'), (17, 'generate_project_bbs_items'), (30, '_draw_bbs_summary_table_dxf'), (31, '_draw_beam_elevation_dxf'), (32, '_draw_beam_section_dxf'), (33, '_draw_column_elevation_and_section_dxf'), (34, '_draw_foundation_plan_and_section_dxf'), (35, '_draw_grid_plan'), (36, '_draw_stair_section_dxf')]
+- exporters/dxf_shop_drawings.py (462 lines) | flags=['OK']
+- exporters/dxf_sketch_exporter.py (354 lines) | flags=['UNUSED_IMPORTS=12']
+    unused: [(5, 'math'), (6, 'unicodedata'), (7, 'datetime'), (8, 'List'), (8, 'Tuple'), (11, 'TextEntityAlignment'), (13, 'MIN_CONCRETE_COVER_MM'), (15, 'parse_stirrup_label'), (16, 'optimize_rebar_cutting'), (18, 'make_column_axis_id'), (18, 'make_slab_panel_id'), (18, 'resolve_effective_building_grade')]
+- exporters/excel_boq_exporter.py (320 lines) | flags=['OK']
+- exporters/pdf_report_exporter.py (742 lines) | flags=['UNUSED_IMPORTS=1']
+    unused: [(20, 'optimize_rebar_cutting')]
+- exporters/report_dot16_20_sections.py (212 lines) | flags=['OK']
+- exporters/report_figures.py (692 lines) | flags=['UNUSED_IMPORTS=1', 'ONLY_FRONT_REAR_BC']
+    unused: [(20, 'make_column_axis_id')]
+- exporters/site_contract_word_exporter.py (517 lines) | flags=['OK']
+- exporters/site_docs_exporter.py (782 lines) | flags=['UNUSED_IMPORTS=1']
+    unused: [(20, 'vnd_to_vietnamese_words')]
+- exporters/word_report_advanced.py (103 lines) | flags=['OK']
+- exporters/word_report_ch1245.py (490 lines) | flags=['UNUSED_IMPORTS=15']
+    unused: [(7, 'build_members_audit_rows'), (7, 'build_nodes_audit_rows'), (9, 'pick_wind_audit_combo'), (9, 'run_solver_benchmarks'), (9, 'verify_beam_statics'), (9, 'verify_global_equilibrium_all_combos'), (9, 'verify_joint_equilibrium'), (9, 'verify_story_axial_equilibrium'), (9, 'verify_story_shear_equilibrium'), (10, 'check_beam_end_anchorage_tcvn5574'), (14, 'optimize_rebar_cutting'), (16, 'build_beam_calc_memo'), (16, 'build_column_calc_memo'), (16, 'build_frame_calc_memo'), (16, 'build_slab_calc_memo')]
+- exporters/word_report_ch3.py (708 lines) | flags=['UNUSED_IMPORTS=21']
+    unused: [(5, 'calc_alpha_R'), (5, 'calc_xi_R'), (5, 'get_concrete'), (5, 'get_rebar'), (6, 'get_project_standards_registry'), (8, 'build_full_load_transfer_report'), (11, 'calc_foundation_settlement_tcvn9362'), (11, 'design_eccentric_footing_and_strap_beam'), (11, 'infer_default_edge_eccentricity_m'), (12, 'calc_preliminary_sizing'), (13, 'calc_wind_loads_by_story'), (14, 'optimize_rebar_cutting'), (15, 'generate_project_bbs_items'), (16, 'build_aux_calc_memo'), (16, 'build_column_k_factor_memo'), (16, 'build_foundation_calc_memo'), (16, 'build_load_calc_memo'), (16, 'build_load_transfer_memo')] ...
+- exporters/word_report_chapters.py (17 lines) | flags=['OK']
+- exporters/word_report_exporter.py (465 lines) | flags=['UNUSED_IMPORTS=5']
+    unused: [(20, '_add_figure_png'), (20, '_clean_memo_to_plain_lines'), (20, '_replace_latex_frac'), (20, '_replace_latex_sqrt'), (20, '_set_run_font')]
+- exporters/word_report_primitives.py (240 lines) | flags=['OK']
+- exporters/word_report_seismic.py (118 lines) | flags=['OK']
+- core/cad/__init__.py (71 lines) | flags=['UNUSED_IMPORTS=29']
+    unused: [(4, 'BeamBarSpec'), (5, 'BeamCutSectionSpec'), (6, 'BeamDetailingSpec'), (7, 'BeamRowSegment'), (8, 'BeamSpanSpec'), (9, 'ColumnPlanItemSpec'), (10, 'ColumnSectionSpec'), (11, 'ColumnStorySheetSpec'), (12, 'SectionBarDot'), (13, 'build_beam_detailing_spec'), (14, 'build_column_section_spec'), (15, 'build_column_story_sheet_spec'), (16, 'compute_beam_section_bars_mm'), (17, 'split_beam_spec_into_rows'), (38, 'BalconyRectSpec'), (39, 'BeamPlanItemSpec'), (40, 'BeamPlanSheetSpec'), (41, 'FoundationPlanInstanceSpec')] ...
+- core/cad/detailing_specs.py (934 lines) | flags=['OK']
+- core/cad/plan_detailing_specs.py (937 lines) | flags=['UNUSED_IMPORTS=1', 'MISSING_story_index@[466]']
+    unused: [(17, 'parse_bars_label')]
+- core/design/status_map_3d.py (321 lines) | flags=['OK']
+- core/qa_qc_gatekeeper.py (513 lines) | flags=['OK']
+- ui/pages/p6_export.py (626 lines) | flags=['UNUSED_IMPORTS=3']
+    unused: [(17, 'sync_boq_report_with_bbs'), (18, 'aggregate_project_boq'), (21, 'generate_project_bbs_items')]
+
+==============================================================================
+2. RUNTIME EXPORT STRESS PROBE (4 BC + DROP TOP COL + OPENING + BASEMENT)
+==============================================================================
+[WORD] OK: 458,841 bytes | warnings=1
+  WARN: Thiếu mục 'Bảng 4.1b (Kiểm tra lún TCVN 9362 & đà kiềng lệch tâm)' khi xuất Word (.docx): 'thickness_mm'
+[DXF] ERROR:
+Traceback (most recent call last):
+  File "<stdin>", line 154, in <module>
+ModuleNotFoundError: No module named 'exporters.dxf_exporter'
+
+[3D_STATUS] ERROR:
+Traceback (most recent call last):
+  File "<stdin>", line 172, in <module>
+  File "D:\Tai Lieu Cho Gem\nhapho_struct_boq\core\design\status_map_3d.py", line 177, in enrich_3d_catalog_with_design_results
+    get_story_slab_level_name(info.stories, i): i for i in range(len(info.stories))
+                                                                     ^^^^^^^^^^^^
+AttributeError: 'list' object has no attribute 'stories'
+
+[QA_QC] ERROR:
+Traceback (most recent call last):
+  File "<stdin>", line 181, in <module>
+ImportError: cannot import name 'run_qa_qc_gatekeeper' from 'core.qa_qc_gatekeeper' (D:\Tai Lieu Cho Gem\nhapho_struct_boq\core\qa_qc_gatekeeper.py). Did you mean: 'qa_qc_gatekeeper'?
+

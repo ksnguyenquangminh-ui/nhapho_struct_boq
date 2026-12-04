@@ -240,41 +240,48 @@ def plot_master_grid_plan(
         bur_m = float(getattr(bm_cfg, "buried_depth_m", 1.6) or 1.6)
         bm_line_c = "#A855F7" if dark_bg else "#7E22CE"
         bm_fill_c = "rgba(168, 85, 247, 0.14)" if dark_bg else "rgba(147, 51, 234, 0.10)"
+        # Mép ngoài vách hầm trùng đúng biên lưới trục (0..max_x, 0..max_y); bề dày vách tw ăn vào trong
         fig.add_shape(
             type="rect",
-            x0=-tw_m, y0=-tw_m, x1=max_x + tw_m, y1=max_y + tw_m,
+            x0=0.0, y0=0.0, x1=max_x, y1=max_y,
             line=dict(color=bm_line_c, width=2.2),
             fillcolor=bm_fill_c,
             layer="below",
         )
-        fig.add_shape(
-            type="rect",
-            x0=0.0, y0=0.0, x1=max_x, y1=max_y,
-            line=dict(color=bm_line_c, width=1.1, dash="dot"),
-            fillcolor="rgba(0,0,0,0)",
-            layer="below",
-        )
+        if max_x > 2.0 * tw_m + 0.2 and max_y > 2.0 * tw_m + 0.2:
+            fig.add_shape(
+                type="rect",
+                x0=tw_m, y0=tw_m, x1=max_x - tw_m, y1=max_y - tw_m,
+                line=dict(color=bm_line_c, width=1.1, dash="dot"),
+                fillcolor="rgba(0,0,0,0)",
+                layer="below",
+            )
         bm_name_p = "BÁN HẦM" if str(getattr(bm_cfg, "mode", "ban_ham")) == "ban_ham" else "TẦNG HẦM"
         fig.add_annotation(
             x=0.5 * max_x,
-            y=max_y + tw_m + pad * 0.22,
-            text=f"<b>[{bm_name_p} BTCT]</b> Vách {int(round(tw_m*1000))}mm • Đáy {tb_mm}mm • Cos -{ch_m:.2f}m (chôn -{bur_m:.2f}m)",
+            y=max_y + pad * 0.22,
+            text=f"<b>[{bm_name_p} BTCT]</b> Vách {int(round(tw_m*1000))}mm (mép ngoài trùng biên trục) • Đáy {tb_mm}mm • Cos -{ch_m:.2f}m (chôn -{bur_m:.2f}m)",
             showarrow=False,
             font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=bm_line_c),
         )
         if bool(getattr(bm_cfg, "has_ramp", False)):
-            rw_m = min(max_x * 0.65, max(1.8, float(getattr(bm_cfg, "ramp_width_m", 2.8) or 2.8)))
-            rl_m = min(max_y * 0.45, max(2.2, float(getattr(bm_cfg, "ramp_length_m", 5.5) or 5.5)))
+            inner_x0, inner_y0 = tw_m, tw_m
+            inner_w = max(0.5, max_x - 2.0 * tw_m)
+            inner_l = max(0.5, max_y - 2.0 * tw_m)
+            rw_m = min(inner_w * 0.85, max(1.8, float(getattr(bm_cfg, "ramp_width_m", 2.8) or 2.8)))
+            rl_m = min(inner_l * 0.48, max(2.2, float(getattr(bm_cfg, "ramp_length_m", 5.5) or 5.5)))
+            rx1 = min(max_x - tw_m, inner_x0 + rw_m)
+            ry1 = min(max_y - tw_m, inner_y0 + rl_m)
             fig.add_shape(
                 type="rect",
-                x0=0.08, y0=0.08, x1=0.08 + rw_m, y1=0.08 + rl_m,
+                x0=inner_x0, y0=inner_y0, x1=rx1, y1=ry1,
                 line=dict(color=bm_line_c, width=1.2, dash="dash"),
                 fillcolor="rgba(168, 85, 247, 0.16)" if dark_bg else "rgba(126, 34, 206, 0.12)",
                 layer="below",
             )
             fig.add_annotation(
-                x=0.08 + 0.5 * rw_m,
-                y=0.08 + 0.5 * rl_m,
+                x=0.5 * (inner_x0 + rx1),
+                y=0.5 * (inner_y0 + ry1),
                 text="⬇ RAM DỐC HẦM",
                 showarrow=False,
                 font=dict(family="Consolas, Arial, sans-serif", size=8.5, color=bm_line_c),
@@ -488,17 +495,19 @@ def plot_master_grid_elevation(
         # Vẽ khung vách 2 biên & bản đáy tầng hầm trên mặt đứng cao độ
         bm_fill = "rgba(168, 85, 247, 0.14)" if dark_bg else "rgba(147, 51, 234, 0.09)"
         bm_wall_fill = "rgba(192, 132, 252, 0.34)" if dark_bg else "rgba(126, 34, 206, 0.22)"
+        # Khung lòng hầm & 2 vách chắn đất biên ăn vào trong lưới trục (mép ngoài trùng 0..max_h)
+        _bm_in_x0 = min(bm_tw_m, 0.4 * max_h)
+        _bm_in_x1 = max(_bm_in_x0, max_h - bm_tw_m)
         fig.add_shape(
             type="rect",
-            x0=0.0, y0=z_bm_flr, x1=max_x_ref if False else max_h, y1=0.0,
+            x0=_bm_in_x0, y0=z_bm_flr, x1=_bm_in_x1, y1=0.0,
             line=dict(color=bm_line_c, width=1.2, dash="dot"),
             fillcolor=bm_fill,
             layer="below",
         )
-        # Hai vách chắn đất biên trái / phải + bản đáy chống thấm
-        fig.add_shape(type="rect", x0=-bm_tw_m, y0=z_bm_flr, x1=0.0, y1=0.0, line=dict(color=bm_line_c, width=1.4), fillcolor=bm_wall_fill, layer="below")
-        fig.add_shape(type="rect", x0=max_h, y0=z_bm_flr, x1=max_h + bm_tw_m, y1=0.0, line=dict(color=bm_line_c, width=1.4), fillcolor=bm_wall_fill, layer="below")
-        fig.add_shape(type="rect", x0=-bm_tw_m, y0=z_bm_bot, x1=max_h + bm_tw_m, y1=z_bm_flr, line=dict(color=bm_line_c, width=1.5), fillcolor=bm_wall_fill, layer="below")
+        fig.add_shape(type="rect", x0=0.0, y0=z_bm_flr, x1=_bm_in_x0, y1=0.0, line=dict(color=bm_line_c, width=1.4), fillcolor=bm_wall_fill, layer="below")
+        fig.add_shape(type="rect", x0=_bm_in_x1, y0=z_bm_flr, x1=max_h, y1=0.0, line=dict(color=bm_line_c, width=1.4), fillcolor=bm_wall_fill, layer="below")
+        fig.add_shape(type="rect", x0=0.0, y0=z_bm_bot, x1=max_h, y1=z_bm_flr, line=dict(color=bm_line_c, width=1.5), fillcolor=bm_wall_fill, layer="below")
 
         level_specs.append(
             (

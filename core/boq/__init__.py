@@ -547,6 +547,17 @@ def get_story_slab_opening_free_edges(
                     item = dict(fe)
                     item["bay_key"] = f"{ix}-{iy}"
                     edges.append(item)
+    for op in (getattr(story, "slab_openings", None) or []):
+        if not isinstance(op, dict):
+            continue
+        op_w = float(op.get("width_m", 0.0) or 0.0)
+        op_l = float(op.get("length_m", 0.0) or 0.0)
+        bk = str(op.get("bay_key", "") or "")
+        if op_w > 0.05 and op_l > 0.05:
+            edges.append({"axis": "X", "length_m": op_w, "bay_key": bk, "source": "slab_opening"})
+            edges.append({"axis": "X", "length_m": op_w, "bay_key": bk, "source": "slab_opening"})
+            edges.append({"axis": "Y", "length_m": op_l, "bay_key": bk, "source": "slab_opening"})
+            edges.append({"axis": "Y", "length_m": op_l, "bay_key": bk, "source": "slab_opening"})
     return edges
 
 
@@ -612,10 +623,16 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
 
     df = info.soil.foundation_depth_m
     ftype = info.soil.foundation_type
+    _fnd_base_si = -1 if bool(getattr(getattr(info, "basement", None), "enabled", False)) else 0
 
     if ftype == "Móng băng":
         out = []
         for lbl in info.grid.x_labels:
+            if hasattr(info, "is_column_active") and not any(
+                info.is_column_active(make_column_axis_id(lbl, yl), story_index=_fnd_base_si)
+                for yl in info.grid.y_labels
+            ):
+                continue
             f_id = make_foundation_id(ftype, lbl)
             saved = info.foundation_prelim_dims.get(f_id)
             b_m = round(saved[0] / 1000.0, 2) if (saved and len(saved) >= 2 and saved[0] >= 500) else 1.4
@@ -647,7 +664,7 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
         for xl in info.grid.x_labels:
             for yl in info.grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=_fnd_base_si):
                     continue
                 f_id = make_foundation_id(ftype, ax)
                 saved = info.foundation_prelim_dims.get(f_id)
@@ -685,7 +702,7 @@ def get_effective_foundations(info: ProjectInfo, results: ProjectResults) -> Lis
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
             ax = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=_fnd_base_si):
                 continue
             f_id = make_foundation_id(ftype, ax)
             saved = info.foundation_prelim_dims.get(f_id)

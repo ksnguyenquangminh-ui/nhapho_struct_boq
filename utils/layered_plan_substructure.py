@@ -797,12 +797,12 @@ def plot_substructure_elevation_2d(
 
     # 4b. VẼ TƯỜNG CHẮN ĐẤT BTCT + BẢN ĐÁY HẦM + MẶT ĐẤT TỰ NHIÊN (KHI BẬT BÁN HẦM / TẦNG HẦM)
     if has_bm:
-        # Bản đáy hầm chống thấm trải suốt từ mép ngoài vách trái sang mép ngoài vách phải
+        # Bản đáy hầm chống thấm nằm gọn trong biên lưới trục (mép ngoài trùng s_min..s_max)
         _add_rect(
             fig,
-            s_min - bm_wall_t,
+            s_min,
             z_bm_bot,
-            s_max + bm_wall_t,
+            s_max,
             z_bm_floor,
             line_color="#C084FC",
             fill_color="rgba(168, 85, 247, 0.28)",
@@ -816,8 +816,8 @@ def plot_substructure_elevation_2d(
         # 2 tường chắn đất biên trái & phải
         _wall_leg = False
         for _wx0, _wx1, _wside in (
-            (s_min - bm_wall_t, s_min, "trái"),
-            (s_max, s_max + bm_wall_t, "phải"),
+            (s_min, s_min + bm_wall_t, "trái"),
+            (s_max - bm_wall_t, s_max, "phải"),
         ):
             _add_rect(
                 fig,
@@ -859,7 +859,7 @@ def plot_substructure_elevation_2d(
         if bm_above_g > 0.05:
             fig.add_trace(
                 go.Scatter(
-                    x=[left_ext, s_min - bm_wall_t, None, s_max + bm_wall_t, right_ext],
+                    x=[left_ext, s_min, None, s_max, right_ext],
                     y=[z_gl_natural, z_gl_natural, None, z_gl_natural, z_gl_natural],
                     mode="lines",
                     line=dict(color="#86EFAC", width=1.6, dash="longdashdot"),

@@ -589,26 +589,27 @@ def calc_rebar_boq(
             w_b = float(aux.get("plan_W_m", info.grid.total_width_m) or info.grid.total_width_m)
             l_b = float(aux.get("plan_L_m", info.grid.total_length_m) or info.grid.total_length_m)
             ch_b = float(aux.get("clear_height_m", 2.4) or 2.4)
-            perim_b = 2.0 * (w_b + l_b)
+            tw_b = float(aux.get("wall_thick_mm", 250) or 250) / 1000.0
+            tb_b = float(aux.get("bottom_slab_mm", 300) or 300) / 1000.0
+            # Mép ngoài vách & bản đáy nằm gọn đúng biên lưới trục W × L (Đợt 37C)
+            perim_b = max(4.0, 2.0 * ((w_b - tw_b) + (l_b - tw_b)))
             area_wall_b = perim_b * ch_b
             area_slab_b = w_b * l_b
             dw_o, sw_o = _parse_mesh_label(str(aux.get("wall_rebar_v_outer", "Ø12a150")), 12, 150)
             dw_i, sw_i = _parse_mesh_label(str(aux.get("wall_rebar_v_inner", "Ø12a150")), 12, 150)
             dh_w, sh_w = _parse_mesh_label(str(aux.get("wall_rebar_h", "Ø10a180")), 10, 180)
             ds_b, ss_b = _parse_mesh_label(str(aux.get("slab_rebar_label", "Ø12a150")), 12, 150)
-            tw_b = float(aux.get("wall_thick_mm", 250) or 250) / 1000.0
-            tb_b = float(aux.get("bottom_slab_mm", 300) or 300) / 1000.0
             # Vách đứng mặt ngoài + mặt trong (kể ngàm bản đáy tb_b + móc neo 2 đầu đồng bộ BBS)
             add_bar(dw_o, (perim_b / max(sw_o / 1000.0, 0.05)) * (ch_b + tb_b + 0.70), b_bm)
             add_bar(dw_i, (perim_b / max(sw_i / 1000.0, 0.05)) * (ch_b + tb_b + 0.60), b_bm)
-            # Thép ngang vách 2 lớp (kể chiều dày góc vách + móc neo + nối chồng 40d)
-            l_bm_h = 2.0 * (ch_b / max(sh_w / 1000.0, 0.05)) * (2.0 * (w_b + 2.0 * tw_b + 0.50) + 2.0 * (l_b + 2.0 * tw_b + 0.50)) * _lap_multiplier(dh_w, True)
+            # Thép ngang vách 2 lớp (trừ lớp bảo vệ 2×40mm + móc neo 2×250mm + nối chồng 40d, đồng bộ BBS)
+            l_bm_h = 2.0 * (ch_b / max(sh_w / 1000.0, 0.05)) * (2.0 * (max(1.0, w_b - 0.08) + 0.50) + 2.0 * (max(1.0, l_b - 0.08) + 0.50)) * _lap_multiplier(dh_w, True)
             add_bar(dh_w, l_bm_h, b_bm)
-            # Bản đáy phủ bì 2 phương 2 lớp (kể móc biên & nối chồng 40d)
+            # Bản đáy nằm gọn W × L, 2 phương 2 lớp (trừ lớp bảo vệ 2×40mm + móc biên 2×220mm + nối chồng 40d)
             ss_bm = max(ss_b / 1000.0, 0.05)
             l_bm_s = (
-                2.0 * (l_b / ss_bm) * (w_b + 2.0 * tw_b + 0.44)
-                + 2.0 * (w_b / ss_bm) * (l_b + 2.0 * tw_b + 0.44)
+                2.0 * (l_b / ss_bm) * (max(1.0, w_b - 0.08) + 0.44)
+                + 2.0 * (w_b / ss_bm) * (max(1.0, l_b - 0.08) + 0.44)
             ) * _lap_multiplier(ds_b, True)
             add_bar(ds_b, l_bm_s, b_bm)
             if aux.get("has_ramp"):

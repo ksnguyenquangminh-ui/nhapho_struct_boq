@@ -92,7 +92,7 @@ def test_dot8_seismic_toggle_2d_and_3d_modal_equilibrium_and_exporters():
 
 def test_dot8_step2_workflow_seismic_subtab_and_payload_dirty_fix():
     """Khóa tuần tự Bước 2 gồm đủ 5 sub-tab (có seismic) và build_step2_payload bắt đúng wind_gf/parapet/special_loads/seismic."""
-    assert [k for k, _ in STEP2_SUBTABS] == ["slab", "wall", "wind", "seismic", "transfer"]
+    assert [k for k, _ in STEP2_SUBTABS] == ["slab", "wall", "wind", "seismic", "basement", "transfer"]
     assert "step2_seismic" in STEP2_SUBTAB_NODES
 
     store = {}

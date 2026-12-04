@@ -515,11 +515,13 @@ def design_basement_system(
     lbl_w_h = f"Ø{dh_pick}a{sh_pick} (2 lớp)"
 
     # 2. KHỐI LƯỢNG BÊ TÔNG / ĐÀO ĐẤT & KIỂM TRA CHỐNG ĐẨY NỔI (HOÀN THIỆN + THI CÔNG THÔ)
-    W_out = W + 2.0 * tw_m
-    L_out = L + 2.0 * tw_m
+    # Mép ngoài vách & bản đáy hầm nằm gọn đúng biên lưới trục nhà phố (W × L), bề dày vách ăn vào trong
+    W_out = W
+    L_out = L
     A_out = W_out * L_out
+    perim_wall_eff = max(4.0, 2.0 * ((W - tw_m) + (L - tw_m)))
 
-    v_wall_conc = round(perim_cl * tw_m * clear_h, 2)
+    v_wall_conc = round(perim_wall_eff * tw_m * clear_h, 2)
     v_bot_conc = round(A_out * tb_m, 2)
 
     has_ramp = bool(getattr(bm, "has_ramp", True))
@@ -538,7 +540,7 @@ def design_basement_system(
     v_lean = round((W_out + 0.20) * (L_out + 0.20) * 0.10, 2)
     v_outer_sub = round(A_out * (h_soil + tb_m), 2)
 
-    fw_wall = 2.0 * perim_cl * clear_h
+    fw_wall = 2.0 * perim_wall_eff * clear_h
     fw_bot_edge = 2.0 * (W_out + L_out) * tb_m
     fw_ramp = (ramp_L * ramp_W + 2.0 * ramp_L * (ramp_t_mm / 1000.0)) if has_ramp else 0.0
     tot_fw = round(fw_wall + fw_bot_edge + fw_ramp, 2)

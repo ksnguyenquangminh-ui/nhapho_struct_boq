@@ -1,144 +1,80 @@
 """Trang 4: Thiết kế cốt thép Sàn, Dầm, Cột, Cổ móng, Đà kiềng, Móng, Cầu thang và Cấu kiện phụ."""
 
-from ui.components.model_3d_viewer import render_building_3d_expander
-from core.design.section_upsizer import (
-    apply_section_upsize_plan,
-    suggest_failed_beams_upsize_plan,
-    suggest_failed_columns_upsize_plan,
-)
-from models.project_model import get_story_slab_level_name
-"""Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
-
-import hashlib
 import inspect
-import json
 import logging
-from dataclasses import asdict
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
-import pandas as pd
 import streamlit as st
 
-logger = logging.getLogger(__name__)
-
 from config.load_standards import IMPORTANCE_FACTORS, LIVE_LOAD_PRESETS
-from core.analysis.load_transfer import build_bay_subpanels, build_full_load_transfer_report, compute_all_column_base_loads
-from core.analysis.slab_analysis import EDGE_CONDITION_LABELS
-from core.design.aux_elements import design_lintel, design_underground_tank
+from core.analysis.load_transfer import compute_all_column_base_loads
+from core.design.advanced_tcvn_checks import check_beam_sls_tcvn5574
 from core.design.beam_design import design_beam
-from core.design.advanced_tcvn_checks import (
-    check_beam_end_anchorage_tcvn5574,
-    check_beam_sls_tcvn5574,
-    check_column_biaxial_tcvn5574,
-    plot_column_nm_interaction_2d,
-)
-from core.design.continuous_beam_design import apply_continuous_beam_design_rules, group_beam_lines
-from core.design.column_design import design_column, design_column_biaxial
+from core.design.continuous_beam_design import apply_continuous_beam_design_rules
 from core.design.foundation_design import (
     design_isolated_footing,
     design_pile_cap,
     design_strip_footing,
-    ensure_pile_cap_cage_fields,
 )
 from core.design.slab_design import design_slab_panel
-from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads, design_staircase, design_two_flight_staircase
+from core.design.stair_design import STAIR_TYPE_OPTIONS, design_staircase
 from core.loads.dead_live_load import (
     calc_slab_partition_wall_equiv_load,
     get_default_finishing_layers,
     resolve_finishing_layers_for_preset,
 )
-from models.geometry_model import BuildingGeometry, SlabPanel
-from models.project_model import (
-    ProjectInfo,
-    make_beam_full_id,
-    make_column_axis_id,
-    make_column_full_id,
-    make_foundation_id,
-    make_slab_panel_id,
-    make_story_tag,
-)
+from core.workflow_state import commit_node, evaluate_node_status
+from models.geometry_model import BuildingGeometry
+from models.project_model import ProjectInfo, make_foundation_id, make_story_tag
 from models.result_model import ProjectResults
-from ui.components.metric_cards import render_design_status_cards
-from ui.components.rebar_override_panel import (
-    reapply_saved_overrides,
-    render_beam_override_panel,
-    render_column_override_panel,
-    render_foundation_override_panel,
-    render_slab_override_panel,
-    render_stair_override_panel,
-)
-from ui.ui_helpers import (
-    render_action_button_marker,
-    render_input_auto_legend,
-    render_lazy_tab_bar,
-    render_zone_header,
-)
-from utils.calc_notes import (
-    build_aux_calc_memo,
-    build_beam_calc_memo,
-    build_column_calc_memo,
-    build_foundation_calc_memo,
-    build_slab_calc_memo,
-    build_stair_calc_memo,
-)
-from utils.plotting import plot_beam_section, plot_column_section
-from ui.components.rebar_drawings_2d import (
-    plot_beam_longitudinal_2d,
-    plot_continuous_beam_longitudinal_2d,
-    plot_column_elevation_2d,
-    plot_foundation_detail_2d,
-    plot_slab_cross_section_x_2d,
-    plot_slab_long_section_y_2d,
-    plot_slab_rebar_plan_2d,
-    plot_stair_plan_schematic_2d,
-    plot_stair_section_2d,
-)
-from utils.validators import (
-    calc_anchorage_and_lap,
-    validate_beam_detailing,
-    validate_column_detailing,
-)
-from ui.components.foundation_advanced_view import render_foundation_settlement_and_strap_panel
-from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
-from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
+from ui.components.model_3d_viewer import render_building_3d_expander
+from ui.components.p3_advanced_panel import get_advanced_mechanics_opts_tuple
+from ui.components.rebar_override_panel import reapply_saved_overrides
 from ui.components.step4_failure_advisor import (
     collect_failed_elements,
     compute_step4_results_sig,
     render_step4_failure_advisor_panel,
 )
+from ui.ui_helpers import (
+    render_action_button_marker,
+    render_input_auto_legend,
+    render_lazy_tab_bar,
+)
+from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
 
+logger = logging.getLogger(__name__)
 _fragment = getattr(st, "fragment", lambda fn: fn)
 _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
 _SLAB_DESIGN_PARAMS = set(inspect.signature(design_slab_panel).parameters.keys())
 
 # Tái xuất các khối chức năng đã tách để bảo toàn 100% tương thích import cũ
-from ui.components.p4_design_helpers import (
-    _compute_sync_sig,
-    _check_step3_sync_warnings,
+from ui.components.p4_design_helpers import (  # noqa: E402
+    _autogenerate_slabs_from_grid,  # noqa: F401
     _autogenerate_slabs_with_keys,
-    _autogenerate_slabs_from_grid,
     _calc_beam_balcony_torsion_kNm,
-    _extract_fnd_biaxial_moments,
-    _format_prelim_fnd_label,
-    _design_column_two_directions_uniaxial,
-    _design_column_two_directions,
+    _check_step3_sync_warnings,
     _compute_stairwell_sync_sig,
     _compute_structural_sig_p4,
+    _compute_sync_sig,
+    _design_column_two_directions,
+    _design_column_two_directions_uniaxial,  # noqa: F401
+    _extract_fnd_biaxial_moments,
+    _format_prelim_fnd_label,
     design_neck_columns_and_tie_beams,
 )
-from ui.components.p4_slab_beam_tabs import (
-    _render_slab_design_tab,
+from ui.components.p4_slab_beam_tabs import (  # noqa: E402
     _render_beam_design_tab,
+    _render_slab_design_tab,
 )
-from ui.components.p4_column_tab import (
-    _render_column_psi_guide,
+from ui.components.p4_column_tab import (  # noqa: E402
     _render_column_design_tab,
+    _render_column_psi_guide,  # noqa: F401
 )
-from ui.components.p4_found_stair_aux_tab import (
-    _render_foundation_subtab,
-    _render_stair_subtab,
-    _render_aux_subtab,
+from ui.components.p4_found_stair_aux_tab import (  # noqa: E402
+    _render_aux_subtab,  # noqa: F401
     _render_found_stair_aux_tab,
+    _render_foundation_subtab,  # noqa: F401
+    _render_stair_subtab,  # noqa: F401
 )
 
 
@@ -194,9 +130,14 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
             st.session_state["building_analysis_3d"] = full_res
         else:
             full_res = res2d
+        _adv_opts_p4 = get_advanced_mechanics_opts_tuple(info, include_seismic=bool(inc_seismic))
+        _solved_opts_p4 = (bool(inc_wind), bool(use_wall), bool(inc_seismic), _adv_opts_p4)
         st.session_state.building_analysis = full_res
         st.session_state._p3_solved_sig = struct_sig
-        st.session_state._p3_solved_opts = (inc_wind, use_wall, inc_seismic)
+        st.session_state._p3_solved_opts = _solved_opts_p4
+        st.session_state["_p3_solved_2d_opts"] = _solved_opts_p4
+        if want_mode == "3D":
+            st.session_state["_p3_solved_3d_opts"] = _solved_opts_p4
         st.session_state._p3_active_mode = want_mode
         st.session_state.pop("_p3_eq_cache_id", None)
         if full_res.frame_bundles:
@@ -341,15 +282,23 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         d_bm["axis_label"] = getattr(b_env, "axis_label", "")
         designed_beams.append(d_bm)
     apply_continuous_beam_design_rules(info, designed_beams)
-    from core.design.tcvn_sls_crack_checks import check_beam_sls_tcvn5574
     from core.geometry.topology_validator import validate_story_topology as _val_bm_topo
 
     _topo_by_st_name = {st_it.name: _val_bm_topo(info, si_it) for si_it, st_it in enumerate(info.stories)}
+    _topo_lookup_by_st = {}
+    for _st_n, _st_rep in _topo_by_st_name.items():
+        _lk = {}
+        for _rk, _rv in (_st_rep.beam_roles or {}).items():
+            _lk[str(_rk)] = _rv
+            _rlbl = str(getattr(_rv, "label", "") or "").strip()
+            if _rlbl:
+                _lk[_rlbl] = _rv
+        _topo_lookup_by_st[_st_n] = _lk
     for _dbm in designed_beams:
-        _st_t = _topo_by_st_name.get(str(_dbm.get("story_name", "")))
+        _st_lk = _topo_lookup_by_st.get(str(_dbm.get("story_name", "")), {})
         _raw_bid = str(_dbm.get("beam_id", ""))
-        _base_bid = _raw_bid.split("-T")[0] if "-T" in _raw_bid else _raw_bid
-        _b_tinfo = _st_t.beam_roles.get(_base_bid) if _st_t is not None else None
+        _base_bid = _raw_bid.rsplit("-T", 1)[0] if "-T" in _raw_bid else _raw_bid
+        _b_tinfo = _st_lk.get(_base_bid) or _st_lk.get(_raw_bid)
         if _b_tinfo is not None:
             _dbm["topology_role"] = _b_tinfo.role
             _dbm["is_cantilever"] = bool(_b_tinfo.is_cantilever)
@@ -362,15 +311,17 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         _sp_b = max(float(_dbm.get("span_m", 0.0) or 0.0), float(_dbm.get("effective_span_m", 0.0) or 0.0))
         _check_sls_cond = (_sp_b >= 5.5) or (bool(_dbm.get("is_cantilever", False)) and _sp_b >= 1.5)
         if _check_sls_cond:
+            _gn_bm_p4 = float(IMPORTANCE_FACTORS.get(getattr(info, "importance_class", ""), 1.0))
             _sls_b = check_beam_sls_tcvn5574(
                 _dbm,
                 concrete_grade=info.materials.concrete_grade,
                 main_rebar_grade=info.materials.main_rebar_grade,
+                gamma_n=_gn_bm_p4,
             )
             _dbm["sls_long_span_checked"] = True
-            _dbm["sls_f_mm"] = float(_sls_b.get("f_total_mm", 0.0) or 0.0)
+            _dbm["sls_f_mm"] = float(_sls_b.get("f_long_mm", 0.0) or 0.0)
             _dbm["sls_f_allow_mm"] = float(_sls_b.get("f_allow_mm", 0.0) or 0.0)
-            _dbm["sls_a_crc_mm"] = float(_sls_b.get("a_crc_long_mm", 0.0) or 0.0)
+            _dbm["sls_a_crc_mm"] = float(_sls_b.get("a_crc_long_max_mm", 0.0) or 0.0)
             _dbm["sls_ok"] = bool(_sls_b.get("overall_ok", True))
             if not _dbm["sls_ok"]:
                 _dbm["overall_status"] = "KHÔNG ĐẠT (TTGH2 Võng/Nứt)"
@@ -398,11 +349,13 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     results.neck_column_results = nk_res
     results.tie_beam_results = dk_res
 
-    # 5. Toàn bộ Móng (đồng bộ cổ cột T1, chiều dài cọc, γ_tb & phản lực Tab 2 + FEM)
+    # 5. Toàn bộ Móng (đồng bộ cổ cột T1/Hầm, chiều dài cọc, γ_tb & phản lực Tab 2 + FEM)
+    _has_bm_fnd = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    _base_col_story_idx = -1 if _has_bm_fnd else 0
     base_loads = compute_all_column_base_loads(info=info, finishing_layers=layers)
     base_loads_dicts = [
         x.to_dict() for x in base_loads
-        if not hasattr(info, "is_column_active") or info.is_column_active(x.axis_id)
+        if not hasattr(info, "is_column_active") or info.is_column_active(x.axis_id, story_index=_base_col_story_idx)
     ]
     st.session_state.all_column_base_loads = base_loads_dicts
     use_fem_m_all = bool(st.session_state.get(f"f_use_fem_m_{ver}", True))
@@ -415,7 +368,6 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
     gamma_tb = 20.0  # Dung trọng trung bình khối bê tông móng + đất đắp (TCVN 9362:2012)
     t1_story = info.stories[0] if info.stories else None
     pre = info.preliminary
-    _has_bm_fnd = bool(getattr(getattr(info, "basement", None), "enabled", False))
     _df_fnd_eff = (
         float(info.get_effective_foundation_embedment_m())
         if hasattr(info, "get_effective_foundation_embedment_m")

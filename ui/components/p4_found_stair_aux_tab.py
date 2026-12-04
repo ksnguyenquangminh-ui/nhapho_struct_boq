@@ -1,14 +1,10 @@
 """Giao diện tab thiết kế Nền móng, Cầu thang bộ và Cấu kiện phụ (Bước 4)."""
 
-"""Trang 4: Thiết kế, bố trí cốt thép & thuyết minh đồng bộ toàn công trình (Sàn, Dầm, Cột 2 phương, Móng, Thang)."""
-
 import inspect
 
 import pandas as pd
 import streamlit as st
 
-from core.analysis.load_transfer import build_full_load_transfer_report, compute_all_column_base_loads
-from core.design.aux_elements import design_lintel, design_underground_tank
 from core.design.foundation_design import ensure_pile_cap_cage_fields
 from core.design.slab_design import design_slab_panel
 from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
@@ -27,7 +23,6 @@ from ui.components.rebar_drawings_2d import (
     plot_basement_section_2d,
     plot_beam_longitudinal_2d,
     plot_foundation_detail_2d,
-    plot_stair_plan_schematic_2d,
     plot_stair_rebar_plan_2d,
     plot_stair_section_2d,
 )

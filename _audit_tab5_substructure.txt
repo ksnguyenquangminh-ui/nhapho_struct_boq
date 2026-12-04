@@ -1,0 +1,665 @@
+================================================================================
+FILE: ui/pages/p1_substructure_tab.py
+  [NOT FOUND]
+================================================================================
+FILE: models/substructure_model.py
+TOTAL LINES: 594
+================================================================================
+   1 | """
+   2 | models/substructure_model.py
+   3 | Mô hình dữ liệu tập trung cho Phần ngầm (Móng - Giằng móng theo cặp - Đà kiềng).
+   4 | 
+   5 | Quy tắc kỹ thuật:
+   6 | - Cao độ Đà kiềng (ĐK) = cao độ sàn Tầng 1 (level1_z_m, mặc định 0.000 m).
+   7 | - Cao độ Giằng móng (GM) = level1_z_m - h_co_cot (cao độ dưới cổ cột).
+   8 | - Khi h_co_cot == 0: Giằng móng và Đà kiềng cùng chung 1 cao độ -> đoạn nào đã bố trí
+   9 |   Giằng móng sẽ tự động loại bỏ Đà kiềng trùng vị trí ở cả 2D, 3D, FEM và BOQ.
+  10 | """
+  11 | 
+  12 | from __future__ import annotations
+  13 | 
+  14 | from dataclasses import asdict, dataclass, field
+  15 | from typing import Any, Dict, List, Optional, Sequence, Tuple
+  16 | 
+  17 | 
+  18 | TIE_DIRECTION_MODES: Dict[str, str] = {
+  19 |     "none": "Không bố trí giằng móng",
+  20 |     "X": "Giằng móng theo phương X",
+  21 |     "Y": "Giằng móng theo phương Y",
+  22 |     "XY": "Giằng móng theo cả 2 phương (X + Y)",
+  23 | }
+  24 | 
+  25 | 
+  26 | def canonical_edge_key(node_a: str, node_b: str) -> Tuple[str, str]:
+  27 |     """Khóa cạnh vô hướng chuẩn hóa để so khớp A1-A2 và A2-A1 là cùng một nhịp."""
+  28 |     a, b = str(node_a).strip(), str(node_b).strip()
+  29 |     return (a, b) if a <= b else (b, a)
+  30 | 
+  31 | 
+  32 | def default_x_labels(n_nodes: int) -> List[str]:
+  33 |     """Nhãn trục dọc theo X mặc định: 1, 2, 3, ..."""
+  34 |     return [str(i + 1) for i in range(n_nodes)]
+  35 | 
+  36 | 
+  37 | def default_y_labels(n_nodes: int) -> List[str]:
+  38 |     """Nhãn trục dọc theo Y mặc định: A, B, C, ..."""
+  39 |     labels: List[str] = []
+  40 |     for i in range(n_nodes):
+  41 |         idx = i
+  42 |         s = ""
+  43 |         while True:
+  44 |             s = chr(ord("A") + (idx % 26)) + s
+  45 |             idx = idx // 26 - 1
+  46 |             if idx < 0:
+  47 |                 break
+  48 |         labels.append(s)
+  49 |     return labels
+  50 | 
+  51 | 
+  52 | def _cumulative_coords(spans: Sequence[float]) -> List[float]:
+  53 |     coords = [0.0]
+  54 |     acc = 0.0
+  55 |     for s in spans:
+  56 |         acc += float(s)
+  57 |         coords.append(round(acc, 6))
+  58 |     return coords
+  59 | 
+  60 | 
+  61 | @dataclass
+  62 | class GridSegment:
+  63 |     """Một nhịp kết nối giữa hai tim móng liền kề trên lưới trục."""
+  64 | 
+  65 |     segment_id: str        # VD: "A1-A2" hoặc "A1-B1"
+  66 |     node_start: str        # VD: "A1"
+  67 |     node_end: str          # VD: "A2"
+  68 |     axis_dir: str          # "X" hoặc "Y"
+  69 |     axis_line: str         # VD: "A" (nếu chạy theo X) hoặc "1" (nếu chạy theo Y)
+  70 |     x1_m: float
+  71 |     y1_m: float
+  72 |     x2_m: float
+  73 |     y2_m: float
+  74 |     length_m: float
+  75 | 
+  76 | 
+  77 | @dataclass
+  78 | class TieBeamPairSpec:
+  79 |     """Thông số giằng móng cho từng cặp móng riêng lẻ."""
+  80 | 
+  81 |     pair_id: str
+  82 |     node_start: str
+  83 |     node_end: str
+  84 |     axis_dir: str          # "X" hoặc "Y"
+  85 |     axis_line: str
+  86 |     x1_m: float
+  87 |     y1_m: float
+  88 |     x2_m: float
+  89 |     y2_m: float
+  90 |     length_m: float
+  91 |     enabled: bool = True
+  92 |     b_mm: int = 200
+  93 |     h_mm: int = 400
+  94 |     name: str = "GM1"
+  95 |     z_m: float = 0.0
+  96 |     dx_off_m: float = 0.0
+  97 |     dy_off_m: float = 0.0
+  98 |     position_role: str = ""
+  99 | 
+ 100 |     @property
+ 101 |     def edge_key(self) -> Tuple[str, str]:
+ 102 |         return canonical_edge_key(self.node_start, self.node_end)
+ 103 | 
+ 104 |     def to_dict(self) -> Dict[str, Any]:
+ 105 |         return asdict(self)
+ 106 | 
+ 107 |     @classmethod
+ 108 |     def from_dict(cls, data: Dict[str, Any]) -> "TieBeamPairSpec":
+ 109 |         allowed = set(cls.__dataclass_fields__.keys())
+ 110 |         return cls(**{k: v for k, v in data.items() if k in allowed})
+ 111 | 
+ 112 | 
+ 113 | @dataclass
+ 114 | class PlinthBeamSpec:
+ 115 |     """Thông số đà kiềng (nhập liệu và bố trí tương tự hệ dầm tầng)."""
+ 116 | 
+ 117 |     segment_id: str
+ 118 |     node_start: str
+ 119 |     node_end: str
+ 120 |     axis_dir: str          # "X" hoặc "Y"
+ 121 |     axis_line: str
+ 122 |     x1_m: float
+ 123 |     y1_m: float
+ 124 |     x2_m: float
+ 125 |     y2_m: float
+ 126 |     length_m: float
+ 127 |     enabled: bool = True
+ 128 |     b_mm: int = 200
+ 129 |     h_mm: int = 350
+ 130 |     name: str = "DK1"
+ 131 |     z_m: float = 0.0
+ 132 |     dx_off_m: float = 0.0
+ 133 |     dy_off_m: float = 0.0
+ 134 |     position_role: str = ""
+ 135 | 
+ 136 |     @property
+ 137 |     def edge_key(self) -> Tuple[str, str]:
+ 138 |         return canonical_edge_key(self.node_start, self.node_end)
+ 139 | 
+ 140 |     def to_dict(self) -> Dict[str, Any]:
+ 141 |         return asdict(self)
+ 142 | 
+ 143 |     @classmethod
+ 144 |     def from_dict(cls, data: Dict[str, Any]) -> "PlinthBeamSpec":
+ 145 |         allowed = set(cls.__dataclass_fields__.keys())
+ 146 |         return cls(**{k: v for k, v in data.items() if k in allowed})
+ 147 | 
+ 148 | 
+ 149 | @dataclass
+ 150 | class SubstructureBeamConfig:
+ 151 |     """Cấu hình toàn bộ hệ giằng móng & đà kiềng trong tab Phần ngầm."""
+ 152 | 
+ 153 |     tie_direction_mode: str = "XY"   # "none" | "X" | "Y" | "XY"
+ 154 |     default_tie_b_mm: int = 200
+ 155 |     default_tie_h_mm: int = 400
+ 156 |     default_plinth_b_mm: int = 200
+ 157 |     default_plinth_h_mm: int = 350
+ 158 |     tie_pairs: List[TieBeamPairSpec] = field(default_factory=list)
+ 159 |     plinth_beams: List[PlinthBeamSpec] = field(default_factory=list)
+ 160 | 
+ 161 |     def to_dict(self) -> Dict[str, Any]:
+ 162 |         return {
+ 163 |             "tie_direction_mode": self.tie_direction_mode,
+ 164 |             "default_tie_b_mm": self.default_tie_b_mm,
+ 165 |             "default_tie_h_mm": self.default_tie_h_mm,
+ 166 |             "default_plinth_b_mm": self.default_plinth_b_mm,
+ 167 |             "default_plinth_h_mm": self.default_plinth_h_mm,
+ 168 |             "tie_pairs": [p.to_dict() for p in self.tie_pairs],
+ 169 |             "plinth_beams": [b.to_dict() for b in self.plinth_beams],
+ 170 |         }
+ 171 | 
+ 172 |     @classmethod
+ 173 |     def from_dict(cls, data: Dict[str, Any]) -> "SubstructureBeamConfig":
+ 174 |         return cls(
+ 175 |             tie_direction_mode=data.get("tie_direction_mode", "XY"),
+ 176 |             default_tie_b_mm=int(data.get("default_tie_b_mm", 200)),
+ 177 |             default_tie_h_mm=int(data.get("default_tie_h_mm", 400)),
+ 178 |             default_plinth_b_mm=int(data.get("default_plinth_b_mm", 200)),
+ 179 |             default_plinth_h_mm=int(data.get("default_plinth_h_mm", 350)),
+ 180 |             tie_pairs=[TieBeamPairSpec.from_dict(x) for x in data.get("tie_pairs", [])],
+ 181 |             plinth_beams=[PlinthBeamSpec.from_dict(x) for x in data.get("plinth_beams", [])],
+ 182 |         )
+ 183 | 
+ 184 | 
+ 185 | @dataclass
+ 186 | class ResolvedSubstructure:
+ 187 |     """
+ 188 |     Kết quả Phần ngầm đã xử lý cao độ & khử trùng.
+ 189 |     Mọi module (2D CAD, 3D Viewer, FEM, BOQ/BBS) chỉ đọc từ đối tượng này.
+ 190 |     """
+ 191 | 
+ 192 |     neck_column_height_m: float
+ 193 |     level1_z_m: float
+ 194 |     z_plinth_m: float
+ 195 |     z_tie_m: float
+ 196 |     same_elevation: bool
+ 197 |     active_tie_beams: List[TieBeamPairSpec]
+ 198 |     active_plinth_beams: List[PlinthBeamSpec]
+ 199 |     suppressed_plinth_beams: List[PlinthBeamSpec]
+ 200 | 
+ 201 |     def boq_summary(self) -> Dict[str, Any]:
+ 202 |         """Tổng hợp chiều dài & thể tích bê tông cho module BOQ."""
+ 203 |         tie_len_x = sum(t.length_m for t in self.active_tie_beams if t.axis_dir == "X")
+ 204 |         tie_len_y = sum(t.length_m for t in self.active_tie_beams if t.axis_dir == "Y")
+ 205 |         tie_vol = sum(t.length_m * (t.b_mm / 1000.0) * (t.h_mm / 1000.0) for t in self.active_tie_beams)
+ 206 | 
+ 207 |         plinth_len_x = sum(p.length_m for p in self.active_plinth_beams if p.axis_dir == "X")
+ 208 |         plinth_len_y = sum(p.length_m for p in self.active_plinth_beams if p.axis_dir == "Y")
+ 209 |         plinth_vol = sum(p.length_m * (p.b_mm / 1000.0) * (p.h_mm / 1000.0) for p in self.active_plinth_beams)
+ 210 | 
+ 211 |         return {
+ 212 |             "tie_count": len(self.active_tie_beams),
+ 213 |             "tie_length_x_m": round(tie_len_x, 3),
+ 214 |             "tie_length_y_m": round(tie_len_y, 3),
+ 215 |             "tie_length_total_m": round(tie_len_x + tie_len_y, 3),
+ 216 |             "tie_concrete_m3": round(tie_vol, 4),
+ 217 |             "plinth_count": len(self.active_plinth_beams),
+ 218 |             "plinth_length_x_m": round(plinth_len_x, 3),
+ 219 |             "plinth_length_y_m": round(plinth_len_y, 3),
+ 220 |             "plinth_length_total_m": round(plinth_len_x + plinth_len_y, 3),
+ 221 |             "plinth_concrete_m3": round(plinth_vol, 4),
+ 222 |             "suppressed_plinth_count": len(self.suppressed_plinth_beams),
+ 223 |             "same_elevation": self.same_elevation,
+ 224 |             "z_tie_m": round(self.z_tie_m, 3),
+ 225 |             "z_plinth_m": round(self.z_plinth_m, 3),
+ 226 |         }
+ 227 | 
+ 228 | 
+ 229 | def generate_grid_segments(
+ 230 |     x_spans: Sequence[float],
+ 231 |     y_spans: Sequence[float],
+ 232 |     x_labels: Optional[Sequence[str]] = None,
+ 233 |     y_labels: Optional[Sequence[str]] = None,
+ 234 |     active_axes: Optional[Sequence[str]] = None,
+ 235 | ) -> List[GridSegment]:
+ 236 |     """Sinh các đoạn giằng móng / đà kiềng nối các cột hoạt động liền kề theo phương X và phương Y."""
+ 237 |     x_coords = _cumulative_coords(x_spans)
+ 238 |     y_coords = _cumulative_coords(y_spans)
+ 239 | 
+ 240 |     xl = list(x_labels) if x_labels and len(x_labels) == len(x_coords) else default_x_labels(len(x_coords))
+ 241 |     yl = list(y_labels) if y_labels and len(y_labels) == len(y_coords) else default_y_labels(len(y_coords))
+ 242 |     act_set = set(active_axes) if active_axes is not None else None
+ 243 | 
+ 244 |     segments: List[GridSegment] = []
+ 245 | 
+ 246 |     # Các nhịp theo phương X (nằm trên từng trục ngang A, B, ...) — tự nối liền vượt qua giao trục bỏ cột
+ 247 |     for iy, ylab in enumerate(yl):
+ 248 |         y_val = y_coords[iy]
+ 249 |         act_ixs = [
+ 250 |             ix for ix in range(len(xl))
+ 251 |             if (act_set is None or f"{xl[ix]}-{ylab}" in act_set)
+ 252 |         ]
+ 253 |         for k in range(len(act_ixs) - 1):
+ 254 |             ix1, ix2 = act_ixs[k], act_ixs[k + 1]
+ 255 |             n1 = f"{ylab}{xl[ix1]}"
+ 256 |             n2 = f"{ylab}{xl[ix2]}"
+ 257 |             seg_len = round(abs(x_coords[ix2] - x_coords[ix1]), 4)
+ 258 |             segments.append(
+ 259 |                 GridSegment(
+ 260 |                     segment_id=f"{n1}-{n2}",
+ 261 |                     node_start=n1,
+ 262 |                     node_end=n2,
+ 263 |                     axis_dir="X",
+ 264 |                     axis_line=ylab,
+ 265 |                     x1_m=x_coords[ix1],
+ 266 |                     y1_m=y_val,
+ 267 |                     x2_m=x_coords[ix2],
+ 268 |                     y2_m=y_val,
+ 269 |                     length_m=seg_len,
+ 270 |                 )
+ 271 |             )
+ 272 | 
+ 273 |     # Các nhịp theo phương Y (nằm trên từng trục đứng 1, 2, ...) — tự nối liền vượt qua giao trục bỏ cột
+ 274 |     for ix, xlab in enumerate(xl):
+ 275 |         x_val = x_coords[ix]
+ 276 |         act_iys = [
+ 277 |             iy for iy in range(len(yl))
+ 278 |             if (act_set is None or f"{xlab}-{yl[iy]}" in act_set)
+ 279 |         ]
+ 280 |         for k in range(len(act_iys) - 1):
+ 281 |             iy1, iy2 = act_iys[k], act_iys[k + 1]
+ 282 |             n1 = f"{yl[iy1]}{xlab}"
+ 283 |             n2 = f"{yl[iy2]}{xlab}"
+ 284 |             seg_len = round(abs(y_coords[iy2] - y_coords[iy1]), 4)
+ 285 |             segments.append(
+ 286 |                 GridSegment(
+ 287 |                     segment_id=f"{n1}-{n2}",
+ 288 |                     node_start=n1,
+ 289 |                     node_end=n2,
+ 290 |                     axis_dir="Y",
+ 291 |                     axis_line=xlab,
+ 292 |                     x1_m=x_val,
+ 293 |                     y1_m=y_coords[iy1],
+ 294 |                     x2_m=x_val,
+ 295 |                     y2_m=y_coords[iy2],
+ 296 |                     length_m=seg_len,
+ 297 |                 )
+ 298 |             )
+ 299 | 
+ 300 |     return segments
+ 301 | 
+ 302 | 
+ 303 | def _is_dir_enabled(direction_mode: str, axis_dir: str) -> bool:
+ 304 |     mode = (direction_mode or "none").upper()
+ 305 |     if mode == "XY":
+ 306 |         return True
+ 307 |     if mode == "X":
+ 308 |         return axis_dir == "X"
+ 309 |     if mode == "Y":
+ 310 |         return axis_dir == "Y"
+ 311 |     return False
+ 312 | 
+ 313 | 
+ 314 | def sync_substructure_with_grid(
+ 315 |     config: SubstructureBeamConfig,
+ 316 |     x_spans: Sequence[float],
+ 317 |     y_spans: Sequence[float],
+ 318 |     x_labels: Optional[Sequence[str]] = None,
+ 319 |     y_labels: Optional[Sequence[str]] = None,
+ 320 |     active_axes: Optional[Sequence[str]] = None,
+ 321 | ) -> SubstructureBeamConfig:
+ 322 |     """
+ 323 |     Đồng bộ danh sách cặp giằng móng và đà kiềng mỗi khi Tab 1 thay đổi lưới trục, nhịp hoặc cột vẽ.
+ 324 |     Giữ lại các cấu hình cặp đã tồn tại.
+ 325 |     """
+ 326 |     segments = generate_grid_segments(x_spans, y_spans, x_labels, y_labels, active_axes=active_axes)
+ 327 |     old_ties = {p.edge_key: p for p in config.tie_pairs}
+ 328 |     old_plinths = {b.edge_key: b for b in config.plinth_beams}
+ 329 | 
+ 330 |     synced_ties: List[TieBeamPairSpec] = []
+ 331 |     synced_plinths: List[PlinthBeamSpec] = []
+ 332 | 
+ 333 |     for seg in segments:
+ 334 |         key = canonical_edge_key(seg.node_start, seg.node_end)
+ 335 | 
+ 336 |         prev_tie = old_ties.get(key)
+ 337 |         synced_ties.append(
+ 338 |             TieBeamPairSpec(
+ 339 |                 pair_id=seg.segment_id,
+ 340 |                 node_start=seg.node_start,
+ 341 |                 node_end=seg.node_end,
+ 342 |                 axis_dir=seg.axis_dir,
+ 343 |                 axis_line=seg.axis_line,
+ 344 |                 x1_m=seg.x1_m,
+ 345 |                 y1_m=seg.y1_m,
+ 346 |                 x2_m=seg.x2_m,
+ 347 |                 y2_m=seg.y2_m,
+ 348 |                 length_m=seg.length_m,
+ 349 |                 enabled=prev_tie.enabled if prev_tie is not None else _is_dir_enabled(config.tie_direction_mode, seg.axis_dir),
+ 350 |                 b_mm=prev_tie.b_mm if prev_tie is not None else config.default_tie_b_mm,
+ 351 |                 h_mm=prev_tie.h_mm if prev_tie is not None else config.default_tie_h_mm,
+ 352 |                 name=prev_tie.name if prev_tie is not None else f"GM{seg.axis_dir}1",
+ 353 |             )
+ 354 |         )
+ 355 | 
+ 356 |         prev_plinth = old_plinths.get(key)
+ 357 |         synced_plinths.append(
+ 358 |             PlinthBeamSpec(
+ 359 |                 segment_id=seg.segment_id,
+ 360 |                 node_start=seg.node_start,
+ 361 |                 node_end=seg.node_end,
+ 362 |                 axis_dir=seg.axis_dir,
+ 363 |                 axis_line=seg.axis_line,
+ 364 |                 x1_m=seg.x1_m,
+ 365 |                 y1_m=seg.y1_m,
+ 366 |                 x2_m=seg.x2_m,
+ 367 |                 y2_m=seg.y2_m,
+ 368 |                 length_m=seg.length_m,
+ 369 |                 enabled=prev_plinth.enabled if prev_plinth is not None else True,
+ 370 |                 b_mm=prev_plinth.b_mm if prev_plinth is not None else config.default_plinth_b_mm,
+ 371 |                 h_mm=prev_plinth.h_mm if prev_plinth is not None else config.default_plinth_h_mm,
+ 372 |                 name=prev_plinth.name if prev_plinth is not None else f"DK{seg.axis_dir}1",
+ 373 |             )
+ 374 |         )
+ 375 | 
+ 376 |     config.tie_pairs = synced_ties
+ 377 |     config.plinth_beams = synced_plinths
+ 378 |     return config
+ 379 | 
+ 380 | 
+ 381 | def apply_tie_direction_preset(
+ 382 |     config: SubstructureBeamConfig,
+ 383 |     direction_mode: str,
+ 384 |     x_spans: Sequence[float],
+ 385 |     y_spans: Sequence[float],
+ 386 |     x_labels: Optional[Sequence[str]] = None,
+ 387 |     y_labels: Optional[Sequence[str]] = None,
+ 388 |     active_axes: Optional[Sequence[str]] = None,
+ 389 | ) -> SubstructureBeamConfig:
+ 390 |     """
+ 391 |     Áp dụng lựa chọn nhanh phương giằng móng (none / X / Y / XY):
+ 392 |     Đồng bộ đủ cả giằng móng và đà kiềng theo các cột hoạt động, sau đó bật/tắt
+ 393 |     toàn bộ cặp giằng móng theo phương vừa chọn (giữ nguyên tiết diện đã chỉnh).
+ 394 |     """
+ 395 |     config.tie_direction_mode = direction_mode
+ 396 |     sync_substructure_with_grid(config, x_spans, y_spans, x_labels, y_labels, active_axes=active_axes)
+ 397 |     for pair in config.tie_pairs:
+ 398 |         pair.enabled = _is_dir_enabled(direction_mode, pair.axis_dir)
+ 399 |     return config
+ 400 | 
+ 401 | 
+ 402 | def resolve_substructure_beams(
+ 403 |     config: SubstructureBeamConfig,
+ 404 |     neck_column_height_m: float,
+ 405 |     level1_z_m: float = 0.0,
+ 406 | ) -> ResolvedSubstructure:
+ 407 |     """
+ 408 |     Hàm cốt lõi xử lý cao độ & khử trùng Đà kiềng / Giằng móng:
+ 409 |     - Đà kiềng luôn nhận cao độ Tầng 1 (level1_z_m).
+ 410 |     - Giằng móng luôn nhận cao độ dưới cổ cột (level1_z_m - neck_column_height_m).
+ 411 |     - Nếu neck_column_height_m == 0: tự động loại bỏ các đoạn Đà kiềng trùng
+ 412 |       với vị trí đã bố trí Giằng móng.
+ 413 |     """
+ 414 |     h_neck = max(0.0, float(neck_column_height_m))
+ 415 |     z_plinth = round(float(level1_z_m), 4)
+ 416 |     z_tie = round(z_plinth - h_neck, 4)
+ 417 |     same_elev = abs(h_neck) <= 1e-6
+ 418 | 
+ 419 |     active_ties: List[TieBeamPairSpec] = []
+ 420 |     for t in config.tie_pairs:
+ 421 |         if t.enabled:
+ 422 |             active_ties.append(TieBeamPairSpec(**{**t.to_dict(), "z_m": z_tie}))
+ 423 | 
+ 424 |     tie_edges = {t.edge_key for t in active_ties}
+ 425 | 
+ 426 |     active_plinths: List[PlinthBeamSpec] = []
+ 427 |     suppressed_plinths: List[PlinthBeamSpec] = []
+ 428 | 
+ 429 |     for p in config.plinth_beams:
+ 430 |         if not p.enabled:
+ 431 |             continue
+ 432 |         p_copy = PlinthBeamSpec(**{**p.to_dict(), "z_m": z_plinth})
+ 433 |         if same_elev and p_copy.edge_key in tie_edges:
+ 434 |             suppressed_plinths.append(p_copy)
+ 435 |         else:
+ 436 |             active_plinths.append(p_copy)
+ 437 | 
+ 438 |     return ResolvedSubstructure(
+ 439 |         neck_column_height_m=h_neck,
+ 440 |         level1_z_m=z_plinth,
+ 441 |         z_plinth_m=z_plinth,
+ 442 |         z_tie_m=z_tie,
+ 443 |         same_elevation=same_elev,
+ 444 |         active_tie_beams=active_ties,
+ 445 |         active_plinth_beams=active_plinths,
+ 446 |         suppressed_plinth_beams=suppressed_plinths,
+ 447 |     )
+ 448 | 
+ 449 | 
+ 450 | # ---------------------------------------------------------------------------
+ 451 | # Cầu nối lưu trữ JSON an toàn trên ProjectInfo.soil.foundation_layout
+ 452 | # ---------------------------------------------------------------------------
+ 453 | 
+ 454 | def _infer_tie_dir_mode_from_soil(soil: Any) -> str:
+ 455 |     if not bool(getattr(soil, "tie_beam_enabled", True)):
+ 456 |         return "none"
+ 457 |     raw = str(getattr(soil, "tie_beam_directions", "") or "").upper()
+ 458 |     has_x = "X" in raw
+ 459 |     has_y = "Y" in raw
+ 460 |     if has_x and has_y:
+ 461 |         return "XY"
+ 462 |     if has_x:
+ 463 |         return "X"
+ 464 |     if has_y:
+ 465 |         return "Y"
+ 466 |     return "XY"
+ 467 | 
+ 468 | 
+ 469 | def get_or_sync_substructure_config(info: Any) -> SubstructureBeamConfig:
+ 470 |     """
+ 471 |     Lấy cấu hình Phần ngầm (giằng móng theo cặp + đà kiềng) từ info.soil.foundation_layout,
+ 472 |     đồng bộ ngay với lưới trục X/Y hiện tại của dự án.
+ 473 |     """
+ 474 |     soil = getattr(info, "soil", None)
+ 475 |     grid = getattr(info, "grid", None)
+ 476 |     x_spans = list(getattr(grid, "x_spans_m", [4.0, 4.0])) if grid is not None else [4.0, 4.0]
+ 477 |     y_spans = list(getattr(grid, "y_spans_m", [4.5])) if grid is not None else [4.5]
+ 478 |     x_labels = list(getattr(grid, "x_labels", [])) if grid is not None else None
+ 479 |     y_labels = list(getattr(grid, "y_labels", [])) if grid is not None else None
+ 480 | 
+ 481 |     lay = getattr(soil, "foundation_layout", None) if soil is not None else None
+ 482 |     if isinstance(lay, dict) and isinstance(lay.get("substructure_v2"), dict):
+ 483 |         cfg = SubstructureBeamConfig.from_dict(lay["substructure_v2"])
+ 484 |     else:
+ 485 |         cfg = SubstructureBeamConfig(
+ 486 |             tie_direction_mode=_infer_tie_dir_mode_from_soil(soil),
+ 487 |             default_tie_b_mm=int(getattr(soil, "tie_beam_b_mm", 200) or 200),
+ 488 |             default_tie_h_mm=int(getattr(soil, "tie_beam_h_mm", 400) or 400),
+ 489 |             default_plinth_b_mm=int(getattr(soil, "tie_beam_b_mm", 200) or 200),
+ 490 |             default_plinth_h_mm=int(getattr(soil, "tie_beam_h_mm", 350) or 350),
+ 491 |         )
+ 492 | 
+ 493 |     active_axes = info.get_active_column_axes() if hasattr(info, "get_active_column_axes") else None
+ 494 |     sync_substructure_with_grid(cfg, x_spans, y_spans, x_labels=x_labels, y_labels=y_labels, active_axes=active_axes)
+ 495 |     _apply_column_edge_offsets_to_substructure(info, cfg)
+ 496 |     save_substructure_config(info, cfg)
+ 497 |     return cfg
+ 498 | 
+ 499 | 
+ 500 | def _apply_column_edge_offsets_to_substructure(info: Any, cfg: SubstructureBeamConfig) -> None:
+ 501 |     """Căn biên tự động cho Giằng móng & Đà kiềng dựa vào vị trí của 2 cột mà đoạn đó đi qua."""
+ 502 |     grid = getattr(info, "grid", None)
+ 503 |     if grid is None:
+ 504 |         return
+ 505 |     try:
+ 506 |         from core.geometry.layout_resolver import resolve_substructure_beam_placement
+ 507 |     except Exception:
+ 508 |         return
+ 509 | 
+ 510 |     xl = list(getattr(grid, "x_labels", []) or [])
+ 511 |     yl = list(getattr(grid, "y_labels", []) or [])
+ 512 |     node_to_axis = {f"{y_l}{x_l}": f"{x_l}-{y_l}" for x_l in xl for y_l in yl}
+ 513 | 
+ 514 |     for seg in list(cfg.tie_pairs) + list(cfg.plinth_beams):
+ 515 |         ax1 = node_to_axis.get(str(seg.node_start), "")
+ 516 |         ax2 = node_to_axis.get(str(seg.node_end), "")
+ 517 |         pl = resolve_substructure_beam_placement(
+ 518 |             info,
+ 519 |             seg.axis_dir,
+ 520 |             ax1,
+ 521 |             ax2,
+ 522 |             float(seg.x1_m),
+ 523 |             float(seg.y1_m),
+ 524 |             float(seg.x2_m),
+ 525 |             float(seg.y2_m),
+ 526 |             int(seg.b_mm),
+ 527 |         )
+ 528 |         seg.dx_off_m = float(pl["dx_off_m"])
+ 529 |         seg.dy_off_m = float(pl["dy_off_m"])
+ 530 |         seg.position_role = str(pl["position_role"])
+ 531 | 
+ 532 | 
+ 533 | def save_substructure_config(info: Any, cfg: SubstructureBeamConfig) -> ResolvedSubstructure:
+ 534 |     """
+ 535 |     Lưu cấu hình Phần ngầm vào ProjectInfo.soil.foundation_layout và trả về
+ 536 |     ResolvedSubstructure đã tự động gán cao độ, căn biên theo cột & khử trùng khi cổ cột = 0.
+ 537 |     """
+ 538 |     _apply_column_edge_offsets_to_substructure(info, cfg)
+ 539 |     soil = getattr(info, "soil", None)
+ 540 |     neck_h = sync_foundation_depth_with_neck(info)
+ 541 |     resolved = resolve_substructure_beams(cfg, neck_column_height_m=neck_h, level1_z_m=0.0)
+ 542 | 
+ 543 |     if soil is not None:
+ 544 |         if not isinstance(getattr(soil, "foundation_layout", None), dict):
+ 545 |             soil.foundation_layout = {}
+ 546 |         soil.foundation_layout["substructure_v2"] = cfg.to_dict()
+ 547 |         soil.foundation_layout["substructure_resolved_summary"] = resolved.boq_summary()
+ 548 |         # Đồng bộ ngược các cờ cũ để tương thích hoàn toàn với FEM/BOQ/3D hiện hữu
+ 549 |         has_any_tie = len(resolved.active_tie_beams) > 0
+ 550 |         has_any_plinth = len(resolved.active_plinth_beams) > 0
+ 551 |         soil.tie_beam_enabled = bool(has_any_tie or has_any_plinth)
+ 552 |         if has_any_tie:
+ 553 |             soil.tie_beam_b_mm = int(resolved.active_tie_beams[0].b_mm)
+ 554 |             soil.tie_beam_h_mm = int(resolved.active_tie_beams[0].h_mm)
+ 555 |         elif has_any_plinth:
+ 556 |             soil.tie_beam_b_mm = int(resolved.active_plinth_beams[0].b_mm)
+ 557 |             soil.tie_beam_h_mm = int(resolved.active_plinth_beams[0].h_mm)
+ 558 |         soil.foundation_layout["show_tie_beams"] = bool(soil.tie_beam_enabled)
+ 559 |         soil.foundation_layout["tie_beam_b_mm"] = int(soil.tie_beam_b_mm)
+ 560 |         soil.foundation_layout["tie_beam_h_mm"] = int(soil.tie_beam_h_mm)
+ 561 | 
+ 562 |     return resolved
+ 563 | 
+ 564 | 
+ 565 | def sync_foundation_depth_with_neck(info: Any) -> float:
+ 566 |     """
+ 567 |     Đồng bộ Chiều sâu chôn móng (Df) = Chiều dài cổ cột (foundation_neck_height_m)
+ 568 |     lấy từ Tab 1 (Thông tin dự án). Trả về giá trị Df = H_cổ (m).
+ 569 |     """
+ 570 |     soil = getattr(info, "soil", None)
+ 571 |     if soil is None:
+ 572 |         return 0.0
+ 573 | 
+ 574 |     bm = getattr(info, "basement", None)
+ 575 |     has_bm = bool(bm is not None and getattr(bm, "enabled", False))
+ 576 |     if has_bm:
+ 577 |         ch_bm = max(1.80, float(getattr(bm, "clear_height_m", 2.40) or 2.40))
+ 578 |         tb_bm = max(0.20, float(getattr(bm, "bottom_slab_mm", 300) or 300) / 1000.0)
+ 579 |         neck_h = round(ch_bm + tb_bm, 4)
+ 580 |     else:
+ 581 |         neck_h = max(0.0, float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0))
+ 582 |     # Đồng bộ tất cả tên trường chiều sâu chôn móng có thể tồn tại trên SoilConfig
+ 583 |     for attr in ("df_m", "Df_m", "embedment_depth_m", "foundation_depth_m", "burial_depth_m"):
+ 584 |         if hasattr(soil, attr):
+ 585 |             setattr(soil, attr, round(neck_h, 4))
+ 586 | 
+ 587 |     lay = getattr(soil, "foundation_layout", None)
+ 588 |     if not isinstance(lay, dict):
+ 589 |         soil.foundation_layout = {}
+ 590 |         lay = soil.foundation_layout
+ 591 |     lay["df_m"] = round(neck_h, 4)
+ 592 |     lay["neck_column_height_m"] = round(neck_h, 4)
+ 593 |     lay["basement_enabled"] = has_bm
+ 594 |     return round(neck_h, 4)
+================================================================================
+BASEMENT / TABS IN ui/pages/p2_loads.py (total 397 lines)
+================================================================================
+================================================================================
+BASEMENT / TABS IN ui/components/p2_pro_widgets.py (total 686 lines)
+================================================================================
+   8 | - Xem trước Ma trận Tổ hợp Tải trọng (Điều 7 TCVN 2737:2023) & Tóm tắt Áp lực đất/nước + Đẩy nổi Tầng hầm.
+  30 | from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
+ 547 |         bm_r = calc_semi_basement_wind_load(
+ 598 | def calc_basement_earth_water_summary(info: ProjectInfo, total_dead_std_kN: float) -> Optional[Dict[str, Any]]:
+ 599 |     """Tính tóm tắt áp lực đất (Ke = max(Ka, 0.85·K0)), áp lực nước ngầm & chống đẩy nổi đồng bộ 100% với core/design/basement_design.py."""
+ 600 |     bm = getattr(info, "basement", None)
+ 603 |     mode = str(getattr(bm, "mode", "ban_ham") or "ban_ham")
+ 606 |     h_buried = max(raw_bur, clear_h) if mode == "ham_chim" else min(raw_bur, clear_h)
+ 622 |     hw_uplift = max(0.0, (h_buried + tb_m) - max(0.0, wt_m))
+ 626 |     pw_uplift_kPa = round(gamma_w * hw_uplift, 2)
+ 629 |     uplift_kN = round(pw_uplift_kPa * area_bm, 1)
+ 631 |     fs_uplift = round(float(total_dead_std_kN) / max(uplift_kN, 1e-3), 2) if uplift_kN > 0.1 else 99.0
+ 633 |         "mode_label": "Bán hầm nổi" if mode == "ban_ham" else "Tầng hầm chìm",
+ 638 |         "hw_m": round(hw_uplift, 2),
+ 640 |         "pw_uplift_kPa": pw_uplift_kPa,
+ 641 |         "uplift_kN": uplift_kN,
+ 643 |         "fs_uplift": fs_uplift,
+ 644 |         "ok": fs_uplift >= 1.15 - 1e-4,
+ 648 | def render_step2_combos_and_basement_summary(info: ProjectInfo, report: Any) -> None:
+ 649 |     """Hiển thị xem trước Ma trận Tổ hợp Tải trọng đẩy sang Bước 3 và tóm tắt Áp lực đất/nước Tầng hầm."""
+ 650 |     bm_sum = calc_basement_earth_water_summary(info, total_dead_std_kN=float(getattr(report, "total_source_std_kN", 0.0) or 0.0))
+ 654 |             b1.metric("Áp lực đất tĩnh đáy hầm e₀", f"{bm_sum['e0_bot_kPa']:.1f} kPa", f"K₀={bm_sum['K0']:.3f}, H_chôn={bm_sum['h_buried_m']:.2f}m")
+ 656 |             b3.metric("Tổng lực đẩy nổi F_uplift", f"{bm_sum['uplift_kN']:,.1f} kN", f"Tổng G_tc={bm_sum['total_dead_std_kN']:,.1f} kN")
+ 659 |                 "Không ngập" if bm_sum["uplift_kN"] <= 0.1 else f"{bm_sum['fs_uplift']:.2f}",
+ 660 |                 "✅ Đạt (≥ 1.15)" if bm_sum["uplift_ok"] else "⚠️ Cần cọc neo / van giảm áp",
+================================================================================
+RELATED SUBSTRUCTURE / FOUNDATION PLOTTING FILES
+================================================================================
+  - ui/components/foundation_plan_2d.py (51 lines) | defs: 
+  - ui/components/foundation_plan_editor.py (482 lines) | defs: render_foundation_plan_editor
+  - ui/components/foundation_plan_layout.py (512 lines) | defs: _idx_to_alpha, get_grid_coords_and_labels, _grid_signature, get_pile_local_offsets, calc_auto_pile_cap_dims, get_effective_footing_xy_dims, _estimate_default_sizes, _get_ground_col_sec_mm, auto_align_foundations_from_columns, build_default_foundation_layout, ensure_foundation_layout, auto_align_inside_boundary, flip_all_orientations
+  - ui/components/foundation_plan_plot.py (590 lines) | defs: plot_foundation_plan_2d
+  - ui/components/p1_substructure_tab.py (1032 lines) | defs: _render_foundation_tcvn_guide, _sync_draft_changes_into_layout, _build_cad_foundations_from_layout, render_substructure_tie_plinth_editor
+  - utils/layered_plan_substructure.py (1037 lines) | defs: plot_substructure_cad_tcvn, _add_elev_triangle_marker, plot_substructure_elevation_2d
+================================================================================
+TESTS REFERENCING SUBSTRUCTURE / BASEMENT UI
+================================================================================
+
+[tests/test_dot27_fixes_and_tab1_pro.py] (1 hits)
+  L18: from ui.components.p1_substructure_tab import _build_cad_foundations_from_layout
+
+[tests/test_dot34_step2_pro_upgrades.py] (1 hits)
+  L10: from ui.components.p2_pro_widgets import (
+
+[tests/test_dot37c_basement_ssot_and_grid_bounds.py] (13 hits)
+  L12: from ui.components.p2_pro_widgets import calc_basement_earth_water_summary
+  L31: info.basement.ramp_slab_mm = 180
+  L87: src = (REPO_ROOT / "ui/components/p1_substructure_tab.py").read_text(encoding="utf-8")
+  L89: "sub_bm_en_",
+  L90: "sub_bm_mode_",
+  L91: "sub_bm_ch_",
+  L92: "sub_bm_bd_",
+  L93: "sub_bm_tw_",
+  L94: "sub_bm_tb_",
+  L95: "sub_bm_ramp_",
+  L97: assert dup_key not in src, f"Còn widget tầng hầm trùng lặp trong p1_substructure_tab.py: {dup_key}"
+  L99: assert "sub_bm_zw_auto_" in src
+  L100: assert "sub_bm_rt_" in src

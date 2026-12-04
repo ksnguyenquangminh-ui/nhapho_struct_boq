@@ -457,10 +457,11 @@ def plot_foundation_plan_2d(
     # 5. Vẽ tiết diện cột BTCT chỉ tại các giao trục có cột hoạt động (đúng tọa độ lệch biên SSOT)
     from core.geometry.layout_resolver import resolve_column_placement
 
+    _fpp_base_si = -1 if bool(getattr(getattr(info, "basement", None), "enabled", False)) else 0
     for xl in x_labels:
         for yl in y_labels:
             ax_c = f"{xl}-{yl}"
-            if not info.is_column_active(ax_c):
+            if not info.is_column_active(ax_c, story_index=_fpp_base_si):
                 continue
             cb_c, ch_c = _get_ground_col_sec_mm(info, ax_c)
             pl_c = resolve_column_placement(info, ax_c, cb_c, ch_c, use_eccentric=True)

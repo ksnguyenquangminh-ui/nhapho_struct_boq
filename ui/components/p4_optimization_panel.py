@@ -127,7 +127,18 @@ def render_step4_optimization_and_special_checks(
             bc1, bc2 = st.columns(2, gap="medium")
             with bc1:
                 st.markdown("##### 📐 Võng dài hạn Ban công công-xôn (TCVN 5574 §8.2.3)")
-                max_fc = max((float(s.front_cantilever_m or 0.0) for s in (info.stories or [])), default=1.2)
+                max_fc = max(
+                    (
+                        max(
+                            float(getattr(s, "front_cantilever_m", 0.0) or 0.0),
+                            float(getattr(s, "rear_cantilever_m", 0.0) or 0.0),
+                            float(getattr(s, "left_cantilever_m", 0.0) or 0.0),
+                            float(getattr(s, "right_cantilever_m", 0.0) or 0.0),
+                        )
+                        for s in (info.stories or [])
+                    ),
+                    default=1.2,
+                )
                 lc_in = float(st.number_input("Nhịp vươn ban công L_c (m):", 0.5, 3.5, max(0.8, min(3.5, max_fc or 1.2)), 0.1, key=f"p4_ve_bcl_{ver}", help="Chiều dài vươn công-xôn của bản ban công tính từ mép dầm biên."))
                 hb_in = int(st.number_input("Chiều dày bản ban công h (mm):", 100, 250, int(info.preliminary.slab_h_mm or 120), 10, key=f"p4_ve_bch_{ver}", help="Chiều dày bản BTCT ban công."))
                 q_tot = float(st.number_input("Tổng tải SLS ban công (kN/m²):", 3.0, 20.0, 7.5, 0.5, key=f"p4_ve_bcq_{ver}", help="Tổng tĩnh tải + hoạt tải tiêu chuẩn tác dụng lên ban công."))

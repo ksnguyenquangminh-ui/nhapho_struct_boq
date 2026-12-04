@@ -5,7 +5,6 @@ và xuất Excel Báo giá + Bảng đơn giá vật liệu + So sánh Phương 
 """
 
 import io
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from config.rebar_catalog import REBAR_CATALOG, STANDARD_DIAMETERS

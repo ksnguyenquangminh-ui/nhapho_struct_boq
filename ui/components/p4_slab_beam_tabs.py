@@ -725,7 +725,8 @@ def _render_beam_design_tab() -> None:
                             "🤖 a_crc dài hạn (mm)": sr["a_crc_long_max_mm"],
                             "🤖 a_crc ngắn hạn (mm)": sr["a_crc_short_max_mm"],
                             "🤖 Võng f (mm)": sr["f_long_mm"],
-                            "🤖 [f] = L/250 (mm)": sr["f_allow_mm"],
+                            "🤖 [f] cho phép (mm)": sr["f_allow_mm"],
+                            "🤖 Quy chuẩn [f]": sr.get("f_allow_formula", "L/250"),
                             "🤖 Kết luận TTGH2": sr["status_label"],
                         }
                     )

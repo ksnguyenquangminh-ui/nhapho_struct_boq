@@ -596,36 +596,53 @@ def render_wind_vs_seismic_panel(info: ProjectInfo, eq_x: Any, eq_y: Any) -> Non
 
 
 def calc_basement_earth_water_summary(info: ProjectInfo, total_dead_std_kN: float) -> Optional[Dict[str, Any]]:
-    """Tính tóm tắt áp lực đất tĩnh K0, áp lực nước ngầm và kiểm tra chống đẩy nổi khi công trình có Tầng hầm / Bán hầm."""
+    """Tính tóm tắt áp lực đất (Ke = max(Ka, 0.85·K0)), áp lực nước ngầm & chống đẩy nổi đồng bộ 100% với core/design/basement_design.py."""
     bm = getattr(info, "basement", None)
     if bm is None or not bool(getattr(bm, "enabled", False)):
         return None
-    h_buried = max(0.2, float(getattr(bm, "buried_depth_m", 1.6) or 1.6))
+    mode = str(getattr(bm, "mode", "ban_ham") or "ban_ham")
+    clear_h = max(1.8, float(getattr(bm, "clear_height_m", 2.4) or 2.4))
+    raw_bur = max(0.8, float(getattr(bm, "buried_depth_m", 1.6) or 1.6))
+    h_buried = max(raw_bur, clear_h) if mode == "ham_chim" else min(raw_bur, clear_h)
+    tb_m = max(0.20, float(getattr(bm, "bottom_slab_mm", 300) or 300) / 1000.0)
     phi_deg = max(10.0, min(42.0, float(getattr(bm, "soil_phi_deg", 24.0) or 24.0)))
     q_sur = max(0.0, float(getattr(bm, "surcharge_q_kPa", 10.0) or 10.0))
-    gamma_soil = 18.5
-    k0 = round(1.0 - math.sin(math.radians(phi_deg)), 3)
-    e0_bot_kPa = round(k0 * (gamma_soil * h_buried + q_sur), 2)
+    gamma_soil = max(15.0, float(getattr(info.soil, "soil_gamma_avg_kN_m3", 18.5) or 18.5))
+    gamma_w = 9.81
+    gamma_sub = max(8.0, gamma_soil - gamma_w)
 
-    wt_cfg = float(getattr(bm, "water_table_depth_m", -1.0) or -1.0)
+    ka = math.tan(math.radians(45.0 - 0.5 * phi_deg)) ** 2
+    k0 = round(max(ka, 1.0 - math.sin(math.radians(phi_deg))), 3)
+    ke = round(max(ka, 0.85 * k0), 3)
+
+    wt_cfg = float(getattr(bm, "water_table_depth_m", -1.0))
     wt_m = wt_cfg if wt_cfg >= 0.0 else float(getattr(info.soil, "groundwater_depth_m", 3.0) or 3.0)
-    hw = max(0.0, h_buried - wt_m)
-    pw_bot_kPa = round(10.0 * hw, 2)
+    h_dry = min(h_buried, max(0.0, wt_m))
+    hw_wall = max(0.0, h_buried - max(0.0, wt_m))
+    hw_uplift = max(0.0, (h_buried + tb_m) - max(0.0, wt_m))
+
+    e0_bot_kPa = round(ke * (gamma_soil * h_dry + gamma_sub * hw_wall + q_sur), 2)
+    pw_bot_kPa = round(gamma_w * hw_wall, 2)
+    pw_uplift_kPa = round(gamma_w * hw_uplift, 2)
+
     area_bm = max(1.0, float(info.grid.total_width_m) * float(info.grid.total_length_m))
-    uplift_kN = round(pw_bot_kPa * area_bm, 1)
-    # Tự trọng bản đáy + vách hầm + thân nhà (tiêu chuẩn) chống nổi: hệ số an toàn K_chong_noi >= 1.15
+    uplift_kN = round(pw_uplift_kPa * area_bm, 1)
+    # Tỷ số tự trọng tiêu chuẩn / lực đẩy nổi đáy bản (TCVN 5574 & 9362: K >= 1.15)
     fs_uplift = round(float(total_dead_std_kN) / max(uplift_kN, 1e-3), 2) if uplift_kN > 0.1 else 99.0
     return {
-        "mode_label": "Bán hầm nổi" if str(getattr(bm, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm chìm",
+        "mode_label": "Bán hầm nổi" if mode == "ban_ham" else "Tầng hầm chìm",
         "h_buried_m": round(h_buried, 2),
         "K0": k0,
+        "Ke": ke,
         "e0_bot_kPa": e0_bot_kPa,
-        "hw_m": round(hw, 2),
+        "hw_m": round(hw_uplift, 2),
         "pw_bot_kPa": pw_bot_kPa,
+        "pw_uplift_kPa": pw_uplift_kPa,
         "uplift_kN": uplift_kN,
         "total_dead_std_kN": round(float(total_dead_std_kN), 1),
         "fs_uplift": fs_uplift,
-        "uplift_ok": (uplift_kN <= 0.1) or (fs_uplift >= 1.15),
+        "ok": fs_uplift >= 1.15 - 1e-4,
+        "uplift_ok": fs_uplift >= 1.15 - 1e-4,
     }
 
 
@@ -641,7 +658,7 @@ def render_step2_combos_and_basement_summary(info: ProjectInfo, report: Any) -> 
             b4.metric(
                 "Hệ số chống đẩy nổi K",
                 "Không ngập" if bm_sum["uplift_kN"] <= 0.1 else f"{bm_sum['fs_uplift']:.2f}",
-                "✅ Đạt (≥ 1.15)" if bm_sum["uplift_ok"] else "⚠️ Cần cọc neo / van giảm áp",
+                "✅ Đạt (≥ 1.15)" if bm_sum.get("ok", bm_sum.get("uplift_ok", True)) else "⚠️ Cần cọc neo / van giảm áp",
             )
 
     gn = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))

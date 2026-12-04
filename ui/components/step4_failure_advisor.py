@@ -89,6 +89,18 @@ def _set_bay_thickness_on_story(info: ProjectInfo, story_idx: int, bay_key: str,
     if bay_key == "BC-REAR":
         story.rear_cantilever_h_mm = h_val
         return True
+    if bay_key == "BC-LEFT":
+        story.left_cantilever_h_mm = h_val
+        return True
+    if bay_key == "BC-RIGHT":
+        story.right_cantilever_h_mm = h_val
+        return True
+    if bay_key == "BC-LEFT":
+        story.left_cantilever_h_mm = h_val
+        return True
+    if bay_key == "BC-RIGHT":
+        story.right_cantilever_h_mm = h_val
+        return True
 
     # Tìm đúng tên trường dict lưu chiều dày theo ô của StoryConfig
     for attr in ("bay_thickness_mm", "bay_thicknesses_mm", "bay_thicknesses", "slab_thickness_map"):
@@ -472,6 +484,18 @@ def apply_failed_size_upgrades(
             slab_bay_lookup[(story.name, "BC-Truoc")] = (s_idx, "BC-FRONT")
         if story.rear_cantilever_m > 0:
             slab_bay_lookup[(story.name, "BC-Sau")] = (s_idx, "BC-REAR")
+        if float(getattr(story, "left_cantilever_m", 0.0) or 0.0) > 0:
+            slab_bay_lookup[(story.name, "BC-Trai")] = (s_idx, "BC-LEFT")
+            slab_bay_lookup[(story.name, "BC-Trái")] = (s_idx, "BC-LEFT")
+        if float(getattr(story, "right_cantilever_m", 0.0) or 0.0) > 0:
+            slab_bay_lookup[(story.name, "BC-Phai")] = (s_idx, "BC-RIGHT")
+            slab_bay_lookup[(story.name, "BC-Phải")] = (s_idx, "BC-RIGHT")
+        if float(getattr(story, "left_cantilever_m", 0.0) or 0.0) > 0:
+            slab_bay_lookup[(story.name, "BC-Trai")] = (s_idx, "BC-LEFT")
+            slab_bay_lookup[(story.name, "BC-Trái")] = (s_idx, "BC-LEFT")
+        if float(getattr(story, "right_cantilever_m", 0.0) or 0.0) > 0:
+            slab_bay_lookup[(story.name, "BC-Phai")] = (s_idx, "BC-RIGHT")
+            slab_bay_lookup[(story.name, "BC-Phải")] = (s_idx, "BC-RIGHT")
 
     for item in failed_items:
         uid = item["uid"]
@@ -495,6 +519,10 @@ def apply_failed_size_upgrades(
                 mapped = (_resolve_story_index(info, st_name), "BC-FRONT")
             elif "SAU" in pid_up or "REAR" in pid_up:
                 mapped = (_resolve_story_index(info, st_name), "BC-REAR")
+            elif "TRAI" in pid_up or "TRÁI" in pid_up or "LEFT" in pid_up:
+                mapped = (_resolve_story_index(info, st_name), "BC-LEFT")
+            elif "PHAI" in pid_up or "PHẢI" in pid_up or "RIGHT" in pid_up:
+                mapped = (_resolve_story_index(info, st_name), "BC-RIGHT")
             else:
                 mapped = slab_bay_lookup.get((st_name, pid)) or slab_bay_lookup.get((st_name, base_pid))
             if mapped is not None:

@@ -110,10 +110,17 @@ def _append_superstructure_and_aux_bbs_items(
             bm = spans[0]
             bid = str(bm.get("beam_id", "D1"))
             src = str(bm.get("rebar_source", "🤖 Mặc định"))
-            L_mm = max(1000, int(round(float(bm.get("span_m", 4.0) or 4.0) * 1000)))
+            is_cant_bm = bool(bm.get("is_cantilever", False)) or (
+                str(bm.get("topology_role", "") or "").strip().lower() == "cantilever"
+            )
+            eff_sp_m = float(bm.get("effective_span_m", 0.0) or 0.0)
+            raw_sp_m = float(bm.get("span_m", 4.0) or 4.0)
+            L_mm = max(500 if is_cant_bm else 1000, int(round((eff_sp_m if (is_cant_bm and eff_sp_m > 0.1) else raw_sp_m) * 1000)))
             b_mm = int(bm.get("b_mm", 200))
             h_mm = int(bm.get("h_mm", 400))
             hook_b = max(180, h_mm - 80)
+            bm_tag = "[Dầm công-xôn]" if is_cant_bm else "[Dầm đơn]"
+            bm_elem = f"{bid} {bm_tag} ({st_name})"
 
             tl = bm.get("top_left", {})
             bm_mid = bm.get("bot_mid", {})
@@ -121,32 +128,44 @@ def _append_superstructure_and_aux_bbs_items(
             sh = bm.get("shear", {})
 
             t_mc, t_md = max(2, int(tl.get("main_count", 2))), int(tl.get("main_diam_mm", 16))
-            _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép trên chạy suốt ({t_mc}Ø{t_md})", t_md, "U_HOOK_2", {"a": L_mm + 200, "b": hook_b, "c": hook_b}, t_mc, 1, src, g_main)
+            if is_cant_bm:
+                # Dầm công-xôn: thép lớp trên chạy suốt đầu mút & neo ngược vào khung >= 1.5*L_cs (tối thiểu 1000mm)
+                anc_back_mm = max(1000, int(round(1.5 * L_mm)))
+                _add("Dầm", bm_elem, f"Thép trên công-xôn neo ngược ≥1.5L_cs ({t_mc}Ø{t_md})", t_md, "U_HOOK_2", {"a": _with_lap_40d(L_mm + anc_back_mm, t_md), "b": hook_b, "c": hook_b}, t_mc, 1, src, g_main)
+                tl_ac, tl_ad = int(tl.get("add_count", 0)), int(tl.get("add_diam_mm", 0))
+                tr_ac, tr_ad = int(tr.get("add_count", 0)), int(tr.get("add_diam_mm", 0))
+                sup_ac, sup_ad = (tl_ac, tl_ad) if (tl_ac * tl_ad >= tr_ac * tr_ad) else (tr_ac, tr_ad)
+                if sup_ac > 0 and sup_ad > 0:
+                    _add("Dầm", bm_elem, f"Thép tăng cường lớp trên công-xôn neo ngược ≥1.5L_cs ({sup_ac}Ø{sup_ad})", sup_ad, "L_HOOK_1", {"a": _with_lap_40d(L_mm + anc_back_mm, sup_ad), "b": hook_b}, sup_ac, 1, src, g_main)
+                b_mc, b_md = max(2, int(bm_mid.get("main_count", 2))), int(bm_mid.get("main_diam_mm", 16))
+                _add("Dầm", bm_elem, f"Thép dưới công-xôn neo gối ({b_mc}Ø{b_md})", b_md, "U_HOOK_2", {"a": L_mm + max(300, 15 * b_md), "b": max(180, 15 * b_md), "c": max(180, 15 * b_md)}, b_mc, 1, src, g_main)
+            else:
+                _add("Dầm", bm_elem, f"Thép trên chạy suốt ({t_mc}Ø{t_md})", t_md, "U_HOOK_2", {"a": L_mm + 200, "b": hook_b, "c": hook_b}, t_mc, 1, src, g_main)
 
-            tl_ac, tl_ad = int(tl.get("add_count", 0)), int(tl.get("add_diam_mm", 0))
-            if tl_ac > 0 and tl_ad > 0:
-                _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép tăng cường gối biên trái L/3 ({tl_ac}Ø{tl_ad})", tl_ad, "L_HOOK_1", {"a": int(round(L_mm / 3.0)) + 200, "b": hook_b}, tl_ac, 1, src, g_main)
+                tl_ac, tl_ad = int(tl.get("add_count", 0)), int(tl.get("add_diam_mm", 0))
+                if tl_ac > 0 and tl_ad > 0:
+                    _add("Dầm", bm_elem, f"Thép tăng cường gối biên trái L/3 ({tl_ac}Ø{tl_ad})", tl_ad, "L_HOOK_1", {"a": int(round(L_mm / 3.0)) + 200, "b": hook_b}, tl_ac, 1, src, g_main)
 
-            tr_ac, tr_ad = int(tr.get("add_count", 0)), int(tr.get("add_diam_mm", 0))
-            if tr_ac > 0 and tr_ad > 0:
-                _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép tăng cường gối biên phải L/3 ({tr_ac}Ø{tr_ad})", tr_ad, "L_HOOK_1", {"a": int(round(L_mm / 3.0)) + 200, "b": hook_b}, tr_ac, 1, src, g_main)
+                tr_ac, tr_ad = int(tr.get("add_count", 0)), int(tr.get("add_diam_mm", 0))
+                if tr_ac > 0 and tr_ad > 0:
+                    _add("Dầm", bm_elem, f"Thép tăng cường gối biên phải L/3 ({tr_ac}Ø{tr_ad})", tr_ad, "L_HOOK_1", {"a": int(round(L_mm / 3.0)) + 200, "b": hook_b}, tr_ac, 1, src, g_main)
 
-            b_mc, b_md = max(2, int(bm_mid.get("main_count", 2))), int(bm_mid.get("main_diam_mm", 16))
-            _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép dưới chạy suốt ({b_mc}Ø{b_md})", b_md, "U_HOOK_2", {"a": L_mm + 200, "b": max(180, 15 * b_md), "c": max(180, 15 * b_md)}, b_mc, 1, src, g_main)
+                b_mc, b_md = max(2, int(bm_mid.get("main_count", 2))), int(bm_mid.get("main_diam_mm", 16))
+                _add("Dầm", bm_elem, f"Thép dưới chạy suốt ({b_mc}Ø{b_md})", b_md, "U_HOOK_2", {"a": L_mm + 200, "b": max(180, 15 * b_md), "c": max(180, 15 * b_md)}, b_mc, 1, src, g_main)
 
-            bm_ac, bm_ad = int(bm_mid.get("add_count", 0)), int(bm_mid.get("add_diam_mm", 0))
-            if bm_ac > 0 and bm_ad > 0:
-                _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép tăng cường nhịp 0.75L ({bm_ac}Ø{bm_ad})", bm_ad, "STRAIGHT", {"a": int(round(0.75 * L_mm))}, bm_ac, 1, src, g_main)
+                bm_ac, bm_ad = int(bm_mid.get("add_count", 0)), int(bm_mid.get("add_diam_mm", 0))
+                if bm_ac > 0 and bm_ad > 0:
+                    _add("Dầm", bm_elem, f"Thép tăng cường nhịp 0.75L ({bm_ac}Ø{bm_ad})", bm_ad, "STRAIGHT", {"a": int(round(0.75 * L_mm))}, bm_ac, 1, src, g_main)
 
             sd_p, ss_p, sm_p = parse_stirrup_label(sh.get("label", ""), 8, 100, 200)
             sd = int(sh.get("diam_mm") or sh.get("stirrup_diam_mm") or sd_p)
             s_sup = int(sh.get("s_sup_mm") or sh.get("spacing_support_mm") or sh.get("s_support_mm") or ss_p)
             s_mid = int(sh.get("s_mid_mm") or sh.get("spacing_mid_mm") or sh.get("s_midspan_mm") or sm_p)
             n_legs = int(sh.get("n_legs") or sh.get("legs") or 2)
-            n_st_bm = int(math.ceil((0.5 * L_mm) / max(50, s_sup))) + int(math.ceil((0.5 * L_mm) / max(50, s_mid))) + 2
-            _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Thép đai dầm ({sh.get('label', f'Ø{sd}a{s_sup}/{s_mid}')})", sd, "STIRRUP_135", {"a": max(100, b_mm - 50), "b": max(150, h_mm - 50)}, n_st_bm, 1, src, g_stir)
+            n_st_bm = int(math.ceil(L_mm / max(50, s_sup))) + 2 if is_cant_bm else (int(math.ceil((0.5 * L_mm) / max(50, s_sup))) + int(math.ceil((0.5 * L_mm) / max(50, s_mid))) + 2)
+            _add("Dầm", bm_elem, f"Thép đai dầm ({sh.get('label', f'Ø{sd}a{s_sup}/{s_mid}')})", sd, "STIRRUP_135", {"a": max(100, b_mm - 50), "b": max(150, h_mm - 50)}, n_st_bm, 1, src, g_stir)
             if n_legs >= 3:
-                _add("Dầm", f"{bid} [Dầm đơn] ({st_name})", f"Đai nhánh phụ ({n_legs - 2} nhánh Ø{sd})", sd, "C_LINK_135", {"a": max(150, h_mm - 50)}, n_st_bm * (n_legs - 2), 1, src, g_stir)
+                _add("Dầm", bm_elem, f"Đai nhánh phụ ({n_legs - 2} nhánh Ø{sd})", sd, "C_LINK_135", {"a": max(150, h_mm - 50)}, n_st_bm * (n_legs - 2), 1, src, g_stir)
         else:
             # DẦM LIÊN TỤC (N >= 2 NHỊP): Bóc thép chạy suốt toàn tuyến & thép mũ gối giữa chạy thẳng xuyên cột!
             n_sp = len(spans)
@@ -671,17 +690,20 @@ def _append_superstructure_and_aux_bbs_items(
             bh_mm = int(round(float(aux.get("clear_height_m", 2.4) or 2.4) * 1000))
             tw_b_mm = int(aux.get("wall_thick_mm", 250) or 250)
             tb_b_mm = int(aux.get("bottom_slab_mm", 300) or 300)
-            perim_b_mm = 2 * (bw_mm + bl_mm)
+            # Mép ngoài vách & bản đáy hầm nằm gọn đúng biên lưới trục W × L (Đợt 37C)
+            perim_b_mm = max(4000, 2 * ((bw_mm - tw_b_mm) + (bl_mm - tw_b_mm)))
+            bw_bar_mm = max(1000, bw_mm - 80)
+            bl_bar_mm = max(1000, bl_mm - 80)
             dw_o, sw_o = parse_mesh_label(str(aux.get("wall_rebar_v_outer", "")), 12, 150)
             dw_i, sw_i = parse_mesh_label(str(aux.get("wall_rebar_v_inner", "")), 12, 150)
             dh_w, sh_w = parse_mesh_label(str(aux.get("wall_rebar_h", "")), 10, 180)
             ds_b, ss_b = parse_mesh_label(str(aux.get("slab_rebar_label", "")), 12, 150)
             _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép đứng mặt ngoài vách hầm (Ø{dw_o}a{sw_o})", dw_o, "U_HOOK_2", {"a": bh_mm + tb_b_mm, "b": 350, "c": 350}, int(math.ceil(perim_b_mm / max(80, sw_o))) + 4, 1, "🤖 Thiết kế Bước 4", g_main)
             _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép đứng mặt trong vách hầm (Ø{dw_i}a{sw_i})", dw_i, "U_HOOK_2", {"a": bh_mm + tb_b_mm, "b": 300, "c": 300}, int(math.ceil(perim_b_mm / max(80, sw_i))) + 4, 1, "🤖 Thiết kế Bước 4", g_main)
-            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép ngang vách hầm cạnh W 2 lớp (Ø{dh_w}a{sh_w})", dh_w, "U_HOOK_2", {"a": _with_lap_40d(bw_mm + 2 * tw_b_mm, dh_w), "b": 250, "c": 250}, (int(math.ceil(bh_mm / max(80, sh_w))) + 1) * 2, 2, "🤖 Thiết kế Bước 4", g_slab)
-            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép ngang vách hầm cạnh L 2 lớp (Ø{dh_w}a{sh_w})", dh_w, "U_HOOK_2", {"a": _with_lap_40d(bl_mm + 2 * tw_b_mm, dh_w), "b": 250, "c": 250}, (int(math.ceil(bh_mm / max(80, sh_w))) + 1) * 2, 2, "🤖 Thiết kế Bước 4", g_slab)
-            _add("Phần Móng", f"{bm_name} - Bản đáy", f"Thép bản đáy phương W 2 lớp (Ø{ds_b}a{ss_b})", ds_b, "U_HOOK_2", {"a": _with_lap_40d(bw_mm + 2 * tw_b_mm, ds_b), "b": 220, "c": 220}, (int(math.ceil(bl_mm / max(80, ss_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_main)
-            _add("Phần Móng", f"{bm_name} - Bản đáy", f"Thép bản đáy phương L 2 lớp (Ø{ds_b}a{ss_b})", ds_b, "U_HOOK_2", {"a": _with_lap_40d(bl_mm + 2 * tw_b_mm, ds_b), "b": 220, "c": 220}, (int(math.ceil(bw_mm / max(80, ss_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_main)
+            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép ngang vách hầm cạnh W 2 lớp (Ø{dh_w}a{sh_w})", dh_w, "U_HOOK_2", {"a": _with_lap_40d(bw_bar_mm, dh_w), "b": 250, "c": 250}, (int(math.ceil(bh_mm / max(80, sh_w))) + 1) * 2, 2, "🤖 Thiết kế Bước 4", g_slab)
+            _add("Phần Móng", f"{bm_name} - Vách chắn", f"Thép ngang vách hầm cạnh L 2 lớp (Ø{dh_w}a{sh_w})", dh_w, "U_HOOK_2", {"a": _with_lap_40d(bl_bar_mm, dh_w), "b": 250, "c": 250}, (int(math.ceil(bh_mm / max(80, sh_w))) + 1) * 2, 2, "🤖 Thiết kế Bước 4", g_slab)
+            _add("Phần Móng", f"{bm_name} - Bản đáy", f"Thép bản đáy phương W 2 lớp (Ø{ds_b}a{ss_b})", ds_b, "U_HOOK_2", {"a": _with_lap_40d(bw_bar_mm, ds_b), "b": 220, "c": 220}, (int(math.ceil(bl_mm / max(80, ss_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_main)
+            _add("Phần Móng", f"{bm_name} - Bản đáy", f"Thép bản đáy phương L 2 lớp (Ø{ds_b}a{ss_b})", ds_b, "U_HOOK_2", {"a": _with_lap_40d(bl_bar_mm, ds_b), "b": 220, "c": 220}, (int(math.ceil(bw_mm / max(80, ss_b))) + 1) * 2, 1, "🤖 Thiết kế Bước 4", g_main)
             if aux.get("has_ramp"):
                 rL_mm = int(round(float(aux.get("ramp_length_m", 5.5) or 5.5) * 1000))
                 rW_mm = int(round(float(aux.get("ramp_width_m", 2.8) or 2.8) * 1000))

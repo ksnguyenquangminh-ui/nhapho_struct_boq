@@ -320,6 +320,8 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
                                 story.left_cantilever_m = float(getattr(src_s, "left_cantilever_m", 0.0) or 0.0)
                                 story.right_cantilever_m = float(getattr(src_s, "right_cantilever_m", 0.0) or 0.0)
+                                story.left_cantilever_h_mm = int(getattr(src_s, "left_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
+                                story.right_cantilever_h_mm = int(getattr(src_s, "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
                                 info.slab_draw_confirmed[str(sel_s_idx)] = True
                             else:
                                 story.bay_modes = copy.deepcopy(src_s.bay_modes)
