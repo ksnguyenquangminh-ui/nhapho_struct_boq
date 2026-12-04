@@ -5,41 +5,19 @@ from core.design.section_upsizer import (
     apply_urban_wind_preset,
     suggest_drift_upsize_plan,
 )
-import hashlib
-import json
-from dataclasses import asdict
-from typing import Any, List
 import pandas as pd
 import streamlit as st
-from config.load_standards import IMPORTANCE_FACTORS
-from core.analysis.beam_analysis import FrameBuildConfig, analyze_townhouse_frame
-from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
-from core.analysis.space_frame_analysis import analyze_full_building_3d
-from ui.components.p3_seismic_panel import render_seismic_and_modal_panel
-from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
-from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
+from core.analysis.building_analysis import FullBuildingAnalysis
 from core.analysis.verification import (
     pick_wind_audit_combo,
-    run_solver_benchmarks,
     verify_beam_statics,
     verify_global_equilibrium_all_combos,
     verify_joint_equilibrium,
     verify_story_axial_equilibrium,
     verify_story_shear_equilibrium,
 )
-from core.loads.dead_live_load import get_default_finishing_layers
-from core.loads.load_combinations import get_standard_combinations
-from models.project_model import ProjectInfo, make_column_axis_id
-from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
-from ui.components.p2_ground_loads import resolve_substructure_for_project
-from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
-from ui.ui_helpers import (
-    render_action_button_marker,
-    render_input_auto_legend,
-    render_lazy_tab_bar,
-    render_zone_header,
-)
-from ui.components.model_3d_viewer import render_building_3d_expander
+from models.project_model import ProjectInfo
+from ui.ui_helpers import render_action_button_marker, render_lazy_tab_bar, render_zone_header
 from utils.calc_notes import build_frame_calc_memo
 from core.analysis.fem_audit_report import (
     build_joint_hand_check,
@@ -52,24 +30,14 @@ from utils.plotting import (
     plot_column_envelope_chart,
     plot_frame_diagram,
     plot_frame_envelope_diagram,
-    plot_frame_geometry_preview,
-    plot_frame_load_diagram,
-    plot_story_plan,
 )
 
 from ui.components.p3_preview_and_helpers import (
     _fragment,
     _PLOTLY_CFG,
-    _LOAD_CASE_OPTIONS,
-    _COMBO_DESC_MAP,
     _format_combo_option,
-    _compute_structural_model_sig,
-    _compute_base_structural_sig,
-    _summarize_column_sections_by_story,
     _get_cached_benchmarks,
-    _get_preview_frame_bundle,
     _build_stiffness_summary_df,
-    _render_p3_preview_fragment,
 )
 
 
@@ -465,6 +433,16 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 key=f"p3_bm_flt_st_{ver}", help="Lọc bảng hiển thị theo một hoặc nhiều tầng cụ thể."
             )
 
+        from core.geometry.topology_validator import validate_story_topology as _val_p3_st_topo
+
+        _role_lbl_2d = {"normal": "Thường", "bridging": "Vượt nhịp", "cantilever": "Công-xôn", "floating": "Lơ lửng ⚠️"}
+        _bm_role_map_2d = {}
+        for _si_r, _st_r in enumerate(info.stories):
+            _sr_r = _val_p3_st_topo(info, _si_r)
+            for _bid_r, _bi_r in _sr_r.beam_roles.items():
+                _bm_role_map_2d[(_st_r.name, _bi_r.label)] = _role_lbl_2d.get(_bi_r.role, "Thường")
+                _bm_role_map_2d[(_st_r.name, _bid_r)] = _role_lbl_2d.get(_bi_r.role, "Thường")
+
         filtered_beams = [
             b
             for b in full_res.all_beam_envelopes
@@ -475,6 +453,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                 {
                     "🤖 Ký hiệu (Tab 1)": b.member_id,
                     "🤖 Loại dầm": b.beam_type,
+                    "🤖 Sơ đồ": _bm_role_map_2d.get((b.story_name, getattr(b, "base_label", "")), _bm_role_map_2d.get((b.story_name, b.member_id.split("-T")[0]), "Thường")),
                     "🤖 Vị trí / Trục": b.axis_label,
                     "🤖 Tầng": b.story_name,
                     "🤖 Nhịp (m)": b.span_m,
@@ -482,6 +461,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     "🤖 M⁻ trái (kNm)": b.M_left_neg_kNm,
                     "🤖 M⁺ nhịp (kNm)": b.M_mid_pos_kNm,
                     "🤖 M⁻ phải (kNm)": b.M_right_neg_kNm,
+                    "🤖 M⁺ gối T/P": f"{getattr(b, 'M_left_pos_kNm', 0.0):.1f} / {getattr(b, 'M_right_pos_kNm', 0.0):.1f}",
                     "🤖 V_max (kN)": b.V_max_kN,
                     "🤖 Tổ hợp nguy hiểm": b.governing_combo,
                 }

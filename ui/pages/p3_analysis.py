@@ -1,62 +1,19 @@
 """Trang 3: Tổ hợp & Phân tích Nội lực FEM 2D, Khung không gian 3D & So sánh 2D vs 3D (Bảng Tổ hợp Tải trọng)."""
 
-from core.design.section_upsizer import (
-    apply_section_upsize_plan,
-    apply_urban_wind_preset,
-    suggest_drift_upsize_plan,
-)
-import hashlib
-import json
-from dataclasses import asdict
-from typing import Any, List
-import pandas as pd
 import streamlit as st
-from config.load_standards import IMPORTANCE_FACTORS
-from core.analysis.beam_analysis import FrameBuildConfig, analyze_townhouse_frame
 from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
 from core.analysis.space_frame_analysis import analyze_full_building_3d
 from ui.components.p3_seismic_panel import render_seismic_and_modal_panel
 from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
 from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
-from core.analysis.verification import (
-    pick_wind_audit_combo,
-    run_solver_benchmarks,
-    verify_beam_statics,
-    verify_global_equilibrium_all_combos,
-    verify_joint_equilibrium,
-    verify_story_axial_equilibrium,
-    verify_story_shear_equilibrium,
-)
 from core.loads.dead_live_load import get_default_finishing_layers
-from core.loads.load_combinations import get_standard_combinations
-from models.project_model import ProjectInfo, make_column_axis_id
-from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
+from models.project_model import ProjectInfo
+from core.workflow_state import commit_node, evaluate_node_status
 from ui.components.p2_ground_loads import resolve_substructure_for_project
 from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
-from ui.ui_helpers import (
-    render_action_button_marker,
-    render_input_auto_legend,
-    render_lazy_tab_bar,
-    render_zone_header,
-)
-from ui.components.model_3d_viewer import render_building_3d_expander
-from utils.calc_notes import build_frame_calc_memo
-from core.analysis.fem_audit_report import (
-    build_joint_hand_check,
-    build_members_audit_rows,
-    build_nodes_audit_rows,
-)
-from exporters.word_report_exporter import export_analysis_audit_word_bytes
-from utils.plotting import (
-    plot_beam_envelope_chart,
-    plot_column_envelope_chart,
-    plot_frame_diagram,
-    plot_frame_envelope_diagram,
-    plot_frame_geometry_preview,
-    plot_frame_load_diagram,
-    plot_story_plan,
-)
+from ui.ui_helpers import render_action_button_marker, render_input_auto_legend, render_lazy_tab_bar
 
+from utils.plotting import plot_frame_load_diagram  # noqa: F401
 from ui.components.p3_preview_and_helpers import (  # noqa: F401
     _fragment,
     _PLOTLY_CFG,
@@ -110,6 +67,21 @@ def render() -> None:
         f"Gió Gf = **{info.wind_gf:.2f}**, chắn mái **{info.parapet_height_m:.1f}m** | "
         f"Cột theo tầng: **{col_summary}**{sw_tag}{psi_tag}{_sub_tag}"
     )
+
+    from core.geometry.topology_validator import validate_project_topology as _val_p3_topo
+
+    _p3_topo = _val_p3_topo(info)
+    if _p3_topo.has_errors:
+        st.error(
+            f"🚨 **Phát hiện {len(_p3_topo.errors)} lỗi liên kết kết cấu từ Bước 1 (dầm/sàn/cột lơ lửng hoặc công-xôn vượt giới hạn):**\n"
+            + "\n".join(f"- {e}" for e in _p3_topo.errors[:5])
+            + "\n*Khuyến nghị quay lại Bước 1 khắc phục để kết quả FEM phản ánh đúng thực tế chịu lực.*"
+        )
+    elif _p3_topo.warnings:
+        st.info(
+            f"ℹ️ **Lưu ý sơ đồ kết cấu ({len(_p3_topo.warnings)} vị trí công-xôn / dầm khóa biên):** "
+            + _p3_topo.warnings[0]
+        )
 
     with st.container(border=True):
         opt1, opt2, opt3 = st.columns([1.15, 1.10, 1.15])
@@ -440,6 +412,8 @@ def render() -> None:
         "model_sig": cur_sig,
         "include_wind": bool(include_wind),
         "use_wall_layout": bool(use_wall_layout),
+        "include_seismic": bool(include_seismic),
+        "adv_opts": list(_adv_tuple),
         "analysis_mode": active_mode,
         "rigid_diaphragm_3d": bool(getattr(info, "rigid_diaphragm_3d", True)) if active_mode == "3D" else False,
     }

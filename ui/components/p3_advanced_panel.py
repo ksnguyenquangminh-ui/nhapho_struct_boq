@@ -17,7 +17,7 @@ def render_advanced_mechanics_toggles(
     info: ProjectInfo,
     ver: int,
     include_seismic: bool,
-) -> Tuple[bool, float, bool, str, float, bool]:
+) -> Tuple[bool, float, bool, str, float, bool, bool, bool, bool]:
     """
     Cụm công tắc Bật/Tắt độc lập 3 tính năng kết cấu nâng cao (mặc định TẮT):
     1. Biến dạng cắt Timoshenko & Vùng nút cứng (TCVN 5574:2018 & TCVN 9386:2012 §4.3.1)
@@ -222,7 +222,7 @@ def render_advanced_mechanics_toggles(
             )
             st.markdown(vb_res["memo_md"])
 
-    return bool(en_tim), round(rz_fac, 2), bool(en_rsa and include_seismic), rsa_rule, round(rsa_zeta, 3), bool(en_stab)
+    return bool(en_tim), round(rz_fac, 2), bool(en_rsa and include_seismic), rsa_rule, round(rsa_zeta, 3), bool(en_stab), bool(en_ecc), bool(en_sc3d), bool(en_ssi)
 
 
 def render_advanced_mechanics_results_panel(info: ProjectInfo, res: Any, ver: int, mode: str = "3D") -> None:

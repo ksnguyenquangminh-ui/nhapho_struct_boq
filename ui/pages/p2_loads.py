@@ -1,7 +1,6 @@
 """Facade tương thích ngược 100% — Trang 2: Khai báo tải trọng & Sơ đồ Truyền tải 4 cấp (TCVN 2737:2023)."""
 
 from core.design.section_upsizer import apply_urban_wind_preset
-"""Trang 2: Khai báo tải trọng (Sàn, Preset, Tải đặc biệt, Tường, Gió) & Sơ đồ Truyền tải 4 cấp (TCVN 2737:2023)."""
 
 import copy
 import hashlib
@@ -99,10 +98,9 @@ def render() -> None:
     layers = _ensure_slab_layers()
     info.ensure_story_layouts()
 
-    # Đảm bảo dự án cũ mở lên cũng không còn dính tải lan can ẩn
-    if float(getattr(info, "balcony_railing_kN_m", 0.0) or 0.0) != 0.0:
+    # Giữ nguyên lựa chọn tải tuyến mép ban công của kỹ sư (mặc định 0.0 cho dự án mới)
+    if getattr(info, "balcony_railing_kN_m", None) is None:
         info.balcony_railing_kN_m = 0.0
-        _invalidate_load_caches()
 
     st.header("2. Tải trọng & Sơ đồ Truyền tải (TCVN 2737:2023)")
     render_input_auto_legend()
@@ -127,6 +125,7 @@ def render() -> None:
                 "finishing_layers": full_p2["finishing_layers"],
                 "finishing_presets": full_p2["finishing_presets"],
                 "use_live_load_reduction": full_p2["use_live_load_reduction"],
+                "balcony_railing_kN_m": full_p2.get("balcony_railing_kN_m", 0.0),
                 "special_loads": full_p2["special_loads"],
                 "stories_bay_loads": [
                     {"name": s["name"], "usage": s["usage"], "bay_loads": s["bay_loads"]}

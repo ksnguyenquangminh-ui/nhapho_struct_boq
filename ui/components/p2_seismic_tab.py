@@ -196,10 +196,8 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
 
         st.markdown(SEISMIC_ACTIVATION_GUIDE_MD)
 
-    # Bố trí biểu đồ phía trên cụm điều khiển phụ (theo chuẩn UX đã chốt)
+    # Bố trí biểu đồ phía trên cụm điều khiển phụ (tính 1 lần duy nhất sau khi đọc widget để tránh tính lặp 2 lần)
     lt_rep = _get_cached_load_transfer_report(info, layers)
-    eq_x = calc_seismic_loads_by_story(info, direction="X", finishing_layers=layers, lt_report=lt_rep)
-    eq_y = calc_seismic_loads_by_story(info, direction="Y", finishing_layers=layers, lt_report=lt_rep)
     dark_bg = bool(st.session_state.get("plan_dark_bg", True))
 
     chart_box = st.container()
@@ -306,7 +304,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 with _pop3("📖 HD", help="Hướng dẫn chọn Cấp dẻo & hệ số ứng xử q", width="stretch"):
                     _render_ductility_guide(eq.ductility_class, eq.behavior_factor_q)
 
-        q_c1, q_c2 = st.columns(2)
+        q_c1, q_c2, q_c3 = st.columns(3)
         with q_c1:
             q_max_allowed = 1.5 if eq.ductility_class == "DCL" else 3.9
             new_q = st.number_input(
@@ -335,6 +333,22 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
             )
             if abs(float(new_psi2) - float(eq.psi_2)) > 1e-6:
                 eq.psi_2 = float(new_psi2)
+                _invalidate_load_caches()
+        with q_c3:
+            phi_opts = [0.50, 0.80, 1.00]
+            cur_phi = float(getattr(eq, "phi_eq", 0.80) or 0.80)
+            if cur_phi not in phi_opts:
+                cur_phi = 0.80
+            new_phi = st.selectbox(
+                "✍️ Hệ số φ (Bảng 4.2)",
+                phi_opts,
+                index=phi_opts.index(cur_phi),
+                format_func=lambda v: f"{v:.2f} ({'Độc lập' if v == 0.5 else ('Đồng công năng' if v == 0.8 else 'Mái/Kho')})",
+                key=f"p2_eq_phi_{ver}",
+                help="Hệ số tương quan φ theo Bảng 4.2 TCVN 9386:2012 để tính ψ_Ei = φ·ψ_2i (0.50 cho các tầng sử dụng độc lập; 0.80 cho các tầng đồng công năng; mái luôn lấy 1.00).",
+            )
+            if abs(float(new_phi) - float(getattr(eq, "phi_eq", 0.80) or 0.80)) > 1e-6:
+                eq.phi_eq = float(new_phi)
                 _invalidate_load_caches()
 
         dr_c1, dr_c2 = st.columns(2)
@@ -395,6 +409,10 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
         st.info(f"ℹ️ **Đánh giá mức độ động đất:** {eq_x.seismic_level}.")
     else:
         st.warning(f"⚠️ **Đánh giá mức độ động đất:** {eq_x.seismic_level}.")
+
+    from ui.components.p2_pro_widgets import render_wind_vs_seismic_panel
+
+    render_wind_vs_seismic_panel(info, eq_x, eq_y)
 
     # Bảng tổng hợp phân bố lực ngang từng tầng
     all_x = ([eq_x.semi_basement_row] if eq_x.semi_basement_row is not None else []) + list(eq_x.story_rows)

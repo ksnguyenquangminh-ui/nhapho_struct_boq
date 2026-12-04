@@ -1,10 +1,5 @@
 """Các hàm chữ ký mô hình, cache preview khung 2D & giao diện xem trước Bước 3."""
 
-from core.design.section_upsizer import (
-    apply_section_upsize_plan,
-    apply_urban_wind_preset,
-    suggest_drift_upsize_plan,
-)
 import hashlib
 import json
 from dataclasses import asdict
@@ -13,51 +8,13 @@ import pandas as pd
 import streamlit as st
 from config.load_standards import IMPORTANCE_FACTORS
 from core.analysis.beam_analysis import FrameBuildConfig, analyze_townhouse_frame
-from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
-from core.analysis.space_frame_analysis import analyze_full_building_3d
-from ui.components.p3_seismic_panel import render_seismic_and_modal_panel
-from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
-from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
-from core.analysis.verification import (
-    pick_wind_audit_combo,
-    run_solver_benchmarks,
-    verify_beam_statics,
-    verify_global_equilibrium_all_combos,
-    verify_joint_equilibrium,
-    verify_story_axial_equilibrium,
-    verify_story_shear_equilibrium,
-)
-from core.loads.dead_live_load import get_default_finishing_layers
+from core.analysis.building_analysis import FullBuildingAnalysis
+from core.analysis.verification import run_solver_benchmarks
 from core.loads.load_combinations import get_standard_combinations
 from models.project_model import ProjectInfo, make_column_axis_id
-from core.workflow_state import commit_node, evaluate_node_status, navigate_to_node
-from ui.components.p2_ground_loads import resolve_substructure_for_project
-from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
-from ui.ui_helpers import (
-    render_action_button_marker,
-    render_input_auto_legend,
-    render_lazy_tab_bar,
-    render_zone_header,
-)
-from ui.components.model_3d_viewer import render_building_3d_expander
-from utils.calc_notes import build_frame_calc_memo
-from core.analysis.fem_audit_report import (
-    build_joint_hand_check,
-    build_members_audit_rows,
-    build_nodes_audit_rows,
-)
-from exporters.word_report_exporter import export_analysis_audit_word_bytes
-from utils.plotting import (
-    plot_beam_envelope_chart,
-    plot_column_envelope_chart,
-    plot_frame_diagram,
-    plot_frame_envelope_diagram,
-    plot_frame_geometry_preview,
-    plot_frame_load_diagram,
-    plot_story_plan,
-)
+from ui.ui_helpers import render_zone_header
+from utils.plotting import plot_frame_geometry_preview, plot_frame_load_diagram, plot_story_plan
 
-"""Trang 3: Tổ hợp Tải trọng, Sơ đồ Tải tác dụng lên khung & Phân tích Nội lực Toàn công trình (Kiểm chứng FEM 6 lớp)."""
 _fragment = getattr(st, "fragment", lambda fn: fn)
 _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
 _LOAD_CASE_OPTIONS = [
@@ -84,6 +41,11 @@ _COMBO_DESC_MAP = {
     "ULS-5": "TT + 0.9 HT + Gió phải (chủ đạo)",
     "ULS-6": "0.9 TT_tc + Gió trái (kiểm tra nhổ/lật)",
     "ULS-7": "0.9 TT_tc + Gió phải (kiểm tra nhổ/lật)",
+    "EQ-1": "Động đất đặc biệt: TT_tc + ψ₂·HT_tc + Động đất (+)",
+    "EQ-2": "Động đất đặc biệt: TT_tc + ψ₂·HT_tc + Động đất (-)",
+    "SLS-1": "TTGH2 tiêu chuẩn: TT_tc + HT_tc (kiểm tra lún/võng)",
+    "SLS-2": "TTGH2 dài hạn: TT_tc + 0.35 HT_tc",
+    "SLS-3": "TTGH2 có gió: TT_tc + Gió tiêu chuẩn",
 }
 
 
@@ -190,7 +152,7 @@ def _get_preview_frame_bundle(
     if (
         full_res is not None
         and st.session_state.get("_p3_solved_sig") == model_sig
-        and st.session_state.get("_p3_solved_opts") == (bool(include_wind), bool(use_wall_layout), bool(include_seismic))
+        and tuple((st.session_state.get("_p3_solved_opts") or ())[:3]) == (bool(include_wind), bool(use_wall_layout), bool(include_seismic))
         and frame_key in full_res.frame_bundles
     ):
         return full_res.frame_bundles[frame_key]

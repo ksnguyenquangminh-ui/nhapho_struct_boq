@@ -336,10 +336,11 @@ def solve_space_frame_3d(
     #   uy_i = uy_M + (x_i - x_M) * rz_M
     #   rz_i = rz_M
     # Còn uz_i, rx_i, ry_i vẫn hoàn toàn độc lập tại từng nút.
+    connected_node_ids = {m.node_i for m in members} | {m.node_j for m in members}
     diaph_set = set(diaphragm_levels or [])
     level_nodes: Dict[int, List[FrameNode3D]] = {}
     for n in nodes:
-        if n.level_idx in diaph_set and not any(n.restraints):
+        if n.level_idx in diaph_set and (n.id in connected_node_ids) and not any(n.restraints):
             level_nodes.setdefault(n.level_idx, []).append(n)
 
     # Xây dựng ma trận chiếu P (n_dof x n_reduced) sao cho U_full = P @ U_red

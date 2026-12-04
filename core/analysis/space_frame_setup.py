@@ -644,50 +644,80 @@ def _prepare_space_frame_3d_context(
     nodal_wx_sls = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
     nodal_wy_sls = {n.id: (0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for n in nodes}
 
+    _used_nodes_3d_w = {m.node_i for m in members} | {m.node_j for m in members}
+
+    def _add_f6(dst: Dict[int, Tuple[float, float, float, float, float, float]], nid: int, dfx: float, dfy: float) -> None:
+        ox, oy, oz, omx, omy, omz = dst[nid]
+        dst[nid] = (ox + dfx, oy + dfy, oz, omx, omy, omz)
+
     for s_idx, w_row in enumerate(wind_x_rows):
         lvl = s_idx + 1
         fw_k = float(w_row.force_k_kN)
         fw_d = fw_k * WIND_GAMMA_F
+        act_iy_pairs = []
         for iy, sh in enumerate(y_shares):
-            n_l = node_grid[(lvl, 0, iy)]
-            n_r = node_grid[(lvl, nx - 1, iy)]
-            nodal_wx_pos[n_l] = (fw_d * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
-            nodal_wx_neg[n_r] = (-fw_d * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
-            nodal_wx_sls[n_l] = (fw_k * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+            ix_act_list = [ix for ix in range(nx) if node_grid[(lvl, ix, iy)] in _used_nodes_3d_w]
+            if ix_act_list:
+                act_iy_pairs.append((node_grid[(lvl, ix_act_list[0], iy)], node_grid[(lvl, ix_act_list[-1], iy)], sh))
+        sh_tot = sum(p[2] for p in act_iy_pairs)
+        if sh_tot > 1e-9:
+            for n_l, n_r, sh in act_iy_pairs:
+                w_sh = sh / sh_tot
+                _add_f6(nodal_wx_pos, n_l, fw_d * w_sh, 0.0)
+                _add_f6(nodal_wx_neg, n_r, -fw_d * w_sh, 0.0)
+                _add_f6(nodal_wx_sls, n_l, fw_k * w_sh, 0.0)
 
     for s_idx, w_row in enumerate(wind_y_rows):
         lvl = s_idx + 1
         fw_k = float(w_row.force_k_kN)
         fw_d = fw_k * WIND_GAMMA_F
+        act_ix_pairs = []
         for ix, sh in enumerate(x_shares):
-            n_f = node_grid[(lvl, ix, 0)]
-            n_b = node_grid[(lvl, ix, ny - 1)]
-            nodal_wy_pos[n_f] = (0.0, fw_d * sh, 0.0, 0.0, 0.0, 0.0)
-            nodal_wy_neg[n_b] = (0.0, -fw_d * sh, 0.0, 0.0, 0.0, 0.0)
-            nodal_wy_sls[n_f] = (0.0, fw_k * sh, 0.0, 0.0, 0.0, 0.0)
+            iy_act_list = [iy for iy in range(ny) if node_grid[(lvl, ix, iy)] in _used_nodes_3d_w]
+            if iy_act_list:
+                act_ix_pairs.append((node_grid[(lvl, ix, iy_act_list[0])], node_grid[(lvl, ix, iy_act_list[-1])], sh))
+        sh_tot = sum(p[2] for p in act_ix_pairs)
+        if sh_tot > 1e-9:
+            for n_f, n_b, sh in act_ix_pairs:
+                w_sh = sh / sh_tot
+                _add_f6(nodal_wy_pos, n_f, 0.0, fw_d * w_sh)
+                _add_f6(nodal_wy_neg, n_b, 0.0, -fw_d * w_sh)
+                _add_f6(nodal_wy_sls, n_f, 0.0, fw_k * w_sh)
 
-    # 5b. Gió phần nổi Bán hầm tại cốt nắp hầm ±0.00 (level 0)
+    # 5b. Gió phần nổi Bán hầm tại cốt nắp hầm ±0.00 (level 0 — chỉ đặt lên nút biên hoạt động)
     if include_wind and has_neck:
         w_bm_x = calc_semi_basement_wind_load(info, direction="X", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
         if w_bm_x is not None:
             fw_k0 = float(w_bm_x.force_k_kN)
             fw_d0 = fw_k0 * WIND_GAMMA_F
+            bm_x_pairs = []
             for iy, sh in enumerate(y_shares):
-                n_l0 = node_grid[(0, 0, iy)]
-                n_r0 = node_grid[(0, nx - 1, iy)]
-                nodal_wx_pos[n_l0] = (fw_d0 * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
-                nodal_wx_neg[n_r0] = (-fw_d0 * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
-                nodal_wx_sls[n_l0] = (fw_k0 * sh, 0.0, 0.0, 0.0, 0.0, 0.0)
+                ix_a0 = [ix for ix in range(nx) if node_grid[(0, ix, iy)] in _used_nodes_3d_w]
+                if ix_a0:
+                    bm_x_pairs.append((node_grid[(0, ix_a0[0], iy)], node_grid[(0, ix_a0[-1], iy)], sh))
+            sh0_x = sum(p[2] for p in bm_x_pairs)
+            if sh0_x > 1e-9:
+                for n_l0, n_r0, sh in bm_x_pairs:
+                    w_sh0 = sh / sh0_x
+                    _add_f6(nodal_wx_pos, n_l0, fw_d0 * w_sh0, 0.0)
+                    _add_f6(nodal_wx_neg, n_r0, -fw_d0 * w_sh0, 0.0)
+                    _add_f6(nodal_wx_sls, n_l0, fw_k0 * w_sh0, 0.0)
         w_bm_y = calc_semi_basement_wind_load(info, direction="Y", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
         if w_bm_y is not None:
             fw_k0 = float(w_bm_y.force_k_kN)
             fw_d0 = fw_k0 * WIND_GAMMA_F
+            bm_y_pairs = []
             for ix, sh in enumerate(x_shares):
-                n_f0 = node_grid[(0, ix, 0)]
-                n_b0 = node_grid[(0, ix, ny - 1)]
-                nodal_wy_pos[n_f0] = (0.0, fw_d0 * sh, 0.0, 0.0, 0.0, 0.0)
-                nodal_wy_neg[n_b0] = (0.0, -fw_d0 * sh, 0.0, 0.0, 0.0, 0.0)
-                nodal_wy_sls[n_f0] = (0.0, fw_k0 * sh, 0.0, 0.0, 0.0, 0.0)
+                iy_a0 = [iy for iy in range(ny) if node_grid[(0, ix, iy)] in _used_nodes_3d_w]
+                if iy_a0:
+                    bm_y_pairs.append((node_grid[(0, ix, iy_a0[0])], node_grid[(0, ix, iy_a0[-1])], sh))
+            sh0_y = sum(p[2] for p in bm_y_pairs)
+            if sh0_y > 1e-9:
+                for n_f0, n_b0, sh in bm_y_pairs:
+                    w_sh0 = sh / sh0_y
+                    _add_f6(nodal_wy_pos, n_f0, 0.0, fw_d0 * w_sh0)
+                    _add_f6(nodal_wy_neg, n_b0, 0.0, -fw_d0 * w_sh0)
+                    _add_f6(nodal_wy_sls, n_f0, 0.0, fw_k0 * w_sh0)
 
     # 5c. Độ cứng vách chắn đất Tầng hầm / Bán hầm (lò xo ngang tại level 0) & áp lực đất đỉnh vách cân bằng 2 biên
     nodal_springs_3d: Dict[int, Tuple[float, float, float, float, float, float]] = {}
@@ -1112,41 +1142,63 @@ def _prepare_space_frame_3d_context(
         )
 
         def _add_eq_tuple(dst: Dict[int, Tuple[float, float, float, float, float, float]], nid: int, dfx: float, dfy: float) -> None:
+            if nid not in dst:
+                return
             cur = dst[nid]
             dst[nid] = (cur[0] + dfx, cur[1] + dfy, cur[2], cur[3], cur[4], cur[5])
 
-        _span_y_tot = max(1.0, float(ys[-1] - ys[0]))
-        _span_x_tot = max(1.0, float(xs[-1] - xs[0]))
         _eq_x_rows_all = ([eq_res_3d_x.semi_basement_row] if (eq_res_3d_x.semi_basement_row is not None and has_neck) else []) + list(eq_res_3d_x.story_rows)
         for _er in _eq_x_rows_all:
             _lv = int(_er.level_idx)
             _fe = float(_er.force_kN)
             _mz_acc = float(_er.accidental_torsion_kNm)
+            _eqx_pairs = []
             for iy, sh in enumerate(y_shares):
-                _add_eq_tuple(nodal_eqx_pos, node_grid[(_lv, 0, iy)], +_fe * sh, 0.0)
-                _add_eq_tuple(nodal_eqx_neg, node_grid[(_lv, nx - 1, iy)], -_fe * sh, 0.0)
-            # Ngẫu lực xoắn ngẫu nhiên e_ai = ±0.05*L_y đặt cân bằng 2 biên Y (ΣΔFx = 0, ΣMz = Mz_acc)
-            if _mz_acc > 1e-4 and ny >= 2:
-                _fc_x = _mz_acc / _span_y_tot
-                _add_eq_tuple(nodal_eqx_pos, node_grid[(_lv, 0, ny - 1)], +_fc_x, 0.0)
-                _add_eq_tuple(nodal_eqx_pos, node_grid[(_lv, 0, 0)], -_fc_x, 0.0)
-                _add_eq_tuple(nodal_eqx_neg, node_grid[(_lv, nx - 1, ny - 1)], -_fc_x, 0.0)
-                _add_eq_tuple(nodal_eqx_neg, node_grid[(_lv, nx - 1, 0)], +_fc_x, 0.0)
+                _ix_act = [ix for ix in range(nx) if (_lv, ix, iy) in node_grid and node_grid[(_lv, ix, iy)] in nodal_eqx_pos]
+                if _ix_act:
+                    _eqx_pairs.append((iy, node_grid[(_lv, _ix_act[0], iy)], node_grid[(_lv, _ix_act[-1], iy)], sh))
+            _sh_eqx = sum(p[3] for p in _eqx_pairs)
+            if _sh_eqx > 1e-9:
+                for _, n_l, n_r, sh in _eqx_pairs:
+                    w_sh = sh / _sh_eqx
+                    _add_eq_tuple(nodal_eqx_pos, n_l, +_fe * w_sh, 0.0)
+                    _add_eq_tuple(nodal_eqx_neg, n_r, -_fe * w_sh, 0.0)
+                # Ngẫu lực xoắn ngẫu nhiên e_ai = ±0.05*L_y đặt cân bằng lên 2 hàng biên hoạt động thực tế (ΣΔFx = 0, ΣMz = Mz_acc)
+                if _mz_acc > 1e-4 and len(_eqx_pairs) >= 2:
+                    iy_lo, nl_lo, nr_lo, _ = _eqx_pairs[0]
+                    iy_hi, nl_hi, nr_hi, _ = _eqx_pairs[-1]
+                    _span_y_eff = max(0.5, float(ys[iy_hi] - ys[iy_lo]))
+                    _fc_x = _mz_acc / _span_y_eff
+                    _add_eq_tuple(nodal_eqx_pos, nl_hi, +_fc_x, 0.0)
+                    _add_eq_tuple(nodal_eqx_pos, nl_lo, -_fc_x, 0.0)
+                    _add_eq_tuple(nodal_eqx_neg, nr_hi, -_fc_x, 0.0)
+                    _add_eq_tuple(nodal_eqx_neg, nr_lo, +_fc_x, 0.0)
 
         _eq_y_rows_all = ([eq_res_3d_y.semi_basement_row] if (eq_res_3d_y.semi_basement_row is not None and has_neck) else []) + list(eq_res_3d_y.story_rows)
         for _er in _eq_y_rows_all:
             _lv = int(_er.level_idx)
             _fe = float(_er.force_kN)
             _mz_acc = float(_er.accidental_torsion_kNm)
+            _eqy_pairs = []
             for ix, sh in enumerate(x_shares):
-                _add_eq_tuple(nodal_eqy_pos, node_grid[(_lv, ix, 0)], 0.0, +_fe * sh)
-                _add_eq_tuple(nodal_eqy_neg, node_grid[(_lv, ix, ny - 1)], 0.0, -_fe * sh)
-            if _mz_acc > 1e-4 and nx >= 2:
-                _fc_y = _mz_acc / _span_x_tot
-                _add_eq_tuple(nodal_eqy_pos, node_grid[(_lv, nx - 1, 0)], 0.0, +_fc_y)
-                _add_eq_tuple(nodal_eqy_pos, node_grid[(_lv, 0, 0)], 0.0, -_fc_y)
-                _add_eq_tuple(nodal_eqy_neg, node_grid[(_lv, nx - 1, ny - 1)], 0.0, -_fc_y)
-                _add_eq_tuple(nodal_eqy_neg, node_grid[(_lv, 0, ny - 1)], 0.0, +_fc_y)
+                _iy_act = [iy for iy in range(ny) if (_lv, ix, iy) in node_grid and node_grid[(_lv, ix, iy)] in nodal_eqy_pos]
+                if _iy_act:
+                    _eqy_pairs.append((ix, node_grid[(_lv, ix, _iy_act[0])], node_grid[(_lv, ix, _iy_act[-1])], sh))
+            _sh_eqy = sum(p[3] for p in _eqy_pairs)
+            if _sh_eqy > 1e-9:
+                for _, n_f, n_b, sh in _eqy_pairs:
+                    w_sh = sh / _sh_eqy
+                    _add_eq_tuple(nodal_eqy_pos, n_f, 0.0, +_fe * w_sh)
+                    _add_eq_tuple(nodal_eqy_neg, n_b, 0.0, -_fe * w_sh)
+                if _mz_acc > 1e-4 and len(_eqy_pairs) >= 2:
+                    ix_lo, nf_lo, nb_lo, _ = _eqy_pairs[0]
+                    ix_hi, nf_hi, nb_hi, _ = _eqy_pairs[-1]
+                    _span_x_eff = max(0.5, float(xs[ix_hi] - xs[ix_lo]))
+                    _fc_y = _mz_acc / _span_x_eff
+                    _add_eq_tuple(nodal_eqy_pos, nf_hi, 0.0, +_fc_y)
+                    _add_eq_tuple(nodal_eqy_pos, nf_lo, 0.0, -_fc_y)
+                    _add_eq_tuple(nodal_eqy_neg, nb_hi, 0.0, -_fc_y)
+                    _add_eq_tuple(nodal_eqy_neg, nb_lo, 0.0, +_fc_y)
 
 
     _loc = locals()

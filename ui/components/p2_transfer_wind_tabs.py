@@ -1,7 +1,6 @@
 """Giao diện Bước 2 — Tab 3 (Truyền tải 4 cấp & Sankey) & Tab 4 (Tải trọng Gió & Phân cấp công trình)."""
 
 from core.design.section_upsizer import apply_urban_wind_preset
-"""Trang 2: Khai báo tải trọng (Sàn, Preset, Tải đặc biệt, Tường, Gió) & Sơ đồ Truyền tải 4 cấp (TCVN 2737:2023)."""
 
 import copy
 import hashlib
@@ -33,7 +32,7 @@ from core.loads.dead_live_load import (
     get_default_finishing_presets,
     resolve_finishing_layers_for_preset,
 )
-from core.loads.wind_load import calc_wind_loads_by_story
+from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
 from models.project_model import (
     get_story_slab_level_name,
     WALL_BRICK_TYPES,
@@ -159,6 +158,16 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
     bal_err = report.balance_err_des_kN if is_des else report.balance_err_std_kN
     red_val = report.live_load_reduction_des_kN if is_des else report.live_load_reduction_std_kN
 
+    from core.geometry.topology_validator import validate_project_topology as _val_p2_topo
+
+    _p2_topo = _val_p2_topo(info)
+    if _p2_topo.has_errors:
+        st.error(
+            f"🚨 **Mô hình Bước 1 còn {len(_p2_topo.errors)} lỗi liên kết kết cấu (cột/dầm/sàn lơ lửng hoặc công-xôn vượt giới hạn):**\n"
+            + "\n".join(f"- {e}" for e in _p2_topo.errors[:5])
+            + "\n*Khuyến nghị quay lại Bước 1 khắc phục trước khi chạy nội lực Bước 3.*"
+        )
+
     render_zone_header(
         "Kiểm soát Bảo toàn Tải trọng qua 4 cấp (Nguồn tải → Sàn/Thang/Dầm → Cột T1 → Móng)",
         "auto",
@@ -170,7 +179,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
     k3.metric(
         "🤖 Cấp 3: Tổng Cột T1",
         f"{tot_t1:,.1f} kN",
-        f"Đã giảm ψ_n: -{red_val:,.1f} kN" if report.live_load_reduction_applied else f"{len(info.grid.x_labels) * len(info.grid.y_labels)} chân cột",
+        f"Đã giảm ψ_n: -{red_val:,.1f} kN" if report.live_load_reduction_applied else f"{len(info.get_active_column_axes(story_index=0))} chân cột hoạt động",
     )
     k4.metric("🤖 Cấp 4: Tổng Nền móng", f"{tot_fnd:,.1f} kN", f"{len(report.foundation_items)} {info.soil.foundation_type}")
     k5.metric(
@@ -241,7 +250,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                     "ax": elev_ax_idx,
                     "st": state_choice,
                     "dark": dark_bg,
-                    "tot": round(float(getattr(report, "total_des_kN", 0.0) or 0.0), 3),
+                    "tot_d": round(float(getattr(report, "total_source_des_kN", 0.0) or 0.0), 3), "tot_s": round(float(getattr(report, "total_source_std_kN", 0.0) or 0.0), 3),
                 },
                 lambda: plot_load_transfer_elevation(
                     info,
@@ -294,7 +303,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
                     "st": state_choice,
                     "dark": dark_bg,
                     "vals": bool(show_load_vals),
-                    "tot": round(float(getattr(report, "total_des_kN", 0.0) or 0.0), 3),
+                    "tot_d": round(float(getattr(report, "total_source_des_kN", 0.0) or 0.0), 3), "tot_s": round(float(getattr(report, "total_source_std_kN", 0.0) or 0.0), 3),
                 },
                 lambda: plot_load_transfer_plan(
                     info,
@@ -459,6 +468,10 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
             for f in report.foundation_items
         ]
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+    from ui.components.p2_pro_widgets import render_step2_combos_and_basement_summary
+
+    render_step2_combos_and_basement_summary(info, report)
 
     with st.expander("📝 Thuyết minh Chi tiết Quy trình Truyền Tải trọng & Giải thích ký hiệu", expanded=False):
         st.markdown("#### 📐 Sơ đồ minh họa nguyên lý & chuỗi truyền tải trọng 4 cấp (TCVN 5574:2018 & TCVN 2737:2023)")
@@ -695,7 +708,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 2.0,
                 float(info.parapet_height_m),
                 0.1,
-                key=f"p2_wind_parapet_{ver}", help="Chiều cao thực tế H (m) của đoạn tường (từ mặt sàn đến đáy trần/sàn tầng trên)."
+                key=f"p2_wind_parapet_{ver}", help="Chiều cao tường chắn mái / lan can sân thượng (m) tính từ mặt sàn mái lên đỉnh tường chắn, cộng trực tiếp vào diện đón gió tầng mái (TCVN 2737:2023)."
             )
             if new_parapet != info.parapet_height_m:
                 info.parapet_height_m = float(new_parapet)
@@ -772,18 +785,40 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         gust_factor_Gf=info.wind_gf,
         parapet_height_m=info.parapet_height_m,
     )
+    bm_wind_row = calc_semi_basement_wind_load(
+        info,
+        direction=wind_dir,
+        gust_factor_Gf=info.wind_gf,
+        parapet_height_m=info.parapet_height_m,
+    )
+    display_wind_entries = (
+        ([(bm_wind_row.story_name, bm_wind_row.story_name, bm_wind_row)] if bm_wind_row is not None else [])
+        + [
+            (
+                f"{get_story_slab_level_name(info.stories, w_i)} (Đỉnh {r.story_name})" if w_i < len(info.stories) else r.story_name,
+                get_story_slab_level_name(info.stories, w_i) if w_i < len(info.stories) else r.story_name,
+                r,
+            )
+            for w_i, r in enumerate(wind_rows)
+        ]
+    )
 
-    if wind_rows:
+    from ui.components.p2_pro_widgets import render_wind_xy_comparison_and_overturning
+
+    render_wind_xy_comparison_and_overturning(info)
+
+    if display_wind_entries:
         render_zone_header("Bảng phân bố tải trọng gió từng tầng", "auto")
         df_wind = pd.DataFrame(
             [
                 {
-                    "🤖 Mặt bằng đón gió": f"{get_story_slab_level_name(info.stories, w_i)} (Đỉnh {r.story_name})" if w_i < len(info.stories) else r.story_name,
+                    "🤖 Mặt bằng đón gió": full_lbl,
                     "🤖 Cao độ z (m)": r.elevation_m,
                     "🤖 Độ cao t.đương ze (m)": r.ze_m,
                     "🤖 k(ze) / k(h)": f"{r.k_ze:.4f} / {getattr(r, 'k_h', r.k_ze):.4f}",
                     "🤖 c đẩy / c hút": f"+{r.c_windward} / {r.c_leeward}",
                     "🤖 Wd tổng (kN/m²)": r.wd_total_kN_m2,
+                    "🤖 B đón gió (m)": round(float(getattr(r, "effective_width_b_m", 0.0) or (info.grid.total_width_m if wind_dir == "Y" else info.grid.total_length_m)), 2),
                     "🤖 H truyền tải (m)": r.tributary_height_m,
                     "🤖 Lực gió tc Fk (kN)": r.force_k_kN,
                     "🤖 Lực gió tt Fd (kN)": r.force_d_kN,
@@ -793,7 +828,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                         else {}
                     ),
                 }
-                for w_i, r in enumerate(wind_rows)
+                for full_lbl, _, r in display_wind_entries
             ]
         )
         st.dataframe(df_wind, width="stretch", hide_index=True)
@@ -801,17 +836,17 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         dark_bg = bool(st.session_state.get("plan_dark_bg", False))
         fig = go.Figure(
             go.Bar(
-                x=[r.force_d_kN for r in wind_rows],
-                y=[f"{get_story_slab_level_name(info.stories, w_i) if w_i < len(info.stories) else r.story_name} (+{r.elevation_m}m)" for w_i, r in enumerate(wind_rows)],
+                x=[r.force_d_kN for _, _, r in display_wind_entries],
+                y=[f"{short_lbl} (+{r.elevation_m}m)" for _, short_lbl, r in display_wind_entries],
                 orientation="h",
-                text=[f"{r.force_d_kN:.1f} kN" for r in wind_rows],
+                text=[f"{r.force_d_kN:.1f} kN" for _, _, r in display_wind_entries],
                 textposition="outside",
                 marker_color="#38BDF8" if dark_bg else "#1D4ED8",
             )
         )
         apply_high_contrast_theme(
             fig,
-            f"Phân bố lực gió tính toán theo tầng — Phương {wind_dir} (Tổng cắt đáy V = {sum(r.force_d_kN for r in wind_rows):.1f} kN)",
+            f"Phân bố lực gió tính toán theo tầng — Phương {wind_dir} (Tổng cắt đáy V = {sum(r.force_d_kN for _, _, r in display_wind_entries):.1f} kN)",
             height=360,
             dark_bg=dark_bg,
             uirevision=f"wind-{wind_dir}-{int(dark_bg)}",

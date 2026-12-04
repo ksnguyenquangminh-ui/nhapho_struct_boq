@@ -861,16 +861,50 @@ def _run_story_load_transfer_pass(
                         ):
                             continue
                         x0_i, y0_i = float(x_coords[ix]), float(y_coords[iy])
-                        # Ưu tiên cột hoạt động trên cùng trục X hoặc Y gần nhất; nếu không có lấy 2 cột gần nhất
-                        same_line = [
-                            (a_k, max(0.2, ((xa - x0_i) ** 2 + (ya - y0_i) ** 2) ** 0.5))
-                            for a_k, xa, ya in active_axes_coords
-                            if abs(xa - x0_i) < 1e-4 or abs(ya - y0_i) < 1e-4
-                        ]
-                        cands = sorted(same_line, key=lambda t: t[1])[:4] if same_line else sorted(
-                            [(a_k, max(0.2, ((xa - x0_i) ** 2 + (ya - y0_i) ** 2) ** 0.5)) for a_k, xa, ya in active_axes_coords],
-                            key=lambda t: t[1],
-                        )[:2]
+                        # Ưu tiên dò theo dầm lưới active trên 4 hướng (-X, +X, -Y, +Y) và DỪNG tại cột hoạt động đầu tiên mỗi hướng
+                        # (Đảm bảo đầu tự do dầm công-xôn dồn 100% về đúng cột ngàm, không chia loãng sang cột phía sau)
+                        beam_cands: List[Tuple[str, float]] = []
+                        for _dx_s in (-1, 1):
+                            _cx = ix
+                            while True:
+                                _nx = _cx + _dx_s
+                                if not (0 <= _nx < nx_axes):
+                                    break
+                                _eid_x = f"BX-{y_labels[iy]}-{min(_cx, _nx)}"
+                                if _eid_x not in active_grid_edges:
+                                    break
+                                _ax_nb = make_column_axis_id(x_labels[_nx], y_labels[iy])
+                                if info.is_column_active(_ax_nb, story_index=s_idx):
+                                    beam_cands.append((_ax_nb, max(0.2, abs(float(x_coords[_nx]) - x0_i))))
+                                    break
+                                _cx = _nx
+                        for _dy_s in (-1, 1):
+                            _cy = iy
+                            while True:
+                                _ny = _cy + _dy_s
+                                if not (0 <= _ny < ny_axes):
+                                    break
+                                _eid_y = f"BY-{x_labels[ix]}-{min(_cy, _ny)}"
+                                if _eid_y not in active_grid_edges:
+                                    break
+                                _ax_nb = make_column_axis_id(x_labels[ix], y_labels[_ny])
+                                if info.is_column_active(_ax_nb, story_index=s_idx):
+                                    beam_cands.append((_ax_nb, max(0.2, abs(float(y_coords[_ny]) - y0_i))))
+                                    break
+                                _cy = _ny
+
+                        if beam_cands:
+                            cands = beam_cands
+                        else:
+                            same_line = [
+                                (a_k, max(0.2, ((xa - x0_i) ** 2 + (ya - y0_i) ** 2) ** 0.5))
+                                for a_k, xa, ya in active_axes_coords
+                                if abs(xa - x0_i) < 1e-4 or abs(ya - y0_i) < 1e-4
+                            ]
+                            cands = sorted(same_line, key=lambda t: t[1])[:4] if same_line else sorted(
+                                [(a_k, max(0.2, ((xa - x0_i) ** 2 + (ya - y0_i) ** 2) ** 0.5)) for a_k, xa, ya in active_axes_coords],
+                                key=lambda t: t[1],
+                            )[:2]
                         inv_sum = sum(1.0 / dist for _, dist in cands)
                         for a_dst, dist in cands:
                             w_share = (1.0 / dist) / max(inv_sum, 1e-9)

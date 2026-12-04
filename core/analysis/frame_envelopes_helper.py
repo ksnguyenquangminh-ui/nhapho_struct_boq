@@ -68,12 +68,22 @@ def _solve_frame_and_build_bundle(
         if cfg.include_wind
         else []
     )
+    _used_2d_nids = {m.node_i for m in members} | {m.node_j for m in members}
+
+    def _level_edge_active_nodes(lvl_i: int) -> Tuple[int, int] | None:
+        act_cols = [ci for ci in range(len(x_coords)) if (lvl_i, ci) in node_grid and node_grid[(lvl_i, ci)] in _used_2d_nids]
+        if not act_cols:
+            return None
+        return node_grid[(lvl_i, act_cols[0])], node_grid[(lvl_i, act_cols[-1])]
+
     for s_idx, w_row in enumerate(wind_rows):
         top_level = s_idx + 1
         # Dùng tải gió tính toán gốc (chưa nhân γ_n) để bảng tổ hợp chỉ nhân γ_n đúng 1 lần
         f_wind_frame = (w_row.force_k_kN * WIND_GAMMA_F) * wind_share_ratio
-        n_left_edge = node_grid[(top_level, 0)]
-        n_right_edge = node_grid[(top_level, len(x_coords) - 1)]
+        edge_pair = _level_edge_active_nodes(top_level)
+        if edge_pair is None:
+            continue
+        n_left_edge, n_right_edge = edge_pair
         fx, fy, mz = nodal_WIND_L[n_left_edge]
         nodal_WIND_L[n_left_edge] = (fx + f_wind_frame, fy, mz)
         fxr, fyr, mzr = nodal_WIND_R[n_right_edge]
@@ -115,8 +125,10 @@ def _solve_frame_and_build_bundle(
         for s_idx_e, eq_r in enumerate(eq_res_2d.story_rows):
             lvl_e = s_idx_e + 1
             f_eq_frame = float(eq_r.force_kN) * wind_share_ratio
-            n_l_e = node_grid[(lvl_e, 0)]
-            n_r_e = node_grid[(lvl_e, len(x_coords) - 1)]
+            edge_pair_e = _level_edge_active_nodes(lvl_e)
+            if edge_pair_e is None:
+                continue
+            n_l_e, n_r_e = edge_pair_e
             fx_p, fy_p, mz_p = nodal_EQ_POS[n_l_e]
             nodal_EQ_POS[n_l_e] = (fx_p + f_eq_frame, fy_p, mz_p)
             fx_n, fy_n, mz_n = nodal_EQ_NEG[n_r_e]
@@ -537,7 +549,10 @@ def _solve_frame_and_build_bundle(
     for s_idx, w_row in enumerate(wind_rows):
         fw_k = w_row.force_k_kN * wind_share_ratio
         n_left_edge = node_grid[(s_idx + 1, 0)]
-        n_right_edge = node_grid[(s_idx + 1, len(x_coords) - 1)]
+        edge_pair_sls = _level_edge_active_nodes(s_idx + 1)
+        if edge_pair_sls is None:
+            continue
+        n_left_edge, n_right_edge = edge_pair_sls
         wind_sls_nodal_l[n_left_edge] = (fw_k, 0.0, 0.0)
         wind_sls_nodal_r[n_right_edge] = (-fw_k, 0.0, 0.0)
     if w_semi_bm is not None and (0, 0) in node_grid and (0, len(x_coords) - 1) in node_grid:
@@ -560,7 +575,9 @@ def _solve_frame_and_build_bundle(
         vals = [
             sol_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0
             for ci in range(len(x_coords))
-            if node_grid[(lvl_idx, ci)] in sol_drift.displacements
+            if (lvl_idx, ci) in node_grid
+            and node_grid[(lvl_idx, ci)] in _used_2d_nids
+            and node_grid[(lvl_idx, ci)] in sol_drift.displacements
         ]
         return sum(vals) / max(len(vals), 1)
 

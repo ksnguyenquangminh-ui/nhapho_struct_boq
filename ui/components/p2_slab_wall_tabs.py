@@ -1,7 +1,6 @@
 """Giao diện Bước 2 — Tab 1 (Tải trọng Sàn, Preset, Tải đặc biệt) & Tab 2 (Tường xây trên dầm)."""
 
 from core.design.section_upsizer import apply_urban_wind_preset
-"""Trang 2: Khai báo tải trọng (Sàn, Preset, Tải đặc biệt, Tường, Gió) & Sơ đồ Truyền tải 4 cấp (TCVN 2737:2023)."""
 
 import copy
 import hashlib
@@ -221,6 +220,11 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                             st.session_state["p2_bl_rev"] = bl_rev + 1
                             st.rerun()
 
+            st.divider()
+            from ui.components.p2_pro_widgets import render_custom_preset_creator
+
+            render_custom_preset_creator(info, ver, sel_preset, cur_layers, on_change=_invalidate_load_caches)
+
         # KHỐI 2: GÁN TẢI CHI TIẾT TỪNG Ô SÀN & BAN CÔNG NGAY PHÍA DƯỚI
         render_zone_header(
             "2. Gán Preset hoàn thiện & Tải trọng từng Ô sàn / Ban công theo tầng",
@@ -364,8 +368,10 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 )
 
         for bc_key, bc_len, bc_h, bc_name in (
-            ("BC-FRONT", story.front_cantilever_m, story.front_cantilever_h_mm, "Ban công trước"),
-            ("BC-REAR", story.rear_cantilever_m, story.rear_cantilever_h_mm, "Ban công sau"),
+            ("BC-FRONT", float(getattr(story, "front_cantilever_m", 0.0) or 0.0), int(getattr(story, "front_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban công trước"),
+            ("BC-REAR", float(getattr(story, "rear_cantilever_m", 0.0) or 0.0), int(getattr(story, "rear_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban công sau"),
+            ("BC-LEFT", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban công trái"),
+            ("BC-RIGHT", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban công phải"),
         ):
             if bc_len <= 0:
                 continue
@@ -393,20 +399,33 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
         if not rows:
             st.info("Tầng này chưa có ô sàn nào đang bật.")
         else:
-            ed_bl = st.data_editor(
-                pd.DataFrame(rows),
-                width="stretch",
-                hide_index=True,
-                disabled=["🤖 Mã ô", "🤖 Vị trí / Loại", "🤖 h (mm)", "🤖 gd / qd (kN/m²)", "🤖 Tổng tt (kN/m²)"],
-                column_config={
-                    "✍️ Preset hoàn thiện": st.column_config.SelectboxColumn(options=preset_opts),
-                    "✍️ Công năng riêng": st.column_config.SelectboxColumn(options=usage_opts),
-                    "✍️ Ghi đè qk (-1=Tự)": st.column_config.NumberColumn(min_value=-1.0, max_value=15.0, step=0.5),
-                    "✍️ Tĩnh tải thêm": st.column_config.NumberColumn(min_value=0.0, max_value=15.0, step=0.2),
-                    "✍️ Tường ngăn q.đổi": st.column_config.NumberColumn(min_value=0.0, max_value=8.0, step=0.2),
-                },
-                key=f"p2_bl_ed_{ver}_{sel_s_idx}_{bl_rev}",
-            )
+            from ui.components.p2_pro_widgets import plot_story_slab_load_heatmap
+
+            bl_tbl_col, bl_hm_col = st.columns([1.65, 1.0], gap="small")
+            with bl_tbl_col:
+                ed_bl = st.data_editor(
+                    pd.DataFrame(rows),
+                    width="stretch",
+                    hide_index=True,
+                    disabled=["🤖 Mã ô", "🤖 Vị trí / Loại", "🤖 h (mm)", "🤖 gd / qd (kN/m²)", "🤖 Tổng tt (kN/m²)"],
+                    column_config={
+                        "✍️ Preset hoàn thiện": st.column_config.SelectboxColumn(options=preset_opts),
+                        "✍️ Công năng riêng": st.column_config.SelectboxColumn(options=usage_opts),
+                        "✍️ Ghi đè qk (-1=Tự)": st.column_config.NumberColumn(min_value=-1.0, max_value=15.0, step=0.5),
+                        "✍️ Tĩnh tải thêm": st.column_config.NumberColumn(min_value=0.0, max_value=15.0, step=0.2),
+                        "✍️ Tường ngăn q.đổi": st.column_config.NumberColumn(min_value=0.0, max_value=8.0, step=0.2),
+                    },
+                    key=f"p2_bl_ed_{ver}_{sel_s_idx}_{bl_rev}",
+                )
+            with bl_hm_col:
+                fig_hm = plot_story_slab_load_heatmap(
+                    info,
+                    story_index=sel_s_idx,
+                    layers=layers,
+                    dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+                    height=400,
+                )
+                st.plotly_chart(fig_hm, width="stretch", key=f"p2_slab_hm_{ver}_{sel_s_idx}_{bl_rev}", config=_PLOTLY_CFG)
             bl_changed = False
             for idx_r, (_, r) in enumerate(ed_bl.iterrows()):
                 bk = row_keys[idx_r]
@@ -447,31 +466,27 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             info.use_live_load_reduction = bool(new_red)
             _invalidate_load_caches()
 
-        render_zone_header("2. Tải trọng đặc biệt trên ô sàn (Bồn nước mái, Bể cảnh, Thiết bị nặng...)", "mixed")
-        if info.special_loads:
-            df_sp = pd.DataFrame(
-                [
-                    {
-                        "🤖 ID": sp.load_id,
-                        "🤖 Mặt bằng sàn": get_story_slab_level_name(info.stories, sp.story_index) if 0 <= sp.story_index < len(info.stories) else f"T{sp.story_index + 1}",
-                        "🤖 Mã ô": sp.bay_key,
-                        "🤖 Tên tải đặc biệt": sp.name,
-                        "🤖 Tĩnh tải gk (kN)": sp.gk_kN,
-                        "🤖 Hoạt tải qk (kN)": sp.qk_kN,
-                        "🤖 γf_g / γf_q": f"{sp.gamma_f_g:.2f} / {sp.gamma_f_q:.2f}",
-                    }
-                    for sp in info.special_loads
-                ]
-            )
-            st.dataframe(df_sp, width="stretch", hide_index=True)
-        else:
-            st.info("Chưa có tải trọng đặc biệt nào. Thêm bồn nước mái hoặc thiết bị nặng ở biểu mẫu bên dưới nếu cần.")
+        from ui.components.p2_pro_widgets import render_balcony_edge_load_control, render_special_loads_pro_manager
+
+        render_zone_header(
+            "2. Tải tuyến mép ngoài Ban công (Lan can / Tường chắn / Bồn hoa)",
+            "input",
+            "Mặc định 0.0 kN/m • Chọn mẫu hoặc nhập tay để cộng thêm tải mép ngoài ban công sang Truyền tải & Bước 4",
+        )
+        render_balcony_edge_load_control(info, ver, on_change=_invalidate_load_caches)
+
+        render_zone_header(
+            "3. Tải trọng đặc biệt trên ô sàn (Bồn nước mái, Máy NLMT, Bồn cây, Ô tô Gara...)",
+            "mixed",
+            "Thêm 1-click theo mẫu phổ biến hoặc sửa trực tiếp gk, qk, γf và tick xóa từng dòng trong bảng",
+        )
+        render_special_loads_pro_manager(info, ver, on_change=_invalidate_load_caches)
 
         bay_opts: List[str] = [
             f"{ix}-{iy}"
             for ix in range(len(info.grid.x_spans_m))
             for iy in range(len(info.grid.y_spans_m))
-        ] + ["BC-FRONT", "BC-REAR"]
+        ] + ["BC-FRONT", "BC-REAR", "BC-LEFT", "BC-RIGHT"]
 
         sp1, sp2, sp3, sp4 = st.columns([1.4, 1.1, 0.9, 1.0])
         with sp1:
@@ -588,6 +603,9 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         active_w_sub = render_lazy_tab_bar(w_sub_opts, key=f"p2_w_subnav_{ver}")
 
         if active_w_sub == w_sub_opts[0]:
+            from ui.components.p2_pro_widgets import render_wall_quick_batch_bar
+
+            render_wall_quick_batch_bar(info, sel_s_idx, ver, on_change=_invalidate_load_caches)
             cur_hl_w = st.session_state[hl_w_key]
             beam_h_map: Dict[str, int] = {b.beam_id: int(b.h_mm) for b in story.beams}
             active_beam_ids = {b.beam_id for b in story.beams if b.active}
@@ -632,7 +650,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                 disabled=["🤖 ID", "🤖 Tuyến dầm", "🤖 L (m)", "🤖 gd (kN/m)"],
                 column_config={
                     "✨ Soi": st.column_config.CheckboxColumn(width="small"),
-                    "✍️ Dày (mm)": st.column_config.SelectboxColumn(options=[0, 100, 200]),
+                    "✍️ Dày (mm)": st.column_config.SelectboxColumn(options=[0, 100, 110, 150, 200, 220, 250]),
                     "✍️ Cửa (%)": st.column_config.NumberColumn(min_value=0, max_value=60, step=5),
                     "✍️ Vật liệu": st.column_config.SelectboxColumn(options=WALL_BRICK_TYPES),
                     "✍️ H riêng (0=Tự)": st.column_config.NumberColumn(min_value=0.0, max_value=6.0, step=0.1),
@@ -666,6 +684,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
             st.session_state[hl_w_key] = new_hl_w
             if w_changed:
                 _invalidate_load_caches()
+                st.rerun()
             st.caption(
                 "📌 Mã vật liệu: `tuong_gach_ong_xay_vua` (Gạch ống 18) • `tuong_gach_dac` (Gạch đặc 20) • "
                 "`tuong_gach_nhe_aac` (Gạch AAC 8.5) • `vach_thach_cao_kinh` (Vách nhẹ 3.5 kN/m³)."
@@ -784,6 +803,9 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
             dark_bg=bool(st.session_state.plan_dark_bg),
             highlight_wall_ids=hl_w_now,
         )
+        from ui.components.p2_pro_widgets import overlay_partition_walls_on_plan
+
+        overlay_partition_walls_on_plan(fig_w, info, sel_s_idx, dark_bg=bool(st.session_state.plan_dark_bg))
         st.plotly_chart(fig_w, width="stretch", key=f"p2_wall_plan_{ver}_{sel_s_idx}", config=_PLOTLY_CFG)
 
         len_200 = sum(w.length_m for w in story.walls if w.thickness_mm == 200)

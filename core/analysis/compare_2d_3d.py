@@ -265,12 +265,35 @@ def compare_2d_vs_3d_analysis(
     )
 
     # 6. Khuyến nghị nên chọn phương án nào cho công trình hiện tại
+    from core.geometry.topology_validator import validate_project_topology as _val_cmp_topo
+
+    _cmp_topo = _val_cmp_topo(info)
+    _has_cant_or_lock_beam = any(
+        (br.is_cantilever or br.role == "bridging")
+        for sr in _cmp_topo.story_reports
+        for br in sr.beam_roles.values()
+    )
+    _col_sets_by_st = [
+        set(info.get_active_column_axes(story_index=si)) if hasattr(info, "get_active_column_axes") else set()
+        for si in range(len(info.stories))
+    ]
+    _has_per_story_col_var = len({frozenset(s) for s in _col_sets_by_st if s}) > 1
+    _has_basement_cmp = bool(getattr(info, "basement", None) and getattr(info.basement, "enabled", False))
     has_asymmetry = (
         bool(info.stairwell.enabled)
         or bool(getattr(info, "elevator", None) and info.elevator.enabled)
         or bool(getattr(info, "planted_columns", None))
+        or _has_basement_cmp
+        or _has_per_story_col_var
+        or _has_cant_or_lock_beam
         or (max(t_rx, t_ry) > 1.08)
-        or any(getattr(s, "front_cantilever_m", 0.0) > 0.0 or getattr(s, "rear_cantilever_m", 0.0) > 0.0 for s in info.stories)
+        or any(
+            float(getattr(s, "front_cantilever_m", 0.0) or 0.0) > 0.0
+            or float(getattr(s, "rear_cantilever_m", 0.0) or 0.0) > 0.0
+            or float(getattr(s, "left_cantilever_m", 0.0) or 0.0) > 0.0
+            or float(getattr(s, "right_cantilever_m", 0.0) or 0.0) > 0.0
+            for s in info.stories
+        )
     )
     high_rise_townhouse = info.num_stories >= 4 or info.total_height_m >= 12.0
     big_diff = (abs(dx_pct) >= 10.0) or (max_abs_d_col_m >= 12.0) or (max_abs_d_bm >= 10.0)

@@ -50,7 +50,7 @@ def build_full_load_transfer_report(
     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
     custom_presets = info.finishing_presets or {}
     parapet_height_m = max(0.0, float(info.parapet_height_m))
-    balcony_railing_kN_m = 0.0  # Đã bỏ tải lan can theo cấu hình đồng bộ dự án
+    balcony_railing_kN_m = max(0.0, float(getattr(info, "balcony_railing_kN_m", 0.0) or 0.0))
     use_live_red = bool(info.use_live_load_reduction)
 
     grid = info.grid

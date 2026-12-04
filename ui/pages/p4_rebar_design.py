@@ -211,7 +211,7 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
             sp.edge_condition = prev_edge_map[(sp.story_name, sp.id)]
     geom.slabs = expected_slabs
     partition_load = 0.0
-    bc_railing_load = 0.0
+    bc_railing_load = max(0.0, float(getattr(info, "balcony_railing_kN_m", 0.0) or 0.0))
 
     story_tag_map = {st_cfg.name: make_story_tag(idx) for idx, st_cfg in enumerate(info.stories)}
     computed_slabs: List[Dict[str, Any]] = []

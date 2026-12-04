@@ -101,11 +101,14 @@ def render_space_frame_3d_tab(
             "n_mems": len(sf_model.get("members") or []),
             "n_sols": len(sf_model.get("combo_solutions") or {}),
             "beam_chk": round(
-                sum(abs(float(getattr(b, "M_mid_pos_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_left_neg_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_right_neg_kNm", 0.0) or 0.0)) for b in (getattr(res3d, "all_beams", None) or [])),
+                sum(abs(float(getattr(b, "M_mid_pos_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_left_neg_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_right_neg_kNm", 0.0) or 0.0)) for b in (getattr(res3d, "all_beam_envelopes", None) or [])),
                 3,
             )
             if res3d is not None
             else 0.0,
+            "wind": bool(include_wind),
+            "wall": bool(use_wall_layout),
+            "eq": bool(getattr(res3d, "include_seismic", False)) if res3d is not None else False,
             "rigid": bool(rigid_diaphragm),
             "dark": bool(dark_bg_3d),
         }
@@ -291,6 +294,66 @@ def render_space_frame_3d_tab(
                 f"**Vy = {float(sp.get('base_shear_wy_kN', 0.0)):.1f} kN** | "
                 f"Tỷ số xoắn tầng max: **X = {t_rx:.2f}**, **Y = {t_ry:.2f}** (≤ 1.20 là đều đặn)."
             )
+            if not drift_ok_3d:
+                from core.design.section_upsizer import apply_section_upsize_plan, apply_urban_wind_preset, suggest_drift_upsize_plan
+
+                _dr_plan_3d = suggest_drift_upsize_plan(info, res3d)
+                with st.container(border=True):
+                    st.error(f"❌ **CẢNH BÁO CHUYỂN VỊ 3D VƯỢT H/500:** {_dr_plan_3d.summary}")
+                    _b3_cols = (
+                        st.columns([1.3, 1.0])
+                        if (not getattr(res3d, "drift_x_ok", True) and getattr(info, "wind_side_exposure", "") == "Độc lập (không che chắn)")
+                        else st.columns([1.0])
+                    )
+                    with _b3_cols[0]:
+                        if _dr_plan_3d.has_changes:
+                            render_action_button_marker(False)
+                            if st.button(
+                                "🔴 Đồng ý tăng tiết diện đề xuất (3D) & Quay về Bước 1",
+                                type="primary",
+                                width="stretch",
+                                key=f"p3_3d_btn_auto_upsize_drift_{ver}",
+                            ):
+                                from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
+
+                                apply_section_upsize_plan(info, _dr_plan_3d)
+                                sync_upsize_plan_and_return_to_step1(
+                                    info,
+                                    st.session_state,
+                                    _dr_plan_3d,
+                                    source_label="Bước 3 (3D) — Kiểm tra chuyển vị ngang (H/500)",
+                                )
+                                try:
+                                    st.rerun(scope="app")
+                                except TypeError:
+                                    st.rerun()
+                    if len(_b3_cols) > 1:
+                        with _b3_cols[1]:
+                            render_action_button_marker(False)
+                            if st.button(
+                                "🏘️ Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2",
+                                width="stretch",
+                                key=f"p3_3d_btn_terraced_wind_{ver}",
+                            ):
+                                from core.workflow_state import ORDERED_NODES, get_workflow_state
+                                from ui.components.sidebar import STEPS, request_scroll_to_top
+                                from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
+
+                                _w_msg3 = apply_urban_wind_preset(info, "terraced_2")
+                                invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+                                _wf3d = get_workflow_state()
+                                _wf3d["active_step"] = "step2"
+                                _wf3d["active_p2_subtab"] = "wind"
+                                for _nid in ("step2_wind", "step2") + tuple(ORDERED_NODES[ORDERED_NODES.index("step3"):]):
+                                    _wf3d["committed_hashes"].pop(_nid, None)
+                                    _wf3d["dirty_flags"][_nid] = False
+                                st.session_state["nav_step"] = STEPS[1]
+                                st.session_state["_workflow_flash_msg"] = f"🔄 {_w_msg3}"
+                                request_scroll_to_top()
+                                try:
+                                    st.rerun(scope="app")
+                                except TypeError:
+                                    st.rerun()
             dc1, dc2 = st.columns(2)
             for col_w, dir_lbl, d_list, f_top, ok_dir in (
                 (dc1, "Phương X — 3D (Gió hông)", dx_list, res3d.max_drift_x_mm, getattr(res3d, "drift_x_ok", True)),
@@ -329,6 +392,8 @@ def render_space_frame_3d_tab(
                     max((d.ux_top_mm for d in dy_list), default=0.0) * 1.15,
                 )
                 fig3d = go.Figure()
+                fig3d.add_vrect(x0=0.0, x1=res3d.drift_limit_mm, fillcolor="rgba(34, 197, 94, 0.08)", line_width=0)
+                fig3d.add_vrect(x0=res3d.drift_limit_mm, x1=x_max, fillcolor="rgba(239, 68, 68, 0.08)", line_width=0)
                 fig3d.add_trace(
                     go.Scatter(
                         x=[0.0] + [d.ux_top_mm for d in dx_list],
@@ -411,11 +476,11 @@ def render_space_frame_3d_tab(
                 sel_combo = st.selectbox("✍️ Chế độ tổ hợp 3D:", combo_opts, key=c_key, help="Chọn hiển thị Biểu đồ Bao toàn bộ tổ hợp ULS 3D hoặc soi riêng 1 tổ hợp 3D cụ thể (ULS-1..7Y, SLS-1, SLS-WX/WY).")
             with d2:
                 sel_dtype = st.radio(
-                    "✍️ Loại biểu đồ nội lực 3D:",
-                    ["M", "V", "N", "T"],
+                    "✍️ Loại biểu đồ 3D:",
+                    ["M", "V", "N", "T", "D"],
                     horizontal=True,
-                    format_func=lambda x: {"M": "Mô-men (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)", "T": "Xoắn (T)"}[x],
-                    key=f"p3_3d_diag_type_{ver}", help="Chọn thành phần nội lực hiển thị trên khung: Mô-men uốn (M), Lực cắt (Q), Lực dọc (N) hoặc Biến dạng khung."
+                    format_func=lambda x: {"M": "Mô-men (M)", "V": "Lực cắt (Q)", "N": "Lực dọc (N)", "T": "Xoắn (T)", "D": "Biến dạng (D)"}[x],
+                    key=f"p3_3d_diag_type_{ver}", help="Chọn thành phần hiển thị trên khung không gian 3D: Mô-men uốn (M), Lực cắt (Q), Lực dọc (N), Xoắn (T) hoặc Biến dạng phóng đại (D)."
                 )
             with d3:
                 sc_key = f"p3_3d_diag_scope_{ver}"
@@ -441,7 +506,8 @@ def render_space_frame_3d_tab(
                 st.plotly_chart(fig_diag_3d, width="stretch", key=f"p3_3d_diag_chart_{ver}", config=_PLOTLY_CFG)
 
             if top_rows:
-                with st.expander(f"📋 Bảng trị số Nội lực {sel_dtype} theo tổ hợp đang chọn ({len(top_rows)} phần tử — sắp xếp giảm dần)", expanded=False):
+                _tbl_3d_lbl = "Chuyển vị nút 3D |u| (mm)" if sel_dtype == "D" else f"Nội lực {sel_dtype}"
+                with st.expander(f"📋 Bảng trị số {_tbl_3d_lbl} theo tổ hợp đang chọn ({len(top_rows)} mục — sắp xếp giảm dần)", expanded=False):
                     st.dataframe(pd.DataFrame(top_rows), width="stretch", hide_index=True)
 
     elif active_sub == sub_tabs[1]:
@@ -460,10 +526,21 @@ def render_space_frame_3d_tab(
                 default=all_st_names,
                 key=f"p3_3d_bm_st_{ver}", help="Lọc dữ liệu hiển thị theo các tầng đã chọn."
             )
+        from core.geometry.topology_validator import validate_story_topology as _val_3d_st_topo
+
+        _role_lbl_3d = {"normal": "Thường", "bridging": "Vượt nhịp", "cantilever": "Công-xôn", "floating": "Lơ lửng ⚠️"}
+        _bm_role_map_3d = {}
+        for _si_3, _st_3 in enumerate(info.stories):
+            _sr_3 = _val_3d_st_topo(info, _si_3)
+            for _bid_3, _bi_3 in _sr_3.beam_roles.items():
+                _bm_role_map_3d[(_st_3.name, _bi_3.label)] = _role_lbl_3d.get(_bi_3.role, "Thường")
+                _bm_role_map_3d[(_st_3.name, _bid_3)] = _role_lbl_3d.get(_bi_3.role, "Thường")
+
         rows_b = [
             {
                 "🤖 Ký hiệu": b.member_id,
                 "🤖 Loại": b.beam_type,
+                "🤖 Sơ đồ": _bm_role_map_3d.get((b.story_name, getattr(b, "base_label", "")), _bm_role_map_3d.get((b.story_name, b.member_id.split("-T")[0]), "Thường")),
                 "🤖 Vị trí / Trục": b.axis_label,
                 "🤖 Tầng": b.story_name,
                 "🤖 Nhịp (m)": b.span_m,
@@ -471,6 +548,7 @@ def render_space_frame_3d_tab(
                 "🤖 M⁻ trái (kNm)": b.M_left_neg_kNm,
                 "🤖 M⁺ nhịp (kNm)": b.M_mid_pos_kNm,
                 "🤖 M⁻ phải (kNm)": b.M_right_neg_kNm,
+                "🤖 M⁺ gối T/P": f"{getattr(b, 'M_left_pos_kNm', 0.0):.1f} / {getattr(b, 'M_right_pos_kNm', 0.0):.1f}",
                 "🤖 V_max (kN)": b.V_max_kN,
                 "🤖 T_xoắn (kNm)": round(float(t_map.get(b.member_id, 0.0)), 2),
                 "🤖 Tổ hợp chi phối": b.governing_combo,

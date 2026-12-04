@@ -320,20 +320,32 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
             }
         )
 
-    # Hàm dựng bảng lệch tầng 3D (trả thêm chuyển vị lệch tầng trung bình tâm sàn phục vụ P-Delta §4.4.2.2)
+    # Hàm dựng bảng lệch tầng 3D (chỉ tính trên các nút có phần tử nối vào — loại nút cô lập ở Tầng Tum)
+    _active_3d_nids = {m.node_i for m in solve_members} | {m.node_j for m in solve_members}
+
     def _build_story_drifts(sol_w: Optional[FrameSolution3D], dir_idx: int) -> Tuple[float, List[StoryDriftCheck], float, List[float]]:
         if sol_w is None:
             return 0.0, [], 1.0, []
         checks: List[StoryDriftCheck] = []
         avg_drifts: List[float] = []
-        vals_lvl0 = [abs(sol_w.displacements[node_grid[(0, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx) if node_grid[(0, ix, iy)] in sol_w.displacements]
+        vals_lvl0 = [
+            abs(sol_w.displacements[node_grid[(0, ix, iy)]][dir_idx]) * 1000.0
+            for iy in range(ny)
+            for ix in range(nx)
+            if node_grid[(0, ix, iy)] in _active_3d_nids and node_grid[(0, ix, iy)] in sol_w.displacements
+        ]
         prev_u = float(max(vals_lvl0)) if vals_lvl0 else 0.0
         prev_u_avg = float(sum(vals_lvl0) / max(len(vals_lvl0), 1)) if vals_lvl0 else 0.0
         max_top = 0.0
         max_torsion_ratio = 1.0
         for s_idx, st_cfg in enumerate(info.stories):
             lvl = s_idx + 1
-            vals = [abs(sol_w.displacements[node_grid[(lvl, ix, iy)]][dir_idx]) * 1000.0 for iy in range(ny) for ix in range(nx) if node_grid[(lvl, ix, iy)] in sol_w.displacements]
+            vals = [
+                abs(sol_w.displacements[node_grid[(lvl, ix, iy)]][dir_idx]) * 1000.0
+                for iy in range(ny)
+                for ix in range(nx)
+                if node_grid[(lvl, ix, iy)] in _active_3d_nids and node_grid[(lvl, ix, iy)] in sol_w.displacements
+            ]
             u_avg = float(sum(vals) / max(len(vals), 1))
             u_max = float(max(vals)) if vals else 0.0
             if u_avg > 1e-4:

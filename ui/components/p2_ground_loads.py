@@ -281,6 +281,8 @@ def compute_substructure_nodal_loads(
         ch_bm_gl = max(1.80, float(getattr(bm_gl, "clear_height_m", 2.40) or 2.40))
         tw_bm_gl = max(0.20, float(getattr(bm_gl, "wall_thick_mm", 250) or 250) / 1000.0)
         for ax in all_axes:
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=-1):
+                continue
             cb0, ch0 = info.get_basement_column_section_mm(ax)
             cm_std = (cb0 / 1000.0) * (ch0 / 1000.0) * 25.0 * ch_bm_gl
             neck_sw_std[ax] += cm_std
@@ -334,6 +336,8 @@ def compute_substructure_nodal_loads(
     elif neck_h_m > 1e-4 and info.stories:
         st0 = info.stories[0]
         for ax in all_axes:
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=0):
+                continue
             cb0, ch0 = info.get_column_section_mm(st0, ax)
             cm_std = (cb0 / 1000.0) * (ch0 / 1000.0) * 25.0 * neck_h_m
             neck_sw_std[ax] += cm_std
@@ -703,9 +707,16 @@ def _plot_ground_walls_plan_2d(
                 borderpad=2,
             )
 
-    # Nút cột
-    cx_pts = [x for x in xs for _ in ys]
-    cy_pts = [y for _ in xs for y in ys]
+    # Nút cột (chỉ hiển thị cột hoạt động Tầng 1)
+    cx_pts: List[float] = []
+    cy_pts: List[float] = []
+    for _ix_c, _x_c in enumerate(xs):
+        for _iy_c, _y_c in enumerate(ys):
+            _ax_c = make_column_axis_id(info.grid.x_labels[_ix_c], info.grid.y_labels[_iy_c])
+            if hasattr(info, "is_column_active") and not info.is_column_active(_ax_c, story_index=0):
+                continue
+            cx_pts.append(_x_c)
+            cy_pts.append(_y_c)
     fig.add_trace(
         go.Scatter(
             x=cx_pts, y=cy_pts, mode="markers",
@@ -811,7 +822,7 @@ def render_ground_walls_editor(
             disabled=["🤖 Đoạn ĐK/GM", "🤖 Trục", "🤖 L (m)", "🤖 gd (kN/m)"],
             column_config={
                 "✨ Soi": st.column_config.CheckboxColumn(),
-                "✍️ Dày (mm)": st.column_config.SelectboxColumn(options=[0, 100, 150, 200, 220]),
+                "✍️ Dày (mm)": st.column_config.SelectboxColumn(options=[0, 100, 110, 150, 200, 220, 250]),
                 "✍️ Cửa (%)": st.column_config.NumberColumn(min_value=0, max_value=80, step=5),
                 "✍️ Vật liệu": st.column_config.SelectboxColumn(options=list(WALL_BRICK_TYPES)),
                 "✍️ H riêng (0=Tự)": st.column_config.NumberColumn(min_value=0.0, max_value=6.0, step=0.1),
@@ -870,6 +881,7 @@ def build_step2_payload(info: ProjectInfo, layers: List[SlabLayer]) -> Dict[str,
         ],
         "finishing_presets": info.finishing_presets or {},
         "use_live_load_reduction": bool(info.use_live_load_reduction),
+        "balcony_railing_kN_m": round(float(getattr(info, "balcony_railing_kN_m", 0.0) or 0.0), 3),
         "wind_zone": str(info.wind_zone),
         "terrain_category": str(info.terrain_category),
         "importance_class": str(info.importance_class),

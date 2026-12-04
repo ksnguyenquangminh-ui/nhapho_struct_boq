@@ -85,11 +85,17 @@ def build_preview_space_frame_geometry(info: ProjectInfo, rigid_diaphragm: bool 
     members: List[FrameMember3D] = []
     _has_bm_pv = bool(_bm_pv is not None and getattr(_bm_pv, "enabled", False))
     _bm_st_pv = ("Bán hầm" if str(getattr(_bm_pv, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_pv else "Cổ móng"
+    def _col_on_pv(ax_c: str, si_c: int) -> bool:
+        return bool(info.is_column_active(ax_c, story_index=si_c)) if hasattr(info, "is_column_active") else True
+
     if has_neck and info.stories:
         st0 = info.stories[0]
+        _nk_si = -1 if _has_bm_pv else 0
         for iy in range(ny):
             for ix in range(nx):
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                if not _col_on_pv(ax, _nk_si):
+                    continue
                 cb, ch = info.get_basement_column_section_mm(ax) if (_has_bm_pv and hasattr(info, "get_basement_column_section_mm")) else info.get_column_section_mm(st0, ax)
                 _nk_pv_id = f"CH-{ax}" if _has_bm_pv else f"CM-{ax}"
                 members.append(FrameMember3D(_nk_pv_id, ng[(-1, ix, iy)], ng[(0, ix, iy)], "column", _bm_st_pv, cb, ch, 30000.0, axis_dir="Z"))
@@ -97,24 +103,41 @@ def build_preview_space_frame_geometry(info: ProjectInfo, rigid_diaphragm: bool 
         dk_h = int(getattr(info.soil, "tie_beam_h_mm", 350) or 350)
         for iy in range(ny):
             for ix in range(nx - 1):
-                members.append(FrameMember3D(f"DK-X-{y_labels[iy]}-{ix+1}", ng[(0, ix, iy)], ng[(0, ix + 1, iy)], "beam", "Đà kiềng", dk_b, dk_h, 30000.0, axis_dir="X"))
+                if _col_on_pv(make_column_axis_id(x_labels[ix], y_labels[iy]), _nk_si) and _col_on_pv(make_column_axis_id(x_labels[ix + 1], y_labels[iy]), _nk_si):
+                    members.append(FrameMember3D(f"DK-X-{y_labels[iy]}-{ix+1}", ng[(0, ix, iy)], ng[(0, ix + 1, iy)], "beam", "Đà kiềng", dk_b, dk_h, 30000.0, axis_dir="X"))
         for ix in range(nx):
             for iy in range(ny - 1):
-                members.append(FrameMember3D(f"DK-Y-{x_labels[ix]}-{iy+1}", ng[(0, ix, iy)], ng[(0, ix, iy + 1)], "beam", "Đà kiềng", dk_b, dk_h, 30000.0, axis_dir="Y"))
+                if _col_on_pv(make_column_axis_id(x_labels[ix], y_labels[iy]), _nk_si) and _col_on_pv(make_column_axis_id(x_labels[ix], y_labels[iy + 1]), _nk_si):
+                    members.append(FrameMember3D(f"DK-Y-{x_labels[ix]}-{iy+1}", ng[(0, ix, iy)], ng[(0, ix, iy + 1)], "beam", "Đà kiềng", dk_b, dk_h, 30000.0, axis_dir="Y"))
 
     for s_idx, story in enumerate(info.stories):
         for iy in range(ny):
             for ix in range(nx):
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                if not _col_on_pv(ax, s_idx):
+                    continue
                 cb, ch = info.get_column_section_mm(story, ax)
                 members.append(FrameMember3D(f"C{s_idx+1}-{ax}", ng[(s_idx, ix, iy)], ng[(s_idx + 1, ix, iy)], "column", story.name, cb, ch, 30000.0, axis_dir="Z"))
         lvl = s_idx + 1
         for iy in range(ny):
             for ix in range(nx - 1):
-                members.append(FrameMember3D(f"DC{s_idx+1}-{y_labels[iy]}-{ix+1}", ng[(lvl, ix, iy)], ng[(lvl, ix + 1, iy)], "beam", story.name, info.preliminary.main_beam_b_mm, info.preliminary.main_beam_h_mm, 30000.0, axis_dir="X"))
+                bm_x = info.find_grid_beam(story, "X", y_labels[iy], ix)
+                if bm_x is not None and not bm_x.active:
+                    continue
+                bx_b = int(bm_x.b_mm) if bm_x is not None else info.preliminary.main_beam_b_mm
+                bx_h = int(bm_x.h_mm) if bm_x is not None else info.preliminary.main_beam_h_mm
+                members.append(FrameMember3D(f"DC{s_idx+1}-{y_labels[iy]}-{ix+1}", ng[(lvl, ix, iy)], ng[(lvl, ix + 1, iy)], "beam", story.name, bx_b, bx_h, 30000.0, axis_dir="X"))
         for ix in range(nx):
             for iy in range(ny - 1):
-                members.append(FrameMember3D(f"DD{s_idx+1}-{x_labels[ix]}-{iy+1}", ng[(lvl, ix, iy)], ng[(lvl, ix, iy + 1)], "beam", story.name, info.preliminary.sec_beam_b_mm, info.preliminary.sec_beam_h_mm, 30000.0, axis_dir="Y"))
+                bm_y = info.find_grid_beam(story, "Y", x_labels[ix], iy)
+                if bm_y is not None and not bm_y.active:
+                    continue
+                by_b = int(bm_y.b_mm) if bm_y is not None else info.preliminary.sec_beam_b_mm
+                by_h = int(bm_y.h_mm) if bm_y is not None else info.preliminary.sec_beam_h_mm
+                members.append(FrameMember3D(f"DD{s_idx+1}-{x_labels[ix]}-{iy+1}", ng[(lvl, ix, iy)], ng[(lvl, ix, iy + 1)], "beam", story.name, by_b, by_h, 30000.0, axis_dir="Y"))
+
+    _used_pv_nids = {m.node_i for m in members} | {m.node_j for m in members}
+    nodes = [n for n in nodes if n.id in _used_pv_nids]
 
     return {
         "nodes": nodes,
@@ -698,6 +721,155 @@ def _eval_member_profile_3d(
     return ts, vals, off_dir
 
 
+
+
+def plot_space_frame_deformed_3d(
+    info: ProjectInfo,
+    sf_model: Dict[str, Any],
+    combo_code: str = "BAO",
+    scope_filter: str = "Toàn nhà 3D",
+    dark_bg: bool = True,
+    height: int = 560,
+) -> Tuple[go.Figure, List[Dict[str, Any]]]:
+    """
+    Vẽ Biểu đồ Biến dạng khung không gian 3D phóng đại (Deformed Shape — tương tự ETABS):
+    - Khung gốc (chưa biến dạng) vẽ nét đứt mờ.
+    - Khung biến dạng phóng đại (tự chuẩn hóa tỷ lệ khuếch đại) vẽ nét liền nổi bật.
+    - Tô màu các nút khung theo tổng độ lớn chuyển vị |u| = sqrt(ux² + uy² + uz²) (mm) để quan sát trực diện xoắn tầng & võng dầm.
+    """
+    nodes = list(sf_model.get("solve_nodes") or sf_model.get("nodes") or [])
+    members = list(sf_model.get("solve_members") or sf_model.get("members") or [])
+    sols = sf_model.get("combo_solutions") or {}
+    node_map = {n.id: n for n in nodes}
+
+    # Chọn tổ hợp hiển thị (khi đang chọn BAO -> tự ưu tiên tổ hợp gió / động đất có chuyển vị ngang rõ nhất)
+    chosen_combo = combo_code
+    if combo_code == "BAO" or combo_code not in sols:
+        pref_order = ("SLS-WX", "SLS-WY", "ULS-4X", "ULS-4Y", "ULS-2X", "ULS-2Y", "EQ-1X", "EQ-1Y", "ULS-1")
+        chosen_combo = next((c for c in pref_order if c in sols), next(iter(sols.keys()), ""))
+    sol = sols.get(chosen_combo)
+    if sol is None or not getattr(sol, "displacements", None):
+        fig_empty = go.Figure()
+        fig_empty.update_layout(**_scene_layout(dark_bg, "Chưa có dữ liệu chuyển vị 3D", height=height))
+        return fig_empty, []
+
+    filt_members = _filter_members_3d(info, members, node_map, scope_filter)
+    active_nids = {m.node_i for m in filt_members} | {m.node_j for m in filt_members}
+    disp = sol.displacements
+
+    max_u_m = 0.0
+    for nid in active_nids:
+        if nid in disp:
+            ux, uy, uz = float(disp[nid][0]), float(disp[nid][1]), float(disp[nid][2])
+            max_u_m = max(max_u_m, math.sqrt(ux * ux + uy * uy + uz * uz))
+
+    span_ref = max(3.0, float(info.grid.total_width_m), float(info.grid.total_length_m), float(info.total_height_m))
+    scale_fac = (0.085 * span_ref) / max_u_m if max_u_m > 1e-7 else 1.0
+    scale_fac = min(max(scale_fac, 1.0), 500.0)
+
+    def _def_xyz(nid: int) -> Tuple[float, float, float]:
+        n = node_map[nid]
+        if nid not in disp:
+            return n.x_m, n.y_m, n.z_m
+        ux, uy, uz = float(disp[nid][0]), float(disp[nid][1]), float(disp[nid][2])
+        return n.x_m + ux * scale_fac, n.y_m + uy * scale_fac, n.z_m + uz * scale_fac
+
+    fig = go.Figure()
+
+    # 1. Khung gốc nét đứt mờ
+    ox, oy, oz = [], [], []
+    dx, dy, dz = [], [], []
+    for m in filt_members:
+        if m.node_i not in node_map or m.node_j not in node_map:
+            continue
+        ni, nj = node_map[m.node_i], node_map[m.node_j]
+        ox.extend([ni.x_m, nj.x_m, None])
+        oy.extend([ni.y_m, nj.y_m, None])
+        oz.extend([ni.z_m, nj.z_m, None])
+        xi, yi, zi = _def_xyz(m.node_i)
+        xj, yj, zj = _def_xyz(m.node_j)
+        dx.extend([xi, xj, None])
+        dy.extend([yi, yj, None])
+        dz.extend([zi, zj, None])
+
+    fig.add_trace(
+        go.Scatter3d(
+            x=ox, y=oy, z=oz,
+            mode="lines",
+            line=dict(color="rgba(148,163,184,0.35)" if dark_bg else "rgba(100,116,139,0.35)", width=1.6, dash="dash"),
+            name="Khung gốc chưa biến dạng",
+            hoverinfo="skip",
+        )
+    )
+    fig.add_trace(
+        go.Scatter3d(
+            x=dx, y=dy, z=dz,
+            mode="lines",
+            line=dict(color="#38BDF8" if dark_bg else "#0284C7", width=3.4),
+            name=f"Khung biến dạng (×{scale_fac:.0f})",
+            hoverinfo="skip",
+        )
+    )
+
+    # 2. Nút biến dạng tô màu theo biên độ |u| (mm)
+    nx_p, ny_p, nz_p, u_mag_mm, n_hover = [], [], [], [], []
+    top_rows: List[Dict[str, Any]] = []
+    for nid in sorted(active_nids):
+        if nid not in node_map or nid not in disp:
+            continue
+        n = node_map[nid]
+        ux_mm = float(disp[nid][0]) * 1000.0
+        uy_mm = float(disp[nid][1]) * 1000.0
+        uz_mm = float(disp[nid][2]) * 1000.0
+        umag = math.sqrt(ux_mm ** 2 + uy_mm ** 2 + uz_mm ** 2)
+        px, py, pz = _def_xyz(nid)
+        nx_p.append(px)
+        ny_p.append(py)
+        nz_p.append(pz)
+        u_mag_mm.append(round(umag, 2))
+        n_hover.append(
+            f"<b>Nút {n.label}</b> (z={n.z_m:+.2f}m)<br>"
+            f"ux = {ux_mm:+.2f} mm | uy = {uy_mm:+.2f} mm | uz = {uz_mm:+.2f} mm<br>"
+            f"Tổng |u| = <b>{umag:.2f} mm</b>"
+        )
+        top_rows.append(
+            {
+                "🤖 Nút": n.label,
+                "🤖 Cao độ z (m)": round(n.z_m, 2),
+                "🤖 ux (mm)": round(ux_mm, 2),
+                "🤖 uy (mm)": round(uy_mm, 2),
+                "🤖 uz (mm)": round(uz_mm, 2),
+                "🤖 Tổng |u| (mm)": round(umag, 2),
+            }
+        )
+
+    if nx_p:
+        fig.add_trace(
+            go.Scatter3d(
+                x=nx_p, y=ny_p, z=nz_p,
+                mode="markers",
+                marker=dict(
+                    size=5.5,
+                    color=u_mag_mm,
+                    colorscale="Turbo",
+                    colorbar=dict(title="|u| (mm)", thickness=12, len=0.6),
+                    showscale=True,
+                ),
+                text=n_hover,
+                hoverinfo="text",
+                name="Biên độ chuyển vị nút |u| (mm)",
+            )
+        )
+
+    top_rows.sort(key=lambda r: float(r["🤖 Tổng |u| (mm)"]), reverse=True)
+    title_str = (
+        f"Biến dạng Khung không gian 3D — Tổ hợp {chosen_combo} "
+        f"(u_max = {max_u_m * 1000.0:.2f} mm • Phóng đại ×{scale_fac:.0f} | {scope_filter})"
+    )
+    fig.update_layout(**_scene_layout(dark_bg, title_str, height=height))
+    return fig, top_rows[:30]
+
+
 def plot_space_frame_diagram_3d(
     info: ProjectInfo,
     sf_model: Dict[str, Any],
@@ -711,6 +883,8 @@ def plot_space_frame_diagram_3d(
     Vẽ Biểu đồ Nội lực 3D (M / V / N / T) trực tiếp trên khung không gian 3D.
     Trả về (fig, top_rows) để hiển thị đồng thời bảng Top cấu kiện có nội lực chi phối lớn nhất.
     """
+    if str(diagram_type).upper() == "D":
+        return plot_space_frame_deformed_3d(info=info, sf_model=sf_model, combo_code=combo_code, scope_filter=scope_filter, dark_bg=dark_bg, height=height)
     nodes = sf_model.get("nodes") or []
     members_all = sf_model.get("members") or []
     node_map = {n.id: n for n in nodes}

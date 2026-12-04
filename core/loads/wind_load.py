@@ -36,6 +36,7 @@ class StoryWindLoad:
     k_h: float = 0.0
     shielded_ratio: float = 0.0
     shielded_note: str = ""
+    effective_width_b_m: float = 0.0
 
 
 def calc_equivalent_height_ze(z_m: float, total_h_m: float, width_b_m: float) -> float:
@@ -79,6 +80,54 @@ def calc_aerodynamic_coeffs(h_m: float, d_m: float) -> Tuple[float, float]:
         c_e = -0.5 + t * (-0.7 - (-0.5))
         return round(c_d, 3), round(c_e, 3)
     return 0.8, -0.7
+
+
+def calc_story_effective_wind_width_m(project_info: ProjectInfo, story_index: int, direction: str = "Y") -> float:
+    """
+    Tính bề rộng đón gió thực tế (m) của tầng `story_index` có xét trường hợp Tầng Tum / giật cấp thu hẹp:
+    - Phương Y (gió thổi mặt tiền/hậu): quét các dải nhịp theo phương X.
+    - Phương X (gió thổi mặt hông): quét các dải nhịp theo phương Y.
+    Một dải nhịp được coi là có mặt đón gió nếu có ít nhất 1 ô sàn không 'Trống' trong dải đó
+    HOẶC có cột hoạt động trên trục tương ứng. Với tầng đủ kết cấu trả về đúng tổng bề rộng lưới.
+    """
+    grid = project_info.grid
+    dir_u = direction.upper()
+    full_b = float(grid.total_width_m if dir_u == "Y" else grid.total_length_m)
+    if not (0 <= int(story_index) < len(project_info.stories)):
+        return round(full_b, 3)
+
+    story = project_info.stories[int(story_index)]
+    x_spans = list(grid.x_spans_m)
+    y_spans = list(grid.y_spans_m)
+    x_labels = list(grid.x_labels)
+    y_labels = list(grid.y_labels)
+    nx_b, ny_b = len(x_spans), len(y_spans)
+    if nx_b <= 0 or ny_b <= 0:
+        return round(full_b, 3)
+
+    from models.project_model import make_column_axis_id
+
+    def _col_act(ix_c: int, iy_c: int) -> bool:
+        if not hasattr(project_info, "is_column_active"):
+            return True
+        return bool(project_info.is_column_active(make_column_axis_id(x_labels[ix_c], y_labels[iy_c]), story_index=int(story_index)))
+
+    if dir_u == "Y":
+        eff = 0.0
+        for ix in range(nx_b):
+            has_slab = any(project_info.get_bay_mode(story, ix, iy) != "Trống" for iy in range(ny_b))
+            has_col_pair = any(_col_act(ix, iy) and _col_act(ix + 1, iy) for iy in range(len(y_labels)))
+            if has_slab or has_col_pair:
+                eff += float(x_spans[ix])
+        return round(eff if eff > 0.2 else full_b, 3)
+
+    eff = 0.0
+    for iy in range(ny_b):
+        has_slab = any(project_info.get_bay_mode(story, ix, iy) != "Trống" for ix in range(nx_b))
+        has_col_pair = any(_col_act(ix, iy) and _col_act(ix, iy + 1) for ix in range(len(x_labels)))
+        if has_slab or has_col_pair:
+            eff += float(y_spans[iy])
+    return round(eff if eff > 0.2 else full_b, 3)
 
 
 def calc_wind_loads_by_story(
@@ -168,10 +217,11 @@ def calc_wind_loads_by_story(
                     else "Vượt trên nhà bên (100%)"
                 )
 
+        story_b_eff = calc_story_effective_wind_width_m(project_info, idx, direction=direction)
         wk_total = wk_windward + wk_leeward
         wd_total = round(wk_total * WIND_GAMMA_F * gamma_n, 4)
-        force_k = round(wk_total * width_b * h_trib, 2)
-        force_d = round(wd_total * width_b * h_trib, 2)
+        force_k = round(wk_total * story_b_eff * h_trib, 2)
+        force_d = round(wd_total * story_b_eff * h_trib, 2)
 
         results.append(
             StoryWindLoad(
@@ -190,6 +240,7 @@ def calc_wind_loads_by_story(
                 k_h=k_h,
                 shielded_ratio=r_cov,
                 shielded_note=s_note,
+                effective_width_b_m=story_b_eff,
             )
         )
 
@@ -278,4 +329,5 @@ def calc_semi_basement_wind_load(
         k_h=k_h,
         shielded_ratio=r_cov,
         shielded_note=s_note,
+        effective_width_b_m=round(float(width_b), 3),
     )
