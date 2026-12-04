@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-import io
 import logging
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from ezdxf.enums import TextEntityAlignment
 
@@ -22,8 +27,6 @@ from exporters.cad_standards import (
     add_rebar_leader,
     add_rect,
     add_text,
-    create_standard_dxf_doc,
-    insert_breakline,
     insert_elevation_mark,
     paper_h,
     resolve_vertical_label_collisions,

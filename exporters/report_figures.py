@@ -99,14 +99,18 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
     xs = info.grid.x_coords_m
     ys = info.grid.y_coords_m
     max_x, max_y = xs[-1], ys[-1]
-    story = info.stories[min(1, len(info.stories) - 1)] if info.stories else None
+    s_i = min(1, len(info.stories) - 1) if info.stories else 0
+    story = info.stories[s_i] if info.stories else None
     fc = max(0.0, float(story.front_cantilever_m)) if story else 0.0
     rc = max(0.0, float(story.rear_cantilever_m)) if story else 0.0
+    lc = max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0)) if story else 0.0
+    rrc = max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0)) if story else 0.0
 
     # Vẽ xoay ngang (trục Y dài nằm ngang cho hợp khổ ngang trang Word A4!)
+    x_min_m, x_max_m = -lc, max_x + rrc
     y_min_m, y_max_m = -fc, max_y + rc
     span_u = max(y_max_m - y_min_m, 2.0)
-    span_v = max(max_x, 2.0)
+    span_v = max(x_max_m - x_min_m, 2.0)
 
     ml, mr, mt, mb = 210, 190, 165, 195
     scale = min((W - ml - mr) / span_u, (H - mt - mb) / span_v)
@@ -114,8 +118,8 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
     oy = mt + ((H - mt - mb) - span_v * scale) / 2.0
 
     def pt(xm: float, ym: float) -> Tuple[float, float]:
-        # ym -> ngang phải, xm -> dọc xuống (mặt tiền ở bên trái)
-        return ox + (ym - y_min_m) * scale, oy + (max_x - xm) * scale
+        # ym -> ngang phải, xm -> dọc lên trên (mặt tiền ở bên trái)
+        return ox + (ym - y_min_m) * scale, oy + (x_max_m - xm) * scale
 
     _draw_centered_text(
         draw,
@@ -126,7 +130,7 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
         "#0F172A",
     )
 
-    # Sàn & ban công nền nhạt
+    # Sàn & ban công 4 phía nền nhạt
     p_a, p_b = pt(max_x, 0.0), pt(0.0, max_y)
     draw.rectangle([p_a[0], p_a[1], p_b[0], p_b[1]], fill="#EFF6FF", outline="#94A3B8", width=2)
     if fc > 0.05:
@@ -137,6 +141,28 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
         q0, q1 = pt(max_x, max_y), pt(0.0, max_y + rc)
         draw.rectangle([q0[0], q0[1], q1[0], q1[1]], fill="#FEF3C7", outline="#D97706", width=3)
         _draw_centered_text(draw, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), f"BC sau\n{rc:.2f}m", f_sm, "#92400E")
+    if lc > 0.05:
+        q0, q1 = pt(0.0, 0.0), pt(-lc, max_y)
+        draw.rectangle([q0[0], q0[1], q1[0], q1[1]], fill="#FEF3C7", outline="#D97706", width=3)
+        _draw_centered_text(draw, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), f"BC trái {lc:.2f}m", f_sm, "#92400E")
+    if rrc > 0.05:
+        q0, q1 = pt(max_x + rrc, 0.0), pt(max_x, max_y)
+        draw.rectangle([q0[0], q0[1], q1[0], q1[1]], fill="#FEF3C7", outline="#D97706", width=3)
+        _draw_centered_text(draw, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), f"BC phải {rrc:.2f}m", f_sm, "#92400E")
+
+    # Lỗ mở giếng trời bán phần (slab_openings)
+    if story is not None:
+        for _op in getattr(story, "slab_openings", None) or []:
+            _ox0 = float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0))
+            _oy0 = float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0))
+            _ox1 = float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0))
+            _oy1 = float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0))
+            if _ox1 > _ox0 + 0.05 and _oy1 > _oy0 + 0.05:
+                oq0, oq1 = pt(_ox1, _oy0), pt(_ox0, _oy1)
+                draw.rectangle([oq0[0], oq0[1], oq1[0], oq1[1]], fill="#FFFFFF", outline="#64748B", width=3)
+                draw.line([(oq0[0], oq0[1]), (oq1[0], oq1[1])], fill="#94A3B8", width=2)
+                draw.line([(oq0[0], oq1[1]), (oq1[0], oq0[1])], fill="#94A3B8", width=2)
+                _draw_centered_text(draw, 0.5 * (oq0[0] + oq1[0]), 0.5 * (oq0[1] + oq1[1]), "GIẾNG TRỜI", f_sm, "#475569")
 
     # Ô cầu thang
     if story is not None and info.stairwell.enabled:
@@ -150,11 +176,14 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
                 draw.line([(float(t), q0[1] + 6), (float(t), q1[1] - 6)], fill="#9333EA", width=2)
             _draw_centered_text(draw, 0.5 * (q0[0] + q1[0]), 0.5 * (q0[1] + q1[1]), "THANG", f_lbl, "#581C87")
 
-    # Vách chắn đất tầng hầm / bán hầm & giếng thang máy (nếu bật)
+    # Vách chắn đất tầng hầm / bán hầm — mép ngoài nằm gọn trong biên lưới trục [0..W]×[0..L], dày tw ăn vào trong
     if getattr(info, "basement", None) is not None and info.basement.enabled:
         _tw_png = max(0.20, float(getattr(info.basement, "wall_thick_mm", 250) or 250) / 1000.0)
-        _bw0, _bw1 = pt(max_x + _tw_png, -_tw_png), pt(-_tw_png, max_y + _tw_png)
+        _bw0, _bw1 = pt(max_x, 0.0), pt(0.0, max_y)
         draw.rectangle([_bw0[0], _bw0[1], _bw1[0], _bw1[1]], outline="#0F766E", width=5)
+        if max_x > 2.0 * _tw_png and max_y > 2.0 * _tw_png:
+            _bi0, _bi1 = pt(max_x - _tw_png, _tw_png), pt(_tw_png, max_y - _tw_png)
+            draw.rectangle([_bi0[0], _bi0[1], _bi1[0], _bi1[1]], outline="#0F766E", width=2)
         _draw_centered_text(
             draw,
             0.5 * (_bw0[0] + _bw1[0]),
@@ -209,9 +238,12 @@ def _render_structural_plan_png_impl(info: ProjectInfo) -> bytes:
             col_b = "#D97706" if bm.is_secondary else ("#B91C1C" if bm.beam_type == "Dầm chính" else "#1D4ED8")
             draw.line([p0, p1], fill=col_b, width=6 if not bm.is_secondary else 4)
 
-    # Cột tô đen tại các giao trục
+    # Cột tô đen tại các giao trục hoạt động theo đúng tầng s_i (khử cột bỏ độc lập từng tầng)
     for x_m, xl in zip(xs, info.grid.x_labels):
         for y_m, yl in zip(ys, info.grid.y_labels):
+            ax = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_i):
+                continue
             cx, cy = pt(x_m, y_m)
             draw.rectangle([cx - 12, cy - 12, cx + 12, cy + 12], fill="#0F172A", outline="#FFFFFF", width=2)
 

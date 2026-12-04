@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Dict,
+    List,
+    Sequence,
+    Tuple,
+)
 
 from ezdxf.enums import TextEntityAlignment
 

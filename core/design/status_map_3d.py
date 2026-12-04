@@ -67,7 +67,15 @@ def _eval_beam_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
     qu = max(1e-6, float(sh.get("Qu_capacity_kN", 0.0) or 1e-6))
     v_ratio = v_max / qu
 
-    if _is_fail_status(r.get("overall_status")):
+    sls = r.get("sls") if isinstance(r.get("sls"), dict) else {}
+    sls_ok = bool(sls.get("overall_ok", r.get("sls_ok", True)))
+    f_long = float(sls.get("f_long_mm", r.get("f_long_mm", 0.0)) or 0.0)
+    f_all = float(sls.get("f_allow_mm", r.get("f_allow_mm", 0.0)) or 0.0)
+    acrc = float(sls.get("a_crc_long_max_mm", r.get("a_crc_long_max_mm", 0.0)) or 0.0)
+    role_raw = str(r.get("beam_role", "") or "").lower()
+    role_tag = " [Vượt nhịp]" if role_raw == "bridging" else (" [Công-xôn]" if role_raw == "cantilever" else "")
+
+    if _is_fail_status(r.get("overall_status")) or not sls_ok:
         st = "FAIL"
     elif max_mu >= 2.0 or max_am >= 0.36 or v_ratio >= 0.85 or (tor.get("needs_torsion_rebar") and not tor.get("ok", True)):
         st = "WARN"
@@ -76,9 +84,10 @@ def _eval_beam_record(r: Dict[str, Any]) -> Tuple[str, str, str]:
 
     rebar_sum = (
         f"Gối trái: {tl.get('rebar_label', '—')} | Dưới nhịp: {bm.get('rebar_label', '—')} | "
-        f"Gối phải: {tr.get('rebar_label', '—')} | Đai: {sh.get('label', '—')}"
+        f"Gối phải: {tr.get('rebar_label', '—')} | Đai: {sh.get('label', '—')}{role_tag}"
     )
-    metric = f"αm_max = {max_am:.3f} • μ_max = {max_mu:.2f}% • Cắt V/Qu = {v_max:.1f}/{qu:.1f} kN"
+    sls_txt = f" • Võng {f_long:.1f}/{f_all:.1f}mm, a_crc={acrc:.3f}mm" if f_all > 0.1 else ""
+    metric = f"αm_max = {max_am:.3f} • μ_max = {max_mu:.2f}% • Cắt V/Qu = {v_max:.1f}/{qu:.1f} kN{sls_txt}"
     return st, rebar_sum, metric
 
 
@@ -270,7 +279,35 @@ def enrich_3d_catalog_with_design_results(
                             or "công-xôn" in str(s.get("slab_type", "")).lower()
                             or "bc" in str(s.get("panel_id", "")).lower()
                         ]
-                        rec = bc_cands[0] if bc_cands else cands[0]
+                        nm_lo = name.lower()
+                        uid_u = str(el.get("uid", "")).upper()
+                        side_tokens = (
+                            ("front", ("bc-front", "bc-truoc", "trước", "mặt tiền")),
+                            ("rear", ("bc-rear", "bc-sau", "sau", "hậu")),
+                            ("left", ("bc-left", "bc-trai", "trái")),
+                            ("right", ("bc-right", "bc-phai", "phải")),
+                        )
+                        target_side = ""
+                        for sk, toks in side_tokens:
+                            if any(t in nm_lo or t.upper() in uid_u for t in toks):
+                                target_side = sk
+                                break
+                        if target_side and bc_cands:
+                            tok_map = dict(side_tokens)[target_side]
+                            rec = next(
+                                (
+                                    s for s in bc_cands
+                                    if any(
+                                        t in str(s.get("panel_id", "")).lower()
+                                        or t in str(s.get("full_panel_id", "")).lower()
+                                        or t in str(s.get("slab_type", "")).lower()
+                                        for t in tok_map
+                                    )
+                                ),
+                                bc_cands[0],
+                            )
+                        else:
+                            rec = bc_cands[0] if bc_cands else cands[0]
                     else:
                         m_bay = re.search(r"Ô\s*\((\d+),(\d+)\)", name)
                         bay_k = f"{m_bay.group(1)}-{m_bay.group(2)}" if m_bay else ""

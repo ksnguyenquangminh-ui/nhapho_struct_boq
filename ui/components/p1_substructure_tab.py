@@ -891,12 +891,18 @@ def render_substructure_tie_plinth_editor(
                                 cur_s["manual_ecc"] = False
                                 auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
                             sync_single_foundation_to_draft(info, cur_s, fnd_els, draft)
+                            layout["fnd_confirm_rev"] = int(layout.get("fnd_confirm_rev", 0)) + 1
+                            from ui.components.p1_prelim_helpers import _invalidate_prelim_cache
+
+                            _invalidate_prelim_cache()
+                            st.session_state.prelim_applied_snapshot = None
+                            st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
                             if "prelim_reset_rev" in st.session_state:
                                 st.session_state.prelim_reset_rev = int(st.session_state.prelim_reset_rev) + 1
                             st.session_state.pop(f"_sub_fnd_draft_snap_{ver}", None)
                             st.session_state[fnd_rev_key] = fnd_rev + 1
                             st.session_state[f"_sub_fnd_confirm_msg_{ver}"] = (
-                                f"Đã cập nhật **{cur_s['code']}** ({_STRIP_POS_TO_LBL[ed_s_pos]}, B={cur_s['width_m']:.2f} m) vào Bảng Sơ bộ & Bản vẽ."
+                                f"Đã cập nhật **{cur_s['code']}** ({_STRIP_POS_TO_LBL[ed_s_pos]}, B={cur_s['width_m']:.2f} m) vào Bảng Sơ bộ, Bản vẽ & Sơ bộ toàn nhà."
                             )
                             st.rerun()
                 else:
@@ -1093,6 +1099,12 @@ def render_substructure_tie_plinth_editor(
                                 auto_align_foundations_from_columns(info, layout, force_non_concentric=False)
 
                             sync_single_foundation_to_draft(info, cur_it, fnd_els, draft)
+                            layout["fnd_confirm_rev"] = int(layout.get("fnd_confirm_rev", 0)) + 1
+                            from ui.components.p1_prelim_helpers import _invalidate_prelim_cache
+
+                            _invalidate_prelim_cache()
+                            st.session_state.prelim_applied_snapshot = None
+                            st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
                             if "prelim_reset_rev" in st.session_state:
                                 st.session_state.prelim_reset_rev = int(st.session_state.prelim_reset_rev) + 1
                             st.session_state.pop(f"_sub_fnd_draft_snap_{ver}", None)
@@ -1103,7 +1115,7 @@ def render_substructure_tie_plinth_editor(
                                 else f"{cur_it['b_m']:.2f}×{cur_it['l_m']:.2f}×{cur_it['h_m']:.2f} m"
                             )
                             st.session_state[f"_sub_fnd_confirm_msg_{ver}"] = (
-                                f"Đã xác nhận **{cur_it['code']}** ({_FND_POS_CODE_TO_LBL[ed_pos]} • {dim_txt}) và đồng bộ xuống Bảng Sơ bộ."
+                                f"Đã xác nhận **{cur_it['code']}** ({_FND_POS_CODE_TO_LBL[ed_pos]} • {dim_txt}) và đồng bộ xuống Bảng Sơ bộ & Sơ bộ toàn nhà."
                             )
                             st.rerun()
 

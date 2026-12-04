@@ -15,10 +15,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from core.site_analytics import build_site_comparison_analytics
-from exporters.site_contract_word_exporter import (
-    export_construction_contract_word_bytes,
-    vnd_to_vietnamese_words,
-)
+from exporters.site_contract_word_exporter import export_construction_contract_word_bytes
 from core.site_management import (
     CONCRETE_CUBE_R28_MPA,
     compute_quote_totals,

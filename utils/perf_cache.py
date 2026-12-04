@@ -96,6 +96,7 @@ def _cached_building_3d_html_impl(
     controls_bottom: bool,
     show_xray: bool = True,
     floating_info: bool = False,
+    only_drawn: bool = False,
 ) -> str:
     from core.design.status_map_3d import enrich_3d_catalog_with_design_results
     from ui.components.model_3d_viewer import _build_scene_core, build_interactive_3d_html
@@ -112,6 +113,7 @@ def _cached_building_3d_html_impl(
         show_pickers=False,
         dark_bg=dark_bg,
         height=chart_height,
+        only_drawn=only_drawn,
     )
     st_stats = enrich_3d_catalog_with_design_results(_info, catalog, _results)
     scene_payload["status_stats"] = st_stats
@@ -134,7 +136,7 @@ def cached_building_3d_html(
     chart_height: int = 520,
     default_color_mode: str = "type",
     show_status_mode: bool = True,
-    controls_bottom: bool = False, show_xray: bool = True, floating_info: bool = False) -> str:
+    controls_bottom: bool = False, show_xray: bool = True, floating_info: bool = False, only_drawn: bool = False) -> str:
     sig = compute_md5_sig(
         {
             "info": compute_info_sig(info),
@@ -143,7 +145,8 @@ def cached_building_3d_html(
             "chart_height": int(chart_height),
             "default_color_mode": str(default_color_mode),
             "show_status_mode": bool(show_status_mode),
-            "controls_bottom": bool(controls_bottom), "show_xray": bool(show_xray), "floating_info": bool(floating_info),
+            "controls_bottom": bool(controls_bottom), "show_xray": bool(show_xray), "floating_info": bool(floating_info), "only_drawn": bool(only_drawn),
+            "draw_state": (getattr(info, "column_draw_confirmed_by_story", {}), getattr(info, "beam_draw_confirmed", {}), getattr(info, "slab_draw_confirmed", {}), (getattr(getattr(info, "soil", None), "foundation_layout", {}) or {}).get("prelim_suggested", False), (getattr(getattr(info, "soil", None), "foundation_layout", {}) or {}).get("fnd_confirm_rev", 0)),
         }
     )
     return _cached_building_3d_html_impl(
@@ -155,6 +158,7 @@ def cached_building_3d_html(
         str(default_color_mode),
         bool(show_status_mode),
         bool(controls_bottom),
+        only_drawn=bool(only_drawn),
     )
 
 

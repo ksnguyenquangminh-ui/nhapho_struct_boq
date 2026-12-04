@@ -2,19 +2,12 @@
 
 import io
 import logging
-import math
-import unicodedata
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
-from config.boq_norms import MIN_CONCRETE_COVER_MM
-from core.design.continuous_beam_design import group_beam_lines
-from core.design.rebar_user_check import parse_stirrup_label
-from core.rebar_bbs_cutting import optimize_rebar_cutting
-from core.rebar_bbs_generator import generate_project_bbs_items
 from models.project_model import ProjectInfo, get_effective_tie_beam_dims, get_story_slab_level_name, make_column_axis_id, make_slab_panel_id, resolve_effective_building_grade
 from models.result_model import ProjectResults
 
@@ -27,13 +20,6 @@ from exporters.dxf_primitives import (
     _add_level_symbol_dxf,
     _add_rect,
     _cad_text,
-    _draw_bbs_summary_table_dxf,
-    _draw_beam_elevation_dxf,
-    _draw_beam_section_dxf,
-    _draw_column_elevation_and_section_dxf,
-    _draw_foundation_plan_and_section_dxf,
-    _draw_grid_plan,
-    _draw_stair_section_dxf,
     _draw_stairwell_dxf,
     _setup_layers,
 )
@@ -124,13 +110,18 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
     from core.geometry.layout_resolver import resolve_column_placement
 
     t1 = info.stories[0] if info.stories else None
+    _has_bm_gtb = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    _base_sidx = -1 if _has_bm_gtb else 0
     for x, xl in zip(x_coords, info.grid.x_labels):
         for y, yl in zip(y_coords, info.grid.y_labels):
             ax = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=_base_sidx):
                 continue
-            cb, ch = info.get_column_section_mm(t1, ax) if t1 else (200, 300)
-            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+            if _has_bm_gtb and hasattr(info, "get_basement_column_section_mm"):
+                cb, ch = info.get_basement_column_section_mm(ax)
+            else:
+                cb, ch = info.get_column_section_mm(t1, ax) if t1 else (200, 300)
+            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True, story_index=_base_sidx)
             _add_rect(
                 msp,
                 ox + round(pl_c["x0_m"] * 1000.0, 1),
@@ -300,20 +291,43 @@ def _draw_slab_rebar_plan_dxf(
         _add_dim_v(msp, y_coords[j], y_coords[j + 1], max_x + 550.0, max_x + 120.0, tick=65.0, txt_h=120.0)
 
     plan_title = title_override or f"1C. MAT BANG BO TRI COT THEP SAN DIEN HINH ({slab_lvl})"
+    rrc_mm_sl = 0.0
+    fc_mm_sl = 0.0
     if story is not None:
-        fc_mm = max(0.0, float(story.front_cantilever_m)) * 1000.0
+        fc_mm_sl = max(0.0, float(story.front_cantilever_m)) * 1000.0
         rc_mm = max(0.0, float(story.rear_cantilever_m)) * 1000.0
-        if fc_mm > 10.0:
-            _add_rect(msp, ox, oy - fc_mm, max_x, oy, "CONCRETE")
-            msp.add_line((ox + 160.0, oy - 0.5 * fc_mm), (max_x - 160.0, oy - 0.5 * fc_mm), dxfattribs={"layer": "REBAR_EXTRA"})
-            _add_label(msp, f"BC TRUOC ({int(round(fc_mm))}) - THEP MU D10a120", 0.5 * (ox + max_x), oy - 0.5 * fc_mm, height=90.0, layer="REBAR_EXTRA")
+        lc_mm = max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0)) * 1000.0
+        rrc_mm_sl = max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0)) * 1000.0
+        if fc_mm_sl > 10.0:
+            _add_rect(msp, ox, oy - fc_mm_sl, max_x, oy, "CONCRETE")
+            msp.add_line((ox + 160.0, oy - 0.5 * fc_mm_sl), (max_x - 160.0, oy - 0.5 * fc_mm_sl), dxfattribs={"layer": "REBAR_EXTRA"})
+            _add_label(msp, f"BC TRUOC ({int(round(fc_mm_sl))}) - THEP MU D10a120", 0.5 * (ox + max_x), oy - 0.5 * fc_mm_sl, height=90.0, layer="REBAR_EXTRA")
         if rc_mm > 10.0:
             _add_rect(msp, ox, max_y, max_x, max_y + rc_mm, "CONCRETE")
             msp.add_line((ox + 160.0, max_y + 0.5 * rc_mm), (max_x - 160.0, max_y + 0.5 * rc_mm), dxfattribs={"layer": "REBAR_EXTRA"})
             _add_label(msp, f"BC SAU ({int(round(rc_mm))}) - THEP MU D10a120", 0.5 * (ox + max_x), max_y + 0.5 * rc_mm, height=90.0, layer="REBAR_EXTRA")
-    _add_label(msp, plan_title, 0.5 * (ox + max_x), oy - 1150.0, height=180.0, layer="TITLE")
-    _add_label(msp, "LOP BAO VE a0=20mm | MU GOI CAT L/4 | THEP PHAN BO MU D8a200 | NOI CHONG >= 40d", 0.5 * (ox + max_x), oy - 1450.0, height=105.0, layer="TEXT")
-    return max_x + ext + 1200.0, oy - 1700.0
+        if lc_mm > 10.0:
+            _add_rect(msp, ox - lc_mm, oy, ox, max_y, "CONCRETE")
+            msp.add_line((ox - 0.5 * lc_mm, oy + 160.0), (ox - 0.5 * lc_mm, max_y - 160.0), dxfattribs={"layer": "REBAR_EXTRA"})
+            _add_label(msp, f"BC TRAI ({int(round(lc_mm))}) - MU D10a120", ox - 0.5 * lc_mm, 0.5 * (oy + max_y), height=85.0, layer="REBAR_EXTRA", rotation=90.0)
+        if rrc_mm_sl > 10.0:
+            _add_rect(msp, max_x, oy, max_x + rrc_mm_sl, max_y, "CONCRETE")
+            msp.add_line((max_x + 0.5 * rrc_mm_sl, oy + 160.0), (max_x + 0.5 * rrc_mm_sl, max_y - 160.0), dxfattribs={"layer": "REBAR_EXTRA"})
+            _add_label(msp, f"BC PHAI ({int(round(rrc_mm_sl))}) - MU D10a120", max_x + 0.5 * rrc_mm_sl, 0.5 * (oy + max_y), height=85.0, layer="REBAR_EXTRA", rotation=90.0)
+        for _op in getattr(story, "slab_openings", None) or []:
+            _ox0 = ox + float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0)) * 1000.0
+            _oy0 = oy + float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0)) * 1000.0
+            _ox1 = ox + float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0)) * 1000.0
+            _oy1 = oy + float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0)) * 1000.0
+            if _ox1 > _ox0 + 50.0 and _oy1 > _oy0 + 50.0:
+                _add_rect(msp, _ox0, _oy0, _ox1, _oy1, "STAIR")
+                msp.add_line((_ox0, _oy0), (_ox1, _oy1), dxfattribs={"layer": "STAIR"})
+                msp.add_line((_ox0, _oy1), (_ox1, _oy0), dxfattribs={"layer": "STAIR"})
+                _add_label(msp, "GIENG TROI (GC 2D12)", 0.5 * (_ox0 + _ox1), 0.5 * (_oy0 + _oy1), height=80.0, layer="REBAR_EXTRA")
+    y_bot_sl = oy - fc_mm_sl
+    _add_label(msp, plan_title, 0.5 * (ox + max_x), y_bot_sl - 1150.0, height=180.0, layer="TITLE")
+    _add_label(msp, "LOP BAO VE a0=20mm | MU GOI CAT L/4 | THEP PHAN BO MU D8a200 | NOI CHONG >= 40d", 0.5 * (ox + max_x), y_bot_sl - 1450.0, height=105.0, layer="TEXT")
+    return max_x + rrc_mm_sl + ext + 1200.0, y_bot_sl - 1700.0
 
 
 def _draw_general_notes_dxf(msp, ox: float, oy: float, info: ProjectInfo) -> float:
@@ -370,6 +384,10 @@ def _draw_story_framing_plan_dxf(
     max_x, max_y = x_coords[-1], y_coords[-1]
     fc_mm = max(0.0, float(story.front_cantilever_m)) * 1000.0 if story else 0.0
     rc_mm = max(0.0, float(story.rear_cantilever_m)) * 1000.0 if story else 0.0
+    lc_mm = max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0)) * 1000.0 if story else 0.0
+    rrc_mm = max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0)) * 1000.0 if story else 0.0
+    x_min_s = ox - lc_mm
+    x_max_s = max_x + rrc_mm
     y_min_s = oy - fc_mm
     y_max_s = max_y + rc_mm
     ext = 900.0
@@ -379,9 +397,9 @@ def _draw_story_framing_plan_dxf(
         msp.add_circle((x, y_max_s + ext + 220.0), 220.0, dxfattribs={"layer": "GRID"})
         _add_label(msp, lbl, x, y_max_s + ext + 220.0, height=180.0, layer="TITLE")
     for y, lbl in zip(y_coords, info.grid.y_labels):
-        msp.add_line((ox - ext, y), (max_x + ext, y), dxfattribs={"layer": "GRID"})
-        msp.add_circle((ox - ext - 220.0, y), 220.0, dxfattribs={"layer": "GRID"})
-        _add_label(msp, lbl, ox - ext - 220.0, y, height=180.0, layer="TITLE")
+        msp.add_line((x_min_s - ext, y), (x_max_s + ext, y), dxfattribs={"layer": "GRID"})
+        msp.add_circle((x_min_s - ext - 220.0, y), 220.0, dxfattribs={"layer": "GRID"})
+        _add_label(msp, lbl, x_min_s - ext - 220.0, y, height=180.0, layer="TITLE")
 
     # Dầm theo đúng danh sách active của tầng & căn biên SSOT (cả dầm lưới & dầm phụ DP)
     from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
@@ -422,6 +440,24 @@ def _draw_story_framing_plan_dxf(
         if rc_mm > 10.0:
             _add_rect(msp, ox, max_y, max_x, max_y + rc_mm, "CONCRETE")
             _add_label(msp, f"BAN CONG SAU ({int(round(rc_mm))})", 0.5 * (ox + max_x), max_y + 0.5 * rc_mm, height=110.0)
+        if lc_mm > 10.0:
+            _add_rect(msp, ox - lc_mm, oy, ox, max_y, "CONCRETE")
+            _add_label(msp, f"BAN CONG TRAI ({int(round(lc_mm))})", ox - 0.5 * lc_mm, 0.5 * (oy + max_y), height=100.0, rotation=90.0)
+        if rrc_mm > 10.0:
+            _add_rect(msp, max_x, oy, max_x + rrc_mm, max_y, "CONCRETE")
+            _add_label(msp, f"BAN CONG PHAI ({int(round(rrc_mm))})", max_x + 0.5 * rrc_mm, 0.5 * (oy + max_y), height=100.0, rotation=90.0)
+
+        for _op in getattr(story, "slab_openings", None) or []:
+            _ox0 = ox + float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0)) * 1000.0
+            _oy0 = oy + float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0)) * 1000.0
+            _ox1 = ox + float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0)) * 1000.0
+            _oy1 = oy + float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0)) * 1000.0
+            if _ox1 > _ox0 + 50.0 and _oy1 > _oy0 + 50.0:
+                _add_rect(msp, _ox0, _oy0, _ox1, _oy1, "STAIR")
+                msp.add_line((_ox0, _oy0), (_ox1, _oy1), dxfattribs={"layer": "STAIR"})
+                msp.add_line((_ox0, _oy1), (_ox1, _oy0), dxfattribs={"layer": "STAIR"})
+                _olbl = str((_op.get("label", "GIENG TROI") if isinstance(_op, dict) else getattr(_op, "label", "GIENG TROI")) or "GIENG TROI")
+                _add_label(msp, _olbl, 0.5 * (_ox0 + _ox1), 0.5 * (_oy0 + _oy1), height=90.0, layer="STAIR")
 
         sw = info.stairwell
         if sw.enabled:
@@ -465,11 +501,11 @@ def _draw_story_framing_plan_dxf(
     for i in range(len(info.grid.x_spans_m)):
         _add_dim_h(msp, x_coords[i], x_coords[i + 1], y_min_s - 550.0, y_min_s - 120.0, tick=65.0, txt_h=115.0)
     for j in range(len(info.grid.y_spans_m)):
-        _add_dim_v(msp, y_coords[j], y_coords[j + 1], max_x + 550.0, max_x + 120.0, tick=65.0, txt_h=115.0)
+        _add_dim_v(msp, y_coords[j], y_coords[j + 1], x_max_s + 550.0, x_max_s + 120.0, tick=65.0, txt_h=115.0)
 
     _add_label(msp, f"MAT BANG KET CAU {slab_lvl.upper()} (COT +{elev_top_m:.3f}M)", 0.5 * (ox + max_x), y_min_s - 1150.0, height=175.0, layer="TITLE")
     _add_label(msp, f"COT-DAM-SAN THEO DUNG TANG | H_TANG={float(story.height_m) if story else 3.4:.2f}M", 0.5 * (ox + max_x), y_min_s - 1450.0, height=105.0, layer="TEXT")
-    return max_x + ext + 1200.0, y_min_s - 1700.0
+    return x_max_s + ext + 1200.0, y_min_s - 1700.0
 
 
 def _draw_bbs_detail_table_dxf(
@@ -612,10 +648,11 @@ def _build_story_sheet_dxf_bytes(
         title_override=f"MAT BANG COT THEP SAN {slab_lvl.upper()}",
     )
     st_cfg = info.stories[story_index]
+    _lc_b = max(0.0, float(getattr(st_cfg, "left_cantilever_m", 0.0) or 0.0)) * 1000.0
     top_y = max(4000.0, info.grid.total_length_m * 1000.0) + max(0.0, float(st_cfg.rear_cantilever_m)) * 1000.0 + 2200.0
     _draw_title_block_dxf(
         msp,
-        x_min=-2200.0,
+        x_min=-2200.0 - _lc_b,
         y_min=min(fr_by, sl_by) - 2600.0,
         x_max=sl_rx + 1400.0,
         y_max=top_y,
@@ -656,8 +693,9 @@ def _build_basement_sheet_dxf_bytes(
     zw_mm = float(bm_res["water_table_depth_m"]) * 1000.0
 
     ox, oy = 2500.0, 2600.0
-    x_in0, x_in1 = ox, ox + W_mm
-    x_out0, x_out1 = x_in0 - tw_mm, x_in1 + tw_mm
+    # Chuẩn SSOT Đợt 37C: mép ngoài vách & bản đáy trùng biên lưới trục [ox .. ox + W_mm], dày tw_mm ăn vào trong
+    x_out0, x_out1 = ox, ox + W_mm
+    x_in0, x_in1 = x_out0 + tw_mm, x_out1 - tw_mm
     y_bot_lean = oy - 100.0
     y_bot_slab = oy
     y_flr = oy + tb_mm

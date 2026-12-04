@@ -56,6 +56,7 @@ def build_building_3d_model_with_catalog(
     dark_bg: bool = True,
     height: int = 530,
     selected_uid: Optional[str] = None,
+    only_drawn: bool = False,
 ) -> Tuple[go.Figure, List[Dict[str, Any]]]:
     """Dựng mô hình kết cấu 3D kèm danh mục cấu kiện."""
     fig, catalog, _ = _build_scene_core(
@@ -71,6 +72,7 @@ def build_building_3d_model_with_catalog(
         dark_bg=dark_bg,
         height=height,
         selected_uid=selected_uid,
+        only_drawn=only_drawn,
     )
     return fig, catalog
 
@@ -148,6 +150,7 @@ def render_building_3d_inline(
     iframe_height: int = 670,
     show_xray: bool = False,
     floating_info: bool = True,
+    only_drawn: bool = False,
 ) -> None:
     """Nhúng trực tiếp Mô hình 3D sơ bộ (HUD nổi ngay trên khung bản vẽ, ẩn panel dưới & ẩn X-ray ở Bước 1)."""
     from utils.perf_cache import cached_building_3d_html
@@ -164,5 +167,6 @@ def render_building_3d_inline(
         controls_bottom=controls_bottom,
         show_xray=show_xray,
         floating_info=floating_info,
+        only_drawn=only_drawn,
     )
     st.iframe(html_3d, height=iframe_height, width="stretch")

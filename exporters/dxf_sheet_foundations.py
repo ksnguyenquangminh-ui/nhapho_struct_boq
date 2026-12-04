@@ -8,7 +8,12 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    List,
+    Optional,
+    Tuple,
+)
 
 from ezdxf.enums import TextEntityAlignment
 

@@ -1,21 +1,17 @@
 """Primitives vẽ CAD AutoCAD (.dxf): Layer, Dim 45°, Mặt bằng lưới trục, Dầm, Cột, Thang, Móng & Bảng BBS."""
 
-import io
 import logging
 import math
 import unicodedata
-from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
 from config.boq_norms import MIN_CONCRETE_COVER_MM
-from core.design.continuous_beam_design import group_beam_lines
 from core.design.rebar_user_check import parse_stirrup_label
 from core.rebar_bbs_cutting import optimize_rebar_cutting
 from core.rebar_bbs_generator import generate_project_bbs_items
-from models.project_model import ProjectInfo, get_effective_tie_beam_dims, get_story_slab_level_name, make_column_axis_id, make_slab_panel_id, resolve_effective_building_grade
+from models.project_model import ProjectInfo, make_column_axis_id
 from models.result_model import ProjectResults
 
 logger = logging.getLogger(__name__)
@@ -247,7 +243,11 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
     max_x, max_y = x_coords[-1], y_coords[-1]
     max_fc_mm = max((max(0.0, float(s.front_cantilever_m)) * 1000.0 for s in info.stories), default=0.0)
     max_rc_mm = max((max(0.0, float(s.rear_cantilever_m)) * 1000.0 for s in info.stories), default=0.0)
+    max_lc_mm = max((max(0.0, float(getattr(s, "left_cantilever_m", 0.0) or 0.0)) * 1000.0 for s in info.stories), default=0.0)
+    max_rrc_mm = max((max(0.0, float(getattr(s, "right_cantilever_m", 0.0) or 0.0)) * 1000.0 for s in info.stories), default=0.0)
 
+    x_min_struct = -max_lc_mm
+    x_max_struct = max_x + max_rrc_mm
     y_min_struct = -max_fc_mm
     y_max_struct = max_y + max_rc_mm
     ext = 1500.0
@@ -260,9 +260,9 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
         _add_label(msp, lbl, x, y_max_struct + ext + bubble_r, height=220.0, layer="TITLE")
 
     for y, lbl in zip(y_coords, info.grid.y_labels):
-        msp.add_line((-ext, y), (max_x + ext, y), dxfattribs={"layer": "GRID"})
-        msp.add_circle((-ext - bubble_r, y), bubble_r, dxfattribs={"layer": "GRID"})
-        _add_label(msp, lbl, -ext - bubble_r, y, height=220.0, layer="TITLE")
+        msp.add_line((x_min_struct - ext, y), (x_max_struct + ext, y), dxfattribs={"layer": "GRID"})
+        msp.add_circle((x_min_struct - ext - bubble_r, y), bubble_r, dxfattribs={"layer": "GRID"})
+        _add_label(msp, lbl, x_min_struct - ext - bubble_r, y, height=220.0, layer="TITLE")
 
     # 2. Vẽ dầm lưới 2 nét đúng tọa độ căn biên SSOT (Dầm biên ép phẳng mép ngoài / Dầm giữa tâm trục)
     from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
@@ -301,13 +301,19 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
             msp.add_line((bx0, by0), (bx0, by1), dxfattribs={"layer": "CONCRETE"})
             msp.add_line((bx1, by0), (bx1, by1), dxfattribs={"layer": "CONCRETE"})
 
-    # 3. Ban công mặt tiền / mặt hậu
+    # 3. Ban công 4 phía (Trước / Sau / Trái / Phải)
     if max_fc_mm > 10.0:
         _add_rect(msp, 0.0, -max_fc_mm, max_x, 0.0, "CONCRETE")
         _add_label(msp, f"BAN CONG TRUOC ({int(round(max_fc_mm))})", max_x / 2.0, -max_fc_mm / 2.0, height=140.0)
     if max_rc_mm > 10.0:
         _add_rect(msp, 0.0, max_y, max_x, max_y + max_rc_mm, "CONCRETE")
         _add_label(msp, f"BAN CONG SAU ({int(round(max_rc_mm))})", max_x / 2.0, max_y + max_rc_mm / 2.0, height=140.0)
+    if max_lc_mm > 10.0:
+        _add_rect(msp, -max_lc_mm, 0.0, 0.0, max_y, "CONCRETE")
+        _add_label(msp, f"BAN CONG TRAI ({int(round(max_lc_mm))})", -max_lc_mm / 2.0, max_y / 2.0, height=125.0, rotation=90.0)
+    if max_rrc_mm > 10.0:
+        _add_rect(msp, max_x, 0.0, max_x + max_rrc_mm, max_y, "CONCRETE")
+        _add_label(msp, f"BAN CONG PHAI ({int(round(max_rrc_mm))})", max_x + max_rrc_mm / 2.0, max_y / 2.0, height=125.0, rotation=90.0)
 
     # 4. Dầm phụ DP điển hình
     dp_story = next((s for s in info.stories if any(b.is_secondary and b.active for b in s.beams)), None)
@@ -337,15 +343,32 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
                 getattr(sw, "stair_type_code", "2_ve_chu_U"),
             )
 
-    # 5A2. Chu vi Tường chắn đất Bán hầm / Tầng hầm (nếu bật ở Bước 1)
+    # 5A1. Lỗ mở giếng trời / thông tầng bán phần (slab_openings tầng điển hình)
+    _op_story = next((s for s in info.stories if getattr(s, "slab_openings", None)), None)
+    if _op_story is not None:
+        for _op in getattr(_op_story, "slab_openings", None) or []:
+            _ox0 = float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0)) * 1000.0
+            _oy0 = float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0)) * 1000.0
+            _ox1 = float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0)) * 1000.0
+            _oy1 = float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0)) * 1000.0
+            if _ox1 > _ox0 + 50.0 and _oy1 > _oy0 + 50.0:
+                _add_rect(msp, _ox0, _oy0, _ox1, _oy1, "STAIR")
+                msp.add_line((_ox0, _oy0), (_ox1, _oy1), dxfattribs={"layer": "STAIR"})
+                msp.add_line((_ox0, _oy1), (_ox1, _oy0), dxfattribs={"layer": "STAIR"})
+                _olbl = str((_op.get("label", "GIENG TROI") if isinstance(_op, dict) else getattr(_op, "label", "GIENG TROI")) or "GIENG TROI")
+                _add_label(msp, _olbl, 0.5 * (_ox0 + _ox1), 0.5 * (_oy0 + _oy1), height=95.0, layer="STAIR")
+
+    # 5A2. Chu vi Tường chắn đất Bán hầm / Tầng hầm — mép ngoài nằm gọn biên lưới trục [0..W]×[0..L], dày tw ăn vào trong
     if getattr(info, "basement", None) is not None and info.basement.enabled:
         tw_dxf = max(200.0, float(getattr(info.basement, "wall_thick_mm", 250) or 250))
-        _add_rect(msp, -tw_dxf, -tw_dxf, max_x + tw_dxf, max_y + tw_dxf, "FOUND")
+        _add_rect(msp, 0.0, 0.0, max_x, max_y, "FOUND")
+        if max_x > 2.0 * tw_dxf and max_y > 2.0 * tw_dxf:
+            _add_rect(msp, tw_dxf, tw_dxf, max_x - tw_dxf, max_y - tw_dxf, "FOUND")
         _add_label(
             msp,
             f"VACH CHAN DAT HAM D={int(tw_dxf)}MM (CHON -{info.basement.buried_depth_m:.2f}M / DAY {info.basement.bottom_slab_mm}MM)",
             0.5 * max_x,
-            -tw_dxf - 240.0,
+            -240.0 if max_fc_mm <= 10.0 else (-max_fc_mm - 260.0),
             height=115.0,
             layer="TITLE",
         )
@@ -367,18 +390,18 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
             if _is_ev_wall:
                 _add_label(msp, f"LOI VACH BTCT D={int(_ev_wt)}MM", 0.5 * (ex0 + ex1), ey0 - _ev_wt - 140.0, height=95.0, layer="CONCRETE")
 
-    # 6. Cột tại các giao trục hoạt động (đúng tọa độ lệch biên SSOT)
+    # 6. Cột tại các giao trục hoạt động ở Tầng 1 (story_index=0, đúng tọa độ lệch biên SSOT)
     t1_story = info.stories[0] if info.stories else None
     for x, xl in zip(x_coords, info.grid.x_labels):
         for y, yl in zip(y_coords, info.grid.y_labels):
             ax = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=0):
                 continue
             if t1_story is not None and t1_story.column_sections:
                 cb, ch = info.get_column_section_mm(t1_story, ax)
             else:
                 cb, ch = col_b_mm, col_h_mm
-            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True, story_index=0)
             _add_rect(
                 msp,
                 round(pl_c["x0_m"] * 1000.0, 1),
@@ -396,10 +419,10 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
     if len(info.grid.x_spans_m) > 1:
         _add_dim_h(msp, 0.0, max_x, y_dim2, y_dim1)
 
-    x_dim1 = max_x + 750.0
-    x_dim2 = max_x + 1300.0
+    x_dim1 = x_max_struct + 750.0
+    x_dim2 = x_max_struct + 1300.0
     for j in range(len(info.grid.y_spans_m)):
-        _add_dim_v(msp, y_coords[j], y_coords[j + 1], x_dim1, max_x + 150.0)
+        _add_dim_v(msp, y_coords[j], y_coords[j + 1], x_dim1, x_max_struct + 150.0)
     if len(info.grid.y_spans_m) > 1:
         _add_dim_v(msp, 0.0, max_y, x_dim2, x_dim1)
 
@@ -411,7 +434,7 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
         height=240.0,
         layer="TITLE",
     )
-    return max_x + ext + 2600.0, y_min_struct - ext - 1100.0, y_max_struct + ext + 900.0
+    return x_max_struct + ext + 2600.0, y_min_struct - ext - 1100.0, y_max_struct + ext + 900.0
 
 
 def _draw_beam_elevation_dxf(

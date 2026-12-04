@@ -17,7 +17,6 @@ from PIL import Image, ImageDraw, ImageFont
 from core.boq.boq_aggregator import BOQReport
 from core.loads.dead_live_load import get_default_finishing_layers
 from core.qa_qc_gatekeeper import evaluate_project_qa_qc
-from core.rebar_bbs_cutting import optimize_rebar_cutting
 from core.rebar_bbs_generator import generate_project_bbs_items
 from exporters.report_figures import (
     render_beam_elevation_png,
@@ -662,7 +661,13 @@ def export_report_to_pdf_bytes(
         pdf.add_paragraph(
             f"3.6. {bm_aux.get('mode_label', 'Tầng hầm BTCT')} ({bm_aux.get('plan_W_m')}×{bm_aux.get('plan_L_m')} m, sâu -{bm_aux.get('buried_depth_m')} m): "
             f"Vách {bm_aux.get('wall_thick_mm')} mm (thép {bm_aux.get('wall_rebar_v_outer')}, a_crc={float(bm_aux.get('wall_crack_a_crc_mm', 0.0)):.3f}/0.20 mm), "
-            f"Bản đáy {bm_aux.get('bottom_slab_mm')} mm (thép {bm_aux.get('slab_rebar_label')}, a_crc={float(bm_aux.get('slab_crack_a_crc_mm', 0.0)):.3f}/0.20 mm), "
+            f"Bản đáy {bm_aux.get('bottom_slab_mm')} mm (thép {bm_aux.get('slab_rebar_label')}, a_crc={float(bm_aux.get('slab_crack_a_crc_mm', 0.0)):.3f}/0.20 mm)"
+            + (
+                f", Ram dốc dày {int(getattr(info.basement, 'ramp_slab_mm', 180) or 180)} mm"
+                if (getattr(info, "basement", None) is not None and bool(getattr(info.basement, "has_ramp", False)))
+                else ""
+            )
+            + ", "
             f"Đẩy nổi K_dn = {bm_aux.get('buoyancy_sf')}/1.15 → {bm_aux.get('overall_status')}.",
             bold=False,
         )

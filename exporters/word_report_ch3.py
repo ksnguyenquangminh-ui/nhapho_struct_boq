@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-from config.materials import calc_alpha_R, calc_xi_R, get_concrete, get_rebar
-from config.standards_registry import get_project_standards_registry
 from core.analysis.fem_audit_report import build_members_audit_rows, build_nodes_audit_rows
-from core.analysis.load_transfer import build_full_load_transfer_report
 from core.analysis.verification import pick_wind_audit_combo, run_solver_benchmarks, verify_beam_statics, verify_global_equilibrium_all_combos, verify_joint_equilibrium, verify_story_axial_equilibrium, verify_story_shear_equilibrium
 from core.design.advanced_tcvn_checks import check_beam_end_anchorage_tcvn5574
-from core.design.foundation_settlement_eccentric import calc_foundation_settlement_tcvn9362, design_eccentric_footing_and_strap_beam, infer_default_edge_eccentricity_m
-from core.design.preliminary_sizing import calc_preliminary_sizing
-from core.loads.wind_load import calc_wind_loads_by_story
-from core.rebar_bbs_cutting import optimize_rebar_cutting
-from core.rebar_bbs_generator import generate_project_bbs_items
-from utils.calc_notes import build_aux_calc_memo, build_beam_calc_memo, build_column_calc_memo, build_column_k_factor_memo, build_foundation_calc_memo, build_frame_calc_memo, build_load_calc_memo, build_load_transfer_memo, build_preliminary_glossary_memo, build_slab_calc_memo, build_stair_calc_memo
+from utils.calc_notes import (
+    build_beam_calc_memo,
+    build_column_calc_memo,
+    build_frame_calc_memo,
+    build_slab_calc_memo,
+)
 from typing import Any, Callable
 from docx import Document
-from core.boq.boq_aggregator import BOQReport
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 from exporters.word_report_primitives import (_add_chapter_heading, _add_figure_png, _add_memo_block, _add_paragraph, _add_styled_table)
@@ -535,7 +531,15 @@ def _append_chapter_3(
         b_rows = [
             [
                 r["beam_id"],
-                r.get("beam_type", "Dầm chính"),
+                (
+                    f"{r.get('beam_type', 'Dầm chính')} [Vượt nhịp]"
+                    if str(r.get("beam_role", "") or "").lower() == "bridging"
+                    else (
+                        f"{r.get('beam_type', 'Dầm chính')} [Công-xôn]"
+                        if str(r.get("beam_role", "") or "").lower() == "cantilever"
+                        else r.get("beam_type", "Dầm chính")
+                    )
+                ),
                 r["story_name"],
                 f"{r['b_mm']}×{r['h_mm']}",
                 r["top_left"]["rebar_label"],

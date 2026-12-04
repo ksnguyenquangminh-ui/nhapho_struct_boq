@@ -201,8 +201,11 @@ def evaluate_project_qa_qc(
 
         for b in results.beam_results:
             sls_b = check_beam_sls_tcvn5574(b, info.materials.concrete_grade, info.materials.main_rebar_grade, gamma_n=_gn_qa)
-            if _is_fail_text(b.get("overall_status")) or not bool(sls_b.get("overall_ok", True)):
-                failed_ids.append(f"Dầm {b.get('beam_id')}")
+            uls_fail = _is_fail_text(b.get("overall_status"))
+            sls_fail = not bool(sls_b.get("overall_ok", True))
+            if uls_fail or sls_fail:
+                tag = " (TTGH2)" if (sls_fail and not uls_fail) else ""
+                failed_ids.append(f"Dầm {b.get('beam_id')}{tag}")
 
         for dk in getattr(results, "tie_beam_results", None) or []:
             if _is_fail_text(dk.get("overall_status")):

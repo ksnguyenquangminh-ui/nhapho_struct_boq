@@ -530,6 +530,8 @@ def build_subtab_payload(
             "pile_sec": int(getattr(soil, "pile_section_mm", 250) or 250),
             "pile_len": round(float(getattr(soil, "pile_length_m", 12.0) or 12.0), 2),
             "pile_cap": round(float(getattr(soil, "pile_capacity_kN", 250.0) or 250.0), 1),
+            "prelim_suggested": bool((getattr(soil, "foundation_layout", None) or {}).get("prelim_suggested", False)),
+            "fnd_confirm_rev": int((getattr(soil, "foundation_layout", None) or {}).get("fnd_confirm_rev", 0)),
             "fnd_draft": fnd_draft,
             "sub_v2": sub_cfg.to_dict(),
         }

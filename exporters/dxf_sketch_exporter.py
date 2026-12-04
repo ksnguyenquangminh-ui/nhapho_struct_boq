@@ -2,20 +2,13 @@
 
 import io
 import logging
-import math
-import unicodedata
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional
 
 import ezdxf
-from ezdxf.enums import TextEntityAlignment
 
-from config.boq_norms import MIN_CONCRETE_COVER_MM
 from core.design.continuous_beam_design import group_beam_lines
-from core.design.rebar_user_check import parse_stirrup_label
-from core.rebar_bbs_cutting import optimize_rebar_cutting
 from core.rebar_bbs_generator import generate_project_bbs_items
-from models.project_model import ProjectInfo, get_effective_tie_beam_dims, get_story_slab_level_name, make_column_axis_id, make_slab_panel_id, resolve_effective_building_grade
+from models.project_model import ProjectInfo, get_effective_tie_beam_dims, get_story_slab_level_name
 from models.result_model import ProjectResults
 
 logger = logging.getLogger(__name__)
@@ -300,7 +293,8 @@ def export_sketches_to_dxf_bytes(
                 story_index=s_idx,
                 title_override=f"MAT BANG COT THEP SAN {slab_lvl_i.upper()}",
             )
-            sh_x0 = cur_sheet_x - 2000.0
+            _lc_i = max(0.0, float(getattr(st_i, "left_cantilever_m", 0.0) or 0.0)) * 1000.0
+            sh_x0 = cur_sheet_x - 2000.0 - _lc_i
             sh_x1 = sl_rx + 1200.0
             sh_y0 = min(fr_by, sl_by) - 2500.0
             sh_y1 = row_y + info.grid.total_length_m * 1000.0 + max(0.0, float(st_i.rear_cantilever_m)) * 1000.0 + 2100.0

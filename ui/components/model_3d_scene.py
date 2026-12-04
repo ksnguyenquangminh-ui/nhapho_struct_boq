@@ -33,6 +33,7 @@ def _build_scene_core(
     dark_bg: bool = True,
     height: int = 530,
     selected_uid: Optional[str] = None,
+    only_drawn: bool = False,
 ) -> Tuple[go.Figure, List[Dict[str, Any]], Dict[str, Any]]:
     """Dựng đồng bộ dữ liệu hình học BIM (cho cả Three.js WebGL siêu mượt và Plotly tương thích ngược)."""
     info.ensure_story_layouts()
@@ -90,10 +91,20 @@ def _build_scene_core(
     first_st_name = t1_s.name if t1_s else "Tầng 1"
 
     from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
+    from ui.components.p1_overview_helpers import (
+        is_beam_story_drawn,
+        is_column_story_drawn,
+        is_foundation_prelim_suggested,
+        is_slab_story_drawn,
+    )
+
+    _fnd_drawn_3d = (not only_drawn) or is_foundation_prelim_suggested(info)
 
     # 1. CỘT THÂN (đúng tọa độ lệch biên SSOT & chỉ vẽ cột đang bật)
     if show_columns:
         for s_idx, st_cfg in enumerate(info.stories):
+            if only_drawn and not is_column_story_drawn(info, s_idx):
+                continue
             z0, z1 = z_levels[s_idx], z_levels[s_idx + 1]
             scope_txt = get_story_scope_note(info.stories, s_idx)
             for x, xl in zip(xs, info.grid.x_labels):
@@ -121,7 +132,11 @@ def _build_scene_core(
                     )
 
     # 1b. CỘT TẦNG HẦM (khi bật hầm) HOẶC CỔ MÓNG / CỔ CỘT (đúng tọa độ lệch biên & cột active)
-    if neck_h_m > 1e-4 and (show_columns or show_foundations):
+    _neck_drawn_3d = (
+        (not only_drawn)
+        or (is_column_story_drawn(info, -1) if _has_bm_3d else (is_column_story_drawn(info, 0) or _fnd_drawn_3d))
+    )
+    if neck_h_m > 1e-4 and (show_columns or show_foundations) and _neck_drawn_3d:
         _bm_lbl_3d = ("Bán hầm" if str(getattr(_bm_3d_cfg, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm") if _has_bm_3d else "Cổ móng"
         for x, xl in zip(xs, info.grid.x_labels):
             for y, yl in zip(ys, info.grid.y_labels):
@@ -166,6 +181,8 @@ def _build_scene_core(
     # 2. HỆ DẦM THÂN & ĐÀ KIỀNG (căn biên Dầm biên / Dầm giữa chuẩn SSOT)
     if show_beams:
         for s_idx, st_cfg in enumerate(info.stories):
+            if only_drawn and not is_beam_story_drawn(info, s_idx):
+                continue
             z_top = z_levels[s_idx + 1]
             slab_lvl = get_story_slab_level_name(info.stories, s_idx)
             for b_idx, bm in enumerate(st_cfg.beams):
@@ -216,7 +233,7 @@ def _build_scene_core(
         _resolved_sub_3d = resolve_substructure_beams(_sub_cfg_3d, neck_column_height_m=neck_h_m)
 
         # 2a. Hệ GIẰNG MÓNG (GM) đọc đúng tọa độ căn biên theo cột từ Tab 5 (Phần ngầm)
-        for _tb in _resolved_sub_3d.active_tie_beams:
+        for _tb in (_resolved_sub_3d.active_tie_beams if _fnd_drawn_3d else []):
             _tb_b = max(0.10, float(_tb.b_mm) / 1000.0)
             _tb_h = max(0.15, float(_tb.h_mm) / 1000.0)
             _half_b = _tb_b / 2.0
@@ -249,7 +266,7 @@ def _build_scene_core(
             )
 
         # 2b. Hệ ĐÀ KIỀNG (ĐK) đọc đúng tọa độ căn biên theo cột từ Tab 5 (Phần ngầm)
-        for _pb in _resolved_sub_3d.active_plinth_beams:
+        for _pb in (_resolved_sub_3d.active_plinth_beams if _fnd_drawn_3d else []):
             _pb_b = max(0.10, float(_pb.b_mm) / 1000.0)
             _pb_h = max(0.15, float(_pb.h_mm) / 1000.0)
             _half_b = _pb_b / 2.0
@@ -283,7 +300,8 @@ def _build_scene_core(
     # 3. BẢN SÀN NỀN TẦNG 1 (±0.00) + BẢN SÀN TẦNG 2 → TẦNG MÁI & BAN CÔNG
     if show_slabs:
         h_s1 = 0.10
-        for ix in range(len(info.grid.x_spans_m)):
+        _draw_s1 = (not only_drawn) or is_slab_story_drawn(info, -1)
+        for ix in (range(len(info.grid.x_spans_m)) if _draw_s1 else []):
             for iy in range(len(info.grid.y_spans_m)):
                 bx0, bx1 = xs[ix], xs[ix + 1]
                 by0, by1 = ys[iy], ys[iy + 1]
@@ -306,6 +324,8 @@ def _build_scene_core(
                 )
 
         for s_idx, st_cfg in enumerate(info.stories):
+            if only_drawn and not is_slab_story_drawn(info, s_idx):
+                continue
             z_top = z_levels[s_idx + 1]
             slab_lvl = get_story_slab_level_name(info.stories, s_idx)
             for ix in range(len(info.grid.x_spans_m)):
@@ -656,7 +676,7 @@ def _build_scene_core(
             )
 
     # 5. HỆ MÓNG & CỌC ÉP (đọc trực tiếp từ foundation_layout bám theo cột thực tế)
-    if show_foundations:
+    if show_foundations and _fnd_drawn_3d:
         from ui.components.foundation_plan_2d import (
             ensure_foundation_layout,
             get_effective_footing_xy_dims,

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import logging
-import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ezdxf.enums import TextEntityAlignment
@@ -36,7 +35,6 @@ from exporters.cad_standards import (
     add_text,
     create_standard_dxf_doc,
     insert_axis_bubble,
-    insert_bar_mark,
     insert_breakline,
     insert_elevation_mark,
     insert_section_cut_mark,

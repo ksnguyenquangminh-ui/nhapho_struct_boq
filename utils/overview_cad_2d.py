@@ -66,6 +66,7 @@ def plot_overview_plan_cad_2d(
     floor_key: str = "story_0",
     height: int = 600,
     dark_bg: bool = True,
+    only_drawn: bool = False,
 ) -> go.Figure:
     """
     Vẽ Mặt bằng 2D tổng hợp chuẩn AutoCAD cho từng tầng tại Tab Sơ bộ toàn nhà:
@@ -88,22 +89,25 @@ def plot_overview_plan_cad_2d(
         cfg = get_or_sync_substructure_config(info)
         resolved = resolve_substructure_beams(cfg, neck_column_height_m=neck_h, level1_z_m=0.0)
         layout = ensure_foundation_layout(info)
+        from ui.components.p1_overview_helpers import is_foundation_prelim_suggested
+
+        _fnd_ok = (not only_drawn) or is_foundation_prelim_suggested(info)
         fnds_cad, strips_cad, _ = _build_cad_foundations_from_layout(info, layout)
         return _apply_print_theme_if_light(plot_substructure_cad_tcvn(
             x_spans=grid.x_spans_m,
             y_spans=grid.y_spans_m,
             resolved=resolved,
-            foundations=fnds_cad,
+            foundations=fnds_cad if _fnd_ok else [],
             x_labels=grid.x_labels,
             y_labels=grid.y_labels,
             title=f"MẶT BẰNG PHẦN NGẦM CHUẨN AUTOCAD ({info.soil.foundation_type.upper()})",
             height=height,
-            show_foundations=True,
-            show_tie_beams=True,
-            show_plinth_beams=True,
-            show_boundary=bool(layout.get("show_boundary", True)),
-            boundary_offset_m=float(layout.get("boundary_offset_m", 0.0) or 0.0),
-            strips=strips_cad,
+            show_foundations=_fnd_ok,
+            show_tie_beams=_fnd_ok,
+            show_plinth_beams=_fnd_ok,
+            show_boundary=False,
+            boundary_offset_m=0.0,
+            strips=strips_cad if _fnd_ok else [],
         ), dark_bg=dark_bg)
 
     fig = go.Figure()
@@ -187,6 +191,10 @@ def plot_overview_plan_cad_2d(
                     showarrow=False,
                     font=dict(size=8.8, color="#D0EBFF", family="Consolas, monospace"),
                 )
+        from ui.components.p1_overview_helpers import is_column_story_drawn
+
+        if only_drawn and not is_column_story_drawn(info, 0):
+            col_px, col_py = [], []
         _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
         return _apply_print_theme_if_light(_apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height), dark_bg=dark_bg)
@@ -201,10 +209,20 @@ def plot_overview_plan_cad_2d(
     slab_lvl = get_story_slab_level_name(info.stories, s_idx)
     elev_m = sum(float(s.height_m) for s in info.stories[: s_idx + 1])
 
+    from ui.components.p1_overview_helpers import (
+        is_beam_story_drawn,
+        is_column_story_drawn,
+        is_slab_story_drawn,
+    )
+
+    _draw_slabs_here = (not only_drawn) or is_slab_story_drawn(info, s_idx)
+    _draw_beams_here = (not only_drawn) or is_beam_story_drawn(info, s_idx)
+    _draw_cols_here = (not only_drawn) or is_column_story_drawn(info, s_idx)
+
     # 3a. Ô sàn & Ban công
     s_px, s_py, bc_px, bc_py = [], [], [], []
     m_c, r_c = 0, 0
-    for ix in range(len(grid.x_spans_m)):
+    for ix in (range(len(grid.x_spans_m)) if _draw_slabs_here else []):
         for iy in range(len(grid.y_spans_m)):
             md = info.get_bay_mode(story, ix, iy)
             if md in ("Trống", "Cầu thang"):
@@ -226,7 +244,7 @@ def plot_overview_plan_cad_2d(
                 font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
                 bgcolor="rgba(11,15,20,0.72)",
             )
-    fc = float(getattr(story, "front_cantilever_m", 0.0) or 0.0)
+    fc = float(getattr(story, "front_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
     if fc > 0.01:
         bc_px.extend([xs[0], xs[-1], xs[-1], xs[0], xs[0], None])
         bc_py.extend([ys[0] - fc, ys[0] - fc, ys[0], ys[0], ys[0] - fc, None])
@@ -235,7 +253,7 @@ def plot_overview_plan_cad_2d(
             text=f"<b>BC-Trước</b> ({fc:.2f}m, h={story.front_cantilever_h_mm})",
             showarrow=False, font=dict(size=9.0, color="#A5D8FF", family="Consolas, monospace"),
         )
-    rc = float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)
+    rc = float(getattr(story, "rear_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
     if rc > 0.01:
         bc_px.extend([xs[0], xs[-1], xs[-1], xs[0], xs[0], None])
         bc_py.extend([ys[-1], ys[-1], ys[-1] + rc, ys[-1] + rc, ys[-1], None])
@@ -249,7 +267,7 @@ def plot_overview_plan_cad_2d(
 
     # 3b. Dầm đúng tọa độ lệch biên SSOT
     beam_groups: Dict[Tuple[str, str, float], Tuple[List[Optional[float]], List[Optional[float]]]] = {}
-    for bm in story.beams:
+    for bm in (story.beams if _draw_beams_here else []):
         if not bm.active:
             continue
         pl_b = resolve_beam_placement(
@@ -315,7 +333,7 @@ def plot_overview_plan_cad_2d(
     for xl in grid.x_labels:
         for yl in grid.y_labels:
             ax = make_column_axis_id(xl, yl)
-            if not info.is_column_active(ax, story_index=s_idx):
+            if (not _draw_cols_here) or (not info.is_column_active(ax, story_index=s_idx)):
                 continue
             cb, ch = info.get_column_section_mm(story, ax)
             pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True, story_index=s_idx)
@@ -353,6 +371,7 @@ def plot_overview_elevation_cad_2d(
     axis_label: Optional[str] = None,
     height: int = 600,
     dark_bg: bool = True,
+    only_drawn: bool = False,
 ) -> go.Figure:
     """
     Vẽ Mặt đứng kết cấu 2D toàn nhà chuẩn AutoCAD theo đúng 1 trục chọn:
@@ -440,6 +459,13 @@ def plot_overview_elevation_cad_2d(
     x_r_ext = s_max + max_rc + max(1.9, span_total * 0.20)
     fig.add_trace(go.Scatter(x=[x_l_ext, x_r_ext], y=[0.0, 0.0], mode="lines", line=dict(color="rgba(255,169,77,0.55)", width=1.2, dash="longdash"), hoverinfo="skip", showlegend=False))
 
+    from ui.components.p1_overview_helpers import (
+        is_column_story_drawn,
+        is_foundation_prelim_suggested,
+    )
+
+    _fnd_el_ok = (not only_drawn) or is_foundation_prelim_suggested(info)
+
     # 2. Vẽ Móng / Đài cọc bám đúng cột trên trục cắt
     f_lay = ensure_foundation_layout(info)
     fnd_px, fnd_py, pile_px, pile_py = [], [], [], []
@@ -447,7 +473,7 @@ def plot_overview_elevation_cad_2d(
     dp = max(0.20, (info.soil.pile_section_mm or 250) / 1000.0)
     sp_m = round(dp * float(f_lay.get("pile_spacing_d", 3.0) or 3.0), 3)
 
-    for it in f_lay.get("items", []):
+    for it in (f_lay.get("items", []) if _fnd_el_ok else []):
         ax = str(it.get("axis", "") or "")
         if ax not in col_axes or not bool(it.get("active", True)) or not info.is_column_active(ax):
             continue
@@ -477,14 +503,14 @@ def plot_overview_elevation_cad_2d(
     col_px, col_py, nk_px, nk_py = [], [], [], []
     t1_s = info.stories[0] if info.stories else None
     for ax in col_axes:
-        if neck_h > 1e-4 and t1_s is not None and info.is_column_active(ax, story_index=0):
+        if neck_h > 1e-4 and t1_s is not None and ((not only_drawn) or is_column_story_drawn(info, 0) or _fnd_el_ok) and info.is_column_active(ax, story_index=0):
             cb0, ch0 = info.get_column_section_mm(t1_s, ax)
             pl0 = resolve_column_placement(info, ax, cb0, ch0, use_eccentric=True, story_index=0)
             s0, s1 = (pl0["x0_m"], pl0["x1_m"]) if cut_dir == "X" else (pl0["y0_m"], pl0["y1_m"])
             nk_px.extend([s0, s1, s1, s0, s0, None])
             nk_py.extend([z_top_fnd, z_top_fnd, 0.0, 0.0, z_top_fnd, None])
         for s_idx, st_cfg in enumerate(info.stories):
-            if not info.is_column_active(ax, story_index=s_idx):
+            if (only_drawn and not is_column_story_drawn(info, s_idx)) or (not info.is_column_active(ax, story_index=s_idx)):
                 continue
             cb, ch = info.get_column_section_mm(st_cfg, ax)
             pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True, story_index=s_idx)

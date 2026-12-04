@@ -11,7 +11,13 @@ from __future__ import annotations
 
 import io
 import textwrap
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Dict,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from ezdxf.enums import TextEntityAlignment
 

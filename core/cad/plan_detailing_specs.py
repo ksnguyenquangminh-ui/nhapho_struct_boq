@@ -14,7 +14,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core.design.rebar_user_check import parse_bars_label, parse_mesh_label, parse_stirrup_label
+from core.design.rebar_user_check import parse_mesh_label, parse_stirrup_label
 from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
 from models.project_model import (
     ProjectInfo,
@@ -460,20 +460,24 @@ def build_foundation_plan_spec(
     instances: List[FoundationPlanInstanceSpec] = []
     m_seq = 1
 
+    _has_bm_fnd = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    _fnd_sidx = -1 if _has_bm_fnd else 0
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
             ax = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=_fnd_sidx):
                 continue
 
-            if t1 is not None and hasattr(info, "get_oriented_column_section_mm"):
-                cb, ch = info.get_oriented_column_section_mm(t1, ax)
+            if _has_bm_fnd and hasattr(info, "get_basement_column_section_mm"):
+                cb, ch = info.get_basement_column_section_mm(ax)
+            elif t1 is not None and hasattr(info, "get_oriented_column_section_mm"):
+                cb, ch = info.get_oriented_column_section_mm(t1, ax, story_index=0)
             elif t1 is not None:
                 cb, ch = info.get_column_section_mm(t1, ax)
             else:
                 cb, ch = int(info.preliminary.col_b_mm or 200), int(info.preliminary.col_h_mm or 250)
 
-            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True, story_index=_fnd_sidx)
             cx0_mm = round(float(pl_c["x0_m"]) * 1000.0, 1)
             cy0_mm = round(float(pl_c["y0_m"]) * 1000.0, 1)
             cx1_mm = round(float(pl_c["x1_m"]) * 1000.0, 1)

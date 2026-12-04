@@ -500,81 +500,143 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 }
                 any_draft_changed = _render_p1_body_subtabs(_sub_ctx_p1) or any_draft_changed
 
-            # --- SUB 6: SƠ BỘ TOÀN NHÀ (TẤT CẢ CÁC TẦNG) ---
+            # --- SUB 6: SƠ BỘ TOÀN NHÀ (CHỈ TỔNG HỢP CẤU KIỆN ĐÃ VẼ — CHỈ ĐỌC + NÚT QUAY VỀ ĐÚNG TAB ĐỂ SỬA) ---
             else:
-                from models.substructure_model import (
-                    get_or_sync_substructure_config,
-                    resolve_substructure_beams,
-                    sync_foundation_depth_with_neck,
+                from ui.components.p1_overview_helpers import (
+                    build_overview_beam_rows,
+                    build_overview_column_rows,
+                    build_overview_foundation_rows,
+                    build_overview_slab_rows,
+                    build_overview_stair_rows,
+                    build_overview_substructure_beam_rows,
+                    filter_drawn_prelim_elements,
+                    get_drawn_summary_status,
                 )
 
-                _neck_h_ov = sync_foundation_depth_with_neck(info)
-                _sub_cfg = get_or_sync_substructure_config(info)
-                _resolved_sub = resolve_substructure_beams(_sub_cfg, neck_column_height_m=_neck_h_ov)
-                _n_gm = len(_resolved_sub.active_tie_beams)
-                _n_dk = len(_resolved_sub.active_plinth_beams)
+                _ov_drawn = filter_drawn_prelim_elements(info, all_detailed)
+                _ov_stat = get_drawn_summary_status(info)
+                _ov_col_rows = build_overview_column_rows(info, _ov_drawn["col"], draft)
+                _ov_beam_rows = build_overview_beam_rows(info, _ov_drawn["beam"], draft)
+                _ov_slab_rows = build_overview_slab_rows(info, _ov_drawn["slab"], draft)
+                _ov_stair_rows = build_overview_stair_rows(info)
+                _ov_fnd_rows = build_overview_foundation_rows(info)
+                _ov_sub_rows, _ov_sub_meta = build_overview_substructure_beam_rows(info)
+
+                def _cb_jump_to_edit_tab(_tgt_tab: str) -> None:
+                    _w = get_workflow_state()
+                    if is_p1_subtab_unlocked(_tgt_tab):
+                        _w["active_p1_subtab"] = _tgt_tab
+                        try:
+                            from ui.components.sidebar import request_scroll_to_top as _rst
+                            _rst()
+                        except Exception:
+                            st.session_state["_need_scroll_top"] = True
+
+                if _ov_stat["missing_labels"]:
+                    st.warning(
+                        "📌 **Tab Sơ bộ toàn nhà chỉ tổng hợp các cấu kiện đã vẽ từ 5 tab trước** (không tự sinh cấu kiện):\n- "
+                        + "\n- ".join(_ov_stat["missing_labels"])
+                    )
+                else:
+                    st.success(
+                        "✅ Đã tổng hợp đầy đủ cấu kiện đã vẽ từ cả 5 tab (Cột, Dầm, Sàn, Cầu thang & Phần ngầm). "
+                        "Để sửa kích thước, nhấn nút **✏️ Thay đổi kích thước** ở bảng tương ứng."
+                    )
+
                 all_cat_opts = [
-                    f"➖ Tất cả Dầm ({len(beam_els)})",
-                    f"🟦 Tất cả Sàn ({len(slab_els)})",
-                    f"🏛️ Tất cả Cột ({len(col_els)})",
-                    f"⛏️ Tất cả Móng & GM & ĐK ({len(fnd_els)} + {_n_gm + _n_dk})",
+                    f"🏛️ Cột ({len(_ov_col_rows)})",
+                    f"➖ Dầm ({len(_ov_beam_rows)})",
+                    f"🟦 Sàn ({len(_ov_slab_rows)})",
+                    f"🪜 Cầu thang ({len(_ov_stair_rows)})",
+                    f"⛏️ Phần ngầm ({len(_ov_fnd_rows)} + {len(_ov_sub_rows)})",
                 ]
                 chosen_all_cat = render_lazy_tab_bar(all_cat_opts, key=f"nhapho_uni_allcat_{ver}")
+
+                def _render_ov_table_header(title_txt: str, btn_lbl: str, target_tab: str, btn_key: str) -> None:
+                    hc1, hc2 = st.columns([2.1, 1.15], gap="small")
+                    with hc1:
+                        st.markdown(f"**{title_txt}**")
+                    with hc2:
+                        st.button(
+                            btn_lbl,
+                            key=btn_key,
+                            width="stretch",
+                            on_click=_cb_jump_to_edit_tab,
+                            args=(target_tab,),
+                            help=f"Chuyển thẳng về Tab {target_tab.upper()} để chỉnh sửa bố trí hoặc kích thước cấu kiện.",
+                        )
+
                 if chosen_all_cat == all_cat_opts[0]:
-                    any_draft_changed = _render_prelim_category_tab("beam", beam_els, draft, ver, prev_rev, show_batch_assign=False)
-                elif chosen_all_cat == all_cat_opts[1]:
-                    any_draft_changed = _render_prelim_category_tab("slab", slab_els, draft, ver, prev_rev, show_batch_assign=False)
-                elif chosen_all_cat == all_cat_opts[2]:
-                    any_draft_changed = _render_prelim_category_tab("col", col_els, draft, ver, prev_rev, show_batch_assign=False)
-                else:
-                    any_draft_changed = _render_prelim_category_tab(
-                        "fnd",
-                        fnd_els,
-                        draft,
-                        ver,
-                        prev_rev,
-                        foundation_type=info.soil.foundation_type,
-                        show_batch_assign=False,
+                    _render_ov_table_header(
+                        f"🏛️ Bảng tổng hợp Cột đã vẽ ({len(_ov_col_rows)} cột • {len(_ov_stat['col_drawn'])}/{_ov_stat['col_total']} đợt)",
+                        "✏️ Thay đổi kích thước Cột",
+                        "col",
+                        f"ov_edit_col_{ver}",
                     )
+                    if _ov_col_rows:
+                        st.dataframe(pd.DataFrame(_ov_col_rows), width="stretch", hide_index=True)
+                    else:
+                        st.info("ℹ️ Chưa có cột nào được vẽ ở **Tab 1. Cột**. Nhấn **✏️ Thay đổi kích thước Cột** để quay về vẽ cột.")
+                elif chosen_all_cat == all_cat_opts[1]:
+                    _render_ov_table_header(
+                        f"➖ Bảng tổng hợp Dầm đã vẽ ({len(_ov_beam_rows)} đoạn • {len(_ov_stat['beam_drawn'])}/{_ov_stat['beam_total']} tầng)",
+                        "✏️ Thay đổi kích thước Dầm",
+                        "beam",
+                        f"ov_edit_beam_{ver}",
+                    )
+                    if _ov_beam_rows:
+                        st.dataframe(pd.DataFrame(_ov_beam_rows), width="stretch", hide_index=True)
+                    else:
+                        st.info("ℹ️ Chưa có dầm nào được vẽ ở **Tab 2. Dầm**. Nhấn **✏️ Thay đổi kích thước Dầm** để quay về vẽ dầm.")
+                elif chosen_all_cat == all_cat_opts[2]:
+                    _render_ov_table_header(
+                        f"🟦 Bảng tổng hợp Sàn & Ban công đã vẽ ({len(_ov_slab_rows)} ô • {len(_ov_stat['slab_drawn'])}/{_ov_stat['slab_total']} tầng)",
+                        "✏️ Thay đổi kích thước Sàn",
+                        "slab",
+                        f"ov_edit_slab_{ver}",
+                    )
+                    if _ov_slab_rows:
+                        st.dataframe(pd.DataFrame(_ov_slab_rows), width="stretch", hide_index=True)
+                    else:
+                        st.info("ℹ️ Chưa có ô sàn nào được vẽ ở **Tab 3. Sàn**. Nhấn **✏️ Thay đổi kích thước Sàn** để quay về vẽ sàn.")
+                elif chosen_all_cat == all_cat_opts[3]:
+                    _render_ov_table_header(
+                        f"🪜 Bảng tổng hợp Cầu thang & Thang máy ({len(_ov_stair_rows)} hạng mục)",
+                        "✏️ Thay đổi kích thước Cầu thang",
+                        "stair",
+                        f"ov_edit_stair_{ver}",
+                    )
+                    if _ov_stair_rows:
+                        st.dataframe(pd.DataFrame(_ov_stair_rows), width="stretch", hide_index=True)
+                    else:
+                        st.info("ℹ️ Hiện chưa bật Cầu thang bộ hoặc Thang máy ở **Tab 4. Cầu thang**.")
+                else:
+                    _render_ov_table_header(
+                        f"⛏️ Bảng tổng hợp Móng ({info.soil.foundation_type} • {len(_ov_fnd_rows)} móng)",
+                        "✏️ Thay đổi kích thước Phần ngầm",
+                        "substructure",
+                        f"ov_edit_sub_{ver}",
+                    )
+                    if _ov_fnd_rows:
+                        st.dataframe(pd.DataFrame(_ov_fnd_rows), width="stretch", hide_index=True)
+                        st.caption("🤖 Tự động đồng bộ trực tiếp sau mỗi lần nhấn **Đề xuất sơ bộ theo số tầng** hoặc **Xác nhận thay đổi móng** ở Tab 5.")
+                    else:
+                        st.info(
+                            "ℹ️ Chưa có cấu kiện Móng nào được đề xuất. Nhấn **✏️ Thay đổi kích thước Phần ngầm** "
+                            "và bấm nút **● Đề xuất sơ bộ theo số tầng** ở Tab 5."
+                        )
+
                     st.markdown("**🔩 Giằng móng (GM) & Đà kiềng (ĐK) đồng bộ từ Tab 5. Phần ngầm**")
-                    _sub_rows = []
-                    for _tb in _resolved_sub.active_tie_beams:
-                        _sub_rows.append(
-                            {
-                                "Tên": _tb.name,
-                                "Loại": "Giằng móng",
-                                "Nhịp / Trục": f"{_tb.node_start}–{_tb.node_end} (Trục {_tb.axis_line}, phương {_tb.axis_dir})",
-                                "Dài L (m)": round(float(_tb.length_m), 2),
-                                "Tiết diện (mm)": f"{int(_tb.b_mm)}×{int(_tb.h_mm)}",
-                                "Cao độ Z (m)": f"{float(_resolved_sub.z_tie_m):+.2f}",
-                            }
-                        )
-                    for _pb in _resolved_sub.active_plinth_beams:
-                        _sub_rows.append(
-                            {
-                                "Tên": _pb.name,
-                                "Loại": "Đà kiềng",
-                                "Nhịp / Trục": f"{_pb.node_start}–{_pb.node_end} (Trục {_pb.axis_line}, phương {_pb.axis_dir})",
-                                "Dài L (m)": round(float(_pb.length_m), 2),
-                                "Tiết diện (mm)": f"{int(_pb.b_mm)}×{int(_pb.h_mm)}",
-                                "Cao độ Z (m)": f"{float(_resolved_sub.z_plinth_m):+.2f}",
-                            }
-                        )
-                    if _sub_rows:
-                        st.dataframe(pd.DataFrame(_sub_rows), width="stretch", hide_index=True)
-                        _sup_cnt = len(_resolved_sub.suppressed_plinth_beams)
-                        _sup_note = (
-                            f" • Đã tự khử trùng {_sup_cnt} đoạn ĐK do H_cổ = 0."
-                            if _sup_cnt > 0
-                            else ""
-                        )
+                    if _ov_sub_rows:
+                        st.dataframe(pd.DataFrame(_ov_sub_rows), width="stretch", hide_index=True)
+                        _sup_cnt = int(_ov_sub_meta["suppressed"])
+                        _sup_note = f" • Đã tự khử trùng {_sup_cnt} đoạn ĐK do H_cổ = 0." if _sup_cnt > 0 else ""
                         st.caption(
-                            f"🤖 Tổng: **{_n_gm}** đoạn Giằng móng (Z = {_resolved_sub.z_tie_m:+.2f}m) "
-                            f"+ **{_n_dk}** đoạn Đà kiềng (Z = {_resolved_sub.z_plinth_m:+.2f}m){_sup_note} "
-                            "*(Chỉnh tiết diện GM & ĐK tại Tab **5. Phần ngầm**).*"
+                            f"🤖 Tổng: **{_ov_sub_meta['n_gm']}** đoạn Giằng móng (Z = {_ov_sub_meta['z_tie_m']:+.2f}m) "
+                            f"+ **{_ov_sub_meta['n_dk']}** đoạn Đà kiềng (Z = {_ov_sub_meta['z_plinth_m']:+.2f}m){_sup_note}"
                         )
                     else:
-                        st.caption("ℹ️ Chưa kích hoạt đoạn Giằng móng hoặc Đà kiềng nào trong Tab 5. Phần ngầm.")
+                        st.caption("ℹ️ Chưa đề xuất / kích hoạt Giằng móng hoặc Đà kiềng trong Tab 5. Phần ngầm.")
 
         # Bản đồ xem trước kích thước (draft) trên bản vẽ AutoCAD
         pv_beam_dims: Dict[str, Tuple[int, int]] = {}
@@ -664,6 +726,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             iframe_height=670,
                             show_xray=False,
                             floating_info=True,
+                            only_drawn=True,
                         )
                 elif ov_view_mode == "📐 Mặt bằng 2D (AutoCAD)":
                     fl_opts = [
@@ -686,7 +749,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         key=f"p1_ov_2d_plan_dark_{ver}",
                         help="Chuyển nhanh giữa nền đen Model Space AutoCAD (tương phản cao) và nền trắng phục vụ in hồ sơ.",
                     )
-                    fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d)
+                    fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d, only_drawn=True)
                     st.plotly_chart(
                         fig_ov_plan,
                         width="stretch",
@@ -718,7 +781,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         key=f"p1_ov_2d_elev_dark_{ver}",
                         help="Chuyển nhanh giữa nền đen Model Space AutoCAD và nền trắng in ấn cho Mặt đứng 2D.",
                     )
-                    fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el)
+                    fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el, only_drawn=True)
                     st.plotly_chart(
                         fig_ov_elev,
                         width="stretch",
@@ -885,13 +948,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         _c_lbl, _n_lbl, _p_lbl = _sub_confirm_meta[active_sub_id]
 
         def _on_subtab_confirmed() -> None:
-            # Đảm bảo trạng thái vẽ của tab hiện tại được xác nhận đồng bộ
-            if active_sub_id == "col":
-                info.set_column_draw_confirmed(col_sel_idx, True)
-            elif active_sub_id == "beam":
-                info.beam_draw_confirmed[str(sel_s_idx)] = True
-            elif active_sub_id == "slab":
-                info.slab_draw_confirmed[str(sel_s_idx)] = True
+            # Không tự động ép draw_confirmed=True nếu người dùng chưa bấm vẽ cấu kiện trong tab
             info.ensure_story_layouts(force_reset=False)
             _invalidate_prelim_cache()
             st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
