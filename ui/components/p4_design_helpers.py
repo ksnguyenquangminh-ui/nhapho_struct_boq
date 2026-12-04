@@ -131,6 +131,14 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
                 else:
                     edge = "4_ngam"
 
+                # Đồng bộ điều kiện biên thực tế theo số cạnh dầm đỡ hợp lệ (tự chuyển Sàn công-xôn khi chỉ có 1 cạnh đỡ)
+                from core.geometry.topology_validator import validate_story_topology as _val_st_topo
+
+                _sr_topo = _val_st_topo(info, s_idx)
+                _sl_topo = _sr_topo.slab_roles.get(f"{ix}-{iy}")
+                if _sl_topo is not None and _sl_topo.edge_condition_override:
+                    edge = _sl_topo.edge_condition_override
+
                 # Khi ô sàn có lỗ mở cầu thang bán phần: hạ 1 bậc liên kết biên (do có cạnh tự do mép lỗ)
                 if sw_geom["sw_rect"] is not None:
                     if edge == "4_ngam":

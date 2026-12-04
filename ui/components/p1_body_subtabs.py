@@ -232,6 +232,16 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             st.session_state.prelim_reset_rev += 1
             st.rerun()
 
+        from core.geometry.topology_validator import validate_story_topology
+
+        _topo_bm = validate_story_topology(info, sel_s_idx)
+        for _te in _topo_bm.errors:
+            if "Dầm" in _te:
+                st.error(_te)
+        for _tw in _topo_bm.warnings:
+            if "Dầm" in _tw:
+                st.warning(_tw)
+
         with st.expander("📝 Thuyết minh Căn biên Dầm & Sơ bộ Dầm vượt nhịp (TCVN 5574:2018)", expanded=False):
             from utils.calc_notes import build_beam_span_and_cantilever_memo
 
@@ -533,6 +543,16 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     st.rerun()
             if _ops_list:
                 st.caption("Danh sách lỗ mở tầng này: " + ", ".join(f"{o.get('name','GT')} ô {o.get('bay_key')} ({o.get('width_m')}×{o.get('length_m')}m)" for o in _ops_list))
+
+        from core.geometry.topology_validator import validate_story_topology
+
+        _topo_sl = validate_story_topology(info, sel_s_idx)
+        for _te in _topo_sl.errors:
+            if "sàn" in _te.lower():
+                st.error(_te)
+        for _tw in _topo_sl.warnings:
+            if "sàn" in _tw.lower():
+                st.warning(_tw)
 
         st.divider()
         slab_is_drawn = bool(info.slab_draw_confirmed.get(str(sel_s_idx), False))

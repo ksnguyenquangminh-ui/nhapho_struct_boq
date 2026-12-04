@@ -342,9 +342,26 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         designed_beams.append(d_bm)
     apply_continuous_beam_design_rules(info, designed_beams)
     from core.design.tcvn_sls_crack_checks import check_beam_sls_tcvn5574
+    from core.geometry.topology_validator import validate_story_topology as _val_bm_topo
+
+    _topo_by_st_name = {st_it.name: _val_bm_topo(info, si_it) for si_it, st_it in enumerate(info.stories)}
     for _dbm in designed_beams:
-        _sp_b = float(_dbm.get("span_m", 0.0) or 0.0)
-        if _sp_b >= 5.5:
+        _st_t = _topo_by_st_name.get(str(_dbm.get("story_name", "")))
+        _raw_bid = str(_dbm.get("beam_id", ""))
+        _base_bid = _raw_bid.split("-T")[0] if "-T" in _raw_bid else _raw_bid
+        _b_tinfo = _st_t.beam_roles.get(_base_bid) if _st_t is not None else None
+        if _b_tinfo is not None:
+            _dbm["topology_role"] = _b_tinfo.role
+            _dbm["is_cantilever"] = bool(_b_tinfo.is_cantilever)
+            _dbm["effective_span_m"] = float(_b_tinfo.effective_span_m)
+            if _b_tinfo.is_cantilever and isinstance(_dbm.get("top_left"), dict):
+                _old_tn = str(_dbm["top_left"].get("note", "") or "")
+                _cs_note = f"Dầm công-xôn (L_cs={_b_tinfo.effective_span_m:.2f}m): thép lớp trên chạy suốt neo ngược ≥ 1.5L_cs"
+                if _cs_note not in _old_tn:
+                    _dbm["top_left"]["note"] = f"{_old_tn}; {_cs_note}".strip("; ")
+        _sp_b = max(float(_dbm.get("span_m", 0.0) or 0.0), float(_dbm.get("effective_span_m", 0.0) or 0.0))
+        _check_sls_cond = (_sp_b >= 5.5) or (bool(_dbm.get("is_cantilever", False)) and _sp_b >= 1.5)
+        if _check_sls_cond:
             _sls_b = check_beam_sls_tcvn5574(
                 _dbm,
                 concrete_grade=info.materials.concrete_grade,

@@ -925,6 +925,20 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             if st_str.startswith("⚠️"):
                 warn_ids.append(el.element_id)
 
+        from core.geometry.topology_validator import validate_project_topology
+
+        _proj_topo = validate_project_topology(info)
+        if _proj_topo.has_errors:
+            st.error(
+                f"🚨 **Phát hiện {len(_proj_topo.errors)} lỗi liên kết kết cấu (dầm/sàn/cột lơ lửng hoặc công-xôn vượt giới hạn):**\n"
+                + "\n".join(f"- {e}" for e in _proj_topo.errors[:6])
+            )
+        elif _proj_topo.warnings:
+            st.info(
+                f"ℹ️ **Ghi nhận {len(_proj_topo.warnings)} lưu ý cấu tạo công-xôn / vượt nhịp:**\n"
+                + "\n".join(f"- {w}" for w in _proj_topo.warnings[:4])
+            )
+
         if warn_ids:
             preview_warns = ", ".join(warn_ids[:10])
             suffix = f" và {len(warn_ids) - 10} cấu kiện khác" if len(warn_ids) > 10 else ""
