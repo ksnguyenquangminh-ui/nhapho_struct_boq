@@ -64,6 +64,8 @@ def _rollup_columns_and_build_report(
         for ix, xl in enumerate(x_labels):
             for iy, yl in enumerate(y_labels):
                 ax = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
                 d = c_del[ax]
                 cb, ch = info.get_column_section_mm(story, ax)
 
@@ -150,9 +152,18 @@ def _rollup_columns_and_build_report(
     tot_neck_dk_std = 0.0
     tot_neck_dk_des = 0.0
 
+    _act_axes_ru = [
+        make_column_axis_id(xl_a, yl_a)
+        for xl_a in x_labels
+        for yl_a in y_labels
+        if (not hasattr(info, "is_column_active") or info.is_column_active(make_column_axis_id(xl_a, yl_a)))
+    ]
+    _fallback_ax_ru = _act_axes_ru[0] if _act_axes_ru else make_column_axis_id(x_labels[0], y_labels[0])
+
     for xl in x_labels:
         for yl in y_labels:
             ax = make_column_axis_id(xl, yl)
+            dst_ax = ax if (not hasattr(info, "is_column_active") or info.is_column_active(ax)) else _fallback_ax_ru
             sw_s = float(sub_loads["neck_sw_std"].get(ax, 0.0))
             sw_d = float(sub_loads["neck_sw_des"].get(ax, 0.0))
             w1_s = float(sub_loads["t1_wall_std"].get(ax, 0.0))
@@ -165,16 +176,16 @@ def _rollup_columns_and_build_report(
             ax_dead_s = sw_s + w1_s + s1g_s
             ax_dead_d = sw_d + w1_d + s1g_d
             if ax_dead_s > 1e-9 or ax_dead_d > 1e-9:
-                neck_dead_std_by_axis[ax] = round(ax_dead_s, 4)
-                neck_dead_des_by_axis[ax] = round(ax_dead_d, 4)
+                neck_dead_std_by_axis[dst_ax] = round(neck_dead_std_by_axis.get(dst_ax, 0.0) + ax_dead_s, 4)
+                neck_dead_des_by_axis[dst_ax] = round(neck_dead_des_by_axis.get(dst_ax, 0.0) + ax_dead_d, 4)
             tot_neck_dk_std += ax_dead_s + s1q_s
             tot_neck_dk_des += ax_dead_d + s1q_d
 
-            if ax in base_eff_col:
-                base_eff_col[ax]["dead_std"] += ax_dead_s
-                base_eff_col[ax]["dead_des"] += ax_dead_d
-                base_eff_col[ax]["live_std"] += s1q_s
-                base_eff_col[ax]["live_des"] += s1q_d
+            if dst_ax in base_eff_col:
+                base_eff_col[dst_ax]["dead_std"] += ax_dead_s
+                base_eff_col[dst_ax]["dead_des"] += ax_dead_d
+                base_eff_col[dst_ax]["live_std"] += s1q_s
+                base_eff_col[dst_ax]["live_des"] += s1q_d
 
             if sw_s > 1e-9 or sw_d > 1e-9:
                 _add_flow(flow_std, "BT cổ móng, GM & đà kiềng", axis_pos_type[ax], sw_s)
@@ -207,6 +218,8 @@ def _rollup_columns_and_build_report(
     for ix, xl in enumerate(x_labels):
         for iy, yl in enumerate(y_labels):
             ax = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                continue
             b_eff = base_eff_col.get(
                 ax,
                 {"dead_std": 0.0, "dead_des": 0.0, "live_std": 0.0, "live_des": 0.0, "red_std": 0.0, "red_des": 0.0},

@@ -167,6 +167,8 @@ def solve_frame_2d(
     F_global = np.zeros(n_dof, dtype=float)
 
     for nid, (fx, fy, mz) in nodal_loads.items():
+        if nid not in node_map:
+            continue
         idx = node_map[nid]
         F_global[3 * idx + 0] += fx
         F_global[3 * idx + 1] += fy

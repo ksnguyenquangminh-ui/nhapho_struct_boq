@@ -121,11 +121,24 @@ def _draw_ground_tie_beam_plan_dxf(msp, ox: float, oy: float, info: ProjectInfo,
             msp.add_line((x - hw, oy), (x - hw, max_y), dxfattribs={"layer": "TIE_BEAM"})
             msp.add_line((x + hw, oy), (x + hw, max_y), dxfattribs={"layer": "TIE_BEAM"})
 
+    from core.geometry.layout_resolver import resolve_column_placement
+
     t1 = info.stories[0] if info.stories else None
     for x, xl in zip(x_coords, info.grid.x_labels):
         for y, yl in zip(y_coords, info.grid.y_labels):
-            cb, ch = info.get_column_section_mm(t1, make_column_axis_id(xl, yl)) if t1 else (200, 300)
-            _add_rect(msp, x - ch / 2.0, y - cb / 2.0, x + ch / 2.0, y + cb / 2.0, "REBAR")
+            ax = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                continue
+            cb, ch = info.get_column_section_mm(t1, ax) if t1 else (200, 300)
+            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+            _add_rect(
+                msp,
+                ox + round(pl_c["x0_m"] * 1000.0, 1),
+                oy + round(pl_c["y0_m"] * 1000.0, 1),
+                ox + round(pl_c["x1_m"] * 1000.0, 1),
+                oy + round(pl_c["y1_m"] * 1000.0, 1),
+                "REBAR",
+            )
 
     for i in range(len(info.grid.x_spans_m)):
         _add_dim_h(msp, x_coords[i], x_coords[i + 1], oy - 550.0, oy - 120.0, tick=65.0, txt_h=120.0)
@@ -370,25 +383,38 @@ def _draw_story_framing_plan_dxf(
         msp.add_circle((ox - ext - 220.0, y), 220.0, dxfattribs={"layer": "GRID"})
         _add_label(msp, lbl, ox - ext - 220.0, y, height=180.0, layer="TITLE")
 
-    # Dầm theo đúng danh sách active của tầng (cả dầm lưới & dầm phụ DP)
+    # Dầm theo đúng danh sách active của tầng & căn biên SSOT (cả dầm lưới & dầm phụ DP)
+    from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
+
     if story is not None:
         for bm in story.beams:
             if not bm.active:
                 continue
-            x1 = ox + float(bm.x1_m) * 1000.0
-            y1 = oy + float(bm.y1_m) * 1000.0
-            x2 = ox + float(bm.x2_m) * 1000.0
-            y2 = oy + float(bm.y2_m) * 1000.0
+            pl_b = resolve_beam_placement(
+                info,
+                float(bm.x1_m),
+                float(bm.y1_m),
+                float(bm.x2_m),
+                float(bm.y2_m),
+                b_mm=int(bm.b_mm or 200),
+                position_role=str(getattr(bm, "position_role", "") or ""),
+                is_secondary=bool(bm.is_secondary),
+            )
+            x1 = ox + round(pl_b["x1_m"] * 1000.0, 1)
+            y1 = oy + round(pl_b["y1_m"] * 1000.0, 1)
+            x2 = ox + round(pl_b["x2_m"] * 1000.0, 1)
+            y2 = oy + round(pl_b["y2_m"] * 1000.0, 1)
+            bx0, by0, bx1, by1 = [round(v * 1000.0, 1) for v in pl_b["bbox_2d"]]
             hw = max(75.0, float(bm.b_mm or 200) / 2.0)
             lay = "SEC_BEAM" if bm.is_secondary else "CONCRETE"
-            if abs(y2 - y1) <= abs(x2 - x1):
-                msp.add_line((x1, y1 - hw), (x2, y2 - hw), dxfattribs={"layer": lay})
-                msp.add_line((x1, y1 + hw), (x2, y2 + hw), dxfattribs={"layer": lay})
-                _add_label(msp, f"{bm.label} ({bm.b_mm}x{bm.h_mm})", 0.5 * (x1 + x2), 0.5 * (y1 + y2) + hw + 170.0, height=95.0, layer=lay)
+            if pl_b["orientation"] == "X":
+                msp.add_line((ox + bx0, oy + by0), (ox + bx1, oy + by0), dxfattribs={"layer": lay})
+                msp.add_line((ox + bx0, oy + by1), (ox + bx1, oy + by1), dxfattribs={"layer": lay})
+                _add_label(msp, f"{bm.label} ({bm.b_mm}x{bm.h_mm})", 0.5 * (x1 + x2), oy + by1 + 170.0, height=95.0, layer=lay)
             else:
-                msp.add_line((x1 - hw, y1), (x2 - hw, y2), dxfattribs={"layer": lay})
-                msp.add_line((x1 + hw, y1), (x2 + hw, y2), dxfattribs={"layer": lay})
-                _add_label(msp, f"{bm.label} ({bm.b_mm}x{bm.h_mm})", 0.5 * (x1 + x2) - hw - 170.0, 0.5 * (y1 + y2), height=95.0, layer=lay, rotation=90.0)
+                msp.add_line((ox + bx0, oy + by0), (ox + bx0, oy + by1), dxfattribs={"layer": lay})
+                msp.add_line((ox + bx1, oy + by0), (ox + bx1, oy + by1), dxfattribs={"layer": lay})
+                _add_label(msp, f"{bm.label} ({bm.b_mm}x{bm.h_mm})", ox + bx0 - 170.0, 0.5 * (y1 + y2), height=95.0, layer=lay, rotation=90.0)
 
         if fc_mm > 10.0:
             _add_rect(msp, ox, oy - fc_mm, max_x, oy, "CONCRETE")
@@ -425,9 +451,16 @@ def _draw_story_framing_plan_dxf(
         for x, xl in zip(x_coords, info.grid.x_labels):
             for y, yl in zip(y_coords, info.grid.y_labels):
                 ax = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
                 cb, ch = info.get_column_section_mm(story, ax)
-                _add_rect(msp, x - ch / 2.0, y - cb / 2.0, x + ch / 2.0, y + cb / 2.0, "REBAR")
-                _add_label(msp, f"C{ax}({cb}x{ch})", x + ch / 2.0 + 180.0, y - cb / 2.0 - 110.0, height=75.0, layer="TEXT")
+                pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+                cx0 = ox + round(pl_c["x0_m"] * 1000.0, 1)
+                cy0 = oy + round(pl_c["y0_m"] * 1000.0, 1)
+                cx1 = ox + round(pl_c["x1_m"] * 1000.0, 1)
+                cy1 = oy + round(pl_c["y1_m"] * 1000.0, 1)
+                _add_rect(msp, cx0, cy0, cx1, cy1, "REBAR")
+                _add_label(msp, f"C{ax}({cb}x{ch})", cx1 + 180.0, cy0 - 110.0, height=75.0, layer="TEXT")
 
     for i in range(len(info.grid.x_spans_m)):
         _add_dim_h(msp, x_coords[i], x_coords[i + 1], y_min_s - 550.0, y_min_s - 120.0, tick=65.0, txt_h=115.0)

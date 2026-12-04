@@ -264,14 +264,42 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
         msp.add_circle((-ext - bubble_r, y), bubble_r, dxfattribs={"layer": "GRID"})
         _add_label(msp, lbl, -ext - bubble_r, y, height=220.0, layer="TITLE")
 
-    # 2. Vẽ dầm lưới 2 nét (b = 200mm) nối trục
-    bw_half = max(80.0, float(info.preliminary.main_beam_b_mm or 200) / 2.0)
-    for y in y_coords:
-        msp.add_line((0.0, y - bw_half), (max_x, y - bw_half), dxfattribs={"layer": "CONCRETE"})
-        msp.add_line((0.0, y + bw_half), (max_x, y + bw_half), dxfattribs={"layer": "CONCRETE"})
-    for x in x_coords:
-        msp.add_line((x - bw_half, 0.0), (x - bw_half, max_y), dxfattribs={"layer": "CONCRETE"})
-        msp.add_line((x + bw_half, 0.0), (x + bw_half, max_y), dxfattribs={"layer": "CONCRETE"})
+    # 2. Vẽ dầm lưới 2 nét đúng tọa độ căn biên SSOT (Dầm biên ép phẳng mép ngoài / Dầm giữa tâm trục)
+    from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
+
+    t1_story_b = info.stories[0] if info.stories else None
+    ref_grid_beams = [b for b in (t1_story_b.beams if t1_story_b else []) if b.active and not b.is_secondary]
+    if ref_grid_beams:
+        for bm in ref_grid_beams:
+            pl_b = resolve_beam_placement(
+                info,
+                float(bm.x1_m),
+                float(bm.y1_m),
+                float(bm.x2_m),
+                float(bm.y2_m),
+                b_mm=int(bm.b_mm or 200),
+                position_role=str(getattr(bm, "position_role", "") or ""),
+                is_secondary=False,
+            )
+            bx0, by0, bx1, by1 = [round(v * 1000.0, 1) for v in pl_b["bbox_2d"]]
+            if pl_b["orientation"] == "X":
+                msp.add_line((bx0, by0), (bx1, by0), dxfattribs={"layer": "CONCRETE"})
+                msp.add_line((bx0, by1), (bx1, by1), dxfattribs={"layer": "CONCRETE"})
+            else:
+                msp.add_line((bx0, by0), (bx0, by1), dxfattribs={"layer": "CONCRETE"})
+                msp.add_line((bx1, by0), (bx1, by1), dxfattribs={"layer": "CONCRETE"})
+    else:
+        bw_mm = max(160, int(info.preliminary.main_beam_b_mm or 200))
+        for y_m in info.grid.y_coords_m:
+            pl_b = resolve_beam_placement(info, 0.0, float(y_m), float(info.grid.total_width_m), float(y_m), b_mm=bw_mm)
+            bx0, by0, bx1, by1 = [round(v * 1000.0, 1) for v in pl_b["bbox_2d"]]
+            msp.add_line((bx0, by0), (bx1, by0), dxfattribs={"layer": "CONCRETE"})
+            msp.add_line((bx0, by1), (bx1, by1), dxfattribs={"layer": "CONCRETE"})
+        for x_m in info.grid.x_coords_m:
+            pl_b = resolve_beam_placement(info, float(x_m), 0.0, float(x_m), float(info.grid.total_length_m), b_mm=bw_mm)
+            bx0, by0, bx1, by1 = [round(v * 1000.0, 1) for v in pl_b["bbox_2d"]]
+            msp.add_line((bx0, by0), (bx0, by1), dxfattribs={"layer": "CONCRETE"})
+            msp.add_line((bx1, by0), (bx1, by1), dxfattribs={"layer": "CONCRETE"})
 
     # 3. Ban công mặt tiền / mặt hậu
     if max_fc_mm > 10.0:
@@ -339,16 +367,26 @@ def _draw_grid_plan(msp, info: ProjectInfo, col_b_mm: int, col_h_mm: int) -> Tup
             if _is_ev_wall:
                 _add_label(msp, f"LOI VACH BTCT D={int(_ev_wt)}MM", 0.5 * (ex0 + ex1), ey0 - _ev_wt - 140.0, height=95.0, layer="CONCRETE")
 
-    # 6. Cột tại các nút giao trục
+    # 6. Cột tại các giao trục hoạt động (đúng tọa độ lệch biên SSOT)
     t1_story = info.stories[0] if info.stories else None
     for x, xl in zip(x_coords, info.grid.x_labels):
         for y, yl in zip(y_coords, info.grid.y_labels):
+            ax = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                continue
             if t1_story is not None and t1_story.column_sections:
-                ax = make_column_axis_id(xl, yl)
                 cb, ch = info.get_column_section_mm(t1_story, ax)
             else:
                 cb, ch = col_b_mm, col_h_mm
-            _add_rect(msp, x - ch / 2.0, y - cb / 2.0, x + ch / 2.0, y + cb / 2.0, "REBAR")
+            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+            _add_rect(
+                msp,
+                round(pl_c["x0_m"] * 1000.0, 1),
+                round(pl_c["y0_m"] * 1000.0, 1),
+                round(pl_c["x1_m"] * 1000.0, 1),
+                round(pl_c["y1_m"] * 1000.0, 1),
+                "REBAR",
+            )
 
     # 7. Chuỗi đường kích thước CAD 2 lớp (từng nhịp + tổng)
     y_dim1 = y_min_struct - 750.0

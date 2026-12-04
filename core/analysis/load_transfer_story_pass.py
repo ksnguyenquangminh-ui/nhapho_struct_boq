@@ -1052,10 +1052,12 @@ def _run_story_load_transfer_pass(
                 )
             )
 
-        # Trọng lượng bản thân Cột tầng s_idx
+        # Trọng lượng bản thân Cột tầng s_idx (chỉ tính các cột đang bật active)
         for ix, xl in enumerate(x_labels):
             for iy, yl in enumerate(y_labels):
                 ax = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
                 cb, ch = info.get_column_section_mm(story, ax)
                 c_std = (cb / 1000.0) * (ch / 1000.0) * 25.0 * story.height_m
                 c_des = c_std * 1.1 * gamma_n
@@ -1065,6 +1067,46 @@ def _run_story_load_transfer_pass(
                 src_des["BT bản thân cột"] += c_des
                 _add_flow(flow_std, "BT bản thân cột", axis_pos_type[ax], c_std)
                 _add_flow(flow_des, "BT bản thân cột", axis_pos_type[ax], c_des)
+
+        # Điều hướng tải trọng đặt tại các giao trục đã bỏ cột sang cột hoạt động gần nhất (bảo toàn 100% lực)
+        if hasattr(info, "is_column_active"):
+            active_axes_coords = [
+                (make_column_axis_id(x_labels[ix], y_labels[iy]), float(x_coords[ix]), float(y_coords[iy]))
+                for ix in range(nx_axes)
+                for iy in range(ny_axes)
+                if info.is_column_active(make_column_axis_id(x_labels[ix], y_labels[iy]))
+            ]
+            if active_axes_coords and len(active_axes_coords) < nx_axes * ny_axes:
+                for ix in range(nx_axes):
+                    for iy in range(ny_axes):
+                        ax = make_column_axis_id(x_labels[ix], y_labels[iy])
+                        if info.is_column_active(ax):
+                            continue
+                        d_in = col_delta[ax]
+                        if (
+                            d_in["beam_dead_std"] <= 1e-9
+                            and d_in["beam_live_std"] <= 1e-9
+                            and d_in["trib_area"] <= 1e-9
+                        ):
+                            continue
+                        x0_i, y0_i = float(x_coords[ix]), float(y_coords[iy])
+                        # Ưu tiên cột hoạt động trên cùng trục X hoặc Y gần nhất; nếu không có lấy 2 cột gần nhất
+                        same_line = [
+                            (a_k, max(0.2, ((xa - x0_i) ** 2 + (ya - y0_i) ** 2) ** 0.5))
+                            for a_k, xa, ya in active_axes_coords
+                            if abs(xa - x0_i) < 1e-4 or abs(ya - y0_i) < 1e-4
+                        ]
+                        cands = sorted(same_line, key=lambda t: t[1])[:4] if same_line else sorted(
+                            [(a_k, max(0.2, ((xa - x0_i) ** 2 + (ya - y0_i) ** 2) ** 0.5)) for a_k, xa, ya in active_axes_coords],
+                            key=lambda t: t[1],
+                        )[:2]
+                        inv_sum = sum(1.0 / dist for _, dist in cands)
+                        for a_dst, dist in cands:
+                            w_share = (1.0 / dist) / max(inv_sum, 1e-9)
+                            for fld in ("trib_area", "beam_dead_std", "beam_dead_des", "beam_live_std", "beam_live_des"):
+                                col_delta[a_dst][fld] += d_in[fld] * w_share
+                        for fld in ("trib_area", "beam_dead_std", "beam_dead_des", "beam_live_std", "beam_live_des"):
+                            d_in[fld] = 0.0
 
         story_col_delta.append(col_delta)
 

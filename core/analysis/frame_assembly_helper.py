@@ -104,6 +104,8 @@ def _assemble_frame_members_and_loads(
                 n_g = node_grid[(0, c_idx)]
                 xl, yl = _col_xy_labels(c_idx)
                 col_axis_lbl = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl):
+                    continue
                 cm_id = f"CH-{col_axis_lbl}" if _has_bm_fa else f"CM-{col_axis_lbl}"
                 col_meta[cm_id] = col_axis_lbl
 
@@ -202,9 +204,14 @@ def _assemble_frame_members_and_loads(
             _inplane_live_std: Dict[str, float] = {}
             _inplane_live_des: Dict[str, float] = {}
 
-            for b_idx in range(len(spans)):
-                _xl_l, _yl_l = _col_xy_labels(b_idx)
-                _xl_r, _yl_r = _col_xy_labels(b_idx + 1)
+            _act_cidxs_dk = [
+                ci for ci in range(len(x_coords))
+                if (not hasattr(info, "is_column_active") or info.is_column_active(make_column_axis_id(*_col_xy_labels(ci))))
+            ]
+            for _dk_i in range(len(_act_cidxs_dk) - 1):
+                _ci_l, _ci_r = _act_cidxs_dk[_dk_i], _act_cidxs_dk[_dk_i + 1]
+                _xl_l, _yl_l = _col_xy_labels(_ci_l)
+                _xl_r, _yl_r = _col_xy_labels(_ci_r)
                 _ax_l = make_column_axis_id(_xl_l, _yl_l)
                 _ax_r = make_column_axis_id(_xl_r, _yl_r)
                 _edge_k = tuple(sorted((_ax_l, _ax_r)))
@@ -213,13 +220,14 @@ def _assemble_frame_members_and_loads(
                     continue
                 _kind_tag, _seg_obj = _hit
 
-                n_l = node_grid[(0, b_idx)]
-                n_r = node_grid[(0, b_idx + 1)]
-                dk_base = f"{_kind_tag}-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
+                n_l = node_grid[(0, _ci_l)]
+                n_r = node_grid[(0, _ci_r)]
+                b_idx = _dk_i
+                dk_base = f"{_kind_tag}-{frame_axis_label}({axis_labels[_ci_l]}-{axis_labels[_ci_r]})"
                 dk_id = dk_base
                 _seg_b = int(_seg_obj.b_mm)
                 _seg_h = int(_seg_obj.h_mm)
-                _seg_len = float(spans[b_idx])
+                _seg_len = abs(float(x_coords[_ci_r]) - float(x_coords[_ci_l]))
 
                 _seg_sw_std = (_seg_b / 1000.0) * (_seg_h / 1000.0) * 25.0
                 _seg_sw_des = _seg_sw_std * 1.1
@@ -322,6 +330,8 @@ def _assemble_frame_members_and_loads(
                 n_g = node_grid[(0, c_idx)]
                 xl, yl = _col_xy_labels(c_idx)
                 col_axis_lbl = make_column_axis_id(xl, yl)
+                if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl):
+                    continue
                 cb_c, ch_c = col_canon_sec[f"CH-{col_axis_lbl}" if _has_bm_fa else f"CM-{col_axis_lbl}"]
                 cm_self_std = (cb_c / 1000.0) * (ch_c / 1000.0) * 25.0 * neck_h_m
                 perp_dk_std = dk_sw_std * trib_width_m
@@ -398,6 +408,8 @@ def _assemble_frame_members_and_loads(
             n_top = node_grid[(top_level, c_idx)]
             xl, yl = _col_xy_labels(c_idx)
             col_axis_lbl = make_column_axis_id(xl, yl)
+            if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl):
+                continue
             col_id = make_column_full_id(xl, yl, s_idx)
             col_meta[col_id] = col_axis_lbl
 

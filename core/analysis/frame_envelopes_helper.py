@@ -145,8 +145,10 @@ def _solve_frame_and_build_bundle(
         _k_wall_tot = 0.65 * (_g_kN_m2 * _tw_m * (2.0 * _wall_len_dir)) / (1.2 * _ch_m) * (0.55 + 0.45 * _bur_ratio)
         _k_wall_frame = _k_wall_tot * max(wind_share_ratio, 0.15)
         _k_per_n0 = _k_wall_frame / max(len(x_coords), 1)
-        for ci0 in range(len(x_coords)):
-            nid0 = node_grid[(0, ci0)]
+        _used_nids_pre = {m.node_i for m in members} | {m.node_j for m in members}
+        _act_n0 = [node_grid[(0, ci0)] for ci0 in range(len(x_coords)) if node_grid[(0, ci0)] in _used_nids_pre]
+        _k_per_n0 = _k_wall_frame / max(len(_act_n0), 1)
+        for nid0 in _act_n0:
             nodal_springs_2d[nid0] = (_k_per_n0, 0.0, 0.0)
 
     # Bổ sung độ cứng ngang lõi vách thang máy BTCT (vach_btct) trong khung 2D (thanh vách ảo chia theo tỷ lệ khung)
@@ -157,8 +159,18 @@ def _solve_frame_and_build_bundle(
         and str(getattr(_ev_2d, "shaft_type", "khung_btct")) == "vach_btct"
         and len(info.stories) >= 1
     )
-    _solve_nodes = list(nodes)
+    _used_nids_2d = {m.node_i for m in members} | {m.node_j for m in members}
+    _solve_nodes = [n for n in nodes if n.id in _used_nids_2d]
     _solve_members = list(members)
+    # Bảo vệ chống ma trận suy biến nếu toàn bộ cột trên trục khung này bị bỏ tích nhưng vẫn có dầm
+    if _solve_nodes and not any(any(n.restraints) for n in _solve_nodes):
+        _min_y_s = min(n.y_m for n in _solve_nodes)
+        _low_ns = sorted([n for n in _solve_nodes if abs(n.y_m - _min_y_s) < 1e-3], key=lambda n: n.x_m)
+        if _low_ns:
+            _low_ns[0].restraints = (True, True, False)
+            if len(_low_ns) >= 2:
+                _low_ns[-1].restraints = (False, True, False)
+    _solve_nid_set = {n.id for n in _solve_nodes}
     if _has_ev_wall_2d:
         _ev_w = max(1.1, float(getattr(_ev_2d, "shaft_w_m", 1.6) or 1.6))
         _ev_l = max(1.1, float(getattr(_ev_2d, "shaft_l_m", 1.6) or 1.6))
@@ -273,7 +285,11 @@ def _solve_frame_and_build_bundle(
             nodal_springs=_springs_cracked_2d,
         )
         def _avg_eq_ux_mm(lvl_idx: int) -> float:
-            vals = [sol_eq_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+            vals = [
+                sol_eq_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0
+                for ci in range(len(x_coords))
+                if node_grid[(lvl_idx, ci)] in sol_eq_drift.displacements
+            ]
             return sum(vals) / max(len(vals), 1)
         eq_el_drifts = [abs(_avg_eq_ux_mm(si + 1) - _avg_eq_ux_mm(si)) for si in range(len(info.stories))]
         _eq_cfg = getattr(info, "seismic", None)
@@ -322,7 +338,7 @@ def _solve_frame_and_build_bundle(
 
         comb_udls = {m.id: round(f_tt * src_u_tt[m.id] + f_ht * src_u_ht[m.id], 4) for m in members}
         comb_nodal: Dict[int, Tuple[float, float, float]] = {}
-        for n in nodes:
+        for n in _solve_nodes:
             fx = (
                 f_tt * src_n_tt[n.id][0]
                 + f_ht * src_n_ht[n.id][0]
@@ -417,7 +433,7 @@ def _solve_frame_and_build_bundle(
 
         p_nodal: Dict[int, Tuple[float, float, float]] = {}
         p_ht_only_nodal: Dict[int, Tuple[float, float, float]] = {}
-        for n in nodes:
+        for n in _solve_nodes:
             if n.id in node_story_col:
                 si, ci = node_story_col[n.id]
                 if is_pure_story:
@@ -506,7 +522,7 @@ def _solve_frame_and_build_bundle(
             nodal_TT_std[n.id][1] + nodal_HT_std[n.id][1],
             nodal_TT_std[n.id][2] + nodal_HT_std[n.id][2],
         )
-        for n in nodes
+        for n in _solve_nodes
     }
     sls_pts = {
         m.id: _merge_member_point_loads(pt_TT_std.get(m.id, []), 1.0, pt_HT_std.get(m.id, []), 1.0)
@@ -516,8 +532,8 @@ def _solve_frame_and_build_bundle(
     sol_sls_grav = solve_frame_2d(_solve_nodes, _solve_members, sls_nodal, sls_udls, "SLS-1", member_point_loads=sls_pts, nodal_springs=nodal_springs_2d or None)
 
     # Kiểm tra chuyển vị đỉnh do gió tiêu chuẩn (SLS) có chiết giảm độ cứng sau nứt (0.5*Ib dầm, 0.7*Ic cột)
-    wind_sls_nodal_l: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
-    wind_sls_nodal_r: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in nodes}
+    wind_sls_nodal_l: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in _solve_nodes}
+    wind_sls_nodal_r: Dict[int, Tuple[float, float, float]] = {n.id: (0.0, 0.0, 0.0) for n in _solve_nodes}
     for s_idx, w_row in enumerate(wind_rows):
         fw_k = w_row.force_k_kN * wind_share_ratio
         n_left_edge = node_grid[(s_idx + 1, 0)]
@@ -541,7 +557,11 @@ def _solve_frame_and_build_bundle(
     drift_limit_mm = round(((info.total_height_m + _above_g_2d) * 1000.0) / 500.0, 2)
 
     def _avg_level_ux_mm(lvl_idx: int) -> float:
-        vals = [sol_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0 for ci in range(len(x_coords))]
+        vals = [
+            sol_drift.displacements[node_grid[(lvl_idx, ci)]][0] * 1000.0
+            for ci in range(len(x_coords))
+            if node_grid[(lvl_idx, ci)] in sol_drift.displacements
+        ]
         return sum(vals) / max(len(vals), 1)
 
     story_drift_checks: List[StoryDriftCheck] = []
@@ -569,8 +589,8 @@ def _solve_frame_and_build_bundle(
 
     # Giải thêm tổ hợp gió tiêu chuẩn SLS-3 (±Gió tc + TT_tc) phục vụ kiểm tra áp lực mép móng đơn (chỉ khi kể đến tải gió)
     if cfg.include_wind:
-        sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
-        sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in nodes}
+        sls3_l_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_l[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in _solve_nodes}
+        sls3_r_nodal = {n.id: (nodal_TT_std[n.id][0] + wind_sls_nodal_r[n.id][0], nodal_TT_std[n.id][1], nodal_TT_std[n.id][2]) for n in _solve_nodes}
         sol_sls3_l = solve_frame_2d(_solve_nodes, _solve_members, sls3_l_nodal, udl_TT_std, "SLS-3L", member_point_loads=pt_TT_std, nodal_springs=nodal_springs_2d or None)
         sol_sls3_r = solve_frame_2d(_solve_nodes, _solve_members, sls3_r_nodal, udl_TT_std, "SLS-3R", member_point_loads=pt_TT_std, nodal_springs=nodal_springs_2d or None)
     else:
@@ -699,6 +719,8 @@ def _solve_frame_and_build_bundle(
         base_nid = node_grid[(base_level, c_idx)]
         xl, yl = _col_xy_labels(c_idx)
         ax_lbl = make_column_axis_id(xl, yl)
+        if base_nid not in ref_sol.reactions or (hasattr(info, "is_column_active") and not info.is_column_active(ax_lbl)):
+            continue
         n_max, n_min_s, m_max, h_max = 0.0, 1e9, 0.0, 0.0
         gov = "ULS-1"
         for code, sol in combo_solutions.items():
@@ -865,7 +887,7 @@ def _solve_frame_and_build_bundle(
 
     return FrameAnalysisBundle(
         config=cfg,
-        nodes=nodes,
+        nodes=_solve_nodes,
         members=members,
         combo_solutions=combo_solutions,
         beam_envelopes=beam_envelopes,

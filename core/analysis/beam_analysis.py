@@ -179,16 +179,38 @@ def analyze_townhouse_frame(
     node_story_col: Dict[int, Tuple[int, int]] = {}
     nid = 0
 
+    use_ecc_fem = bool(getattr(info, "use_eccentric_fem_coords", False))
+    if use_ecc_fem and info.stories:
+        from core.geometry.layout_resolver import resolve_column_placement
+
+        eff_x_coords = []
+        t1_s_ec = info.stories[0]
+        for c_idx, x_val in enumerate(x_coords):
+            xl, yl = _col_xy_labels(c_idx)
+            ax_c = make_column_axis_id(xl, yl)
+            cb_c, ch_c = info.get_column_section_mm(t1_s_ec, ax_c)
+            pl_c = resolve_column_placement(info, ax_c, cb_c, ch_c, use_eccentric=True)
+            eff_x_coords.append(float(pl_c["x_center_m"] if dir_u == "X" else pl_c["y_center_m"]))
+        x_coords = eff_x_coords
+        spans = [round(max(0.2, x_coords[i + 1] - x_coords[i]), 4) for i in range(len(x_coords) - 1)]
+
+    def _is_cidx_active(c_idx: int) -> bool:
+        if not hasattr(info, "is_column_active"):
+            return True
+        xl_a, yl_a = _col_xy_labels(c_idx)
+        return bool(info.is_column_active(make_column_axis_id(xl_a, yl_a)))
+
     if has_neck:
         for c_idx, x_val in enumerate(x_coords):
             xl, yl = _col_xy_labels(c_idx)
+            col_act = _is_cidx_active(c_idx)
             nodes.append(
                 FrameNode(
                     id=nid,
                     x_m=x_val,
                     y_m=round(-neck_h_m, 3),
                     label=f"{make_column_axis_id(xl, yl)}-M",
-                    restraints=(True, True, True),
+                    restraints=(True, True, True) if col_act else (False, False, False),
                 )
             )
             node_grid[(-1, c_idx)] = nid
@@ -196,7 +218,8 @@ def analyze_townhouse_frame(
 
     for s_idx, y_val in enumerate(y_coords):
         for c_idx, x_val in enumerate(x_coords):
-            is_base = (s_idx == 0) and (not has_neck)
+            col_act = _is_cidx_active(c_idx)
+            is_base = (s_idx == 0) and (not has_neck) and col_act
             xl, yl = _col_xy_labels(c_idx)
             nodes.append(
                 FrameNode(
