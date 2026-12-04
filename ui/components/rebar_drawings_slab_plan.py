@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List, Optional, Tuple
 import plotly.graph_objects as go
+from core.cad.plan_detailing_specs import build_slab_plan_spec
 from models.project_model import ProjectInfo
 from ui.components.rebar_drawings_common import _append_axis_circle, _append_cad_dim_h, _append_cad_dim_v, _append_cad_level_mark, _extract_slab_panels_map, _lookup_story_beam_dims_mm, _palette, _pick_stronger_rebar_label, _round_up_50_mm
 
@@ -633,6 +634,45 @@ def plot_slab_rebar_plan_2d(
             )
         )
 
+    # 5B. Đồng bộ SSOT: Ban công Trái/Phải (4 phía) & Lỗ mở giếng trời bán phần (GC 2Ø12)
+    ssot_slab_spec = build_slab_plan_spec(info, slab_results, story_index=s_idx)
+    lc_m, rc_side_m = 0.0, 0.0
+    for bc in ssot_slab_spec.balconies:
+        if bc.side not in ("left", "right"):
+            continue
+        bx0, by0, bx1, by1 = bc.x0_mm / 1000.0, bc.y0_mm / 1000.0, bc.x1_mm / 1000.0, bc.y1_mm / 1000.0
+        if bc.side == "left":
+            lc_m = max(lc_m, abs(bx0))
+        else:
+            rc_side_m = max(rc_side_m, bx1 - w_tot)
+        shapes.append(dict(type="rect", x0=bx0, y0=by0, x1=bx1, y1=by1, line=dict(color=p["conc_line"], width=1.4), fillcolor=p["conc_fill"], layer="below"))
+        if show_top:
+            anc_s = min(x_spans[0] * 0.65, max(1.0, (bc.cantilever_mm / 1000.0) * 1.5))
+            y_mid_bc = 0.5 * (by0 + by1)
+            if bc.side == "left":
+                top_x.extend([bx0 + 0.06, anc_s, None])
+                top_y.extend([y_mid_bc, y_mid_bc, None])
+            else:
+                top_x.extend([w_tot - anc_s, bx1 - 0.06, None])
+                top_y.extend([y_mid_bc, y_mid_bc, None])
+        annots.append(dict(x=0.5 * (bx0 + bx1), y=0.5 * (by0 + by1), text=f"<b>{bc.label}</b><br>{bc.top_rebar_label}", textangle=-90, showarrow=False, font=dict(size=8.2, color=p["extra_bar"]), bgcolor=p["label_bg"], borderpad=1.5))
+
+    for op in ssot_slab_spec.openings:
+        if op.kind != "slab_opening":
+            continue
+        ox0, oy0, ox1, oy1 = op.x0_mm / 1000.0, op.y0_mm / 1000.0, op.x1_mm / 1000.0, op.y1_mm / 1000.0
+        shapes.append(dict(type="rect", x0=ox0, y0=oy0, x1=ox1, y1=oy1, line=dict(color=p["warn"], width=1.6, dash="dash"), fillcolor="rgba(245,158,11,0.12)"))
+        shapes.append(dict(type="line", x0=ox0, y0=oy0, x1=ox1, y1=oy1, line=dict(color=p["warn"], width=0.95, dash="dot")))
+        shapes.append(dict(type="line", x0=ox0, y0=oy1, x1=ox1, y1=oy0, line=dict(color=p["warn"], width=0.95, dash="dot")))
+        ov_op = 0.38
+        for gx in (ox0 - 0.06, ox1 + 0.06):
+            aux_x.extend([gx, gx, None])
+            aux_y.extend([max(0.0, oy0 - ov_op), min(l_tot, oy1 + ov_op), None])
+        for gy in (oy0 - 0.06, oy1 + 0.06):
+            aux_x.extend([max(0.0, ox0 - ov_op), min(w_tot, ox1 + ov_op), None])
+            aux_y.extend([gy, gy, None])
+        annots.append(dict(x=0.5 * (ox0 + ox1), y=0.5 * (oy0 + oy1), text=f"<b>{op.label}</b><br>GC 2Ø12", showarrow=False, font=dict(size=8.3, color=p["warn"]), bgcolor=p["label_bg"], borderpad=1.5))
+
     # 6. Traces cốt thép
     if bot_x:
         fig.add_trace(
@@ -823,7 +863,7 @@ def plot_slab_rebar_plan_2d(
         height=690,
         margin=dict(l=20, r=20, t=46, b=28),
         xaxis=dict(
-            range=[-1.55, w_tot + 1.85],
+            range=[-1.55 - lc_m, w_tot + 1.85 + rc_side_m],
             showgrid=False,
             zeroline=False,
             showticklabels=False,

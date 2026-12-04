@@ -19,7 +19,7 @@ from core.boq.boq_aggregator import BOQReport, aggregate_project_boq
 from core.boq.grouping_and_sync import GROUPING_MODE_LABELS, build_synchronized_boq_bundle
 from core.loads.dead_live_load import get_default_finishing_layers
 from core.rebar_bbs_generator import export_bbs_cutting_excel_bytes, generate_project_bbs_items
-from exporters.dxf_sketch_exporter import export_sketches_to_dxf_bytes
+from exporters.dxf_sketch_exporter import export_full_construction_dxf_bundle, export_sketches_to_dxf_bytes
 from exporters.excel_boq_exporter import export_boq_to_excel_bytes
 from exporters.pdf_report_exporter import export_qa_qc_onepage_pdf_bytes, export_report_to_pdf_bytes
 from exporters.word_report_exporter import export_report_to_word_bytes
@@ -329,6 +329,14 @@ def render() -> None:
             building_analysis=full_res,
             finishing_layers=layers,
         )
+        dxf_full_bundle = export_full_construction_dxf_bundle(
+            info,
+            eff_results_export,
+            boq_settings=boq_cfg,
+            include_bbs_sheets=True,
+        )
+        dxf_full_bytes = dxf_full_bundle["dxf_bytes"]
+        dxf_full_manifest = dxf_full_bundle["sheet_manifest"]
         dxf_bytes = export_sketches_to_dxf_bytes(
             info,
             eff_results_export,
@@ -357,6 +365,8 @@ def render() -> None:
             zf.writestr(f"ThuyetMinh_{slug}_{stamp}.docx", word_bytes)
             zf.writestr(f"ThuyetMinh_{slug}_{stamp}.pdf", pdf_bytes)
             zf.writestr(f"PhieuThamTra_QAQC_{slug}_{stamp}.pdf", qa_pdf_bytes)
+            _last_kc = dxf_full_manifest[-1]["sheet_code"] if dxf_full_manifest else "KC-01"
+            zf.writestr(f"HoSoBanVeThiCong_A3_KC01_{_last_kc}_{slug}_{stamp}.dxf", dxf_full_bytes)
             zf.writestr(f"BanVeKetCau_{dxf_paper_size}_{slug}_{stamp}.dxf", dxf_bytes)
             zf.writestr(f"KC-DM_ChiTiet_Dam_Cot_{dxf_paper_size}_{slug}_{stamp}.dxf", dm_dxf_bytes)
             zf.writestr(f"KC-CAT_SoDoCatThep_11m7_{slug}_{stamp}.dxf", cut_dxf_bytes)
@@ -368,6 +378,8 @@ def render() -> None:
             "word_bytes": word_bytes,
             "pdf_bytes": pdf_bytes,
             "qa_pdf_bytes": qa_pdf_bytes,
+            "dxf_full_bytes": dxf_full_bytes,
+            "dxf_full_manifest": dxf_full_manifest,
             "dxf_bytes": dxf_bytes,
             "dm_dxf_bytes": dm_dxf_bytes,
             "cut_dxf_bytes": cut_dxf_bytes,
@@ -383,6 +395,8 @@ def render() -> None:
     word_bytes = cached_bundle["word_bytes"]
     pdf_bytes = cached_bundle["pdf_bytes"]
     qa_pdf_bytes = cached_bundle["qa_pdf_bytes"]
+    dxf_full_bytes = cached_bundle["dxf_full_bytes"]
+    dxf_full_manifest = cached_bundle["dxf_full_manifest"]
     dxf_bytes = cached_bundle["dxf_bytes"]
     dm_dxf_bytes = cached_bundle["dm_dxf_bytes"]
     cut_dxf_bytes = cached_bundle["cut_dxf_bytes"]
@@ -469,22 +483,56 @@ def render() -> None:
 
     with c3:
         st.subheader("📐 Bản vẽ AutoCAD (.dxf)")
+        _n_kc_sheets = len(dxf_full_manifest)
+        _last_kc_code = dxf_full_manifest[-1]["sheet_code"] if dxf_full_manifest else "KC-01"
         st.write(
-            f"Xuất file DXF R2010 chuẩn khung tên **{dxf_paper_size} Nguyễn Gia** gồm Tờ tổng hợp `KC-01`, "
-            f"**{len(info.stories)} tờ tách riêng từng tầng** (`KC-02` → `KC-{len(info.stories) + 1:02d}`: Kết cấu & Thép sàn) và Tờ `KC-BBS` chi tiết."
+            f"Trọn bộ **{_n_kc_sheets} tờ thi công A3 (`KC-01` → `{_last_kc_code}`)** chuẩn **Nguyễn Gia**: "
+            "font Tahoma Unicode (`Ø`), 12 Layer + Lineweight in `monochrome.ctb`, Dim `_ARCHTICK`, "
+            "tách riêng thép sàn Lớp Dưới / Lớp Trên và **gắn sẵn Paper Space Layouts khóa Viewport** bấm Publish in thẳng."
         )
-        render_action_button_marker(_is_dl_done("dxf"))
+        render_action_button_marker(_is_dl_done("dxf_full"))
         st.download_button(
-            label="⬇️ Tải Bản vẽ CAD (.dxf)",
-            data=dxf_bytes,
-            file_name=f"BanVeSoDo_{slug}_{stamp}.dxf",
+            label=f"⬇️ Tải Trọn bộ Thi công A3 (KC-01 → {_last_kc_code} .dxf)",
+            data=dxf_full_bytes,
+            file_name=f"HoSoBanVeThiCong_A3_KC01_{_last_kc_code}_{slug}_{stamp}.dxf",
             mime="application/dxf",
             width="stretch",
             type="primary",
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
+            args=(export_cache_sig, ver, "dxf_full"),
+            key=f"p6_dl_dxf_full_{ver}",
+            help="Xuất trọn bộ bản vẽ kết cấu thi công chuẩn AutoCAD A3 (KC-01 → KC-xx) có sẵn Paper Space Layouts khóa tỷ lệ để bấm Batch Plot in trực tiếp.",
+        )
+        with st.expander(f"📑 Danh mục {_n_kc_sheets} tờ bản vẽ A3 (KC-01 → {_last_kc_code})", expanded=False):
+            if dxf_full_manifest:
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Mã tờ": m["sheet_code"],
+                                "🤖 Tên bản vẽ": m["sheet_title"],
+                                "🤖 Tỷ lệ": m["scale"],
+                                "🤖 Layout A3": m["layout_name"],
+                            }
+                            for m in dxf_full_manifest
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
+        render_action_button_marker(_is_dl_done("dxf"))
+        st.download_button(
+            label=f"📐 Tải Bản vẽ Sơ đồ Tổng hợp ({dxf_paper_size} .dxf)",
+            data=dxf_bytes,
+            file_name=f"BanVeSoDo_{slug}_{stamp}.dxf",
+            mime="application/dxf",
+            width="stretch",
+            disabled=export_disabled,
+            on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "dxf"),
             key=f"p6_dl_dxf_{ver}",
+            help="Tải bản vẽ sơ đồ kết cấu tổng hợp một không gian (phiên bản rút gọn truyền thống).",
         )
         render_action_button_marker(_is_dl_done("dxf_dm"))
         st.download_button(

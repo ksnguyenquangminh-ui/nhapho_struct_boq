@@ -15,6 +15,8 @@ from ui.components.rebar_drawings_common import (
 from ui.components.rebar_drawings_beam_col import (
     plot_beam_longitudinal_2d,
     plot_continuous_beam_longitudinal_2d,
+    plot_beam_cross_section_2d,
+    plot_column_section_2d,
     plot_column_elevation_2d,
 )
 from ui.components.rebar_drawings_slab import (
@@ -28,6 +30,7 @@ from ui.components.rebar_drawings_sub_stair import (
     plot_stair_rebar_plan_2d,
     plot_stair_section_2d,
     plot_foundation_detail_2d,
+    plot_foundation_plan_2d,
     plot_basement_rebar_plan_2d,
     plot_basement_section_2d,
 )
@@ -45,6 +48,8 @@ __all__ = [
     "_pick_stronger_rebar_label",
     "plot_beam_longitudinal_2d",
     "plot_continuous_beam_longitudinal_2d",
+    "plot_beam_cross_section_2d",
+    "plot_column_section_2d",
     "plot_column_elevation_2d",
     "plot_slab_rebar_plan_2d",
     "_build_slab_section_2d_core",
@@ -54,6 +59,7 @@ __all__ = [
     "plot_stair_rebar_plan_2d",
     "plot_stair_section_2d",
     "plot_foundation_detail_2d",
+    "plot_foundation_plan_2d",
     "plot_basement_rebar_plan_2d",
     "plot_basement_section_2d",
 ]

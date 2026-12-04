@@ -1,0 +1,71 @@
+"""Gói SSOT hình học bản vẽ triển khai cốt thép dùng chung giữa Bước 4 (Plotly) và Bước 6 (AutoCAD DXF)."""
+
+from core.cad.detailing_specs import (
+    BeamBarSpec,
+    BeamCutSectionSpec,
+    BeamDetailingSpec,
+    BeamRowSegment,
+    BeamSpanSpec,
+    ColumnPlanItemSpec,
+    ColumnSectionSpec,
+    ColumnStorySheetSpec,
+    SectionBarDot,
+    build_beam_detailing_spec,
+    build_column_section_spec,
+    build_column_story_sheet_spec,
+    compute_beam_section_bars_mm,
+    split_beam_spec_into_rows,
+)
+
+__all__ = [
+    "SectionBarDot",
+    "BeamBarSpec",
+    "BeamSpanSpec",
+    "BeamCutSectionSpec",
+    "BeamRowSegment",
+    "BeamDetailingSpec",
+    "ColumnSectionSpec",
+    "ColumnPlanItemSpec",
+    "ColumnStorySheetSpec",
+    "compute_beam_section_bars_mm",
+    "build_beam_detailing_spec",
+    "split_beam_spec_into_rows",
+    "build_column_section_spec",
+    "build_column_story_sheet_spec",
+]
+
+from core.cad.plan_detailing_specs import (
+    BalconyRectSpec,
+    BeamPlanItemSpec,
+    BeamPlanSheetSpec,
+    FoundationPlanInstanceSpec,
+    FoundationPlanSheetSpec,
+    FoundationTypeSpec,
+    OpeningRectSpec,
+    SlabPanelDetailSpec,
+    SlabPlanSheetSpec,
+    SlabTopCapSpec,
+    TieBeamPlanItemSpec,
+    TieBeamSectionSpec,
+    build_beam_plan_spec,
+    build_foundation_plan_spec,
+    build_slab_plan_spec,
+)
+
+__all__ += [
+    "FoundationTypeSpec",
+    "FoundationPlanInstanceSpec",
+    "TieBeamPlanItemSpec",
+    "TieBeamSectionSpec",
+    "FoundationPlanSheetSpec",
+    "BeamPlanItemSpec",
+    "OpeningRectSpec",
+    "BalconyRectSpec",
+    "BeamPlanSheetSpec",
+    "SlabPanelDetailSpec",
+    "SlabTopCapSpec",
+    "SlabPlanSheetSpec",
+    "build_foundation_plan_spec",
+    "build_beam_plan_spec",
+    "build_slab_plan_spec",
+]

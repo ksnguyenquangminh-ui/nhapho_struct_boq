@@ -701,3 +701,67 @@ def plot_basement_section_2d(
     )
     return fig
 
+
+
+def plot_foundation_plan_2d(
+    info: ProjectInfo,
+    results: Any,
+    dark_bg: bool = False,
+) -> go.Figure:
+    """Vẽ Mặt bằng Móng – Giằng móng – Đà kiềng 2D (Bước 4) dùng chung SSOT plan_detailing_specs với DXF mbt1.pdf."""
+    from core.cad.plan_detailing_specs import build_foundation_plan_spec
+
+    p = _palette(dark_bg)
+    spec = build_foundation_plan_spec(info, results)
+    w_m = (spec.x_coords_mm[-1] / 1000.0) if spec.x_coords_mm else 4.0
+    l_m = (spec.y_coords_mm[-1] / 1000.0) if spec.y_coords_mm else 12.0
+
+    fig = go.Figure()
+    shapes: List[Dict[str, Any]] = []
+    annots: List[Dict[str, Any]] = []
+
+    for xc_mm, xl in zip(spec.x_coords_mm, spec.x_labels):
+        xc = xc_mm / 1000.0
+        shapes.append(dict(type="line", x0=xc, y0=-0.7, x1=xc, y1=l_m + 0.7, line=dict(color=p["grid"], width=1.0, dash="dashdot"), layer="below"))
+        annots.append(dict(x=xc, y=l_m + 0.95, text=f"<b>{xl}</b>", showarrow=False, font=dict(size=9.5, color=p["txt"]), bgcolor=p["label_bg"], bordercolor=p["conc_line"], borderwidth=0.8, borderpad=2))
+    for yc_mm, yl in zip(spec.y_coords_mm, spec.y_labels):
+        yc = yc_mm / 1000.0
+        shapes.append(dict(type="line", x0=-0.7, y0=yc, x1=w_m + 0.7, y1=yc, line=dict(color=p["grid"], width=1.0, dash="dashdot"), layer="below"))
+        annots.append(dict(x=-0.95, y=yc, text=f"<b>{yl}</b>", showarrow=False, font=dict(size=9.5, color=p["txt"]), bgcolor=p["label_bg"], bordercolor=p["conc_line"], borderwidth=0.8, borderpad=2))
+
+    # Giằng móng & Đà kiềng
+    for tb in spec.tie_beams:
+        col_tb = "#f97316" if tb.role == "GM" else p["extra_bar"]
+        shapes.append(dict(type="rect", x0=tb.x0_mm / 1000.0, y0=tb.y0_mm / 1000.0, x1=tb.x1_mm / 1000.0, y1=tb.y1_mm / 1000.0, line=dict(color=col_tb, width=1.4), fillcolor="rgba(56,189,248,0.12)", layer="below"))
+
+    # Đài móng, cọc & cột tô đặc
+    pile_x: List[float] = []
+    pile_y: List[float] = []
+    for inst in spec.instances:
+        shapes.append(dict(type="rect", x0=inst.x0_mm / 1000.0, y0=inst.y0_mm / 1000.0, x1=inst.x1_mm / 1000.0, y1=inst.y1_mm / 1000.0, line=dict(color=p["conc_line"], width=1.8), fillcolor=p["conc_fill"]))
+        shapes.append(dict(type="rect", x0=inst.col_x0_mm / 1000.0, y0=inst.col_y0_mm / 1000.0, x1=inst.col_x1_mm / 1000.0, y1=inst.col_y1_mm / 1000.0, line=dict(color=p["conc_line"], width=1.0), fillcolor=p["conc_line"]))
+        for (px_m, py_m) in inst.pile_centers_mm:
+            pile_x.append(px_m / 1000.0)
+            pile_y.append(py_m / 1000.0)
+        annots.append(dict(x=inst.cx_mm / 1000.0, y=inst.y1_mm / 1000.0 + 0.16, text=f"<b>{inst.type_code}</b> ({inst.B_mm}×{inst.L_mm})", showarrow=False, font=dict(size=8.4, color=p["txt"]), bgcolor=p["label_bg"], borderpad=1.2))
+
+    if pile_x:
+        fig.add_trace(go.Scatter(x=pile_x, y=pile_y, mode="markers", marker=dict(symbol="square-open", size=9, line=dict(width=1.8, color=p["pile_line"])), name="Cọc BTCT (tâm chữ thập)", hoverinfo="skip"))
+
+    _append_cad_dim_h(shapes, annots, 0.0, w_m, -0.58, -0.10, f"W = {int(round(w_m * 1000))}", p["txt"], tick=0.07, font_size=9.2)
+    _append_cad_dim_v(shapes, annots, 0.0, l_m, w_m + 0.58, w_m + 0.10, f"L = {int(round(l_m * 1000))}", p["txt"], tick=0.07, font_size=9.2)
+
+    fig.update_layout(
+        dragmode="pan",
+        title=dict(text=f"Mặt bằng Bố trí Móng – Giằng móng – Đà kiềng (BT {spec.concrete_grade}) — Đồng bộ SSOT & DXF", font=dict(size=13.0, color=p["txt"])),
+        shapes=shapes,
+        annotations=annots,
+        paper_bgcolor=p["bg"],
+        plot_bgcolor=p["bg"],
+        height=520,
+        margin=dict(l=16, r=16, t=44, b=28),
+        xaxis=dict(range=[-1.45, w_m + 1.35], showgrid=False, zeroline=False, showticklabels=False, scaleanchor="y", scaleratio=1),
+        yaxis=dict(range=[-1.05, l_m + 1.35], showgrid=False, zeroline=False, showticklabels=False),
+        legend=dict(orientation="h", yanchor="bottom", y=-0.10, xanchor="center", x=0.5, font=dict(size=9.5, color=p["txt"])),
+    )
+    return fig
