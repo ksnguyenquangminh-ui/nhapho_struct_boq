@@ -57,6 +57,8 @@ class SlabLivePanel3D:
     nodal_fz_std: Dict[int, float] = field(default_factory=dict)
     nodal_mx_des: Dict[int, float] = field(default_factory=dict)   # mô-men công-xôn quanh trục X (ban công Y)
     nodal_mx_std: Dict[int, float] = field(default_factory=dict)
+    nodal_my_des: Dict[int, float] = field(default_factory=dict)   # mô-men công-xôn quanh trục Y (ban công hông X)
+    nodal_my_std: Dict[int, float] = field(default_factory=dict)
     is_balcony: bool = False
 
 
@@ -241,7 +243,14 @@ def build_3d_slab_live_panels(
                         else 0.0
                     )
                     ev_void_area = max(0.0, raw_ev_a - ov_sw_ev)
-                rem_slab_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, area - sw_area - ev_void_area)
+                gt_void_3d = sum(
+                    max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0))
+                    for op in (getattr(story, "slab_openings", None) or [])
+                    if isinstance(op, dict) and str(op.get("bay_key", "")) == bay_key
+                )
+                _base_rem_3d = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, area - sw_area - ev_void_area)
+                rem_slab_area = max(0.0, _base_rem_3d - gt_void_3d)
+                _gt_scale_3d = (rem_slab_area / _base_rem_3d) if _base_rem_3d > 1e-6 else 0.0
                 subpanels = build_bay_subpanels(info, story, ix, iy)
                 corner_nids = [
                     node_grid[(lvl, cx_i, cy_i)]
@@ -360,7 +369,7 @@ def build_3d_slab_live_panels(
                             ix_hi = min(sp["x1"], sw_rect[2], ev_void_rect[2])
                             iy_hi = min(sp["y1"], sw_rect[3], ev_void_rect[3])
                             ov_ev = max(0.0, ov_ev - max(0.0, ix_hi - ix_lo) * max(0.0, iy_hi - iy_lo))
-                        sp_rem_a = max(0.0, sp["area_m2"] - ov_a - ov_ev)
+                        sp_rem_a = max(0.0, sp["area_m2"] - ov_a - ov_ev) * _gt_scale_3d
                         if sp_rem_a <= 1e-9:
                             continue
                         _, a_bot, a_top, a_left, a_right = classify_and_split_panel(
@@ -481,6 +490,76 @@ def build_3d_slab_live_panels(
                 bc_panel.nodal_mx_std[n_right] = m_std_half
                 bc_panel.nodal_mx_des[n_left] = m_des_half
                 bc_panel.nodal_mx_des[n_right] = m_des_half
+                panels.append(bc_panel)
+
+        # 4b. Ban công hông trái & hông phải (lô góc — từng nhịp Y)
+        bc_side_3d = []
+        _lc_3 = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+        _rc_3 = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+        if _lc_3 > 1e-4:
+            bc_side_3d.append(("BC-LEFT", _lc_3, int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm)), 0, 0, -1.0))
+        if _rc_3 > 1e-4:
+            bc_side_3d.append(("BC-RIGHT", _rc_3, int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm)), nx - 1, max(0, len(x_spans) - 1), +1.0))
+
+        for bc_key, bc_len, bc_h, x_edge_idx, ix_adj, mom_sign_y in bc_side_3d:
+            lt_bc = lt_slab_map.get((s_idx, bc_key, "Ban công"))
+            if lt_bc is not None:
+                bc_qk = float(lt_bc.qk_kN_m2)
+                bc_qd = float(lt_bc.qd_kN_m2) / max(gamma_n, 1e-6)
+            else:
+                bc_cfg = info.get_bay_load_config(story, bc_key)
+                bc_fin = resolve_finishing_layers_for_preset(
+                    bc_cfg.finishing_preset, custom_presets=custom_presets, fallback_layers=finishing_layers
+                )
+                eff_u_bc = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+                qk_ov_bc = bc_cfg.qk_override_kN_m2 if bc_cfg.qk_override_kN_m2 >= 0.0 else None
+                bc_sl = calc_slab_loads(bc_h, eff_u_bc, bc_fin, qk_override_kN_m2=qk_ov_bc)
+                bc_qk = float(bc_sl["qk"])
+                bc_qd = float(bc_sl["qd"])
+
+            x0_bc = -bc_len if x_edge_idx == 0 else float(xs[-1])
+            x1_bc = 0.0 if x_edge_idx == 0 else float(xs[-1]) + bc_len
+            for iy_s, ly_s in enumerate(y_spans):
+                bc_area = ly_s * bc_len
+                p_bc_std = bc_qk * bc_area
+                p_bc_des = bc_qd * bc_area
+                bc_panel = SlabLivePanel3D(
+                    story_index=s_idx,
+                    story_name=story.name,
+                    ix=ix_adj,
+                    iy=iy_s,
+                    bay_key=f"{bc_key}-{iy_s}",
+                    sub_type="Ban công",
+                    x0=x0_bc,
+                    y0=float(ys[iy_s]),
+                    x1=x1_bc,
+                    y1=float(ys[iy_s + 1]),
+                    z_m=z_m,
+                    area_m2=round(bc_area, 3),
+                    qk_kN_m2=round(bc_qk, 3),
+                    qd_kN_m2=round(bc_qd, 3),
+                    total_live_std_kN=p_bc_std,
+                    total_live_des_kN=p_bc_des,
+                    is_balcony=True,
+                )
+                edge_entry = beam_3d_lookup.get((lvl, "Y", x_edge_idx, iy_s))
+                n_bot = node_grid[(lvl, x_edge_idx, iy_s)]
+                n_top = node_grid[(lvl, x_edge_idx, iy_s + 1)]
+                if edge_entry is not None:
+                    m3_id, L_m, _, _ = edge_entry
+                    bc_panel.beam_udls_std[m3_id] = p_bc_std / L_m
+                    bc_panel.beam_udls_des[m3_id] = p_bc_des / L_m
+                else:
+                    bc_panel.nodal_fz_std[n_bot] = 0.5 * p_bc_std
+                    bc_panel.nodal_fz_std[n_top] = 0.5 * p_bc_std
+                    bc_panel.nodal_fz_des[n_bot] = 0.5 * p_bc_des
+                    bc_panel.nodal_fz_des[n_top] = 0.5 * p_bc_des
+                m_std_half = mom_sign_y * (0.5 * p_bc_std * (0.5 * bc_len))
+                m_des_half = mom_sign_y * (0.5 * p_bc_des * (0.5 * bc_len))
+                bc_panel.nodal_my_std[n_bot] = m_std_half
+                bc_panel.nodal_my_std[n_top] = m_std_half
+                bc_panel.nodal_my_des[n_bot] = m_des_half
+                bc_panel.nodal_my_des[n_top] = m_des_half
                 panels.append(bc_panel)
 
     # -------------------------------------------------------------------------
@@ -644,6 +723,7 @@ def assemble_3d_live_pattern(
     pts: Dict[str, List[Tuple[float, float]]] = {}
     nodal_fz: Dict[int, float] = {n.id: 0.0 for n in nodes}
     nodal_mx: Dict[int, float] = {n.id: 0.0 for n in nodes}
+    nodal_my: Dict[int, float] = {n.id: 0.0 for n in nodes}
     active_panels_vis: List[Dict[str, Any]] = []
 
     for p in panels:
@@ -653,6 +733,7 @@ def assemble_3d_live_pattern(
         p_src = p.beam_pts_std if std_mode else p.beam_pts_des
         fz_src = p.nodal_fz_std if std_mode else p.nodal_fz_des
         mx_src = p.nodal_mx_std if std_mode else p.nodal_mx_des
+        my_src = p.nodal_my_std if std_mode else p.nodal_my_des
 
         for mid, w in u_src.items():
             if mid in udls:
@@ -666,6 +747,9 @@ def assemble_3d_live_pattern(
         for nid, mx in mx_src.items():
             if nid in nodal_mx:
                 nodal_mx[nid] += float(mx) * scale
+        for nid, my in my_src.items():
+            if nid in nodal_my:
+                nodal_my[nid] += float(my) * scale
 
         q_vis = (p.qk_kN_m2 if std_mode else p.qd_kN_m2) * scale
         active_panels_vis.append(
@@ -687,7 +771,7 @@ def assemble_3d_live_pattern(
         )
 
     nodal_out: Dict[int, Tuple[float, float, float, float, float, float]] = {
-        n.id: (0.0, 0.0, -nodal_fz[n.id], nodal_mx[n.id], 0.0, 0.0)
+        n.id: (0.0, 0.0, -nodal_fz[n.id], nodal_mx[n.id], nodal_my[n.id], 0.0)
         for n in nodes
     }
     return udls, pts, nodal_out, active_panels_vis

@@ -228,7 +228,7 @@ def get_story_columns_detailed(
             cid = make_column_full_id(xl, yl, s_idx)
             matched = by_col_id.get(cid) or by_axis.get(ax)
 
-            b_info, h_info = info.get_column_section_mm(story, ax)
+            b_info, h_info = info.get_oriented_column_section_mm(story, ax)
             if matched is not None:
                 b_mm = int(matched.get("b_mm", b_info))
                 h_mm = int(matched.get("h_mm", h_info))
@@ -437,7 +437,15 @@ def get_story_slabs_detailed(
                     "edge_condition": "4_ngam",
                     "stair_opening_area_m2": round(float(sw_geom["sw_area_m2"]), 3),
                     "opening_deducted_in_dims": bool(sw_geom["opening_deducted_in_dims"]),
-                    "unsubtracted_void_m2": round(float(sw_geom["unsubtracted_void_m2"]), 3),
+                    "unsubtracted_void_m2": round(
+                        float(sw_geom["unsubtracted_void_m2"])
+                        + sum(
+                            max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0))
+                            for op in (getattr(story, "slab_openings", None) or [])
+                            if isinstance(op, dict) and str(op.get("bay_key", "")) == f"{ix}-{iy}"
+                        ),
+                        3,
+                    ),
                     "opening_free_edges": list(sw_geom["free_edges"]),
                 }
             )
@@ -463,6 +471,22 @@ def get_story_slabs_detailed(
                 "edge_condition": "cong_xon",
             }
         )
+    for _sa, _ha, _pid in (
+        ("left_cantilever_m", "left_cantilever_h_mm", "BC-Trai"),
+        ("right_cantilever_m", "right_cantilever_h_mm", "BC-Phai"),
+    ):
+        _sv = float(getattr(story, _sa, 0.0) or 0.0)
+        if _sv > 0.01:
+            panels.append(
+                {
+                    "panel_id": _pid,
+                    "story_name": story.name,
+                    "lx_m": _sv,
+                    "ly_m": float(info.grid.total_length_m),
+                    "thickness_mm": int(getattr(story, _ha, pre_hs) or pre_hs),
+                    "edge_condition": "cong_xon",
+                }
+            )
     return panels, False
 
 

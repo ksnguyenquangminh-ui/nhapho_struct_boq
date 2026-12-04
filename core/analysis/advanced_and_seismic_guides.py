@@ -255,7 +255,18 @@ def build_advanced_mechanics_memo_section(
     en_rsa_flag = bool(adv_opts.get("enable_seismic_rsa_cqc", getattr(info, "enable_seismic_rsa_cqc", False)))
     stab_res = (getattr(full_building, "stability_summary", None) or {}) if full_building is not None else {}
 
-    has_any = en_tim or bool(rsa_res.get("ok")) or (en_rsa_flag and mode == "2D" and bool(getattr(getattr(info, "seismic", None), "enabled", False))) or bool(stab_res.get("enabled"))
+    ssi_res = adv_opts.get("ssi_summary") or {}
+    sc_res = adv_opts.get("short_col_summary") or {}
+    step_res = adv_opts.get("step_ecc_summary") or {}
+    has_any = (
+        en_tim
+        or bool(rsa_res.get("ok"))
+        or (en_rsa_flag and mode == "2D" and bool(getattr(getattr(info, "seismic", None), "enabled", False)))
+        or bool(stab_res.get("enabled"))
+        or bool(ssi_res.get("enabled"))
+        or bool(sc_res.get("enabled"))
+        or bool(step_res.get("enabled"))
+    )
     if not has_any:
         return ""
 
@@ -314,5 +325,18 @@ def build_advanced_mechanics_memo_section(
                 "  - Kiểm soát trạng thái giới hạn cân bằng tĩnh học tổng thể (EQU) cho toàn khối công trình (đồng bộ vào cổng `QC-03`). Khi hệ số $K_{\\text{lật}}$ hoặc $K_{\\text{trượt}}$ sát ngưỡng: bắt buộc liên kết cứng toàn bộ đài móng bằng hệ giằng móng 2 phương, neo thép râu đầu cọc $\\ge 40d$ + bố trí lưới thép lớp trên đài cọc chống kéo/nhổ, và đầm chặt đất lấp hố móng/sau vách hầm ($K \\ge 0.95$).",
             ]
         )
+
+    # 4. Tâm cột thực SSOT & Giật cấp cột
+    if step_res.get("enabled") and step_res.get("memo_md"):
+        lines.append("")
+        lines.append(str(step_res["memo_md"]))
+    # 5. Cột ngắn chiếu nghỉ H/2
+    if sc_res.get("enabled") and sc_res.get("memo_md"):
+        lines.append("")
+        lines.append(str(sc_res["memo_md"]))
+    # 6. Tương tác Đất – Kết cấu SSI
+    if ssi_res.get("enabled") and ssi_res.get("memo_md"):
+        lines.append("")
+        lines.append(str(ssi_res["memo_md"]))
 
     return "\n".join(lines)

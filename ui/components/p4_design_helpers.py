@@ -73,7 +73,9 @@ def _check_step3_sync_warnings(info: ProjectInfo, full_res: Any) -> List[str]:
         for xl in info.grid.x_labels:
             for yl in info.grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
-                expected_cols[make_column_full_id(xl, yl, s_idx)] = info.get_column_section_mm(story, ax)
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    continue
+                expected_cols[make_column_full_id(xl, yl, s_idx)] = info.get_oriented_column_section_mm(story, ax)
     actual_cols = {c.member_id: (int(c.b_mm), int(c.h_mm)) for c in full_res.all_column_envelopes}
     if expected_cols != actual_cols:
         warns.append(
@@ -102,7 +104,12 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
             for iy, ly in enumerate(info.grid.y_spans_m):
                 mode = info.get_bay_mode(story, ix, iy)
                 sw_geom = info.analyze_bay_stairwell_geometry(s_idx, ix, iy)
-                rem_area = float(sw_geom["net_area_m2"])
+                _gt_op_a = sum(
+                    max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0))
+                    for op in (getattr(story, "slab_openings", None) or [])
+                    if isinstance(op, dict) and str(op.get("bay_key", "")) == f"{ix}-{iy}"
+                )
+                rem_area = max(0.0, float(sw_geom["net_area_m2"]) - _gt_op_a)
                 if sw_geom["is_full_opening"] or rem_area <= 1e-6:
                     continue
 
@@ -203,6 +210,28 @@ def _autogenerate_slabs_with_keys(info: ProjectInfo) -> Tuple[List[SlabPanel], D
             )
             key_map[(slab_lvl_name, "BC-Sau")] = (s_idx, "BC-REAR", max(rc_len * info.grid.total_width_m, 1e-6))
 
+        for _side_attr, _h_attr, _bc_key, _bc_id in (
+            ("left_cantilever_m", "left_cantilever_h_mm", "BC-LEFT", "BC-Trai"),
+            ("right_cantilever_m", "right_cantilever_h_mm", "BC-RIGHT", "BC-Phai"),
+        ):
+            _sc_len = round(float(getattr(story, _side_attr, 0.0) or 0.0), 2)
+            if _sc_len > 0.01:
+                _sc_h = int(getattr(story, _h_attr, pre_hs) or pre_hs)
+                _bc_cfg = info.get_bay_load_config(story, _bc_key)
+                _bc_u = _bc_cfg.usage_code if _bc_cfg.usage_code else "A1_BAN_CONG"
+                slabs.append(
+                    SlabPanel(
+                        id=_bc_id,
+                        story_name=slab_lvl_name,
+                        lx_m=_sc_len,
+                        ly_m=info.grid.total_length_m,
+                        thickness_mm=_sc_h,
+                        usage=_bc_u,
+                        edge_condition="cong_xon",
+                    )
+                )
+                key_map[(slab_lvl_name, _bc_id)] = (s_idx, _bc_key, max(_sc_len * info.grid.total_length_m, 1e-6))
+
     return slabs, key_map
 
 
@@ -219,20 +248,30 @@ def _calc_beam_balcony_torsion_kNm(info: ProjectInfo, b_env: Any, layers: List[A
     ax_lbl = str(getattr(b_env, "axis_label", "") or "")
     y_first = f"Trục {info.grid.y_labels[0]}" if info.grid.y_labels else ""
     y_last = f"Trục {info.grid.y_labels[-1]}" if info.grid.y_labels else ""
-    if ax_lbl not in (y_first, y_last):
+    x_first = f"Trục {info.grid.x_labels[0]}" if info.grid.x_labels else ""
+    x_last = f"Trục {info.grid.x_labels[-1]}" if info.grid.x_labels else ""
+    if ax_lbl not in (y_first, y_last, x_first, x_last):
         return 0.0, ""
 
     story = next((st_c for st_c in info.stories if st_c.name == b_env.story_name), None)
     if story is None:
         return 0.0, ""
 
-    is_front = ax_lbl == y_first
-    bc_len = float(story.front_cantilever_m if is_front else story.rear_cantilever_m)
+    is_x_side = ax_lbl in (x_first, x_last)
+    if not is_x_side:
+        is_front = ax_lbl == y_first
+        bc_len = float(story.front_cantilever_m if is_front else story.rear_cantilever_m)
+        bc_key = "BC-FRONT" if is_front else "BC-REAR"
+        bc_h = int(getattr(story, "front_cantilever_h_mm" if is_front else "rear_cantilever_h_mm", info.preliminary.slab_h_mm))
+        side_vi = "trước" if is_front else "sau"
+    else:
+        is_left = ax_lbl == x_first
+        bc_len = float(getattr(story, "left_cantilever_m" if is_left else "right_cantilever_m", 0.0) or 0.0)
+        bc_key = "BC-LEFT" if is_left else "BC-RIGHT"
+        bc_h = int(getattr(story, "left_cantilever_h_mm" if is_left else "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
+        side_vi = "hông trái" if is_left else "hông phải"
     if bc_len <= 0.05:
         return 0.0, ""
-
-    bc_key = "BC-FRONT" if is_front else "BC-REAR"
-    bc_h = int(getattr(story, "front_cantilever_h_mm" if is_front else "rear_cantilever_h_mm", info.preliminary.slab_h_mm))
     bc_cfg = info.get_bay_load_config(story, bc_key)
     bc_fin = resolve_finishing_layers_for_preset(bc_cfg.finishing_preset, info.finishing_presets, layers)
     bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
@@ -251,15 +290,16 @@ def _calc_beam_balcony_torsion_kNm(info: ProjectInfo, b_env: Any, layers: List[A
     m_cant_m = (sl_bc["total_design_kN_m2"] * (bc_len ** 2) / 2.0 + rail_d * bc_len) * gamma_n
 
     # Kiểm tra ô kề phía trong có bản sàn liên tục cân bằng hay để Trống (thông tầng)
-    adj_iy = 0 if is_front else max(0, len(info.grid.y_spans_m) - 1)
-    has_inner_slab = any(
-        info.get_bay_mode(story, ix, adj_iy) != "Trống"
-        for ix in range(len(info.grid.x_spans_m))
-    )
+    if not is_x_side:
+        adj_iy = 0 if ax_lbl == y_first else max(0, len(info.grid.y_spans_m) - 1)
+        has_inner_slab = any(info.get_bay_mode(story, ix, adj_iy) != "Trống" for ix in range(len(info.grid.x_spans_m)))
+    else:
+        adj_ix = 0 if ax_lbl == x_first else max(0, len(info.grid.x_spans_m) - 1)
+        has_inner_slab = any(info.get_bay_mode(story, adj_ix, iy) != "Trống" for iy in range(len(info.grid.y_spans_m)))
     k_compat = 0.5 if has_inner_slab else 1.0
     T_max = round(k_compat * m_cant_m * float(b_env.span_m) / 2.0, 2)
     ctx = (
-        f"Ban công {'trước' if is_front else 'sau'} L={bc_len:.2f}m "
+        f"Ban công {side_vi} L={bc_len:.2f}m "
         + ("(xoắn tương thích k=0.5 do sàn trong liên tục)" if has_inner_slab else "(xoắn cân bằng 100%, ô kề trống)")
     )
     return T_max, ctx

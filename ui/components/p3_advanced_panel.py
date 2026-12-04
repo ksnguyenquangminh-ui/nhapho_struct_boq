@@ -233,7 +233,17 @@ def render_advanced_mechanics_results_panel(info: ProjectInfo, res: Any, ver: in
     en_tim = bool(adv_opts.get("enable_timoshenko_rigid_zones", False))
     rsa_res = getattr(res, "rsa_analysis", None) or {}
     stab_res = getattr(res, "stability_summary", None) or {}
-    has_any = en_tim or bool(rsa_res.get("ok")) or bool(stab_res.get("enabled"))
+    ssi_res = adv_opts.get("ssi_summary") or {}
+    sc_res = adv_opts.get("short_col_summary") or {}
+    step_res = adv_opts.get("step_ecc_summary") or {}
+    has_any = (
+        en_tim
+        or bool(rsa_res.get("ok"))
+        or bool(stab_res.get("enabled"))
+        or bool(ssi_res.get("enabled"))
+        or bool(sc_res.get("enabled"))
+        or bool(step_res.get("enabled"))
+    )
     if not has_any:
         return
 
@@ -329,3 +339,81 @@ def render_advanced_mechanics_results_panel(info: ProjectInfo, res: Any, ver: in
                     hide_index=True,
                 )
             st.markdown(stab_res.get("memo_md", ""))
+
+        # 4. Tọa độ tâm cột thực SSOT & Ngẫu lực giật cấp cột
+        if step_res.get("enabled"):
+            st.divider()
+            st.markdown("##### 4️⃣ Tọa độ tâm cột thực SSOT & Ngẫu lực giật cấp cột (TCVN 5574:2018 §8.1.2.4)")
+            if step_res.get("items"):
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Trục": it["axis_id"],
+                                "🤖 Đổi tiết diện": f"{it['story_below']} → {it['story_above']}",
+                                "🤖 N_trên (kN)": it["N_above_des_kN"],
+                                "🤖 Δex (mm)": it["dex_mm"],
+                                "🤖 Δey (mm)": it["dey_mm"],
+                                "🤖 ΔMx (kNm)": it["dMx_kNm"],
+                                "🤖 ΔMy (kNm)": it["dMy_kNm"],
+                            }
+                            for it in step_res["items"]
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
+            st.markdown(step_res.get("memo_md", ""))
+
+        # 5. Cột ngắn chiếu nghỉ cầu thang H/2
+        if sc_res.get("enabled"):
+            st.divider()
+            st.markdown("##### 5️⃣ Cột ngắn chiếu nghỉ cầu thang — Nút trung gian H/2 (TCVN 9386:2012 §5.4.3)")
+            if sc_res.get("rows"):
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Cột ngắn": r["col_id"],
+                                "🤖 Tầng": r["story_name"],
+                                "🤖 Trục": r["axis_label"],
+                                "🤖 H_ngắn (m)": r["H_short_m"],
+                                "🤖 V_max (kN)": r["V_max_kN"],
+                                "🤖 M_max (kNm)": r["M_max_kNm"],
+                            }
+                            for r in sc_res["rows"]
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
+            st.markdown(sc_res.get("memo_md", ""))
+
+        # 6. Tương tác Đất – Kết cấu SSI (Lò xo nền 6 DOF)
+        if ssi_res.get("enabled"):
+            st.divider()
+            st.markdown("##### 6️⃣ Tương tác Đất – Kết cấu SSI — Gối lò xo nền 6 DOF (TCVN 9362:2012 & TCVN 10304:2025)")
+            si1, si2, si3, si4 = st.columns(4)
+            si1.metric("Độ cứng đứng TB Kz", f"{ssi_res.get('avg_Kz_kN_m', 0.0):,.0f} kN/m", f"E0 = {ssi_res.get('E0_MPa', 0.0):.1f} MPa")
+            si2.metric("Độ cứng ngang TB Kx,y", f"{ssi_res.get('avg_Kx_kN_m', 0.0):,.0f} kN/m", str(ssi_res.get("foundation_type", "")))
+            si3.metric("Lún đàn hồi cực đại w_max", f"{ssi_res.get('max_settlement_mm', 0.0):.2f} mm", "Tổ hợp SLS-1")
+            si4.metric("Lún lệch đàn hồi Δw", f"{ssi_res.get('diff_settlement_mm', 0.0):.2f} mm", f"w_min = {ssi_res.get('min_settlement_mm', 0.0):.2f} mm")
+            if ssi_res.get("rows"):
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "🤖 Trục": r["axis_id"],
+                                "🤖 Loại móng": r["type"],
+                                "🤖 Kz (kN/m)": r["Kz_kN_m"],
+                                "🤖 Kx,y (kN/m)": r["Kx_kN_m"],
+                                "🤖 N_tc (kN)": r.get("N_std_kN", 0.0),
+                                "🤖 Lún w (mm)": r.get("w_elastic_mm", 0.0),
+                            }
+                            for r in ssi_res["rows"]
+                        ]
+                    ),
+                    width="stretch",
+                    hide_index=True,
+                )
+            st.markdown(ssi_res.get("memo_md", ""))

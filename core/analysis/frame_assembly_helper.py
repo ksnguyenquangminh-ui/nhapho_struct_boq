@@ -110,9 +110,9 @@ def _assemble_frame_members_and_loads(
                 col_meta[cm_id] = col_axis_lbl
 
                 if _has_bm_fa:
-                    cb_c, ch_c = info.get_basement_column_section_mm(col_axis_lbl)
+                    cb_c, ch_c = info.get_oriented_basement_column_section_mm(col_axis_lbl)
                 elif cfg.use_story_sections and st0_cfg.column_sections and col_axis_lbl in st0_cfg.column_sections:
-                    cb_c, ch_c = info.get_column_section_mm(st0_cfg, col_axis_lbl)
+                    cb_c, ch_c = info.get_oriented_column_section_mm(st0_cfg, col_axis_lbl)
                 else:
                     cb_c, ch_c = int(cfg.col_b_mm), int(cfg.col_h_mm)
                 col_canon_sec[cm_id] = (cb_c, ch_c)
@@ -414,9 +414,10 @@ def _assemble_frame_members_and_loads(
             col_meta[col_id] = col_axis_lbl
 
             if cfg.use_story_sections and story.column_sections and col_axis_lbl in story.column_sections:
-                col_b_canon, col_h_canon = info.get_column_section_mm(story, col_axis_lbl)
+                col_b_canon, col_h_canon = info.get_oriented_column_section_mm(story, col_axis_lbl)
             else:
-                col_b_canon, col_h_canon = int(cfg.col_b_mm), int(cfg.col_h_mm)
+                _b0, _h0 = int(cfg.col_b_mm), int(cfg.col_h_mm)
+                col_b_canon, col_h_canon = (_h0, _b0) if (hasattr(info, "get_column_orientation_deg") and info.get_column_orientation_deg(col_axis_lbl) == 90) else (_b0, _h0)
 
             col_canon_sec[col_id] = (col_b_canon, col_h_canon)
 
@@ -516,7 +517,14 @@ def _assemble_frame_members_and_loads(
             sw_area = 0.0
             if sw_rect is not None:
                 sw_area = max(0.0, (sw_rect[2] - sw_rect[0]) * (sw_rect[3] - sw_rect[1]))
-            rem_slab_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, bay_area - sw_area)
+            gt_void_area_f = sum(
+                max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0))
+                for op in (getattr(story, "slab_openings", None) or [])
+                if isinstance(op, dict) and str(op.get("bay_key", "")) == bay_key
+            )
+            _base_rem_fa = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, bay_area - sw_area)
+            rem_slab_area = max(0.0, _base_rem_fa - gt_void_area_f)
+            _gt_scale_fa = (rem_slab_area / _base_rem_fa) if _base_rem_fa > 1e-6 else 0.0
 
             # Tải riêng phần ô sàn (nếu còn diện tích sàn)
             slab_gd = slab_qd = slab_gk = slab_qk = 0.0
@@ -610,7 +618,7 @@ def _assemble_frame_members_and_loads(
                     if sw_rect is not None
                     else 0.0
                 )
-                sp_rem = max(0.0, sp["area_m2"] - ov_a)
+                sp_rem = max(0.0, sp["area_m2"] - ov_a) * _gt_scale_fa
 
                 # A. Đóng góp từ phần sàn thường & tải đặc biệt trên ô con
                 if a_edge_std > 1e-9 and a_tot_sp > 1e-9:
@@ -705,6 +713,26 @@ def _assemble_frame_members_and_loads(
                 bc_q_des_line += sl_bc["qd"] * bc_len + ((sp_bc["qd"] / tot_w_x) if sp_bc else 0.0)
                 bc_g_std_line += sl_bc["total_gk"] * bc_len + balcony_rail_std + ((sp_bc["gk"] / tot_w_x) if sp_bc else 0.0)
                 bc_q_std_line += sl_bc["qk"] * bc_len + ((sp_bc["qk"] / tot_w_x) if sp_bc else 0.0)
+        elif dir_u == "Y":
+            tot_l_y = max(info.grid.total_length_m, 1e-6)
+            _lc_y = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+            _rc_y = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+            if ax_idx == 0 and _lc_y > 1e-4:
+                bc_h = int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm))
+                sl_bc = _calc_balcony_unit_loads("BC-LEFT", bc_h)
+                sp_bc = special_by_story_bay.get((s_idx, "BC-LEFT"))
+                bc_g_des_line += sl_bc["total_gd"] * _lc_y + balcony_rail_std * 1.1 + ((sp_bc["gd"] / tot_l_y) if sp_bc else 0.0)
+                bc_q_des_line += sl_bc["qd"] * _lc_y + ((sp_bc["qd"] / tot_l_y) if sp_bc else 0.0)
+                bc_g_std_line += sl_bc["total_gk"] * _lc_y + balcony_rail_std + ((sp_bc["gk"] / tot_l_y) if sp_bc else 0.0)
+                bc_q_std_line += sl_bc["qk"] * _lc_y + ((sp_bc["qk"] / tot_l_y) if sp_bc else 0.0)
+            if ax_idx == n_perp_axes - 1 and _rc_y > 1e-4:
+                bc_h = int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm))
+                sl_bc = _calc_balcony_unit_loads("BC-RIGHT", bc_h)
+                sp_bc = special_by_story_bay.get((s_idx, "BC-RIGHT"))
+                bc_g_des_line += sl_bc["total_gd"] * _rc_y + balcony_rail_std * 1.1 + ((sp_bc["gd"] / tot_l_y) if sp_bc else 0.0)
+                bc_q_des_line += sl_bc["qd"] * _rc_y + ((sp_bc["qd"] / tot_l_y) if sp_bc else 0.0)
+                bc_g_std_line += sl_bc["total_gk"] * _rc_y + balcony_rail_std + ((sp_bc["gk"] / tot_l_y) if sp_bc else 0.0)
+                bc_q_std_line += sl_bc["qk"] * _rc_y + ((sp_bc["qk"] / tot_l_y) if sp_bc else 0.0)
 
         for b_idx, span_m in enumerate(spans):
             n_left = node_grid[(top_level, b_idx)]
@@ -992,6 +1020,61 @@ def _assemble_frame_members_and_loads(
                 add_v_gs = 0.0 if use_lt_sync else p_gs
                 add_v_qs = 0.0 if use_lt_sync else p_qs
 
+                fx, fy, mz = nodal_TT[n_top]
+                nodal_TT[n_top] = (fx, fy - add_v_gd, mz + m_gd)
+                fxq, fyq, mzq = nodal_HT[n_top]
+                nodal_HT[n_top] = (fxq, fyq - add_v_qd, mzq + m_qd)
+                fxs, fys, mzs = nodal_TT_std[n_top]
+                nodal_TT_std[n_top] = (fxs, fys - add_v_gs, mzs + m_gs)
+                fxqs, fyqs, mzqs = nodal_HT_std[n_top]
+                nodal_HT_std[n_top] = (fxqs, fyqs - add_v_qs, mzqs + m_qs)
+
+        elif dir_u == "X" and trib_width_m > 0:
+            x_cantilevers: List[Tuple[str, int, float, int, float]] = []
+            _lc_x = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+            _rc_x = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+            if _lc_x > 1e-4:
+                x_cantilevers.append(("BC-LEFT", 0, _lc_x, int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm)), +1.0))
+            if _rc_x > 1e-4:
+                x_cantilevers.append(("BC-RIGHT", n_frame_cols - 1, _rc_x, int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm)), -1.0))
+            tot_l_y = max(info.grid.total_length_m, 1e-6)
+            for bc_key, c_end_idx, bc_len, bc_h, m_sign in x_cantilevers:
+                sl_bc = _calc_balcony_unit_loads(bc_key, bc_h)
+                sp_bc = special_by_story_bay.get((s_idx, bc_key))
+                w_share = trib_width_m / tot_l_y
+                area_bc = trib_width_m * bc_len
+                p_rail_std = balcony_rail_std * trib_width_m
+                p_rail_des = p_rail_std * 1.1
+                p_sp_gd = (sp_bc["gd"] * w_share) if sp_bc else 0.0
+                p_sp_qd = (sp_bc["qd"] * w_share) if sp_bc else 0.0
+                p_sp_gk = (sp_bc["gk"] * w_share) if sp_bc else 0.0
+                p_sp_qk = (sp_bc["qk"] * w_share) if sp_bc else 0.0
+                p_gd = sl_bc["total_gd"] * area_bc + p_rail_des + p_sp_gd
+                p_qd = sl_bc["qd"] * area_bc + p_sp_qd
+                p_gs = sl_bc["total_gk"] * area_bc + p_rail_std + p_sp_gk
+                p_qs = sl_bc["qk"] * area_bc + p_sp_qk
+                cantilever_loads.append(
+                    {
+                        "side": "left" if c_end_idx == 0 else "right",
+                        "story_index": s_idx,
+                        "story_name": story.name,
+                        "y_m": y_coords[top_level],
+                        "len_m": bc_len,
+                        "q_tt_des": round(p_gd / max(bc_len, 1e-6), 3),
+                        "q_ht_des": round(p_qd / max(bc_len, 1e-6), 3),
+                        "q_tt_std": round(p_gs / max(bc_len, 1e-6), 3),
+                        "q_ht_std": round(p_qs / max(bc_len, 1e-6), 3),
+                    }
+                )
+                m_gd = m_sign * ((sl_bc["total_gd"] * area_bc + p_sp_gd) * (bc_len / 2.0) + p_rail_des * bc_len)
+                m_qd = m_sign * (p_qd * (bc_len / 2.0))
+                m_gs = m_sign * ((sl_bc["total_gk"] * area_bc + p_sp_gk) * (bc_len / 2.0) + p_rail_std * bc_len)
+                m_qs = m_sign * (p_qs * (bc_len / 2.0))
+                n_top = node_grid[(top_level, c_end_idx)]
+                add_v_gd = 0.0 if use_lt_sync else p_gd
+                add_v_qd = 0.0 if use_lt_sync else p_qd
+                add_v_gs = 0.0 if use_lt_sync else p_gs
+                add_v_qs = 0.0 if use_lt_sync else p_qs
                 fx, fy, mz = nodal_TT[n_top]
                 nodal_TT[n_top] = (fx, fy - add_v_gd, mz + m_gd)
                 fxq, fyq, mzq = nodal_HT[n_top]

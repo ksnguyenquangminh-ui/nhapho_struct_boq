@@ -286,6 +286,9 @@ def _render_slab_design_tab() -> None:
             )
 
         with st.expander("📝 Thuyết minh tính toán chi tiết từng ô sàn", expanded=False):
+            from core.design.slab_continuity import build_slab_continuity_memo
+            st.markdown(build_slab_continuity_memo(info, results.slab_results))
+            st.divider()
             st.markdown(build_slab_calc_memo(info, results.slab_results[sel_idx]))
 
 

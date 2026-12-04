@@ -128,7 +128,14 @@ def _run_story_load_transfer_pass(
                         else 0.0
                     )
                     ev_void_area = max(0.0, raw_ev_a - ov_sw_ev)
-                rem_slab_area = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, area - sw_area - ev_void_area)
+                gt_void_area = sum(
+                    max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0))
+                    for op in (getattr(story, "slab_openings", None) or [])
+                    if isinstance(op, dict) and str(op.get("bay_key", "")) == bay_key
+                )
+                base_rem_no_gt = 0.0 if mode in ("Trống", "Cầu thang") else max(0.0, area - sw_area - ev_void_area)
+                rem_slab_area = max(0.0, base_rem_no_gt - gt_void_area)
+                gt_area_scale = (rem_slab_area / base_rem_no_gt) if base_rem_no_gt > 1e-6 else 0.0
 
                 # --- 1A. PHẦN CẦU THANG TRONG Ô (TOÀN Ô HOẶC MỘT PHẦN Ô) ---
                 if sw_rect is not None and sw_area > 1e-6:
@@ -365,7 +372,7 @@ def _run_story_load_transfer_pass(
                         ix_hi = min(sp["x1"], sw_rect[2], ev_void_rect[2])
                         iy_hi = min(sp["y1"], sw_rect[3], ev_void_rect[3])
                         ov_ev = max(0.0, ov_ev - max(0.0, ix_hi - ix_lo) * max(0.0, iy_hi - iy_lo))
-                    sp_rem_area = max(0.0, sp["area_m2"] - ov_a - ov_ev)
+                    sp_rem_area = max(0.0, sp["area_m2"] - ov_a - ov_ev) * gt_area_scale
                     if sp_rem_area <= 1e-9:
                         continue
 
@@ -455,276 +462,40 @@ def _run_story_load_transfer_pass(
                     )
                 )
 
-        # Ban công mặt tiền & mặt hậu (kể cấu hình tải riêng từng ban công & tải lan can mép ngoài)
-        bc_defs = []
-        if story.front_cantilever_m > 0:
-            bc_defs.append(
-                (
-                    "BC-FRONT",
-                    f"BC-Truoc-{s_tag}",
-                    float(story.front_cantilever_m),
-                    int(getattr(story, "front_cantilever_h_mm", info.preliminary.slab_h_mm)),
-                    0,
-                )
-            )
-        if story.rear_cantilever_m > 0:
-            bc_defs.append(
-                (
-                    "BC-REAR",
-                    f"BC-Sau-{s_tag}",
-                    float(story.rear_cantilever_m),
-                    int(getattr(story, "rear_cantilever_h_mm", info.preliminary.slab_h_mm)),
-                    ny_axes - 1,
-                )
-            )
+        from core.analysis.load_transfer_balcony_special import _transfer_story_balconies_and_special_loads
 
-        for bc_key, bc_id, bc_len, bc_h, y_edge_idx in bc_defs:
-            bc_cfg = info.get_bay_load_config(story, bc_key)
-            bc_fin_layers = resolve_finishing_layers_for_preset(
-                bc_cfg.finishing_preset,
-                custom_presets=custom_presets,
-                fallback_layers=finishing_layers,
-            )
-            bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
-            bc_qk_ov = bc_cfg.qk_override_kN_m2 if bc_cfg.qk_override_kN_m2 >= 0.0 else None
-            sl_bc = calc_slab_loads(
-                bc_h,
-                bc_usage,
-                bc_fin_layers,
-                partition_load_kN_m2=bc_cfg.partition_equiv_kN_m2,
-                extra_dead_kN_m2=bc_cfg.extra_dead_kN_m2,
-                qk_override_kN_m2=bc_qk_ov,
-            )
-            bc_area_tot = grid.total_width_m * bc_len
-
-            p_self_std = sl_bc["self_gk"] * bc_area_tot
-            p_self_des = sl_bc["self_gd"] * bc_area_tot * gamma_n
-            p_fin_std = sl_bc["finish_gk"] * bc_area_tot
-            p_fin_des = sl_bc["finish_gd"] * bc_area_tot * gamma_n
-            p_part_std = sl_bc["partition_gk"] * bc_area_tot
-            p_part_des = sl_bc["partition_gd"] * bc_area_tot * gamma_n
-            p_extra_std = sl_bc["extra_gk"] * bc_area_tot + balcony_railing_kN_m * grid.total_width_m
-            p_extra_des = (sl_bc["extra_gd"] * bc_area_tot + balcony_railing_kN_m * grid.total_width_m * 1.1) * gamma_n
-            p_live_std = sl_bc["qk"] * bc_area_tot
-            p_live_des = sl_bc["qd"] * bc_area_tot * gamma_n
-
-            src_std["BT bản thân sàn"] += p_self_std
-            src_des["BT bản thân sàn"] += p_self_des
-            src_std["Lớp hoàn thiện sàn"] += p_fin_std
-            src_des["Lớp hoàn thiện sàn"] += p_fin_des
-            src_std["Hoạt tải sàn & BC"] += p_live_std
-            src_des["Hoạt tải sàn & BC"] += p_live_des
-            _add_src(src_std, "Tường ngăn trên sàn", p_part_std)
-            _add_src(src_des, "Tường ngăn trên sàn", p_part_des)
-            _add_src(src_std, "Tải trọng đặc biệt", p_extra_std)
-            _add_src(src_des, "Tải trọng đặc biệt", p_extra_des)
-
-            bc_node = "Ban công"
-            _add_flow(flow_std, "BT bản thân sàn", bc_node, p_self_std)
-            _add_flow(flow_des, "BT bản thân sàn", bc_node, p_self_des)
-            _add_flow(flow_std, "Lớp hoàn thiện sàn", bc_node, p_fin_std)
-            _add_flow(flow_des, "Lớp hoàn thiện sàn", bc_node, p_fin_des)
-            _add_flow(flow_std, "Hoạt tải sàn & BC", bc_node, p_live_std)
-            _add_flow(flow_des, "Hoạt tải sàn & BC", bc_node, p_live_des)
-            _add_flow(flow_std, "Tường ngăn trên sàn", bc_node, p_part_std)
-            _add_flow(flow_des, "Tường ngăn trên sàn", bc_node, p_part_des)
-            _add_flow(flow_std, "Tải trọng đặc biệt", bc_node, p_extra_std)
-            _add_flow(flow_des, "Tải trọng đặc biệt", bc_node, p_extra_des)
-
-            bc_g_tot_std = p_self_std + p_fin_std + p_part_std + p_extra_std
-            bc_g_tot_des = p_self_des + p_fin_des + p_part_des + p_extra_des
-
-            y_lbl_edge = y_labels[y_edge_idx]
-            for ix, lx in enumerate(x_spans):
-                sub_a = lx * bc_len
-                frac_x = lx / max(grid.total_width_m, 1e-9)
-                g_s = bc_g_tot_std * frac_x
-                g_d = bc_g_tot_des * frac_x
-                q_s = p_live_std * frac_x
-                q_d = p_live_des * frac_x
-
-                ax_l = make_column_axis_id(x_labels[ix], y_lbl_edge)
-                ax_r = make_column_axis_id(x_labels[ix + 1], y_lbl_edge)
-                col_delta[ax_l]["trib_area"] += 0.5 * sub_a
-                col_delta[ax_r]["trib_area"] += 0.5 * sub_a
-
-                edge_id = f"BX-{y_lbl_edge}-{ix}"
-                if edge_id in active_grid_edges:
-                    ed = _ensure_edge(edge_id)
-                    ed["area"] += sub_a
-                    ed["g_std"] += g_s
-                    ed["g_des"] += g_d
-                    ed["q_std"] += q_s
-                    ed["q_des"] += q_d
-                    ed["from_bc_std"] += g_s + q_s
-                    ed["from_bc_des"] += g_d + q_d
-                else:
-                    direct_slab_to_col_std += g_s + q_s
-                    direct_slab_to_col_des += g_d + q_d
-                    for ax_end in (ax_l, ax_r):
-                        col_delta[ax_end]["beam_dead_std"] += 0.5 * g_s
-                        col_delta[ax_end]["beam_dead_des"] += 0.5 * g_d
-                        col_delta[ax_end]["beam_live_std"] += 0.5 * q_s
-                        col_delta[ax_end]["beam_live_des"] += 0.5 * q_d
-                        _add_flow(flow_std, bc_node, axis_pos_type[ax_end], 0.5 * (g_s + q_s))
-                        _add_flow(flow_des, bc_node, axis_pos_type[ax_end], 0.5 * (g_d + q_d))
-
-            slab_items.append(
-                SlabLoadTransferItem(
-                    story_index=s_idx,
-                    story_tag=s_tag,
-                    story_name=story.name,
-                    panel_id=bc_id,
-                    sub_type="Ban công",
-                    bay_key=bc_key,
-                    lx_m=round(grid.total_width_m, 2),
-                    ly_m=round(bc_len, 2),
-                    area_m2=round(bc_area_tot, 2),
-                    thickness_mm=bc_h,
-                    aspect_ratio=round(grid.total_width_m / max(bc_len, 0.1), 2),
-                    work_mode="Công xôn",
-                    gk_kN_m2=round(bc_g_tot_std / max(bc_area_tot, 1e-6), 2),
-                    gd_kN_m2=round(bc_g_tot_des / max(bc_area_tot, 1e-6), 2),
-                    qk_kN_m2=round(sl_bc["qk"], 2),
-                    qd_kN_m2=round(sl_bc["qd"] * gamma_n, 2),
-                    total_std_kN=round(bc_g_tot_std + p_live_std, 2),
-                    total_des_kN=round(bc_g_tot_des + p_live_des, 2),
-                    area_to_x_edge_m2=round(bc_area_tot, 2),
-                    area_to_y_edge_m2=0.0,
-                    finishing_preset=bc_cfg.finishing_preset,
-                    partition_gk_kN_m2=round(p_part_std / max(bc_area_tot, 1e-6), 2),
-                    extra_dead_kN_m2=round(p_extra_std / max(bc_area_tot, 1e-6), 2),
-                )
-            )
-
-        # Tải trọng đặc biệt đặt lên ô sàn / ban công của tầng s_idx (bồn nước mái, thang máy gia đình...)
-        for sp_ld in info.get_effective_special_loads():
-            if sp_ld.story_index != s_idx:
-                continue
-            g_s = max(0.0, float(sp_ld.gk_kN))
-            q_s = max(0.0, float(sp_ld.qk_kN))
-            if g_s + q_s <= 1e-9:
-                continue
-            g_d = g_s * float(sp_ld.gamma_f_g) * gamma_n
-            q_d = q_s * float(sp_ld.gamma_f_q) * gamma_n
-
-            _add_src(src_std, "Tải trọng đặc biệt", g_s + q_s)
-            _add_src(src_des, "Tải trọng đặc biệt", g_d + q_d)
-
-            sp_bk = str(sp_ld.bay_key or "")
-            routed = False
-
-            if sp_bk in ("BC-FRONT", "BC-REAR"):
-                y_e_idx = 0 if sp_bk == "BC-FRONT" else (ny_axes - 1)
-                y_lbl_e = y_labels[y_e_idx]
-                _add_flow(flow_std, "Tải trọng đặc biệt", "Ban công", g_s + q_s)
-                _add_flow(flow_des, "Tải trọng đặc biệt", "Ban công", g_d + q_d)
-                for ix, lx in enumerate(x_spans):
-                    frac_x = lx / max(grid.total_width_m, 1e-9)
-                    eid = f"BX-{y_lbl_e}-{ix}"
-                    if eid in active_grid_edges:
-                        ed = _ensure_edge(eid)
-                        ed["g_spec_std"] += g_s * frac_x
-                        ed["g_spec_des"] += g_d * frac_x
-                        ed["q_spec_std"] += q_s * frac_x
-                        ed["q_spec_des"] += q_d * frac_x
-                        ed["from_bc_std"] += (g_s + q_s) * frac_x
-                        ed["from_bc_des"] += (g_d + q_d) * frac_x
-                    else:
-                        direct_slab_to_col_std += (g_s + q_s) * frac_x
-                        direct_slab_to_col_des += (g_d + q_d) * frac_x
-                        for ax_end in (
-                            make_column_axis_id(x_labels[ix], y_lbl_e),
-                            make_column_axis_id(x_labels[ix + 1], y_lbl_e),
-                        ):
-                            col_delta[ax_end]["beam_dead_std"] += 0.5 * g_s * frac_x
-                            col_delta[ax_end]["beam_dead_des"] += 0.5 * g_d * frac_x
-                            col_delta[ax_end]["beam_live_std"] += 0.5 * q_s * frac_x
-                            col_delta[ax_end]["beam_live_des"] += 0.5 * q_d * frac_x
-                            _add_flow(flow_std, "Ban công", axis_pos_type[ax_end], 0.5 * (g_s + q_s) * frac_x)
-                            _add_flow(flow_des, "Ban công", axis_pos_type[ax_end], 0.5 * (g_d + q_d) * frac_x)
-                routed = True
-            elif "-" in sp_bk:
-                parts = sp_bk.split("-")
-                if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
-                    b_ix, b_iy = int(parts[0]), int(parts[1])
-                    if 0 <= b_ix < len(x_spans) and 0 <= b_iy < len(y_spans):
-                        sp_subs = build_bay_subpanels(info, story, b_ix, b_iy)
-                        bay_area = max(x_spans[b_ix] * y_spans[b_iy], 1e-9)
-                        _add_flow(flow_std, "Tải trọng đặc biệt", "Sàn chính & Sân thượng", g_s + q_s)
-                        _add_flow(flow_des, "Tải trọng đặc biệt", "Sàn chính & Sân thượng", g_d + q_d)
-                        b_corners = [
-                            make_column_axis_id(x_labels[cx_i], y_labels[cy_i])
-                            for cx_i in (b_ix, b_ix + 1)
-                            for cy_i in (b_iy, b_iy + 1)
-                        ]
-                        for sp_sub in sp_subs:
-                            _, a_b, a_t, a_l, a_r = classify_and_split_panel(
-                                sp_sub["lx_m"],
-                                sp_sub["ly_m"],
-                                bot_ok=(sp_sub["bot_id"] in active_all_edges),
-                                top_ok=(sp_sub["top_id"] in active_all_edges),
-                                left_ok=(sp_sub["left_id"] in active_all_edges),
-                                right_ok=(sp_sub["right_id"] in active_all_edges),
-                            )
-                            t_list = [
-                                (sp_sub["bot_id"], a_b),
-                                (sp_sub["top_id"], a_t),
-                                (sp_sub["left_id"], a_l),
-                                (sp_sub["right_id"], a_r),
-                            ]
-                            if any(a_v > 1e-9 for _, a_v in t_list):
-                                for eid, a_v in t_list:
-                                    if a_v <= 1e-9:
-                                        continue
-                                    f_r = a_v / bay_area
-                                    ed = _ensure_edge(eid)
-                                    ed["g_spec_std"] += g_s * f_r
-                                    ed["g_spec_des"] += g_d * f_r
-                                    ed["q_spec_std"] += q_s * f_r
-                                    ed["q_spec_des"] += q_d * f_r
-                                    ed["from_main_std"] += (g_s + q_s) * f_r
-                                    ed["from_main_des"] += (g_d + q_d) * f_r
-                            else:
-                                f_r = sp_sub["area_m2"] / bay_area
-                                direct_slab_to_col_std += (g_s + q_s) * f_r
-                                direct_slab_to_col_des += (g_d + q_d) * f_r
-                                for ax_c in b_corners:
-                                    col_delta[ax_c]["beam_dead_std"] += 0.25 * g_s * f_r
-                                    col_delta[ax_c]["beam_dead_des"] += 0.25 * g_d * f_r
-                                    col_delta[ax_c]["beam_live_std"] += 0.25 * q_s * f_r
-                                    col_delta[ax_c]["beam_live_des"] += 0.25 * q_d * f_r
-                                    _add_flow(flow_std, "Sàn chính & Sân thượng", axis_pos_type[ax_c], 0.25 * (g_s + q_s) * f_r)
-                                    _add_flow(flow_des, "Sàn chính & Sân thượng", axis_pos_type[ax_c], 0.25 * (g_d + q_d) * f_r)
-                        routed = True
-
-            if not routed:
-                nodes = _distribute_point_to_grid_nodes(
-                    0.5 * grid.total_width_m, 0.5 * grid.total_length_m, x_coords, y_coords, x_labels, y_labels
-                )
-                direct_slab_to_col_std += g_s + q_s
-                direct_slab_to_col_des += g_d + q_d
-                for ax_n, wt in nodes:
-                    col_delta[ax_n]["beam_dead_std"] += g_s * wt
-                    col_delta[ax_n]["beam_dead_des"] += g_d * wt
-                    col_delta[ax_n]["beam_live_std"] += q_s * wt
-                    col_delta[ax_n]["beam_live_des"] += q_d * wt
-                    _add_flow(flow_std, "Tải trọng đặc biệt", axis_pos_type[ax_n], (g_s + q_s) * wt)
-                    _add_flow(flow_des, "Tải trọng đặc biệt", axis_pos_type[ax_n], (g_d + q_d) * wt)
-
-            special_load_items.append(
-                {
-                    "load_id": sp_ld.load_id,
-                    "story_index": s_idx,
-                    "story_name": story.name,
-                    "name": sp_ld.name,
-                    "bay_key": sp_bk,
-                    "gk_kN": round(g_s, 2),
-                    "qk_kN": round(q_s, 2),
-                    "total_std_kN": round(g_s + q_s, 2),
-                    "total_des_kN": round(g_d + q_d, 2),
-                }
-            )
+        direct_slab_to_col_std, direct_slab_to_col_des = _transfer_story_balconies_and_special_loads(
+            info=info,
+            story=story,
+            s_idx=s_idx,
+            s_tag=s_tag,
+            finishing_layers=finishing_layers,
+            gamma_n=gamma_n,
+            grid=grid,
+            x_coords=x_coords,
+            y_coords=y_coords,
+            x_spans=x_spans,
+            y_spans=y_spans,
+            x_labels=x_labels,
+            y_labels=y_labels,
+            nx_axes=nx_axes,
+            ny_axes=ny_axes,
+            axis_pos_type=axis_pos_type,
+            balcony_railing_kN_m=balcony_railing_kN_m,
+            custom_presets=custom_presets,
+            active_grid_edges=active_grid_edges,
+            active_all_edges=active_all_edges,
+            _ensure_edge=_ensure_edge,
+            src_std=src_std,
+            src_des=src_des,
+            flow_std=flow_std,
+            flow_des=flow_des,
+            col_delta=col_delta,
+            slab_items=slab_items,
+            special_load_items=special_load_items,
+            direct_slab_to_col_std=direct_slab_to_col_std,
+            direct_slab_to_col_des=direct_slab_to_col_des,
+        )
 
         # ---------------------------------------------------------------------
         # CẤP 2: HỆ DẦM ĐANG BẬT (DẦM CHÍNH X, DẦM DỌC Y, DẦM PHỤ DP) -> CỘT

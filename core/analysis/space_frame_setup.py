@@ -274,7 +274,7 @@ def _prepare_space_frame_3d_context(
                 if not col_active_3d[(ix, iy)]:
                     continue
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
-                cb, ch = info.get_basement_column_section_mm(ax) if _has_bm_sf else info.get_column_section_mm(st0, ax)
+                cb, ch = info.get_oriented_basement_column_section_mm(ax) if _has_bm_sf else info.get_oriented_column_section_mm(st0, ax)
                 nk_id = f"CH-{ax}" if _has_bm_sf else f"CM-{ax}"
                 members.append(
                     FrameMember3D(
@@ -341,7 +341,7 @@ def _prepare_space_frame_3d_context(
                 if not col_active_3d[(ix, iy)]:
                     continue
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
-                cb, ch = info.get_column_section_mm(story, ax)
+                cb, ch = info.get_oriented_column_section_mm(story, ax)
                 cid = make_column_full_id(x_labels[ix], y_labels[iy], s_idx)
                 members.append(
                     FrameMember3D(
@@ -586,6 +586,27 @@ def _prepare_space_frame_3d_context(
                     if abs(mz2) > 1e-9:
                         fx, fy, fz, mx, my, mz = dst_3d[nid3]
                         dst_3d[nid3] = (fx, fy, fz, mx + mz2, my, mz)
+
+    # Mô-men công-xôn ban công hông (khung X: BC-LEFT / BC-RIGHT) phần TĨNH TẢI -> slot My (index 4)
+    for b_key, bundle in (res2d_ref.frame_bundles or {}).items():
+        if bundle.config.direction.upper() != "X":
+            continue
+        iy_b = int(bundle.config.axis_index)
+        blc = bundle.basic_load_cases or {}
+        n_tt_2d = (blc.get("TT") or {}).get("nodal") or {}
+        n_tts_2d = (blc.get("TT_STD") or {}).get("nodal") or {}
+        for nn in bundle.nodes:
+            if nn.y_m <= 1e-4:
+                continue
+            lvl = min((lv for lv in all_levels if lv >= 1), key=lambda lv: abs(level_z[lv] - nn.y_m))
+            ix_b = min(range(nx), key=lambda k: abs(col_xy_3d[(k, iy_b)][0] - nn.x_m))
+            nid3 = node_grid[(lvl, ix_b, iy_b)]
+            for src_2d, dst_3d in ((n_tt_2d, nodal_tt), (n_tts_2d, nodal_tt_std)):
+                if nn.id in src_2d:
+                    mz2 = float(src_2d[nn.id][2])
+                    if abs(mz2) > 1e-9:
+                        fx, fy, fz, mx, my, mz = dst_3d[nid3]
+                        dst_3d[nid3] = (fx, fy, fz, mx, my - mz2, mz)
 
     # 5. Tải trọng Gió 3D phương X và phương Y (TCVN 2737:2023)
     parapet_h = float(getattr(info, "parapet_height_m", 1.0) or 0.0)
@@ -832,6 +853,155 @@ def _prepare_space_frame_3d_context(
                     )
                 elev_core_modeled = True
 
+    # 5d-1. Tương tác Đất – Kết cấu SSI (Lò xo nền đàn hồi 6 DOF — TCVN 9362 & TCVN 10304)
+    _en_ssi_3d = bool(getattr(info, "enable_ssi_foundation_springs", False))
+    ssi_res_3d: Dict[str, Any] = {}
+    ssi_base_nids: set = set()
+    if _en_ssi_3d:
+        from core.analysis.ssi_and_short_col import compute_foundation_ssi_springs_6dof
+
+        ssi_res_3d = compute_foundation_ssi_springs_6dof(info)
+        _sp_by_ax = ssi_res_3d.get("springs_by_axis") or {}
+        for _iy_s in range(ny):
+            for _ix_s in range(nx):
+                if not col_active_3d[(_ix_s, _iy_s)]:
+                    continue
+                _ax_s = make_column_axis_id(x_labels[_ix_s], y_labels[_iy_s])
+                _sp6 = _sp_by_ax.get(_ax_s)
+                if _sp6 is None:
+                    continue
+                _nid_b = node_grid[(base_level, _ix_s, _iy_s)]
+                if _nid_b in node_by_id:
+                    node_by_id[_nid_b].restraints = (False, False, False, False, False, False)
+                    _prev_sp = nodal_springs_3d.get(_nid_b, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+                    nodal_springs_3d[_nid_b] = tuple(float(_prev_sp[d]) + float(_sp6[d]) for d in range(6))  # type: ignore[assignment]
+                    ssi_base_nids.add(_nid_b)
+
+    # 5d-2. Ngẫu lực lệch tâm giật cấp cột (ΔM = N · Δe — TCVN 5574:2018 §8.1.2.4) khi bật Tọa độ tâm cột thực SSOT
+    step_ecc_items_3d: List[Dict[str, Any]] = []
+    if use_ecc_fem_3d and lt_report is not None:
+        from core.analysis.ssi_and_short_col import compute_column_step_eccentricity_moments
+
+        step_ecc_items_3d = compute_column_step_eccentricity_moments(info, lt_col_map)
+        _ax_to_ixiy = {
+            make_column_axis_id(x_labels[_i], y_labels[_j]): (_i, _j)
+            for _i in range(nx)
+            for _j in range(ny)
+        }
+        for _se in step_ecc_items_3d:
+            _pair_xy = _ax_to_ixiy.get(str(_se["axis_id"]))
+            _lvl_se = int(_se["level_idx"])
+            if _pair_xy is None or (_lvl_se, _pair_xy[0], _pair_xy[1]) not in node_grid:
+                continue
+            _nid_se = node_grid[(_lvl_se, _pair_xy[0], _pair_xy[1])]
+            _dmx_des = float(_se["dMx_kNm"]) / max(gamma_n, 1e-6)
+            _dmy_des = float(_se["dMy_kNm"]) / max(gamma_n, 1e-6)
+            _c_hi_se = lt_col_map.get((_lvl_se, str(_se["axis_id"])))
+            _std_r_se = (
+                float(_c_hi_se.cum_std_kN) / max(float(_c_hi_se.cum_des_kN), 1e-6)
+                if (_c_hi_se is not None and float(getattr(_c_hi_se, "cum_des_kN", 0.0) or 0.0) > 1e-6)
+                else 0.85
+            )
+            _t_d = nodal_tt.get(_nid_se, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            nodal_tt[_nid_se] = (_t_d[0], _t_d[1], _t_d[2], _t_d[3] + _dmx_des, _t_d[4] + _dmy_des, _t_d[5])
+            _t_s = nodal_tt_std.get(_nid_se, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            nodal_tt_std[_nid_se] = (
+                _t_s[0], _t_s[1], _t_s[2],
+                _t_s[3] + _dmx_des * _std_r_se,
+                _t_s[4] + _dmy_des * _std_r_se,
+                _t_s[5],
+            )
+
+    # 5d-3. Cột ngắn chiếu nghỉ cầu thang (chèn nút trung gian H/2 & thanh DCN trong FEM 3D — TCVN 9386 §5.4.3)
+    short_col_split_map: Dict[str, Tuple[str, str]] = {}
+    short_col_dcn_ids: List[str] = []
+    _sw_sc3 = getattr(info, "stairwell", None)
+    _en_sc_3d = bool(
+        getattr(info, "enable_short_column_fem_3d", False)
+        and _sw_sc3 is not None
+        and bool(getattr(_sw_sc3, "enabled", False))
+        and n_stories >= 1
+        and nx >= 2
+        and ny >= 2
+    )
+    if _en_sc_3d:
+        _bix_sc = max(0, min(int(getattr(_sw_sc3, "bay_ix", 0) or 0), nx - 2))
+        _biy_sc = max(0, min(int(getattr(_sw_sc3, "bay_iy", 0) or 0), ny - 2))
+        _s0_sc = max(0, min(int(getattr(_sw_sc3, "start_story_index", 0) or 0), n_stories - 1))
+        _s1_sc = max(_s0_sc, min(int(getattr(_sw_sc3, "end_story_index", n_stories - 1)), n_stories - 1))
+        _sdir_sc = str(getattr(_sw_sc3, "span_direction", "Y") or "Y").upper()
+        _dcn_h_sc = max(200, int(getattr(_sw_sc3, "landing_beam_h_mm", 300) or 300))
+
+        _pair_cands = (
+            [((_bix_sc, _biy_sc + 1), (_bix_sc + 1, _biy_sc + 1)), ((_bix_sc, _biy_sc), (_bix_sc + 1, _biy_sc))]
+            if _sdir_sc == "Y"
+            else [((_bix_sc + 1, _biy_sc), (_bix_sc + 1, _biy_sc + 1)), ((_bix_sc, _biy_sc), (_bix_sc, _biy_sc + 1))]
+        )
+        _chosen_pair = next(
+            (p for p in _pair_cands if col_active_3d.get(p[0], False) and col_active_3d.get(p[1], False)),
+            None,
+        )
+        if _chosen_pair is not None:
+            _next_sc_nid = max(n.id for n in solve_nodes) + 1
+            for _si_sc in range(_s0_sc, _s1_sc + 1):
+                _z_mid_sc = round(0.5 * (level_z[_si_sc] + level_z[_si_sc + 1]), 4)
+                _mid_nids_story: List[int] = []
+                for _c_ix, _c_iy in _chosen_pair:
+                    _cid_sc = make_column_full_id(x_labels[_c_ix], y_labels[_c_iy], _si_sc)
+                    _orig_idx = next((idx_m for idx_m, mm in enumerate(solve_members) if mm.id == _cid_sc), None)
+                    if _orig_idx is None:
+                        continue
+                    _orig_m = solve_members[_orig_idx]
+                    _mx_sc, _my_sc = col_xy_3d[(_c_ix, _c_iy)]
+                    _nid_mid = _next_sc_nid
+                    _next_sc_nid += 1
+                    _mid_node = FrameNode3D(
+                        id=_nid_mid,
+                        x_m=float(_mx_sc),
+                        y_m=float(_my_sc),
+                        z_m=_z_mid_sc,
+                        label=f"SC-H2-{_cid_sc}",
+                        level_idx=-100 - _si_sc,
+                        restraints=(False, False, False, False, False, False),
+                    )
+                    solve_nodes.append(_mid_node)
+                    for _nmap in (nodal_tt, nodal_tt_std, nodal_ht, nodal_ht_std, nodal_wx_pos, nodal_wx_neg, nodal_wy_pos, nodal_wy_neg, nodal_wx_sls, nodal_wy_sls):
+                        _nmap[_nid_mid] = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+                    _lo_id = f"{_cid_sc}__LO"
+                    _hi_id = f"{_cid_sc}__HI"
+                    _m_lo = FrameMember3D(
+                        id=_lo_id, node_i=_orig_m.node_i, node_j=_nid_mid,
+                        member_type="column", story_name=_orig_m.story_name,
+                        b_mm=_orig_m.b_mm, h_mm=_orig_m.h_mm, E_MPa=_orig_m.E_MPa,
+                        nu=_orig_m.nu, axis_dir="Z",
+                    )
+                    _m_hi = FrameMember3D(
+                        id=_hi_id, node_i=_nid_mid, node_j=_orig_m.node_j,
+                        member_type="column", story_name=_orig_m.story_name,
+                        b_mm=_orig_m.b_mm, h_mm=_orig_m.h_mm, E_MPa=_orig_m.E_MPa,
+                        nu=_orig_m.nu, axis_dir="Z",
+                    )
+                    solve_members[_orig_idx : _orig_idx + 1] = [_m_lo, _m_hi]
+                    short_col_split_map[_cid_sc] = (_lo_id, _hi_id)
+                    _mid_nids_story.append(_nid_mid)
+
+                if len(_mid_nids_story) == 2:
+                    _dcn_id = f"DCN-S{_si_sc + 1}"
+                    solve_members.append(
+                        FrameMember3D(
+                            id=_dcn_id,
+                            node_i=_mid_nids_story[0],
+                            node_j=_mid_nids_story[1],
+                            member_type="beam",
+                            story_name=info.stories[_si_sc].name,
+                            b_mm=200,
+                            h_mm=_dcn_h_sc,
+                            E_MPa=E_MPa,
+                            axis_dir=("X" if _sdir_sc == "Y" else "Y"),
+                        )
+                    )
+                    short_col_dcn_ids.append(_dcn_id)
+
     # Khi bật Tầng hầm: sàn nắp hầm (level 0) cũng là Sàn cứng Diaphragm truyền lực cắt vào 4 vách chắn biên
     _min_diaph_lvl = 0 if (_has_bm_sf and has_neck) else 1
     diaph_lvls = [lv for lv in all_levels if lv >= _min_diaph_lvl] if rigid_diaphragm else []
@@ -860,7 +1030,10 @@ def _prepare_space_frame_3d_context(
         for m in solve_members
     ]
     _springs_cracked_3d = (
-        {nid: tuple(0.7 * float(v) for v in sp) for nid, sp in nodal_springs_3d.items()}  # type: ignore[misc]
+        {
+            nid: tuple((1.0 if nid in ssi_base_nids else 0.7) * float(v) for v in sp)
+            for nid, sp in nodal_springs_3d.items()
+        }  # type: ignore[misc]
         if nodal_springs_3d
         else None
     )
@@ -1053,4 +1226,9 @@ def _prepare_space_frame_3d_context(
         "x_shares": _loc.get("x_shares"),
         "y_labels": _loc.get("y_labels"),
         "y_shares": _loc.get("y_shares"),
+        "ssi_res_3d": _loc.get("ssi_res_3d"),
+        "ssi_base_nids": _loc.get("ssi_base_nids"),
+        "step_ecc_items_3d": _loc.get("step_ecc_items_3d"),
+        "short_col_split_map": _loc.get("short_col_split_map"),
+        "short_col_dcn_ids": _loc.get("short_col_dcn_ids"),
     }

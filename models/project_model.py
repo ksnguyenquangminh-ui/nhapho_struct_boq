@@ -396,6 +396,27 @@ class ProjectInfo:
                 return int(pair[0]), int(pair[1])
         return int(self.preliminary.col_b_mm), int(self.preliminary.col_h_mm)
 
+    def get_column_orientation_deg(self, axis_id: str) -> int:
+        """Trả về góc xoay tiết diện cột (0°: cạnh h dọc X; 90°: cạnh h dọc Y)."""
+        rec = (self.column_layout or {}).get(axis_id)
+        if isinstance(rec, dict) and int(rec.get("orientation_deg", 0) or 0) == 90:
+            return 90
+        return 0
+
+    def get_oriented_column_section_mm(self, story: StoryConfig, axis_id: str) -> Tuple[int, int]:
+        """
+        Trả về tiết diện hiệu dụng (b_y_mm, h_x_mm) trong hệ tọa độ toàn cục sau khi xét xoay cột 0°/90°:
+        - 0°: (b_mm, h_mm) — cạnh h nằm dọc X (uốn X), cạnh b nằm dọc Y (uốn Y).
+        - 90°: (h_mm, b_mm) — hoán đổi để độ cứng uốn Ix, Iy trong FEM 2D/3D & Bước 4 khớp 100% bản vẽ.
+        """
+        cb, ch = self.get_column_section_mm(story, axis_id)
+        return (ch, cb) if self.get_column_orientation_deg(axis_id) == 90 else (cb, ch)
+
+    def get_oriented_basement_column_section_mm(self, axis_id: str) -> Tuple[int, int]:
+        """Tiết diện hiệu dụng (b_y_mm, h_x_mm) cho cột tầng hầm/bán hầm có xét xoay cột 0°/90°."""
+        cb, ch = self.get_basement_column_section_mm(axis_id)
+        return (ch, cb) if self.get_column_orientation_deg(axis_id) == 90 else (cb, ch)
+
     def set_column_section_mm(self, story: StoryConfig, axis_id: str, b_mm: int, h_mm: int) -> None:
         """Gán tiết diện (b_mm, h_mm) riêng cho cột tại nút axis_id trong tầng story."""
         story.column_sections[axis_id] = [int(b_mm), int(h_mm)]

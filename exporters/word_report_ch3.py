@@ -347,6 +347,39 @@ def _append_chapter_3(
                 font_size=8.0,
             )
 
+        try:
+            from core.analysis.verification_benchmarks import run_verification_manual_benchmarks
+
+            vb_w = run_verification_manual_benchmarks()
+            if vb_w.get("rows"):
+                _add_paragraph(
+                    doc,
+                    "Bảng 3.0.2. Sổ tay Kiểm chứng Thuật toán độc lập 3D / TCVN (Verification Manual — Đối chiếu ETABS / SAFE / Giải tích):",
+                    size_pt=10.5,
+                    bold=True,
+                    space_before=5,
+                )
+                _add_styled_table(
+                    doc,
+                    ["Mã", "Bài toán chuẩn", "Nguồn đối chiếu", "Lý thuyết / Chuẩn", "Kết quả phần mềm", "Sai số (%)", "KL"],
+                    [
+                        [
+                            r["code"],
+                            r["case"],
+                            r["ref_standard"],
+                            r["theory_val"],
+                            r["app_val"],
+                            f"{r['err_pct']:.3f}%",
+                            "ĐẠT" if r["ok"] else "LỆCH",
+                        ]
+                        for r in vb_w["rows"]
+                    ],
+                    font_size=7.9,
+                )
+                _add_memo_block(doc, str(vb_w.get("memo_md", "")))
+        except Exception as exc:
+            _record_export_warning("Bảng 3.0.2 (Verification Manual 4 Benchmarks)", exc)
+
         eq_checks = verify_global_equilibrium_all_combos(audit_bundle)
         if eq_checks:
             _add_paragraph(doc, "Bảng 3.0a. Kiểm chứng cân bằng tĩnh học tổng thể (ΣFx=0, ΣFy=0, ΣMo=0):", size_pt=10.5, bold=True, space_before=4)
@@ -491,6 +524,9 @@ def _append_chapter_3(
         )
         worst_slab = max(results.slab_results, key=lambda x: max(x["forces"]["M1_span_kNm_m"], x["forces"]["MI_sup_kNm_m"]))
         _add_memo_block(doc, build_slab_calc_memo(info, worst_slab))
+        if any(x.get('continuity_balanced') for x in results.slab_results):
+            from core.design.slab_continuity import build_slab_continuity_memo
+            _add_memo_block(doc, build_slab_continuity_memo(info, results.slab_results))
     else:
         _add_paragraph(doc, "Chưa chạy module thiết kế bản sàn ở Bước 4.", size_pt=10.5, italic=True)
 
@@ -625,6 +661,16 @@ def _append_chapter_3(
             )
         worst_col = max(results.column_results, key=lambda x: x["N_design_kN"])
         _add_memo_block(doc, build_column_calc_memo(info, worst_col))
+        try:
+            from core.design.advanced_tcvn_checks import check_column_biaxial_tcvn5574
+
+            _bx_w = check_column_biaxial_tcvn5574(
+                worst_col, info.materials.concrete_grade, info.materials.main_rebar_grade
+            )
+            if _bx_w.get("fiber_memo_md"):
+                _add_memo_block(doc, str(_bx_w["fiber_memo_md"]))
+        except Exception as exc:
+            _record_export_warning("Thuyết minh Tích phân Thớ 3D cột (§8.1.2.7)", exc)
         try:
             _add_figure_png(
                 doc,

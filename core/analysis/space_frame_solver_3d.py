@@ -411,32 +411,22 @@ def solve_space_frame_3d(
         displacements[n.id] = u_tup  # type: ignore[assignment]
         max_ux = max(max_ux, abs(u_tup[0]) * 1000.0)
         max_uy = max(max_uy, abs(u_tup[1]) * 1000.0)
-        if any(n.restraints):
-            r_tup = tuple(float(R_vec[6 * idx + d]) if n.restraints[d] else 0.0 for d in range(6))
+        sp_n = nodal_springs.get(n.id) if nodal_springs else None
+        has_sp_n = sp_n is not None and any(float(v) > 0.0 for v in sp_n)
+        if any(n.restraints) or has_sp_n:
+            r_list = []
+            for d in range(6):
+                if n.restraints[d]:
+                    r_list.append(float(R_vec[6 * idx + d]))
+                elif sp_n is not None and float(sp_n[d]) > 0.0:
+                    r_list.append(-float(sp_n[d]) * float(U[6 * idx + d]))
+                else:
+                    r_list.append(0.0)
+            r_tup = tuple(r_list)
             reactions[n.id] = r_tup  # type: ignore[assignment]
             tot_Rx += r_tup[0]
             tot_Ry += r_tup[1]
             tot_Rz += r_tup[2]
-
-    # Cộng phản lực gối đàn hồi (lò xo vách chắn đất) vào cân bằng tổng phản lực toàn hệ (bảo toàn 100% cân bằng lực)
-    tot_spring_Rx = 0.0
-    tot_spring_Ry = 0.0
-    tot_spring_Rz = 0.0
-    if nodal_springs:
-        for nid, sp in nodal_springs.items():
-            if nid not in node_map:
-                continue
-            idx = node_map[nid]
-            n_obj = nodes[idx]
-            if not n_obj.restraints[0] and float(sp[0]) > 0.0:
-                tot_spring_Rx -= float(sp[0]) * float(U[6 * idx + 0])
-            if not n_obj.restraints[1] and float(sp[1]) > 0.0:
-                tot_spring_Ry -= float(sp[1]) * float(U[6 * idx + 1])
-            if not n_obj.restraints[2] and float(sp[2]) > 0.0:
-                tot_spring_Rz -= float(sp[2]) * float(U[6 * idx + 2])
-    tot_Rx += tot_spring_Rx
-    tot_Ry += tot_spring_Ry
-    tot_Rz += tot_spring_Rz
 
     # Kiểm tra cân bằng tổng lực ngoài vs phản lực đáy
     ext_Fx = sum(float(v[0]) for v in nodal_loads.values())

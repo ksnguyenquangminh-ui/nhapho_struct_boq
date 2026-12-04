@@ -123,6 +123,11 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
     x_shares = ctx["x_shares"]
     y_labels = ctx["y_labels"]
     y_shares = ctx["y_shares"]
+    ssi_res_3d = ctx.get("ssi_res_3d") or {}
+    ssi_base_nids = ctx.get("ssi_base_nids") or set()
+    step_ecc_items_3d = ctx.get("step_ecc_items_3d") or []
+    short_col_split_map = ctx.get("short_col_split_map") or {}
+    short_col_dcn_ids = ctx.get("short_col_dcn_ids") or []
 
     # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
     def _combine_nodal(
@@ -652,11 +657,18 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
         vy_max = 0.0
         gov_combo = "ULS-1"
 
+        _split_pair = short_col_split_map.get(cid)
+        _seg_ids = list(_split_pair) if _split_pair is not None else [cid]
+
         for code, sol in combo_solutions.items():
-            mf = sol.member_forces[cid]
-            n_val = mf.N_max_comp_kN
-            mx_v = mf.Mx_col_max_kNm
-            my_v = mf.My_col_max_kNm
+            _mfs = [sol.member_forces[sid] for sid in _seg_ids if sid in sol.member_forces]
+            if not _mfs:
+                continue
+            n_val = max(x.N_max_comp_kN for x in _mfs)
+            mx_v = max(x.Mx_col_max_kNm for x in _mfs)
+            my_v = max(x.My_col_max_kNm for x in _mfs)
+            vx_v = max(x.Vx_col_max_kN for x in _mfs)
+            vy_v = max(x.Vy_col_max_kN for x in _mfs)
             m_any = max(mx_v, my_v)
             if n_val > n_max:
                 n_max = n_val
@@ -674,42 +686,51 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
                 m_max_any = m_any
                 n_corr_mmax = n_val
                 gov_combo = code
-            vx_max = max(vx_max, mf.Vx_col_max_kN)
-            vy_max = max(vy_max, mf.Vy_col_max_kN)
+            vx_max = max(vx_max, vx_v)
+            vy_max = max(vy_max, vy_v)
 
         # Hợp nhất đáp ứng Phổ phản ứng đa mode RSA (G_k + psi_2*Q_k ± E_RSA) cho cột khi bật RSA-CQC/SRSS
-        if sol_eq_grav_3d is not None and cid in (rsa_3d.get("col_rsa_forces") or {}):
-            _cg = sol_eq_grav_3d.member_forces[cid]
-            _cr = rsa_3d["col_rsa_forces"][cid]
-            _n_hi = _cg.N_max_comp_kN + _cr["N_eq"]
-            _n_lo = _cg.N_max_comp_kN - _cr["N_eq"]
-            _mx_r = _cg.Mx_col_max_kNm + _cr["Mx_eq"]
-            _my_r = _cg.My_col_max_kNm + _cr["My_eq"]
-            _m_any_r = max(_mx_r, _my_r)
-            if _n_hi > n_max:
-                n_max = _n_hi
-                m_corr_nmax = _m_any_r
-            if _n_lo < n_min:
-                n_min = _n_lo
-                m_corr_nmin = _m_any_r
-            if _mx_r > mx_max:
-                mx_max = _mx_r
-                n_corr_mx = _n_hi
-            if _my_r > my_max:
-                my_max = _my_r
-                n_corr_my = _n_hi
-            if _m_any_r > m_max_any:
-                m_max_any = _m_any_r
-                n_corr_mmax = _n_hi
-                gov_combo = f"RSA-{rsa_3d.get('rule', 'CQC')}"
-            vx_max = max(vx_max, _cg.Vx_col_max_kN + _cr["Vx_eq"])
-            vy_max = max(vy_max, _cg.Vy_col_max_kN + _cr["Vy_eq"])
+        _rsa_cols_map = rsa_3d.get("col_rsa_forces") or {}
+        if sol_eq_grav_3d is not None and any(sid in _rsa_cols_map for sid in _seg_ids):
+            for sid in _seg_ids:
+                if sid not in _rsa_cols_map or sid not in sol_eq_grav_3d.member_forces:
+                    continue
+                _cg = sol_eq_grav_3d.member_forces[sid]
+                _cr = _rsa_cols_map[sid]
+                _n_hi = _cg.N_max_comp_kN + _cr["N_eq"]
+                _n_lo = _cg.N_max_comp_kN - _cr["N_eq"]
+                _mx_r = _cg.Mx_col_max_kNm + _cr["Mx_eq"]
+                _my_r = _cg.My_col_max_kNm + _cr["My_eq"]
+                _m_any_r = max(_mx_r, _my_r)
+                if _n_hi > n_max:
+                    n_max = _n_hi
+                    m_corr_nmax = _m_any_r
+                if _n_lo < n_min:
+                    n_min = _n_lo
+                    m_corr_nmin = _m_any_r
+                if _mx_r > mx_max:
+                    mx_max = _mx_r
+                    n_corr_mx = _n_hi
+                if _my_r > my_max:
+                    my_max = _my_r
+                    n_corr_my = _n_hi
+                if _m_any_r > m_max_any:
+                    m_max_any = _m_any_r
+                    n_corr_mmax = _n_hi
+                    gov_combo = f"RSA-{rsa_3d.get('rule', 'CQC')}"
+                vx_max = max(vx_max, _cg.Vx_col_max_kN + _cr["Vx_eq"])
+                vy_max = max(vy_max, _cg.Vy_col_max_kN + _cr["Vy_eq"])
 
+        _col_len_3d = sum(
+            combo_solutions["ULS-1"].member_forces[sid].length_m
+            for sid in _seg_ids
+            if sid in combo_solutions["ULS-1"].member_forces
+        )
         return ColumnEnvelope(
             member_id=cid,
             axis_label=ax_lbl,
             story_name=m_obj.story_name,
-            height_m=round(combo_solutions["ULS-1"].member_forces[cid].length_m, 3),
+            height_m=round(_col_len_3d, 3),
             b_mm=int(m_obj.b_mm),
             h_mm=int(m_obj.h_mm),
             N_max_kN=round(max(0.0, n_max), 2),
@@ -840,7 +861,95 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
         "rigid_zone_factor": _rz_3d if _en_tim_3d else 0.0,
         "rsa_enabled": bool(rsa_3d.get("ok")),
         "stability_enabled": bool(stability_3d.get("enabled")),
+        "use_eccentric_fem_coords": bool(getattr(info, "use_eccentric_fem_coords", False)),
+        "short_col_fem_enabled": bool(short_col_split_map),
+        "ssi_enabled": bool(ssi_res_3d.get("enabled")),
     }
+
+    # Tổng hợp kết quả & thuyết minh 3 tính năng Đợt 28B (SSI 6 DOF, Cột ngắn H/2, Giật cấp cột)
+    ssi_summary_3d: Dict[str, Any] = {}
+    if ssi_res_3d.get("enabled"):
+        _settle_rows = []
+        _w_vals = []
+        for _r_ssi in ssi_res_3d.get("rows", []):
+            _ax_r = str(_r_ssi["axis_id"])
+            _match_s = next((s for s in all_sups_3d if s.axis_label == _ax_r), None)
+            _w_mm = 0.0
+            if _match_s is not None and _match_s.node_id in sol_sls1.displacements:
+                _w_mm = round(abs(float(sol_sls1.displacements[_match_s.node_id][2])) * 1000.0, 2)
+                _w_vals.append(_w_mm)
+            _settle_rows.append({
+                **_r_ssi,
+                "N_std_kN": round(float(_match_s.N_std_kN), 1) if _match_s is not None else 0.0,
+                "w_elastic_mm": _w_mm,
+            })
+        _w_max = round(max(_w_vals), 2) if _w_vals else 0.0
+        _w_min = round(min(_w_vals), 2) if _w_vals else 0.0
+        _dw = round(_w_max - _w_min, 2)
+        ssi_summary_3d = {
+            **{k: v for k, v in ssi_res_3d.items() if k != "springs_by_axis"},
+            "rows": _settle_rows,
+            "max_settlement_mm": _w_max,
+            "min_settlement_mm": _w_min,
+            "diff_settlement_mm": _dw,
+            "memo_md": (
+                str(ssi_res_3d.get("memo_md", ""))
+                + f"\n- **Kết quả lún đàn hồi SLS-1 từ FEM 3D:** $w_{{\\max}} = \\mathbf{{{_w_max:.2f}\\text{{ mm}}}}$, "
+                f"$w_{{\\min}} = {_w_min:.2f}\\text{{ mm}}$, độ lún lệch cực đại $\\Delta w = \\mathbf{{{_dw:.2f}\\text{{ mm}}}}$."
+            ),
+        }
+
+    short_col_summary_3d: Dict[str, Any] = {}
+    if short_col_split_map:
+        _sc_col_map = {c.member_id: c for c in all_cols_3d}
+        _sc_rows = []
+        for _sc_cid in sorted(short_col_split_map.keys()):
+            _ce = _sc_col_map.get(_sc_cid)
+            if _ce is not None:
+                _sc_rows.append({
+                    "col_id": _sc_cid,
+                    "story_name": _ce.story_name,
+                    "axis_label": _ce.axis_label,
+                    "H_short_m": round(0.5 * float(_ce.height_m), 2),
+                    "V_max_kN": round(float(_ce.V_max_kN), 2),
+                    "M_max_kNm": round(float(_ce.M_max_kNm), 2),
+                })
+        _v_sc_peak = round(max((r["V_max_kN"] for r in _sc_rows), default=0.0), 2)
+        short_col_summary_3d = {
+            "enabled": True,
+            "split_col_ids": sorted(short_col_split_map.keys()),
+            "dcn_ids": list(short_col_dcn_ids),
+            "rows": _sc_rows,
+            "max_V_short_kN": _v_sc_peak,
+            "memo_md": (
+                "#### 🪜 Thuyết minh Cột ngắn chiếu nghỉ cầu thang trong FEM 3D (TCVN 9386:2012 §5.4.3 & TCVN 5574:2018)\n\n"
+                f"- **Mô hình hóa:** Đã chèn nút trung gian tại cao độ $z + H/2$ trên **{len(_sc_rows)} đoạn cột ôm chiếu nghỉ** "
+                f"và nối trực tiếp **{len(short_col_dcn_ids)} thanh dầm chiếu nghỉ** (`{', '.join(short_col_dcn_ids[:6])}`) vào ma trận độ cứng 3D.\n"
+                f"- **Kết quả lực cắt cực đại cột ngắn:** $V_{{\\text{{short}},\\max}} = \\mathbf{{{_v_sc_peak:.2f}\\text{{ kN}}}}$ (đã nạp thẳng vào bao nội lực thiết kế cốt đai Bước 4 — bắt buộc thắt đai dày $a100$ móc $135^\\circ$ suốt toàn thân cột ngắn)."
+            ),
+        }
+
+    step_ecc_summary_3d: Dict[str, Any] = {}
+    if bool(getattr(info, "use_eccentric_fem_coords", False)):
+        _max_dm_step = round(
+            max((max(abs(x["dMx_kNm"]), abs(x["dMy_kNm"])) for x in step_ecc_items_3d), default=0.0),
+            2,
+        )
+        step_ecc_summary_3d = {
+            "enabled": True,
+            "count": len(step_ecc_items_3d),
+            "max_dM_kNm": _max_dm_step,
+            "items": list(step_ecc_items_3d),
+            "memo_md": (
+                "#### 🏛️ Thuyết minh Tọa độ tâm cột thực SSOT & Ngẫu lực giật cấp cột (TCVN 5574:2018 §8.1.2.4)\n\n"
+                "- **Nhịp tim–tim thực tế:** Toàn bộ nút khung 3D đã đặt theo tâm cột thực ép biên từ Tab 1.\n"
+                f"- **Ngẫu lực giật cấp $\\Delta M = N \\cdot \\Delta e$:** Phát hiện **{len(step_ecc_items_3d)} vị trí cột giảm tiết diện ép biên** "
+                f"(mô-men lệch tâm giật cấp lớn nhất $\\Delta M_{{\\max}} = \\mathbf{{{_max_dm_step:.2f}\\text{{ kN·m}}}}$, đã nạp trực tiếp vào tải nút tĩnh tải ULS/SLS)."
+            ),
+        }
+    space_summary["ssi_summary"] = ssi_summary_3d
+    space_summary["short_col_summary"] = short_col_summary_3d
+    space_summary["step_ecc_summary"] = step_ecc_summary_3d
 
     # Bổ sung các tổ hợp SLS vào bảng tổ hợp 3D & tập nghiệm trực quan
     all_visual_solutions: Dict[str, FrameSolution3D] = dict(combo_solutions)
@@ -979,6 +1088,12 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
             "rsa_combination_rule": str(getattr(info, "rsa_combination_rule", "CQC") or "CQC"),
             "rsa_damping_ratio": float(getattr(info, "rsa_damping_ratio", 0.05) or 0.05),
             "enable_global_stability_check": bool(getattr(info, "enable_global_stability_check", False)),
+            "use_eccentric_fem_coords": bool(getattr(info, "use_eccentric_fem_coords", False)),
+            "enable_short_column_fem_3d": bool(getattr(info, "enable_short_column_fem_3d", False)),
+            "enable_ssi_foundation_springs": bool(getattr(info, "enable_ssi_foundation_springs", False)),
+            "ssi_summary": ssi_summary_3d,
+            "short_col_summary": short_col_summary_3d,
+            "step_ecc_summary": step_ecc_summary_3d,
         },
         rsa_analysis=rsa_3d,
         stability_summary=stability_3d,

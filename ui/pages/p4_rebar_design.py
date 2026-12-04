@@ -289,10 +289,21 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
                     if _sw_g["sw_rect"] is not None:
                         d_sl["stair_opening_rect_m"] = [round(float(v), 3) for v in _sw_g["sw_rect"]]
                         d_sl["opening_free_edges"] = list(_sw_g["free_edges"])
+                    _gt_ops_m = [
+                        op for op in (getattr(info.stories[s_idx_m], "slab_openings", None) or [])
+                        if isinstance(op, dict) and str(op.get("bay_key", "")) == str(b_key_m)
+                    ]
+                    if _gt_ops_m:
+                        _gt_a_m = round(sum(max(0.0, float(o.get("width_m", 0.0) or 0.0)) * max(0.0, float(o.get("length_m", 0.0) or 0.0)) for o in _gt_ops_m), 3)
+                        d_sl["gt_opening_area_m2"] = _gt_a_m
+                        d_sl["unsubtracted_void_m2"] = round(float(d_sl.get("unsubtracted_void_m2", 0.0) or 0.0) + _gt_a_m, 3)
+                        d_sl["opening_rebar_note"] = f"Lỗ mở giếng trời ({_gt_a_m:.2f} m²): gia cường 2Ø12 mỗi cạnh lỗ (TCVN 5574:2018)"
                 except Exception as exc:
                     logger.warning("Không thể phân tích hình học lỗ mở cầu thang cho ô sàn %s (tầng %s): %s", b_key_m, s_idx_m, exc)
         computed_slabs.append(d_sl)
 
+    from core.design.slab_continuity import apply_continuous_slab_support_balancing
+    apply_continuous_slab_support_balancing(info, computed_slabs)
     results.slab_results = computed_slabs
     reapply_saved_overrides(info, results, "slab")
     st.session_state.p4_slab_sync_sig = cur_sig
