@@ -244,7 +244,7 @@ def _build_detailed_elements(
         for bm in story.beams:
             if not bm.active:
                 continue
-            span_m, is_bridged = get_effective_continuous_beam_span_m(info, bm)
+            span_m, is_bridged = get_effective_continuous_beam_span_m(info, bm, story_index=s_idx)
             if bm.beam_type == "Dầm chính":
                 rec_h = max(300, _round_up_mm((span_m * 1000.0) / 10.5, 50))
                 rec_b = 200 if rec_h <= 450 else 250

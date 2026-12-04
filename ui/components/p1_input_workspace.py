@@ -605,7 +605,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 if el_s is not None and el_s.uid in draft:
                     pv_bay_h[kb] = draft[el_s.uid][1]
         pv_cant_h: Dict[str, int] = {}
-        for side in ("front", "rear"):
+        for side in ("front", "rear", "left", "right"):
             el_ct = _match_cant_prelim_el(side, story_slab_els)
             if el_ct is not None and el_ct.uid in draft:
                 pv_cant_h[side] = draft[el_ct.uid][1]
@@ -781,6 +781,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         "modes": sorted((story.bay_modes or {}).items()),
                         "fc": float(story.front_cantilever_m),
                         "rc": float(story.rear_cantilever_m),
+                        "lc": float(getattr(story, "left_cantilever_m", 0.0) or 0.0),
+                        "rgc": float(getattr(story, "right_cantilever_m", 0.0) or 0.0),
+                        "ops": list(getattr(story, "slab_openings", None) or []),
                         "sw": (
                             bool(_sw_k.enabled), str(_sw_k.stair_type_code), str(_sw_k.span_direction),
                             int(_sw_k.bay_ix), int(_sw_k.bay_iy), bool(_sw_k.full_bay),

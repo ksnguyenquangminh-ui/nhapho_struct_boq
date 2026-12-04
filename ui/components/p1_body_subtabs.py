@@ -596,6 +596,8 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             for side_k, bc_code, bc_desc, attr_m, attr_h in (
                 ("front", "BC-FRONT", f"BC trước • Vươn {story.front_cantilever_m:.2f}m", "front_cantilever_m", "front_cantilever_h_mm"),
                 ("rear", "BC-REAR", f"BC sau • Vươn {story.rear_cantilever_m:.2f}m", "rear_cantilever_m", "rear_cantilever_h_mm"),
+                ("left", "BC-LEFT", f"BC trái • Vươn {float(getattr(story, 'left_cantilever_m', 0.0) or 0.0):.2f}m", "left_cantilever_m", "left_cantilever_h_mm"),
+                ("right", "BC-RIGHT", f"BC phải • Vươn {float(getattr(story, 'right_cantilever_m', 0.0) or 0.0):.2f}m", "right_cantilever_m", "right_cantilever_h_mm"),
             ):
                 if float(getattr(story, attr_m, 0.0) or 0.0) > 0.01:
                     el_c = _match_cant_prelim_el(side_k, story_slab_els)

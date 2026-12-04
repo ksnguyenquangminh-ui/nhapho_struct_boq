@@ -474,7 +474,7 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
         for ix in range(len(self.grid.x_spans_m))
         for iy in range(len(self.grid.y_spans_m))
     }
-    valid_load_keys = valid_bay_keys | {"BC-FRONT", "BC-REAR"}
+    valid_load_keys = valid_bay_keys | {"BC-FRONT", "BC-REAR", "BC-LEFT", "BC-RIGHT"}
     from core.geometry.layout_resolver import sync_column_layout_with_grid
 
     sync_column_layout_with_grid(self)
@@ -539,6 +539,8 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
         if force_reset:
             story.front_cantilever_h_mm = int(self.preliminary.slab_h_mm)
             story.rear_cantilever_h_mm = int(self.preliminary.slab_h_mm)
+            story.left_cantilever_h_mm = int(self.preliminary.slab_h_mm)
+            story.right_cantilever_h_mm = int(self.preliminary.slab_h_mm)
             story.bay_loads = {}
             story.slab_partition_walls = []
         else:
