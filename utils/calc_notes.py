@@ -808,3 +808,47 @@ def build_load_transfer_memo(info: ProjectInfo, report: Any) -> str:
         "- $N_{0,tc}, N_{0,tt}$ (kN): Tổng lực nén tiêu chuẩn và tính toán truyền xuống cổ móng/đài cọc; $|\\Delta|$ (kN): Sai số bảo toàn tải trọng giữa tổng nguồn tải đầu vào và tổng tải xuống nền móng (+ phần giảm $\\psi_n$ nếu bật).",
     ]
     return "\n".join(lines)
+
+
+def build_column_eccentric_layout_memo(info: ProjectInfo) -> str:
+    """Thuyết minh quy tắc định vị Cột lệch biên, xoay tiết diện 0°/90° & đồng bộ sang Móng (TCVN 5574:2018)."""
+    from core.geometry.layout_resolver import sync_column_layout_with_grid
+
+    cmap = sync_column_layout_with_grid(info)
+    n_tot = len(cmap)
+    n_act = sum(1 for r in cmap.values() if bool(r.get("active", True)))
+    n_rot = sum(1 for r in cmap.values() if bool(r.get("active", True)) and int(r.get("orientation_deg", 0) or 0) == 90)
+    return (
+        f"#### 📝 Thuyết minh Định vị Cột lệch biên & Xoay tiết diện (TCVN 5574:2018)\n\n"
+        f"- **Quy mô hệ cột:** Đang kích hoạt **{n_act} / {n_tot}** giao trục (có **{n_rot}** cột xoay 90° cạnh dài dọc Y).\n"
+        f"- **Nguyên tắc ép mép biên (Geometric SSOT):**\n"
+        f"  1. **Cột góc:** Ép phẳng mép ngoài vào trong đất theo cả 2 trục biên ($\\Delta x = \\pm d_x/2,\\; \\Delta y = \\pm d_y/2$), đảm bảo không lấn ranh đất liền kề.\n"
+        f"  2. **Cột biên:** Ép phẳng mép ngoài vào trong đất theo 1 trục biên, phương còn lại đặt đồng tâm trục.\n"
+        f"  3. **Cột giữa:** Đặt đồng tâm giao trục ($\\Delta x = 0,\\; \\Delta y = 0$).\n"
+        f"- **Ảnh hưởng đến thiết kế:** Khi đổi tiết diện hoặc xoay $0^\\circ/90^\\circ$, độ cứng uốn $I_x, I_y$ thay đổi theo phương chịu gió; đồng thời Móng, Giằng móng và Đà kiềng ở Tab 5 tự động kế thừa chính xác tâm cột thực để tính độ lệch tâm móng biên $e_x, e_y$ theo **TCVN 9362:2012** & **TCVN 10304:2025**."
+    )
+
+
+def build_beam_span_and_cantilever_memo(info: ProjectInfo) -> str:
+    """Thuyết minh quy tắc căn biên Dầm biên/Dầm giữa & Sơ bộ chiều cao Dầm vượt nhịp khi bỏ cột (TCVN 5574:2018)."""
+    from core.geometry.layout_resolver import get_effective_continuous_beam_span_m
+
+    bridged = []
+    if info.stories:
+        for bm in info.stories[0].beams:
+            if bm.active and not bm.is_secondary:
+                eff_l, is_br = get_effective_continuous_beam_span_m(info, bm)
+                if is_br:
+                    bridged.append(f"`{bm.label}` (L_vượt = {eff_l:.2f} m)")
+    br_line = (
+        f"- **Cảnh báo Dầm vượt nhịp (không có cột đỡ giữa):** Đang phát hiện **{len(bridged)}** đoạn dầm vượt nhịp ({', '.join(bridged[:6])}). Hệ thống tự tính chiều cao sơ bộ theo tổng nhịp vượt $h \\approx (1/10 \\div 1/12) L_{{\\text{{vượt}}}}$ để kiểm soát võng TTGH2.\n"
+        if bridged
+        else "- **Hệ dầm hiện hành:** Toàn bộ các đoạn dầm lưới đều có cột đỡ tại 2 đầu nhịp.\n"
+    )
+    return (
+        "#### 📝 Thuyết minh Căn biên Dầm & Sơ bộ Dầm vượt nhịp (TCVN 5574:2018)\n\n"
+        "- **Quy tắc căn mép Dầm biên:** Mép ngoài dầm biên luôn ép phẳng sát mép ngoài cột biên/cột góc và đường biên đất ($\\Delta = \\pm b_{\\text{dầm}}/2$) để tường bao che xây đúng tâm/mép dầm, không bị hẫng lên bản sàn và phẳng cốp pha mặt ngoài.\n"
+        "- **Quy tắc Dầm giữa & Dầm phụ:** Đặt đồng tâm đường trục lưới (hoặc vị trí cắt ô sàn).\n"
+        + br_line
+        + "- **Tiêu chuẩn áp dụng:** **TCVN 5574:2018** (Mục 8.1 & 8.2 — kiểm tra bền uốn/cắt và kiểm soát độ võng dài hạn $[f] = L/250$)."
+    )

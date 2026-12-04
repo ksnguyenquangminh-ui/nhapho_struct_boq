@@ -28,6 +28,9 @@ def render_advanced_mechanics_toggles(
         getattr(info, "enable_timoshenko_rigid_zones", False)
         or getattr(info, "enable_seismic_rsa_cqc", False)
         or getattr(info, "enable_global_stability_check", False)
+        or getattr(info, "use_eccentric_fem_coords", False)
+        or getattr(info, "enable_short_column_fem_3d", False)
+        or getattr(info, "enable_ssi_foundation_springs", False)
     )
     with st.expander(
         "⚙️ Tùy chọn Cơ học Kết cấu Nâng cao (Timoshenko/Nút cứng • Phổ đa mode RSA–CQC • Ổn định Lật/Trượt — Bật/Tắt độc lập)",
@@ -127,15 +130,56 @@ def render_advanced_mechanics_toggles(
                     "• Động đất: $K_{\\text{lật}} \\ge 1.25$, $K_{\\text{trượt}} \\ge 1.15$"
                 )
 
+        st.divider()
+        c4, c5, c6 = st.columns(3, gap="small")
+        with c4:
+            en_ecc = st.checkbox(
+                "✍️ Tọa độ tâm cột thực SSOT & Giật cấp cột",
+                value=bool(getattr(info, "use_eccentric_fem_coords", False)),
+                key=f"p3_adv_ecc_coords_{ver}",
+                help=(
+                    "Bật để dùng đúng tọa độ tâm cột thực đã ép biên từ Tab 1 trong FEM 2D/3D (nhịp tim-tim thực tế) "
+                    "và tự cộng ngẫu lực lệch tâm ΔM = N·Δe khi cột giảm tiết diện lên tầng trên theo TCVN 5574:2018 §8.1.2.4. "
+                    "Tắt để dùng tọa độ đường lưới trục (thiên an toàn cho mô-men nhịp)."
+                ),
+            )
+            info.use_eccentric_fem_coords = bool(en_ecc)
+        with c5:
+            en_sc3d = st.checkbox(
+                "✍️ Cột ngắn chiếu nghỉ cầu thang (Nút H/2 — 3D)",
+                value=bool(getattr(info, "enable_short_column_fem_3d", False)),
+                key=f"p3_adv_shortcol_{ver}",
+                disabled=not bool(getattr(getattr(info, "stairwell", None), "enabled", False)),
+                help=(
+                    "Bật (khi công trình có bật cầu thang ở Tab 1) để chèn nút trung gian tại cao độ H/2 và dầm chiếu nghỉ vào FEM 3D, "
+                    "phản ánh đúng hiệu ứng cột ngắn hút lực cắt gió/động đất theo TCVN 9386:2012 §5.4.3."
+                ),
+            )
+            info.enable_short_column_fem_3d = bool(en_sc3d)
+        with c6:
+            en_ssi = st.checkbox(
+                "✍️ Tương tác Đất – Kết cấu SSI (Lò xo nền 6 DOF)",
+                value=bool(getattr(info, "enable_ssi_foundation_springs", False)),
+                key=f"p3_adv_ssi_{ver}",
+                help=(
+                    "Bật để thay gối ngàm cứng tuyệt đối ở chân cột bằng gối lò xo đàn hồi 6 DOF tính từ E0 đất nền (TCVN 9362:2012) "
+                    "hoặc độ cứng dọc trục/ngang nhóm cọc EA/L (TCVN 10304:2025), phản ánh lún lệch đàn hồi vào nội lực khung & giằng móng."
+                ),
+            )
+            info.enable_ssi_foundation_springs = bool(en_ssi)
+
         with st.expander(
-            "📖 Hướng dẫn chi tiết 3 bài toán nâng cao (Thông số là gì • Ảnh hưởng kết cấu • Khi nào NÊN bật / Bỏ qua • Cấu tạo đặc biệt TCVN)",
+            "📖 Hướng dẫn chi tiết 6 bài toán cơ học nâng cao (Ý nghĩa • Chọn theo TCVN • Ảnh hưởng kết cấu • Cấu tạo đặc biệt)",
             expanded=False,
         ):
-            gt1, gt2, gt3 = st.tabs(
+            gt1, gt2, gt3, gt4, gt5, gt6 = st.tabs(
                 [
-                    "1️⃣ Biến dạng cắt Timoshenko & Vùng nút cứng",
-                    "2️⃣ Phổ phản ứng đa Mode RSA – CQC / SRSS",
-                    "3️⃣ Ổn định Chống lật & Chống trượt tổng thể",
+                    "1️⃣ Timoshenko & Nút cứng",
+                    "2️⃣ Phổ RSA – CQC",
+                    "3️⃣ Ổn định Lật/Trượt",
+                    "4️⃣ Tâm cột SSOT & Giật cấp",
+                    "5️⃣ Cột ngắn H/2",
+                    "6️⃣ Lò xo nền SSI",
                 ]
             )
             with gt1:
@@ -144,6 +188,39 @@ def render_advanced_mechanics_toggles(
                 st.markdown(ADVANCED_MECHANICS_GUIDES["rsa_cqc"])
             with gt3:
                 st.markdown(ADVANCED_MECHANICS_GUIDES["global_stability"])
+            with gt4:
+                st.markdown(ADVANCED_MECHANICS_GUIDES["eccentric_fem_coords"])
+            with gt5:
+                st.markdown(ADVANCED_MECHANICS_GUIDES["short_column_fem_3d"])
+            with gt6:
+                st.markdown(ADVANCED_MECHANICS_GUIDES["ssi_foundation_springs"])
+
+        with st.expander(
+            "📘 Sổ tay Kiểm chứng Thuật toán độc lập (Verification Manual — Đối chiếu Giải tích / ETABS / SAFE)",
+            expanded=False,
+        ):
+            from core.analysis.verification_benchmarks import run_verification_manual_benchmarks
+
+            vb_res = run_verification_manual_benchmarks()
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "🤖 Mã": r["code"],
+                            "🤖 Bài toán chuẩn": r["case"],
+                            "🤖 Nguồn đối chiếu": r["ref_standard"],
+                            "🤖 Lý thuyết / Chuẩn": r["theory_val"],
+                            "🤖 Kết quả phần mềm": r["app_val"],
+                            "🤖 Sai số (%)": r["err_pct"],
+                            "🤖 Kết luận": "✅ ĐẠT" if r["ok"] else "❌ LỆCH",
+                        }
+                        for r in vb_res["rows"]
+                    ]
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+            st.markdown(vb_res["memo_md"])
 
     return bool(en_tim), round(rz_fac, 2), bool(en_rsa and include_seismic), rsa_rule, round(rsa_zeta, 3), bool(en_stab)
 
@@ -162,7 +239,7 @@ def render_advanced_mechanics_results_panel(info: ProjectInfo, res: Any, ver: in
 
     with st.expander(
         f"🔬 Kết quả & Thuyết minh Cơ học Kết cấu Nâng cao ({mode} — Chuẩn TCVN)",
-        expanded=True,
+        expanded=False,
     ):
         render_zone_header(
             f"Các mô-đun nâng cao đang kích hoạt ({mode})",

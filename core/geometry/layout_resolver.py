@@ -23,6 +23,38 @@ BEAM_POS_EDGE = "Dầm biên"
 BEAM_POS_INNER = "Dầm giữa"
 BEAM_POS_OPTIONS: List[str] = [BEAM_POS_EDGE, BEAM_POS_INNER]
 
+
+COLUMN_ORIENT_OPTIONS: List[str] = ["0° (Cạnh dài X)", "90° (Cạnh dài Y)"]
+COLUMN_EDGE_ALIGN_OPTIONS: List[str] = [
+    "Tự động",
+    "Trái (+X)",
+    "Phải (-X)",
+    "Trước (+Y)",
+    "Sau (-Y)",
+    "Góc Trái-Trước",
+    "Góc Phải-Trước",
+    "Góc Trái-Sau",
+    "Góc Phải-Sau",
+    "Tâm trục",
+]
+
+_EDGE_ALIGN_TO_PAIR: Dict[str, Tuple[int, int]] = {
+    "Trái (+X)": (1, 0),
+    "Phải (-X)": (-1, 0),
+    "Trước (+Y)": (0, 1),
+    "Sau (-Y)": (0, -1),
+    "Góc Trái-Trước": (1, 1),
+    "Góc Phải-Trước": (-1, 1),
+    "Góc Trái-Sau": (1, -1),
+    "Góc Phải-Sau": (-1, -1),
+    "Tâm trục": (0, 0),
+}
+
+
+def resolve_explicit_edge_align(edge_align: str) -> Optional[Tuple[int, int]]:
+    return _EDGE_ALIGN_TO_PAIR.get(str(edge_align or "").strip())
+
+
 STAIR_U3_CODES = (
     "3_ve_chu_U",
     "3_ve_chu_U_2cn_chia_bac",
@@ -135,6 +167,8 @@ def build_default_column_layout(info: Any) -> Dict[str, Dict[str, Any]]:
                 "role": role,
                 "edge_x": ex,
                 "edge_y": ey,
+                "orientation_deg": 0,
+                "edge_align": "Tự động",
                 "active": True,
             }
     return out
@@ -157,13 +191,23 @@ def sync_column_layout_with_grid(info: Any) -> Dict[str, Dict[str, Any]]:
                     role = rec["role"]
                 rec["role"] = role
                 rec["active"] = bool(prev.get("active", True))
-                ov_ex = prev.get("edge_x") if prev.get("custom_edges") else None
-                ov_ey = prev.get("edge_y") if prev.get("custom_edges") else None
-                ex, ey = infer_edges_for_role(role, rec["ix"], rec["iy"], nx, ny, xs, ys, ov_ex, ov_ey)
-                rec["edge_x"] = ex
-                rec["edge_y"] = ey
-                if prev.get("custom_edges"):
+                rec["orientation_deg"] = 90 if int(prev.get("orientation_deg", 0) or 0) == 90 else 0
+                e_al = str(prev.get("edge_align", "Tự động") or "Tự động")
+                if e_al not in COLUMN_EDGE_ALIGN_OPTIONS:
+                    e_al = "Tự động"
+                rec["edge_align"] = e_al
+                exp_pair = resolve_explicit_edge_align(e_al)
+                if exp_pair is not None:
+                    rec["edge_x"], rec["edge_y"] = exp_pair
                     rec["custom_edges"] = True
+                else:
+                    ov_ex = prev.get("edge_x") if prev.get("custom_edges") else None
+                    ov_ey = prev.get("edge_y") if prev.get("custom_edges") else None
+                    ex, ey = infer_edges_for_role(role, rec["ix"], rec["iy"], nx, ny, xs, ys, ov_ex, ov_ey)
+                    rec["edge_x"] = ex
+                    rec["edge_y"] = ey
+                    if prev.get("custom_edges"):
+                        rec["custom_edges"] = True
 
     info.column_layout = fresh
     return fresh
@@ -221,8 +265,13 @@ def resolve_column_placement(
             "y1_m": round(max(0.10, float(b_mm) / 1000.0) / 2.0, 4),
         }
 
-    dim_x = max(0.10, float(h_mm) / 1000.0)
-    dim_y = max(0.10, float(b_mm) / 1000.0)
+    orient_deg = 90 if int(rec.get("orientation_deg", 0) or 0) == 90 else 0
+    if orient_deg == 90:
+        dim_x = max(0.10, float(b_mm) / 1000.0)
+        dim_y = max(0.10, float(h_mm) / 1000.0)
+    else:
+        dim_x = max(0.10, float(h_mm) / 1000.0)
+        dim_y = max(0.10, float(b_mm) / 1000.0)
     xg = float(rec["x_grid_m"])
     yg = float(rec["y_grid_m"])
     ex = int(rec.get("edge_x", 0)) if use_eccentric else 0
@@ -554,3 +603,55 @@ def compute_auto_elevator_shaft_in_stair3(info: Any) -> Dict[str, Any]:
         "feasible": feasible,
         "note": note,
     }
+
+
+def get_effective_continuous_beam_span_m(info: Any, bm: Any) -> Tuple[float, bool]:
+    """
+    Tính nhịp tính toán sơ bộ hiệu lực của 1 đoạn dầm (m) có xét trường hợp bỏ cột giữa:
+    - Nếu là dầm phụ (is_secondary=True): trả về đúng chiều dài đoạn dầm, is_bridged=False.
+    - Nếu là dầm lưới (BX-... hoặc BY-...) đi qua 1 hoặc nhiều giao trục đã bỏ cột:
+      trả về tổng chiều dài vượt nhịp giữa 2 cột hoạt động gần nhất ở hai phía và is_bridged=True.
+    """
+    base_len = float(getattr(bm, "length_m", 0.0) or 0.0)
+    if bool(getattr(bm, "is_secondary", False)):
+        return base_len, False
+    bid = str(getattr(bm, "beam_id", "") or "")
+    parts = bid.split("-")
+    if len(parts) != 3 or parts[0] not in ("BX", "BY"):
+        return base_len, False
+    try:
+        sp_idx = int(parts[2])
+    except ValueError:
+        return base_len, False
+
+    grid = info.grid
+    if parts[0] == "BX":
+        axis_lbl = parts[1]
+        x_labels = list(grid.x_labels)
+        coords = list(grid.x_coords_m)
+        n_nodes = len(x_labels)
+        if not (0 <= sp_idx < n_nodes - 1):
+            return base_len, False
+        left_i = sp_idx
+        while left_i > 0 and not is_column_active(info, make_axis_id(x_labels[left_i], axis_lbl)):
+            left_i -= 1
+        right_i = sp_idx + 1
+        while right_i < n_nodes - 1 and not is_column_active(info, make_axis_id(x_labels[right_i], axis_lbl)):
+            right_i += 1
+        eff_len = round(abs(float(coords[right_i]) - float(coords[left_i])), 3)
+        return eff_len, (left_i != sp_idx or right_i != sp_idx + 1)
+
+    axis_lbl = parts[1]
+    y_labels = list(grid.y_labels)
+    coords = list(grid.y_coords_m)
+    n_nodes = len(y_labels)
+    if not (0 <= sp_idx < n_nodes - 1):
+        return base_len, False
+    left_i = sp_idx
+    while left_i > 0 and not is_column_active(info, make_axis_id(axis_lbl, y_labels[left_i])):
+        left_i -= 1
+    right_i = sp_idx + 1
+    while right_i < n_nodes - 1 and not is_column_active(info, make_axis_id(axis_lbl, y_labels[right_i])):
+        right_i += 1
+    eff_len = round(abs(float(coords[right_i]) - float(coords[left_i])), 3)
+    return eff_len, (left_i != sp_idx or right_i != sp_idx + 1)

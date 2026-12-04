@@ -542,12 +542,24 @@ def plot_substructure_elevation_2d(
     z_bm_bot = round(z_bm_floor - bm_bot_t, 4) if has_bm else z_top_fnd
     z_gl_natural = round(z_lvl1 - bm_above_g, 4) if (has_bm and bm_above_g > 0.05) else z_lvl1
 
-    # Lọc móng nằm trên trục cắt
+    # Lọc móng nằm trên trục cắt (ưu tiên khớp axis_id để luôn giữ đủ móng biên/góc đã lệch tâm)
+    cut_axes = (
+        {f"{x_l}-{axis_label}" for x_l in xl}
+        if cut_dir == "X"
+        else {f"{axis_label}-{y_l}" for y_l in yl}
+    )
     fnd_on_cut: List[Dict[str, Any]] = []
     for f in foundations or []:
-        coord_chk = float(f["y_m"]) if cut_dir == "X" else float(f["x_m"])
-        if abs(coord_chk - fixed_coord) <= 1e-3:
-            fnd_on_cut.append(f)
+        if not bool(f.get("active", True)):
+            continue
+        ax_f = str(f.get("axis_id", "") or "").strip()
+        if ax_f:
+            if ax_f in cut_axes:
+                fnd_on_cut.append(f)
+        else:
+            coord_chk = float(f["y_m"]) if cut_dir == "X" else float(f["x_m"])
+            if abs(coord_chk - fixed_coord) <= 0.40:
+                fnd_on_cut.append(f)
 
     max_hm = 0.55
     has_pile = False

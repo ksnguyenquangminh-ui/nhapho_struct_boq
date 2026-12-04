@@ -129,6 +129,8 @@ def design_staircase(
     flight1_steps: int = 0,
     middle_flight_steps: int = 3,
     gamma_n: float = 1.0,
+    winder_landing_pos: str = "Dưới",
+    winder_steps_per_landing: int = 2,
 ) -> StairDesignResult:
     """
     Thiết kế tổng quát 5 dạng Cầu thang bộ BTCT (TCVN 5574:2018 & TCVN 2737:2023):
@@ -200,7 +202,8 @@ def design_staircase(
         num_flights = 3
         num_landings = 2
         has_dcn = True
-        winder_steps = 4 if stype == "3_ve_chu_U_2cn_chia_bac" else (2 if stype == "3_ve_chu_U_1cn_chia_bac" else 0)
+        k_w = max(2, min(3, int(winder_steps_per_landing or 2)))
+        winder_steps = (2 * k_w) if stype == "3_ve_chu_U_2cn_chia_bac" else (k_w if stype == "3_ve_chu_U_1cn_chia_bac" else 0)
         mid_steps = max(2, min(int(middle_flight_steps or 3), max(2, n_tot - winder_steps - 6)))
         rem_steps = max(6, n_tot - mid_steps - winder_steps)
         f1_steps = math.ceil(rem_steps / 2)
@@ -216,9 +219,10 @@ def design_staircase(
                 f"tăng dày bản & bố trí thép 2 phương tại cả 2 chiếu nghỉ chia bậc, tách thép góc lõm."
             )
         elif stype == "3_ve_chu_U_1cn_chia_bac":
+            pos_w = str(winder_landing_pos or "Dưới")
             detail_note = (
-                f"Thang 3 vế — 1 chiếu nghỉ chia bậc ({f1_steps} + 2 bậc chéo CN1 + {mid_steps} + CN2 phẳng + {f3_steps} bậc): "
-                f"bố trí thép 2 phương vùng bậc chéo CN1, DCN tại CN2 phẳng & tách thép góc lõm."
+                f"Thang 3 vế — 1 chiếu nghỉ chia bậc tại CN {pos_w} ({k_w} bậc chéo, phân bậc {f1_steps}/{mid_steps}/{f3_steps}): "
+                f"bố trí thép 2 phương vùng bậc chéo CN {pos_w}, DCN tại CN phẳng còn lại & tách thép góc lõm."
             )
         else:
             detail_note = (

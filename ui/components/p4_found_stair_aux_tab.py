@@ -251,7 +251,7 @@ def _render_foundation_subtab() -> None:
             with fp2:
                 st.plotly_chart(fig_fs, width="stretch", key=f"p4_fnd_sec_2d_{ver}", config=_PLOTLY_CFG)
 
-        with st.expander("📝 Thuyết minh tính toán chi tiết Móng", expanded=True):
+        with st.expander("📝 Thuyết minh tính toán chi tiết Móng", expanded=False):
             st.markdown(build_foundation_calc_memo(info, results.foundation_results[sel_fi]))
         render_foundation_settlement_and_strap_panel(info, st.session_state.results, results.foundation_results[sel_fi], st.session_state.get("project_version", 0))
 
@@ -472,7 +472,7 @@ def _render_stair_subtab() -> None:
                     config=_PLOTLY_CFG,
                 )
 
-        with st.expander("📝 Thuyết minh tính toán chi tiết Cầu thang & Dầm chiếu nghỉ", expanded=True):
+        with st.expander("📝 Thuyết minh tính toán chi tiết Cầu thang & Dầm chiếu nghỉ", expanded=False):
             st.markdown(build_stair_calc_memo(info, r))
 
 
@@ -610,7 +610,7 @@ def _render_aux_subtab() -> None:
                 config=_PLOTLY_CFG,
             )
 
-    with st.expander("📝 Thuyết minh Tính toán Chi tiết Kết cấu & Cốt thép Tầng hầm", expanded=True):
+    with st.expander("📝 Thuyết minh Tính toán Chi tiết Kết cấu & Cốt thép Tầng hầm", expanded=False):
         st.markdown(build_aux_calc_memo(info, bm_cur))
 
 

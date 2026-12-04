@@ -308,13 +308,13 @@ def _prepare_space_frame_3d_context(
                     ni2 = n2d_map[m2d.node_i]
                     nj2 = n2d_map[m2d.node_j]
                     if d_u == "X":
-                        ix1 = min(range(nx), key=lambda k: abs(xs[k] - ni2.x_m))
-                        ix2 = min(range(nx), key=lambda k: abs(xs[k] - nj2.x_m))
+                        ix1 = min(range(nx), key=lambda k: abs(col_xy_3d[(k, ax_i)][0] - ni2.x_m))
+                        ix2 = min(range(nx), key=lambda k: abs(col_xy_3d[(k, ax_i)][0] - nj2.x_m))
                         ni3 = node_grid[(0, ix1, ax_i)]
                         nj3 = node_grid[(0, ix2, ax_i)]
                     else:
-                        iy1 = min(range(ny), key=lambda k: abs(ys[k] - ni2.x_m))
-                        iy2 = min(range(ny), key=lambda k: abs(ys[k] - nj2.x_m))
+                        iy1 = min(range(ny), key=lambda k: abs(col_xy_3d[(ax_i, k)][1] - ni2.x_m))
+                        iy2 = min(range(ny), key=lambda k: abs(col_xy_3d[(ax_i, k)][1] - nj2.x_m))
                         ni3 = node_grid[(0, ax_i, iy1)]
                         nj3 = node_grid[(0, ax_i, iy2)]
                     members.append(
@@ -377,14 +377,14 @@ def _prepare_space_frame_3d_context(
                 key=lambda lv: abs(level_z[lv] - ni2.y_m),
             )
             if d_u == "X":
-                ix1 = min(range(nx), key=lambda k: abs(xs[k] - ni2.x_m))
-                ix2 = min(range(nx), key=lambda k: abs(xs[k] - nj2.x_m))
+                ix1 = min(range(nx), key=lambda k: abs(col_xy_3d[(k, ax_i)][0] - ni2.x_m))
+                ix2 = min(range(nx), key=lambda k: abs(col_xy_3d[(k, ax_i)][0] - nj2.x_m))
                 ni3 = node_grid[(lvl, ix1, ax_i)]
                 nj3 = node_grid[(lvl, ix2, ax_i)]
                 sp_idx = min(ix1, ix2)
             else:
-                iy1 = min(range(ny), key=lambda k: abs(ys[k] - ni2.x_m))
-                iy2 = min(range(ny), key=lambda k: abs(ys[k] - nj2.x_m))
+                iy1 = min(range(ny), key=lambda k: abs(col_xy_3d[(ax_i, k)][1] - ni2.x_m))
+                iy2 = min(range(ny), key=lambda k: abs(col_xy_3d[(ax_i, k)][1] - nj2.x_m))
                 ni3 = node_grid[(lvl, ax_i, iy1)]
                 nj3 = node_grid[(lvl, ax_i, iy2)]
                 sp_idx = min(iy1, iy2)

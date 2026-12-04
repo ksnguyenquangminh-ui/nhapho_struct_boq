@@ -77,6 +77,26 @@ ADVANCED_MECHANICS_GUIDES: Dict[str, str] = {
 - Áp dụng trọn bộ cấu tạo kháng chấn **DCM** (Cột khỏe–Dầm yếu, thắt đai dày vùng tới hạn $l_{cr}$, móc đai $135^\circ$, $\nu_d \le 0.65$).
 - Nếu kết quả Modal/RSA cho thấy **mode xoắn chiếm ưu thế sớm** ($RZ > 30\%$ ở Mode 1–2): Phải tăng cường độ cứng chống xoắn ở các khung biên (tăng tiết diện/cốt thép cột biên, đóng kín hệ dầm biên, bố trí thép gia cường góc lỗ mở cầu thang/thang máy để đảm bảo sàn cứng làm việc đúng giả thiết Diaphragm).
 """,
+    "eccentric_fem_coords": r"""
+**1. Thông số này là gì? (TCVN 5574:2018 §8.1.2.4)**
+- **Tọa độ tâm cột thực SSOT & Mô-men giật cấp cột:** Thay vì đặt nút FEM tại giao điểm đường lưới trục, bộ giải lấy đúng **tâm cột thực đã ép biên** ($x_c = x_{\text{grid}} \pm d_x/2$, $y_c = y_{\text{grid}} \pm d_y/2$) và tự động kể thêm ngẫu lực giật cấp $\Delta M = N \cdot \Delta e$ khi cột giảm tiết diện lên tầng trên.
+**2. Ảnh hưởng đến tính toán & Khi nào NÊN bật?**
+- Nhịp tính toán tim–tim giảm thực tế $200\text{–}300\text{ mm}$ (giảm nhẹ mô-men nhịp dầm biên), phản ánh đúng hình học 3D & CAD thi công; khi cột đổi tiết diện mạnh giữa tầng 1 và tầng 2 (VD $250\times 400 \to 200\times 300$), ngẫu lực $\Delta M$ giúp thiết kế thép cột sát thực tế hơn.
+- **Tắt (mặc định):** Lấy nhịp theo tim trục lưới (thiên về an toàn cho mô-men dầm và tương thích bộ bài toán mẫu truyền thống).
+""",
+    "short_column_fem_3d": r"""
+**1. Thông số này là gì? (TCVN 9386:2012 §5.4.3 & TCVN 5574:2018)**
+- **Cột ngắn chiếu nghỉ cầu thang ($H/2$):** Dầm chiếu nghỉ ngàm vào 2 cột biên làm giảm một nửa chiều cao tự do ($H_{\text{ngắn}} \approx H/2$), khiến độ cứng chống cắt tăng gấp $\sim 8$ lần và hút mạnh lực cắt ngang gió/động đất, dễ gây phá hoại cắt giòn chéo chữ X.
+**2. Ảnh hưởng đến tính toán & Cấu tạo đặc biệt:**
+- Chèn nút trung gian tại cao độ $z + H/2$ và thanh dầm chiếu nghỉ vào ma trận FEM 3D để lấy lực cắt thực $V_{\text{short}}$; bắt buộc thắt cốt đai dày $a100$ (móc $135^\circ$) suốt toàn bộ chiều cao cột ngắn.
+""",
+    "ssi_foundation_springs": r"""
+**1. Thông số này là gì? (TCVN 9362:2012 §4.6 & TCVN 10304:2025)**
+- **Tương tác Đất – Kết cấu (SSI — Gối lò xo đàn hồi 6 DOF):** Thay gối ngàm cứng tuyệt đối ở chân cột bằng lò xo đàn hồi $(K_x, K_y, K_z, K_{\theta x}, K_{\theta y}, K_{\theta z})$ suy từ mô-đun biến dạng nền $E_0$ (móng đơn/băng) hoặc độ cứng dọc trục/ngang nhóm cọc $EA/L$ (móng cọc ép).
+**2. Ảnh hưởng đến tính toán & Khi nào NÊN bật?**
+- Phản ánh lún lệch đàn hồi giữa cột giữa và cột biên, phân phối lại nội lực vào hệ dầm tầng 1 và giằng móng (tương đương mô hình SAFE/ETABS gán Area/Point Spring).
+- **NÊN BẬT khi:** Nền đất trung bình–yếu dùng móng đơn/băng, hoặc muốn kiểm tra ảnh hưởng độ cứng đàn hồi đài cọc lên chuyển vị đỉnh gió.
+""",
     "global_stability": r"""
 **1. Các thông số này là gì? (TCVN 2737:2023 §5.1 • TCVN 9362:2012 §4.6.20 • TCVN 10304:2025 • TCVN 9386:2012 §4.4.2)**
 - **$G_k$ (kN) & $M_{\text{giữ}} = 0.90 \cdot G_k \cdot (B/2)$:** Tổng tĩnh tải tiêu chuẩn toàn công trình nhân hệ số độ tin cậy bất lợi khi tải có lợi $\gamma_f = 0.90$ (bỏ qua hoàn toàn hoạt tải đứng để thiên an toàn).

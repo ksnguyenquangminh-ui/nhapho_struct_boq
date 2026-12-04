@@ -211,6 +211,42 @@ def build_layered_plan_for_subtab(
                     "is_balcony": True,
                 }
             )
+        left_c = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+        if left_c > 1e-4:
+            slabs.append(
+                {
+                    "name": "BC-Trái",
+                    "mode": "Ban công hông trái (lô góc)",
+                    "axis_range": f"Hông trái (trục {grid.x_labels[0]})",
+                    "lx_m": left_c,
+                    "ly_m": float(ys[-1] - ys[0]),
+                    "area_m2": round(left_c * float(ys[-1] - ys[0]), 2),
+                    "x0_m": xs[0] - left_c,
+                    "y0_m": ys[0],
+                    "x1_m": xs[0],
+                    "y1_m": ys[-1],
+                    "thickness_mm": int(pv_cant_h.get("left", getattr(story, "left_cantilever_h_mm", def_hs) or def_hs)),
+                    "is_balcony": True,
+                }
+            )
+        right_c = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+        if right_c > 1e-4:
+            slabs.append(
+                {
+                    "name": "BC-Phải",
+                    "mode": "Ban công hông phải (lô góc)",
+                    "axis_range": f"Hông phải (trục {grid.x_labels[-1]})",
+                    "lx_m": right_c,
+                    "ly_m": float(ys[-1] - ys[0]),
+                    "area_m2": round(right_c * float(ys[-1] - ys[0]), 2),
+                    "x0_m": xs[-1],
+                    "y0_m": ys[0],
+                    "x1_m": xs[-1] + right_c,
+                    "y1_m": ys[-1],
+                    "thickness_mm": int(pv_cant_h.get("right", getattr(story, "right_cantilever_h_mm", def_hs) or def_hs)),
+                    "is_balcony": True,
+                }
+            )
 
     # 4. Thông số Ô Cầu thang (+ Thang máy lồng tâm nếu bật)
     stair_dict: Optional[Dict[str, Any]] = None
@@ -334,7 +370,7 @@ def build_subtab_payload(
         col_draft = _build_draft_by_category(draft, all_detailed, "Cột")
         cmap = sync_column_layout_with_grid(info)
         col_layout_sig = {
-            ax: (str(rec.get("role", "")), bool(rec.get("active", True)), int(rec.get("edge_x", 0)), int(rec.get("edge_y", 0)))
+            ax: (str(rec.get("role", "")), bool(rec.get("active", True)), int(rec.get("edge_x", 0)), int(rec.get("edge_y", 0)), int(rec.get("orientation_deg", 0) or 0), str(rec.get("edge_align", "Tự động") or "Tự động"))
             for ax, rec in sorted(cmap.items())
         }
         return {
@@ -377,6 +413,9 @@ def build_subtab_payload(
                 "modes": {str(k): str(v) for k, v in (s.bay_modes or {}).items()},
                 "fc": round(float(getattr(s, "front_cantilever_m", 0.0) or 0.0), 3),
                 "rc": round(float(getattr(s, "rear_cantilever_m", 0.0) or 0.0), 3),
+                "lc": round(float(getattr(s, "left_cantilever_m", 0.0) or 0.0), 3),
+                "rgc": round(float(getattr(s, "right_cantilever_m", 0.0) or 0.0), 3),
+                "ops": list(getattr(s, "slab_openings", None) or []),
             }
             for s in info.stories
         ]

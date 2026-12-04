@@ -152,18 +152,18 @@ def _rollup_columns_and_build_report(
     tot_neck_dk_std = 0.0
     tot_neck_dk_des = 0.0
 
-    _act_axes_ru = [
-        make_column_axis_id(xl_a, yl_a)
-        for xl_a in x_labels
-        for yl_a in y_labels
-        if (not hasattr(info, "is_column_active") or info.is_column_active(make_column_axis_id(xl_a, yl_a)))
+    _xs_ru = list(info.grid.x_coords_m)
+    _ys_ru = list(info.grid.y_coords_m)
+    _act_coords_ru = [
+        (make_column_axis_id(x_labels[ix_a], y_labels[iy_a]), float(_xs_ru[ix_a]), float(_ys_ru[iy_a]))
+        for ix_a in range(len(x_labels))
+        for iy_a in range(len(y_labels))
+        if (not hasattr(info, "is_column_active") or info.is_column_active(make_column_axis_id(x_labels[ix_a], y_labels[iy_a])))
     ]
-    _fallback_ax_ru = _act_axes_ru[0] if _act_axes_ru else make_column_axis_id(x_labels[0], y_labels[0])
 
-    for xl in x_labels:
-        for yl in y_labels:
+    for ix_r, xl in enumerate(x_labels):
+        for iy_r, yl in enumerate(y_labels):
             ax = make_column_axis_id(xl, yl)
-            dst_ax = ax if (not hasattr(info, "is_column_active") or info.is_column_active(ax)) else _fallback_ax_ru
             sw_s = float(sub_loads["neck_sw_std"].get(ax, 0.0))
             sw_d = float(sub_loads["neck_sw_des"].get(ax, 0.0))
             w1_s = float(sub_loads["t1_wall_std"].get(ax, 0.0))
@@ -175,27 +175,43 @@ def _rollup_columns_and_build_report(
 
             ax_dead_s = sw_s + w1_s + s1g_s
             ax_dead_d = sw_d + w1_d + s1g_d
-            if ax_dead_s > 1e-9 or ax_dead_d > 1e-9:
-                neck_dead_std_by_axis[dst_ax] = round(neck_dead_std_by_axis.get(dst_ax, 0.0) + ax_dead_s, 4)
-                neck_dead_des_by_axis[dst_ax] = round(neck_dead_des_by_axis.get(dst_ax, 0.0) + ax_dead_d, 4)
             tot_neck_dk_std += ax_dead_s + s1q_s
             tot_neck_dk_des += ax_dead_d + s1q_d
 
-            if dst_ax in base_eff_col:
-                base_eff_col[dst_ax]["dead_std"] += ax_dead_s
-                base_eff_col[dst_ax]["dead_des"] += ax_dead_d
-                base_eff_col[dst_ax]["live_std"] += s1q_s
-                base_eff_col[dst_ax]["live_des"] += s1q_d
+            if not hasattr(info, "is_column_active") or info.is_column_active(ax) or not _act_coords_ru:
+                targets_ru = [(ax, 1.0)]
+            else:
+                x0_r, y0_r = float(_xs_ru[ix_r]), float(_ys_ru[iy_r])
+                same_ln = [
+                    (a_k, max(0.2, ((xa - x0_r) ** 2 + (ya - y0_r) ** 2) ** 0.5))
+                    for a_k, xa, ya in _act_coords_ru
+                    if abs(xa - x0_r) < 1e-4 or abs(ya - y0_r) < 1e-4
+                ]
+                cands_ru = sorted(same_ln, key=lambda t: t[1])[:4] if same_ln else sorted(
+                    [(a_k, max(0.2, ((xa - x0_r) ** 2 + (ya - y0_r) ** 2) ** 0.5)) for a_k, xa, ya in _act_coords_ru],
+                    key=lambda t: t[1],
+                )[:2]
+                inv_s = sum(1.0 / d for _, d in cands_ru)
+                targets_ru = [(a_k, (1.0 / d) / max(inv_s, 1e-9)) for a_k, d in cands_ru]
 
-            if sw_s > 1e-9 or sw_d > 1e-9:
-                _add_flow(flow_std, "BT cổ móng, GM & đà kiềng", axis_pos_type[ax], sw_s)
-                _add_flow(flow_des, "BT cổ móng, GM & đà kiềng", axis_pos_type[ax], sw_d)
-            if w1_s > 1e-9 or w1_d > 1e-9:
-                _add_flow(flow_std, "Tường Tầng 1 (trên ĐK/GM)", axis_pos_type[ax], w1_s)
-                _add_flow(flow_des, "Tường Tầng 1 (trên ĐK/GM)", axis_pos_type[ax], w1_d)
-            if (s1g_s + s1q_s) > 1e-9 or (s1g_d + s1q_d) > 1e-9:
-                _add_flow(flow_std, "Sàn Tầng 1 (chịu lực trên ĐK)", axis_pos_type[ax], s1g_s + s1q_s)
-                _add_flow(flow_des, "Sàn Tầng 1 (chịu lực trên ĐK)", axis_pos_type[ax], s1g_d + s1q_d)
+            for dst_ax, wt in targets_ru:
+                if ax_dead_s > 1e-9 or ax_dead_d > 1e-9:
+                    neck_dead_std_by_axis[dst_ax] = round(neck_dead_std_by_axis.get(dst_ax, 0.0) + ax_dead_s * wt, 4)
+                    neck_dead_des_by_axis[dst_ax] = round(neck_dead_des_by_axis.get(dst_ax, 0.0) + ax_dead_d * wt, 4)
+                if dst_ax in base_eff_col:
+                    base_eff_col[dst_ax]["dead_std"] += ax_dead_s * wt
+                    base_eff_col[dst_ax]["dead_des"] += ax_dead_d * wt
+                    base_eff_col[dst_ax]["live_std"] += s1q_s * wt
+                    base_eff_col[dst_ax]["live_des"] += s1q_d * wt
+                if sw_s > 1e-9 or sw_d > 1e-9:
+                    _add_flow(flow_std, "BT cổ móng, GM & đà kiềng", axis_pos_type[dst_ax], sw_s * wt)
+                    _add_flow(flow_des, "BT cổ móng, GM & đà kiềng", axis_pos_type[dst_ax], sw_d * wt)
+                if w1_s > 1e-9 or w1_d > 1e-9:
+                    _add_flow(flow_std, "Tường Tầng 1 (trên ĐK/GM)", axis_pos_type[dst_ax], w1_s * wt)
+                    _add_flow(flow_des, "Tường Tầng 1 (trên ĐK/GM)", axis_pos_type[dst_ax], w1_d * wt)
+                if (s1g_s + s1q_s) > 1e-9 or (s1g_d + s1q_d) > 1e-9:
+                    _add_flow(flow_std, "Sàn Tầng 1 (chịu lực trên ĐK)", axis_pos_type[dst_ax], (s1g_s + s1q_s) * wt)
+                    _add_flow(flow_des, "Sàn Tầng 1 (chịu lực trên ĐK)", axis_pos_type[dst_ax], (s1g_d + s1q_d) * wt)
 
     if sub_loads["tot_neck_sw_std"] > 1e-9:
         src_std["BT cổ móng, GM & đà kiềng"] = sub_loads["tot_neck_sw_std"]

@@ -285,7 +285,7 @@ def _render_slab_design_tab() -> None:
                 config=_PLOTLY_CFG,
             )
 
-        with st.expander("📝 Thuyết minh tính toán chi tiết từng ô sàn", expanded=True):
+        with st.expander("📝 Thuyết minh tính toán chi tiết từng ô sàn", expanded=False):
             st.markdown(build_slab_calc_memo(info, results.slab_results[sel_idx]))
 
 

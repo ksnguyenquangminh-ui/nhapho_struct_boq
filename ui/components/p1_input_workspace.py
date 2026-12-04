@@ -672,7 +672,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         key=f"p1_ov_2d_plan_fl_{ver}",
                         help="Chọn tầng cần đối chiếu vị trí chính xác của Cột lệch biên, Dầm biên/Dầm giữa, Ô sàn, Ban công, Cầu thang và Móng.",
                     )
-                    fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600)
+                    _ov_dark_2d = st.checkbox(
+                        "⬛ Nền đen chuẩn AutoCAD (bỏ tích để xem nền trắng in ấn)",
+                        value=bool(st.session_state.get("plan_dark_bg", True)),
+                        key=f"p1_ov_2d_plan_dark_{ver}",
+                        help="Chuyển nhanh giữa nền đen Model Space AutoCAD (tương phản cao) và nền trắng phục vụ in hồ sơ.",
+                    )
+                    fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d)
                     st.plotly_chart(
                         fig_ov_plan,
                         width="stretch",
@@ -698,7 +704,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             key=f"p1_ov_2d_elev_ax_{ver}_{ov_el_dir}",
                             help="Chọn trục lưới cụ thể để trích bản vẽ Mặt đứng kết cấu 2D chuẩn AutoCAD.",
                         )
-                    fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600)
+                    _ov_dark_el = st.checkbox(
+                        "⬛ Nền đen chuẩn AutoCAD (bỏ tích để xem nền trắng in ấn)",
+                        value=bool(st.session_state.get("plan_dark_bg", True)),
+                        key=f"p1_ov_2d_elev_dark_{ver}",
+                        help="Chuyển nhanh giữa nền đen Model Space AutoCAD và nền trắng in ấn cho Mặt đứng 2D.",
+                    )
+                    fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el)
                     st.plotly_chart(
                         fig_ov_elev,
                         width="stretch",
@@ -755,7 +767,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         "pv_b": sorted(pv_beam_dims.items()),
                         "pv_s": sorted(pv_bay_h.items()),
                         "pv_ct": sorted(pv_cant_h.items()),
-                        "col_lay": sorted((ax, r.get("role"), bool(r.get("active", True)), r.get("edge_x"), r.get("edge_y")) for ax, r in (info.column_layout or {}).items()),
+                        "col_lay": sorted((ax, r.get("role"), bool(r.get("active", True)), r.get("edge_x"), r.get("edge_y"), int(r.get("orientation_deg", 0) or 0)) for ax, r in (info.column_layout or {}).items()),
                         "draw_flags": (bool(info.column_draw_confirmed), bool(info.beam_draw_confirmed.get(str(sel_s_idx), False)), bool(info.slab_draw_confirmed.get(str(sel_s_idx), False))),
                         "ev_in": (bool(info.elevator.enabled), bool(info.elevator.inside_stair_u3), round(float(info.elevator.shaft_w_m), 2), round(float(info.elevator.shaft_l_m), 2)),
                         "bms": [(b.beam_id, b.label, b.beam_type, getattr(b, "position_role", ""), b.active, b.b_mm, b.h_mm, b.x1_m, b.y1_m, b.x2_m, b.y2_m) for b in story.beams],

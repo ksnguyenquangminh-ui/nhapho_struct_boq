@@ -65,6 +65,7 @@ def plot_overview_plan_cad_2d(
     info: ProjectInfo,
     floor_key: str = "story_0",
     height: int = 600,
+    dark_bg: bool = True,
 ) -> go.Figure:
     """
     Vẽ Mặt bằng 2D tổng hợp chuẩn AutoCAD cho từng tầng tại Tab Sơ bộ toàn nhà:
@@ -88,7 +89,7 @@ def plot_overview_plan_cad_2d(
         resolved = resolve_substructure_beams(cfg, neck_column_height_m=neck_h, level1_z_m=0.0)
         layout = ensure_foundation_layout(info)
         fnds_cad, strips_cad, _ = _build_cad_foundations_from_layout(info, layout)
-        return plot_substructure_cad_tcvn(
+        return _apply_print_theme_if_light(plot_substructure_cad_tcvn(
             x_spans=grid.x_spans_m,
             y_spans=grid.y_spans_m,
             resolved=resolved,
@@ -103,7 +104,7 @@ def plot_overview_plan_cad_2d(
             show_boundary=bool(layout.get("show_boundary", True)),
             boundary_offset_m=float(layout.get("boundary_offset_m", 0.0) or 0.0),
             strips=strips_cad,
-        )
+        ), dark_bg=dark_bg)
 
     fig = go.Figure()
     bounds = _add_cad_grid_and_dims(
@@ -188,7 +189,7 @@ def plot_overview_plan_cad_2d(
                 )
         _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
-        return _apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height)
+        return _apply_print_theme_if_light(_apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height), dark_bg=dark_bg)
 
     # 3. Mặt bằng Kết cấu các tầng trên (story_0 -> Tầng 2, ..., story_{N-1} -> Tầng Mái)
     try:
@@ -335,11 +336,14 @@ def plot_overview_plan_cad_2d(
 
     y_min_b = min(bounds[2], ys[0] - fc - 0.6)
     y_max_b = max(bounds[3], ys[-1] + rc + 0.6)
-    return _apply_cad_layout(
-        fig,
-        f"MẶT BẰNG KẾT CẤU CHUẨN AUTOCAD — {slab_lvl.upper()} (+{elev_m:.2f}m)",
-        (bounds[0], bounds[1], y_min_b, y_max_b),
-        height=height,
+    return _apply_print_theme_if_light(
+        _apply_cad_layout(
+            fig,
+            f"MẶT BẰNG KẾT CẤU CHUẨN AUTOCAD — {slab_lvl.upper()} (+{elev_m:.2f}m)",
+            (bounds[0], bounds[1], y_min_b, y_max_b),
+            height=height,
+        ),
+        dark_bg=dark_bg,
     )
 
 
@@ -348,6 +352,7 @@ def plot_overview_elevation_cad_2d(
     cut_direction: str = "X",
     axis_label: Optional[str] = None,
     height: int = 600,
+    dark_bg: bool = True,
 ) -> go.Figure:
     """
     Vẽ Mặt đứng kết cấu 2D toàn nhà chuẩn AutoCAD theo đúng 1 trục chọn:
@@ -584,9 +589,29 @@ def plot_overview_elevation_cad_2d(
 
     dir_lbl = "PHƯƠNG X (MẶT TIỀN)" if cut_dir == "X" else "PHƯƠNG Y (CHIỀU SÂU)"
     bounds = (x_d2 - 0.55, x_r_ext + max(1.1, span_total * 0.14), z_lowest - 0.40, z_bub_top + 0.55)
-    return _apply_cad_layout(
-        fig,
-        f"MẶT ĐỨNG KẾT CẤU CHUẨN AUTOCAD — TRỤC {ax_lbl} ({dir_lbl})",
-        bounds,
-        height=height,
+    return _apply_print_theme_if_light(
+        _apply_cad_layout(
+            fig,
+            f"MẶT ĐỨNG KẾT CẤU CHUẨN AUTOCAD — TRỤC {ax_lbl} ({dir_lbl})",
+            bounds,
+            height=height,
+        ),
+        dark_bg=dark_bg,
     )
+
+
+def _apply_print_theme_if_light(fig: go.Figure, dark_bg: bool) -> go.Figure:
+    """Chuyển bản vẽ CAD 2D sang nền trắng in ấn khi người dùng tắt chế độ nền đen AutoCAD."""
+    if dark_bg:
+        return fig
+    fig.update_layout(
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        title_font_color="#0F172A",
+    )
+    for ann in fig.layout.annotations or []:
+        if ann.font and str(ann.font.color or "").upper() in ("#D0EBFF", "#C3FAE8", "#A5D8FF", "#E9ECEF", "#FFE066", "#FFF3BF", "#B2F2BB", "#FFD8A8"):
+            ann.font.color = "#0F172A"
+        if ann.bgcolor and "11,15,20" in str(ann.bgcolor):
+            ann.bgcolor = "rgba(255,255,255,0.88)"
+    return fig

@@ -297,7 +297,7 @@ def _render_column_design_tab() -> None:
         with col_usr_c:
             render_column_override_panel(info, results, sel_c, ver)
 
-        with st.expander(f"📝 Thuyết minh tính toán chi tiết Cột {sel_c['col_id']} ({sel_c.get('governing_dir', 'Phương X')})", expanded=True):
+        with st.expander(f"📝 Thuyết minh tính toán chi tiết Cột {sel_c['col_id']} ({sel_c.get('governing_dir', 'Phương X')})", expanded=False):
             st.markdown(build_column_calc_memo(info, sel_c))
 
         c_elev, c_sec = st.columns([1.15, 1.0], gap="medium")

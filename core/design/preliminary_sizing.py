@@ -203,15 +203,48 @@ def _build_detailed_elements(
                 )
             )
 
+        # Ban công hông trái & hông phải (nhà lô góc 2 mặt tiền)
+        for side_lr, code_lr, lbl_lr, ax_lr, attr_mlr, attr_hlr in (
+            ("left", "BC-LEFT", "BC-Trai", grid.x_labels[0], "left_cantilever_m", "left_cantilever_h_mm"),
+            ("right", "BC-RIGHT", "BC-Phai", grid.x_labels[-1], "right_cantilever_m", "right_cantilever_h_mm"),
+        ):
+            l_cx_lr = float(getattr(story, attr_mlr, 0.0) or 0.0)
+            if l_cx_lr > 0.01:
+                rec_h_lr = max(100, _round_up_mm((l_cx_lr * 1000.0) / 10.5, 10))
+                cur_h_lr = int(getattr(story, attr_hlr, info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)
+                detailed.append(
+                    DetailedPreliminaryElement(
+                        uid=f"SLAB:{s_idx}:{code_lr}",
+                        category="Sàn & Ban công",
+                        sub_type="Ban công",
+                        story_index=s_idx,
+                        story_tag=s_tag,
+                        story_name=story.name,
+                        element_id=f"{lbl_lr}-{s_tag}",
+                        location_desc=f"Hông {'trái' if side_lr == 'left' else 'phải'} (ngoài trục {ax_lr})",
+                        auto_input_summary=f"Vươn L_cx = {l_cx_lr:.2f}m × L={grid.total_length_m:.2f}m",
+                        formula_brief="h_cx = (1/12÷1/10)·L_cx ≥ 100mm",
+                        rec_b_mm=0,
+                        rec_h_mm=rec_h_lr,
+                        rec_label=f"h = {rec_h_lr} mm",
+                        cur_b_mm=0,
+                        cur_h_mm=cur_h_lr,
+                        extra_note=f"L_cx/h = {l_cx_lr * 1000.0 / max(cur_h_lr, 1):.1f}",
+                        ref_key=f"cantilever:{side_lr}",
+                    )
+                )
+
     # =========================================================================
     # 2. TOÀN BỘ DẦM (DẦM CHÍNH, DẦM DỌC, DẦM PHỤ) ĐANG BẬT THEO TỪNG TẦNG
     # =========================================================================
     for s_idx, story in enumerate(info.stories):
         s_tag = make_story_tag(s_idx)
+        from core.geometry.layout_resolver import get_effective_continuous_beam_span_m
+
         for bm in story.beams:
             if not bm.active:
                 continue
-            span_m = bm.length_m
+            span_m, is_bridged = get_effective_continuous_beam_span_m(info, bm)
             if bm.beam_type == "Dầm chính":
                 rec_h = max(300, _round_up_mm((span_m * 1000.0) / 10.5, 50))
                 rec_b = 200 if rec_h <= 450 else 250
@@ -235,7 +268,7 @@ def _build_detailed_elements(
                     story_name=story.name,
                     element_id=make_beam_full_id(bm.label, s_idx),
                     location_desc=f"({bm.x1_m:.1f},{bm.y1_m:.1f}) → ({bm.x2_m:.1f},{bm.y2_m:.1f})m",
-                    auto_input_summary=f"Nhịp L = {span_m:.2f} m",
+                    auto_input_summary=(f"⚡ Vượt nhịp L = {span_m:.2f} m (bỏ cột giữa)" if is_bridged else f"Nhịp L = {span_m:.2f} m"),
                     formula_brief=f_brief,
                     rec_b_mm=rec_b,
                     rec_h_mm=rec_h,
@@ -498,6 +531,10 @@ def apply_detailed_preliminary_to_project(
                 st_cfg.front_cantilever_h_mm = int(chosen_h)
             elif el.ref_key == "cantilever:rear":
                 st_cfg.rear_cantilever_h_mm = int(chosen_h)
+            elif el.ref_key == "cantilever:left":
+                st_cfg.left_cantilever_h_mm = int(chosen_h)
+            elif el.ref_key == "cantilever:right":
+                st_cfg.right_cantilever_h_mm = int(chosen_h)
 
         elif el.category == "Dầm" and 0 <= el.story_index < len(info.stories):
             st_cfg = info.stories[el.story_index]

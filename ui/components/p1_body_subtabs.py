@@ -160,13 +160,25 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     st.session_state.layout_rev = lrev + 1
                     st.rerun()
 
-        if st.button(
-            "✅ Xác nhận vẽ dầm & Nạp bảng sơ bộ kích thước",
-            type="primary",
-            width="stretch",
-            key=f"btn_confirm_draw_beam_{ver}_{sel_s_idx}",
-        ):
+        _bc_btn1, _bc_btn2 = st.columns([1.35, 1.0], gap="small")
+        with _bc_btn1:
+            _do_bm_one = st.button(
+                "✅ Xác nhận vẽ dầm tầng này",
+                type="primary",
+                width="stretch",
+                key=f"btn_confirm_draw_beam_{ver}_{sel_s_idx}",
+                help="Lưu bố trí dầm (Dầm biên/Dầm giữa, bật/tắt) cho tầng đang chọn và tự động sơ bộ kích thước bên dưới (tự nhận nhịp vượt nếu có bỏ cột giữa).",
+            )
+        with _bc_btn2:
+            _do_bm_all = st.button(
+                "📋 Áp quy tắc cho mọi tầng",
+                width="stretch",
+                key=f"btn_confirm_draw_beam_all_{ver}_{sel_s_idx}",
+                help="Áp dụng đồng loạt bố trí dầm lưới (bật/tắt & Dầm biên/Dầm giữa) từ bảng trên cho tất cả các tầng Tầng 2 → Tầng Mái và xác nhận vẽ toàn bộ.",
+            )
+        if _do_bm_one or _do_bm_all:
             b_by_id = {b.beam_id: b for b in story.beams}
+            grid_rules = {}
             for _, row in edited_beam_draw.iterrows():
                 bid = str(row["🤖 ID"])
                 bm = b_by_id.get(bid)
@@ -176,11 +188,24 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 bm.beam_type = str(row["✍️ Loại KC"])
                 bm.position_role = str(row["✍️ Vị trí"])
                 bm.active = bool(row["✍️ Vẽ dầm"])
+                if not bm.is_secondary:
+                    grid_rules[bid] = (bm.beam_type, bm.position_role, bm.active)
             info.beam_draw_confirmed[str(sel_s_idx)] = True
+            if _do_bm_all:
+                for _si_b, _st_b in enumerate(info.stories):
+                    for _bm_b in _st_b.beams:
+                        if not _bm_b.is_secondary and _bm_b.beam_id in grid_rules:
+                            _bm_b.beam_type, _bm_b.position_role, _bm_b.active = grid_rules[_bm_b.beam_id]
+                    info.beam_draw_confirmed[str(_si_b)] = True
             _invalidate_prelim_cache()
             st.session_state.layout_rev = lrev + 1
             st.session_state.prelim_reset_rev += 1
             st.rerun()
+
+        with st.expander("📝 Thuyết minh Căn biên Dầm & Sơ bộ Dầm vượt nhịp (TCVN 5574:2018)", expanded=False):
+            from utils.calc_notes import build_beam_span_and_cantilever_memo
+
+            st.markdown(build_beam_span_and_cantilever_memo(info))
 
         st.divider()
         beam_is_drawn = bool(info.beam_draw_confirmed.get(str(sel_s_idx), False))
@@ -313,6 +338,24 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 "✍️ Vẽ sàn": (float(story.rear_cantilever_m) > 0.01),
             }
         )
+        slab_draw_rows.append(
+            {
+                "🤖 Mã ô": "BC-LEFT",
+                "🤖 Vị trí / KT": f"Ban công hông trái — Lô góc (ngoài trục {info.grid.x_labels[0]})",
+                "✍️ Loại ô": "Ban công",
+                "✍️ Vươn BC (m)": round(float(getattr(story, "left_cantilever_m", 0.0) or 0.0), 2),
+                "✍️ Vẽ sàn": (float(getattr(story, "left_cantilever_m", 0.0) or 0.0) > 0.01),
+            }
+        )
+        slab_draw_rows.append(
+            {
+                "🤖 Mã ô": "BC-RIGHT",
+                "🤖 Vị trí / KT": f"Ban công hông phải — Lô góc (ngoài trục {info.grid.x_labels[-1]})",
+                "✍️ Loại ô": "Ban công",
+                "✍️ Vươn BC (m)": round(float(getattr(story, "right_cantilever_m", 0.0) or 0.0), 2),
+                "✍️ Vẽ sàn": (float(getattr(story, "right_cantilever_m", 0.0) or 0.0) > 0.01),
+            }
+        )
 
         edited_slab_draw = st.data_editor(
             pd.DataFrame(slab_draw_rows),
@@ -338,20 +381,36 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             key=f"uni_slab_draw_ed_{ver}_{sel_s_idx}_{lrev}",
         )
 
-        if st.button(
-            "✅ Xác nhận vẽ sàn & Nạp bảng sơ bộ chiều dày",
-            type="primary",
-            width="stretch",
-            key=f"btn_confirm_draw_slab_{ver}_{sel_s_idx}",
-        ):
+        _sc_b1, _sc_b2 = st.columns([1.35, 1.0], gap="small")
+        with _sc_b1:
+            _do_sl_one = st.button(
+                "✅ Xác nhận vẽ sàn tầng này",
+                type="primary",
+                width="stretch",
+                key=f"btn_confirm_draw_slab_{ver}_{sel_s_idx}",
+                help="Lưu bố trí các ô sàn và ban công 4 phía (Trước/Sau/Trái/Phải) cho tầng đang chọn rồi tự động sơ bộ chiều dày theo TCVN 5574:2018.",
+            )
+        with _sc_b2:
+            _do_sl_all = st.button(
+                "📋 Áp bố trí cho mọi tầng",
+                width="stretch",
+                key=f"btn_confirm_draw_slab_all_{ver}_{sel_s_idx}",
+                help="Sao chép nhanh bố trí ô sàn & ban công 4 phía cho tất cả các tầng Tầng 2 → Tầng Mái và xác nhận vẽ đồng loạt.",
+            )
+        if _do_sl_one or _do_sl_all:
             for _, r in edited_slab_draw.iterrows():
                 k_bay = str(r["🤖 Mã ô"])
                 is_draw = bool(r["✍️ Vẽ sàn"])
                 v_bc = float(r["✍️ Vươn BC (m)"]) if pd.notna(r["✍️ Vươn BC (m)"]) else 0.0
+                val_bc = round(max(0.9, v_bc) if (is_draw and v_bc <= 0.01) else (v_bc if is_draw else 0.0), 2)
                 if k_bay == "BC-FRONT":
-                    story.front_cantilever_m = round(max(0.9, v_bc) if (is_draw and v_bc <= 0.01) else (v_bc if is_draw else 0.0), 2)
+                    story.front_cantilever_m = val_bc
                 elif k_bay == "BC-REAR":
-                    story.rear_cantilever_m = round(max(0.9, v_bc) if (is_draw and v_bc <= 0.01) else (v_bc if is_draw else 0.0), 2)
+                    story.rear_cantilever_m = val_bc
+                elif k_bay == "BC-LEFT":
+                    story.left_cantilever_m = val_bc
+                elif k_bay == "BC-RIGHT":
+                    story.right_cantilever_m = val_bc
                 else:
                     if not is_draw:
                         story.bay_modes[k_bay] = "Trống"
@@ -361,10 +420,49 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                             raw_m = "Sân thượng" if story.is_roof else "Sàn chính"
                         story.bay_modes[k_bay] = raw_m
             info.slab_draw_confirmed[str(sel_s_idx)] = True
+            if _do_sl_all:
+                for _si_s, _st_s in enumerate(info.stories):
+                    _st_s.bay_modes = dict(story.bay_modes)
+                    _st_s.front_cantilever_m = float(story.front_cantilever_m)
+                    _st_s.rear_cantilever_m = float(story.rear_cantilever_m)
+                    _st_s.left_cantilever_m = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+                    _st_s.right_cantilever_m = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+                    info.slab_draw_confirmed[str(_si_s)] = True
             _invalidate_prelim_cache()
             st.session_state.layout_rev = lrev + 1
             st.session_state.prelim_reset_rev += 1
             st.rerun()
+
+        with st.expander("🕳️ Khai báo Lỗ mở Giếng trời / Thông tầng 1 phần ô (tùy chọn)", expanded=False):
+            st.caption("Khai báo lỗ mở nhỏ hơn 1 ô lưới (giếng trời, hộp kỹ thuật) để trừ diện tích sàn thực tế & kiểm tra thép gia cường mép 2Ø12 (TCVN 5574:2018).")
+            _ops_list = getattr(story, "slab_openings", None) or []
+            _op1, _op2, _op3 = st.columns([1.4, 0.85, 0.85], gap="small")
+            with _op1:
+                _op_bay_i = st.selectbox(
+                    "✍️ Ô sàn chứa lỗ mở:",
+                    range(len(bay_choices)),
+                    format_func=lambda i: bay_choices[i][2],
+                    key=f"op_bay_{ver}_{sel_s_idx}",
+                    help="Chọn ô sàn chứa giếng trời hoặc thông tầng cục bộ (tự trừ diện tích khi tính tổng diện tích sàn thực).",
+                )
+            with _op2:
+                _op_w = float(st.number_input("✍️ Rộng X (m)", 0.3, 4.0, 1.0, 0.1, key=f"op_w_{ver}_{sel_s_idx}", help="Bề rộng lỗ mở giếng trời theo phương X (m); nếu > 1.0 m cần kiểm tra thép gia cường mép 2Ø12–2Ø14 theo TCVN 5574:2018."))
+            with _op3:
+                _op_l = float(st.number_input("✍️ Dài Y (m)", 0.3, 4.0, 1.2, 0.1, key=f"op_l_{ver}_{sel_s_idx}", help="Chiều dài lỗ mở giếng trời theo phương Y (m)."))
+            _ob1, _ob2 = st.columns(2, gap="small")
+            with _ob1:
+                if st.button("➕ Thêm lỗ mở giếng trời", width="stretch", key=f"btn_add_op_{ver}_{sel_s_idx}"):
+                    _bix_o, _biy_o, _ = bay_choices[_op_bay_i]
+                    story.slab_openings.append({"bay_key": f"{_bix_o}-{_biy_o}", "width_m": round(_op_w, 2), "length_m": round(_op_l, 2), "name": f"GT-{len(_ops_list)+1}"})
+                    _invalidate_prelim_cache()
+                    st.rerun()
+            with _ob2:
+                if _ops_list and st.button("🗑️ Xóa lỗ mở gần nhất", width="stretch", key=f"btn_del_op_{ver}_{sel_s_idx}"):
+                    story.slab_openings.pop()
+                    _invalidate_prelim_cache()
+                    st.rerun()
+            if _ops_list:
+                st.caption("Danh sách lỗ mở tầng này: " + ", ".join(f"{o.get('name','GT')} ô {o.get('bay_key')} ({o.get('width_m')}×{o.get('length_m')}m)" for o in _ops_list))
 
         st.divider()
         slab_is_drawn = bool(info.slab_draw_confirmed.get(str(sel_s_idx), False))
@@ -477,11 +575,14 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
     # --- SUB 3: CỘT ---
     elif active_sub == sub_opts[2]:
         from core.geometry.layout_resolver import (
+            COLUMN_EDGE_ALIGN_OPTIONS,
+            COLUMN_ORIENT_OPTIONS,
             COLUMN_ROLE_CORNER,
             COLUMN_ROLE_EDGE,
             COLUMN_ROLE_INNER,
             COLUMN_ROLE_OPTIONS,
             infer_edges_for_role,
+            resolve_explicit_edge_align,
             sync_column_layout_with_grid,
         )
 
@@ -501,12 +602,16 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 if role_r == COLUMN_ROLE_CORNER
                 else ("Căn biên 1 trục" if role_r == COLUMN_ROLE_EDGE else "Đồng tâm trục")
             )
+            ori_lbl = COLUMN_ORIENT_OPTIONS[1] if int(rec.get("orientation_deg", 0) or 0) == 90 else COLUMN_ORIENT_OPTIONS[0]
+            e_al_lbl = str(rec.get("edge_align", "Tự động") or "Tự động")
+            if e_al_lbl not in COLUMN_EDGE_ALIGN_OPTIONS:
+                e_al_lbl = "Tự động"
             col_draw_rows.append(
                 {
                     "🤖 Trục": ax,
-                    "🤖 Tọa độ (m)": f"({rec['x_grid_m']:.2f}, {rec['y_grid_m']:.2f})",
                     "✍️ Vị trí cột": role_r,
-                    "🤖 Quy tắc căn": align_desc,
+                    "✍️ Hướng ép biên": e_al_lbl,
+                    "✍️ Phương cột": ori_lbl,
                     "✍️ Vẽ cột": bool(rec.get("active", True)),
                 }
             )
@@ -515,15 +620,25 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             pd.DataFrame(col_draw_rows),
             width="stretch",
             hide_index=True,
-            disabled=["🤖 Trục", "🤖 Tọa độ (m)", "🤖 Quy tắc căn"],
+            disabled=["🤖 Trục"],
             column_config={
                 "✍️ Vị trí cột": st.column_config.SelectboxColumn(
                     options=COLUMN_ROLE_OPTIONS,
                     required=True,
-                    help="Cột góc: căn biên cả 2 trục; Cột biên: căn biên 1 trục; Cột giữa: lấy tâm trục.",
+                    help="Cột góc: căn biên 2 trục; Cột biên: căn biên 1 trục; Cột giữa: đồng tâm trục (ảnh hưởng trực tiếp độ lệch tâm móng TCVN 9362).",
+                ),
+                "✍️ Hướng ép biên": st.column_config.SelectboxColumn(
+                    options=COLUMN_EDGE_ALIGN_OPTIONS,
+                    required=True,
+                    help="Chọn 'Tự động' theo vị trí biên lưới hoặc chỉ định rõ ép mép cột vào phía nào (phục vụ mặt bằng chữ L, giật cấp).",
+                ),
+                "✍️ Phương cột": st.column_config.SelectboxColumn(
+                    options=COLUMN_ORIENT_OPTIONS,
+                    required=True,
+                    help="Xoay tiết diện cột 0° (cạnh dài h dọc trục X chống gió ngang) hoặc 90° (cạnh dài h dọc trục Y giấu cột trong tường biên).",
                 ),
                 "✍️ Vẽ cột": st.column_config.CheckboxColumn(
-                    help="Tích chọn để vẽ và tính toán cột này trong mô hình; bỏ tích sẽ không vẽ cột và không sinh móng tại trục này."
+                    help="Tích chọn để vẽ và tính toán cột này trong FEM, Thiết kế thép, Móng & BOQ; bỏ tích sẽ bỏ hoàn toàn cột và móng tại trục này."
                 ),
             },
             key=f"uni_col_draw_ed_{ver}_{lrev}",
@@ -549,10 +664,20 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     new_role = str(r["✍️ Vị trí cột"])
                     if new_role not in COLUMN_ROLE_OPTIONS:
                         new_role = COLUMN_ROLE_INNER
-                    ex, ey = infer_edges_for_role(
-                        new_role, cmap[ax_k]["ix"], cmap[ax_k]["iy"], nx_g, ny_g, xs_g, ys_g
-                    )
+                    new_e_al = str(r["✍️ Hướng ép biên"])
+                    new_ori_deg = 90 if "90°" in str(r["✍️ Phương cột"]) else 0
+                    exp_pair = resolve_explicit_edge_align(new_e_al)
+                    if exp_pair is not None:
+                        ex, ey = exp_pair
+                        cmap[ax_k]["custom_edges"] = True
+                    else:
+                        ex, ey = infer_edges_for_role(
+                            new_role, cmap[ax_k]["ix"], cmap[ax_k]["iy"], nx_g, ny_g, xs_g, ys_g
+                        )
+                        cmap[ax_k].pop("custom_edges", None)
                     cmap[ax_k]["role"] = new_role
+                    cmap[ax_k]["edge_align"] = new_e_al
+                    cmap[ax_k]["orientation_deg"] = new_ori_deg
                     cmap[ax_k]["edge_x"] = ex
                     cmap[ax_k]["edge_y"] = ey
                     cmap[ax_k]["active"] = bool(r["✍️ Vẽ cột"])
@@ -561,6 +686,11 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
                 st.rerun()
+
+        with st.expander("📝 Thuyết minh Định vị Cột lệch biên & Xoay tiết diện (TCVN 5574:2018)", expanded=False):
+            from utils.calc_notes import build_column_eccentric_layout_memo
+
+            st.markdown(build_column_eccentric_layout_memo(info))
 
         st.divider()
         st.markdown(f"**2. Bảng Sơ bộ Kích thước Cột — Đợt cột {col_story_lbl} (chỉ gồm các cột đã xác nhận vẽ)**")
@@ -806,6 +936,29 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             max_mf = max(3, min(8, int(sw.num_steps) - 8))
             cur_mf = min(max_mf, max(2, int(getattr(sw, "middle_flight_steps", 3))))
             sw.middle_flight_steps = int(st.slider("✍️ Số bậc Vế giữa (thang 3 vế):", 2, max_mf, cur_mf, key=f"sw_mf_p1_{ver}_{p1_sw_rev}", help="Số bậc nằm ở đoạn giữa của cầu thang 3 vế (chữ U có vế giữa, thường dùng khi lồng thang máy ở lõi giữa)."))
+            if sw.stair_type_code in ("3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
+                wc1, wc2 = st.columns(2, gap="small")
+                with wc1:
+                    sw.winder_steps_per_landing = int(
+                        st.selectbox(
+                            "✍️ Số bậc chéo mỗi chiếu nghỉ:",
+                            [2, 3],
+                            index=0 if int(getattr(sw, "winder_steps_per_landing", 2) or 2) == 2 else 1,
+                            key=f"sw_wsteps_{ver}_{p1_sw_rev}",
+                            help="Số bậc chia chéo trên mỗi chiếu nghỉ (2 bậc chéo 45° dễ bước hơn; 3 bậc tiết kiệm chiều dài thang nhưng tăng độ dốc góc trong theo TCVN 13967).",
+                        )
+                    )
+                with wc2:
+                    if sw.stair_type_code == "3_ve_chu_U_1cn_chia_bac":
+                        wpos_opts = ["Dưới", "Trên"]
+                        cur_wp = str(getattr(sw, "winder_landing_pos", "Dưới") or "Dưới")
+                        sw.winder_landing_pos = st.selectbox(
+                            "✍️ Chiếu nghỉ chia bậc đặt ở:",
+                            wpos_opts,
+                            index=wpos_opts.index(cur_wp) if cur_wp in wpos_opts else 0,
+                            key=f"sw_wpos_{ver}_{p1_sw_rev}",
+                            help="Chọn chiếu nghỉ chia bậc nằm ở góc dưới (giữa vế 1–vế 2) hay góc trên (giữa vế 2–vế 3); chiếu nghỉ còn lại giữ phẳng và bố trí DCN.",
+                        )
 
         # --- MODULE P2.1: THANG MÁY GIA ĐÌNH (HỐ PIT + GIẾNG THANG + DẦM ĐỈNH) ---
         ev = info.elevator
@@ -859,9 +1012,21 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 ev.start_story_index = 0
                 ev.end_story_index = max(0, len(info.stories) - 1)
                 if not (ev.inside_stair_u3 and sw.enabled):
-                    cur_ev_bay = next((i for i, (ix, iy, _) in enumerate(bay_choices) if ix == ev.bay_ix and iy == ev.bay_iy), 0)
-                    sel_ev_bay = st.selectbox("✍️ Ô lưới đặt giếng thang máy:", range(len(bay_choices)), index=cur_ev_bay, format_func=lambda i: bay_choices[i][2], key=f"ev_bay_{ver}_{p1_sw_rev}", help="Chọn ô lưới trục chứa giếng thang máy khi không đặt lồng trong lòng cầu thang bộ.")
-                    ev.bay_ix, ev.bay_iy, _ = bay_choices[sel_ev_bay]
+                    evb1, evb2 = st.columns([1.4, 1.0], gap="small")
+                    with evb1:
+                        cur_ev_bay = next((i for i, (ix, iy, _) in enumerate(bay_choices) if ix == ev.bay_ix and iy == ev.bay_iy), 0)
+                        sel_ev_bay = st.selectbox("✍️ Ô lưới đặt giếng thang máy:", range(len(bay_choices)), index=cur_ev_bay, format_func=lambda i: bay_choices[i][2], key=f"ev_bay_{ver}_{p1_sw_rev}", help="Chọn ô lưới trục chứa giếng thang máy khi không đặt lồng trong lòng cầu thang bộ.")
+                        ev.bay_ix, ev.bay_iy, _ = bay_choices[sel_ev_bay]
+                    with evb2:
+                        ev_anc_opts = ["Giữa ô", "Trái", "Phải", "Trước", "Sau"]
+                        cur_ev_anc = str(getattr(ev, "anchor", "Giữa ô") or "Giữa ô")
+                        ev.anchor = st.selectbox(
+                            "✍️ Vị trí neo giếng trong ô:",
+                            ev_anc_opts,
+                            index=ev_anc_opts.index(cur_ev_anc) if cur_ev_anc in ev_anc_opts else 0,
+                            key=f"ev_anc_{ver}_{p1_sw_rev}",
+                            help="Chọn áp sát giếng thang máy vào biên trái/phải/trước/sau hay giữa ô lưới (ảnh hưởng đến vị trí trừ sàn BOQ và mô hình 3D).",
+                        )
         ev_after = (
             bool(ev.enabled), int(ev.capacity_kg), str(ev.shaft_type), bool(ev.inside_stair_u3),
             int(ev.bay_ix), int(ev.bay_iy), float(ev.shaft_w_m), float(ev.shaft_l_m),

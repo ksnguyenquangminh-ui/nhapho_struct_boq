@@ -145,12 +145,15 @@ def plot_layered_story_plan(
             hit_y.append(cy)
             hit_t.append(c_hover)
 
+            off_tag = ""
+            if abs(dx_off) > 1e-4 or abs(dy_off) > 1e-4:
+                off_tag = f"<br><span style='color:#FFD43B'>Δ({dx_off*1000:+.0f},{dy_off*1000:+.0f})</span>"
             fig.add_annotation(
                 x=x1c + 0.06,
                 y=y1c + 0.06,
                 xshift=4,
                 yshift=4,
-                text=f"<b>{cname}</b><br>{b_mm}x{h_mm}",
+                text=f"<b>{cname}</b><br>{b_mm}x{h_mm}{off_tag}",
                 xanchor="left",
                 yanchor="bottom",
                 showarrow=False,

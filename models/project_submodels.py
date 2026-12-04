@@ -203,6 +203,8 @@ class StairwellConfig:
     stair_type_code: str = "2_ve_chu_U"
     flight1_steps: int = 12
     middle_flight_steps: int = 3
+    winder_landing_pos: str = "Dưới"       # "Dưới" | "Trên" (áp dụng cho thang 3 vế 1 CN chia bậc)
+    winder_steps_per_landing: int = 2      # 2 hoặc 3 bậc chéo trên mỗi chiếu nghỉ chia bậc
 
 
 @dataclass
@@ -226,6 +228,7 @@ class ElevatorConfig:
     machine_roomless: bool = True       # True = Không phòng máy (MRL) | False = Có phòng máy (MR)
     start_story_index: int = 0
     end_story_index: int = 3
+    anchor: str = "Giữa ô"              # "Giữa ô" | "Trái" | "Phải" | "Trước" | "Sau" (khi đặt giếng thang máy độc lập)
 
 
 @dataclass
@@ -323,6 +326,11 @@ class StoryConfig:
     rear_cantilever_m: float = 0.0
     front_cantilever_h_mm: int = 120
     rear_cantilever_h_mm: int = 120
+    left_cantilever_m: float = 0.0
+    right_cantilever_m: float = 0.0
+    left_cantilever_h_mm: int = 120
+    right_cantilever_h_mm: int = 120
+    slab_openings: List[Dict[str, Any]] = field(default_factory=list)  # Lỗ mở giếng trời / thông tầng 1 phần ô
     bay_modes: Dict[str, str] = field(default_factory=dict)
     bay_thickness_mm: Dict[str, int] = field(default_factory=dict)   # Chiều dày riêng từng ô sàn (mm)
     column_sections: Dict[str, List[int]] = field(default_factory=dict)  # {"1-A": [b_mm, h_mm]} riêng từng cột từng tầng

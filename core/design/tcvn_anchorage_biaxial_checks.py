@@ -311,7 +311,7 @@ def _interp_mu_at_n(m_pts: List[float], n_pts: List[float], N_target: float) -> 
     return round(best_m, 2)
 
 
-def check_column_biaxial_tcvn5574(
+def _check_column_biaxial_tcvn5574_core(
     col_rec: Dict[str, Any],
     concrete_grade: str,
     main_rebar_grade: str,
@@ -585,3 +585,42 @@ def plot_column_nm_interaction_2d(
             ann.font.color = txt_c
     return fig
 
+
+def check_column_biaxial_tcvn5574(
+    col_rec: Dict[str, Any],
+    concrete_grade: str,
+    main_rebar_grade: str,
+    *args: Any,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Kiểm tra nén lệch tâm xiên 2 phương (Bresler + đối chiếu Tích phân thớ phi tuyến 3D §8.1.2.7)."""
+    res = _check_column_biaxial_tcvn5574_core(col_rec, concrete_grade, main_rebar_grade, *args, **kwargs)
+    if isinstance(res, dict):
+        from core.design.column_fiber_biaxial import evaluate_column_biaxial_fiber_tcvn5574
+
+        b_mm = int(col_rec.get("b_mm", 200) or 200)
+        h_mm = int(col_rec.get("h_mm", 300) or 300)
+        rebar_count = int(col_rec.get("rebar_count", 4) or 4)
+        rebar_diam = int(col_rec.get("rebar_diam_mm", 16) or 16)
+        n_des = float(col_rec.get("N_design_kN", 0.0) or 0.0)
+        mx_des = abs(float(col_rec.get("Mx_max_kNm", col_rec.get("M_design_kNm", 0.0)) or 0.0))
+        my_des = abs(float(col_rec.get("My_max_kNm", 0.0) or 0.0))
+        cover_a = float(kwargs.get("cover_a_mm", 40.0) or 40.0)
+
+        fiber_res = evaluate_column_biaxial_fiber_tcvn5574(
+            b_mm=b_mm,
+            h_mm=h_mm,
+            rebar_count=rebar_count,
+            rebar_diam_mm=rebar_diam,
+            N_design_kN=n_des,
+            Mx_design_kNm=mx_des,
+            My_design_kNm=my_des,
+            concrete_grade=concrete_grade,
+            main_rebar_grade=main_rebar_grade,
+            cover_a_mm=cover_a,
+        )
+        res["dc_fiber"] = float(fiber_res["dc_fiber"])
+        res["Mu_res_fiber_kNm"] = float(fiber_res["Mu_res_fiber_kNm"])
+        res["fiber_ok"] = bool(fiber_res["ok"])
+        res["fiber_memo_md"] = str(fiber_res["memo_md"])
+    return res

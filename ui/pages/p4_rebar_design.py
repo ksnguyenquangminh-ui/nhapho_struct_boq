@@ -330,6 +330,26 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
         d_bm["axis_label"] = getattr(b_env, "axis_label", "")
         designed_beams.append(d_bm)
     apply_continuous_beam_design_rules(info, designed_beams)
+    from core.design.tcvn_sls_crack_checks import check_beam_sls_tcvn5574
+    for _dbm in designed_beams:
+        _sp_b = float(_dbm.get("span_m", 0.0) or 0.0)
+        if _sp_b >= 5.5:
+            _sls_b = check_beam_sls_tcvn5574(
+                _dbm,
+                concrete_grade=info.materials.concrete_grade,
+                main_rebar_grade=info.materials.main_rebar_grade,
+            )
+            _dbm["sls_long_span_checked"] = True
+            _dbm["sls_f_mm"] = float(_sls_b.get("f_total_mm", 0.0) or 0.0)
+            _dbm["sls_f_allow_mm"] = float(_sls_b.get("f_allow_mm", 0.0) or 0.0)
+            _dbm["sls_a_crc_mm"] = float(_sls_b.get("a_crc_long_mm", 0.0) or 0.0)
+            _dbm["sls_ok"] = bool(_sls_b.get("overall_ok", True))
+            if not _dbm["sls_ok"]:
+                _dbm["overall_status"] = "KHÔNG ĐẠT (TTGH2 Võng/Nứt)"
+                _bm_n_old = str((_dbm.get("bot_mid") or {}).get("note", "") or "")
+                _sls_warn = f"Vượt TTGH2 (f={_dbm['sls_f_mm']:.1f}/{_dbm['sls_f_allow_mm']:.1f}mm, a_crc={_dbm['sls_a_crc_mm']:.3f}mm) — tăng chiều cao h dầm"
+                if isinstance(_dbm.get("bot_mid"), dict):
+                    _dbm["bot_mid"]["note"] = f"{_bm_n_old}; {_sls_warn}".strip("; ")
     results.beam_results = designed_beams
     reapply_saved_overrides(info, results, "beam")
     st.session_state.p4_beam_sync_sig = cur_sig

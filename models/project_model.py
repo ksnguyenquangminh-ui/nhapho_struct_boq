@@ -143,6 +143,8 @@ class ProjectInfo:
     enable_global_stability_check: bool = False  # Bật/tắt Kiểm tra Ổn định Chống lật & Chống trượt tổng thể (TCVN 2737/9362/9386)
 
     use_eccentric_fem_coords: bool = False       # Bật/tắt dùng tọa độ tâm cột thực lệch biên SSOT trong FEM 2D/3D (False = trục lưới thiên an toàn)
+    enable_short_column_fem_3d: bool = False     # Bật/tắt chèn nút trung gian H/2 & DCN cho Cột ngắn chiếu nghỉ trong FEM 3D (TCVN 9386 §5.4.3)
+    enable_ssi_foundation_springs: bool = False  # Bật/tắt Gối lò xo nền đàn hồi SSI 6 DOF (TCVN 9362 & TCVN 10304)
 
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
 
@@ -226,8 +228,18 @@ class ProjectInfo:
         else:
             w_use = min(w, max(0.9, (bx1 - bx0) - 0.2))
             l_use = min(l, max(0.9, (by1 - by0) - 0.2))
+            anc_ev = str(getattr(ev, "anchor", "Giữa ô") or "Giữa ô")
+            pad_e = 0.10
             cx = 0.5 * (bx0 + bx1)
             cy = 0.5 * (by0 + by1)
+            if anc_ev == "Trái":
+                cx = bx0 + pad_e + 0.5 * w_use
+            elif anc_ev == "Phải":
+                cx = bx1 - pad_e - 0.5 * w_use
+            elif anc_ev == "Trước":
+                cy = by0 + pad_e + 0.5 * l_use
+            elif anc_ev == "Sau":
+                cy = by1 - pad_e - 0.5 * l_use
         return (round(cx - 0.5 * w_use, 3), round(cy - 0.5 * l_use, 3), round(cx + 0.5 * w_use, 3), round(cy + 0.5 * l_use, 3))
 
     def get_elevator_void_rect_in_bay(
@@ -408,6 +420,13 @@ class ProjectInfo:
                 if self.get_bay_mode(story, ix, iy) != "Trống":
                     area += lx * ly
         area += self.grid.total_width_m * (max(0.0, story.front_cantilever_m) + max(0.0, story.rear_cantilever_m))
+        area += self.grid.total_length_m * (
+            max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0))
+            + max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0))
+        )
+        for op in getattr(story, "slab_openings", None) or []:
+            if isinstance(op, dict):
+                area = max(0.0, area - max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0)))
         return round(area, 2)
 
     def get_active_column_axes(self) -> List[str]:
