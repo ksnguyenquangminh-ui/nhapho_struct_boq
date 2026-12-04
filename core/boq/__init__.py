@@ -223,12 +223,12 @@ def get_story_columns_detailed(
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
             ax = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                 continue
             cid = make_column_full_id(xl, yl, s_idx)
             matched = by_col_id.get(cid) or by_axis.get(ax)
 
-            b_info, h_info = info.get_oriented_column_section_mm(story, ax)
+            b_info, h_info = info.get_oriented_column_section_mm(story, ax, story_index=s_idx)
             if matched is not None:
                 b_mm = int(matched.get("b_mm", b_info))
                 h_mm = int(matched.get("h_mm", h_info))

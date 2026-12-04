@@ -64,7 +64,7 @@ def _rollup_columns_and_build_report(
         for ix, xl in enumerate(x_labels):
             for iy, yl in enumerate(y_labels):
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                     continue
                 d = c_del[ax]
                 cb, ch = info.get_column_section_mm(story, ax)

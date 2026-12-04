@@ -105,6 +105,7 @@ class ProjectInfo:
     column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Định vị & bật/tắt từng cột (Cột góc/biên/giữa)
 
     column_draw_confirmed: bool = False       # Đã bấm 'Xác nhận vẽ cột' ở Tab Cột
+    column_draw_confirmed_by_story: Dict[str, bool] = field(default_factory=dict)  # Trạng thái đã bấm 'Xác nhận vẽ cột' riêng từng tầng
 
     beam_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ dầm' theo tầng
 
@@ -396,26 +397,30 @@ class ProjectInfo:
                 return int(pair[0]), int(pair[1])
         return int(self.preliminary.col_b_mm), int(self.preliminary.col_h_mm)
 
-    def get_column_orientation_deg(self, axis_id: str) -> int:
-        """Trả về góc xoay tiết diện cột (0°: cạnh h dọc X; 90°: cạnh h dọc Y)."""
-        rec = (self.column_layout or {}).get(axis_id)
+    def get_column_orientation_deg(self, axis_id: str, story_index: int | None = None) -> int:
+        from core.geometry.layout_resolver import _lookup_column_rec
+
+        rec = _lookup_column_rec(self, axis_id, story_index=story_index)
         if isinstance(rec, dict) and int(rec.get("orientation_deg", 0) or 0) == 90:
             return 90
         return 0
 
-    def get_oriented_column_section_mm(self, story: StoryConfig, axis_id: str) -> Tuple[int, int]:
-        """
-        Trả về tiết diện hiệu dụng (b_y_mm, h_x_mm) trong hệ tọa độ toàn cục sau khi xét xoay cột 0°/90°:
-        - 0°: (b_mm, h_mm) — cạnh h nằm dọc X (uốn X), cạnh b nằm dọc Y (uốn Y).
-        - 90°: (h_mm, b_mm) — hoán đổi để độ cứng uốn Ix, Iy trong FEM 2D/3D & Bước 4 khớp 100% bản vẽ.
-        """
+    def get_oriented_column_section_mm(
+        self, story: StoryConfig, axis_id: str, story_index: int | None = None
+    ) -> Tuple[int, int]:
+        """Trả về (dim_Y_mm, dim_X_mm) đã áp dụng góc xoay cột 0°/90° (tôn trọng cấu hình riêng từng tầng)."""
         cb, ch = self.get_column_section_mm(story, axis_id)
-        return (ch, cb) if self.get_column_orientation_deg(axis_id) == 90 else (cb, ch)
+        st_i = story_index
+        if st_i is None:
+            for idx_s, s_it in enumerate(self.stories):
+                if s_it is story:
+                    st_i = idx_s
+                    break
+        return (ch, cb) if self.get_column_orientation_deg(axis_id, story_index=st_i) == 90 else (cb, ch)
 
     def get_oriented_basement_column_section_mm(self, axis_id: str) -> Tuple[int, int]:
-        """Tiết diện hiệu dụng (b_y_mm, h_x_mm) cho cột tầng hầm/bán hầm có xét xoay cột 0°/90°."""
         cb, ch = self.get_basement_column_section_mm(axis_id)
-        return (ch, cb) if self.get_column_orientation_deg(axis_id) == 90 else (cb, ch)
+        return (ch, cb) if self.get_column_orientation_deg(axis_id, story_index=-1) == 90 else (cb, ch)
 
     def set_column_section_mm(self, story: StoryConfig, axis_id: str, b_mm: int, h_mm: int) -> None:
         """Gán tiết diện (b_mm, h_mm) riêng cho cột tại nút axis_id trong tầng story."""
@@ -450,24 +455,81 @@ class ProjectInfo:
                 area = max(0.0, area - max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0)))
         return round(area, 2)
 
-    def get_active_column_axes(self) -> List[str]:
-        """Trả về danh sách các trục cột đang được chọn vẽ & tính toán."""
+    def get_active_column_axes(self, story_index: int | None = None) -> List[str]:
         from core.geometry.layout_resolver import get_active_column_axes as _get_act_cols
-        return _get_act_cols(self)
 
-    def is_column_active(self, axis_id: str) -> bool:
-        """Kiểm tra giao trục axis_id có bố trí cột hay không."""
+        return _get_act_cols(self, story_index=story_index)
+
+    def is_column_active(self, axis_id: str, story_index: int | None = None) -> bool:
         from core.geometry.layout_resolver import is_column_active as _is_col_act
-        return _is_col_act(self, axis_id)
 
-    def get_column_placement(self, story: StoryConfig | None, axis_id: str, use_eccentric: bool = True) -> Dict[str, Any]:
-        """Trả về vị trí hình học thực (tâm, độ lệch biên, hộp bao) của cột tại axis_id."""
+        return _is_col_act(self, axis_id, story_index=story_index)
+
+    def get_story_column_layout(self, story_index: int) -> Dict[str, Dict[str, Any]]:
+        from core.geometry.layout_resolver import sync_story_column_layout
+
+        return sync_story_column_layout(self, int(story_index))
+
+    def is_column_draw_confirmed(self, story_index: int | None = None) -> bool:
+        by_st = getattr(self, "column_draw_confirmed_by_story", None)
+        if story_index is not None and isinstance(by_st, dict) and by_st:
+            return bool(by_st.get(str(int(story_index)), False))
+        return bool(getattr(self, "column_draw_confirmed", False))
+
+    def set_column_draw_confirmed(self, story_index: int, value: bool = True) -> None:
+        if not isinstance(getattr(self, "column_draw_confirmed_by_story", None), dict):
+            self.column_draw_confirmed_by_story = {}
+        self.column_draw_confirmed_by_story[str(int(story_index))] = bool(value)
+        if value:
+            self.column_draw_confirmed = True
+
+    def find_floating_columns(self) -> List[Dict[str, Any]]:
+        """Phát hiện cột lơ lửng: cột bật ở tầng trên nhưng bị bỏ ở tầng ngay bên dưới."""
+        warnings: List[Dict[str, Any]] = []
+        n_st = len(self.stories)
+        if n_st < 2:
+            return warnings
+        has_bm = bool(getattr(self, "basement", None) is not None and self.basement.enabled)
+        start_lo = -1 if has_bm else 0
+        for lo_idx in range(start_lo, n_st - 1):
+            hi_idx = lo_idx + 1
+            lo_name = "Tầng hầm" if lo_idx == -1 else self.stories[lo_idx].name
+            hi_name = self.stories[hi_idx].name
+            for xl in self.grid.x_labels:
+                for yl in self.grid.y_labels:
+                    ax = make_column_axis_id(xl, yl)
+                    if self.is_column_active(ax, story_index=hi_idx) and not self.is_column_active(ax, story_index=lo_idx):
+                        warnings.append(
+                            {
+                                "axis_id": ax,
+                                "lower_story_index": lo_idx,
+                                "upper_story_index": hi_idx,
+                                "lower_story_name": lo_name,
+                                "upper_story_name": hi_name,
+                            }
+                        )
+        return warnings
+
+    def get_column_placement(
+        self,
+        story: StoryConfig | None,
+        axis_id: str,
+        use_eccentric: bool = True,
+        story_index: int | None = None,
+    ) -> Dict[str, Any]:
         from core.geometry.layout_resolver import resolve_column_placement
+
+        st_i = story_index
         if story is not None:
             cb, ch = self.get_column_section_mm(story, axis_id)
+            if st_i is None:
+                for idx_s, s_it in enumerate(self.stories):
+                    if s_it is story:
+                        st_i = idx_s
+                        break
         else:
-            cb, ch = int(self.preliminary.col_b_mm), int(self.preliminary.col_h_mm)
-        return resolve_column_placement(self, axis_id, cb, ch, use_eccentric=use_eccentric)
+            cb, ch = self.preliminary.col_b_mm, self.preliminary.col_h_mm
+        return resolve_column_placement(self, axis_id, cb, ch, use_eccentric=use_eccentric, story_index=st_i)
 
     def get_auto_elevator_shaft_dims(self) -> Dict[str, Any]:
         """Tự động tính kích thước giếng thang máy từ thang 3 vế khi tích 'Lồng tâm thang bộ'."""

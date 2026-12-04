@@ -295,7 +295,7 @@ def _build_detailed_elements(
         for x_lbl in grid.x_labels:
             for y_lbl in grid.y_labels:
                 ax = make_column_axis_id(x_lbl, y_lbl)
-                if not info.is_column_active(ax):
+                if not info.is_column_active(ax, story_index=-1):
                     continue
                 c_t1 = col_story_map.get((0, ax))
                 n_bm = round((c_t1.cum_des_kN if c_t1 else 0.0) + float(nk_des_map.get(ax, 0.0) or 0.0), 1)
@@ -337,7 +337,7 @@ def _build_detailed_elements(
         for x_lbl in grid.x_labels:
             for y_lbl in grid.y_labels:
                 ax = make_column_axis_id(x_lbl, y_lbl)
-                if not info.is_column_active(ax):
+                if not info.is_column_active(ax, story_index=s_idx):
                     continue
                 c_item = col_story_map.get((s_idx, ax))
                 n_design_story = round(c_item.cum_des_kN, 1) if c_item else 0.0

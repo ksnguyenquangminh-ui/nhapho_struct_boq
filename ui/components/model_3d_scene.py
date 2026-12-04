@@ -99,10 +99,10 @@ def _build_scene_core(
             for x, xl in zip(xs, info.grid.x_labels):
                 for y, yl in zip(ys, info.grid.y_labels):
                     ax = make_column_axis_id(xl, yl)
-                    if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                    if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                         continue
                     cb, ch = info.get_column_section_mm(st_cfg, ax)
-                    pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True)
+                    pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True, story_index=s_idx)
                     uid = f"COL-{ax}-S{s_idx + 1}"
                     bb = (pl_c["x0_m"], pl_c["y0_m"], z0, pl_c["x1_m"], pl_c["y1_m"], z1)
                     _append_box(c_buf, ex, ey, ez, *bb, uid=uid)
@@ -126,7 +126,7 @@ def _build_scene_core(
         for x, xl in zip(xs, info.grid.x_labels):
             for y, yl in zip(ys, info.grid.y_labels):
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=(-1 if _has_bm_3d else 0)):
                     continue
                 if _has_bm_3d:
                     cb, ch = info.get_basement_column_section_mm(ax)

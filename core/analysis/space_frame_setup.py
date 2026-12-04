@@ -338,10 +338,10 @@ def _prepare_space_frame_3d_context(
     for s_idx, story in enumerate(info.stories):
         for iy in range(ny):
             for ix in range(nx):
-                if not col_active_3d[(ix, iy)]:
-                    continue
                 ax = make_column_axis_id(x_labels[ix], y_labels[iy])
-                cb, ch = info.get_oriented_column_section_mm(story, ax)
+                if (hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx)) or (not hasattr(info, "is_column_active") and not col_active_3d[(ix, iy)]):
+                    continue
+                cb, ch = info.get_oriented_column_section_mm(story, ax, story_index=s_idx)
                 cid = make_column_full_id(x_labels[ix], y_labels[iy], s_idx)
                 members.append(
                     FrameMember3D(

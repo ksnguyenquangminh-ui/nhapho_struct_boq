@@ -213,17 +213,92 @@ def sync_column_layout_with_grid(info: Any) -> Dict[str, Dict[str, Any]]:
     return fresh
 
 
-def get_active_column_axes(info: Any) -> List[str]:
-    """Trả về danh sách các trục cột đang được chọn vẽ & tính toán."""
-    cmap = sync_column_layout_with_grid(info)
-    return [ax for ax, rec in cmap.items() if bool(rec.get("active", True))]
+def _get_story_column_layout_container(info: Any, story_index: int) -> Optional[Any]:
+    if int(story_index) == -1:
+        return getattr(info, "basement", None)
+    stories = getattr(info, "stories", None) or []
+    if 0 <= int(story_index) < len(stories):
+        return stories[int(story_index)]
+    return None
 
 
-def is_column_active(info: Any, axis_id: str) -> bool:
+def sync_story_column_layout(info: Any, story_index: int) -> Dict[str, Dict[str, Any]]:
+    """Đồng bộ bảng bố trí cột RIÊNG cho tầng story_index (-1 = hầm, 0..N-1 = tầng nổi) mà không ảnh hưởng tầng khác."""
+    base_map = sync_column_layout_with_grid(info)
+    container = _get_story_column_layout_container(info, story_index)
+    if container is None:
+        return base_map
+
+    xs = list(info.grid.x_coords_m)
+    ys = list(info.grid.y_coords_m)
+    nx, ny = len(xs), len(ys)
+    raw_map = getattr(container, "column_layout", None)
+    fresh = build_default_column_layout(info)
+
+    src_map = raw_map if (isinstance(raw_map, dict) and raw_map) else base_map
+    for ax, rec in fresh.items():
+        prev = src_map.get(ax) if isinstance(src_map, dict) else None
+        if not isinstance(prev, dict):
+            prev = base_map.get(ax)
+        if isinstance(prev, dict):
+            role = str(prev.get("role", rec["role"]) or rec["role"])
+            if role not in COLUMN_ROLE_OPTIONS:
+                role = rec["role"]
+            rec["role"] = role
+            rec["active"] = bool(prev.get("active", True))
+            rec["orientation_deg"] = 90 if int(prev.get("orientation_deg", 0) or 0) == 90 else 0
+            e_al = str(prev.get("edge_align", "Tự động") or "Tự động")
+            if e_al not in COLUMN_EDGE_ALIGN_OPTIONS:
+                e_al = "Tự động"
+            rec["edge_align"] = e_al
+            exp_pair = resolve_explicit_edge_align(e_al)
+            if exp_pair is not None:
+                rec["edge_x"], rec["edge_y"] = exp_pair
+                rec["custom_edges"] = True
+            else:
+                ov_ex = prev.get("edge_x") if prev.get("custom_edges") else None
+                ov_ey = prev.get("edge_y") if prev.get("custom_edges") else None
+                ex, ey = infer_edges_for_role(role, rec["ix"], rec["iy"], nx, ny, xs, ys, ov_ex, ov_ey)
+                rec["edge_x"] = ex
+                rec["edge_y"] = ey
+                if prev.get("custom_edges"):
+                    rec["custom_edges"] = True
+
+    container.column_layout = fresh
+    return fresh
+
+
+def _lookup_column_rec(info: Any, axis_id: str, story_index: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    if story_index is not None:
+        container = _get_story_column_layout_container(info, int(story_index))
+        st_map = getattr(container, "column_layout", None) if container is not None else None
+        if isinstance(st_map, dict) and axis_id in st_map and isinstance(st_map[axis_id], dict):
+            return st_map[axis_id]
+    else:
+        bm = getattr(info, "basement", None)
+        if bm is not None and bool(getattr(bm, "enabled", False)):
+            bm_map = getattr(bm, "column_layout", None)
+            if isinstance(bm_map, dict) and axis_id in bm_map and isinstance(bm_map[axis_id], dict):
+                return bm_map[axis_id]
+        stories = getattr(info, "stories", None) or []
+        if stories:
+            t1_map = getattr(stories[0], "column_layout", None)
+            if isinstance(t1_map, dict) and axis_id in t1_map and isinstance(t1_map[axis_id], dict):
+                return t1_map[axis_id]
     cmap = getattr(info, "column_layout", None)
-    if not isinstance(cmap, dict) or not cmap:
-        return True
-    rec = cmap.get(axis_id)
+    if isinstance(cmap, dict) and axis_id in cmap and isinstance(cmap[axis_id], dict):
+        return cmap[axis_id]
+    return None
+
+
+def get_active_column_axes(info: Any, story_index: Optional[int] = None) -> List[str]:
+    """Trả về danh sách các trục cột đang được chọn vẽ & tính toán (toàn nền hoặc riêng tầng story_index)."""
+    cmap = sync_story_column_layout(info, story_index) if story_index is not None else sync_column_layout_with_grid(info)
+    return [ax for ax in cmap.keys() if is_column_active(info, ax, story_index=story_index)]
+
+
+def is_column_active(info: Any, axis_id: str, story_index: Optional[int] = None) -> bool:
+    rec = _lookup_column_rec(info, axis_id, story_index=story_index)
     if not isinstance(rec, dict):
         return True
     return bool(rec.get("active", True))
@@ -235,6 +310,7 @@ def resolve_column_placement(
     b_mm: int,
     h_mm: int,
     use_eccentric: bool = True,
+    story_index: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Giải mã vị trí hình học thực của cột tại nút axis_id:
@@ -242,8 +318,8 @@ def resolve_column_placement(
     - Cạnh theo phương X: dim_x_m = h_mm / 1000.0
     - Cạnh theo phương Y: dim_y_m = b_mm / 1000.0
     """
-    cmap = sync_column_layout_with_grid(info)
-    rec = cmap.get(axis_id)
+    cmap = sync_story_column_layout(info, story_index) if story_index is not None else sync_column_layout_with_grid(info)
+    rec = _lookup_column_rec(info, axis_id, story_index=story_index) or cmap.get(axis_id)
     if rec is None:
         return {
             "axis_id": axis_id,
@@ -605,7 +681,7 @@ def compute_auto_elevator_shaft_in_stair3(info: Any) -> Dict[str, Any]:
     }
 
 
-def get_effective_continuous_beam_span_m(info: Any, bm: Any) -> Tuple[float, bool]:
+def get_effective_continuous_beam_span_m(info: Any, bm: Any, story_index: Optional[int] = None) -> Tuple[float, bool]:
     """
     Tính nhịp tính toán sơ bộ hiệu lực của 1 đoạn dầm (m) có xét trường hợp bỏ cột giữa:
     - Nếu là dầm phụ (is_secondary=True): trả về đúng chiều dài đoạn dầm, is_bridged=False.
@@ -633,10 +709,10 @@ def get_effective_continuous_beam_span_m(info: Any, bm: Any) -> Tuple[float, boo
         if not (0 <= sp_idx < n_nodes - 1):
             return base_len, False
         left_i = sp_idx
-        while left_i > 0 and not is_column_active(info, make_axis_id(x_labels[left_i], axis_lbl)):
+        while left_i > 0 and not is_column_active(info, make_axis_id(x_labels[left_i], axis_lbl), story_index=story_index):
             left_i -= 1
         right_i = sp_idx + 1
-        while right_i < n_nodes - 1 and not is_column_active(info, make_axis_id(x_labels[right_i], axis_lbl)):
+        while right_i < n_nodes - 1 and not is_column_active(info, make_axis_id(x_labels[right_i], axis_lbl), story_index=story_index):
             right_i += 1
         eff_len = round(abs(float(coords[right_i]) - float(coords[left_i])), 3)
         return eff_len, (left_i != sp_idx or right_i != sp_idx + 1)
@@ -648,10 +724,10 @@ def get_effective_continuous_beam_span_m(info: Any, bm: Any) -> Tuple[float, boo
     if not (0 <= sp_idx < n_nodes - 1):
         return base_len, False
     left_i = sp_idx
-    while left_i > 0 and not is_column_active(info, make_axis_id(axis_lbl, y_labels[left_i])):
+    while left_i > 0 and not is_column_active(info, make_axis_id(axis_lbl, y_labels[left_i]), story_index=story_index):
         left_i -= 1
     right_i = sp_idx + 1
-    while right_i < n_nodes - 1 and not is_column_active(info, make_axis_id(axis_lbl, y_labels[right_i])):
+    while right_i < n_nodes - 1 and not is_column_active(info, make_axis_id(axis_lbl, y_labels[right_i]), story_index=story_index):
         right_i += 1
     eff_len = round(abs(float(coords[right_i]) - float(coords[left_i])), 3)
     return eff_len, (left_i != sp_idx or right_i != sp_idx + 1)

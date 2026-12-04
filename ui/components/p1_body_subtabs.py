@@ -113,6 +113,36 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             },
             key=f"uni_beam_draw_ed_{ver}_{sel_s_idx}_{lrev}",
         )
+        _bm_ed_key = f"uni_beam_draw_ed_{ver}_{sel_s_idx}_{lrev}"
+        _bm_is_conf = bool(info.beam_draw_confirmed.get(str(sel_s_idx), False))
+        _bm_ed_st = st.session_state.get(_bm_ed_key)
+        _bm_has_inter = isinstance(_bm_ed_st, dict) and bool(_bm_ed_st.get("edited_rows"))
+        _bm_pv_key = f"p1_pv_beam_active_{ver}_{sel_s_idx}"
+        if _bm_has_inter and not _bm_is_conf:
+            st.session_state[_bm_pv_key] = True
+        if not _bm_is_conf:
+            _bm_pv_on = st.checkbox(
+                "💡 Hiện sáng trực tiếp các dầm đang đánh dấu trên bản vẽ (trước khi nhấn Xác nhận vẽ)",
+                value=bool(st.session_state.get(_bm_pv_key, False)),
+                key=f"chk_{_bm_pv_key}",
+                help="Khi tích chọn (hoặc khi bạn sửa trực tiếp trong bảng vẽ dầm), bản vẽ 2D bên phải sẽ sáng nổi các dầm được đánh dấu để kiểm tra vị trí trước khi bấm Xác nhận.",
+            )
+            st.session_state[_bm_pv_key] = bool(_bm_pv_on)
+        else:
+            _bm_pv_on = False
+        _live_bm_map = {}
+        for _, _rb in edited_beam_draw.iterrows():
+            _live_bm_map[str(_rb["🤖 ID"])] = {
+                "label": str(_rb["✍️ Ký hiệu"]).strip(),
+                "beam_type": str(_rb["✍️ Loại KC"]),
+                "position_role": str(_rb["✍️ Vị trí"]),
+                "active": bool(_rb["✍️ Vẽ dầm"]),
+            }
+        st.session_state["_p1_live_preview_beam"] = {
+            "story_idx": sel_s_idx,
+            "enabled": bool((not _bm_is_conf) and (_bm_pv_on or _bm_has_inter)),
+            "live_map": _live_bm_map,
+        }
 
         with st.expander("➕ Thêm / Xóa Dầm phụ trên tầng này", expanded=False):
             sb1, sb2 = st.columns(2, gap="small")
@@ -380,6 +410,46 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
             },
             key=f"uni_slab_draw_ed_{ver}_{sel_s_idx}_{lrev}",
         )
+        _sl_ed_key = f"uni_slab_draw_ed_{ver}_{sel_s_idx}_{lrev}"
+        _sl_is_conf = bool(info.slab_draw_confirmed.get(str(sel_s_idx), False))
+        _sl_ed_st = st.session_state.get(_sl_ed_key)
+        _sl_has_inter = isinstance(_sl_ed_st, dict) and bool(_sl_ed_st.get("edited_rows"))
+        _sl_pv_key = f"p1_pv_slab_active_{ver}_{sel_s_idx}"
+        if _sl_has_inter and not _sl_is_conf:
+            st.session_state[_sl_pv_key] = True
+        if not _sl_is_conf:
+            _sl_pv_on = st.checkbox(
+                "💡 Hiện sáng trực tiếp các ô sàn & ban công đang đánh dấu trên bản vẽ (trước khi nhấn Xác nhận vẽ)",
+                value=bool(st.session_state.get(_sl_pv_key, False)),
+                key=f"chk_{_sl_pv_key}",
+                help="Khi tích chọn (hoặc khi bạn sửa trực tiếp trong bảng vẽ sàn), bản vẽ 2D bên phải sẽ sáng nổi các ô sàn/ban công đang đánh dấu để đối chiếu vị trí trước khi bấm Xác nhận.",
+            )
+            st.session_state[_sl_pv_key] = bool(_sl_pv_on)
+        else:
+            _sl_pv_on = False
+        _live_sl_modes: Dict[str, str] = {}
+        _live_sl_cants: Dict[str, float] = {}
+        for _, _rs in edited_slab_draw.iterrows():
+            _kb_s = str(_rs["🤖 Mã ô"])
+            _dr_s = bool(_rs["✍️ Vẽ sàn"])
+            _vbc_s = float(_rs["✍️ Vươn BC (m)"]) if pd.notna(_rs["✍️ Vươn BC (m)"]) else 0.0
+            _val_bc_s = round(max(0.9, _vbc_s) if (_dr_s and _vbc_s <= 0.01) else (_vbc_s if _dr_s else 0.0), 2)
+            if _kb_s in ("BC-FRONT", "BC-REAR", "BC-LEFT", "BC-RIGHT"):
+                _live_sl_cants[_kb_s] = _val_bc_s
+            else:
+                if not _dr_s:
+                    _live_sl_modes[_kb_s] = "Trống"
+                else:
+                    _rm_s = str(_rs["✍️ Loại ô"])
+                    if _rm_s not in ("Sàn chính", "Sân thượng", "Cầu thang"):
+                        _rm_s = "Sân thượng" if story.is_roof else "Sàn chính"
+                    _live_sl_modes[_kb_s] = _rm_s
+        st.session_state["_p1_live_preview_slab"] = {
+            "story_idx": sel_s_idx,
+            "enabled": bool((not _sl_is_conf) and (_sl_pv_on or _sl_has_inter)),
+            "bay_modes": _live_sl_modes,
+            "cantilevers": _live_sl_cants,
+        }
 
         _sc_b1, _sc_b2 = st.columns([1.35, 1.0], gap="small")
         with _sc_b1:
@@ -574,278 +644,10 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
 
     # --- SUB 3: CỘT ---
     elif active_sub == sub_opts[2]:
-        from core.geometry.layout_resolver import (
-            COLUMN_EDGE_ALIGN_OPTIONS,
-            COLUMN_ORIENT_OPTIONS,
-            COLUMN_ROLE_CORNER,
-            COLUMN_ROLE_EDGE,
-            COLUMN_ROLE_INNER,
-            COLUMN_ROLE_OPTIONS,
-            infer_edges_for_role,
-            resolve_explicit_edge_align,
-            sync_column_layout_with_grid,
-        )
+        from ui.components.p1_col_draw_panel import render_p1_column_subtab
 
-        cmap = sync_column_layout_with_grid(info)
-        st.markdown("**1. Bảng vẽ Cột theo giao trục (chọn vị trí Cột góc / Cột biên / Cột giữa & tích cột cần vẽ)**")
-        col_draw_rows = []
-        ordered_axes = [
-            make_column_axis_id(xl, yl)
-            for xl in info.grid.x_labels
-            for yl in info.grid.y_labels
-        ]
-        for ax in ordered_axes:
-            rec = cmap[ax]
-            role_r = str(rec.get("role", COLUMN_ROLE_INNER))
-            align_desc = (
-                "Căn biên 2 trục (X & Y)"
-                if role_r == COLUMN_ROLE_CORNER
-                else ("Căn biên 1 trục" if role_r == COLUMN_ROLE_EDGE else "Đồng tâm trục")
-            )
-            ori_lbl = COLUMN_ORIENT_OPTIONS[1] if int(rec.get("orientation_deg", 0) or 0) == 90 else COLUMN_ORIENT_OPTIONS[0]
-            e_al_lbl = str(rec.get("edge_align", "Tự động") or "Tự động")
-            if e_al_lbl not in COLUMN_EDGE_ALIGN_OPTIONS:
-                e_al_lbl = "Tự động"
-            col_draw_rows.append(
-                {
-                    "🤖 Trục": ax,
-                    "✍️ Vị trí cột": role_r,
-                    "✍️ Hướng ép biên": e_al_lbl,
-                    "✍️ Phương cột": ori_lbl,
-                    "✍️ Vẽ cột": bool(rec.get("active", True)),
-                }
-            )
+        any_draft_changed = render_p1_column_subtab(ctx) or any_draft_changed
 
-        edited_col_draw = st.data_editor(
-            pd.DataFrame(col_draw_rows),
-            width="stretch",
-            hide_index=True,
-            disabled=["🤖 Trục"],
-            column_config={
-                "✍️ Vị trí cột": st.column_config.SelectboxColumn(
-                    options=COLUMN_ROLE_OPTIONS,
-                    required=True,
-                    help="Cột góc: căn biên 2 trục; Cột biên: căn biên 1 trục; Cột giữa: đồng tâm trục (ảnh hưởng trực tiếp độ lệch tâm móng TCVN 9362).",
-                ),
-                "✍️ Hướng ép biên": st.column_config.SelectboxColumn(
-                    options=COLUMN_EDGE_ALIGN_OPTIONS,
-                    required=True,
-                    help="Chọn 'Tự động' theo vị trí biên lưới hoặc chỉ định rõ ép mép cột vào phía nào (phục vụ mặt bằng chữ L, giật cấp).",
-                ),
-                "✍️ Phương cột": st.column_config.SelectboxColumn(
-                    options=COLUMN_ORIENT_OPTIONS,
-                    required=True,
-                    help="Xoay tiết diện cột 0° (cạnh dài h dọc trục X chống gió ngang) hoặc 90° (cạnh dài h dọc trục Y giấu cột trong tường biên).",
-                ),
-                "✍️ Vẽ cột": st.column_config.CheckboxColumn(
-                    help="Tích chọn để vẽ và tính toán cột này trong FEM, Thiết kế thép, Móng & BOQ; bỏ tích sẽ bỏ hoàn toàn cột và móng tại trục này."
-                ),
-            },
-            key=f"uni_col_draw_ed_{ver}_{lrev}",
-        )
-
-        if st.button(
-            "✅ Xác nhận vẽ cột & Nạp bảng sơ bộ kích thước",
-            type="primary",
-            width="stretch",
-            key=f"btn_confirm_draw_col_{ver}",
-        ):
-            n_checked = sum(1 for _, r in edited_col_draw.iterrows() if bool(r["✍️ Vẽ cột"]))
-            if n_checked == 0:
-                st.error("❌ Phải chọn vẽ ít nhất 1 cột trong mô hình!")
-            else:
-                xs_g = list(info.grid.x_coords_m)
-                ys_g = list(info.grid.y_coords_m)
-                nx_g, ny_g = len(xs_g), len(ys_g)
-                for _, r in edited_col_draw.iterrows():
-                    ax_k = str(r["🤖 Trục"])
-                    if ax_k not in cmap:
-                        continue
-                    new_role = str(r["✍️ Vị trí cột"])
-                    if new_role not in COLUMN_ROLE_OPTIONS:
-                        new_role = COLUMN_ROLE_INNER
-                    new_e_al = str(r["✍️ Hướng ép biên"])
-                    new_ori_deg = 90 if "90°" in str(r["✍️ Phương cột"]) else 0
-                    exp_pair = resolve_explicit_edge_align(new_e_al)
-                    if exp_pair is not None:
-                        ex, ey = exp_pair
-                        cmap[ax_k]["custom_edges"] = True
-                    else:
-                        ex, ey = infer_edges_for_role(
-                            new_role, cmap[ax_k]["ix"], cmap[ax_k]["iy"], nx_g, ny_g, xs_g, ys_g
-                        )
-                        cmap[ax_k].pop("custom_edges", None)
-                    cmap[ax_k]["role"] = new_role
-                    cmap[ax_k]["edge_align"] = new_e_al
-                    cmap[ax_k]["orientation_deg"] = new_ori_deg
-                    cmap[ax_k]["edge_x"] = ex
-                    cmap[ax_k]["edge_y"] = ey
-                    cmap[ax_k]["active"] = bool(r["✍️ Vẽ cột"])
-                info.column_draw_confirmed = True
-                _invalidate_prelim_cache()
-                st.session_state.layout_rev = lrev + 1
-                st.session_state.prelim_reset_rev += 1
-                st.rerun()
-
-        with st.expander("📝 Thuyết minh Định vị Cột lệch biên & Xoay tiết diện (TCVN 5574:2018)", expanded=False):
-            from utils.calc_notes import build_column_eccentric_layout_memo
-
-            st.markdown(build_column_eccentric_layout_memo(info))
-
-        st.divider()
-        st.markdown(f"**2. Bảng Sơ bộ Kích thước Cột — Đợt cột {col_story_lbl} (chỉ gồm các cột đã xác nhận vẽ)**")
-        if not bool(getattr(info, "column_draw_confirmed", False)):
-            st.info("📌 Nhấn nút **✅ Xác nhận vẽ cột & Nạp bảng sơ bộ kích thước** ở trên để vẽ các cột đã chọn lên bản vẽ 2D đúng vị trí lệch biên và tự động sơ bộ kích thước bên dưới.")
-        else:
-            extra_cb = [el.rec_b_mm for el in story_col_els] + [draft[el.uid][0] for el in story_col_els]
-            extra_ch = [el.rec_h_mm for el in story_col_els] + [draft[el.uid][1] for el in story_col_els]
-            cb_opts = _build_str_options([200, 220, 250, 300, 350, 400, 450, 500], extra_cb)
-            ch_opts = _build_str_options([200, 220, 250, 300, 350, 400, 450, 500, 600, 700], extra_ch)
-
-            col_rows = []
-            col_el_list: List[Tuple[str, DetailedPreliminaryElement]] = []
-            for xl in info.grid.x_labels:
-                for yl in info.grid.y_labels:
-                    ax = make_column_axis_id(xl, yl)
-                    if not info.is_column_active(ax):
-                        continue
-                    el_c = _match_col_prelim_el(ax, col_sel_idx, story_col_els)
-                    if el_c is None:
-                        continue
-                    col_el_list.append((ax, el_c))
-                    ch_b, ch_h = draft[el_c.uid]
-                    role_lbl = cmap.get(ax, {}).get("role", el_c.sub_type)
-                    col_rows.append(
-                        {
-                            "🤖 Cột": el_c.element_id,
-                            "🤖 Trục": ax,
-                            "🤖 Loại / Tải": f"{role_lbl} • {el_c.auto_input_summary}",
-                            "🤖 Đề xuất": el_c.rec_label,
-                            "✍️ b(mm)": str(ch_b),
-                            "✍️ h(mm)": str(ch_h),
-                            "🤖 Đ/C": evaluate_size_status(ch_b, ch_h, el_c.rec_b_mm, el_c.rec_h_mm, mode="section"),
-                        }
-                    )
-
-            if col_rows:
-                with st.expander(f"⚡ Gán nhanh tiết diện cho {len(col_el_list)} cột của {col_story_lbl}", expanded=False):
-                    qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.2, 1.2], gap="small")
-                    def_cb = str(sug.col_b_mm) if str(sug.col_b_mm) in cb_opts else cb_opts[0]
-                    def_ch = str(sug.col_h_mm) if str(sug.col_h_mm) in ch_opts else ch_opts[0]
-                    qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{col_sel_idx}", help="Cạnh tiết diện cột phương Y (mm); tối thiểu ≥ 200 mm (TCVN 5574:2018).")
-                    qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{col_sel_idx}", help="Cạnh tiết diện cột phương X (mm); tăng theo phương chịu uốn/gió lớn để đảm bảo chuyển vị ≤ H/500.")
-                    qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if qc3.button("⚡ Gán cột tầng này", width="stretch", key=f"qc_ap_{ver}_{col_sel_idx}"):
-                        for _, el_c in col_el_list:
-                            draft[el_c.uid] = (int(qc_b), int(qc_h))
-                        st.session_state.prelim_reset_rev += 1
-                        st.rerun()
-                    qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if qc4.button("🔄 Về đề xuất tầng", width="stretch", key=f"qc_rs_{ver}_{col_sel_idx}"):
-                        for _, el_c in col_el_list:
-                            draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
-                        st.session_state.prelim_reset_rev += 1
-                        st.rerun()
-
-                edited_cols = st.data_editor(
-                    pd.DataFrame(col_rows),
-                    width="stretch",
-                    hide_index=True,
-                    disabled=["🤖 Cột", "🤖 Trục", "🤖 Loại / Tải", "🤖 Đề xuất", "🤖 Đ/C"],
-                    column_config={
-                        "✍️ b(mm)": st.column_config.SelectboxColumn(options=cb_opts, required=True),
-                        "✍️ h(mm)": st.column_config.SelectboxColumn(options=ch_opts, required=True),
-                    },
-                    key=f"uni_cols_ed_{ver}_{col_sel_idx}_{lrev}_{prev_rev}",
-                )
-                for idx_r, (_, r) in enumerate(edited_cols.iterrows()):
-                    ax, el_c = col_el_list[idx_r]
-                    old_b, old_h = draft[el_c.uid]
-                    nb = _parse_int_opt(r["✍️ b(mm)"], old_b)
-                    nh = _parse_int_opt(r["✍️ h(mm)"], old_h)
-                    if nb != old_b or nh != old_h:
-                        draft[el_c.uid] = (nb, nh)
-                        any_draft_changed = True
-
-        # --- MODULE P2.3: KHAI BÁO CỘT CẤY / DẦM CHUYỂN (BẮT ĐẦU TỪ TẦNG 2+) ---
-        if len(info.stories) >= 2:
-            from models.project_model import PlantedColumnConfig
-
-            pcs = info.planted_columns
-            with st.expander(f"🏗️ Cột cấy / Dầm chuyển (bắt đầu từ Tầng 2+) — Đang có {len(pcs)} cột cấy", expanded=bool(pcs)):
-                st.caption(
-                    "📌 Cột cấy đặt tại vị trí bất kỳ trên nhịp dầm chuyển; tải tập trung tự đồng bộ sang Truyền tải Tab 2, FEM Tab 3, 3D, Cốt treo/Vai bò Bước 4, BOQ/BBS & DXF."
-                )
-                pc_c1, pc_c2, pc_c3, pc_c4 = st.columns(4, gap="small")
-                with pc_c1:
-                    new_dir = st.selectbox("✍️ Phương dầm chuyển", ["X", "Y"], key=f"pc_new_dir_{ver}", help="Chọn phương của dầm chuyển đỡ cột cấy (Dầm chính phương X hay Dầm dọc phương Y).")
-                with pc_c2:
-                    ax_pool = info.grid.y_labels if new_dir == "X" else info.grid.x_labels
-                    new_ax = st.selectbox("✍️ Trục dầm chuyển", ax_pool, key=f"pc_new_ax_{ver}_{new_dir}", help="Chọn trục lưới chứa dầm chuyển nơi đặt chân cột cấy (cột không xuống thẳng móng).")
-                with pc_c3:
-                    sp_pool = list(range(len(info.grid.x_spans_m if new_dir == "X" else info.grid.y_spans_m)))
-                    new_sp = int(st.selectbox("✍️ Nhịp thứ", sp_pool, format_func=lambda i: f"Nhịp {i + 1}", key=f"pc_new_sp_{ver}_{new_dir}", help="Chọn số thứ tự nhịp trên trục dầm chuyển nơi đặt vị trí chân cột cấy."))
-                with pc_c4:
-                    new_pos = float(st.slider("✍️ Vị trí trên nhịp", 0.20, 0.80, 0.50, 0.05, key=f"pc_new_pos_{ver}", help="Tỷ lệ vị trí đặt cột cấy dọc theo nhịp dầm chuyển (0.50 = ngay giữa nhịp, gây mô-men uốn lớn nhất)."))
-
-                pc_c5, pc_c6, pc_c7, pc_c8 = st.columns(4, gap="small")
-                with pc_c5:
-                    new_ts = int(
-                        st.selectbox(
-                            "✍️ Tầng dầm chuyển",
-                            list(range(len(info.stories) - 1)),
-                            format_func=lambda i: get_story_slab_level_name(info.stories, i),
-                            key=f"pc_new_ts_{ver}", help="Chọn tầng đặt dầm chuyển đỡ toàn bộ các tầng cột cấy phía trên (tự động truyền lực tập trung vào FEM Bước 3 & Bước 4)."
-                        )
-                    )
-                with pc_c6:
-                    new_cb = int(st.selectbox("✍️ b cột cấy (mm)", [200, 220, 250, 300, 350], index=0, key=f"pc_new_cb_{ver}", help="Cạnh tiết diện cột phương Y (mm); tối thiểu ≥ 200 mm (TCVN 5574:2018)."))
-                with pc_c7:
-                    new_ch = int(st.selectbox("✍️ h cột cấy (mm)", [200, 250, 300, 350, 400], index=2, key=f"pc_new_ch_{ver}", help="Cạnh tiết diện cột phương X (mm); tăng theo phương có mô-men uốn lớn."))
-                with pc_c8:
-                    new_trib = float(st.number_input("✍️ S sàn truyền tải/tầng (m²)", 2.0, 40.0, 12.0, 1.0, key=f"pc_new_tr_{ver}", help="Diện truyền tải sàn trung bình mỗi tầng dồn về cột cấy (m²) dùng tính lực tập trung truyền lên dầm chuyển."))
-
-                if st.button("➕ Thêm Cột cấy trên Dầm chuyển", width="stretch", key=f"pc_btn_add_{ver}"):
-                    next_no = len(pcs) + 1
-                    pcs.append(
-                        PlantedColumnConfig(
-                            col_id=f"CC-{next_no}",
-                            enabled=True,
-                            transfer_story_index=new_ts,
-                            end_story_index=len(info.stories) - 1,
-                            beam_direction=new_dir,
-                            axis_label=str(new_ax),
-                            span_index=new_sp,
-                            pos_ratio=new_pos,
-                            b_mm=new_cb,
-                            h_mm=new_ch,
-                            trib_area_m2=new_trib,
-                        )
-                    )
-                    _invalidate_prelim_cache()
-                    invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
-                    st.rerun()
-
-                if pcs:
-                    for idx_pc, pc_item in enumerate(list(pcs)):
-                        pg = info.get_planted_column_geometry(pc_item)
-                        pl = info.calc_planted_column_base_loads(pc_item)
-                        r_l, r_r = st.columns([4.5, 1.0], gap="small")
-                        with r_l:
-                            if pg:
-                                st.caption(
-                                    f"**{pc_item.col_id}** ({pc_item.b_mm}×{pc_item.h_mm} mm) • {pg['story_range_label']} • "
-                                    f"Đặt trên **{pg['transfer_beam_label']}** tại {pg['pos_m']}m ({int(pg['pos_ratio']*100)}% nhịp) • "
-                                    f"P_tt ≈ **{pl['total_des_kN']} kN**"
-                                )
-                        with r_r:
-                            if st.button("🗑️ Xóa", key=f"pc_del_{ver}_{idx_pc}", width="stretch"):
-                                pcs.pop(idx_pc)
-                                _invalidate_prelim_cache()
-                                invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
-                                st.rerun()
-
-    # --- SUB 4: CẦU THANG (ĐA DẠNG 5 LOẠI & ĐỒNG BỘ 2 CHIỀU VỚI BƯỚC 4) ---
     elif active_sub == sub_opts[3]:
         sw = info.stairwell
         p1_sw_rev = st.session_state.get("p1_sw_sync_rev", 0)

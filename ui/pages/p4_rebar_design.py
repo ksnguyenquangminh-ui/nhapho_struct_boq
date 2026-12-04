@@ -367,10 +367,11 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
 
     # 4. Toàn bộ Cột (2 phương X-Y)
     psi_val = float(st.session_state.get(f"p4_col_psi_{ver}", 0.8))
+    _st_idx_p4 = {st_it.name: si_it for si_it, st_it in enumerate(info.stories)}
     results.column_results = [
         _design_column_two_directions(c_env, info, psi_val)
         for c_env in full_res.all_column_envelopes
-        if not hasattr(info, "is_column_active") or info.is_column_active(c_env.axis_label)
+        if not hasattr(info, "is_column_active") or info.is_column_active(c_env.axis_label, story_index=_st_idx_p4.get(c_env.story_name))
     ]
     reapply_saved_overrides(info, results, "column")
     st.session_state.p4_col_sync_sig = cur_sig

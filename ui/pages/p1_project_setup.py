@@ -436,6 +436,7 @@ def render() -> None:
             # Khai báo Tầng hầm / Bán hầm ngay cùng Số tầng (đồng bộ trực tiếp sang Phần ngầm, Bản vẽ & Bước 4–6)
             bm_p1 = getattr(info, "basement", None)
             if bm_p1 is not None:
+                st.markdown('<div id="nhapho-basement-panel-anchor" style="height:1px;"></div>', unsafe_allow_html=True)
                 with st.container(border=True):
                     bm_en_old = bool(bm_p1.enabled)
                     bm_en_new = st.checkbox(
@@ -445,6 +446,10 @@ def render() -> None:
                     )
                     if bm_en_new != bm_en_old:
                         bm_p1.enabled = bool(bm_en_new)
+                        evaluate_node_status("step1_project_info", _build_p1_project_info_payload(info))
+                        st.session_state.pop("_need_scroll_top", None)
+                        st.session_state["_p1_scroll_to_basement"] = True
+                        st.session_state["_p1_scroll_bm_nonce"] = int(st.session_state.get("_p1_scroll_bm_nonce", 0)) + 1
                         _invalidate_prelim_cache()
                         st.session_state.layout_rev += 1
                         st.rerun()
@@ -538,9 +543,44 @@ def render() -> None:
                             f"Thông số địa chất hầm / chống đẩy nổi tinh chỉnh tiếp ở mục **5. Phần ngầm**."
                         )
                         if bm_changed:
+                            evaluate_node_status("step1_project_info", _build_p1_project_info_payload(info))
+                            st.session_state.pop("_need_scroll_top", None)
+                            st.session_state["_p1_scroll_to_basement"] = True
+                            st.session_state["_p1_scroll_bm_nonce"] = int(st.session_state.get("_p1_scroll_bm_nonce", 0)) + 1
                             _invalidate_prelim_cache()
                             st.session_state.layout_rev += 1
                             st.rerun()
+
+                if st.session_state.pop("_p1_scroll_to_basement", False):
+                    _bm_nonce = int(st.session_state.get("_p1_scroll_bm_nonce", 0))
+                    import streamlit.components.v1 as _st_comp
+
+                    _st_comp.html(
+                        f"""<!-- nhapho-scroll-bm:{_bm_nonce} -->
+                        <script>
+                        (function() {{
+                          var userMoved = false;
+                          try {{
+                            var pwin = window.parent;
+                            var pdoc = pwin.document;
+                            function stopScroll() {{ userMoved = true; }}
+                            pwin.addEventListener('wheel', stopScroll, {{ passive: true, once: true }});
+                            pwin.addEventListener('touchstart', stopScroll, {{ passive: true, once: true }});
+                            function focusBm(force) {{
+                              if (userMoved && !force) return;
+                              var anc = pdoc.getElementById('nhapho-basement-panel-anchor');
+                              if (anc && typeof anc.scrollIntoView === 'function') {{
+                                anc.scrollIntoView({{ behavior: 'auto', block: 'center' }});
+                              }}
+                            }}
+                            focusBm(true);
+                            setTimeout(function() {{ focusBm(false); }}, 80);
+                            setTimeout(function() {{ focusBm(false); }}, 220);
+                          }} catch (e) {{}}
+                        }})();
+                        </script>""",
+                        height=0,
+                    )
 
             x_default = "; ".join(str(v) for v in info.grid.x_spans_m)
             y_default = "; ".join(str(v) for v in info.grid.y_spans_m)
@@ -654,6 +694,12 @@ def render() -> None:
                         bay_modes=dict(prev.bay_modes) if prev else {},
                         bay_thickness_mm=dict(prev.bay_thickness_mm) if prev else {},
                         column_sections=copy.deepcopy(prev.column_sections) if prev else {},
+                        column_layout=copy.deepcopy(getattr(prev, "column_layout", {})) if prev else {},
+                        left_cantilever_m=float(getattr(prev, "left_cantilever_m", 0.0) or 0.0) if prev else 0.0,
+                        right_cantilever_m=float(getattr(prev, "right_cantilever_m", 0.0) or 0.0) if prev else 0.0,
+                        left_cantilever_h_mm=int(getattr(prev, "left_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm) if prev else info.preliminary.slab_h_mm,
+                        right_cantilever_h_mm=int(getattr(prev, "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm) if prev else info.preliminary.slab_h_mm,
+                        slab_openings=copy.deepcopy(getattr(prev, "slab_openings", [])) if prev else [],
                         beams=list(prev.beams) if prev else [],
                         walls=list(prev.walls) if prev else [],
                         bay_loads=copy.deepcopy(prev.bay_loads) if prev else {},

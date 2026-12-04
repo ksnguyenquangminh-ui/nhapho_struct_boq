@@ -296,28 +296,34 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                     make_column_axis_id(xl, yl): list(info.get_column_section_mm(src_s_c, make_column_axis_id(xl, yl)))
                                     for xl in info.grid.x_labels for yl in info.grid.y_labels
                                 }
+                            src_col_lay = copy.deepcopy(info.get_story_column_layout(src_idx))
                             if is_basement_col:
                                 info.basement.column_sections = copy.deepcopy(src_map)
+                                info.basement.column_layout = src_col_lay
                             else:
                                 story.column_sections = copy.deepcopy(src_map)
+                                story.column_layout = src_col_lay
+                            info.set_column_draw_confirmed(col_sel_idx, True)
                         elif src_idx >= 0:
                             src_s = info.stories[src_idx]
-                            if False:
-                                pass
-                        elif active_sub_id == "beam":
-                            story.beams = copy.deepcopy(src_s.beams)
-                        elif active_sub_id == "slab":
-                            story.bay_modes = copy.deepcopy(src_s.bay_modes)
-                            story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
-                            story.bay_loads = copy.deepcopy(src_s.bay_loads)
-                            story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
-                            story.front_cantilever_m = src_s.front_cantilever_m
-                            story.rear_cantilever_m = src_s.rear_cantilever_m
-                            story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
-                            story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
-                        else:
-                            story.bay_modes = copy.deepcopy(src_s.bay_modes)
-                            story.beams = copy.deepcopy(src_s.beams)
+                            if active_sub_id == "beam":
+                                story.beams = copy.deepcopy(src_s.beams)
+                                info.beam_draw_confirmed[str(sel_s_idx)] = True
+                            elif active_sub_id == "slab":
+                                story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                                story.bay_thickness_mm = copy.deepcopy(src_s.bay_thickness_mm)
+                                story.bay_loads = copy.deepcopy(src_s.bay_loads)
+                                story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
+                                story.front_cantilever_m = src_s.front_cantilever_m
+                                story.rear_cantilever_m = src_s.rear_cantilever_m
+                                story.front_cantilever_h_mm = src_s.front_cantilever_h_mm
+                                story.rear_cantilever_h_mm = src_s.rear_cantilever_h_mm
+                                story.left_cantilever_m = float(getattr(src_s, "left_cantilever_m", 0.0) or 0.0)
+                                story.right_cantilever_m = float(getattr(src_s, "right_cantilever_m", 0.0) or 0.0)
+                                info.slab_draw_confirmed[str(sel_s_idx)] = True
+                            else:
+                                story.bay_modes = copy.deepcopy(src_s.bay_modes)
+                                story.beams = copy.deepcopy(src_s.beams)
                         st.session_state.tab4_flash = f"Đã chép thông số từ {_fmt_fn(src_idx)} sang {_fmt_fn(raw_tab_sel)}."
                     info.ensure_story_layouts()
                     _invalidate_prelim_cache()
@@ -767,8 +773,9 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         "pv_b": sorted(pv_beam_dims.items()),
                         "pv_s": sorted(pv_bay_h.items()),
                         "pv_ct": sorted(pv_cant_h.items()),
-                        "col_lay": sorted((ax, r.get("role"), bool(r.get("active", True)), r.get("edge_x"), r.get("edge_y"), int(r.get("orientation_deg", 0) or 0)) for ax, r in (info.column_layout or {}).items()),
-                        "draw_flags": (bool(info.column_draw_confirmed), bool(info.beam_draw_confirmed.get(str(sel_s_idx), False)), bool(info.slab_draw_confirmed.get(str(sel_s_idx), False))),
+                        "col_lay": sorted((ax, r.get("role"), bool(r.get("active", True)), r.get("edge_x"), r.get("edge_y"), int(r.get("orientation_deg", 0) or 0)) for ax, r in info.get_story_column_layout(col_sel_idx if active_sub_id == "col" else sel_s_idx).items()),
+                        "draw_flags": (bool(info.is_column_draw_confirmed(col_sel_idx)), bool(info.beam_draw_confirmed.get(str(sel_s_idx), False)), bool(info.slab_draw_confirmed.get(str(sel_s_idx), False))),
+                        "live_pv": st.session_state.get(f"_p1_live_preview_{active_sub_id}") if active_sub_id in ("col", "beam", "slab") else None,
                         "ev_in": (bool(info.elevator.enabled), bool(info.elevator.inside_stair_u3), round(float(info.elevator.shaft_w_m), 2), round(float(info.elevator.shaft_l_m), 2)),
                         "bms": [(b.beam_id, b.label, b.beam_type, getattr(b, "position_role", ""), b.active, b.b_mm, b.h_mm, b.x1_m, b.y1_m, b.x2_m, b.y2_m) for b in story.beams],
                         "modes": sorted((story.bay_modes or {}).items()),
@@ -797,7 +804,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             _f_key,
                             lambda: build_layered_plan_for_subtab(
                                 info=info,
-                                story_index=sel_s_idx,
+                                story_index=(col_sel_idx if active_sub_id == "col" else sel_s_idx),
                                 subtab_id=active_sub_id,
                                 floor_label=col_story_lbl if active_sub_id == "col" else slab_lvl_lbl,
                                 pv_beam_dims=pv_beam_dims,
@@ -806,9 +813,14 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 pv_cant_h=pv_cant_h,
                                 highlight_stairwell=False,
                                 height=580,
-                                show_cols=(bool(info.column_draw_confirmed) if active_sub_id == "col" else True),
+                                show_cols=(bool(info.is_column_draw_confirmed(col_sel_idx)) if active_sub_id == "col" else True),
                                 show_beams=(bool(info.beam_draw_confirmed.get(str(sel_s_idx), False)) if active_sub_id == "beam" else True),
                                 show_slabs=(bool(info.slab_draw_confirmed.get(str(sel_s_idx), False)) if active_sub_id == "slab" else True),
+                                live_preview=(
+                                    st.session_state.get(f"_p1_live_preview_{active_sub_id}")
+                                    if active_sub_id in ("col", "beam", "slab")
+                                    else None
+                                ),
                             ),
                         )
                         if len(_fig_cache) >= 24:
@@ -839,7 +851,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     else:
                         st.info(f"🤖 **{slab_lvl_lbl}:** Diện tích sàn thực = **{info.get_story_area_m2(story)} m²**.")
                 elif active_sub_id == "col":
-                    _n_act_c = len(info.get_active_column_axes())
+                    _n_act_c = len(info.get_active_column_axes(story_index=col_sel_idx))
                     st.info(f"🤖 **Đợt cột {col_story_lbl}:** Chiều cao tầng H = **{story.height_m} m** • Số cột đang vẽ = **{_n_act_c} / {len(info.grid.x_labels) * len(info.grid.y_labels)} trục**.")
 
     if any_draft_changed:
@@ -870,7 +882,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         def _on_subtab_confirmed() -> None:
             # Đảm bảo trạng thái vẽ của tab hiện tại được xác nhận đồng bộ
             if active_sub_id == "col":
-                info.column_draw_confirmed = True
+                info.set_column_draw_confirmed(col_sel_idx, True)
             elif active_sub_id == "beam":
                 info.beam_draw_confirmed[str(sel_s_idx)] = True
             elif active_sub_id == "slab":

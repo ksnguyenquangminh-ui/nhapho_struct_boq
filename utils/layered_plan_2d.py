@@ -68,6 +68,7 @@ def plot_layered_story_plan(
     x_labels: Optional[Sequence[str]] = None,
     y_labels: Optional[Sequence[str]] = None,
     height: int = 540,
+    preview_highlight: bool = False,
 ) -> go.Figure:
     """
     Vẽ mặt bằng 2D tách lớp chuẩn AutoCAD / TCVN 5898:1995 cho từng sub-tab của Bước 1
@@ -161,12 +162,12 @@ def plot_layered_story_plan(
                 bgcolor="rgba(0,0,0,0)",
             )
 
-        _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
+        _add_batched_polys(fig, col_px, col_py, "#FFD43B" if preview_highlight else CAD_COL_LINE, "rgba(255, 212, 59, 0.38)" if preview_highlight else CAD_COL_FILL, 2.5 if preview_highlight else 1.8, dash="dash" if preview_highlight else "solid", layer_tag="column")
         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=24)
 
         return _apply_cad_layout(
             fig,
-            f"MẶT BẰNG ĐỊNH VỊ CỘT — {floor_label.upper()}",
+            f"MẶT BẰNG ĐỊNH VỊ CỘT — {floor_label.upper()}" + (" [💡 XEM SÁNG VỊ TRÍ ĐÁNH DẤU — CHƯA XÁC NHẬN]" if preview_highlight else ""),
             bounds,
             height=height,
         )
@@ -261,7 +262,7 @@ def plot_layered_story_plan(
                 )
 
         for (lcol, fcol, lw), (gx_b, gy_b) in beam_groups.items():
-            _add_batched_polys(fig, gx_b, gy_b, lcol, fcol, lw, layer_tag="beam")
+            _add_batched_polys(fig, gx_b, gy_b, "#FFD43B" if preview_highlight else lcol, "rgba(255, 212, 59, 0.30)" if preview_highlight else fcol, 2.4 if preview_highlight else lw, dash="dash" if preview_highlight else "solid", layer_tag="beam")
 
         # Gộp toàn bộ cột định vị tại nút giao trục vào 1 trace duy nhất
         ctx_cx: List[Optional[float]] = []
@@ -280,7 +281,7 @@ def plot_layered_story_plan(
 
         return _apply_cad_layout(
             fig,
-            f"MẶT BẰNG KẾT CẤU DẦM — {floor_label.upper()}",
+            f"MẶT BẰNG KẾT CẤU DẦM — {floor_label.upper()}" + (" [💡 XEM SÁNG VỊ TRÍ ĐÁNH DẤU — CHƯA XÁC NHẬN]" if preview_highlight else ""),
             bounds,
             height=height,
         )
@@ -351,7 +352,7 @@ def plot_layered_story_plan(
                 borderwidth=1,
             )
 
-        _add_batched_polys(fig, reg_sx, reg_sy, CAD_SLAB_LINE, CAD_SLAB_FILL, 1.6, dash="solid", layer_tag="slab")
+        _add_batched_polys(fig, reg_sx, reg_sy, "#FFD43B" if preview_highlight else CAD_SLAB_LINE, "rgba(255, 212, 59, 0.24)" if preview_highlight else CAD_SLAB_FILL, 2.3 if preview_highlight else 1.6, dash="dash" if preview_highlight else "solid", layer_tag="slab")
         _add_batched_polys(fig, bc_sx, bc_sy, "#74C0FC", "rgba(116, 192, 252, 0.16)", 1.6, dash="dash", layer_tag="slab")
         if diag_x:
             fig.add_trace(
@@ -369,7 +370,7 @@ def plot_layered_story_plan(
 
         return _apply_cad_layout(
             fig,
-            f"MẶT BẰNG Ô SÀN — {floor_label.upper()}",
+            f"MẶT BẰNG Ô SÀN — {floor_label.upper()}" + (" [💡 XEM SÁNG VỊ TRÍ ĐÁNH DẤU — CHƯA XÁC NHẬN]" if preview_highlight else ""),
             bounds,
             height=height,
         )

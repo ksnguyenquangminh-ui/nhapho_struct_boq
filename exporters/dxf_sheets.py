@@ -451,10 +451,10 @@ def _draw_story_framing_plan_dxf(
         for x, xl in zip(x_coords, info.grid.x_labels):
             for y, yl in zip(y_coords, info.grid.y_labels):
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                     continue
                 cb, ch = info.get_column_section_mm(story, ax)
-                pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+                pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True, story_index=s_idx)
                 cx0 = ox + round(pl_c["x0_m"] * 1000.0, 1)
                 cy0 = oy + round(pl_c["y0_m"] * 1000.0, 1)
                 cx1 = ox + round(pl_c["x1_m"] * 1000.0, 1)

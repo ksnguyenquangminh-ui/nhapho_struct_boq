@@ -73,9 +73,9 @@ def _check_step3_sync_warnings(info: ProjectInfo, full_res: Any) -> List[str]:
         for xl in info.grid.x_labels:
             for yl in info.grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                     continue
-                expected_cols[make_column_full_id(xl, yl, s_idx)] = info.get_oriented_column_section_mm(story, ax)
+                expected_cols[make_column_full_id(xl, yl, s_idx)] = info.get_oriented_column_section_mm(story, ax, story_index=s_idx)
     actual_cols = {c.member_id: (int(c.b_mm), int(c.h_mm)) for c in full_res.all_column_envelopes}
     if expected_cols != actual_cols:
         warns.append(

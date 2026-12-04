@@ -171,10 +171,10 @@ def plot_overview_plan_cad_2d(
         for xl in grid.x_labels:
             for yl in grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
-                if not info.is_column_active(ax):
+                if not info.is_column_active(ax, story_index=0):
                     continue
                 cb, ch = info.get_column_section_mm(t1_s, ax) if t1_s else (200, 300)
-                pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True)
+                pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True, story_index=0)
                 col_px.extend([pl_c["x0_m"], pl_c["x1_m"], pl_c["x1_m"], pl_c["x0_m"], pl_c["x0_m"], None])
                 col_py.extend([pl_c["y0_m"], pl_c["y0_m"], pl_c["y1_m"], pl_c["y1_m"], pl_c["y0_m"], None])
                 hit_x.append(pl_c["x_center_m"])
@@ -315,10 +315,10 @@ def plot_overview_plan_cad_2d(
     for xl in grid.x_labels:
         for yl in grid.y_labels:
             ax = make_column_axis_id(xl, yl)
-            if not info.is_column_active(ax):
+            if not info.is_column_active(ax, story_index=s_idx):
                 continue
             cb, ch = info.get_column_section_mm(story, ax)
-            pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True)
+            pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True, story_index=s_idx)
             col_px.extend([pl_c["x0_m"], pl_c["x1_m"], pl_c["x1_m"], pl_c["x0_m"], pl_c["x0_m"], None])
             col_py.extend([pl_c["y0_m"], pl_c["y0_m"], pl_c["y1_m"], pl_c["y1_m"], pl_c["y0_m"], None])
             hit_x.append(pl_c["x_center_m"])
@@ -477,17 +477,17 @@ def plot_overview_elevation_cad_2d(
     col_px, col_py, nk_px, nk_py = [], [], [], []
     t1_s = info.stories[0] if info.stories else None
     for ax in col_axes:
-        if not info.is_column_active(ax):
-            continue
-        if neck_h > 1e-4 and t1_s is not None:
+        if neck_h > 1e-4 and t1_s is not None and info.is_column_active(ax, story_index=0):
             cb0, ch0 = info.get_column_section_mm(t1_s, ax)
-            pl0 = resolve_column_placement(info, ax, cb0, ch0, use_eccentric=True)
+            pl0 = resolve_column_placement(info, ax, cb0, ch0, use_eccentric=True, story_index=0)
             s0, s1 = (pl0["x0_m"], pl0["x1_m"]) if cut_dir == "X" else (pl0["y0_m"], pl0["y1_m"])
             nk_px.extend([s0, s1, s1, s0, s0, None])
             nk_py.extend([z_top_fnd, z_top_fnd, 0.0, 0.0, z_top_fnd, None])
         for s_idx, st_cfg in enumerate(info.stories):
+            if not info.is_column_active(ax, story_index=s_idx):
+                continue
             cb, ch = info.get_column_section_mm(st_cfg, ax)
-            pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True)
+            pl_c = resolve_column_placement(info, ax, cb, ch, use_eccentric=True, story_index=s_idx)
             s0, s1 = (pl_c["x0_m"], pl_c["x1_m"]) if cut_dir == "X" else (pl_c["y0_m"], pl_c["y1_m"])
             z0, z1 = z_levels[s_idx], z_levels[s_idx + 1]
             col_px.extend([s0, s1, s1, s0, s0, None])

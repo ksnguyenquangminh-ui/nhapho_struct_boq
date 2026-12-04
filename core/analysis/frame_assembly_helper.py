@@ -104,7 +104,7 @@ def _assemble_frame_members_and_loads(
                 n_g = node_grid[(0, c_idx)]
                 xl, yl = _col_xy_labels(c_idx)
                 col_axis_lbl = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl):
+                if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl, story_index=(-1 if _has_bm_fa else 0)):
                     continue
                 cm_id = f"CH-{col_axis_lbl}" if _has_bm_fa else f"CM-{col_axis_lbl}"
                 col_meta[cm_id] = col_axis_lbl
@@ -408,16 +408,16 @@ def _assemble_frame_members_and_loads(
             n_top = node_grid[(top_level, c_idx)]
             xl, yl = _col_xy_labels(c_idx)
             col_axis_lbl = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl):
+            if hasattr(info, "is_column_active") and not info.is_column_active(col_axis_lbl, story_index=s_idx):
                 continue
             col_id = make_column_full_id(xl, yl, s_idx)
             col_meta[col_id] = col_axis_lbl
 
             if cfg.use_story_sections and story.column_sections and col_axis_lbl in story.column_sections:
-                col_b_canon, col_h_canon = info.get_oriented_column_section_mm(story, col_axis_lbl)
+                col_b_canon, col_h_canon = info.get_oriented_column_section_mm(story, col_axis_lbl, story_index=s_idx)
             else:
                 _b0, _h0 = int(cfg.col_b_mm), int(cfg.col_h_mm)
-                col_b_canon, col_h_canon = (_h0, _b0) if (hasattr(info, "get_column_orientation_deg") and info.get_column_orientation_deg(col_axis_lbl) == 90) else (_b0, _h0)
+                col_b_canon, col_h_canon = (_h0, _b0) if (hasattr(info, "get_column_orientation_deg") and info.get_column_orientation_deg(col_axis_lbl, story_index=s_idx) == 90) else (_b0, _h0)
 
             col_canon_sec[col_id] = (col_b_canon, col_h_canon)
 

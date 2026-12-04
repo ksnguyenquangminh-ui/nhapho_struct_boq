@@ -43,6 +43,7 @@ def build_layered_plan_for_subtab(
     show_cols: bool = True,
     show_beams: bool = True,
     show_slabs: bool = True,
+    live_preview: Optional[Dict[str, Any]] = None,
 ) -> go.Figure:
     """Chuyển đổi dữ liệu của tầng hiện hành sang bản vẽ 2D tách lớp đúng cho từng sub-tab."""
     mode_map = {
@@ -54,7 +55,9 @@ def build_layered_plan_for_subtab(
     view_mode = mode_map.get(subtab_id, "beam_only")
 
     grid = info.grid
-    story = info.stories[max(0, min(story_index, len(info.stories) - 1))]
+    is_bm_col = (int(story_index) == -1 and subtab_id == "col")
+    safe_s_idx = 0 if is_bm_col else max(0, min(int(story_index), len(info.stories) - 1))
+    story = info.stories[safe_s_idx]
     xs = _cum_coords(list(grid.x_spans_m))
     ys = _cum_coords(list(grid.y_spans_m))
     sync_column_layout_with_grid(info)
@@ -65,24 +68,56 @@ def build_layered_plan_for_subtab(
     pv_cant_h = pv_cant_h or {}
     conc_grade = str(getattr(info.materials, "concrete_grade", "B25") or "B25")
 
-    # 1. Danh sách Cột (chỉ lấy các cột active & đặt đúng tọa độ lệch biên SSOT)
+    lp = live_preview if (isinstance(live_preview, dict) and live_preview.get("enabled") and int(live_preview.get("story_idx", -999)) == int(story_index)) else None
+    preview_highlight = bool(lp is not None)
+    eff_show_cols = bool(show_cols or (subtab_id == "col" and preview_highlight))
+    eff_show_beams = bool(show_beams or (subtab_id == "beam" and preview_highlight))
+    eff_show_slabs = bool(show_slabs or (subtab_id == "slab" and preview_highlight))
+
+    # 1. Danh sách Cột (độc lập theo tầng story_index & hỗ trợ preview sáng)
     columns: List[Dict[str, Any]] = []
-    if show_cols:
+    if eff_show_cols:
         def_cb = int(getattr(info.preliminary, "col_b_mm", 200) or 200)
         def_ch = int(getattr(info.preliminary, "col_h_mm", 300) or 300)
-        col_secs = getattr(story, "column_sections", {}) or {}
+        col_secs = (getattr(getattr(info, "basement", None), "column_sections", {}) or {}) if is_bm_col else (getattr(story, "column_sections", {}) or {})
+        live_c_map = lp.get("live_map") if (subtab_id == "col" and lp is not None) else None
         for ix, xl in enumerate(grid.x_labels):
             for iy, yl in enumerate(grid.y_labels):
                 ax = make_column_axis_id(xl, yl)
-                if not info.is_column_active(ax):
-                    continue
-                if ax in pv_col_dims:
-                    cb, ch = pv_col_dims[ax]
-                elif ax in col_secs and isinstance(col_secs[ax], (tuple, list)) and len(col_secs[ax]) >= 2:
-                    cb, ch = int(col_secs[ax][0]), int(col_secs[ax][1])
+                if isinstance(live_c_map, dict) and ax in live_c_map:
+                    lrec = live_c_map[ax]
+                    if not bool(lrec.get("active", True)):
+                        continue
+                    if ax in pv_col_dims:
+                        cb, ch = pv_col_dims[ax]
+                    elif ax in col_secs and isinstance(col_secs[ax], (tuple, list)) and len(col_secs[ax]) >= 2:
+                        cb, ch = int(col_secs[ax][0]), int(col_secs[ax][1])
+                    else:
+                        cb, ch = def_cb, def_ch
+                    ori_d = 90 if int(lrec.get("orientation_deg", 0) or 0) == 90 else 0
+                    dim_x = max(0.10, float(cb if ori_d == 90 else ch) / 1000.0)
+                    dim_y = max(0.10, float(ch if ori_d == 90 else cb) / 1000.0)
+                    dx_m = int(lrec.get("edge_x", 0)) * 0.5 * dim_x
+                    dy_m = int(lrec.get("edge_y", 0)) * 0.5 * dim_y
+                    pl = {
+                        "role": str(lrec.get("role", "")),
+                        "x_center_m": round(float(xs[ix]) + dx_m, 4),
+                        "y_center_m": round(float(ys[iy]) + dy_m, 4),
+                        "dx_m": round(dx_m, 4),
+                        "dy_m": round(dy_m, 4),
+                        "dim_x_m": round(dim_x, 4),
+                        "dim_y_m": round(dim_y, 4),
+                    }
                 else:
-                    cb, ch = def_cb, def_ch
-                pl = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+                    if not info.is_column_active(ax, story_index=int(story_index)):
+                        continue
+                    if ax in pv_col_dims:
+                        cb, ch = pv_col_dims[ax]
+                    elif ax in col_secs and isinstance(col_secs[ax], (tuple, list)) and len(col_secs[ax]) >= 2:
+                        cb, ch = int(col_secs[ax][0]), int(col_secs[ax][1])
+                    else:
+                        cb, ch = def_cb, def_ch
+                    pl = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True, story_index=int(story_index))
                 columns.append(
                     {
                         "name": f"C-{ax}",
@@ -103,11 +138,15 @@ def build_layered_plan_for_subtab(
 
     # 2. Danh sách Dầm (chỉ lấy dầm đang active & căn biên theo Dầm biên / Dầm giữa)
     beams: List[Dict[str, Any]] = []
-    if show_beams:
+    if eff_show_beams:
+        live_b_map = lp.get("live_map") if (subtab_id == "beam" and lp is not None) else None
         for bm in getattr(story, "beams", []) or []:
-            if not getattr(bm, "active", True):
+            lbm = live_b_map.get(bm.beam_id) if isinstance(live_b_map, dict) else None
+            bm_act = bool(lbm["active"]) if isinstance(lbm, dict) else bool(getattr(bm, "active", True))
+            if not bm_act:
                 continue
             bb, bh = pv_beam_dims.get(bm.beam_id, (int(bm.b_mm), int(bm.h_mm)))
+            bm_pos_r = str(lbm["position_role"]) if isinstance(lbm, dict) else str(getattr(bm, "position_role", "") or "")
             pl_b = resolve_beam_placement(
                 info,
                 float(bm.x1_m),
@@ -115,7 +154,7 @@ def build_layered_plan_for_subtab(
                 float(bm.x2_m),
                 float(bm.y2_m),
                 b_mm=int(bb),
-                position_role=str(getattr(bm, "position_role", "") or ""),
+                position_role=bm_pos_r,
                 is_secondary=bool(getattr(bm, "is_secondary", False)),
             )
             beams.append(
@@ -138,13 +177,15 @@ def build_layered_plan_for_subtab(
 
     # 3. Danh sách Ô sàn & Ban công
     slabs: List[Dict[str, Any]] = []
-    if show_slabs:
+    if eff_show_slabs:
+        live_s_modes = lp.get("bay_modes") if (subtab_id == "slab" and lp is not None) else None
+        live_s_cants = lp.get("cantilevers") if (subtab_id == "slab" and lp is not None) else None
         m_c, r_c = 0, 0
         def_hs = int(getattr(info.preliminary, "slab_h_mm", 120) or 120)
         for ix in range(len(grid.x_spans_m)):
             for iy in range(len(grid.y_spans_m)):
                 kb = f"{ix}-{iy}"
-                md = info.get_bay_mode(story, ix, iy)
+                md = live_s_modes[kb] if (isinstance(live_s_modes, dict) and kb in live_s_modes) else info.get_bay_mode(story, ix, iy)
                 if md in ("Trống", "Cầu thang"):
                     continue
                 if md == "Sân thượng":
@@ -175,7 +216,7 @@ def build_layered_plan_for_subtab(
                     }
                 )
 
-        front_c = float(getattr(story, "front_cantilever_m", 0.0) or 0.0)
+        front_c = float(live_s_cants["BC-FRONT"]) if (isinstance(live_s_cants, dict) and "BC-FRONT" in live_s_cants) else float(getattr(story, "front_cantilever_m", 0.0) or 0.0)
         if front_c > 1e-4:
             slabs.append(
                 {
@@ -193,7 +234,7 @@ def build_layered_plan_for_subtab(
                     "is_balcony": True,
                 }
             )
-        rear_c = float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)
+        rear_c = float(live_s_cants["BC-REAR"]) if (isinstance(live_s_cants, dict) and "BC-REAR" in live_s_cants) else float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)
         if rear_c > 1e-4:
             slabs.append(
                 {
@@ -211,7 +252,7 @@ def build_layered_plan_for_subtab(
                     "is_balcony": True,
                 }
             )
-        left_c = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+        left_c = float(live_s_cants["BC-LEFT"]) if (isinstance(live_s_cants, dict) and "BC-LEFT" in live_s_cants) else float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
         if left_c > 1e-4:
             slabs.append(
                 {
@@ -229,7 +270,7 @@ def build_layered_plan_for_subtab(
                     "is_balcony": True,
                 }
             )
-        right_c = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+        right_c = float(live_s_cants["BC-RIGHT"]) if (isinstance(live_s_cants, dict) and "BC-RIGHT" in live_s_cants) else float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
         if right_c > 1e-4:
             slabs.append(
                 {
@@ -326,6 +367,7 @@ def build_layered_plan_for_subtab(
         x_labels=list(grid.x_labels),
         y_labels=list(grid.y_labels),
         height=height,
+        preview_highlight=preview_highlight,
     )
 
 
@@ -373,10 +415,18 @@ def build_subtab_payload(
             ax: (str(rec.get("role", "")), bool(rec.get("active", True)), int(rec.get("edge_x", 0)), int(rec.get("edge_y", 0)), int(rec.get("orientation_deg", 0) or 0), str(rec.get("edge_align", "Tự động") or "Tự động"))
             for ax, rec in sorted(cmap.items())
         }
+        per_story_col_sig = {
+            str(si): {
+                ax: (str(r.get("role", "")), bool(r.get("active", True)), int(r.get("edge_x", 0)), int(r.get("edge_y", 0)), int(r.get("orientation_deg", 0) or 0))
+                for ax, r in sorted(info.get_story_column_layout(si).items())
+            }
+            for si in (([-1] if (getattr(info, "basement", None) is not None and info.basement.enabled) else []) + list(range(len(info.stories))))
+        }
         return {
             "mat": mat_sig,
             "k_ecc": round(float(k_ecc), 3),
             "col_layout": col_layout_sig,
+            "per_story_col_layout": per_story_col_sig,
             "col_draft": col_draft,
         }
 

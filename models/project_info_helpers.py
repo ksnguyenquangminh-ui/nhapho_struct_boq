@@ -548,6 +548,9 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
             ]
 
         # 2. Tiết diện cột riêng từng nút trục trong tầng
+        if isinstance(getattr(story, 'column_layout', None), dict) and story.column_layout:
+            from core.geometry.layout_resolver import sync_story_column_layout
+            sync_story_column_layout(self, idx)
         if force_reset or set(story.column_sections.keys()) != valid_col_axes:
             old_cols = dict(story.column_sections)
             story.column_sections = {
@@ -702,6 +705,7 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
                 bay_modes=dict(s.get("bay_modes", {})),
                 bay_thickness_mm={k: int(v) for k, v in s.get("bay_thickness_mm", {}).items()},
                 column_sections=s_cols,
+                column_layout=(dict(s.get("column_layout") or {}) if isinstance(s.get("column_layout"), dict) else {}),
                 beams=s_beams,
                 walls=s_walls,
                 bay_loads=s_bay_loads,
@@ -731,6 +735,7 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
         planted_columns=planted_columns,
         column_layout=(dict(data.get("column_layout") or {}) if isinstance(data.get("column_layout"), dict) else {}),
         column_draw_confirmed=bool(data.get("column_draw_confirmed", False)),
+        column_draw_confirmed_by_story=(dict(data.get("column_draw_confirmed_by_story") or {}) if isinstance(data.get("column_draw_confirmed_by_story"), dict) else {}),
         beam_draw_confirmed=(dict(data.get("beam_draw_confirmed") or {}) if isinstance(data.get("beam_draw_confirmed"), dict) else {}),
         slab_draw_confirmed=(dict(data.get("slab_draw_confirmed") or {}) if isinstance(data.get("slab_draw_confirmed"), dict) else {}),
         finishing_presets=fin_presets,

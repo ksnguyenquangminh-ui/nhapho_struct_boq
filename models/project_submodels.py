@@ -251,6 +251,7 @@ class BasementConfig:
     ramp_width_m: float = 2.80                    # Bề rộng ram dốc (m)
     ramp_slab_mm: int = 180                       # Chiều dày bản ram dốc BTCT (mm)
     column_sections: Dict[str, List[int]] = field(default_factory=dict)  # Tiết diện riêng từng cột tầng hầm: {'1-A': [b, h]}
+    column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Bố trí/bật-tắt riêng đợt cột tầng hầm
 
 
 @dataclass
@@ -334,6 +335,7 @@ class StoryConfig:
     bay_modes: Dict[str, str] = field(default_factory=dict)
     bay_thickness_mm: Dict[str, int] = field(default_factory=dict)   # Chiều dày riêng từng ô sàn (mm)
     column_sections: Dict[str, List[int]] = field(default_factory=dict)  # {"1-A": [b_mm, h_mm]} riêng từng cột từng tầng
+    column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Định vị/bật-tắt cột riêng từng tầng
     beams: List[StoryBeam] = field(default_factory=list)             # Hệ dầm riêng từng tầng
     walls: List[WallSegment] = field(default_factory=list)           # Tải tường trên dầm (lưới + dầm phụ)
     bay_loads: Dict[str, SlabLoadConfig] = field(default_factory=dict)   # Gán tĩnh tải/hoạt tải riêng từng ô sàn & BC

@@ -135,12 +135,12 @@ def compute_column_step_eccentricity_moments(
         for xl in info.grid.x_labels:
             for yl in info.grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not (info.is_column_active(ax, story_index=s_idx) and info.is_column_active(ax, story_index=s_idx + 1)):
                     continue
                 cb_lo, ch_lo = info.get_column_section_mm(st_lo, ax)
                 cb_hi, ch_hi = info.get_column_section_mm(st_hi, ax)
-                pl_lo = resolve_column_placement(info, ax, cb_lo, ch_lo, use_eccentric=True)
-                pl_hi = resolve_column_placement(info, ax, cb_hi, ch_hi, use_eccentric=True)
+                pl_lo = resolve_column_placement(info, ax, cb_lo, ch_lo, use_eccentric=True, story_index=s_idx)
+                pl_hi = resolve_column_placement(info, ax, cb_hi, ch_hi, use_eccentric=True, story_index=s_idx + 1)
                 dex = round(float(pl_hi["x_center_m"]) - float(pl_lo["x_center_m"]), 4)
                 dey = round(float(pl_hi["y_center_m"]) - float(pl_lo["y_center_m"]), 4)
                 if abs(dex) <= 1e-4 and abs(dey) <= 1e-4:

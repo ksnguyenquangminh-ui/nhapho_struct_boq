@@ -731,13 +731,13 @@ def build_beam_plan_spec(
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
             ax = make_column_axis_id(xl, yl)
-            if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+            if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                 continue
             if hasattr(info, "get_oriented_column_section_mm"):
-                cb, ch = info.get_oriented_column_section_mm(story, ax)
+                cb, ch = info.get_oriented_column_section_mm(story, ax, story_index=s_idx)
             else:
                 cb, ch = info.get_column_section_mm(story, ax)
-            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True)
+            pl_c = resolve_column_placement(info, ax, int(cb), int(ch), use_eccentric=True, story_index=s_idx)
             columns.append(
                 (
                     ax,

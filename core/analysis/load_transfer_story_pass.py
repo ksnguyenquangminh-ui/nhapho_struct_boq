@@ -827,7 +827,7 @@ def _run_story_load_transfer_pass(
         for ix, xl in enumerate(x_labels):
             for iy, yl in enumerate(y_labels):
                 ax = make_column_axis_id(xl, yl)
-                if hasattr(info, "is_column_active") and not info.is_column_active(ax):
+                if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=s_idx):
                     continue
                 cb, ch = info.get_column_section_mm(story, ax)
                 c_std = (cb / 1000.0) * (ch / 1000.0) * 25.0 * story.height_m
@@ -845,13 +845,13 @@ def _run_story_load_transfer_pass(
                 (make_column_axis_id(x_labels[ix], y_labels[iy]), float(x_coords[ix]), float(y_coords[iy]))
                 for ix in range(nx_axes)
                 for iy in range(ny_axes)
-                if info.is_column_active(make_column_axis_id(x_labels[ix], y_labels[iy]))
+                if info.is_column_active(make_column_axis_id(x_labels[ix], y_labels[iy]), story_index=s_idx)
             ]
             if active_axes_coords and len(active_axes_coords) < nx_axes * ny_axes:
                 for ix in range(nx_axes):
                     for iy in range(ny_axes):
                         ax = make_column_axis_id(x_labels[ix], y_labels[iy])
-                        if info.is_column_active(ax):
+                        if info.is_column_active(ax, story_index=s_idx):
                             continue
                         d_in = col_delta[ax]
                         if (
