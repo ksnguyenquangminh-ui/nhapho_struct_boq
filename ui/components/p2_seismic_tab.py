@@ -29,12 +29,14 @@ _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "ho
 def _render_region_guide(selected_region: str, agR_g: float) -> None:
     st.markdown("#### 📖 Hướng dẫn chọn Gia tốc nền tham chiếu a_gR (Phụ lục H — TCVN 9386:2012)")
     st.markdown(
-        "- **TCVN 9386:2012 (§3.2.1 & Phụ lục H):** $a_{gR}$ là gia tốc nền thiết kế trên nền đá loại A (chu kỳ lặp 475 năm, xác suất vượt 10% trong 50 năm).\n"
-        "- Gia tốc nền thiết kế tính toán: $a_g = \\gamma_I \\cdot a_{gR}$.\n"
-        "- **Mức độ động đất đánh giá theo $a_g \\cdot S$:**\n"
+        "💡 **Hiểu nhanh:** $a_{gR}$ đo **mức độ rung lắc mặt đất mạnh hay yếu của địa phương nơi xây nhà** (số càng lớn thì vùng động đất càng mạnh). "
+        "Bạn chỉ cần chọn đúng tỉnh/thành phố ở danh sách, phần mềm tự tra sẵn con số chuẩn.\n"
+        "- **Căn cứ TCVN 9386:2012 (§3.2.1 & Phụ lục H):** $a_{gR}$ là gia tốc nền tham chiếu trên nền đá loại A (chu kỳ lặp 475 năm). "
+        "Gia tốc thiết kế: $a_g = \\gamma_I \\cdot a_{gR}$.\n"
+        "- **Phân loại mức độ động đất theo $a_g \\cdot S$:**\n"
         "  - $a_g \\cdot S \\le 0.04g$: Động đất rất yếu — **không bắt buộc** tính kháng chấn.\n"
-        "  - $0.04g < a_g \\cdot S \\le 0.08g$: Động đất yếu — cho phép áp dụng cấp dẻo thấp **DCL** ($q = 1.5$).\n"
-        "  - $a_g \\cdot S > 0.08g$: Động đất trung bình/mạnh — áp dụng cấp dẻo trung bình **DCM** ($q = 3.0 \\div 3.9$)."
+        "  - $0.04g < a_g \\cdot S \\le 0.08g$: Động đất yếu — dùng cấp dẻo thấp **DCL** ($q = 1.5$).\n"
+        "  - $a_g \\cdot S > 0.08g$: Động đất trung bình/mạnh — dùng cấp dẻo trung bình **DCM** ($q = 3.0 \\div 3.9$)."
     )
     rows = [
         {
@@ -51,6 +53,10 @@ def _render_region_guide(selected_region: str, agR_g: float) -> None:
 
 def _render_ground_guide(selected_gt: str) -> None:
     st.markdown("#### 📖 Hướng dẫn chọn Loại nền đất A–E (Bảng 3.1 & 3.2 — TCVN 9386:2012)")
+    st.markdown(
+        "💡 **Hiểu nhanh:** Đất dưới móng **càng mềm yếu thì rung càng mạnh** (giống đặt đồ lên đĩa thạch sẽ rung mạnh hơn đặt trên mặt bàn đá). "
+        "Loại **A/B** là đá hoặc đất rất cứng; **C** là đất chặt vừa phổ biến; **D/E** là đất bùn sét mềm (hệ số khuếch đại $S$ lớn hơn)."
+    )
     rows = [
         {
             "Loại": f"👉 {k}" if k == selected_gt else k,
@@ -68,6 +74,7 @@ def _render_ground_guide(selected_gt: str) -> None:
 def _render_ductility_guide(selected_dc: str, q_val: float) -> None:
     st.markdown("#### 📖 Hướng dẫn chọn Cấp dẻo kết cấu & Hệ số ứng xử q (Bảng 5.1 — TCVN 9386:2012)")
     st.markdown(
+        "💡 **Hiểu nhanh:** Khi động đất xảy ra, ngôi nhà có **độ dẻo tốt** (giống cành tre dẻo biết uốn cong hấp thụ lực thay vì gãy giòn) sẽ chịu lực nhỏ hơn nhờ chia cho hệ số $q$.\n"
         "- **Hệ số ứng xử $q$** phản ánh khả năng tiêu tán năng lượng dẻo của khung BTCT:\n"
         "  - **DCL ($q = 1.5$):** Không yêu cầu cấu tạo kháng chấn đặc biệt, phù hợp vùng động đất yếu; nội lực đàn hồi lớn hơn nhưng không cần thắt đai dày đặc biệt.\n"
         "  - **DCM ($q = 3.0 \\div 3.9$):** Tiêu chuẩn thiết kế khung BTCT nhà phố vùng động đất trung bình/mạnh. Phải kiểm tra **Cột khỏe – Dầm yếu** ($\\sum M_{Rc} \\ge 1.3 \\sum M_{Rb}$) và lực nén quy đổi $\\nu_d \\le 0.65$ (tự động kiểm tra tại Bước 4).\n"
@@ -81,39 +88,57 @@ def _plot_seismic_spectrum(eq_x: Any, dark_bg: bool = True) -> go.Figure:
     bg = "#0f172a" if dark_bg else "#ffffff"
     fg = "#e2e8f0" if dark_bg else "#0f172a"
     grid_c = "rgba(148,163,184,0.18)" if dark_bg else "rgba(15,23,42,0.12)"
+    tb = float(getattr(eq_x, "TB", 0.15) or 0.15)
+    tc = float(getattr(eq_x, "TC", 0.60) or 0.60)
+    y_peak = max(max(se_g) if se_g else 0.1, max(sd_g) if sd_g else 0.1, 0.05)
 
     fig = go.Figure()
+    # Vùng tô đỉnh cộng hưởng mạnh nhất (T_B -> T_C) giúp người không chuyên nhìn phát nhận ra ngay
+    fig.add_vrect(
+        x0=tb,
+        x1=tc,
+        fillcolor="rgba(245, 158, 11, 0.13)" if dark_bg else "rgba(245, 158, 11, 0.16)",
+        line_width=1,
+        line_dash="dot",
+        line_color="rgba(245, 158, 11, 0.55)",
+        annotation_text=f"Vùng cộng hưởng<br>({tb:.2f}–{tc:.2f}s)",
+        annotation_position="top",
+        annotation_font=dict(size=9.5, color="#FBBF24" if dark_bg else "#B45309"),
+    )
     fig.add_trace(
         go.Scatter(
-            x=ts, y=se_g, mode="lines", name="Phổ đàn hồi S_e(T) / g",
+            x=ts, y=se_g, mode="lines", name="Phổ đàn hồi S_e(T)/g (chưa giảm dẻo)",
             line=dict(color="#94a3b8", width=2, dash="dash"),
+            hovertemplate="Chu kỳ T = %{x:.2f} s<br>Đàn hồi S_e = %{y:.4f} g<extra></extra>",
         )
     )
     fig.add_trace(
         go.Scatter(
-            x=ts, y=sd_g, mode="lines", name=f"Phổ thiết kế S_d(T) / g (q={eq_x.q_factor:.2f})",
+            x=ts, y=sd_g, mode="lines", name=f"Phổ thiết kế S_d(T)/g (đã chia q={eq_x.q_factor:.2f})",
             line=dict(color="#38bdf8", width=3),
             fill="tozeroy", fillcolor="rgba(56,189,248,0.14)",
+            hovertemplate="Chu kỳ T = %{x:.2f} s<br>Thiết kế S_d = %{y:.4f} g<extra></extra>",
         )
     )
     fig.add_trace(
         go.Scatter(
             x=[eq_x.T1_used_s], y=[eq_x.Sd_T1_g], mode="markers+text",
-            name=f"Chu kỳ T₁ = {eq_x.T1_used_s:.3f}s",
-            marker=dict(color="#f97316", size=11, line=dict(color="#ffffff", width=1.5)),
-            text=[f"  T₁={eq_x.T1_used_s:.3f}s<br>  S_d={eq_x.Sd_T1_g:.3f}g"],
+            name=f"Vị trí nhà bạn (T₁={eq_x.T1_used_s:.3f}s)",
+            marker=dict(color="#f97316", size=12, line=dict(color="#ffffff", width=1.8)),
+            text=[f"  Nhà bạn: T₁={eq_x.T1_used_s:.3f}s<br>  S_d={eq_x.Sd_T1_g:.3f}g"],
             textposition="top right",
             textfont=dict(color="#fb923c", size=11),
+            hovertemplate="<b>Vị trí ngôi nhà hiện tại</b><br>Chu kỳ T₁ = %{x:.3f} s<br>Gia tốc thiết kế S_d = %{y:.4f} g<extra></extra>",
         )
     )
     fig.update_layout(
-        title=dict(text=f"Phổ phản ứng TCVN 9386:2012 (Nền {eq_x.ground_type}, a_g={eq_x.ag_g:.4f}g)", font=dict(size=13, color=fg)),
-        xaxis=dict(title="Chu kỳ dao động T (giây)", gridcolor=grid_c, color=fg, range=[0, 2.5]),
-        yaxis=dict(title="Gia tốc phổ S(T) / g", gridcolor=grid_c, color=fg, rangemode="tozero"),
+        title=dict(text=f"1. Phổ phản ứng TCVN 9386:2012 (Nền {eq_x.ground_type}, a_g={eq_x.ag_g:.4f}g)", font=dict(size=13, color=fg)),
+        xaxis=dict(title="Chu kỳ dao động T (giây) — nhỏ: nhà cứng | lớn: nhà cao mềm", gridcolor=grid_c, color=fg, range=[0, 2.5]),
+        yaxis=dict(title="Độ rung thiết kế S(T) / g", gridcolor=grid_c, color=fg, range=[0, y_peak * 1.18]),
         paper_bgcolor=bg, plot_bgcolor=bg, font=dict(color=fg),
-        legend=dict(orientation="h", y=-0.22, x=0.0),
-        margin=dict(l=55, r=20, t=42, b=55),
-        height=350,
+        legend=dict(orientation="h", y=-0.26, x=0.0, font=dict(size=10)),
+        margin=dict(l=58, r=20, t=44, b=66),
+        height=370,
     )
     return fig
 
@@ -131,18 +156,39 @@ def _plot_seismic_story_forces(eq_x: Any, eq_y: Any, dark_bg: bool = True) -> go
     fy = [r.force_kN for r in all_y]
 
     fig = go.Figure()
-    fig.add_trace(go.Bar(y=names, x=fx, orientation="h", name="Lực tầng F_iX (kN)", marker_color="#38bdf8", text=[f"{v:.1f}" for v in fx], textposition="outside"))
-    fig.add_trace(go.Bar(y=names, x=fy, orientation="h", name="Lực tầng F_iY (kN)", marker_color="#a78bfa", text=[f"{v:.1f}" for v in fy], textposition="outside"))
-    fig.add_trace(go.Scatter(y=names, x=vx, mode="lines+markers", name="Lực cắt tầng V_iX (kN)", line=dict(color="#f97316", width=2.5)))
+    fig.add_trace(
+        go.Bar(
+            y=names, x=fx, orientation="h", name="Lực đẩy tầng phương X — F_iX (kN)",
+            marker_color="#38bdf8", text=[f"{v:.1f}" for v in fx], textposition="outside",
+            customdata=[v / 10.0 for v in fx],
+            hovertemplate="<b>%{y}</b><br>Lực đẩy ngang phương X: <b>%{x:.1f} kN</b> (~%{customdata:.1f} tấn lực)<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            y=names, x=fy, orientation="h", name="Lực đẩy tầng phương Y — F_iY (kN)",
+            marker_color="#a78bfa", text=[f"{v:.1f}" for v in fy], textposition="outside",
+            customdata=[v / 10.0 for v in fy],
+            hovertemplate="<b>%{y}</b><br>Lực đẩy ngang phương Y: <b>%{x:.1f} kN</b> (~%{customdata:.1f} tấn lực)<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            y=names, x=vx, mode="lines+markers", name="Tổng lực cắt dồn từ mái xuống — V_iX (kN)",
+            line=dict(color="#f97316", width=2.8), marker=dict(size=7),
+            customdata=[v / 10.0 for v in vx],
+            hovertemplate="<b>%{y}</b><br>Tổng lực cắt cộng dồn V_iX: <b>%{x:.1f} kN</b> (~%{customdata:.1f} tấn lực)<extra></extra>",
+        )
+    )
     fig.update_layout(
-        title=dict(text=f"Phân bố Lực ngang & Lực cắt tầng (F_bX={eq_x.base_shear_Fb_kN:.1f} kN, F_bY={eq_y.base_shear_Fb_kN:.1f} kN)", font=dict(size=13, color=fg)),
+        title=dict(text=f"2. Phân bố Lực ngang & Lực cắt tầng (Cắt đáy F_bX={eq_x.base_shear_Fb_kN:.1f} kN, F_bY={eq_y.base_shear_Fb_kN:.1f} kN)", font=dict(size=13, color=fg)),
         barmode="group",
-        xaxis=dict(title="Lực (kN)", gridcolor=grid_c, color=fg, rangemode="tozero"),
+        xaxis=dict(title="Lực đẩy ngang (kN) — chia 10 ra tấn lực", gridcolor=grid_c, color=fg, rangemode="tozero"),
         yaxis=dict(gridcolor=grid_c, color=fg),
         paper_bgcolor=bg, plot_bgcolor=bg, font=dict(color=fg),
-        legend=dict(orientation="h", y=-0.22, x=0.0),
-        margin=dict(l=120, r=35, t=42, b=55),
-        height=350,
+        legend=dict(orientation="h", y=-0.26, x=0.0, font=dict(size=10)),
+        margin=dict(l=120, r=35, t=44, b=66),
+        height=370,
     )
     return fig
 
@@ -238,7 +284,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 step=0.005,
                 format="%.4f",
                 key=f"p2_eq_agr_{ver}",
-                help="Gia tốc nền tham chiếu a_gR theo đơn vị g (1g = 9.81 m/s²). TP.HCM ≈ 0.0806g; Hà Nội ≈ 0.0977g; Điện Biên ≈ 0.215g.",
+                help="Độ rung mạnh/yếu của mặt đất nơi xây nhà tính theo đơn vị g (1g = 9.81 m/s²), số càng lớn động đất càng mạnh. Ví dụ: TP.HCM ≈ 0.0806g; Hà Nội ≈ 0.0977g; Điện Biên ≈ 0.215g.",
             )
             if abs(float(new_agr) - float(eq.agR_g)) > 1e-6:
                 eq.agR_g = float(new_agr)
@@ -252,7 +298,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 index=imp_idx,
                 format_func=lambda k: SEISMIC_IMPORTANCE_CLASSES[k]["label"],
                 key=f"p2_eq_imp_{ver}",
-                help="Bảng 4.3 TCVN 9386:2012: Nhà ở dân dụng/nhà phố chọn Cấp II (γ_I = 1.00); công trình đông người chọn Cấp III (γ_I = 1.20).",
+                help="Hệ số ưu tiên an toàn theo mức độ quan trọng công trình (Bảng 4.3 TCVN 9386:2012): Nhà ở/nhà phố bình thường chọn Cấp II (γ_I = 1.00); công trình tập trung đông người chọn Cấp III (γ_I = 1.20).",
             )
             if new_imp != eq.importance_class_eq:
                 eq.importance_class_eq = new_imp
@@ -268,7 +314,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 index=gt_idx,
                 format_func=lambda k: f"Loại {k} (S={SEISMIC_GROUND_PARAMS[k]['S']:.2f}, T_C={SEISMIC_GROUND_PARAMS[k]['TC']:.2f}s) — {SEISMIC_GROUND_PARAMS[k]['desc'][:42]}",
                 key=f"p2_eq_gt_{ver}",
-                help="Loại nền đất quyết định hệ số nền S và chu kỳ góc phổ T_B, T_C, T_D (nền mềm loại D/E làm tăng mạnh lực cắt đáy động đất).",
+                help="Độ cứng/mềm của đất dưới móng (Bảng 3.1 TCVN 9386:2012): A là nền đá cứng nhất, C là đất phổ thông, D/E là đất bùn sét mềm (đất càng mềm thì sóng động đất càng khuếch đại mạnh).",
             )
             if new_gt != eq.ground_type:
                 eq.ground_type = new_gt
@@ -315,7 +361,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 step=0.1,
                 format="%.2f",
                 key=f"p2_eq_q_{ver}",
-                help="TCVN 9386 §5.2.2.2: Khung BTCT nhiều tầng nhiều nhịp DCM có q_0 = 3.0·(1.3) = 3.9; nhà phố không đều đặn lấy q ≈ 3.0; DCL lấy q = 1.5.",
+                help="Mức độ dẻo dai hấp thụ rung chấn của khung BTCT (§5.2.2.2): q càng lớn thì lực động đất tính toán càng giảm (chia cho q), nhưng đòi hỏi cấu tạo đai dẻo chặt hơn. Nhà phố vùng trung bình thường lấy q = 3.0 (DCM); vùng yếu lấy q = 1.5 (DCL).",
             )
             if abs(float(new_q) - float(eq.behavior_factor_q)) > 1e-6:
                 eq.behavior_factor_q = float(new_q)
@@ -329,7 +375,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 step=0.05,
                 format="%.2f",
                 key=f"p2_eq_psi2_{ver}",
-                help="TCVN 9386 Bảng 4.2 & TCVN 2737: Nhà ở Khu A lấy ψ₂ = 0.30; văn phòng/thương mại 0.30; kho chứa 0.80.",
+                help="Tỷ lệ đồ đạc/người thường xuyên có mặt trên sàn khi động đất bất ngờ xảy ra (Bảng 4.2 TCVN 9386): Nhà ở & văn phòng lấy 0.30 (30% hoạt tải); kho chứa hàng lấy 0.80 (80%).",
             )
             if abs(float(new_psi2) - float(eq.psi_2)) > 1e-6:
                 eq.psi_2 = float(new_psi2)
@@ -345,7 +391,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 index=phi_opts.index(cur_phi),
                 format_func=lambda v: f"{v:.2f} ({'Độc lập' if v == 0.5 else ('Đồng công năng' if v == 0.8 else 'Mái/Kho')})",
                 key=f"p2_eq_phi_{ver}",
-                help="Hệ số tương quan φ theo Bảng 4.2 TCVN 9386:2012 để tính ψ_Ei = φ·ψ_2i (0.50 cho các tầng sử dụng độc lập; 0.80 cho các tầng đồng công năng; mái luôn lấy 1.00).",
+                help="Hệ số xét khả năng nhiều tầng cùng đầy tải một lúc (Bảng 4.2 TCVN 9386, tính ψ_Ei = φ·ψ₂): 0.50 nếu các tầng dùng độc lập (phòng cho thuê/hộ riêng); 0.80 nếu cùng 1 công năng (nhà ở gia đình/văn phòng); 1.00 cho mái/kho.",
             )
             if abs(float(new_phi) - float(getattr(eq, "phi_eq", 0.80) or 0.80)) > 1e-6:
                 eq.phi_eq = float(new_phi)
@@ -366,7 +412,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 index=lim_opts.index(cur_lim),
                 format_func=lambda v: lim_lbl[v],
                 key=f"p2_eq_drlim_{ver}",
-                help="Nhà phố xây tường gạch chèn trực tiếp trong khung BTCT bắt buộc chọn 0.005·h theo TCVN 9386:2012 §4.4.3.2.",
+                help="Độ nghiêng ngang tối đa cho phép giữa 2 tầng liên tiếp để tường không bị nứt xé khi rung chấn (§4.4.3.2): Nhà phố xây tường gạch bắt buộc chọn 0.005·h (tầng cao 3.4m tối đa lệch 17 mm).",
             )
             if abs(float(new_lim) - float(eq.drift_limit_ratio)) > 1e-6:
                 eq.drift_limit_ratio = float(new_lim)
@@ -380,7 +426,7 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
                 step=0.05,
                 format="%.2f",
                 key=f"p2_eq_nu_{ver}",
-                help="TCVN 9386 §4.4.3.2: Công trình cấp tầm quan trọng I & II lấy ν = 0.50; Cấp III & IV lấy ν = 0.40.",
+                help="Hệ số chiết giảm chuyển vị để kiểm tra nứt tường ở trận động đất hay gặp hơn (§4.4.3.2): Nhà ở dân dụng cấp I–II chọn 0.50; công trình đông người cấp III–IV chọn 0.40.",
             )
             if abs(float(new_nu) - float(eq.drift_nu)) > 1e-6:
                 eq.drift_nu = float(new_nu)
@@ -403,12 +449,20 @@ def _render_seismic_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer
         with ch2:
             st.plotly_chart(_plot_seismic_story_forces(eq_x, eq_y, dark_bg=dark_bg), width="stretch", key=f"p2_eq_forces_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
 
+        from ui.components.p2_load_guides_and_wind_viz import render_seismic_charts_reading_guide
+
+        render_seismic_charts_reading_guide(eq_x, eq_y)
+
     if eq_x.ag_g * eq_x.S <= 0.04:
         st.success(f"ℹ️ **Đánh giá mức độ động đất:** {eq_x.seismic_level}.")
     elif eq_x.ag_g * eq_x.S <= 0.08:
         st.info(f"ℹ️ **Đánh giá mức độ động đất:** {eq_x.seismic_level}.")
     else:
         st.warning(f"⚠️ **Đánh giá mức độ động đất:** {eq_x.seismic_level}.")
+
+    from ui.components.p2_load_guides_and_wind_viz import render_seismic_plain_language_glossary
+
+    render_seismic_plain_language_glossary(info, eq, eq_x, eq_y)
 
     from ui.components.p2_pro_widgets import render_wind_vs_seismic_panel
 

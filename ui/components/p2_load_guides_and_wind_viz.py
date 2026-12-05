@@ -6,7 +6,7 @@ và Bản vẽ mô phỏng kết hợp Bối cảnh Đô thị + Hướng gió X
 
 from __future__ import annotations
 
-from typing import Any, List, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -745,3 +745,191 @@ def plot_wind_context_and_distribution_diagram(
         if ann.text in (plan_title, elev_title):
             ann.font = dict(size=11.5, color=txt_c)
     return fig
+# ==============================================================================
+# 5. GIẢI THÍCH THÔNG SỐ ĐỘNG ĐẤT & CÁCH ĐỌC 2 BIỂU ĐỒ (DỄ HIỂU CHO NGƯỜI KHÔNG CHUYÊN)
+# ==============================================================================
+def build_seismic_live_chart_summary(eq_x: Any, eq_y: Any) -> Dict[str, str]:
+    """Tạo câu đọc hộ kết quả tức thì cho 2 biểu đồ Động đất bằng ngôn ngữ đời thường."""
+    t1 = float(getattr(eq_x, "T1_used_s", 0.0) or 0.0)
+    tb = float(getattr(eq_x, "TB", 0.15) or 0.15)
+    tc = float(getattr(eq_x, "TC", 0.60) or 0.60)
+    sd_g = float(getattr(eq_x, "Sd_T1_g", 0.0) or 0.0)
+    fb_x = float(getattr(eq_x, "base_shear_Fb_kN", 0.0) or 0.0)
+    fb_y = float(getattr(eq_y, "base_shear_Fb_kN", 0.0) or 0.0)
+    ratio_pct = float(getattr(eq_x, "base_shear_ratio_pct", 0.0) or 0.0)
+
+    if t1 < tb:
+        zone_code = "stiff"
+        zone_text = (
+            f"**Vùng 1 — Nhà rất cứng** ($T_1 = {t1:.3f}\\text{{ s}} < T_B = {tb:.2f}\\text{{ s}}$): "
+            f"nhà lắc rất nhanh, chưa tới đỉnh cộng hưởng nền đất nên gia tốc phổ $S_d = {sd_g:.4f}g$ còn đang tăng dần."
+        )
+    elif t1 <= tc:
+        zone_code = "plateau"
+        zone_text = (
+            f"**Vùng 2 — Đỉnh cộng hưởng mạnh nhất** ($T_B = {tb:.2f}\\text{{ s}} \\le T_1 = {t1:.3f}\\text{{ s}} \\le T_C = {tc:.2f}\\text{{ s}}$): "
+            f"nhịp lắc của nhà trùng với nhịp rung mạnh nhất của nền đất (đoạn phẳng cao nhất trên đường xanh), "
+            f"nên nhà chịu gia tốc phổ thiết kế lớn nhất $S_d = {sd_g:.4f}g$ (~{sd_g * 100:.1f}% trọng lượng)."
+        )
+    else:
+        zone_code = "flexible"
+        zone_text = (
+            f"**Vùng 3 — Nhà mềm hơn nhịp đất** ($T_1 = {t1:.3f}\\text{{ s}} > T_C = {tc:.2f}\\text{{ s}}$): "
+            f"chấm cam đã trượt sang sườn dốc đi xuống bên phải nên lực lắc đã giảm bớt so với đỉnh cộng hưởng ($S_d = {sd_g:.4f}g$)."
+        )
+
+    all_rows = ([eq_x.semi_basement_row] if getattr(eq_x, "semi_basement_row", None) is not None else []) + list(
+        getattr(eq_x, "story_rows", []) or []
+    )
+    if all_rows:
+        peak_row = max(all_rows, key=lambda r: float(getattr(r, "force_kN", 0.0) or 0.0))
+        peak_lbl = f"**{peak_row.story_name}** ({float(peak_row.force_kN):.1f} kN ≈ {float(peak_row.force_kN) / 10.0:.1f} tấn lực)"
+    else:
+        peak_lbl = "tầng trên cùng"
+
+    fb_max = max(fb_x, fb_y)
+    force_text = (
+        f"Tầng chịu lực xô ngang mạnh nhất là {peak_lbl}. "
+        f"Tổng lực xô ngang dồn xuống chân cột tầng 1 (lực cắt đáy) là **{fb_max:,.1f} kN** "
+        f"(tương đương khoảng **{fb_max / 10.0:,.1f} tấn lực** đẩy ngang vào chân nhà, bằng **{ratio_pct:.2f}%** tổng trọng lượng nhà)."
+    )
+    return {
+        "zone_code": zone_code,
+        "zone_text": zone_text,
+        "force_text": force_text,
+    }
+
+
+def render_seismic_charts_reading_guide(eq_x: Any, eq_y: Any) -> None:
+    """Hiển thị dòng đọc hộ nhanh & hộp hướng dẫn chi tiết cách đọc 2 biểu đồ Động đất cho người bình thường."""
+    live = build_seismic_live_chart_summary(eq_x, eq_y)
+    st.info(
+        f"🔎 **Đọc nhanh 2 biểu đồ của ngôi nhà này:**\n"
+        f"- **Biểu đồ trái (Phổ phản ứng):** Chấm cam nằm ở {live['zone_text']}\n"
+        f"- **Biểu đồ phải (Lực theo tầng):** {live['force_text']}"
+    )
+
+    with st.expander("📘 Cách đọc 2 biểu đồ Động đất (giải thích dễ hiểu cho người không chuyên)", expanded=False):
+        st.markdown(
+            rf"""
+#### 1. Cách đọc Biểu đồ Trái — Phổ phản ứng $S(T)$ *(“Mức độ rung lắc lớn nhất nhà phải chịu”)*
+Hãy tưởng tượng ngôi nhà như **một cây thước cắm thẳng xuống đất**, khi đất rung thì đầu thước lắc qua lại:
+* **Trục ngang — Chu kỳ dao động $T$ (giây):** Thời gian để ngôi nhà lắc hết **1 nhịp qua rồi lại**.
+  * $T$ **nhỏ** (0.1–0.3 giây): nhà thấp, cứng, lắc nhanh và gắt.
+  * $T$ **lớn** (0.6–1.5 giây): nhà cao, mềm hơn, lắc chậm và rộng.
+* **Trục dọc — Gia tốc phổ $S(T)/g$:** Hiểu nôm na là **độ giật ngang** tính theo tỷ lệ trọng lượng nhà. Ví dụ $S_d = 0.08g$ nghĩa là lực xô ngang tương đương khoảng **8% sức nặng** của ngôi nhà.
+* **Ý nghĩa 2 đường và 1 chấm tròn cam:**
+  * **Đường nét đứt màu xám — Phổ đàn hồi $S_e(T)$:** Mức lực rất lớn nếu ngôi nhà **cứng giòn hoàn toàn**, không hề có độ dẻo để giảm chấn.
+  * **Đường liền màu xanh dương — Phổ thiết kế $S_d(T)$:** Mức lực **thực tế dùng để tính thép**, đã được giảm đi nhờ chia cho hệ số dẻo $q = {eq_x.q_factor:.2f}$ (cốt thép dẻo và các khớp khung giúp hấp thụ bớt năng lượng rung chấn).
+  * **Chấm tròn màu cam ($T_1 = {eq_x.T1_used_s:.3f}\\text{{ s}}$):** Chính là **vị trí ngôi nhà của bạn** trên biểu đồ.
+* **3 vùng trên biểu đồ cần nhìn nhanh:**
+  1. **Vùng 1 ($0 \to T_B = {eq_x.TB:.2f}\\text{{ s}}$):** Vùng nhà rất cứng (lực tăng nhanh theo chiều cao).
+  2. **Vùng 2 — Vùng tô màu ($T_B = {eq_x.TB:.2f}\\text{{ s}} \to T_C = {eq_x.TC:.2f}\\text{{ s}}$):** **Vùng đỉnh cộng hưởng mạnh nhất** — đa số nhà phố 2–6 tầng nằm ở vùng này, chịu gia tốc thiết kế lớn nhất.
+  3. **Vùng 3 ($T > T_C = {eq_x.TC:.2f}\\text{{ s}}$):** Đường cong đi xuống — nhà cao mềm hơn nên tránh bớt đỉnh cộng hưởng, lực giật giảm dần.
+
+---
+
+#### 2. Cách đọc Biểu đồ Phải — Phân bố Lực ngang & Lực cắt tầng *(“Tầng nào bị đẩy mạnh nhất & chân nhà gánh bao nhiêu?”)*
+Hãy tưởng tượng ngôi nhà như **một thân cây bị rung mạnh từ gốc**:
+* **Các thanh ngang màu xanh dương ($F_{{iX}}$) và màu tím ($F_{{iY}}$):** Lực xô ngang tác dụng **riêng vào từng mặt sàn tầng** (đơn vị kN; **chia cho 10 là ra tấn lực**, ví dụ $50\\text{{ kN}} \\approx 5\\text{{ tấn}}$).
+  * **Tại sao tầng càng lên cao thanh lực càng dài?** Giống như khi vẩy cây roi hoặc rung gốc cây, **ngọn cây (tầng mái/tầng trên) văng mạnh nhất** nên chịu lực quán tính lớn nhất dù khối lượng sàn tương đương các tầng dưới.
+  * Thanh xanh ($X$ — đẩy ngang mặt hông) và thanh tím ($Y$ — đẩy dọc mặt tiền) dài gần nhau nếu hai phương có chu kỳ sơ bộ tương đương.
+* **Đường gấp khúc màu cam có chấm tròn — Lực cắt tầng $V_{{iX}}$:** Là **tổng lực xô ngang cộng dồn từ mái xuống đến tầng đang xét**.
+  * Tầng trên cùng chỉ gánh riêng lực của nó.
+  * Càng xuống thấp, đường cam càng **phình to ra bên phải** vì cột tầng dưới phải gánh lực đẩy của tất cả các tầng phía trên cộng lại.
+  * Điểm lớn nhất ở dưới cùng chính là **Lực cắt đáy $F_b = {eq_x.base_shear_Fb_kN:,.1f}\\text{{ kN}}$** ($\approx {eq_x.base_shear_Fb_kN / 10.0:,.1f}\\text{{ tấn lực}}$) — toàn bộ lực ngang mà chân cột Tầng 1 và hệ móng phải giữ lại để nhà không trượt/lật.
+"""
+        )
+
+
+def render_seismic_plain_language_glossary(info: ProjectInfo, eq: Any, eq_x: Any, eq_y: Any) -> None:
+    """Hiển thị từ điển giải thích toàn bộ thông số Động đất bằng ngôn ngữ dễ hiểu cho người không chuyên."""
+    with st.expander(
+        "🧭 Giải thích TẤT CẢ thông số Động đất (dễ hiểu cho người không chuyên — tự khớp số liệu nhà bạn)",
+        expanded=False,
+    ):
+        st.markdown(
+            "Bảng dưới đây dịch toàn bộ ký hiệu kỹ thuật trong **TCVN 9386:2012** sang ngôn ngữ đời thường "
+            "để chủ nhà và kỹ sư đều nắm rõ **mỗi con số nghĩa là gì** và **khi thay đổi sẽ tác động ra sao**."
+        )
+
+        st.markdown("##### 1. Các thông số ĐẦU VÀO (bạn chọn / điều chỉnh)")
+        in_rows = [
+            {
+                "Thông số & Ký hiệu": "Gia tốc nền tham chiếu (a_gR)",
+                "Hiểu nôm na (đời thường)": "Độ rung mạnh hay yếu của khu vực xây nhà (tra theo quận/huyện trên bản đồ động đất VN). Đơn vị g (1g = gia tốc rơi tự do 9.81 m/s²).",
+                "Giá trị nhà bạn": f"{eq_x.agR_g:.4f} g ({eq_x.region_key})",
+                "Tăng/giảm ảnh hưởng gì?": "Số càng lớn → vùng động đất càng mạnh → lực đẩy ngang tăng tỷ lệ thuận.",
+            },
+            {
+                "Thông số & Ký hiệu": "Cấp tầm quan trọng (γ_I)",
+                "Hiểu nôm na (đời thường)": "Hệ số ưu tiên an toàn theo mức độ quan trọng của công trình. Nhà ở dân dụng bình thường lấy 1.00; trường học/bệnh viện/nơi đông người lấy 1.20–1.40.",
+                "Giá trị nhà bạn": f"{eq_x.gamma_I:.2f} (Cấp {eq.importance_class_eq})",
+                "Tăng/giảm ảnh hưởng gì?": "Tăng γ_I sẽ nhân thẳng vào độ rung thiết kế (a_g = γ_I × a_gR).",
+            },
+            {
+                "Thông số & Ký hiệu": "Loại nền đất (A → E) & S, T_B, T_C, T_D",
+                "Hiểu nôm na (đời thường)": "Độ cứng hay mềm của lớp đất dưới móng. Loại A là nền đá cứng nhất; Loại C là đất trung bình; Loại D/E là đất yếu, bùn sét mềm (như bát thạch rung mạnh hơn bàn đá).",
+                "Giá trị nhà bạn": f"Loại {eq_x.ground_type} (S={eq_x.S:.2f}, T_C={eq_x.TC:.2f}s)",
+                "Tăng/giảm ảnh hưởng gì?": "Đất càng yếu (C → D/E) → hệ số khuếch đại S tăng & vùng cộng hưởng T_C rộng ra → lực động đất tăng mạnh.",
+            },
+            {
+                "Thông số & Ký hiệu": "Cấp dẻo (DCL / DCM) & Hệ số ứng xử (q)",
+                "Hiểu nôm na (đời thường)": "Khả năng \"uốn dẻo mà không gãy đột ngột\" của khung bê tông cốt thép. DCL (q=1.5): cấu tạo bình thường, ít dẻo; DCM (q=3.0–3.9): bố trí cốt đai kỹ để khung dẻo hơn, chịu rung tốt hơn.",
+                "Giá trị nhà bạn": f"{eq_x.ductility_class} (q = {eq_x.q_factor:.2f})",
+                "Tăng/giảm ảnh hưởng gì?": "q càng lớn → lực động đất tính toán càng GIẢM (chia cho q), nhưng đổi lại Bước 4 đòi hỏi cốt đai dày và cột phải khỏe hơn dầm.",
+            },
+            {
+                "Thông số & Ký hiệu": "Hệ số tổ hợp hoạt tải (ψ₂) & Hệ số tầng (φ)",
+                "Hiểu nôm na (đời thường)": "Khi động đất bất ngờ xảy ra, không phải lúc nào toàn bộ đồ đạc/người đều chất kín 100% mọi tầng. Hai hệ số này nhân lại (ψ_Ei = φ × ψ₂) để lấy tỷ lệ hoạt tải thực tế đang có mặt trên sàn.",
+                "Giá trị nhà bạn": f"ψ₂ = {float(eq.psi_2):.2f}, φ = {float(getattr(eq, 'phi_eq', 0.8)):.2f}",
+                "Tăng/giảm ảnh hưởng gì?": "Tăng ψ₂ hoặc φ → khối lượng nhà tham gia rung nặng hơn → lực động đất tăng nhẹ.",
+            },
+            {
+                "Thông số & Ký hiệu": "Giới hạn lệch tầng (d_r·ν/h) & Hệ số ν",
+                "Hiểu nôm na (đời thường)": "Mức nghiêng tối đa cho phép giữa 2 tầng liên tiếp để tường gạch không bị nứt xé toạc khi rung chấn. Nhà phố xây tường gạch chọn 0.005·h (tầng cao 3.4m chỉ cho lệch tối đa 17 mm); ν = 0.50 là hệ số quy đổi về trận động đất hay gặp hơn.",
+                "Giá trị nhà bạn": f"{float(eq.drift_limit_ratio):.4f}·h (ν = {float(eq.drift_nu):.2f})",
+                "Tăng/giảm ảnh hưởng gì?": "Giảm giới hạn lệch tầng → yêu cầu khung cột phải cứng/to hơn khi kiểm tra ở Bước 3.",
+            },
+        ]
+        st.dataframe(pd.DataFrame(in_rows), width="stretch", hide_index=True)
+
+        st.markdown("##### 2. 4 ô chỉ số KẾT QUẢ chính (phía trên biểu đồ)")
+        kpi_rows = [
+            {
+                "Ô chỉ số (KPI)": "Gia tốc thiết kế a_g·S",
+                "Hiểu nôm na (đời thường)": "Độ rung thực tế tại mặt đất nơi đặt móng (đã tính cả vùng động đất, cấp nhà và độ khuếch đại của nền đất yếu). Dùng để phân loại động đất rất yếu / yếu / mạnh.",
+                "Giá trị nhà bạn": f"{eq_x.ag_g * eq_x.S:.4f} g",
+                "Ngưỡng dễ nhớ": "≤ 0.04g: rất yếu (không bắt buộc); 0.04–0.08g: yếu (dùng DCL); > 0.08g: trung bình/mạnh (dùng DCM).",
+            },
+            {
+                "Ô chỉ số (KPI)": "Chu kỳ sơ bộ T₁ & Gia tốc phổ S_d(T₁)",
+                "Hiểu nôm na (đời thường)": "T₁ là thời gian nhà lắc 1 nhịp qua–lại (giây). S_d(T₁) là mức gia tốc ngang cuối cùng tác dụng lên ngôi nhà sau khi đã tính nền đất và độ dẻo q.",
+                "Giá trị nhà bạn": f"T₁ = {eq_x.T1_used_s:.3f} s | S_d = {eq_x.Sd_T1_g:.4f} g",
+                "Ngưỡng dễ nhớ": "Nhà phố 3–5 tầng thường có T₁ ≈ 0.30–0.60 giây.",
+            },
+            {
+                "Ô chỉ số (KPI)": "Khối lượng hữu hiệu W / m",
+                "Hiểu nôm na (đời thường)": "Tổng sức nặng của cả ngôi nhà tham gia lắc khi động đất (100% tĩnh tải bê tông + tường + hoàn thiện + một phần hoạt tải). Nhà càng nặng thì quán tính xô ngang càng lớn.",
+                "Giá trị nhà bạn": f"{eq_x.total_weight_kN:,.1f} kN ({eq_x.total_mass_t:,.1f} tấn)",
+                "Ngưỡng dễ nhớ": "10 kN ≈ 1 tấn trọng lượng.",
+            },
+            {
+                "Ô chỉ số (KPI)": "Lực cắt đáy F_bX / F_bY (% W & λ)",
+                "Hiểu nôm na (đời thường)": "Tổng lực đẩy ngang của trận động đất dồn xuống chân cột Tầng 1. %W cho biết lực đẩy ngang bằng bao nhiêu phần trăm sức nặng ngôi nhà; λ (0.85 hoặc 1.0) là hệ số điều chỉnh hiệu ứng tầng nhà cao.",
+                "Giá trị nhà bạn": f"{eq_x.base_shear_Fb_kN:,.1f} kN ({eq_x.base_shear_ratio_pct:.2f}% W, λ={eq_x.lambda_factor:.2f})",
+                "Ngưỡng dễ nhớ": f"Tương đương khoảng {eq_x.base_shear_Fb_kN / 10.0:,.1f} tấn lực đẩy ngang vào chân nhà.",
+            },
+        ]
+        st.dataframe(pd.DataFrame(kpi_rows), width="stretch", hide_index=True)
+
+        st.markdown("##### 3. Các cột trong Bảng phân bố lực ngang từng tầng (phía dưới)")
+        tbl_rows = [
+            {"Cột trong bảng": "G_k (kN) & Q_k (kN)", "Ý nghĩa dễ hiểu": "Tổng tĩnh tải (bê tông, tường, lát nền) và tổng hoạt tải (người, đồ đạc) tiêu chuẩn gom về tầng đó."},
+            {"Cột trong bảng": "ψ_Ei", "Ý nghĩa dễ hiểu": "Tỷ lệ hoạt tải được cộng vào khối lượng động đất ở tầng đó (= φ × ψ₂; riêng tầng mái thường bằng 0 hoặc theo mái sử dụng)."},
+            {"Cột trong bảng": "W_i (kN) & m_i (tấn)", "Ý nghĩa dễ hiểu": "Trọng lượng (kN) và khối lượng (tấn) của tầng đó tham gia rung lắc khi động đất (W_i = G_k + ψ_Ei·Q_k)."},
+            {"Cột trong bảng": "F_iX / F_iY (kN)", "Ý nghĩa dễ hiểu": "Lực đẩy ngang đặt trực tiếp vào mặt sàn tầng đó theo phương X (hông nhà) và phương Y (mặt tiền)."},
+            {"Cột trong bảng": "V_iX (kN)", "Ý nghĩa dễ hiểu": "Lực cắt tích lũy trong cột tầng đó = tổng tất cả lực F_i từ mái cộng dồn xuống đến tầng đang xét."},
+            {"Cột trong bảng": "M_z,xoắn X/Y (kNm)", "Ý nghĩa dễ hiểu": "Mô-men vặn xoắn dự phòng khi nhà bị đặt đồ lệch tâm hoặc cầu thang/vách cứng nằm lệch một bên (TCVN quy định lệch tâm ngẫu nhiên 5% bề rộng nhà)."},
+        ]
+        st.dataframe(pd.DataFrame(tbl_rows), width="stretch", hide_index=True)
