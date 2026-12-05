@@ -118,6 +118,9 @@ class ProjectInfo:
     wind_side_exposure: str = "Độc lập (không che chắn)"
 
     wind_neighbor_height_m: float = 0.0
+    wind_neighbor_left_height_m: float = -1.0   # -1.0 = kế thừa wind_neighbor_height_m (tương thích ngược)
+    wind_neighbor_right_height_m: float = -1.0  # -1.0 = kế thừa wind_neighbor_height_m (tương thích ngược)
+    wind_neighbor_one_side: str = "left"        # "left" hoặc "right" khi chọn Liền kề 1 bên
 
     parapet_height_m: float = 1.0
 

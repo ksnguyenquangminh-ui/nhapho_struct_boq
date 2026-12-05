@@ -104,16 +104,24 @@ def _strip_story_suffix(beam_id: str) -> str:
 def apply_urban_wind_preset(info: ProjectInfo, preset_code: str) -> str:
     """Áp nhanh bối cảnh đô thị cho tải trọng gió phương X (nhà phố liền kề 2 bên / nhà góc / độc lập)."""
     code = str(preset_code).strip().lower()
+    h_def = round(max(3.5, info.total_height_m - 3.0), 1)
     if code == "terraced_2":
         info.wind_side_exposure = WIND_SIDE_EXPOSURE_OPTIONS[2]  # "Liền kề 2 bên"
-        info.wind_neighbor_height_m = round(max(3.5, info.total_height_m - 3.0), 1)
-        return f"Đã chuyển sang **Nhà phố liền kề 2 bên** (cao nhà bên = {info.wind_neighbor_height_m:.1f} m)."
+        info.wind_neighbor_height_m = h_def
+        info.wind_neighbor_left_height_m = h_def
+        info.wind_neighbor_right_height_m = h_def
+        return f"Đã chuyển sang **Nhà phố liền kề 2 bên** (nhà bên Trái = {h_def:.1f} m, nhà bên Phải = {h_def:.1f} m)."
     if code == "corner_1":
         info.wind_side_exposure = WIND_SIDE_EXPOSURE_OPTIONS[1]  # "Liền kề 1 bên"
-        info.wind_neighbor_height_m = round(max(3.5, info.total_height_m - 3.0), 1)
-        return f"Đã chuyển sang **Nhà góc — Liền kề 1 bên** (cao nhà bên = {info.wind_neighbor_height_m:.1f} m)."
+        info.wind_neighbor_height_m = h_def
+        info.wind_neighbor_one_side = "left"
+        info.wind_neighbor_left_height_m = h_def
+        info.wind_neighbor_right_height_m = 0.0
+        return f"Đã chuyển sang **Nhà góc — Liền kề 1 bên** (nhà bên Trái = {h_def:.1f} m, hông Phải thoáng)."
     info.wind_side_exposure = WIND_SIDE_EXPOSURE_OPTIONS[0]      # "Độc lập (không che chắn)"
     info.wind_neighbor_height_m = 0.0
+    info.wind_neighbor_left_height_m = 0.0
+    info.wind_neighbor_right_height_m = 0.0
     return "Đã chuyển sang **Nhà độc lập (chịu 100% gió hông & gió mặt tiền)**."
 
 

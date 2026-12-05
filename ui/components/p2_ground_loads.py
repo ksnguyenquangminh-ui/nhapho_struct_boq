@@ -866,6 +866,9 @@ def render_ground_walls_editor(
         st.caption(
             f"🤖 **Tổng tường Tầng 1 trên ĐK/GM:** Tường ≥200mm: **{len_200:.1f} m** • Tường 100–150mm: **{len_100:.1f} m**."
         )
+    from ui.components.p2_load_guides_and_wind_viz import render_wall_load_guide
+
+    render_wall_load_guide()
 
 
 def build_step2_payload(info: ProjectInfo, layers: List[SlabLayer]) -> Dict[str, Any]:
@@ -890,6 +893,9 @@ def build_step2_payload(info: ProjectInfo, layers: List[SlabLayer]) -> Dict[str,
         "wind_parapet_height_m": float(getattr(info, "parapet_height_m", 1.0) or 0.0),
         "wind_side_exposure": str(getattr(info, "wind_side_exposure", "")),
         "wind_neighbor_height_m": float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0),
+        "wind_neighbor_left_height_m": round(float(getattr(info, "wind_neighbor_left_height_m", -1.0)), 3),
+        "wind_neighbor_right_height_m": round(float(getattr(info, "wind_neighbor_right_height_m", -1.0)), 3),
+        "wind_neighbor_one_side": str(getattr(info, "wind_neighbor_one_side", "left") or "left"),
         "seismic": {
             "enabled": bool(getattr(getattr(info, "seismic", None), "enabled", False)),
             "region_key": str(getattr(getattr(info, "seismic", None), "region_key", "")),

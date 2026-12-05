@@ -714,61 +714,162 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
                 info.parapet_height_m = float(new_parapet)
                 _invalidate_load_caches()
 
+        from core.loads.wind_load import resolve_neighbor_heights_m
+
+        w_ctx_rev_key = f"p2_wind_ctx_rev_{ver}"
+        w_ctx_rev = int(st.session_state.get(w_ctx_rev_key, 0))
+
         st.caption("⚡ **Chọn nhanh bối cảnh đô thị (1-click đồng bộ Tải Gió phương X & chiều cao nhà bên):**")
         wp1, wp2, wp3 = st.columns(3)
         with wp1:
             if st.button("🏘️ Nhà phố liền kề 2 bên", width="stretch", key=f"p2_wind_pre_t2_{ver}"):
-                apply_urban_wind_preset(info, "terraced_2")
+                msg_p = apply_urban_wind_preset(info, "terraced_2")
+                st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
+                st.session_state[f"_p2_wind_pre_msg_{ver}"] = msg_p
                 _invalidate_load_caches()
                 st.rerun()
         with wp2:
             if st.button("🏙️ Nhà góc (1 mặt thoáng)", width="stretch", key=f"p2_wind_pre_c1_{ver}"):
-                apply_urban_wind_preset(info, "corner_1")
+                msg_p = apply_urban_wind_preset(info, "corner_1")
+                st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
+                st.session_state[f"_p2_wind_pre_msg_{ver}"] = msg_p
                 _invalidate_load_caches()
                 st.rerun()
         with wp3:
             if st.button("🏡 Nhà độc lập (100% gió)", width="stretch", key=f"p2_wind_pre_ind_{ver}"):
-                apply_urban_wind_preset(info, "independent")
+                msg_p = apply_urban_wind_preset(info, "independent")
+                st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
+                st.session_state[f"_p2_wind_pre_msg_{ver}"] = msg_p
                 _invalidate_load_caches()
                 st.rerun()
 
-        ws_a, ws_b = st.columns([1.4, 1.0])
+        _pre_msg = st.session_state.pop(f"_p2_wind_pre_msg_{ver}", None)
+        if _pre_msg:
+            st.success(f"✅ {_pre_msg}")
+
         cur_exp = getattr(info, "wind_side_exposure", WIND_SIDE_EXPOSURE_OPTIONS[0])
         if cur_exp not in WIND_SIDE_EXPOSURE_OPTIONS:
             cur_exp = WIND_SIDE_EXPOSURE_OPTIONS[0]
-        with ws_a:
-            new_exp = st.selectbox(
-                "✍️ Che chắn gió hông nhà phố (Phương X)",
-                WIND_SIDE_EXPOSURE_OPTIONS,
-                index=WIND_SIDE_EXPOSURE_OPTIONS.index(cur_exp),
-                key=f"p2_wind_side_exp_{ver}",
-                help="Áp dụng cho gió thổi vào mặt hông (Phương X); gió mặt tiền/hậu (Phương Y) luôn giữ 100%.",
-            )
-            if new_exp != cur_exp:
-                info.wind_side_exposure = new_exp
-                if new_exp != WIND_SIDE_EXPOSURE_OPTIONS[0] and float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0) <= 0.0:
-                    info.wind_neighbor_height_m = round(max(3.5, info.total_height_m - 3.0), 1)
+
+        new_exp = st.selectbox(
+            "✍️ Che chắn gió hông nhà phố (Phương X)",
+            WIND_SIDE_EXPOSURE_OPTIONS,
+            index=WIND_SIDE_EXPOSURE_OPTIONS.index(cur_exp),
+            key=f"p2_wind_side_exp_{ver}_{w_ctx_rev}",
+            help="Áp dụng cho gió thổi vào mặt hông (Phương X); gió mặt tiền/hậu (Phương Y) luôn giữ 100%.",
+        )
+        if new_exp != cur_exp:
+            info.wind_side_exposure = new_exp
+            h_def_n = round(max(3.5, info.total_height_m - 3.0), 1)
+            if new_exp == WIND_SIDE_EXPOSURE_OPTIONS[0]:
+                info.wind_neighbor_height_m = 0.0
+                info.wind_neighbor_left_height_m = 0.0
+                info.wind_neighbor_right_height_m = 0.0
+            elif new_exp == WIND_SIDE_EXPOSURE_OPTIONS[2]:
+                cur_l, cur_r = resolve_neighbor_heights_m(info)
+                info.wind_neighbor_left_height_m = cur_l if cur_l > 0.0 else h_def_n
+                info.wind_neighbor_right_height_m = cur_r if cur_r > 0.0 else h_def_n
+                info.wind_neighbor_height_m = round(0.5 * (info.wind_neighbor_left_height_m + info.wind_neighbor_right_height_m), 2)
+            else:
+                cur_h = max(float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0), h_def_n)
+                info.wind_neighbor_height_m = cur_h
+                one_s = str(getattr(info, "wind_neighbor_one_side", "left") or "left")
+                info.wind_neighbor_left_height_m = cur_h if one_s == "left" else 0.0
+                info.wind_neighbor_right_height_m = cur_h if one_s == "right" else 0.0
+            st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
+            _invalidate_load_caches()
+            st.rerun()
+
+        h_left_eff, h_right_eff = resolve_neighbor_heights_m(info)
+        if info.wind_side_exposure == WIND_SIDE_EXPOSURE_OPTIONS[2]:
+            nh_l_col, nh_r_col = st.columns(2, gap="small")
+            with nh_l_col:
+                new_hl = float(
+                    st.number_input(
+                        "✍️ Cao nhà kế bên TRÁI (m)",
+                        0.0,
+                        40.0,
+                        float(h_left_eff),
+                        0.5,
+                        key=f"p2_wind_nb_hl_{ver}_{w_ctx_rev}",
+                        help="Chiều cao nhà phố liền kề áp sát hông TRÁI (m) che chắn gió hông Phương X.",
+                    )
+                )
+            with nh_r_col:
+                new_hr = float(
+                    st.number_input(
+                        "✍️ Cao nhà kế bên PHẢI (m)",
+                        0.0,
+                        40.0,
+                        float(h_right_eff),
+                        0.5,
+                        key=f"p2_wind_nb_hr_{ver}_{w_ctx_rev}",
+                        help="Chiều cao nhà phố liền kề áp sát hông PHẢI (m) che chắn gió hông Phương X.",
+                    )
+                )
+            if abs(new_hl - h_left_eff) > 1e-4 or abs(new_hr - h_right_eff) > 1e-4:
+                info.wind_neighbor_left_height_m = round(new_hl, 2)
+                info.wind_neighbor_right_height_m = round(new_hr, 2)
+                info.wind_neighbor_height_m = round(0.5 * (new_hl + new_hr), 2)
                 _invalidate_load_caches()
                 st.rerun()
-        with ws_b:
-            is_indep = info.wind_side_exposure == WIND_SIDE_EXPOSURE_OPTIONS[0]
-            new_nb_h = st.number_input(
+        elif info.wind_side_exposure == WIND_SIDE_EXPOSURE_OPTIONS[1]:
+            ns_c1, ns_c2 = st.columns([1.05, 1.0], gap="small")
+            cur_side = str(getattr(info, "wind_neighbor_one_side", "left") or "left")
+            if cur_side not in ("left", "right"):
+                cur_side = "left"
+            with ns_c1:
+                new_side = st.selectbox(
+                    "✍️ Phía có nhà liền kề:",
+                    ["left", "right"],
+                    index=0 if cur_side == "left" else 1,
+                    format_func=lambda s: "Hông Trái có nhà (Phải thoáng)" if s == "left" else "Hông Phải có nhà (Trái thoáng)",
+                    key=f"p2_wind_nb_side_{ver}_{w_ctx_rev}",
+                    help="Chọn phía hông có nhà liền kề (phía còn lại là mặt hông thoáng đón gió 100%).",
+                )
+            with ns_c2:
+                cur_one_h = h_left_eff if cur_side == "left" else h_right_eff
+                new_one_h = float(
+                    st.number_input(
+                        "✍️ Cao nhà kế bên (m)",
+                        0.0,
+                        40.0,
+                        float(cur_one_h),
+                        0.5,
+                        key=f"p2_wind_nb_h1_{ver}_{w_ctx_rev}",
+                        help="Chiều cao nhà liền kề ở hông bị che chắn (m).",
+                    )
+                )
+            if new_side != cur_side or abs(new_one_h - cur_one_h) > 1e-4:
+                info.wind_neighbor_one_side = new_side
+                info.wind_neighbor_height_m = round(new_one_h, 2)
+                info.wind_neighbor_left_height_m = round(new_one_h, 2) if new_side == "left" else 0.0
+                info.wind_neighbor_right_height_m = round(new_one_h, 2) if new_side == "right" else 0.0
+                st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
+                _invalidate_load_caches()
+                st.rerun()
+        else:
+            st.number_input(
                 "✍️ Cao nhà kế bên (m)",
                 0.0,
                 40.0,
-                float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0),
+                0.0,
                 0.5,
-                disabled=is_indep,
-                key=f"p2_wind_nb_h_{ver}", help="Chiều cao trung bình nhà phố liền kề che chắn mặt hông (m) để xét mức độ giảm tải gió hông phương X sát thực tế đô thị."
+                disabled=True,
+                key=f"p2_wind_nb_h0_{ver}_{w_ctx_rev}",
+                help="Chế độ Độc lập không có nhà kế bên che chắn — công trình chịu 100% tải trọng gió cả 2 phương X & Y.",
             )
-            if not is_indep and abs(new_nb_h - float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0)) > 1e-4:
-                info.wind_neighbor_height_m = float(new_nb_h)
-                _invalidate_load_caches()
 
-        if info.wind_side_exposure != WIND_SIDE_EXPOSURE_OPTIONS[0] and float(getattr(info, "wind_neighbor_height_m", 0.0) or 0.0) > 0.0:
+        h_left_now, h_right_now = resolve_neighbor_heights_m(info)
+        if info.wind_side_exposure != WIND_SIDE_EXPOSURE_OPTIONS[0] and (h_left_now > 0.0 or h_right_now > 0.0):
+            if info.wind_side_exposure == WIND_SIDE_EXPOSURE_OPTIONS[2]:
+                nb_desc = f"nhà Trái {h_left_now:.1f} m / nhà Phải {h_right_now:.1f} m"
+            else:
+                nb_desc = f"nhà bên {'Trái' if h_left_now >= h_right_now else 'Phải'} {max(h_left_now, h_right_now):.1f} m"
             st.warning(
-                f"⚠️ **Lưu ý thẩm tra ({info.wind_side_exposure}, nhà bên cao {info.wind_neighbor_height_m:.1f} m):** "
-                "Phần chiều cao vượt trên nhà kế bên vẫn chịu 100% gió. Nếu hồ sơ thẩm tra yêu cầu dự phòng rủi ro nhà kế bên tháo dỡ/cải tạo, nên chọn lại **Độc lập**."
+                f"⚠️ **Lưu ý thẩm tra ({info.wind_side_exposure}, {nb_desc}):** "
+                "Phần chiều cao vượt trên nhà kế bên vẫn chịu 100% gió (hệ thống tự lấy bao bất lợi nhất giữa +X và -X). "
+                "Nếu hồ sơ yêu cầu dự phòng rủi ro nhà bên tháo dỡ, nên chọn lại **Độc lập**."
             )
 
         wind_dir = st.radio(
@@ -776,7 +877,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             ["Y", "X"],
             horizontal=True,
             format_func=lambda d: "Phương Y (Thổi vào mặt tiền)" if d == "Y" else "Phương X (Thổi vào hông nhà)",
-            key=f"p2_wind_dir_{ver}", help="Chọn xem bảng tính chi tiết áp lực gió TCVN 2737:2023 theo Phương Y (thổi vào mặt tiền) hoặc Phương X (thổi vào hông nhà)."
+            key=f"p2_wind_dir_{ver}", help="Chọn xem mô hình bối cảnh, mặt đứng phân bố lực gió và bảng tính chi tiết TCVN 2737:2023 theo Phương Y (mặt tiền) hoặc Phương X (hông nhà)."
         )
 
     wind_rows = calc_wind_loads_by_story(
@@ -808,6 +909,23 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
     render_wind_xy_comparison_and_overturning(info)
 
     if display_wind_entries:
+        from ui.components.p2_load_guides_and_wind_viz import plot_wind_context_and_distribution_diagram
+
+        render_zone_header(
+            f"Mô hình Bối cảnh Đô thị, Hướng gió Phương {wind_dir} & Phân bố lực gió từng tầng",
+            "auto",
+            "Trực quan hóa nhà chính, nhà kế bên Trái/Phải, chiều thổi gió và trị số lực gió tính toán Fd tại từng cao trình sàn",
+        )
+        dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+        fig_wind_ctx = plot_wind_context_and_distribution_diagram(
+            info,
+            display_wind_entries=display_wind_entries,
+            wind_dir=wind_dir,
+            dark_bg=dark_bg,
+            height=500,
+        )
+        st.plotly_chart(fig_wind_ctx, width="stretch", key=f"wind_ctx_diagram_{ver}_{wind_dir}", config=_PLOTLY_CFG)
+
         render_zone_header("Bảng phân bố tải trọng gió từng tầng", "auto")
         df_wind = pd.DataFrame(
             [
@@ -832,27 +950,6 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             ]
         )
         st.dataframe(df_wind, width="stretch", hide_index=True)
-
-        dark_bg = bool(st.session_state.get("plan_dark_bg", False))
-        fig = go.Figure(
-            go.Bar(
-                x=[r.force_d_kN for _, _, r in display_wind_entries],
-                y=[f"{short_lbl} (+{r.elevation_m}m)" for _, short_lbl, r in display_wind_entries],
-                orientation="h",
-                text=[f"{r.force_d_kN:.1f} kN" for _, _, r in display_wind_entries],
-                textposition="outside",
-                marker_color="#38BDF8" if dark_bg else "#1D4ED8",
-            )
-        )
-        apply_high_contrast_theme(
-            fig,
-            f"Phân bố lực gió tính toán theo tầng — Phương {wind_dir} (Tổng cắt đáy V = {sum(r.force_d_kN for _, _, r in display_wind_entries):.1f} kN)",
-            height=360,
-            dark_bg=dark_bg,
-            uirevision=f"wind-{wind_dir}-{int(dark_bg)}",
-        )
-        fig.update_xaxes(title="Lực gió tính toán Fd (kN)")
-        st.plotly_chart(fig, width="stretch", key=f"wind_bar_{ver}", config=_PLOTLY_CFG)
 
     with st.expander("📝 Thuyết minh tính toán Tải trọng sàn & Gió (TCVN 2737:2023)", expanded=False):
         st.markdown(build_load_calc_memo(info, layers, wind_rows, wind_dir))

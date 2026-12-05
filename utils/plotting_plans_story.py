@@ -630,15 +630,18 @@ def plot_story_framing_plan(
         if not bx_list:
             continue
         fill_rgba, line_hex, _ = beam_styles[btype]
+        eff_fill = "rgba(0,0,0,0)" if show_walls else fill_rgba
+        eff_lw = 1.05 if show_walls else 1.45
         fig.add_trace(
             go.Scatter(
                 x=bx_list, y=by_list, mode="lines", fill="toself",
-                fillcolor=fill_rgba, line=dict(color=line_hex, width=1.45),
-                name=btype, hovertext=bt_list, hoverinfo="text",
+                fillcolor=eff_fill, line=dict(color=line_hex, width=eff_lw, dash="dot" if show_walls else "solid"),
+                name=f"{btype} (khung rỗng)" if show_walls else btype,
+                hovertext=bt_list, hoverinfo="text",
             )
         )
 
-    # 5. Lớp TƯỜNG XÂY (nếu bật show_walls)
+    # 5. Lớp TƯỜNG XÂY SOLID ĐẶC theo đúng bề dày thực (phân biệt rõ đoạn CÓ tường vs Dầm không tường)
     x_idx_map = {lbl: idx for idx, lbl in enumerate(info.grid.x_labels)}
     y_idx_map = {lbl: idx for idx, lbl in enumerate(info.grid.y_labels)}
     w200_x, w200_y, w200_t = [], [], []
@@ -654,30 +657,41 @@ def plot_story_framing_plan(
             hl_wall_objs.append((w, xs_w, ys_w))
         if not show_walls or w.thickness_mm <= 0:
             continue
-        htxt = f"{w.span_name}: Tường {w.thickness_mm}mm (Cửa {int(w.opening_ratio * 100)}%)"
+        dx_w = float(xs_w[1]) - float(xs_w[0])
+        dy_w = float(ys_w[1]) - float(ys_w[0])
+        L_w = float(np.hypot(dx_w, dy_w))
+        if L_w <= 1e-4:
+            continue
+        half_wt = max(0.085, (float(w.thickness_mm) / 1000.0) * 0.65)
+        nx_w, ny_w = -dy_w / L_w, dx_w / L_w
+        px_w = [xs_w[0] + nx_w * half_wt, xs_w[1] + nx_w * half_wt, xs_w[1] - nx_w * half_wt, xs_w[0] - nx_w * half_wt, xs_w[0] + nx_w * half_wt]
+        py_w = [ys_w[0] + ny_w * half_wt, ys_w[1] + ny_w * half_wt, ys_w[1] - ny_w * half_wt, ys_w[0] - ny_w * half_wt, ys_w[0] + ny_w * half_wt]
+        htxt = f"<b>{w.span_name}</b>: Tường SOLID {w.thickness_mm}mm (Cửa {int(w.opening_ratio * 100)}%)"
         if w.thickness_mm >= 200:
-            w200_x.extend(xs_w + [None])
-            w200_y.extend(ys_w + [None])
-            w200_t.extend([htxt, htxt, ""])
+            w200_x.extend(px_w + [None])
+            w200_y.extend(py_w + [None])
+            w200_t.extend([htxt] * 5 + [""])
         else:
-            w100_x.extend(xs_w + [None])
-            w100_y.extend(ys_w + [None])
-            w100_t.extend([htxt, htxt, ""])
+            w100_x.extend(px_w + [None])
+            w100_y.extend(py_w + [None])
+            w100_t.extend([htxt] * 5 + [""])
 
     if w200_x:
         fig.add_trace(
             go.Scatter(
-                x=w200_x, y=w200_y, mode="lines",
-                line=dict(color=wall_200_c, width=3.2, dash="longdash"),
-                name="Tường 200mm", hovertext=w200_t, hoverinfo="text",
+                x=w200_x, y=w200_y, mode="lines", fill="toself",
+                fillcolor="rgba(239, 68, 68, 0.88)" if dark_bg else "rgba(185, 28, 28, 0.88)",
+                line=dict(color="#FCA5A5" if dark_bg else "#7F1D1D", width=1.4),
+                name="🧱 Tường ≥200mm (Solid)", hovertext=w200_t, hoverinfo="text",
             )
         )
     if w100_x:
         fig.add_trace(
             go.Scatter(
-                x=w100_x, y=w100_y, mode="lines",
-                line=dict(color=wall_100_c, width=2.2, dash="longdash"),
-                name="Tường 100mm", hovertext=w100_t, hoverinfo="text",
+                x=w100_x, y=w100_y, mode="lines", fill="toself",
+                fillcolor="rgba(14, 165, 233, 0.86)" if dark_bg else "rgba(2, 132, 199, 0.86)",
+                line=dict(color="#BAE6FD" if dark_bg else "#075985", width=1.2),
+                name="🧱 Tường 100–150mm (Solid)", hovertext=w100_t, hoverinfo="text",
             )
         )
     if show_walls:

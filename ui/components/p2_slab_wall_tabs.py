@@ -109,6 +109,10 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             "TCVN 2737:2023" if info.use_live_load_reduction else "Thiên về an toàn",
         )
 
+        from ui.components.p2_load_guides_and_wind_viz import render_slab_load_guide_and_live_table
+
+        render_slab_load_guide_and_live_table(info, layers)
+
         # KHỐI 1: CẤU TẠO LỚP HOÀN THIỆN & THƯ VIỆN PRESET (HỢP NHẤT TRONG 1 BẢNG CHỈNH DUY NHẤT)
         with st.expander("🧱 1. Cấu tạo lớp hoàn thiện & Thư viện Preset (Mặc định + WC, Ban công, Mái...)", expanded=True):
             cfg_l, cfg_r = st.columns([1.05, 1.55])
@@ -480,6 +484,9 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             "mixed",
             "Thêm 1-click theo mẫu phổ biến hoặc sửa trực tiếp gk, qk, γf và tick xóa từng dòng trong bảng",
         )
+        from ui.components.p2_load_guides_and_wind_viz import render_special_load_guide
+
+        render_special_load_guide()
         render_special_loads_pro_manager(info, ver, on_change=_invalidate_load_caches)
 
         bay_opts: List[str] = [
@@ -815,3 +822,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
             f"🤖 **Dầm–Sàn {get_story_slab_level_name(info.stories, sel_s_idx)}:** Tường trên dầm 200mm: **{len_200:.1f} m** | 100mm: **{len_100:.1f} m**\n\n"
             f"Tường ngăn trên sàn: **{len(story.slab_partition_walls)} đoạn** (tổng **{pw_tot['total_gd_kN']:.1f} kN** tt)"
         )
+
+    from ui.components.p2_load_guides_and_wind_viz import render_wall_load_guide
+
+    render_wall_load_guide()
