@@ -1,43 +1,26 @@
 """Các sub-tab nhập liệu & bảng vẽ phần thân Bước 1 (Dầm, Sàn, Cột, Cầu thang & Thang máy)."""
 
-import copy
-import hashlib
-import json
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict
 import pandas as pd
 import streamlit as st
-from ui.components.model_3d_viewer import render_building_3d_inline
-from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
-from core.design.preliminary_sizing import (
-    DetailedPreliminaryElement,
-    apply_detailed_preliminary_to_project,
-)
+from core.design.preliminary_sizing import DetailedPreliminaryElement
 from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
 from models.project_model import (
-    get_story_slab_level_name,
     BAY_MODES,
     BEAM_TYPES,
     STAIR_ANCHORS,
-    ProjectInfo,
     StoryBeam,
-    generate_default_bay_modes,
-    generate_default_story_beams,
-    generate_default_walls,
-    make_column_axis_id,
     make_slab_panel_id,
 )
-from ui.ui_helpers import (
-    compute_prelim_sync_state,
-    evaluate_size_status,
-    render_apply_sync_banner,
-    render_lazy_tab_bar,
-    render_zone_header,
+from ui.ui_helpers import evaluate_size_status
+from ui.components.p1_prelim_helpers import (
+    _build_str_options,
+    _invalidate_prelim_cache,
+    _match_bay_prelim_el,
+    _match_beam_prelim_el,
+    _match_cant_prelim_el,
+    _parse_int_opt,
 )
-from utils.calc_notes import build_preliminary_glossary_memo
-from utils.plotting import plot_story_framing_plan
-from ui.components.p1_geotech_foundation import _render_foundation_workspace
-from ui.components.p1_guides_materials import _render_k_factor_guide_body, _render_materials_section
-from ui.components.p1_prelim_helpers import _build_str_options, _el_matches_story, _get_cached_prelim_report, _invalidate_prelim_cache, _match_bay_prelim_el, _match_beam_prelim_el, _match_cant_prelim_el, _match_col_prelim_el, _parse_int_opt, _render_prelim_category_tab
 
 _fragment = getattr(st, "fragment", lambda fn: fn)
 _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}

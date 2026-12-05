@@ -7,9 +7,14 @@ và sinh payload Dirty Check cho Bước 2 (2. Tải Trọng).
 
 from __future__ import annotations
 
-import copy
 import inspect
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+)
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -17,7 +22,6 @@ import streamlit as st
 
 from config.load_standards import LIVE_LOAD_PRESETS
 from core.loads.dead_live_load import (
-    WALL_MATERIAL_LABELS,
     SlabLayer,
     calc_slab_loads,
     calc_wall_line_load,
@@ -656,25 +660,18 @@ def _plot_ground_walls_plan_2d(
         )
         fig.add_annotation(x=-0.72, y=y, text=f"<b>{yl}</b>", showarrow=False, font=dict(color=fg, size=11))
 
-    # Vẽ từng đoạn ĐK/GM và tường xây tương ứng
+    # Vẽ từng đoạn ĐK/GM (viền đứt mảnh nếu không tường) & Tường Tầng 1 dạng SOLID ĐẶC theo bề dày thực
+    import math as _m_gw
+
     for seg in segs:
         sk = seg["seg_key"]
         wc = w_cfgs.get(sk, {})
         th = int(wc.get("thickness_mm", 0) or 0)
         is_hl = sk in hl_keys
-        x1, y1, x2, y2 = seg["x1_m"], seg["y1_m"], seg["x2_m"], seg["y2_m"]
+        x1, y1, x2, y2 = float(seg["x1_m"]), float(seg["y1_m"]), float(seg["x2_m"]), float(seg["y2_m"])
         xm, ym = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
-
-        if is_hl:
-            col_c, lw = "#F43F5E", 7.5
-        elif th >= 200:
-            col_c, lw = "#F97316", 5.5
-        elif th >= 100:
-            col_c, lw = "#38BDF8", 4.0
-        elif th > 0:
-            col_c, lw = "#A855F7", 3.5
-        else:
-            col_c, lw = beam_c, 2.0
+        dx_s, dy_s = x2 - x1, y2 - y1
+        L_s = _m_gw.hypot(dx_s, dy_s)
 
         eff_h = float(wc.get("custom_height_m", 0.0) or 0.0) or _default_t1_wall_height_m(info, seg)
         wl = (
@@ -688,16 +685,39 @@ def _plot_ground_walls_plan_2d(
         hov = (
             f"<b>{seg['beam_name']} ({seg['kind']})</b><br>"
             f"Nhịp: {seg['node_start']}–{seg['node_end']} (L={seg['length_m']:.2f}m)<br>"
-            f"Tường T1: {th} mm | H={eff_h:.2f}m | gd={wl['gd_kN_m']:.2f} kN/m"
+            f"Tường T1 SOLID: {th} mm | H={eff_h:.2f}m | gd={wl['gd_kN_m']:.2f} kN/m"
         )
-        fig.add_trace(
-            go.Scatter(
-                x=[x1, x2], y=[y1, y2], mode="lines",
-                line=dict(color=col_c, width=lw),
-                hovertemplate=hov + "<extra></extra>",
-                showlegend=False,
+        if th > 0 and L_s > 1e-4:
+            half_wt = max(0.085, (float(th) / 1000.0) * 0.65)
+            nx_s, ny_s = -dy_s / L_s, dx_s / L_s
+            px_s = [x1 + nx_s * half_wt, x2 + nx_s * half_wt, x2 - nx_s * half_wt, x1 - nx_s * half_wt, x1 + nx_s * half_wt]
+            py_s = [y1 + ny_s * half_wt, y2 + ny_s * half_wt, y2 - ny_s * half_wt, y1 - ny_s * half_wt, y1 + ny_s * half_wt]
+            if is_hl:
+                fill_c = "rgba(244, 63, 94, 0.94)"
+                line_c, lw = "#FFE4E6", 2.2
+            elif th >= 200:
+                fill_c = "rgba(239, 68, 68, 0.88)" if dark_bg else "rgba(185, 28, 28, 0.88)"
+                line_c, lw = ("#FCA5A5" if dark_bg else "#7F1D1D"), 1.4
+            else:
+                fill_c = "rgba(14, 165, 233, 0.86)" if dark_bg else "rgba(2, 132, 199, 0.86)"
+                line_c, lw = ("#BAE6FD" if dark_bg else "#075985"), 1.2
+            fig.add_trace(
+                go.Scatter(
+                    x=px_s, y=py_s, mode="lines", fill="toself",
+                    fillcolor=fill_c, line=dict(color=line_c, width=lw),
+                    hovertemplate=hov + "<extra></extra>",
+                    showlegend=False,
+                )
             )
-        )
+        else:
+            fig.add_trace(
+                go.Scatter(
+                    x=[x1, x2], y=[y1, y2], mode="lines",
+                    line=dict(color="#F43F5E" if is_hl else beam_c, width=3.0 if is_hl else 1.5, dash="dot"),
+                    hovertemplate=hov + "<extra></extra>",
+                    showlegend=False,
+                )
+            )
         if th > 0:
             lbl = f"T{th} ({wl['gd_kN_m']:.1f})"
             fig.add_annotation(

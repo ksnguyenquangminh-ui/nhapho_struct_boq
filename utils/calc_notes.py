@@ -11,15 +11,6 @@ from config.load_standards import (
 )
 from config.materials import calc_alpha_R, calc_xi_R, get_concrete, get_rebar
 from core.analysis.beam_analysis import FrameAnalysisBundle
-from core.analysis.verification import (
-    pick_wind_audit_combo,
-    run_solver_benchmarks,
-    verify_beam_statics,
-    verify_global_equilibrium_all_combos,
-    verify_joint_equilibrium,
-    verify_story_axial_equilibrium,
-    verify_story_shear_equilibrium,
-)
 from core.loads.dead_live_load import SlabLayer, calc_slab_loads
 from core.loads.wind_load import StoryWindLoad
 from models.project_model import ProjectInfo
@@ -126,11 +117,24 @@ def build_load_calc_memo(
         else "Đang **TẮT** giảm hoạt tải ($\\psi_n = 1.0$, thiên về an toàn)."
     )
 
+    from core.loads.wind_load import resolve_neighbor_heights_m
+
     sample_wind_line = ""
+    shield_wind_line = ""
+    _side_exp_m = str(getattr(info, "wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)")
+    _hl_m, _hr_m = resolve_neighbor_heights_m(info)
+    if wind_dir.upper() == "X" and _side_exp_m != "Độc lập (không che chắn)" and (_hl_m > 0.0 or _hr_m > 0.0):
+        shield_wind_line = (
+            f"   - *Bối cảnh che chắn gió hông (Phương X):* **{_side_exp_m}** "
+            f"(nhà kế bên Trái $H_{{\\text{{trái}}}} = {_hl_m:.1f}\\text{{ m}}$, nhà kế bên Phải $H_{{\\text{{phải}}}} = {_hr_m:.1f}\\text{{ m}}$; "
+            "tự động lấy bao bất lợi nhất giữa chiều gió $+X$ và $-X$, phần vượt trên nhà bên vẫn chịu 100% gió)."
+        )
     if wind_rows:
         rw = wind_rows[-1]
-        c_tot = round(rw.c_windward + abs(rw.c_leeward), 2)
-        b_face = info.grid.total_width_m if wind_dir.upper() == "Y" else info.grid.total_length_m
+        b_face = float(
+            getattr(rw, "effective_width_b_m", 0.0)
+            or (info.grid.total_width_m if wind_dir.upper() == "Y" else info.grid.total_length_m)
+        )
         wk_tot = round(float(rw.wk_windward_kN_m2) + float(rw.wk_leeward_kN_m2), 4)
         k_h_val = float(getattr(rw, "k_h", 0.0) or rw.k_ze)
         sample_wind_line = (
@@ -161,6 +165,7 @@ def build_load_calc_memo(
         f"\\Rightarrow W_{{3s,10}} = {w3s_10:.4f}\\text{{ kN/m}}^2$), dạng địa hình **{info.terrain_category}**, "
         f"$G_f = {gf_cfg:.2f}$, chiều cao tường chắn mái $h_{{\\text{{mái}}}} = {parapet_cfg:.2f}\\text{{ m}}$, "
         f"$\\gamma_f = {WIND_GAMMA_F}$, $\\gamma_n = {gamma_n}$.",
+        *([shield_wind_line] if shield_wind_line else []),
         *([sample_wind_line] if sample_wind_line else []),
         f"   - **Tổng lực cắt đáy do gió phương {wind_dir}:** $V_k = {total_v_k:.1f}\\text{{ kN}}$; $V_d = {total_v_d:.1f}\\text{{ kN}}$.",
         "**Giải thích ký hiệu & ý nghĩa thông số:**",

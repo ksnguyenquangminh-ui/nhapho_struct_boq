@@ -775,6 +775,17 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
         ),
         wind_side_exposure=str(data.get("wind_side_exposure", "Độc lập (không che chắn)") or "Độc lập (không che chắn)"),
         wind_neighbor_height_m=max(0.0, float(data.get("wind_neighbor_height_m", 0.0) or 0.0)),
+        wind_neighbor_left_height_m=(
+            float(data["wind_neighbor_left_height_m"])
+            if data.get("wind_neighbor_left_height_m") is not None
+            else -1.0
+        ),
+        wind_neighbor_right_height_m=(
+            float(data["wind_neighbor_right_height_m"])
+            if data.get("wind_neighbor_right_height_m") is not None
+            else -1.0
+        ),
+        wind_neighbor_one_side=str(data.get("wind_neighbor_one_side", "left") or "left"),
         parapet_height_m=float(data.get("parapet_height_m", 1.0)),
         balcony_railing_kN_m=float(data.get("balcony_railing_kN_m", 0.0)),
         use_live_load_reduction=bool(data.get("use_live_load_reduction", False)),

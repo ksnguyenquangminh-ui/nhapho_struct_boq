@@ -10,7 +10,12 @@ Bản vẽ 2D chuẩn AutoCAD cho Tab 6 — Sơ bộ toàn nhà:
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import (
+    Dict,
+    List,
+    Optional,
+    Tuple,
+)
 import plotly.graph_objects as go
 
 from core.geometry.layout_resolver import (
@@ -34,7 +39,6 @@ from utils.layered_plan_primitives import (
     CAD_AXIS_BUBBLE_LINE,
     CAD_BEAM_FILL,
     CAD_BEAM_LINE,
-    CAD_BG,
     CAD_COL_FILL,
     CAD_COL_LINE,
     CAD_DIM,
@@ -44,14 +48,12 @@ from utils.layered_plan_primitives import (
     CAD_PILE_LINE,
     CAD_PLINTH_FILL,
     CAD_PLINTH_LINE,
-    CAD_SLAB_FILL,
     CAD_SLAB_LINE,
     CAD_TIE_FILL,
     CAD_TIE_LINE,
     _add_batched_polys,
     _add_cad_grid_and_dims,
     _add_hover_hit_points,
-    _add_rect,
     _apply_cad_layout,
     _beam_cad_style,
     _cum_coords,
@@ -122,12 +124,21 @@ def plot_overview_plan_cad_2d(
     # 2. Mặt bằng Tầng 1 (Cốt ±0.000: Sàn Tầng 1 + Đà kiềng + Cột Tầng 1 lệch biên)
     if floor_key == "ground":
         from ui.components.p1_ground_slab import get_or_sync_ground_slab
+        from ui.components.p1_overview_helpers import (
+            is_column_story_drawn,
+            is_foundation_prelim_suggested,
+            is_slab_story_drawn,
+        )
+
+        _g_slab_ok = (not only_drawn) or is_slab_story_drawn(info, -1)
+        _g_dk_ok = (not only_drawn) or is_foundation_prelim_suggested(info)
+        _g_col_ok = (not only_drawn) or is_column_story_drawn(info, 0)
 
         gcfg = get_or_sync_ground_slab(info)
         s_px: List[Optional[float]] = []
         s_py: List[Optional[float]] = []
         m_c = 0
-        for ix in range(len(grid.x_spans_m)):
+        for ix in (range(len(grid.x_spans_m)) if _g_slab_ok else []):
             for iy in range(len(grid.y_spans_m)):
                 kb = f"{ix}-{iy}"
                 md = str(gcfg["bay_modes"].get(kb, "Sàn chính"))
@@ -151,7 +162,8 @@ def plot_overview_plan_cad_2d(
         resolved = resolve_substructure_beams(get_or_sync_substructure_config(info), neck_column_height_m=neck_h, level1_z_m=0.0)
         dk_px: List[Optional[float]] = []
         dk_py: List[Optional[float]] = []
-        for seg in list(resolved.active_plinth_beams) + (list(resolved.active_tie_beams) if resolved.same_elevation else []):
+        _dk_segs_g = (list(resolved.active_plinth_beams) + (list(resolved.active_tie_beams) if resolved.same_elevation else [])) if _g_dk_ok else []
+        for seg in _dk_segs_g:
             dx_o = float(getattr(seg, "dx_off_m", 0.0) or 0.0)
             dy_o = float(getattr(seg, "dy_off_m", 0.0) or 0.0)
             x1, y1 = float(seg.x1_m) + dx_o, float(seg.y1_m) + dy_o
@@ -172,7 +184,7 @@ def plot_overview_plan_cad_2d(
         t1_s = info.stories[0] if info.stories else None
         col_px: List[Optional[float]] = []
         col_py: List[Optional[float]] = []
-        for xl in grid.x_labels:
+        for xl in (grid.x_labels if _g_col_ok else []):
             for yl in grid.y_labels:
                 ax = make_column_axis_id(xl, yl)
                 if not info.is_column_active(ax, story_index=0):
@@ -191,10 +203,6 @@ def plot_overview_plan_cad_2d(
                     showarrow=False,
                     font=dict(size=8.8, color="#D0EBFF", family="Consolas, monospace"),
                 )
-        from ui.components.p1_overview_helpers import is_column_story_drawn
-
-        if only_drawn and not is_column_story_drawn(info, 0):
-            col_px, col_py = [], []
         _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
         return _apply_print_theme_if_light(_apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height), dark_bg=dark_bg)
@@ -262,8 +270,60 @@ def plot_overview_plan_cad_2d(
             text=f"<b>BC-Sau</b> ({rc:.2f}m, h={story.rear_cantilever_h_mm})",
             showarrow=False, font=dict(size=9.0, color="#A5D8FF", family="Consolas, monospace"),
         )
+    lc = float(getattr(story, "left_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
+    if lc > 0.01:
+        bc_px.extend([xs[0] - lc, xs[0], xs[0], xs[0] - lc, xs[0] - lc, None])
+        bc_py.extend([ys[0], ys[0], ys[-1], ys[-1], ys[0], None])
+        fig.add_annotation(
+            x=xs[0] - 0.5 * lc, y=0.5 * (ys[0] + ys[-1]),
+            text=f"<b>BC-Trái</b><br>{lc:.2f}m",
+            showarrow=False, textangle=-90, font=dict(size=8.6, color="#A5D8FF", family="Consolas, monospace"),
+        )
+    rrc = float(getattr(story, "right_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
+    if rrc > 0.01:
+        bc_px.extend([xs[-1], xs[-1] + rrc, xs[-1] + rrc, xs[-1], xs[-1], None])
+        bc_py.extend([ys[0], ys[0], ys[-1], ys[-1], ys[0], None])
+        fig.add_annotation(
+            x=xs[-1] + 0.5 * rrc, y=0.5 * (ys[0] + ys[-1]),
+            text=f"<b>BC-Phải</b><br>{rrc:.2f}m",
+            showarrow=False, textangle=-90, font=dict(size=8.6, color="#A5D8FF", family="Consolas, monospace"),
+        )
+    if lc > 0.01 or rrc > 0.01 or fc > 0.01 or rc > 0.01:
+        bounds = (
+            min(bounds[0], xs[0] - lc - 0.5),
+            max(bounds[1], xs[-1] + rrc + 0.5),
+            min(bounds[2], ys[0] - fc - 0.5),
+            max(bounds[3], ys[-1] + rc + 0.5),
+        )
     _add_batched_polys(fig, s_px, s_py, CAD_SLAB_LINE, "rgba(56, 217, 169, 0.07)", 1.0, layer_tag="slab")
     _add_batched_polys(fig, bc_px, bc_py, "#74C0FC", "rgba(116, 192, 252, 0.14)", 1.4, dash="dash", layer_tag="balcony")
+
+    # 3a2. Lỗ mở giếng trời bán phần (story.slab_openings)
+    if _draw_slabs_here:
+        op_px, op_py = [], []
+        for _op in getattr(story, "slab_openings", None) or []:
+            _ox0 = float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0))
+            _oy0 = float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0))
+            _ox1 = float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0))
+            _oy1 = float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0))
+            if _ox1 > _ox0 + 0.05 and _oy1 > _oy0 + 0.05:
+                op_px.extend([_ox0, _ox1, _ox1, _ox0, _ox0, None, _ox0, _ox1, None, _ox0, _ox1, None])
+                op_py.extend([_oy0, _oy0, _oy1, _oy1, _oy0, None, _oy0, _oy1, None, _oy1, _oy0, None])
+                _olbl = str((_op.get("label", "GIẾNG TRỜI") if isinstance(_op, dict) else getattr(_op, "label", "GIẾNG TRỜI")) or "GIẾNG TRỜI")
+                fig.add_annotation(
+                    x=0.5 * (_ox0 + _ox1), y=0.5 * (_oy0 + _oy1),
+                    text=f"<b>{_olbl}</b>",
+                    showarrow=False, font=dict(size=8.5, color="#FDE047", family="Consolas, monospace"),
+                    bgcolor="rgba(11,15,20,0.82)",
+                )
+        if op_px:
+            fig.add_trace(
+                go.Scatter(
+                    x=op_px, y=op_py, mode="lines",
+                    line=dict(color="#FDE047", width=1.4, dash="dash"),
+                    hoverinfo="skip", showlegend=False,
+                )
+            )
 
     # 3b. Dầm đúng tọa độ lệch biên SSOT
     beam_groups: Dict[Tuple[str, str, float], Tuple[List[Optional[float]], List[Optional[float]]]] = {}
@@ -419,8 +479,12 @@ def plot_overview_elevation_cad_2d(
     z_bot_fnd_ref = z_top_fnd - f_hm_def
     z_lowest = z_bot_fnd_ref - (1.45 if is_pile else 0.45)
 
-    max_fc = max((float(s.front_cantilever_m) for s in info.stories), default=0.0) if cut_dir == "Y" else 0.0
-    max_rc = max((float(s.rear_cantilever_m) for s in info.stories), default=0.0) if cut_dir == "Y" else 0.0
+    if cut_dir == "Y":
+        max_fc = max((float(s.front_cantilever_m) for s in info.stories), default=0.0)
+        max_rc = max((float(s.rear_cantilever_m) for s in info.stories), default=0.0)
+    else:
+        max_fc = max((float(getattr(s, "left_cantilever_m", 0.0) or 0.0) for s in info.stories), default=0.0)
+        max_rc = max((float(getattr(s, "right_cantilever_m", 0.0) or 0.0) for s in info.stories), default=0.0)
 
     fig = go.Figure()
 
@@ -460,8 +524,10 @@ def plot_overview_elevation_cad_2d(
     fig.add_trace(go.Scatter(x=[x_l_ext, x_r_ext], y=[0.0, 0.0], mode="lines", line=dict(color="rgba(255,169,77,0.55)", width=1.2, dash="longdash"), hoverinfo="skip", showlegend=False))
 
     from ui.components.p1_overview_helpers import (
+        is_beam_story_drawn,
         is_column_story_drawn,
         is_foundation_prelim_suggested,
+        is_slab_story_drawn,
     )
 
     _fnd_el_ok = (not only_drawn) or is_foundation_prelim_suggested(info)
@@ -524,9 +590,9 @@ def plot_overview_elevation_cad_2d(
     _add_batched_polys(fig, nk_px, nk_py, "#FB7185", "rgba(251,113,133,0.35)", 1.6, layer_tag="neck")
     _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.6, layer_tag="column")
 
-    # 4. Giằng móng & Đà kiềng trên trục cắt
+    # 4. Giằng móng & Đà kiềng trên trục cắt (tôn trọng only_drawn)
     gm_px, gm_py, dk_px, dk_py = [], [], [], []
-    for tb in resolved_sub.active_tie_beams:
+    for tb in (resolved_sub.active_tie_beams if _fnd_el_ok else []):
         if tb.axis_dir != cut_dir or str(tb.axis_line) != str(ax_lbl):
             continue
         s1 = float(tb.x1_m if cut_dir == "X" else tb.y1_m)
@@ -534,7 +600,7 @@ def plot_overview_elevation_cad_2d(
         hm = float(tb.h_mm) / 1000.0
         gm_px.extend([min(s1, s2), max(s1, s2), max(s1, s2), min(s1, s2), min(s1, s2), None])
         gm_py.extend([z_top_fnd - hm, z_top_fnd - hm, z_top_fnd, z_top_fnd, z_top_fnd - hm, None])
-    for pb in resolved_sub.active_plinth_beams:
+    for pb in (resolved_sub.active_plinth_beams if _fnd_el_ok else []):
         if pb.axis_dir != cut_dir or str(pb.axis_line) != str(ax_lbl):
             continue
         s1 = float(pb.x1_m if cut_dir == "X" else pb.y1_m)
@@ -545,11 +611,13 @@ def plot_overview_elevation_cad_2d(
     _add_batched_polys(fig, gm_px, gm_py, CAD_TIE_LINE, CAD_TIE_FILL, 1.8, layer_tag="tie_beam")
     _add_batched_polys(fig, dk_px, dk_py, CAD_PLINTH_LINE, CAD_PLINTH_FILL, 1.8, dash="dash", layer_tag="plinth_beam")
 
-    # 5. Dầm sàn & Ban công từng tầng nằm trên trục cắt
+    # 5. Dầm sàn & Ban công từng tầng nằm trên trục cắt (tôn trọng only_drawn + đủ 4 phía)
     bm_px, bm_py, bc_px, bc_py = [], [], [], []
     for s_idx, st_cfg in enumerate(info.stories):
         z_top = z_levels[s_idx + 1]
-        for bm in st_cfg.beams:
+        _el_bm_ok = (not only_drawn) or is_beam_story_drawn(info, s_idx)
+        _el_sl_ok = (not only_drawn) or is_slab_story_drawn(info, s_idx)
+        for bm in (st_cfg.beams if _el_bm_ok else []):
             if not bm.active or bm.is_secondary:
                 continue
             is_h = abs(bm.y2_m - bm.y1_m) <= abs(bm.x2_m - bm.x1_m)
@@ -566,17 +634,29 @@ def plot_overview_elevation_cad_2d(
             hit_x.append(0.5 * (s1 + s2))
             hit_y.append(z_top - 0.5 * bh)
             hit_t.append(f"<b>{bm.label}</b> ({bm.b_mm}×{bm.h_mm} mm)<br>{get_story_slab_level_name(info.stories, s_idx)} (+{z_top:.2f}m)")
-        if cut_dir == "Y":
-            if float(st_cfg.front_cantilever_m) > 0.01:
-                fc_s = float(st_cfg.front_cantilever_m)
-                hs_c = max(0.10, float(st_cfg.front_cantilever_h_mm) / 1000.0)
-                bc_px.extend([s_min - fc_s, s_min, s_min, s_min - fc_s, s_min - fc_s, None])
-                bc_py.extend([z_top - hs_c, z_top - hs_c, z_top, z_top, z_top - hs_c, None])
-            if float(st_cfg.rear_cantilever_m) > 0.01:
-                rc_s = float(st_cfg.rear_cantilever_m)
-                hs_c = max(0.10, float(st_cfg.rear_cantilever_h_mm) / 1000.0)
-                bc_px.extend([s_max, s_max + rc_s, s_max + rc_s, s_max, s_max, None])
-                bc_py.extend([z_top - hs_c, z_top - hs_c, z_top, z_top, z_top - hs_c, None])
+        if _el_sl_ok:
+            if cut_dir == "Y":
+                if float(st_cfg.front_cantilever_m) > 0.01:
+                    fc_s = float(st_cfg.front_cantilever_m)
+                    hs_c = max(0.10, float(st_cfg.front_cantilever_h_mm) / 1000.0)
+                    bc_px.extend([s_min - fc_s, s_min, s_min, s_min - fc_s, s_min - fc_s, None])
+                    bc_py.extend([z_top - hs_c, z_top - hs_c, z_top, z_top, z_top - hs_c, None])
+                if float(st_cfg.rear_cantilever_m) > 0.01:
+                    rc_s = float(st_cfg.rear_cantilever_m)
+                    hs_c = max(0.10, float(st_cfg.rear_cantilever_h_mm) / 1000.0)
+                    bc_px.extend([s_max, s_max + rc_s, s_max + rc_s, s_max, s_max, None])
+                    bc_py.extend([z_top - hs_c, z_top - hs_c, z_top, z_top, z_top - hs_c, None])
+            else:
+                lc_s = float(getattr(st_cfg, "left_cantilever_m", 0.0) or 0.0)
+                if lc_s > 0.01:
+                    hs_c = max(0.10, float(getattr(st_cfg, "left_cantilever_h_mm", 120) or 120) / 1000.0)
+                    bc_px.extend([s_min - lc_s, s_min, s_min, s_min - lc_s, s_min - lc_s, None])
+                    bc_py.extend([z_top - hs_c, z_top - hs_c, z_top, z_top, z_top - hs_c, None])
+                rrc_s = float(getattr(st_cfg, "right_cantilever_m", 0.0) or 0.0)
+                if rrc_s > 0.01:
+                    hs_c = max(0.10, float(getattr(st_cfg, "right_cantilever_h_mm", 120) or 120) / 1000.0)
+                    bc_px.extend([s_max, s_max + rrc_s, s_max + rrc_s, s_max, s_max, None])
+                    bc_py.extend([z_top - hs_c, z_top - hs_c, z_top, z_top, z_top - hs_c, None])
     _add_batched_polys(fig, bm_px, bm_py, CAD_BEAM_LINE, CAD_BEAM_FILL, 1.7, layer_tag="beam")
     _add_batched_polys(fig, bc_px, bc_py, "#74C0FC", "rgba(116,192,252,0.22)", 1.5, layer_tag="balcony")
     _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)

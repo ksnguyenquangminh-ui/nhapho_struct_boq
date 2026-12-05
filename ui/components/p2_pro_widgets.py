@@ -28,12 +28,7 @@ from core.loads.dead_live_load import (
 )
 from core.loads.load_combinations import get_standard_combinations
 from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
-from models.project_model import (
-    ProjectInfo,
-    SpecialLoadItem,
-    StoryConfig,
-    get_story_slab_level_name,
-)
+from models.project_model import ProjectInfo, SpecialLoadItem, get_story_slab_level_name
 
 BALCONY_EDGE_LOAD_PRESETS: Dict[str, float] = {
     "Không cộng thêm (0.0 kN/m — mặc định)": 0.0,

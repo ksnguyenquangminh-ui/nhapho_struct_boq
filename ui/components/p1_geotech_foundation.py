@@ -1,6 +1,5 @@
 """Khối khai báo địa chất TCVN 9362 và không gian bố trí Móng Trang 1."""
 
-import json
 from typing import Any, Dict, List, Tuple
 
 import pandas as pd

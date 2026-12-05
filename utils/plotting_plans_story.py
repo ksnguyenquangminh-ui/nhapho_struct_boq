@@ -4,7 +4,18 @@ from typing import Collection, Dict, List, Tuple
 import numpy as np
 import plotly.graph_objects as go
 from models.project_model import ProjectInfo, get_story_slab_level_name
-from utils.plotting_common import _append_cad_axis_bubble, _append_cad_dim_h, _append_cad_dim_v, _append_partition_wall_lines, _append_stairwell_tread_lines, _calc_beam_label_outside, _label_center_avoiding_stairwell, _lines_to_svg_path, _resolve_wall_coords, _stair_short_tag, apply_high_contrast_theme
+from utils.plotting_common import (
+    _append_cad_axis_bubble,
+    _append_cad_dim_h,
+    _append_cad_dim_v,
+    _append_partition_wall_lines,
+    _append_stairwell_tread_lines,
+    _calc_beam_label_outside,
+    _label_center_avoiding_stairwell,
+    _resolve_wall_coords,
+    _stair_short_tag,
+    apply_high_contrast_theme,
+)
 
 from utils.plotting_plans_grid import (
     plot_grid_and_walls_plan,
@@ -303,9 +314,13 @@ def plot_story_framing_plan(
 
     fc = max(0.0, float(story.front_cantilever_m))
     rc = max(0.0, float(story.rear_cantilever_m))
+    lc = max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0))
+    rrc = max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0))
+    x_min_all = -lc
+    x_max_all = max_x + rrc
     y_min_all = -fc
     y_max_all = max_y + rc
-    span_ref = max(max_x, y_max_all - y_min_all, 3.0)
+    span_ref = max(x_max_all - x_min_all, y_max_all - y_min_all, 3.0)
     pad = span_ref * 0.17
 
     hl_beams = set(highlight_beam_ids or ())
@@ -512,6 +527,51 @@ def plot_story_framing_plan(
                 showarrow=False, font=dict(family="Consolas, Arial, sans-serif", size=9.2, color=cant_txt),
             )
 
+    # Ban công 2 hông Trái / Phải & Lỗ mở giếng trời bán phần
+    _side_bcs = []
+    if lc > 0:
+        _lh = int(pv_cants.get("left", getattr(story, "left_cantilever_h_mm", 120) or 120))
+        _side_bcs.append(("left", -lc, 0.0, f"BC trái ({lc:.2f}m) • h={_lh}mm"))
+    if rrc > 0:
+        _rh = int(pv_cants.get("right", getattr(story, "right_cantilever_h_mm", 120) or 120))
+        _side_bcs.append(("right", max_x, max_x + rrc, f"BC phải ({rrc:.2f}m) • h={_rh}mm"))
+    for _c_key_s, xs0_c, xs1_c, tag_bc_s in _side_bcs:
+        fig.add_shape(
+            type="rect", x0=xs0_c, y0=0.0, x1=xs1_c, y1=max_y,
+            fillcolor=cant_fill, line=dict(color=cant_line, width=1.6), layer="below",
+        )
+        for y_col in y_coords:
+            cant_bx.extend([xs0_c, xs1_c, None])
+            cant_by.extend([y_col, y_col, None])
+        fig.add_annotation(
+            x=0.5 * (xs0_c + xs1_c), y=0.5 * max_y, text=f"<b>{tag_bc_s}</b>",
+            textangle=-90, showarrow=False, font=dict(family="Consolas, Arial, sans-serif", size=8.8, color=cant_txt),
+        )
+
+    op_x_s, op_y_s = [], []
+    for _op in getattr(story, "slab_openings", None) or []:
+        _ox0 = float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0))
+        _oy0 = float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0))
+        _ox1 = float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0))
+        _oy1 = float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0))
+        if _ox1 > _ox0 + 0.05 and _oy1 > _oy0 + 0.05:
+            op_x_s.extend([_ox0, _ox1, _ox1, _ox0, _ox0, None, _ox0, _ox1, None, _ox0, _ox1, None])
+            op_y_s.extend([_oy0, _oy0, _oy1, _oy1, _oy0, None, _oy0, _oy1, None, _oy1, _oy0, None])
+            _olbl = str((_op.get("label", "GIẾNG TRỜI") if isinstance(_op, dict) else getattr(_op, "label", "GIẾNG TRỜI")) or "GIẾNG TRỜI")
+            fig.add_annotation(
+                x=0.5 * (_ox0 + _ox1), y=0.5 * (_oy0 + _oy1), text=f"<b>{_olbl}</b>",
+                showarrow=False, bgcolor=lbl_bg, bordercolor="#F59E0B", borderwidth=1, borderpad=2,
+                font=dict(family="Consolas, Arial, sans-serif", size=8.6, color="#FDE047" if dark_bg else "#92400E"),
+            )
+    if op_x_s:
+        fig.add_trace(
+            go.Scatter(
+                x=op_x_s, y=op_y_s, mode="lines",
+                line=dict(color="#F59E0B", width=1.4, dash="dash"),
+                name="Lỗ mở giếng trời", hoverinfo="skip",
+            )
+        )
+
     if cant_bx:
         fig.add_trace(
             go.Scatter(
@@ -547,7 +607,7 @@ def plot_story_framing_plan(
 
     r_bub = min(0.35, max(0.21, span_ref * 0.034))
     y_bub_top = y_max_all + pad * 0.88
-    x_bub_left = -pad * 0.88
+    x_bub_left = x_min_all - pad * 0.88
 
     for x, label in zip(x_coords, info.grid.x_labels):
         is_hl = (highlight_dir == "Y") and (highlight_axis == label)
@@ -556,7 +616,7 @@ def plot_story_framing_plan(
         _append_cad_axis_bubble(bub_x, bub_y, fig, x, y_bub_top, r_bub, label, axis_hl_c if is_hl else bubble_c)
     for y, label in zip(y_coords, info.grid.y_labels):
         is_hl = (highlight_dir == "X") and (highlight_axis == label)
-        (ax_hl_x if is_hl else ax_norm_x).extend([x_bub_left + r_bub, max_x + pad * 0.42, None])
+        (ax_hl_x if is_hl else ax_norm_x).extend([x_bub_left + r_bub, x_max_all + pad * 0.42, None])
         (ax_hl_y if is_hl else ax_norm_y).extend([y, y, None])
         _append_cad_axis_bubble(bub_x, bub_y, fig, x_bub_left, y, r_bub, label, axis_hl_c if is_hl else bubble_c)
 

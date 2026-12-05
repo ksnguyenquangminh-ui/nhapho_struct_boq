@@ -11,7 +11,6 @@ Nguồn hình học duy nhất (Geometric SSOT) đồng bộ từ Bước 1 -> B
 
 from __future__ import annotations
 
-import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 COLUMN_ROLE_CORNER = "Cột góc"

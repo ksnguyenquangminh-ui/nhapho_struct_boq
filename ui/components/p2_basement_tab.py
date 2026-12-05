@@ -12,7 +12,6 @@ Quy tắc SSOT:
 
 from __future__ import annotations
 
-import math
 from typing import Any, Dict, List
 
 import plotly.graph_objects as go
