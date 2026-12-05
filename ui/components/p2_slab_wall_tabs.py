@@ -252,7 +252,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
 
         story = info.stories[sel_s_idx]
         if info.is_stairwell_on_story(sel_s_idx):
-            from models.project_model import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
+            from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
             _sw_ld = calc_stairwell_plan_loads(info, sel_s_idx)
             _sw_type_lbl = STAIR_TYPE_OPTIONS.get(getattr(info.stairwell, "stair_type_code", "2_ve_chu_U"), "Cầu thang bộ")
             st.info(
