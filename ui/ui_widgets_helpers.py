@@ -178,10 +178,17 @@ def render_apply_sync_banner(
     has_ever_applied: bool,
 ) -> None:
     """Hiển thị thanh trạng thái Đỏ (chưa xác nhận / vừa sửa) hoặc Xanh (đã áp dụng đồng bộ)."""
-    if is_synced:
+    if total_count <= 0:
+        html = (
+            '<div class="nhapho-sync-banner nhapho-sync-pending">'
+            "<span>🔴 CHƯA CÓ CẤU KIỆN TRONG BẢNG SƠ BỘ TOÀN NHÀ (0 cấu kiện) — vui lòng vẽ Cột, Dầm, Sàn ở các tab trước rồi quay lại áp dụng.</span>"
+            "<span>Trạng thái: CHƯA TẠO MÔ HÌNH</span>"
+            "</div>"
+        )
+    elif is_synced:
         html = (
             '<div class="nhapho-sync-banner nhapho-sync-ok">'
-            f"<span>🟢 ĐÃ XÁC NHẬN ÁP DỤNG: Toàn bộ {total_count}/{total_count} cấu kiện đang đồng bộ từ Tab 1 đến Tab 6.</span>"
+            f"<span>🟢 ĐÃ XÁC NHẬN ÁP DỤNG: Toàn bộ {total_count}/{total_count} cấu kiện trong Bảng sơ bộ toàn nhà đang đồng bộ sang Bước 2–6.</span>"
             "<span>Trạng thái: ĐỒNG BỘ</span>"
             "</div>"
         )

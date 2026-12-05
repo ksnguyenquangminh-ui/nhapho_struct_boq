@@ -380,3 +380,172 @@ def build_overview_substructure_beam_rows(info: ProjectInfo) -> Tuple[List[Dict[
             }
         )
     return rows, meta
+
+
+def evaluate_overview_apply_readiness(
+    info: ProjectInfo,
+    all_detailed: List[Any],
+    draft: Optional[Dict[str, Tuple[int, int]]] = None,
+) -> Dict[str, Any]:
+    """
+    Đánh giá điều kiện Áp dụng toàn bộ cấu kiện ở Tab 6 (Sơ bộ toàn nhà) theo đúng
+    những cấu kiện thực sự đã vẽ / đã đề xuất trong Bảng sơ bộ toàn nhà:
+    - Bắt buộc có ít nhất 1 Cột đã vẽ, 1 Dầm đã vẽ và 1 Ô sàn đã vẽ để đảm bảo mô hình Bước 2 hợp lệ.
+    - Trả về đúng danh sách cấu kiện áp dụng (`drawn_els`) và tổng số dòng hiển thị (`total_overview_count`).
+    """
+    drawn = filter_drawn_prelim_elements(info, all_detailed)
+    stat = get_drawn_summary_status(info)
+    draft_map = draft or {}
+    col_rows = build_overview_column_rows(info, drawn["col"], draft_map)
+    beam_rows = build_overview_beam_rows(info, drawn["beam"], draft_map)
+    slab_rows = build_overview_slab_rows(info, drawn["slab"], draft_map)
+    stair_rows = build_overview_stair_rows(info)
+    fnd_rows = build_overview_foundation_rows(info)
+    sub_rows, sub_meta = build_overview_substructure_beam_rows(info)
+
+    blocking_reasons: List[str] = []
+    if not drawn["col"]:
+        blocking_reasons.append("Tab 1. Cột (chưa xác nhận vẽ cột nào)")
+    if not drawn["beam"]:
+        blocking_reasons.append("Tab 2. Dầm (chưa xác nhận vẽ dầm nào)")
+    if not drawn["slab"]:
+        blocking_reasons.append("Tab 3. Sàn (chưa xác nhận vẽ ô sàn nào)")
+
+    total_overview_count = (
+        len(col_rows)
+        + len(beam_rows)
+        + len(slab_rows)
+        + len(stair_rows)
+        + len(fnd_rows)
+        + len(sub_rows)
+    )
+    return {
+        "can_apply": len(blocking_reasons) == 0,
+        "blocking_reasons": blocking_reasons,
+        "drawn": drawn,
+        "drawn_els": drawn["all"],
+        "stat": stat,
+        "col_rows": col_rows,
+        "beam_rows": beam_rows,
+        "slab_rows": slab_rows,
+        "stair_rows": stair_rows,
+        "fnd_rows": fnd_rows,
+        "sub_rows": sub_rows,
+        "sub_meta": sub_meta,
+        "total_overview_count": total_overview_count,
+    }
+
+
+def _sync_confirmed_foundation_layout_to_prelim_dims(
+    info: ProjectInfo,
+    draft: Optional[Dict[str, Tuple[int, int]]] = None,
+) -> None:
+    """Đồng bộ kích thước Móng đã xác nhận trong foundation_layout (Tab 5) sang info.foundation_prelim_dims & draft."""
+    if not is_foundation_prelim_suggested(info):
+        return
+    soil = getattr(info, "soil", None)
+    lay = getattr(soil, "foundation_layout", None) if soil is not None else None
+    if not isinstance(lay, dict):
+        return
+    ft = str(getattr(soil, "foundation_type", "Móng đơn") or "Móng đơn")
+    from models.project_model import make_foundation_id
+
+    if ft == "Móng băng":
+        for stp in lay.get("strips", []):
+            if not bool(stp.get("active", True)):
+                continue
+            ax_lbl = str(stp.get("axis_label", "") or "")
+            if not ax_lbl:
+                continue
+            f_id = make_foundation_id(ft, ax_lbl)
+            b_mm = max(600, int(round(float(stp.get("width_m", 1.2) or 1.2) * 1000.0)))
+            h_mm = max(300, int(round(float(stp.get("h_m", 0.5) or 0.5) * 1000.0)))
+            info.foundation_prelim_dims[f_id] = [b_mm, h_mm]
+            if draft is not None and f"FND:{f_id}" in draft:
+                draft[f"FND:{f_id}"] = (b_mm, h_mm)
+    else:
+        is_pile = ft == "Móng cọc ép"
+        for it in lay.get("items", []):
+            if not bool(it.get("active", True)):
+                continue
+            ax = str(it.get("axis", "") or "")
+            if not ax or it.get("is_custom", False):
+                continue
+            f_id = make_foundation_id(ft, ax)
+            if is_pile:
+                val_b = max(1, int(it.get("n_piles", 2) or 2))
+                val_h = max(400, int(round(float(it.get("h_m", 0.7) or 0.7) * 1000.0)))
+            else:
+                val_b = max(500, int(round(float(it.get("b_m", 1.2) or 1.2) * 1000.0)))
+                val_h = max(500, int(round(float(it.get("l_m", 1.4) or 1.4) * 1000.0)))
+            info.foundation_prelim_dims[f_id] = [val_b, val_h]
+            if draft is not None and f"FND:{f_id}" in draft:
+                draft[f"FND:{f_id}"] = (val_b, val_h)
+
+
+def apply_overview_drawn_elements_to_project(
+    info: ProjectInfo,
+    draft: Dict[str, Tuple[int, int]],
+    prelim_report: Any,
+) -> Dict[str, Any]:
+    """
+    Áp dụng DUY NHẤT các cấu kiện đã có trong Bảng sơ bộ toàn nhà vào ProjectInfo và đồng bộ trạng thái
+    tắt các tầng/cấu kiện chưa vẽ để Bước 2 (Tải trọng) nhận 100% cùng một mô hình thống nhất:
+    1. Chỉ ghi kích thước từ `draft` cho tập cấu kiện đã vẽ (`drawn_els`).
+    2. Đồng bộ kích thước móng đã xác nhận ở Tab 5 (`foundation_layout`) vào `info.foundation_prelim_dims`.
+    3. Tắt các cột, dầm, ô sàn & ban công thuộc những tầng chưa xác nhận vẽ để Bước 2 không đọc nhầm cấu kiện mặc định.
+    """
+    from core.design.preliminary_sizing import apply_detailed_preliminary_to_project
+
+    all_detailed = list(getattr(prelim_report, "detailed_elements", None) or [])
+    readiness = evaluate_overview_apply_readiness(info, all_detailed, draft)
+    if not readiness["can_apply"]:
+        raise ValueError("Chưa đủ cấu kiện bắt buộc để áp dụng: " + ", ".join(readiness["blocking_reasons"]))
+
+    drawn_els = readiness["drawn_els"]
+    drawn_selections: Dict[str, Tuple[int, int]] = {}
+    for el in drawn_els:
+        if el.uid in draft:
+            drawn_selections[el.uid] = (int(draft[el.uid][0]), int(draft[el.uid][1]))
+        else:
+            drawn_selections[el.uid] = (int(el.cur_b_mm), int(el.cur_h_mm))
+
+    updated_cfg = apply_detailed_preliminary_to_project(info, drawn_selections, prelim_report)
+
+    # Giữ ưu tiên kích thước móng đã xác nhận trực tiếp ở Tab 5 (foundation_layout)
+    _sync_confirmed_foundation_layout_to_prelim_dims(info, draft=draft)
+
+    # Đồng bộ trạng thái chưa vẽ vào mô hình để Bước 2 không đọc cấu kiện chưa tạo
+    for s_idx, st_cfg in enumerate(info.stories):
+        if not is_column_story_drawn(info, s_idx):
+            cmap_s = info.get_story_column_layout(s_idx)
+            for rec in cmap_s.values():
+                if isinstance(rec, dict):
+                    rec["active"] = False
+            st_cfg.column_layout = cmap_s
+        if not is_beam_story_drawn(info, s_idx):
+            for bm in getattr(st_cfg, "beams", []) or []:
+                bm.active = False
+        if not is_slab_story_drawn(info, s_idx):
+            for bk in list((getattr(st_cfg, "bay_modes", None) or {}).keys()):
+                st_cfg.bay_modes[bk] = "Trống"
+            st_cfg.front_cantilever_m = 0.0
+            st_cfg.rear_cantilever_m = 0.0
+            st_cfg.left_cantilever_m = 0.0
+            st_cfg.right_cantilever_m = 0.0
+            if hasattr(st_cfg, "slab_openings"):
+                st_cfg.slab_openings = []
+
+    applied_snapshot = {
+        el.uid: (
+            int(draft[el.uid][0]) if el.uid in draft else int(el.cur_b_mm),
+            int(draft[el.uid][1]) if el.uid in draft else int(el.cur_h_mm),
+        )
+        for el in drawn_els
+    }
+    return {
+        "updated_cfg": updated_cfg,
+        "drawn_els": drawn_els,
+        "applied_snapshot": applied_snapshot,
+        "readiness": readiness,
+    }

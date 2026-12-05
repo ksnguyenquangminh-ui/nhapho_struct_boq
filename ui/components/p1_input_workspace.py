@@ -968,12 +968,28 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         )
         return
 
-    # --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ): ĐỐI CHIẾU TCVN & NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN (MỞ KHÓA BƯỚC 2) ---
+    # --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ): ĐỐI CHIẾU TCVN & NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN TRONG BẢNG SƠ BỘ TOÀN NHÀ ---
     with edit_col:
+        from ui.components.p1_overview_helpers import (
+            apply_overview_drawn_elements_to_project,
+            evaluate_overview_apply_readiness,
+        )
+
         st.divider()
+        _ov_ready = evaluate_overview_apply_readiness(info, all_detailed, draft)
+        ov_apply_els = _ov_ready["drawn_els"]
+        ov_can_apply = bool(_ov_ready["can_apply"])
+        ov_blocking = list(_ov_ready["blocking_reasons"])
+        ov_total_cnt = int(_ov_ready["total_overview_count"])
+        ov_breakdown_txt = (
+            f"{len(_ov_ready['col_rows'])} Cột, {len(_ov_ready['beam_rows'])} Dầm, "
+            f"{len(_ov_ready['slab_rows'])} Sàn/BC, {len(_ov_ready['stair_rows'])} Thang, "
+            f"{len(_ov_ready['fnd_rows'])} Móng, {len(_ov_ready['sub_rows'])} GM/ĐK"
+        )
+
         warn_ids: List[str] = []
-        for el in all_detailed:
-            ch_b, ch_h = draft[el.uid]
+        for el in ov_apply_els:
+            ch_b, ch_h = draft.get(el.uid, (int(el.cur_b_mm), int(el.cur_h_mm)))
             if el.category == "Sàn & Ban công":
                 st_str = evaluate_size_status(0, ch_h, 0, el.rec_h_mm, mode="slab")
             elif el.category == "Móng":
@@ -984,47 +1000,61 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             if st_str.startswith("⚠️"):
                 warn_ids.append(el.element_id)
 
-        from core.geometry.topology_validator import validate_project_topology
+        if ov_can_apply:
+            from core.geometry.topology_validator import validate_project_topology
 
-        _proj_topo = validate_project_topology(info)
-        if _proj_topo.has_errors:
+            _proj_topo = validate_project_topology(info)
+            if _proj_topo.has_errors:
+                st.error(
+                    f"🚨 **Phát hiện {len(_proj_topo.errors)} lỗi liên kết kết cấu (dầm/sàn/cột lơ lửng hoặc công-xôn vượt giới hạn):**\n"
+                    + "\n".join(f"- {e}" for e in _proj_topo.errors[:6])
+                )
+            elif _proj_topo.warnings:
+                st.info(
+                    f"ℹ️ **Ghi nhận {len(_proj_topo.warnings)} lưu ý cấu tạo công-xôn / vượt nhịp:**\n"
+                    + "\n".join(f"- {w}" for w in _proj_topo.warnings[:4])
+                )
+
+        if not ov_can_apply:
             st.error(
-                f"🚨 **Phát hiện {len(_proj_topo.errors)} lỗi liên kết kết cấu (dầm/sàn/cột lơ lửng hoặc công-xôn vượt giới hạn):**\n"
-                + "\n".join(f"- {e}" for e in _proj_topo.errors[:6])
+                "🚫 **Chưa thể Áp dụng toàn bộ cấu kiện sang Bước 2** vì Bảng sơ bộ toàn nhà đang thiếu nhóm cấu kiện chịu lực bắt buộc:\n- "
+                + "\n- ".join(ov_blocking)
+                + f"\n\n*(Hiện có **{ov_total_cnt}** mục trong Bảng sơ bộ toàn nhà: {ov_breakdown_txt}. "
+                "Vui lòng quay lại các tab trên nhấn **✅ Xác nhận vẽ** trước khi áp dụng.)*"
             )
-        elif _proj_topo.warnings:
-            st.info(
-                f"ℹ️ **Ghi nhận {len(_proj_topo.warnings)} lưu ý cấu tạo công-xôn / vượt nhịp:**\n"
-                + "\n".join(f"- {w}" for w in _proj_topo.warnings[:4])
-            )
-
-        if warn_ids:
+        elif warn_ids:
             preview_warns = ", ".join(warn_ids[:10])
             suffix = f" và {len(warn_ids) - 10} cấu kiện khác" if len(warn_ids) > 10 else ""
             st.warning(
-                f"⚠️ Có **{len(warn_ids)} / {len(all_detailed)}** cấu kiện đang chọn **nhỏ hơn đề xuất sơ bộ TCVN**: "
+                f"⚠️ Có **{len(warn_ids)} / {len(ov_apply_els)}** cấu kiện trong Bảng sơ bộ toàn nhà đang chọn **nhỏ hơn đề xuất sơ bộ TCVN**: "
                 f"{preview_warns}{suffix}. Cần kiểm tra kỹ độ võng và hàm lượng thép ở Bước 4."
             )
         else:
-            st.success(f"✅ Toàn bộ **{len(all_detailed)} / {len(all_detailed)}** cấu kiện đang chọn đều đạt hoặc lớn hơn kích thước sơ bộ đề xuất theo TCVN.")
+            st.success(
+                f"✅ Toàn bộ **{len(ov_apply_els)} / {len(ov_apply_els)}** cấu kiện chính trong Bảng sơ bộ toàn nhà "
+                f"(tổng **{ov_total_cnt}** mục: {ov_breakdown_txt}) đều đạt hoặc lớn hơn kích thước sơ bộ đề xuất theo TCVN."
+            )
 
         applied_snapshot = st.session_state.get("prelim_applied_snapshot")
-        is_synced, n_pending = compute_prelim_sync_state(all_detailed, draft, applied_snapshot)
+        if ov_can_apply and ov_apply_els:
+            is_synced, n_pending = compute_prelim_sync_state(ov_apply_els, draft, applied_snapshot)
+        else:
+            is_synced, n_pending = False, 0
         ov_status = evaluate_node_status("step1_overview_3d", _cur_sub_payload)
-        is_fully_applied = bool(is_synced and ov_status == "confirmed")
+        is_fully_applied = bool(ov_can_apply and is_synced and ov_status == "confirmed")
 
-        if ov_status == "dirty":
+        if ov_can_apply and ov_status == "dirty":
             st.markdown(
                 '<div class="ng-dirty-banner">'
                 '⚠️ <b>Cấu kiện toàn nhà vừa có thay đổi!</b> Vui lòng nhấn lại nút '
-                '<b>"Nhấn để áp dụng toàn bộ cấu kiện"</b> bên dưới để đồng bộ lại toàn bộ dự án trước khi sang Bước 2.'
+                '<b>"Áp dụng toàn bộ cấu kiện"</b> bên dưới để đồng bộ lại toàn bộ dự án trước khi sang Bước 2.'
                 '</div>',
                 unsafe_allow_html=True,
             )
 
         render_apply_sync_banner(
             is_synced=is_fully_applied,
-            total_count=len(all_detailed),
+            total_count=ov_total_cnt if ov_can_apply else 0,
             n_pending=n_pending,
             has_ever_applied=applied_snapshot is not None,
         )
@@ -1064,38 +1094,48 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             )
         with _ov_c2:
             st.markdown(
-                f'<span class="{"ng-btn-green" if is_fully_applied else "ng-btn-red"}" style="display:none"></span>',
+                f'<span class="{"ng-btn-green" if is_fully_applied else ("ng-btn-red" if ov_can_apply else "ng-btn-red-locked")}" style="display:none"></span>',
                 unsafe_allow_html=True,
             )
-            apply_btn_label = (
-                f"✓ Đã áp dụng {len(all_detailed)} cấu kiện"
-                if is_fully_applied
-                else f"● Áp dụng toàn bộ {len(all_detailed)} cấu kiện"
-            )
-            if st.button(apply_btn_label, width="stretch", key=f"nhapho_prelim_apply_v2_{ver}"):
+            if not ov_can_apply:
+                apply_btn_label = f"🔒 Chưa đủ cấu kiện ({ov_total_cnt} mục)"
+            elif is_fully_applied:
+                apply_btn_label = f"✓ Đã áp dụng {ov_total_cnt} cấu kiện"
+            else:
+                apply_btn_label = f"● Áp dụng toàn bộ {ov_total_cnt} cấu kiện"
+            if st.button(
+                apply_btn_label,
+                width="stretch",
+                disabled=not ov_can_apply,
+                key=f"nhapho_prelim_apply_v2_{ver}",
+                help=(
+                    f"Áp dụng đồng bộ đúng {ov_total_cnt} cấu kiện đang có trong Bảng sơ bộ toàn nhà ({ov_breakdown_txt}) sang Bước 2–6."
+                    if ov_can_apply
+                    else "Cần xác nhận vẽ ít nhất Cột (Tab 1), Dầm (Tab 2) và Sàn (Tab 3) trước khi áp dụng sang Bước 2."
+                ),
+            ):
                 if is_fully_applied:
-                    st.session_state.prelim_flash_msg = "✅ Toàn bộ cấu kiện đã được áp dụng và đang đồng bộ (chưa có thay đổi mới)."
+                    st.session_state.prelim_flash_msg = "✅ Toàn bộ cấu kiện trong Bảng sơ bộ toàn nhà đã được áp dụng và đang đồng bộ."
                     st.rerun()
                 from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
 
-                updated_cfg = apply_detailed_preliminary_to_project(info, draft, prelim_report)
+                apply_res = apply_overview_drawn_elements_to_project(info, draft, prelim_report)
+                updated_cfg = apply_res["updated_cfg"]
                 save_substructure_config(info, get_or_sync_substructure_config(info))
                 _invalidate_prelim_cache()
                 invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
                 st.session_state.preliminary_report = prelim_report
                 st.session_state.prelim_custom_applied = True
-                st.session_state.prelim_applied_snapshot = {
-                    el.uid: (int(draft[el.uid][0]), int(draft[el.uid][1])) for el in all_detailed
-                }
+                st.session_state.prelim_applied_snapshot = apply_res["applied_snapshot"]
                 st.session_state.layout_rev = st.session_state.get("layout_rev", 0) + 1
 
                 # Xác nhận hoàn tất Bước 1 -> mở khóa & chuyển xanh nút 'Tiếp tục: 2. Tải trọng'
-                _post_payload = build_subtab_payload("overview_3d", info, draft, all_detailed, k_ecc)
+                _post_payload = build_subtab_payload("overview_3d", info, draft, apply_res["drawn_els"], k_ecc)
                 commit_node("step1_overview_3d", _post_payload, invalidate_downstream=True)
 
                 st.session_state.prelim_flash_msg = (
-                    f"✅ Đã áp dụng đồng bộ **{len(all_detailed)} cấu kiện** "
-                    f"(Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
+                    f"✅ Đã áp dụng đồng bộ **{ov_total_cnt} cấu kiện** từ Bảng sơ bộ toàn nhà "
+                    f"({ov_breakdown_txt} | Sàn {updated_cfg.slab_h_mm}mm | DC {updated_cfg.main_beam_b_mm}×{updated_cfg.main_beam_h_mm} | "
                     f"DD {updated_cfg.sec_beam_b_mm}×{updated_cfg.sec_beam_h_mm} | Cột T1 {updated_cfg.col_b_mm}×{updated_cfg.col_h_mm}). "
                     "Nút **Tiếp tục: 2. Tải trọng** đã mở khóa và chuyển xanh!"
                 )
@@ -1116,7 +1156,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 help=(
                     "Chuyển sang Bước 2: Tải trọng và cuộn lên đầu trang"
                     if is_fully_applied
-                    else "Hãy nhấn nút Áp dụng toàn bộ cấu kiện (chuyển xanh) trước khi sang Bước 2."
+                    else "Hãy vẽ đủ cấu kiện và nhấn nút Áp dụng toàn bộ cấu kiện (chuyển xanh) trước khi sang Bước 2."
                 ),
             ):
                 _go_to_step2_and_scroll()

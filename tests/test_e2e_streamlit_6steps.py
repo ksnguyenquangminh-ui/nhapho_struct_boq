@@ -66,9 +66,33 @@ def test_e2e_full_6_steps_workflow_and_revisit() -> None:
     assert _find_button(at, f"p1_top_btn_inp_{ver}").disabled is False
     _click_and_run(at, f"p1_btn_next_input_inline_{ver}", "step1_enter_inputs")
 
-    # --- B??C 1: 5 subtab ??u (C?t -> D?m -> S?n -> C?u thang -> Ph?n ng?m) ---
+    def _click_by_label_substr(substr: str, stage: str) -> None:
+        for b in at.button:
+            if substr in str(getattr(b, "label", "") or ""):
+                assert not b.disabled, f"Button label~='{substr}' đang bị khóa tại [{stage}]"
+                b.click().run(timeout=120.0)
+                _assert_no_exceptions(at, stage)
+                return
+        avail = [(b.key, getattr(b, "label", "")) for b in at.button]
+        pytest.fail(f"Không tìm thấy button chứa nhãn '{substr}' tại [{stage}]. Hiện có: {avail}")
+
+    # --- BƯỚC 1: 5 subtab đầu (vẽ thật Cột -> Dầm -> Sàn -> Cầu thang -> Đề xuất Phần ngầm) ---
     for sid in ("col", "beam", "slab", "stair", "substructure"):
         nid = f"step1_{sid}"
+        if sid == "col":
+            _click_and_run(at, f"btn_confirm_draw_col_all_{ver}_0", "draw_all_cols")
+        elif sid == "beam":
+            _click_and_run(at, f"btn_confirm_draw_beam_all_{ver}_0", "draw_all_beams")
+        elif sid == "slab":
+            # Mặc định Tab Sàn đang mở Sàn Tầng 1 (-1) -> chọn Tầng 2 (0) để bấm vẽ toàn bộ sàn
+            for sb in at.selectbox:
+                if sb.key == f"p1_story_sel_slab_{ver}":
+                    sb.select(0).run(timeout=120.0)
+                    _assert_no_exceptions(at, "switch_slab_story0")
+                    break
+            _click_by_label_substr("Áp", "draw_all_slabs")
+        elif sid == "substructure":
+            _click_by_label_substr("Đề xuất sơ bộ", "suggest_substructure")
         _click_and_run(at, f"confirm_btn_{nid}", f"confirm_{nid}")
         _click_and_run(at, f"nav_next_{nid}", f"next_{nid}")
 

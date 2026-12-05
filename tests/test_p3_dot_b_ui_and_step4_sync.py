@@ -161,7 +161,29 @@ def test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4() -> None:
     # Đi nhanh Bước 1 -> Bước 2 -> Bước 3
     _click(f"p1_btn_confirm_project_info_{ver}")
     _click(f"p1_btn_next_input_inline_{ver}")
+    def _click_label(substr: str) -> None:
+        for b in at.button:
+            if substr in str(getattr(b, "label", "") or ""):
+                assert not b.disabled, f"Button label~='{substr}' bi disable"
+                b.click().run(timeout=120.0)
+                assert len(at.exception) == 0, f"Exception sau click label~='{substr}': {at.exception}"
+                return
+        raise AssertionError(f"Khong tim thay button label~='{substr}'; avail={[(b.key, getattr(b, 'label', '')) for b in at.button]}")
+
     for sid in ("col", "beam", "slab", "stair", "substructure"):
+        if sid == "col":
+            _click(f"btn_confirm_draw_col_all_{ver}_0")
+        elif sid == "beam":
+            _click(f"btn_confirm_draw_beam_all_{ver}_0")
+        elif sid == "slab":
+            for sb in at.selectbox:
+                if sb.key == f"p1_story_sel_slab_{ver}":
+                    sb.select(0).run(timeout=120.0)
+                    assert len(at.exception) == 0
+                    break
+            _click_label("Áp")
+        elif sid == "substructure":
+            _click_label("Đề xuất sơ bộ")
         _click(f"confirm_btn_step1_{sid}")
         _click(f"nav_next_step1_{sid}")
     _click(f"nhapho_prelim_apply_v2_{ver}")

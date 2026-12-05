@@ -536,21 +536,34 @@ def build_subtab_payload(
             "sub_v2": sub_cfg.to_dict(),
         }
 
+    from ui.components.p1_overview_helpers import (
+        filter_drawn_prelim_elements,
+        get_drawn_summary_status,
+    )
+
     sub_cfg = get_or_sync_substructure_config(info)
-    all_draft_norm = {
+    drawn_map = filter_drawn_prelim_elements(info, all_detailed)
+    drawn_els = drawn_map["all"]
+    drawn_stat = get_drawn_summary_status(info)
+    drawn_draft_norm = {
         str(el.uid): (_norm_dim_pair(draft.get(el.uid)) or (int(el.cur_b_mm), int(el.cur_h_mm)))
-        for el in all_detailed
+        for el in drawn_els
     }
     cmap = sync_column_layout_with_grid(info)
+    flay = getattr(info.soil, "foundation_layout", None)
     return {
         "mat": mat_sig,
         "col_layout": {ax: (rec.get("role"), bool(rec.get("active", True))) for ax, rec in sorted(cmap.items())},
-        "draft": all_draft_norm,
+        "draw_status": {
+            "col": list(drawn_stat["col_drawn"]),
+            "beam": list(drawn_stat["beam_drawn"]),
+            "slab": list(drawn_stat["slab_drawn"]),
+            "fnd": bool(drawn_stat["fnd_suggested"]),
+        },
+        "fnd_confirm_rev": int(flay.get("fnd_confirm_rev", 0)) if isinstance(flay, dict) else 0,
+        "draft": drawn_draft_norm,
         "sub_v2": sub_cfg.to_dict(),
         "stair_enabled": bool(info.stairwell.enabled),
-        "ground_slab": (
-            getattr(info.soil, "foundation_layout", {}).get("ground_floor_slab")
-            if isinstance(getattr(info.soil, "foundation_layout", None), dict)
-            else None
-        ),
+        "elevator_enabled": bool(getattr(getattr(info, "elevator", None), "enabled", False)),
+        "ground_slab": flay.get("ground_floor_slab") if isinstance(flay, dict) else None,
     }
