@@ -259,10 +259,10 @@ def sync_drawing_bg_with_theme(theme_key: str | None = None, *, force: bool = Fa
                 from utils.perf_cache import clear_figure_caches
 
                 clear_figure_caches()
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as exc:
+                logger.debug("Bỏ qua làm mới bộ đệm hình vẽ khi đổi chủ đề: %s", exc)
+    except Exception as exc:
+        logger.debug("Bỏ qua đồng bộ nền bản vẽ ngoài phiên Streamlit: %s", exc)
     return want_dark
 FONT_SCALE_PRESETS: Dict[str, str] = {
     "Nhỏ gọn (14px)": "14px",

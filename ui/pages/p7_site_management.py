@@ -125,7 +125,8 @@ def _ensure_initial_templates(info: ProjectInfo, boq_report) -> None:
         sm.material_catalog = generate_default_material_catalog(pf, base_date=base_dt)
     if not sm.worker_roster:
         sm.worker_roster = generate_default_worker_roster(base_date=base_dt)
-    if not sm.quote_items:
+    # Đợt 49B: Nhánh Quản lý Công trình Đơn lẻ (standalone) khởi đầu trống hoàn toàn để người dùng chọn đúng mẫu/công tác
+    if not sm.quote_items and sm.mode == "linked":
         sm.quote_items = (
             generate_rough_quote_items(info, boq_report, pf, default_multiplier=sm.quote_rough_factor)
             + generate_default_finishing_quote_items(pf)

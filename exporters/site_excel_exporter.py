@@ -90,7 +90,29 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
         generate_default_m2_area_items,
     )
 
-    # Sheet 2: Tiên lượng Công trình với công thức Excel sống chuẩn G8
+    import re as _re
+    from core.quote_company_library import eval_qty_formula as _eval_qty_formula
+
+    def _excel_qty_val_or_formula(item: Any, row_idx: int) -> Any:
+        raw_f = str(getattr(item, "qty_formula", "") or "").strip()
+        if raw_f:
+            val_ok, _ = _eval_qty_formula(raw_f)
+            if val_ok is not None:
+                norm_expr = (
+                    raw_f.lstrip("=")
+                    .replace("×", "*")
+                    .replace("x", "*")
+                    .replace("X", "*")
+                    .replace("÷", "/")
+                    .replace(":", "/")
+                    .replace(",", ".")
+                    .strip()
+                )
+                if norm_expr and _re.fullmatch(r"[0-9\.\+\-\*\/\(\)\s]+", norm_expr):
+                    return f"=ROUND(({norm_expr})*S{row_idx},4)"
+        return item.effective_qty
+
+    # Sheet 2: Tiên lượng Công trình với công thức Excel sống chuẩn G8 (giữ nguyên A..T, thêm cột U: Diễn giải KL)
     q_list = list(sm.quote_items or [])
     ws2 = wb.create_sheet("2_BaoGia_Tho_HoanThien")
     ws2_rows = []
@@ -105,7 +127,7 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
                 q.item_name,
                 q.norm_summary or q.spec_note,
                 q.unit,
-                q.effective_qty,
+                _excel_qty_val_or_formula(q, idx_q),
                 q.material_unit_price_vnd,
                 q.labor_unit_price_vnd,
                 q.machine_unit_price_vnd,
@@ -117,6 +139,7 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
                 "Có" if getattr(q, "included", True) else "Bỏ chọn",
                 q.multiplier,
                 "Khoán tay" if getattr(q, "price_mode", "auto_g8") == "manual" else "G8 tự động",
+                str(getattr(q, "qty_formula", "") or "").strip(),
             ]
         )
     last_q_row = max(2, len(q_list) + 1)
@@ -130,7 +153,7 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
                 f"=SUM(O2:O{last_q_row})",
                 f"=SUM(P2:P{last_q_row})",
                 f"=SUM(Q2:Q{last_q_row})",
-                "", "", "",
+                "", "", "", "",
             ]
         )
     _style_sheet(
@@ -140,7 +163,7 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
             "ĐVT", "KL tính giá",
             "ĐG Vật tư (VNĐ)", "ĐG Nhân công (VNĐ)", "ĐG Máy (VNĐ)", "Tổng ĐG (VNĐ)",
             "TT Vật tư (VNĐ)", "TT Nhân công (VNĐ)", "TT Máy (VNĐ)", "Thành tiền (VNĐ)",
-            "Tính giá", "Hệ số", "Kiểu giá",
+            "Tính giá", "Hệ số", "Kiểu giá", "Diễn giải KL",
         ],
         ws2_rows,
     )

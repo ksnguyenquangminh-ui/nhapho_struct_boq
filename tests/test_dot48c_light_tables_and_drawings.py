@@ -6,7 +6,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from models.project_model import ProjectInfo
-from ui.components.p2_basement_tab import _plot_basement_pressure_diagram
+from ui.components.p2_basement_tab import plot_basement_lateral_pressure_diagram
+from ui.components.p2_pro_widgets import calc_basement_earth_water_summary
 from ui.ui_theme_css import (
     THEME_PRESETS,
     build_theme_css,
@@ -63,20 +64,25 @@ def test_dot48c_layered_cad_and_basement_charts_switch_to_white_in_light_mode() 
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=[0, 4], y=[0, 4], mode="lines", line=dict(color="#FFD43B", width=2)))
     fig.add_annotation(x=2, y=2, text="D1 200x400", font=dict(color="#E9ECEF"), bgcolor="rgba(11,15,20,0.85)")
+    fig.add_annotation(
+        x=0.99, y=0.99, xref="paper", yref="paper",
+        text="Ghi chú cao độ", font=dict(color="#E9ECEF"), bgcolor="rgba(11,15,20,0.85)",
+    )
 
     fig_light = _apply_cad_layout(fig, "Mặt bằng Dầm", (0, 5, 0, 5), dark_bg=False)
     assert fig_light.layout.paper_bgcolor == "#FFFFFF"
     assert fig_light.layout.plot_bgcolor == "#FFFFFF"
     assert fig_light.data[0].line.color == "#B45309"
     assert fig_light.layout.annotations[0].font.color == "#0F172A"
-    assert "255,255,255" in str(fig_light.layout.annotations[0].bgcolor)
+    assert fig_light.layout.annotations[0].bgcolor is None
+    assert "248,250,252" in str(fig_light.layout.annotations[1].bgcolor) or "255,255,255" in str(fig_light.layout.annotations[1].bgcolor)
 
     info = ProjectInfo()
     info.basement.enabled = True
     prev_bg = st.session_state.get("plan_dark_bg")
     try:
         st.session_state["plan_dark_bg"] = False
-        bm_fig = _plot_basement_pressure_diagram(info)
+        bm_fig = plot_basement_lateral_pressure_diagram(info, calc_basement_earth_water_summary(info, 2500.0))
         assert bm_fig.layout.paper_bgcolor == "#ffffff"
         assert bm_fig.layout.font.color == "#0F172A"
     finally:
@@ -96,8 +102,10 @@ def test_dot48c_cad_light_theme_wcag_contrast_no_washed_out_labels() -> None:
     fig.add_annotation(x=2, y=2, text="ĐC9 (2C•0.75×1.50)", font=dict(color="#F1F3F5"))
     fig.add_annotation(x=2, y=3, text="GMX1 (300×450)", font=dict(color="#96F2D7"))
     fig.add_annotation(
-        x=4,
-        y=5,
+        x=0.99,
+        y=0.99,
+        xref="paper",
+        yref="paper",
         text="Đà kiềng (Tầng 1): ±0.000 m | Giằng móng: -1.000 m",
         font=dict(color="#F8FAFC"),
         bgcolor="rgba(20, 27, 36, 0.92)",

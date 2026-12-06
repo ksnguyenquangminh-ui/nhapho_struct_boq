@@ -428,11 +428,11 @@ _CAD_LIGHT_COLOR_MAP: Dict[str, str] = {
     "#FFF3BF": "#92400E",
     "#FACC15": "#B45309",
     "#FDE047": "#92400E",
-    "#63E6BE": "#0F766E",
-    "#38D9A9": "#0F766E",
-    "#96F2D7": "#0F766E",
+    "#63E6BE": "#115E59",
+    "#38D9A9": "#115E59",
+    "#96F2D7": "#115E59",
     "#C3FAE8": "#115E59",
-    "#E6FCF5": "#0F766E",
+    "#E6FCF5": "#115E59",
     "#B2F2BB": "#166534",
     "#8CE99A": "#166534",
     "#69DB7C": "#15803D",
@@ -656,17 +656,9 @@ def _resolve_cad_dark_bg() -> bool:
         return True
 
 
-def _apply_cad_layout(
-    fig: go.Figure,
-    title: str,
-    bounds: Tuple[float, float, float, float],
-    height: int = 560,
-    show_legend: bool = False,
-    dark_bg: Optional[bool] = None,
-) -> go.Figure:
+def _apply_cad_layout(fig: go.Figure, title: str, bounds: Tuple[float, float, float, float], height: int = 560, show_legend: bool = False, dark_bg: Optional[bool] = None) -> go.Figure:
     fig = _apply_cad_layout_dark(fig, title, bounds, height=height, show_legend=show_legend)
-    use_dark = _resolve_cad_dark_bg() if dark_bg is None else bool(dark_bg)
-    if not use_dark:
+    if not (_resolve_cad_dark_bg() if dark_bg is None else bool(dark_bg)):
         apply_cad_light_theme(fig)
     return fig
 

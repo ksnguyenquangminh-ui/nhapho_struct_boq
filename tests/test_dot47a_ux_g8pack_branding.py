@@ -56,7 +56,7 @@ def _docx_full_text(raw_bytes: bytes) -> str:
 
 def test_dot47a_sidebar_does_not_shield_st_data_editor():
     """Lớp phủ click-guard chỉ khóa biểu đồ/bảng đọc, KHÔNG bọc stDataEditor để người dùng sửa trực tiếp như Excel."""
-    sb_src = (REPO_ROOT / "ui/components/sidebar.py").read_text(encoding="utf-8")
+    sb_src = (REPO_ROOT / "ui/components/viewport_scroll.py").read_text(encoding="utf-8")
     idx_start = sb_src.index("var TARGET_SELECTOR = [")
     idx_end = sb_src.index("].join(', ');", idx_start)
     selector_block = sb_src[idx_start:idx_end]

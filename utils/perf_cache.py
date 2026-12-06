@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any, Callable, Dict, List, Optional
 
 import streamlit as st
+
+logger = logging.getLogger(__name__)
 
 
 def compute_md5_sig(payload: Any) -> str:
@@ -354,8 +357,8 @@ def clear_figure_caches() -> None:
     for fn in (_cached_layered_plan_impl, _cached_plotly_figure_impl, _cached_building_3d_html_impl):
         try:
             fn.clear()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Bỏ qua xóa bộ đệm %s: %s", getattr(fn, "__name__", fn), exc)
 
 
 def clear_all_perf_caches() -> None:

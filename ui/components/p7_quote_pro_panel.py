@@ -44,6 +44,11 @@ from core.quote_norms_engine import (
 )
 from models.project_model import ProjectInfo
 from models.site_management_model import ContractorBrandingConfig, QuoteAreaItem, QuoteLineItem, SiteManagementData
+from ui.components.p7_quote_library_dialogs import (
+    apply_formula_and_row_edits,
+    render_inline_norm_inspector_and_concrete_swap,
+    render_quick_entry_and_hm_bar,
+)
 from ui.ui_helpers import render_zone_header
 
 UNIT_OPTIONS: List[str] = ["m²", "m³", "kg", "md", "lỗ", "tầng", "phòng", "bộ", "cái", "trọn gói", "chuyến", "tấn"]
@@ -310,10 +315,10 @@ def _render_phase_table_and_editor(
             with fl3:
                 st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
                 show_detail = st.checkbox(
-                    "🔍 Hiện cột Mã ĐM, Hệ số & Định mức",
+                    "🔍 Chế độ Chi tiết G8 — Tách VL/NC/Máy (Hiện cột Mã ĐM, Hệ số & Định mức)",
                     value=False,
                     key=f"p7_q_show_det_{tag}_{ver}",
-                    help="Mặc định ẩn để 9 cột chính (KL & Đơn giá) gọn trong 1 màn hình không cần kéo ngang.",
+                    help="Tắt = Bảng Gọn 9 cột (có Diễn giải KL & Đơn giá gộp); Bật = Chi tiết G8 tách ĐG Vật tư – Nhân công – Máy, Hệ số & Kiểu giá.",
                 )
 
             filtered = [
@@ -331,46 +336,70 @@ def _render_phase_table_and_editor(
 
                 rows_data: List[Dict[str, Any]] = []
                 for _, q in filtered:
-                    row: Dict[str, Any] = {
-                        "✓": bool(getattr(q, "included", True)),
-                        "Tầng": str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà"),
-                        "Hạng mục": str(q.item_name or ""),
-                        "ĐVT": str(q.unit or "m²"),
-                        "KL": round(float(q.base_qty or 0.0), 2),
-                        "ĐG Vật tư": int(round(float(q.material_unit_price_vnd or 0.0))),
-                        "ĐG Nhân công": int(round(float(q.labor_unit_price_vnd or 0.0))),
-                        "ĐG Máy": int(round(float(q.machine_unit_price_vnd or 0.0))),
-                        "Thành tiền": int(round(float(q.total_vnd or 0.0))),
-                    }
-                    if show_detail:
-                        row["Kiểu giá"] = "Khoán tay" if getattr(q, "price_mode", "auto_g8") == "manual" else "G8 tự động"
-                        row["Mã ĐM"] = str(q.norm_code or "")
-                        row["Nhóm"] = str(q.category or "")
-                        row["Hệ số"] = round(float(q.multiplier or 1.0), 2)
-                        row["Định mức / Quy cách"] = str(q.norm_summary or q.spec_note or "")
+                    if not show_detail:
+                        # Chế độ Gọn 9 cột chuẩn (có Diễn giải KL tính sống & Đơn giá gộp gọn màn hình)
+                        row: Dict[str, Any] = {
+                            "✓": bool(getattr(q, "included", True)),
+                            "Tầng / HM": str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà"),
+                            "Mã ĐM": str(q.norm_code or ""),
+                            "Hạng mục": str(q.item_name or ""),
+                            "ĐVT": str(q.unit or "m²"),
+                            "Diễn giải KL": str(getattr(q, "qty_formula", "") or ""),
+                            "KL": round(float(q.base_qty or 0.0), 2),
+                            "Đơn giá": int(round(float(q.effective_unit_price_vnd or 0.0))),
+                            "Thành tiền": int(round(float(q.total_vnd or 0.0))),
+                        }
+                    else:
+                        # Chế độ Chi tiết G8 tách Vật liệu – Nhân công – Máy & Hệ số điều chỉnh
+                        row = {
+                            "✓": bool(getattr(q, "included", True)),
+                            "Tầng / HM": str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà"),
+                            "Mã ĐM": str(q.norm_code or ""),
+                            "Hạng mục": str(q.item_name or ""),
+                            "ĐVT": str(q.unit or "m²"),
+                            "Diễn giải KL": str(getattr(q, "qty_formula", "") or ""),
+                            "KL": round(float(q.base_qty or 0.0), 2),
+                            "Hệ số": round(float(q.multiplier or 1.0), 2),
+                            "ĐG Vật tư": int(round(float(q.material_unit_price_vnd or 0.0))),
+                            "ĐG Nhân công": int(round(float(q.labor_unit_price_vnd or 0.0))),
+                            "ĐG Máy": int(round(float(q.machine_unit_price_vnd or 0.0))),
+                            "Thành tiền": int(round(float(q.total_vnd or 0.0))),
+                            "Kiểu giá": "Khoán tay" if getattr(q, "price_mode", "auto_g8") == "manual" else "G8 tự động",
+                            "Nhóm": str(q.category or ""),
+                            "Định mức / Quy cách": str(q.norm_summary or q.spec_note or ""),
+                        }
                     rows_data.append(row)
 
-                col_cfg: Dict[str, Any] = {
-                    "✓": st.column_config.CheckboxColumn("✓", width="small", help="Bỏ tích để tạm loại hạng mục khỏi tổng tiền mà không xóa dòng."),
-                    "Tầng": st.column_config.TextColumn("Tầng", width="small", help="Tầng hoặc khu vực thi công (có thể sửa thành tên phòng)."),
-                    "Hạng mục": st.column_config.TextColumn("Hạng mục", width="medium", help="Tên hạng mục công tác (ngắn gọn, rõ cấu kiện)."),
-                    "ĐVT": st.column_config.SelectboxColumn("ĐVT", options=eff_units, width="small", help="Đơn vị tính."),
-                    "KL": st.column_config.NumberColumn("KL", min_value=0.0, format="%.2f", width="small", help="Khối lượng gốc đo bóc."),
-                    "ĐG Vật tư": st.column_config.NumberColumn("ĐG Vật tư", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá Vật tư (VNĐ/ĐVT)."),
-                    "ĐG Nhân công": st.column_config.NumberColumn("ĐG Nhân công", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá Nhân công (VNĐ/ĐVT)."),
-                    "ĐG Máy": st.column_config.NumberColumn("ĐG Máy", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá Máy thi công/Phụ trợ (VNĐ/ĐVT)."),
-                    "Thành tiền": st.column_config.NumberColumn("Thành tiền", disabled=True, format=_VND_FMT, width="small", help="Tự động tính sau khi bấm Lưu bảng (= KL × Hệ số × Tổng ĐG)."),
-                }
-                if show_detail:
-                    col_cfg.update(
-                        {
-                            "Kiểu giá": st.column_config.SelectboxColumn("Kiểu giá", options=["G8 tự động", "Khoán tay"], width="small", help="G8 tự động: tự nhảy theo Bảng Giá gốc; Khoán tay: giữ nguyên giá tự nhập."),
-                            "Mã ĐM": st.column_config.TextColumn("Mã ĐM", width="small", help="Mã định mức dùng chung."),
-                            "Nhóm": st.column_config.TextColumn("Nhóm", width="small", help="Nhóm hạng mục."),
-                            "Hệ số": st.column_config.NumberColumn("Hệ số", min_value=0.0, max_value=10.0, step=0.05, format="%.2f", width="small"),
-                            "Định mức / Quy cách": st.column_config.TextColumn("Định mức / Quy cách", width="medium"),
-                        }
-                    )
+                if not show_detail:
+                    col_cfg: Dict[str, Any] = {
+                        "✓": st.column_config.CheckboxColumn("✓", width="small", help="Bỏ tích để tạm loại hạng mục khỏi tổng tiền mà không xóa dòng."),
+                        "Tầng / HM": st.column_config.TextColumn("Tầng / HM", width="small", help="Hạng mục (HM / THM) hoặc tầng thi công."),
+                        "Mã ĐM": st.column_config.TextColumn("Mã ĐM", width="small", help="Mã định mức Công ty / G8."),
+                        "Hạng mục": st.column_config.TextColumn("Hạng mục", width="medium", help="Tên hạng mục công tác (ngắn gọn, rõ cấu kiện)."),
+                        "ĐVT": st.column_config.SelectboxColumn("ĐVT", options=eff_units, width="small", help="Đơn vị tính."),
+                        "Diễn giải KL": st.column_config.TextColumn("Diễn giải KL", width="medium", help="Nhập biểu thức (VD: 2*(4.5+12)*3.4 - 3*1.2*2.2) để tự tính KL khi bấm Lưu."),
+                        "KL": st.column_config.NumberColumn("KL", min_value=0.0, format="%.2f", width="small", help="Khối lượng gốc đo bóc (tự nhảy nếu có Diễn giải KL)."),
+                        "Đơn giá": st.column_config.NumberColumn("Đơn giá", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá trọn gói (VNĐ/ĐVT). Sửa tay sẽ tự đổi tỷ lệ VL/NC/Máy và đánh dấu Khoán tay."),
+                        "Thành tiền": st.column_config.NumberColumn("Thành tiền", disabled=True, format=_VND_FMT, width="small", help="Tự động tính sau khi bấm Lưu bảng (= KL × Hệ số × Đơn giá)."),
+                    }
+                else:
+                    col_cfg = {
+                        "✓": st.column_config.CheckboxColumn("✓", width="small", help="Bỏ tích để tạm loại hạng mục khỏi tổng tiền mà không xóa dòng."),
+                        "Tầng / HM": st.column_config.TextColumn("Tầng / HM", width="small", help="Hạng mục (HM / THM) hoặc tầng thi công."),
+                        "Mã ĐM": st.column_config.TextColumn("Mã ĐM", width="small", help="Mã định mức dùng chung."),
+                        "Hạng mục": st.column_config.TextColumn("Hạng mục", width="medium", help="Tên hạng mục công tác."),
+                        "ĐVT": st.column_config.SelectboxColumn("ĐVT", options=eff_units, width="small", help="Đơn vị tính."),
+                        "Diễn giải KL": st.column_config.TextColumn("Diễn giải KL", width="medium", help="Nhập biểu thức toán học để tự tính KL khi bấm Lưu."),
+                        "KL": st.column_config.NumberColumn("KL", min_value=0.0, format="%.2f", width="small", help="Khối lượng gốc đo bóc."),
+                        "Hệ số": st.column_config.NumberColumn("Hệ số", min_value=0.0, max_value=10.0, step=0.05, format="%.2f", width="small", help="Hệ số điều chỉnh khối lượng."),
+                        "ĐG Vật tư": st.column_config.NumberColumn("ĐG Vật tư", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá Vật tư (VNĐ/ĐVT)."),
+                        "ĐG Nhân công": st.column_config.NumberColumn("ĐG Nhân công", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá Nhân công (VNĐ/ĐVT)."),
+                        "ĐG Máy": st.column_config.NumberColumn("ĐG Máy", min_value=0, step=5000, format=_VND_FMT, width="small", help="Đơn giá Máy thi công/Phụ trợ (VNĐ/ĐVT)."),
+                        "Thành tiền": st.column_config.NumberColumn("Thành tiền", disabled=True, format=_VND_FMT, width="small", help="Tự động tính sau khi bấm Lưu bảng (= KL × Hệ số × Tổng ĐG)."),
+                        "Kiểu giá": st.column_config.SelectboxColumn("Kiểu giá", options=["G8 tự động", "Khoán tay"], width="small", help="G8 tự động: tự nhảy theo Bảng Giá gốc; Khoán tay: giữ nguyên giá tự nhập."),
+                        "Nhóm": st.column_config.TextColumn("Nhóm", width="small", help="Nhóm hạng mục."),
+                        "Định mức / Quy cách": st.column_config.TextColumn("Định mức / Quy cách", width="medium"),
+                    }
 
                 tbl_h = min(520, max(160, 40 + 35 * len(filtered)))
                 edited_df = st.data_editor(
@@ -389,41 +418,39 @@ def _render_phase_table_and_editor(
                         type="primary",
                         width="stretch",
                         key=f"p7_q_save_tbl_{tag}_{ver}",
-                        help="Lưu mọi chỉnh sửa về tích chọn, Tầng, Khối lượng và Đơn giá VT/NC/Máy vừa nhập trực tiếp trên bảng.",
+                        help="Lưu mọi chỉnh sửa về tích chọn, Tầng/HM, Diễn giải KL (tính sống), Khối lượng và Đơn giá.",
                     ):
+                        formula_warns: List[str] = []
                         for row_i, (orig_idx, _) in enumerate(filtered):
                             if row_i >= len(edited_df):
                                 break
                             r = edited_df.iloc[row_i]
                             q = sm.quote_items[orig_idx]
-                            old_m, old_l, old_c = (
-                                int(round(float(q.material_unit_price_vnd or 0.0))),
-                                int(round(float(q.labor_unit_price_vnd or 0.0))),
-                                int(round(float(q.machine_unit_price_vnd or 0.0))),
+                            err_f = apply_formula_and_row_edits(
+                                q,
+                                included=bool(r["✓"]),
+                                floor_zone=str(r["Tầng / HM"] or "Toàn nhà"),
+                                item_name=str(r["Hạng mục"] or q.item_name),
+                                unit=str(r["ĐVT"] or q.unit),
+                                qty_formula=str(r["Diễn giải KL"] or ""),
+                                base_qty=float(r["KL"] or 0.0),
+                                show_detail=show_detail,
+                                merged_unit_price_vnd=None if show_detail else float(r["Đơn giá"] or 0.0),
+                                mat_price_vnd=float(r["ĐG Vật tư"] or 0.0) if show_detail else None,
+                                lab_price_vnd=float(r["ĐG Nhân công"] or 0.0) if show_detail else None,
+                                mac_price_vnd=float(r["ĐG Máy"] or 0.0) if show_detail else None,
+                                price_mode_lbl=str(r["Kiểu giá"]) if show_detail else None,
+                                norm_code=str(r["Mã ĐM"] or ""),
+                                category=str(r["Nhóm"] or q.category) if show_detail else None,
+                                multiplier=float(r["Hệ số"] if pd.notna(r["Hệ số"]) else 1.0) if show_detail else None,
+                                norm_summary=str(r["Định mức / Quy cách"] or "") if show_detail else None,
                             )
-                            new_m = max(0.0, float(r["ĐG Vật tư"] or 0.0))
-                            new_l = max(0.0, float(r["ĐG Nhân công"] or 0.0))
-                            new_c = max(0.0, float(r["ĐG Máy"] or 0.0))
-
-                            q.included = bool(r["✓"])
-                            q.floor_zone = str(r["Tầng"] or "Toàn nhà").strip() or "Toàn nhà"
-                            q.item_name = str(r["Hạng mục"] or q.item_name).strip() or q.item_name
-                            q.unit = str(r["ĐVT"] or q.unit).strip() or q.unit
-                            q.base_qty = max(0.0, float(r["KL"] or 0.0))
-                            q.material_unit_price_vnd = new_m
-                            q.labor_unit_price_vnd = new_l
-                            q.machine_unit_price_vnd = new_c
-                            if show_detail:
-                                q.price_mode = "manual" if str(r["Kiểu giá"]) == "Khoán tay" else "auto_g8"
-                                q.norm_code = str(r["Mã ĐM"] or "").strip()
-                                q.category = str(r["Nhóm"] or q.category).strip() or q.category
-                                q.multiplier = max(0.0, float(r["Hệ số"] if pd.notna(r["Hệ số"]) else 1.0))
-                                q.norm_summary = str(r["Định mức / Quy cách"] or "").strip()
-                            elif (int(round(new_m)) != old_m) or (int(round(new_l)) != old_l) or (int(round(new_c)) != old_c):
-                                q.price_mode = "manual"
-                            q.sync_unit_price_from_components(force=True)
+                            if err_f:
+                                formula_warns.append(err_f)
                         _clear_export_cache()
                         _bump_editor_revs()
+                        if formula_warns:
+                            st.warning("Lưu ý công thức Diễn giải KL: " + " | ".join(formula_warns))
                         st.success(f"Đã lưu thay đổi cho {len(filtered)} dòng của {phase}.")
                         st.rerun()
                 with act_m:
@@ -1314,6 +1341,7 @@ def render_professional_quote_panel(
             )
             if new_pt != sm.quote_project_type:
                 sm.quote_project_type = new_pt
+                info.project_type = new_pt
                 _clear_export_cache()
         with cfg2:
             pm_idx = QUOTE_PRICING_METHODS.index(sm.quote_pricing_method) if sm.quote_pricing_method in QUOTE_PRICING_METHODS else 0
@@ -1368,6 +1396,7 @@ def render_professional_quote_panel(
                 help="Sinh bảng báo giá Xây mới tách riêng Móng/Cột/Dầm–Sàn/Thang cho từng tầng và chiết tính ngay theo Bảng Giá gốc G8.",
             ):
                 sm.quote_project_type = QUOTE_PROJECT_TYPES[0]
+                info.project_type = QUOTE_PROJECT_TYPES[0]
                 sm.quote_items = generate_floor_detailed_new_build_items(
                     info,
                     boq_report,
@@ -1392,6 +1421,7 @@ def render_professional_quote_panel(
                 help="Sinh bộ Báo giá Sửa chữa – Cải tạo tách theo từng tầng và chiết tính ngay theo Bảng Giá gốc G8.",
             ):
                 sm.quote_project_type = QUOTE_PROJECT_TYPES[1]
+                info.project_type = QUOTE_PROJECT_TYPES[1]
                 sm.quote_pricing_method = QUOTE_PRICING_METHODS[0]
                 sm.quote_items = generate_floor_detailed_renovation_items(
                     pf,
@@ -1456,18 +1486,27 @@ def render_professional_quote_panel(
     )
 
     with t_work:
-        _render_bulk_price_updater(sm, pf, ver)
-        if sm.quote_project_type == QUOTE_PROJECT_TYPES[1]:
-            ordered_phases = ["Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo", "Phần Hoàn Thiện"]
-            if any(q.phase == "Phần Thô" for q in sm.quote_items):
-                ordered_phases.insert(1, "Phần Thô")
-        else:
-            ordered_phases = ["Phần Thô", "Phần Hoàn Thiện"]
-            for extra_ph in ("Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo"):
-                if any(q.phase == extra_ph for q in sm.quote_items):
-                    ordered_phases.append(extra_ph)
-        for idx_p, ph in enumerate(ordered_phases):
-            _render_phase_table_and_editor(sm, info, boq_report, pf, ph, tag=f"ph{idx_p}", ver=ver)
+        render_quick_entry_and_hm_bar(sm, info, boq_report, pf, ver)
+        if sm.quote_items or sm.mode == "linked":
+            _render_bulk_price_updater(sm, pf, ver)
+            if sm.quote_project_type == QUOTE_PROJECT_TYPES[1]:
+                ordered_phases = ["Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo", "Phần Hoàn Thiện"]
+                if any(q.phase == "Phần Thô" for q in sm.quote_items):
+                    ordered_phases.insert(1, "Phần Thô")
+            else:
+                ordered_phases = ["Phần Thô", "Phần Hoàn Thiện"]
+                for extra_ph in ("Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo"):
+                    if any(q.phase == extra_ph for q in sm.quote_items):
+                        ordered_phases.append(extra_ph)
+            if sm.mode == "standalone":
+                present = [ph for ph in ordered_phases if any(q.phase == ph for q in sm.quote_items)]
+                for q in sm.quote_items:
+                    if q.phase and q.phase not in present:
+                        present.append(q.phase)
+                ordered_phases = present or ordered_phases[:1]
+            for idx_p, ph in enumerate(ordered_phases):
+                _render_phase_table_and_editor(sm, info, boq_report, pf, ph, tag=f"ph{idx_p}", ver=ver)
+            render_inline_norm_inspector_and_concrete_swap(sm, pf, ver)
 
     with t_base:
         _render_g8_base_prices_and_norms_tab(sm, pf, ver)

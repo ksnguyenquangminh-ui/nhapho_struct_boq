@@ -8,7 +8,11 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core.quote_g8_engine import get_effective_g8_base_prices, recalculate_quote_from_g8_master
+from core.quote_g8_engine import (
+    compute_g8_unit_prices_for_norm,
+    get_effective_g8_base_prices,
+    recalculate_quote_from_g8_master,
+)
 from core.quote_norms_engine import (
     CONSTRUCTION_NORM_CATALOG,
     NORM_BY_CODE,
@@ -406,7 +410,7 @@ def build_items_from_template_selection(
         created.append(q)
     if created:
         sm.quote_items.extend(created)
-        recalculate_quote_from_g8_master(sm, respect_manual=True)
+        recalculate_quote_from_g8_master(sm, include_manual=False)
     return created
 
 
@@ -436,31 +440,19 @@ def toggle_concrete_norm_mode(item: QuoteLineItem, sm: SiteManagementData) -> Tu
     item.labor_unit_price_vnd = float(spec.get("labor_unit_price_vnd", 0.0) or 0.0)
     item.machine_unit_price_vnd = float(spec.get("machine_unit_price_vnd", 0.0) or 0.0)
     item.sync_unit_price_from_components(force=True)
-    recalculate_quote_from_g8_master(sm, respect_manual=True)
+    recalculate_quote_from_g8_master(sm, include_manual=False)
     mode_lbl = "Bê tông Trộn thủ công" if target_mode == "manual" else "Bê tông Thương phẩm"
     return True, f"Đã chuyển sang {mode_lbl} ({target_code})."
 
 
 def compute_norm_preview_unit_price(norm_code: str, sm: SiteManagementData) -> Tuple[float, float, float, float]:
     """Tính nhanh đơn giá sống (VL, NC, Máy, Tổng) của 1 mã định mức theo Bảng Giá Gốc G8 hiện hành."""
-    spec = NORM_BY_CODE.get(norm_code)
-    if not spec:
+    if norm_code not in NORM_BY_CODE:
         return 0.0, 0.0, 0.0, 0.0
-    from core.quote_g8_engine import get_effective_norm_resources
-
     base_prices = get_effective_g8_base_prices(sm)
-    res_rows = get_effective_norm_resources(norm_code, sm)
-    mat = lab = mac = 0.0
-    for r in res_rows:
-        rc = str(r.get("res_code", ""))
-        qty = float(r.get("qty", 0.0) or 0.0)
-        up = float(base_prices.get(rc, r.get("default_price_vnd", 0.0)) or 0.0)
-        rt = str(r.get("res_type", "Vật tư"))
-        if rt == "Nhân công":
-            lab += qty * up
-        elif rt == "Máy thi công":
-            mac += qty * up
-        else:
-            mat += qty * up
-    mat, lab, mac = round(mat, 0), round(lab, 0), round(mac, 0)
-    return mat, lab, mac, round(mat + lab + mac, 0)
+    calc = compute_g8_unit_prices_for_norm(norm_code, base_prices, sm=sm)
+    mat = float(calc.get("material_unit_price_vnd", 0.0) or 0.0)
+    lab = float(calc.get("labor_unit_price_vnd", 0.0) or 0.0)
+    mac = float(calc.get("machine_unit_price_vnd", 0.0) or 0.0)
+    tot = float(calc.get("total_unit_price_vnd", mat + lab + mac) or 0.0)
+    return mat, lab, mac, tot

@@ -106,8 +106,11 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
             z_tot = sum(q.total_vnd for q in z_items)
             for q in z_items:
                 desc = q.item_name
+                qty_f = str(getattr(q, "qty_formula", "") or "").strip()
                 if show_split:
                     extra_parts = []
+                    if qty_f:
+                        extra_parts.append(f"Diễn giải KL: {qty_f}")
                     if q.spec_note:
                         extra_parts.append(f"QC: {q.spec_note}")
                     if q.norm_summary:
@@ -131,6 +134,8 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
                 else:
                     if q.spec_note:
                         desc = f"{desc} ({q.spec_note})"
+                    if qty_f:
+                        desc = f"{desc}\nDiễn giải KL: {qty_f}"
                     ph_rows.append(
                         [
                             q.line_id,

@@ -227,6 +227,7 @@ def render() -> None:
                 conc_opts,
                 index=conc_opts.index(cur_conc) if cur_conc in conc_opts else 2,
                 key=f"home_conc_grade_{ver}",
+                help="Cấp độ bền chịu nén của bê tông kết cấu theo TCVN 5574:2018 (nhà phố thường dùng B20–B25).",
             )
         with m2:
             cur_reb = str(getattr(info.materials, "main_rebar_grade", "CB400-V") or "CB400-V")
@@ -235,6 +236,7 @@ def render() -> None:
                 reb_opts,
                 index=reb_opts.index(cur_reb) if cur_reb in reb_opts else 1,
                 key=f"home_reb_grade_{ver}",
+                help="Nhóm thép cốt chịu lực chính theo TCVN 1651-2:2018 (phổ biến CB400-V).",
             )
         with m3:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -242,6 +244,7 @@ def render() -> None:
                 "Có Tầng hầm / Bán hầm",
                 value=bool(getattr(info.basement, "enabled", False)),
                 key=f"home_has_basement_{ver}",
+                help="Bật nếu công trình có tầng hầm hoặc bán hầm để mở cấu hình vách hầm, ram dốc và áp lực đất – nước.",
             )
         with m4:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -249,6 +252,7 @@ def render() -> None:
                 "Có Thang máy",
                 value=bool(getattr(info.elevator, "enabled", False)),
                 key=f"home_has_elevator_{ver}",
+                help="Bật nếu công trình có hố thang máy gia đình để mở cấu hình giếng thang và dầm treo phòng máy.",
             )
 
     # Đồng bộ ngay 100% xuống SiteManagementData để hai nhánh luôn dùng đúng 1 nguồn
