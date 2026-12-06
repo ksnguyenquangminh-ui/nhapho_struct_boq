@@ -21,6 +21,8 @@ def test_dot48c_light_mode_tables_and_data_editors_css() -> None:
         css = build_theme_css(theme_key=key, st_base_dark=True)
         assert "[data-testid='stTable'] table{" in css
         assert "[data-testid='stDataFrame'],[data-testid='stDataEditor']{" in css
+        assert ".dvn-scroller{background:transparent !important;}" in css or "background:transparent !important;" in css
+        assert ".dvn-scroller,[data-testid='stDataEditor'] .dvn-scroller,[data-testid='stDataFrameResizable']{background-color:" not in css
         if preset["mode"] == "light":
             assert "filter:invert(1) hue-rotate(180deg)" in css
             assert "#portal .gdg-overlay" in css
