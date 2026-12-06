@@ -27,8 +27,10 @@ from exporters.cad_standards import (
     add_linear_dim,
     add_pattern_rect,
     add_rect,
+    add_slab_rebar_with_hooks,
     add_solid_rect,
     add_text,
+    format_rebar_callout_tcvn,
     create_standard_dxf_doc,
     insert_axis_bubble,
     paper_h,
@@ -338,15 +340,15 @@ def _draw_slab_single_layer_sheet(
             ry0, ry1 = min(p0[1], p1[1]), max(p0[1], p1[1])
             cx, cy = 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1)
 
-            # Thanh ngang lớp dưới (móc hướng lên trên chuẩn 3.pdf)
+            # Thanh ngang lớp dưới (móc hướng lên trên chuẩn TCVN 6084:2012)
             yh = ry0 + 0.34 * (ry1 - ry0)
-            msp.add_lwpolyline([(rx0 + 110.0, yh + hk), (rx0 + 110.0, yh), (rx1 - 110.0, yh), (rx1 - 110.0, yh + hk)], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 14.0})
-            # Thanh đứng lớp dưới (móc hướng sang phải chuẩn 3.pdf)
+            add_slab_rebar_with_hooks(msp, (rx0 + 110.0, yh), (rx1 - 110.0, yh), layer_kind="BOTTOM", hook_len_mm=hk, width_mm=14.0)
+            # Thanh đứng lớp dưới (móc hướng sang phải chuẩn TCVN 6084:2012)
             xv = rx0 + 0.34 * (rx1 - rx0)
-            msp.add_lwpolyline([(xv + hk, ry0 + 110.0), (xv, ry0 + 110.0), (xv, ry1 - 110.0), (xv + hk, ry1 - 110.0)], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 14.0})
+            add_slab_rebar_with_hooks(msp, (xv, ry0 + 110.0), (xv, ry1 - 110.0), layer_kind="BOTTOM", hook_len_mm=hk, width_mm=14.0)
 
-            h_lbl = pnl.bot_y_label if rotate_plan else pnl.bot_x_label
-            v_lbl = pnl.bot_x_label if rotate_plan else pnl.bot_y_label
+            h_lbl = format_rebar_callout_tcvn(pnl.bot_y_label if rotate_plan else pnl.bot_x_label)
+            v_lbl = format_rebar_callout_tcvn(pnl.bot_x_label if rotate_plan else pnl.bot_y_label)
             add_text(msp, h_lbl, cx, yh - 2.6 * sc, height=th_s, layer="KC_TEXT")
             add_text(msp, v_lbl, xv - 2.6 * sc, cy, height=th_s, layer="KC_TEXT", rotation=90.0)
 
@@ -369,18 +371,19 @@ def _draw_slab_single_layer_sheet(
             is_h_disp = (rx1 - rx0) >= (ry1 - ry0)
             ov_txt = f"{cap.overhang_left_mm + cap.overhang_right_mm}" if cap.is_continuous else f"{max(cap.overhang_left_mm, cap.overhang_right_mm)}"
 
+            cap_lbl = format_rebar_callout_tcvn(cap.rebar_label)
             if is_h_disp:
                 ym = 0.5 * (ry0 + ry1)
-                msp.add_lwpolyline([(rx0, ym - hk), (rx0, ym), (rx1, ym), (rx1, ym - hk)], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 14.0})
+                add_slab_rebar_with_hooks(msp, (rx0, ym), (rx1, ym), layer_kind="TOP", hook_len_mm=hk, width_mm=14.0)
                 add_text(msp, ov_txt, 0.5 * (rx0 + rx1), ym + 2.4 * sc, height=th_s * 0.9, layer="KC_DIM", bold=True)
-                add_text(msp, cap.rebar_label, 0.5 * (rx0 + rx1), ym - 3.0 * sc, height=th_s, layer="KC_TEXT")
+                add_text(msp, cap_lbl, 0.5 * (rx0 + rx1), ym - 3.0 * sc, height=th_s, layer="KC_TEXT")
             else:
                 xm = 0.5 * (rx0 + rx1)
-                msp.add_lwpolyline([(xm - hk, ry0), (xm, ry0), (xm, ry1), (xm - hk, ry1)], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 14.0})
+                add_slab_rebar_with_hooks(msp, (xm, ry0), (xm, ry1), layer_kind="TOP", hook_len_mm=hk, width_mm=14.0)
                 add_text(msp, ov_txt, xm + 2.4 * sc, 0.5 * (ry0 + ry1), height=th_s * 0.9, layer="KC_DIM", bold=True, rotation=90.0)
-                add_text(msp, cap.rebar_label, xm - 3.0 * sc, 0.5 * (ry0 + ry1), height=th_s, layer="KC_TEXT", rotation=90.0)
+                add_text(msp, cap_lbl, xm - 3.0 * sc, 0.5 * (ry0 + ry1), height=th_s, layer="KC_TEXT", rotation=90.0)
 
-        # Mũ thép lớp trên Ban công 4 phía (neo vào trong sàn 1.5*L_bc)
+        # Mũ thép lớp trên Ban công 4 phía (neo vào trong sàn 1.5*L_bc + bẻ móc lớp trên chuẩn TCVN 6084:2012)
         for bc in spec.balconies:
             anc = max(1000.0, 1.5 * float(bc.cantilever_mm))
             if bc.side == "front":
@@ -391,8 +394,9 @@ def _draw_slab_single_layer_sheet(
                 ba, bb = _tx(bc.x0_mm + 60.0, 0.5 * (bc.y0_mm + bc.y1_mm)), _tx(anc, 0.5 * (bc.y0_mm + bc.y1_mm))
             else:
                 ba, bb = _tx(bc.x1_mm - 60.0, 0.5 * (bc.y0_mm + bc.y1_mm)), _tx(bc.x0_mm - anc, 0.5 * (bc.y0_mm + bc.y1_mm))
-            msp.add_lwpolyline([ba, bb], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 15.0})
-            add_text(msp, f"{bc.label}: {bc.top_rebar_label}", 0.5 * (ba[0] + bb[0]), 0.5 * (ba[1] + bb[1]) + 2.6 * sc, height=th_s, layer="KC_TEXT", bold=True)
+            add_slab_rebar_with_hooks(msp, ba, bb, layer_kind="TOP", hook_len_mm=hk, width_mm=15.0)
+            bc_lbl = format_rebar_callout_tcvn(bc.top_rebar_label)
+            add_text(msp, f"{bc.label}: {bc_lbl}", 0.5 * (ba[0] + bb[0]), 0.5 * (ba[1] + bb[1]) + 2.6 * sc, height=th_s, layer="KC_TEXT", bold=True)
 
     # 5. Lưới trục, 3 hàng Dim, Khung chú thích Hatch & Tiêu đề
     _draw_plan_grid_and_dims(doc, msp, ox, oy, disp_w, disp_h, h_coords, h_labels, v_coords, v_labels, edge_h_pts, edge_v_pts, sc)

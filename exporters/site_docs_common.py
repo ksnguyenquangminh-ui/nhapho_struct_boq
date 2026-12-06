@@ -15,7 +15,7 @@ def _new_vn_doc() -> Document:
     doc = Document()
     normal_style = doc.styles["Normal"]
     normal_style.font.name = "Times New Roman"
-    normal_style.font.size = Pt(10.0)
+    normal_style.font.size = Pt(12.0)
     for sec in doc.sections:
         sec.top_margin = Cm(2.0)
         sec.bottom_margin = Cm(2.0)
@@ -28,14 +28,14 @@ def _add_national_header(doc: Document, title: str, subtitle: str = "") -> None:
     _add_paragraph(
         doc,
         "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nĐộc lập - Tự do - Hạnh phúc\n----------------",
-        size_pt=10.5,
+        size_pt=12.0,
         bold=True,
         align=WD_ALIGN_PARAGRAPH.CENTER,
         space_after=6,
     )
     _add_paragraph(doc, title, size_pt=13.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_before=4, space_after=3)
     if subtitle:
-        _add_paragraph(doc, subtitle, size_pt=9.5, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=8)
+        _add_paragraph(doc, subtitle, size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=8)
 
 
 def _fmt_vnd(v: float) -> str:

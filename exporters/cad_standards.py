@@ -13,6 +13,8 @@ Bao gồm:
 from __future__ import annotations
 
 import logging
+import math
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -91,12 +93,58 @@ STANDARD_BLOCK_NAMES: Tuple[str, ...] = (
 
 STANDARD_SCALES: Tuple[int, ...] = (1, 25, 50, 75, 100)
 
+TCVN_6084_REBAR_GRADES: Dict[str, str] = {
+    "CI": "CB240-T",
+    "AI": "CB240-T",
+    "A-I": "CB240-T",
+    "CB240T": "CB240-T",
+    "CB240-T": "CB240-T",
+    "CB300T": "CB300-T",
+    "CB300-T": "CB300-T",
+    "CII": "CB300-V",
+    "AII": "CB300-V",
+    "A-II": "CB300-V",
+    "CB300V": "CB300-V",
+    "CB300-V": "CB300-V",
+    "CIII": "CB400-V",
+    "AIII": "CB400-V",
+    "A-III": "CB400-V",
+    "SD390": "CB400-V",
+    "CB400": "CB400-V",
+    "CB400V": "CB400-V",
+    "CB400-V": "CB400-V",
+    "CIV": "CB500-V",
+    "SD490": "CB500-V",
+    "CB500": "CB500-V",
+    "CB500V": "CB500-V",
+    "CB500-V": "CB500-V",
+}
+
+_STD_DIAM_PAT = r"(?:6|8|10|12|14|16|18|20|22|25|28|32)"
+_RE_COUNT_D_DIAM = re.compile(rf"(\d+)\s*[dD]\s*({_STD_DIAM_PAT})(?!\d)")
+_RE_D_DIAM_SPACE = re.compile(
+    rf"(?<![A-Za-z0-9])[dD]\s*({_STD_DIAM_PAT})\s*[aA@]\s*(\d+)(?:\s*/\s*(\d+))?"
+)
+_RE_COUNT_PHI_DIAM = re.compile(rf"(\d+)\s*\u00d8\s*({_STD_DIAM_PAT})(?!\d)")
+_RE_PHI_DIAM_SPACE = re.compile(
+    rf"\u00d8\s*({_STD_DIAM_PAT})\s*[aA@]\s*(\d+)(?:\s*/\s*(\d+))?"
+)
+_RE_PHI_DIAM_BARE = re.compile(rf"\u00d8\s*({_STD_DIAM_PAT})(?!\d)")
+
+
+def normalize_rebar_grade_tcvn(grade: Any, default: str = "CB400-V") -> str:
+    """Chuẩn hóa ký hiệu mác thép theo TCVN 1651:2018 & TCVN 6084:2012 (CB240-T / CB400-V ...)."""
+    raw = str(grade or default).strip().upper().replace(" ", "")
+    return TCVN_6084_REBAR_GRADES.get(raw, raw or default)
+
 
 def unicode_cad_text(text: Any) -> str:
     """Chuẩn hóa chuỗi Unicode cho AutoCAD (font Tahoma): giữ dấu tiếng Việt và dùng Ø (\u00d8)."""
     s = str(text if text is not None else "")
     s = (
-        s.replace("\u00f8", "\u00d8")
+        s.replace("%%c", "\u00d8")
+        .replace("%%C", "\u00d8")
+        .replace("\u00f8", "\u00d8")
         .replace("\u03a6", "\u00d8")
         .replace("\u03c6", "\u00d8")
         .replace("\u00a0", " ")
@@ -104,6 +152,27 @@ def unicode_cad_text(text: Any) -> str:
         .replace("\n", " ")
     )
     return " ".join(s.split())
+
+
+def format_rebar_callout_tcvn(text: Any, use_dxf_diam_code: bool = False) -> str:
+    """Chuẩn hóa cú pháp ghi chú cốt thép theo TCVN 6084:2012 (VD: 3Ø18, Ø8a100/200)."""
+    s = unicode_cad_text(text)
+    if not s:
+        return ""
+    s = _RE_COUNT_D_DIAM.sub(lambda m: f"{m.group(1)}\u00d8{m.group(2)}", s)
+    s = _RE_D_DIAM_SPACE.sub(
+        lambda m: f"\u00d8{m.group(1)}a{m.group(2)}" + (f"/{m.group(3)}" if m.group(3) else ""),
+        s,
+    )
+    s = _RE_COUNT_PHI_DIAM.sub(lambda m: f"{m.group(1)}\u00d8{m.group(2)}", s)
+    s = _RE_PHI_DIAM_SPACE.sub(
+        lambda m: f"\u00d8{m.group(1)}a{m.group(2)}" + (f"/{m.group(3)}" if m.group(3) else ""),
+        s,
+    )
+    s = _RE_PHI_DIAM_BARE.sub(lambda m: f"\u00d8{m.group(1)}", s)
+    if use_dxf_diam_code:
+        s = s.replace("\u00d8", "%%c")
+    return s
 
 
 def paper_h(kind: str, scale: float) -> float:
@@ -171,6 +240,8 @@ def ensure_dimstyle(doc: Any, scale: int) -> str:
     ds.dxf.dimclrt = 7
     ds.dxf.dimlfac = 1.0
     ds.dxf.dimzin = 8
+    ds.dxf.dimlwd = 13
+    ds.dxf.dimlwe = 13
     try:
         ds.set_arrows(blk=ezdxf.ARROWS.architectural_tick)
     except Exception:
@@ -765,6 +836,37 @@ def add_dim_chain(
     return dims
 
 
+def add_slab_rebar_with_hooks(
+    msp: Any,
+    p1: Tuple[float, float],
+    p2: Tuple[float, float],
+    layer_kind: str = "BOTTOM",
+    hook_len_mm: float = 130.0,
+    width_mm: float = 14.0,
+    layer: str = "KC_THEP_CHU",
+) -> List[Tuple[float, float]]:
+    """Vẽ thanh thép sàn kèm móc uốn chuẩn TCVN 6084:2012.
+
+    Quy ước mặt bằng thép sàn:
+    - Lớp dưới (BOTTOM): móc quay lên trên (thanh ngang) hoặc sang phải (thanh đứng).
+    - Lớp trên (TOP): móc quay xuống dưới (thanh ngang) hoặc sang trái (thanh đứng).
+    """
+    x1, y1 = float(p1[0]), float(p1[1])
+    x2, y2 = float(p2[0]), float(p2[1])
+    is_bottom = str(layer_kind).strip().upper() == "BOTTOM"
+    hk = abs(float(hook_len_mm)) * (1.0 if is_bottom else -1.0)
+    if abs(x2 - x1) >= abs(y2 - y1):
+        xa, xb = (x1, x2) if x1 <= x2 else (x2, x1)
+        ym = 0.5 * (y1 + y2)
+        pts = [(xa, ym + hk), (xa, ym), (xb, ym), (xb, ym + hk)]
+    else:
+        ya, yb = (y1, y2) if y1 <= y2 else (y2, y1)
+        xm = 0.5 * (x1 + x2)
+        pts = [(xm + hk, ya), (xm, ya), (xm, yb), (xm + hk, yb)]
+    msp.add_lwpolyline(pts, dxfattribs={"layer": layer, "const_width": float(width_mm)})
+    return pts
+
+
 def add_rebar_leader(
     msp: Any,
     x_bar: float,
@@ -774,26 +876,62 @@ def add_rebar_leader(
     mark_no: str,
     note: str,
     scale: float,
+    anchor_style: str = "dot",
+    add_shelf: bool = True,
 ) -> None:
-    """Vẽ leader chỉ thanh thép chuẩn Nguyễn Gia: chấm tròn tại thanh + đường dẫn + vòng tròn số hiệu + ghi chú."""
-    r_dot = 0.55 * float(scale)
-    r_mark = (PAPER_TEXT_MM["bar_mark_diameter"] / 2.0) * float(scale)
-    add_filled_dot(msp, x_bar, y_bar, r_dot, layer="KC_THEP_CHU", color=1)
-    msp.add_line((float(x_bar), float(y_bar)), (float(x_tag), float(y_tag)), dxfattribs={"layer": "KC_DIM"})
-    insert_bar_mark(msp, x_tag, y_tag, mark_no, scale)
-    if note:
-        to_right = float(x_tag) >= float(x_bar)
-        align = TextEntityAlignment.MIDDLE_LEFT if to_right else TextEntityAlignment.MIDDLE_RIGHT
-        dx = (r_mark + 0.8 * float(scale)) * (1.0 if to_right else -1.0)
-        add_text(
-            msp,
-            note,
-            float(x_tag) + dx,
-            float(y_tag),
-            height=paper_h("rebar_note", scale),
-            layer="KC_TEXT",
-            align=align,
-        )
+    """Vẽ leader chỉ thanh thép chuẩn TCVN 6084:2012: chấm tròn/vạch chéo 45° + đường dẫn dừng biên vòng số hiệu + thanh đỡ chữ."""
+    sc = float(scale)
+    xb, yb = float(x_bar), float(y_bar)
+    xt, yt = float(x_tag), float(y_tag)
+    r_dot = 0.55 * sc
+    r_mark = (PAPER_TEXT_MM["bar_mark_diameter"] / 2.0) * sc
+    style_key = str(anchor_style or "dot").strip().lower()
+
+    if style_key in ("dot", "both"):
+        add_filled_dot(msp, xb, yb, r_dot, layer="KC_THEP_CHU", color=1)
+    if style_key in ("tick45", "both"):
+        tk = 0.85 * sc
+        msp.add_line((xb - tk, yb - tk), (xb + tk, yb + tk), dxfattribs={"layer": "KC_THEP_CHU"})
+
+    dist = math.hypot(xt - xb, yt - yb)
+    if dist > r_mark + 1e-3:
+        ux, uy = (xt - xb) / dist, (yt - yb) / dist
+        x_end, y_end = xt - ux * r_mark, yt - uy * r_mark
+        msp.add_line((xb, yb), (x_end, y_end), dxfattribs={"layer": "KC_DIM"})
+
+    insert_bar_mark(msp, xt, yt, mark_no, sc)
+    note_clean = format_rebar_callout_tcvn(note)
+    if note_clean:
+        to_right = xt >= xb
+        sgn = 1.0 if to_right else -1.0
+        th = paper_h("rebar_note", sc)
+        if add_shelf:
+            shelf_len = max(4.5 * sc, len(note_clean) * 0.62 * th + 1.4 * sc)
+            x_sh0 = xt + sgn * r_mark
+            x_sh1 = x_sh0 + sgn * shelf_len
+            msp.add_line((x_sh0, yt), (x_sh1, yt), dxfattribs={"layer": "KC_DIM"})
+            align = TextEntityAlignment.BOTTOM_LEFT if to_right else TextEntityAlignment.BOTTOM_RIGHT
+            add_text(
+                msp,
+                note_clean,
+                x_sh0 + sgn * 0.7 * sc,
+                yt + 0.45 * sc,
+                height=th,
+                layer="KC_TEXT",
+                align=align,
+            )
+        else:
+            align = TextEntityAlignment.MIDDLE_LEFT if to_right else TextEntityAlignment.MIDDLE_RIGHT
+            dx = (r_mark + 0.8 * sc) * sgn
+            add_text(
+                msp,
+                note_clean,
+                xt + dx,
+                yt,
+                height=th,
+                layer="KC_TEXT",
+                align=align,
+            )
 
 
 # ==============================================================================

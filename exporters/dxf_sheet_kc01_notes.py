@@ -72,7 +72,9 @@ def _fmt_conc(grade: str) -> str:
 
 
 def _fmt_rebar(grade: str) -> str:
-    g = str(grade or "CB400-V").strip().upper()
+    from exporters.cad_standards import normalize_rebar_grade_tcvn
+
+    g = normalize_rebar_grade_tcvn(grade, default="CB400-V")
     kind, rs = _REBAR_RS_MAP.get(g, ("Thép vằn", 350))
     return f"{g} ({kind}, Rs = {rs} MPa)"
 
@@ -265,6 +267,7 @@ def draw_kc01_general_notes_sheet(
         ("Thiết kế công trình chịu động đất", "TCVN 9386:2012"),
         ("Thiết kế nền nhà và công trình", "TCVN 9362:2012"),
         ("Thiết kế móng cọc BTCT", "TCVN 10304:2025"),
+        ("Ký hiệu cốt thép bản vẽ", "TCVN 6084:2012"),
         ("Thi công và nghiệm thu BTCT", "TCVN 4453:1995"),
     ]
     y = _draw_compact_table(

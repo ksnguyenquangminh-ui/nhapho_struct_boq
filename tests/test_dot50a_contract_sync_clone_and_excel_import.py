@@ -12,9 +12,7 @@ from exporters.site_contract_word_exporter import export_construction_contract_w
 from models.project_model import ProjectInfo
 from ui.components.p7_quote_library_dialogs import (
     append_norms_with_quantities,
-    build_quote_excel_import_template_bytes,
     clone_floor_zone_items,
-    import_quote_items_from_excel_bytes,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -95,32 +93,3 @@ def test_dot50a_clone_floor_zone_preserves_formula_and_applies_high_floor_uplift
     assert all(c.qty_formula == "2*(5+12)*3.4" for c in cloned)
     assert cloned[0].labor_unit_price_vnd > lab_t2
     assert cloned[1].labor_unit_price_vnd >= cloned[0].labor_unit_price_vnd
-
-
-def test_dot50a_excel_template_and_import_roundtrip() -> None:
-    """Tạo file Excel mẫu -> Nạp lại tự tính Diễn giải KL, tự chiết tính G8 cho Mã ĐM và giữ giá khoán tay."""
-    info = ProjectInfo(project_name="Nhập Excel 50A")
-    sm = info.site_management
-    sm.mode = "standalone"
-
-    tpl_bytes = build_quote_excel_import_template_bytes()
-    assert len(tpl_bytes) > 3_000
-
-    imported, warns = import_quote_items_from_excel_bytes(tpl_bytes, sm, num_stories=4, replace_existing=True)
-    assert warns == []
-    assert len(imported) == 3
-
-    # Dòng 1 & 2 có mã định mức, không nhập giá tay -> tự chiết tính G8 và tính sống Diễn giải KL
-    assert imported[0].norm_code == "NG-BTP-B225"
-    assert imported[0].price_mode == "auto_g8"
-    assert abs(imported[0].base_qty - 7.2) < 1e-6
-    assert imported[0].total_vnd > 0
-
-    assert imported[1].norm_code == "AE.22213"
-    assert abs(imported[1].base_qty - 104.28) < 1e-6
-    assert imported[1].price_mode == "auto_g8"
-
-    # Dòng 3 không mã ĐM, có giá khoán tay -> giữ nguyên manual & đúng tổng giá
-    assert imported[2].price_mode == "manual"
-    assert abs(imported[2].base_qty - 4.5) < 1e-6
-    assert abs(imported[2].effective_unit_price_vnd - 5_000_000.0) < 1.0

@@ -252,8 +252,177 @@ def render_analytics_comparison_tab(info: ProjectInfo, boq_report: Any, ver: int
         else:
             st.info("Thêm mốc giá trong Danh mục Vật tư / Nhân công tại Tab 2 để theo dõi biến động giá theo thời gian.")
 
-    # 6. Đối chiếu Tiến độ Nghiệm thu & Vật tư BOQ
-    with st.expander("⏱️ Đối chiếu Tiến độ các Mốc Nghiệm thu (Kế hoạch vs Thực tế) & Đối chiếu BOQ", expanded=bool(ana["schedule_rows"])):
+    # 6. Biểu đồ Tiến độ Thi công (Gantt & Đường cong S-Curve)
+    gantt_rows = ana.get("gantt_rows") or []
+    scurve_rows = ana.get("scurve_rows") or []
+    st.markdown("##### ⏱️ Biểu đồ Tiến độ Thi công: Gantt & Đường cong S-Curve (Kế hoạch vs Thực tế)")
+    if gantt_rows or scurve_rows:
+        p_k1, p_k2, p_k3, p_k4 = st.columns(4)
+        p_k1.metric(
+            "📌 Mốc hoàn thành",
+            f"{kpi.get('completed_milestones', 0)}/{kpi.get('total_milestones', 0)}",
+            f"Trễ hạn: {kpi.get('delayed_milestones', 0)} mốc",
+            delta_color="inverse" if kpi.get("delayed_milestones", 0) > 0 else "normal",
+        )
+        p_k2.metric(
+            "🎯 Tiến độ Kế hoạch",
+            f"{kpi.get('planned_progress_pct', 0.0):.1f}%",
+            "Tính đến mốc đối chiếu gần nhất",
+        )
+        p_k3.metric(
+            "🏗️ Tiến độ Thực tế",
+            f"{kpi.get('actual_progress_pct', 0.0):.1f}%",
+            f"Lệch tiến độ: {kpi.get('schedule_variance_pct', 0.0):+.1f}%",
+            delta_color="normal" if kpi.get("schedule_variance_pct", 0.0) >= 0 else "inverse",
+        )
+        all_stages = ["Tất cả giai đoạn"] + sorted({str(r.get("Giai đoạn", "Chung")) for r in gantt_rows})
+        with p_k4:
+            stage_filter = st.selectbox(
+                "Lọc giai đoạn trên Gantt",
+                all_stages,
+                key=f"p7_ana_gantt_stage_{ver}",
+                help="Chọn giai đoạn thi công để thu hẹp biểu đồ Gantt Kế hoạch vs Thực tế.",
+            )
+
+        g_c1, g_c2 = st.columns([1.15, 1.0], gap="medium")
+        with g_c1:
+            filtered_gantt = (
+                [r for r in gantt_rows if str(r.get("Giai đoạn", "Chung")) == stage_filter]
+                if stage_filter != "Tất cả giai đoạn"
+                else list(gantt_rows)
+            )
+            if filtered_gantt:
+                fig_gantt = go.Figure()
+                y_labels = [str(r["Nhãn"]) for r in filtered_gantt]
+                n_rows = len(filtered_gantt)
+                legend_shown = {"plan": False, "ontime": False, "delayed": False}
+
+                for idx, row in enumerate(filtered_gantt):
+                    y_pos = n_rows - 1 - idx
+                    p0, p1 = row.get("Kế hoạch bắt đầu"), row.get("Kế hoạch kết thúc")
+                    if p0 and p1:
+                        fig_gantt.add_trace(
+                            go.Scatter(
+                                x=[p0, p1],
+                                y=[y_pos + 0.16, y_pos + 0.16],
+                                mode="lines+markers",
+                                name="Kế hoạch",
+                                legendgroup="plan",
+                                showlegend=not legend_shown["plan"],
+                                line=dict(color="#38BDF8", width=10),
+                                marker=dict(size=7, color="#38BDF8"),
+                                hovertemplate=(
+                                    f"<b>{row['Hạng mục']}</b><br>"
+                                    f"Kế hoạch: {p0} → {p1}<br>"
+                                    f"Giai đoạn: {row['Giai đoạn']}<extra>Kế hoạch</extra>"
+                                ),
+                            )
+                        )
+                        legend_shown["plan"] = True
+
+                    a0, a1 = row.get("Thực tế bắt đầu"), row.get("Thực tế kết thúc")
+                    if a0 and a1:
+                        is_delay = str(row.get("Mã trạng thái")) == "delayed"
+                        grp_key = "delayed" if is_delay else "ontime"
+                        col_act = "#EF4444" if is_delay else "#22C55E"
+                        lbl_act = "Thực tế (Trễ hạn)" if is_delay else "Thực tế (Đúng/Sớm)"
+                        fig_gantt.add_trace(
+                            go.Scatter(
+                                x=[a0, a1],
+                                y=[y_pos - 0.16, y_pos - 0.16],
+                                mode="lines+markers",
+                                name=lbl_act,
+                                legendgroup=grp_key,
+                                showlegend=not legend_shown[grp_key],
+                                line=dict(color=col_act, width=10),
+                                marker=dict(size=7, color=col_act),
+                                hovertemplate=(
+                                    f"<b>{row['Hạng mục']}</b><br>"
+                                    f"Thực tế: {a0} → {a1}<br>"
+                                    f"Đánh giá: {row['Đánh giá']}<extra>{lbl_act}</extra>"
+                                ),
+                            )
+                        )
+                        legend_shown[grp_key] = True
+
+                fig_gantt = _apply_dark_chart_style(
+                    fig_gantt,
+                    "Biểu đồ Gantt Tiến độ Nghiệm thu (Kế hoạch vs Thực tế)",
+                    "",
+                )
+                fig_gantt.update_layout(
+                    height=max(320, min(620, 120 + n_rows * 44)),
+                    hovermode="closest",
+                    margin=dict(l=16, r=20, t=55, b=40),
+                )
+                fig_gantt.update_yaxes(
+                    tickmode="array",
+                    tickvals=list(range(n_rows - 1, -1, -1)),
+                    ticktext=y_labels,
+                    automargin=True,
+                )
+                fig_gantt.update_xaxes(type="date", showgrid=True)
+                st.plotly_chart(fig_gantt, width="stretch", key=f"p7_ana_gantt_{ver}")
+            else:
+                st.info("Không có mốc nghiệm thu nào thuộc giai đoạn đang chọn.")
+
+        with g_c2:
+            if scurve_rows:
+                sc_df = pd.DataFrame(scurve_rows)
+                fig_sc = go.Figure()
+                if sc_df["Kế hoạch tiến độ (%)"].notna().any():
+                    fig_sc.add_trace(
+                        go.Scatter(
+                            name="Kế hoạch tiến độ (%)",
+                            x=sc_df["Ngày"],
+                            y=sc_df["Kế hoạch tiến độ (%)"],
+                            mode="lines+markers",
+                            line=dict(color="#38BDF8", width=3, dash="dash"),
+                            marker=dict(size=6),
+                            connectgaps=True,
+                        )
+                    )
+                if sc_df["Thực tế hoàn thành (%)"].notna().any():
+                    fig_sc.add_trace(
+                        go.Scatter(
+                            name="Thực tế hoàn thành (%)",
+                            x=sc_df["Ngày"],
+                            y=sc_df["Thực tế hoàn thành (%)"],
+                            mode="lines+markers",
+                            line=dict(color="#22C55E", width=3),
+                            marker=dict(size=7),
+                            fill="tozeroy",
+                            fillcolor="rgba(34,197,94,0.12)",
+                            connectgaps=True,
+                        )
+                    )
+                if sc_df["Thực chi lũy kế (% Ngân sách)"].notna().any():
+                    fig_sc.add_trace(
+                        go.Scatter(
+                            name="Thực chi lũy kế (% Ngân sách)",
+                            x=sc_df["Ngày"],
+                            y=sc_df["Thực chi lũy kế (% Ngân sách)"],
+                            mode="lines+markers",
+                            line=dict(color="#F97316", width=2.5),
+                            marker=dict(size=6),
+                            connectgaps=True,
+                        )
+                    )
+                fig_sc = _apply_dark_chart_style(
+                    fig_sc,
+                    "Đường cong S-Curve: Tiến độ & Giải ngân Thực chi (%)",
+                    "Tỷ lệ lũy kế (%)",
+                )
+                fig_sc.update_layout(height=max(320, min(620, 120 + len(gantt_rows) * 44)))
+                fig_sc.update_yaxes(rangemode="tozero")
+                st.plotly_chart(fig_sc, width="stretch", key=f"p7_ana_scurve_{ver}")
+            else:
+                st.info("Cập nhật Ngày kế hoạch & Ngày nghiệm thu để dựng đường cong S-Curve.")
+    else:
+        st.info("Nhập Ngày kế hoạch & Ngày nghiệm thu tại Tab «3. Hồ sơ Nghiệm thu» để tự động dựng Biểu đồ Gantt và Đường cong S-Curve.")
+
+    # 7. Bảng chi tiết Tiến độ Nghiệm thu & Đối chiếu Vật tư BOQ
+    with st.expander("📋 Bảng chi tiết Tiến độ Mốc Nghiệm thu & Đối chiếu Vật tư BOQ", expanded=False):
         s_c1, s_c2 = st.columns([1.2, 1.0], gap="medium")
         with s_c1:
             st.markdown("##### ⏱️ Tiến độ Nghiệm thu (Kế hoạch vs Thực tế)")

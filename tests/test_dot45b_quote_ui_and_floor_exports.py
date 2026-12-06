@@ -39,7 +39,6 @@ def test_dot45b_ui_uses_compact_data_editor_filters_and_bulk_updater():
         "Lọc theo Tầng / Khu vực:",
         "Lọc theo Nhóm công tác:",
         "Hiện cột Mã ĐM, Hệ số & Định mức",
-        "Cập nhật nhanh Đơn giá hàng loạt",
         "generate_floor_detailed_new_build_items(",
         "generate_floor_detailed_renovation_items(",
         "quote_show_split_in_export",

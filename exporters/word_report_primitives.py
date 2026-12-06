@@ -14,15 +14,19 @@ from docx import Document
 from docx.shared import RGBColor
 
 
+STANDARD_DOC_FONT_PT: float = 12.0
+
+
 def _set_run_font(
     run,
-    size_pt: float = 12,
+    size_pt: float = STANDARD_DOC_FONT_PT,
     bold: bool = False,
     italic: bool = False,
     color: RGBColor | None = None,
 ) -> None:
+    eff_pt = max(STANDARD_DOC_FONT_PT, float(size_pt or STANDARD_DOC_FONT_PT))
     run.font.name = "Times New Roman"
-    run.font.size = Pt(size_pt)
+    run.font.size = Pt(eff_pt)
     run.bold = bold
     run.italic = italic
     if color:
@@ -39,7 +43,7 @@ def _set_run_font(
 def _add_paragraph(
     doc: Document,
     text: str,
-    size_pt: float = 11.5,
+    size_pt: float = STANDARD_DOC_FONT_PT,
     bold: bool = False,
     italic: bool = False,
     align=WD_ALIGN_PARAGRAPH.LEFT,

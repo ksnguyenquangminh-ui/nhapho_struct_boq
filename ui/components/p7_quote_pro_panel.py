@@ -29,13 +29,10 @@ from core.quote_g8_engine import (
 from exporters.word_branding import encode_logo_image_to_b64, resolve_effective_branding
 from core.quote_norms_engine import (
     CONSTRUCTION_NORM_CATALOG,
-    NORM_BY_CODE,
     QUOTE_PACKAGE_PRESETS,
     QUOTE_PRICING_METHODS,
     QUOTE_PROJECT_TYPES,
     SITE_CONDITION_PRESETS,
-    apply_bulk_unit_price_update,
-    build_quote_item_from_norm,
     compute_detailed_quote_breakdown,
     compute_m2_quote_summary,
     generate_default_m2_area_items,
@@ -89,122 +86,6 @@ def _phase_icon(phase: str) -> str:
     return "🎨"
 
 
-def _render_bulk_price_updater(sm: SiteManagementData, pf: Dict[str, Any], ver: int) -> None:
-    """Thanh cập nhật nhanh đơn giá VT/NC/Máy hàng loạt cho tất cả các tầng (kèm phụ cấp tầng cao)."""
-    groups: Dict[str, List[QuoteLineItem]] = {}
-    for q in sm.quote_items or []:
-        key = q.norm_code.strip() if q.norm_code else f"NAME::{q.item_name.strip()}"
-        groups.setdefault(key, []).append(q)
-
-    multi_groups = [(k, lst) for k, lst in groups.items() if lst]
-    if not multi_groups:
-        return
-
-    with st.expander("⚡ Cập nhật nhanh Đơn giá hàng loạt cho tất cả các tầng (kèm phụ cấp lên tầng cao)", expanded=False):
-        lbl_map: Dict[str, str] = {}
-        opt_lbls: List[str] = []
-        for k, lst in multi_groups:
-            q0 = lst[0]
-            tag_code = q0.norm_code or "Tự nhập"
-            lbl = f"{tag_code} — {q0.item_name} ({len(lst)} dòng • ĐVT: {q0.unit})"
-            opt_lbls.append(lbl)
-            lbl_map[lbl] = k
-
-        b1, b2 = st.columns([2.2, 1.0], gap="small")
-        with b1:
-            sel_grp_lbl = st.selectbox(
-                "Chọn loại công tác cần đổi giá đồng loạt mọi tầng:",
-                opt_lbls,
-                key=f"p7_q_bulk_grp_{ver}",
-                help="Chọn 1 đầu việc (VD: BT Dầm – Sàn, Thép Cột, Lát gạch nền...) để nhập đơn giá 1 lần và áp cho tất cả các tầng.",
-            )
-        sel_key = lbl_map[sel_grp_lbl]
-        sample_q = groups[sel_key][0]
-        with b2:
-            hf_pct = float(
-                st.number_input(
-                    "Phụ cấp NC tầng cao (%/tầng từ T3):",
-                    min_value=0.0,
-                    max_value=25.0,
-                    value=float(sm.quote_high_floor_pct or 0.0),
-                    step=1.0,
-                    key=f"p7_q_bulk_hfpct_{ver}",
-                    help="Tự động cộng thêm % đơn giá Nhân công cho các tầng từ Tầng 3 trở lên.",
-                )
-            )
-            sm.quote_high_floor_pct = hf_pct
-
-        p1, p2, p3, p4 = st.columns([1.0, 1.0, 0.9, 1.2], gap="small")
-        with p1:
-            bk_mat = float(
-                st.number_input(
-                    "ĐG Vật tư chuẩn (VNĐ):",
-                    min_value=0.0,
-                    max_value=1_000_000_000.0,
-                    value=float(sample_q.material_unit_price_vnd),
-                    step=5_000.0,
-                    key=f"p7_q_bulk_mat_{sel_key}_{ver}",
-                    help="Đơn giá vật tư áp dụng đồng loạt cho các dòng thuộc công tác này.",
-                )
-            )
-        with p2:
-            bk_lab = float(
-                st.number_input(
-                    "ĐG Nhân công chuẩn T1–T2 (VNĐ):",
-                    min_value=0.0,
-                    max_value=1_000_000_000.0,
-                    value=float(sample_q.labor_unit_price_vnd),
-                    step=5_000.0,
-                    key=f"p7_q_bulk_lab_{sel_key}_{ver}",
-                    help="Đơn giá nhân công gốc ở tầng thấp (từ Tầng 3 sẽ tự nhân thêm phụ cấp tầng cao nếu có).",
-                )
-            )
-        with p3:
-            bk_mac = float(
-                st.number_input(
-                    "ĐG Máy chuẩn (VNĐ):",
-                    min_value=0.0,
-                    max_value=1_000_000_000.0,
-                    value=float(sample_q.machine_unit_price_vnd),
-                    step=5_000.0,
-                    key=f"p7_q_bulk_mac_{sel_key}_{ver}",
-                    help="Đơn giá máy thi công/phụ trợ áp dụng đồng loạt.",
-                )
-            )
-        with p4:
-            st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
-            if st.button(
-                f"⚡ Áp cho {len(groups[sel_key])} dòng ngay",
-                type="primary",
-                width="stretch",
-                key=f"p7_q_bulk_apply_{ver}",
-                help="Cập nhật ngay đơn giá Vật tư, Nhân công, Máy vừa nhập cho toàn bộ các tầng có công tác này.",
-            ):
-                if sample_q.norm_code:
-                    n_upd = apply_bulk_unit_price_update(
-                        sm,
-                        match_norm_code=sample_q.norm_code,
-                        material_price_vnd=bk_mat,
-                        labor_price_vnd=bk_lab,
-                        machine_price_vnd=bk_mac,
-                        high_floor_labor_pct=hf_pct,
-                        num_stories=int(pf.get("num_stories", 4) or 4),
-                    )
-                    for q in groups[sel_key]:
-                        q.price_mode = "manual"
-                else:
-                    n_upd = 0
-                    for q in groups[sel_key]:
-                        q.material_unit_price_vnd = bk_mat
-                        q.labor_unit_price_vnd = bk_lab
-                        q.machine_unit_price_vnd = bk_mac
-                        q.sync_unit_price_from_components(force=True)
-                        q.price_mode = "manual"
-                        n_upd += 1
-                _clear_export_cache()
-                _bump_editor_revs()
-                st.success(f"Đã cập nhật đồng loạt {n_upd} dòng (VT {_fmt_vnd(bk_mat)} | NC {_fmt_vnd(bk_lab)} | Máy {_fmt_vnd(bk_mac)}).")
-                st.rerun()
 
 
 def _render_phase_table_and_editor(
@@ -444,6 +325,7 @@ def _render_phase_table_and_editor(
                                 category=str(r["Nhóm"] or q.category) if show_detail else None,
                                 multiplier=float(r["Hệ số"] if pd.notna(r["Hệ số"]) else 1.0) if show_detail else None,
                                 norm_summary=str(r["Định mức / Quy cách"] or "") if show_detail else None,
+                                sm=sm,
                             )
                             if err_f:
                                 formula_warns.append(err_f)
@@ -479,138 +361,7 @@ def _render_phase_table_and_editor(
                         st.success(f"Đã xóa {n_excl} dòng bỏ chọn khỏi {phase}.")
                         st.rerun()
 
-        # Thêm mới hạng mục từ Thư viện 48 Định mức dùng chung hoặc tự nhập
-        with st.expander(f"➕ Thêm hạng mục vào {phase} (Chọn nhanh từ Thư viện {len(CONSTRUCTION_NORM_CATALOG)} Định mức dùng chung)", expanded=False):
-            default_zones = list(
-                dict.fromkeys(
-                    [str(getattr(q, "floor_zone", "") or "") for _, q in phase_items if getattr(q, "floor_zone", "")]
-                    + ["Móng & Ngầm", "Tầng 1", "Tầng 2", "Tầng 3", "Tầng 4", "Tầng Mái", "Cầu thang", "Chung / Phụ trợ"]
-                )
-            )
-            norm_choices = ["— Tự nhập công tác mới hoàn toàn —"] + [
-                f"{n['norm_code']} | [{n['category']}] {n['item_name']} ({n['unit']})"
-                for n in CONSTRUCTION_NORM_CATALOG
-            ]
-            a_c1, a_c2 = st.columns([2.1, 1.0], gap="small")
-            with a_c1:
-                chosen_norm_lbl = st.selectbox(
-                    "📚 Chọn từ Bộ Định mức dùng chung (tự chiết tính VT / NC / Máy):",
-                    norm_choices,
-                    key=f"p7_qpn_lib_{tag}_{ver}",
-                    help="Chọn công tác có sẵn để tự chiết tính đơn giá từ Bảng Giá gốc G8.",
-                )
-            with a_c2:
-                add_zone = st.selectbox(
-                    "🏢 Thuộc Tầng / Khu vực:",
-                    default_zones,
-                    key=f"p7_qpn_zone_{tag}_{ver}",
-                    help="Gắn tầng hoặc khu vực cho hạng mục sắp thêm.",
-                )
 
-            chosen_code = chosen_norm_lbl.split("|", 1)[0].strip() if chosen_norm_lbl != norm_choices[0] else ""
-            preset = NORM_BY_CODE.get(chosen_code)
-
-            if preset is not None:
-                st.caption(
-                    f"📌 **Định mức `{preset['norm_code']}`:** {preset['norm_summary']}"
-                )
-                q_col1, q_col2, q_col3 = st.columns([1.0, 0.9, 1.2])
-                with q_col1:
-                    lib_qty = float(
-                        st.number_input(
-                            f"Khối lượng ({preset['unit']}):",
-                            min_value=0.0,
-                            max_value=10_000_000.0,
-                            value=20.0,
-                            step=1.0,
-                            key=f"p7_qpn_libqty_{tag}_{ver}",
-                            help="Nhập khối lượng dự toán cho công tác vừa chọn.",
-                        )
-                    )
-                with q_col2:
-                    lib_mult = float(
-                        st.number_input(
-                            "Hệ số nhân:",
-                            min_value=0.0,
-                            max_value=10.0,
-                            value=float(sm.quote_rough_factor if is_rough else 1.0),
-                            step=0.05,
-                            key=f"p7_qpn_libmult_{tag}_{ver}",
-                            help="Hệ số nhân áp dụng cho khối lượng.",
-                        )
-                    )
-                with q_col3:
-                    st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
-                    if st.button(
-                        f"➕ Thêm {chosen_code} vào {add_zone}",
-                        type="primary",
-                        width="stretch",
-                        key=f"p7_qpn_libadd_{tag}_{ver}",
-                        help="Thêm công tác và tự chiết tính đơn giá theo Bảng Giá gốc G8.",
-                    ):
-                        pref = _phase_prefix(phase)
-                        new_item = build_quote_item_from_norm(
-                            chosen_code,
-                            base_qty=lib_qty,
-                            multiplier=lib_mult,
-                            line_id=f"{pref}-{len(phase_items) + 1:02d}",
-                            source="Định mức G8",
-                            phase_override=phase,
-                            floor_zone=add_zone,
-                        )
-                        sm.quote_items.append(new_item)
-                        recalculate_quote_from_g8_master(sm, num_stories=int(pf.get("num_stories", 4) or 4))
-                        _clear_export_cache()
-                        _bump_editor_revs()
-                        st.success(f"Đã thêm `{new_item.line_id}` ({chosen_code}) vào {add_zone}.")
-                        st.rerun()
-            else:
-                n1, n2, n3 = st.columns([1.4, 1.0, 0.9])
-                with n1:
-                    n_name = st.text_input("Tên hạng mục mới:", value="", key=f"p7_qpn_name_{tag}_{ver}", help="Nhập tên công tác bổ sung.")
-                with n2:
-                    n_spec = st.text_input("Quy cách / Định mức:", value="", key=f"p7_qpn_spec_{tag}_{ver}", help="Quy cách vật tư hoặc ghi chú kỹ thuật.")
-                with n3:
-                    n_cat = st.text_input("Nhóm công tác:", value=phase, key=f"p7_qpn_cat_{tag}_{ver}", help="Nhóm phân loại.")
-                n4, n5, n6, n7, n8 = st.columns([0.7, 0.85, 1.0, 1.0, 0.9])
-                with n4:
-                    n_unit = st.selectbox("ĐVT:", UNIT_OPTIONS, index=0, key=f"p7_qpn_unit_{tag}_{ver}", help="Đơn vị tính.")
-                with n5:
-                    n_qty = float(st.number_input("Khối lượng:", min_value=0.0, max_value=10_000_000.0, value=10.0, step=1.0, key=f"p7_qpn_qty_{tag}_{ver}", help="Khối lượng dự toán."))
-                with n6:
-                    n_matp = float(st.number_input("ĐG Vật tư (đ):", min_value=0.0, max_value=1_000_000_000.0, value=150_000.0, step=10_000.0, key=f"p7_qpn_matp_{tag}_{ver}", help="Đơn giá vật tư."))
-                with n7:
-                    n_labp = float(st.number_input("ĐG Nhân công (đ):", min_value=0.0, max_value=1_000_000_000.0, value=100_000.0, step=10_000.0, key=f"p7_qpn_labp_{tag}_{ver}", help="Đơn giá nhân công."))
-                with n8:
-                    n_macp = float(st.number_input("ĐG Máy (đ):", min_value=0.0, max_value=1_000_000_000.0, value=0.0, step=10_000.0, key=f"p7_qpn_macp_{tag}_{ver}", help="Đơn giá máy/phụ trợ."))
-                if st.button(f"➕ Thêm hạng mục tự nhập vào {add_zone}", type="primary", key=f"p7_qpn_add_{tag}_{ver}", help="Lưu hạng mục khoán tay mới vào bảng báo giá."):
-                    if n_name.strip():
-                        pref = _phase_prefix(phase)
-                        sm.quote_items.append(
-                            QuoteLineItem(
-                                line_id=f"{pref}-{len(phase_items) + 1:02d}",
-                                phase=phase,
-                                category=n_cat.strip() or phase,
-                                item_name=n_name.strip(),
-                                spec_note=n_spec.strip(),
-                                norm_summary=n_spec.strip(),
-                                unit=n_unit,
-                                base_qty=n_qty,
-                                multiplier=1.0,
-                                material_unit_price_vnd=n_matp,
-                                labor_unit_price_vnd=n_labp,
-                                machine_unit_price_vnd=n_macp,
-                                floor_zone=add_zone,
-                                included=True,
-                                price_mode="manual",
-                                source="Tự nhập",
-                                boq_link_key="finish" if phase == "Phần Hoàn Thiện" else "other",
-                            )
-                        )
-                        _clear_export_cache()
-                        _bump_editor_revs()
-                        st.success(f"Đã thêm «{n_name.strip()}» vào {add_zone}.")
-                        st.rerun()
 
 
 def _render_g8_base_prices_and_norms_tab(sm: SiteManagementData, pf: Dict[str, Any], ver: int) -> None:
@@ -624,12 +375,16 @@ def _render_g8_base_prices_and_norms_tab(sm: SiteManagementData, pf: Dict[str, A
     else:
         st.info("📌 Đang dùng **Bộ Giá gốc chuẩn thị trường**. Anh chỉnh giá thực tế tại khu vực rồi bấm **💾 Lưu làm Bộ Giá Mặc định** để mọi dự án sau tự áp dụng.")
 
+    st.caption(
+        "👷 **Bảng Giá Nhân công chuẩn nhà thầu** đã tách gọn thành **Công Thợ phụ / Phụ hồ** và **9 nhóm Công Thợ chính theo nghề** "
+        "(Xây–Tô, Bê tông, Cốt thép, Cốp pha, Ốp lát, Sơn/Thạch cao, M&E, Chống thấm, Cơ khí). Sửa 1 ô giá gốc → tự chiết tính lại toàn bộ 76 định mức."
+    )
     grp_flt = st.radio(
         "Lọc bảng Giá gốc G8:",
-        ["Tất cả", "Vật tư", "Nhân công", "Máy thi công"],
+        ["Nhân công", "Vật tư", "Máy thi công", "Tất cả"],
         horizontal=True,
         key=f"p7_g8_bp_flt_{ver}",
-        help="Lọc nhanh danh mục Vật tư (xi măng, cát, đá, thép, gạch...), Lương Nhân công hoặc Ca Máy thi công.",
+        help="Mở nhanh nhóm Nhân công (Công Thợ chính / Công Phụ), Vật tư (xi măng, cát, đá, thép, gạch...) hoặc Ca Máy thi công.",
     )
     shown_res = [r for r in G8_RESOURCE_CATALOG if grp_flt == "Tất cả" or r["res_type"] == grp_flt]
     ed_rev = int(st.session_state.get("_p7_q_ed_rev", 0))
@@ -1488,7 +1243,6 @@ def render_professional_quote_panel(
     with t_work:
         render_quick_entry_and_hm_bar(sm, info, boq_report, pf, ver)
         if sm.quote_items or sm.mode == "linked":
-            _render_bulk_price_updater(sm, pf, ver)
             if sm.quote_project_type == QUOTE_PROJECT_TYPES[1]:
                 ordered_phases = ["Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo", "Phần Hoàn Thiện"]
                 if any(q.phase == "Phần Thô" for q in sm.quote_items):
@@ -1507,6 +1261,56 @@ def render_professional_quote_panel(
             for idx_p, ph in enumerate(ordered_phases):
                 _render_phase_table_and_editor(sm, info, boq_report, pf, ph, tag=f"ph{idx_p}", ver=ver)
             render_inline_norm_inspector_and_concrete_swap(sm, pf, ver)
+
+        with st.expander("✍️ Thêm công tác Khoán tay (ngoài Thư viện Định mức)", expanded=False):
+            hm_choices_m = list(
+                dict.fromkeys(
+                    [str(getattr(q, "floor_zone", "") or "") for q in (sm.quote_items or []) if getattr(q, "floor_zone", "")]
+                    + ["Tầng 1", "Tầng 2", "Tầng Mái", "Hoàn thiện & M&E", "Chung / Phụ trợ"]
+                )
+            )
+            m1, m2, m3 = st.columns([1.6, 0.9, 0.9], gap="small")
+            with m1:
+                mn_name = st.text_input("Tên công tác khoán tay:", value="", key=f"p7_man_name_{ver}", help="Nhập tên công tác phát sinh riêng không có trong thư viện định mức.")
+            with m2:
+                mn_phase = st.selectbox("Giai đoạn:", ["Phần Thô", "Phần Hoàn Thiện", "Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo"], key=f"p7_man_ph_{ver}", help="Phân loại giai đoạn công việc.")
+            with m3:
+                mn_zone = st.selectbox("Hạng mục (HM / Tầng):", hm_choices_m, key=f"p7_man_zone_{ver}", help="Gắn vào Hạng mục / Tầng tương ứng.")
+            m4, m5, m6, m7 = st.columns([0.7, 0.9, 1.1, 1.1], gap="small")
+            with m4:
+                mn_unit = st.selectbox("ĐVT:", UNIT_OPTIONS, index=0, key=f"p7_man_unit_{ver}", help="Đơn vị tính.")
+            with m5:
+                mn_qty = float(st.number_input("Khối lượng:", min_value=0.0, max_value=10_000_000.0, value=1.0, step=1.0, key=f"p7_man_qty_{ver}", help="Khối lượng dự toán."))
+            with m6:
+                mn_price = float(st.number_input("Đơn giá khoán (đ):", min_value=0.0, max_value=1_000_000_000.0, value=500_000.0, step=50_000.0, key=f"p7_man_price_{ver}", help="Đơn giá trọn gói khoán tay (VNĐ / ĐVT)."))
+            with m7:
+                st.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                if st.button("➕ Thêm dòng Khoán tay", type="primary", width="stretch", key=f"p7_man_add_btn_{ver}", help="Lưu hạng mục khoán tay vào Bảng Tiên lượng."):
+                    if mn_name.strip():
+                        pref = _phase_prefix(mn_phase)
+                        sm.quote_items.append(
+                            QuoteLineItem(
+                                line_id=f"{pref}-{len(sm.quote_items) + 1:02d}",
+                                phase=mn_phase,
+                                category=mn_phase,
+                                item_name=mn_name.strip(),
+                                unit=mn_unit,
+                                base_qty=mn_qty,
+                                multiplier=1.0,
+                                material_unit_price_vnd=mn_price,
+                                labor_unit_price_vnd=0.0,
+                                machine_unit_price_vnd=0.0,
+                                floor_zone=mn_zone,
+                                included=True,
+                                price_mode="manual",
+                                source="Tự nhập",
+                                boq_link_key="finish" if mn_phase == "Phần Hoàn Thiện" else "other",
+                            )
+                        )
+                        _clear_export_cache()
+                        _bump_editor_revs()
+                        st.success(f"Đã thêm công tác khoán tay «{mn_name.strip()}».")
+                        st.rerun()
 
     with t_base:
         _render_g8_base_prices_and_norms_tab(sm, pf, ver)

@@ -5,6 +5,7 @@ import math
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
 from config.boq_norms import MIN_CONCRETE_COVER_MM
@@ -72,19 +73,46 @@ def _setup_layers(doc) -> None:
             ds.dxf.dimtxt = 140.0
             ds.dxf.dimasz = 85.0
             ds.dxf.dimdec = 0
+            ds.dxf.dimtad = 1
+            ds.dxf.dimtih = 0
+            ds.dxf.dimtoh = 0
+            ds.dxf.dimexe = 100.0
+            ds.dxf.dimexo = 80.0
+            ds.set_arrows(blk=ezdxf.ARROWS.architectural_tick)
         except Exception as exc:
             logger.warning("Không thể khởi tạo DimStyle TCVN_DIM trong DXF: %s", exc)
 
 
-def _add_bar_callout_dxf(msp, x_pt: float, y_pt: float, x_tag: float, y_tag: float, mark_no: str, note: str, r: float = 95.0) -> None:
-    """Vẽ ký hiệu số hiệu thanh thép chuẩn CAD: đường dẫn + vòng tròn số hiệu + ghi chú."""
-    msp.add_line((x_pt, y_pt), (x_tag, y_tag), dxfattribs={"layer": "CALLOUT"})
+def _add_bar_callout_dxf(
+    msp,
+    x_pt: float,
+    y_pt: float,
+    x_tag: float,
+    y_tag: float,
+    mark_no: str,
+    note: str,
+    r: float = 95.0,
+    anchor_style: str = "dot",
+) -> None:
+    """Vẽ ký hiệu số hiệu thanh thép chuẩn TCVN 6084:2012: điểm neo + đường dẫn dừng biên vòng tròn + chân đỡ chữ."""
+    if str(anchor_style).lower() == "tick45":
+        tk = r * 0.45
+        msp.add_line((x_pt - tk, y_pt - tk), (x_pt + tk, y_pt + tk), dxfattribs={"layer": "REBAR"})
+    else:
+        msp.add_circle((x_pt, y_pt), max(14.0, r * 0.18), dxfattribs={"layer": "REBAR"})
+    dist = math.hypot(x_tag - x_pt, y_tag - y_pt)
+    if dist > r + 1e-3:
+        ux, uy = (x_tag - x_pt) / dist, (y_tag - y_pt) / dist
+        msp.add_line((x_pt, y_pt), (x_tag - ux * r, y_tag - uy * r), dxfattribs={"layer": "CALLOUT"})
     msp.add_circle((x_tag, y_tag), r, dxfattribs={"layer": "CALLOUT"})
     _add_label(msp, str(mark_no), x_tag, y_tag, height=r * 1.05, layer="CALLOUT")
     if note:
-        align = TextEntityAlignment.MIDDLE_LEFT if x_tag >= x_pt else TextEntityAlignment.MIDDLE_RIGHT
-        off = r * 1.35 if x_tag >= x_pt else -r * 1.35
-        _add_label(msp, note, x_tag + off, y_tag, height=95.0, layer="TEXT", align=align)
+        sgn = 1.0 if x_tag >= x_pt else -1.0
+        shelf_len = max(r * 2.4, len(str(note)) * 62.0)
+        x_sh0 = x_tag + sgn * r
+        msp.add_line((x_sh0, y_tag), (x_sh0 + sgn * shelf_len, y_tag), dxfattribs={"layer": "CALLOUT"})
+        align = TextEntityAlignment.BOTTOM_LEFT if sgn > 0 else TextEntityAlignment.BOTTOM_RIGHT
+        _add_label(msp, note, x_sh0 + sgn * (r * 0.25), y_tag + r * 0.22, height=95.0, layer="TEXT", align=align)
 
 
 def _add_level_symbol_dxf(msp, x: float, y: float, elev_str: str, size: float = 160.0) -> None:

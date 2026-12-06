@@ -1,8 +1,7 @@
-"""Thanh Gõ Nhanh, Hộp thoại Tra Định mức Công ty (@st.dialog), Bộ Mẫu Checklist, Quản lý HM/THM & Soi Định mức tại chỗ (Đợt 49B)."""
+"""Thanh Tra Mã ĐM kiểu G8/Eta (Enter -> chọn công tác chuẩn), Hộp thoại Thư viện & Bộ Mẫu Checklist, Quản lý HM/THM & Chiết tính Định mức tại chỗ (Đợt 51)."""
 
 from __future__ import annotations
 
-import io
 import logging
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -18,7 +17,6 @@ from core.quote_company_library import (
     get_norm_categories,
     get_template_packs_for_project_type,
     search_company_norms,
-    strip_vn_accents,
     toggle_concrete_norm_mode,
 )
 from core.quote_g8_engine import (
@@ -29,6 +27,7 @@ from core.quote_g8_engine import (
 )
 from core.quote_norms_engine import (
     CONSTRUCTION_NORM_CATALOG,
+    HELPER_LABOR_NAME,
     NORM_BY_CODE,
     QUOTE_PRICING_METHODS,
     QUOTE_PROJECT_TYPES,
@@ -101,6 +100,51 @@ def rename_or_add_floor_zone_group(sm: SiteManagementData, old_zone: str, new_zo
     return changed
 
 
+def clone_floor_zone_items(
+    sm: SiteManagementData,
+    source_zone: str,
+    target_zones: Sequence[str],
+    *,
+    num_stories: int = 4,
+) -> List[QuoteLineItem]:
+    """Nhân bản toàn bộ công tác từ 1 Hạng mục / Tầng sang 1 hoặc nhiều tầng mới và chiết tính lại G8."""
+    src = str(source_zone or "").strip()
+    if not src:
+        return []
+    src_items = [
+        q
+        for q in (getattr(sm, "quote_items", None) or [])
+        if (str(getattr(q, "floor_zone", "") or "").strip() or "Toàn nhà") == src
+    ]
+    if not src_items:
+        return []
+
+    clean_targets = list(
+        dict.fromkeys(
+            str(z).strip()
+            for z in target_zones
+            if str(z).strip() and str(z).strip() != src
+        )
+    )
+    if not clean_targets:
+        return []
+
+    created: List[QuoteLineItem] = []
+    next_idx = len(sm.quote_items or [])
+    for tz in clean_targets:
+        for q in src_items:
+            next_idx += 1
+            cloned = QuoteLineItem.from_dict(q.__dict__)
+            cloned.line_id = f"BG-{next_idx:02d}"
+            cloned.floor_zone = tz
+            created.append(cloned)
+
+    if created:
+        sm.quote_items.extend(created)
+        recalculate_quote_from_g8_master(sm, num_stories=max(1, int(num_stories or 4)), include_manual=False)
+    return created
+
+
 def append_norms_with_quantities(
     sm: SiteManagementData,
     selections: Sequence[Dict[str, Any]],
@@ -108,7 +152,7 @@ def append_norms_with_quantities(
     num_stories: int = 4,
     default_zone: str = "Tầng 1",
 ) -> Tuple[List[QuoteLineItem], List[str]]:
-    """Chèn 1 hoặc nhiều công tác từ Thư viện Định mức Công ty kèm tính sống Diễn giải KL và chiết tính G8."""
+    """Chèn 1 hoặc nhiều công tác từ Thư viện Định mức Công ty (hỗ trợ giữ tên Hạng mục tùy chỉnh & tính sống Diễn giải KL)."""
     created: List[QuoteLineItem] = []
     warnings: List[str] = []
     next_idx = len(sm.quote_items or [])
@@ -130,6 +174,7 @@ def append_norms_with_quantities(
         next_idx += 1
         zone = str(entry.get("floor_zone", "") or default_zone).strip() or default_zone
         phase_ov = str(entry.get("phase", "") or "").strip() or None
+        name_ov = str(entry.get("item_name", "") or "").strip() or None
         mult = max(0.0, float(entry.get("multiplier", 1.0) or 1.0))
 
         q = build_quote_item_from_norm(
@@ -138,6 +183,7 @@ def append_norms_with_quantities(
             multiplier=mult,
             line_id=f"BG-{next_idx:02d}",
             source="Thư viện Công ty",
+            item_name_override=name_ov,
             phase_override=phase_ov,
             floor_zone=zone,
         )
@@ -169,12 +215,23 @@ def apply_formula_and_row_edits(
     category: Optional[str] = None,
     multiplier: Optional[float] = None,
     norm_summary: Optional[str] = None,
+    sm: Optional[SiteManagementData] = None,
 ) -> Optional[str]:
-    """Áp dụng chỉnh sửa 1 dòng bảng báo giá (cả chế độ Gọn 9 cột lẫn Chi tiết G8), tự tính sống Diễn giải KL."""
+    """
+    Áp dụng chỉnh sửa 1 dòng bảng Tiên lượng (cả Gọn 9 cột lẫn Chi tiết G8):
+    - Cho phép sửa tự do tên ở cột Hạng mục mà KHÔNG làm mất liên kết Mã ĐM / đơn giá G8.
+    - Nếu người dùng gõ/đổi Mã ĐM sang mã chuẩn hệ thống, tự áp đơn vị, tóm tắt định mức và đơn giá G8 tương ứng.
+    - Tự đánh giá công thức Diễn giải KL qua AST.
+    """
     err_msg: Optional[str] = None
+    old_code = str(q.norm_code or "").strip()
+    old_default_name = str(NORM_BY_CODE.get(old_code, {}).get("item_name", "") or "").strip()
+
     q.included = bool(included)
     q.floor_zone = str(floor_zone or "Toàn nhà").strip() or "Toàn nhà"
-    q.item_name = str(item_name or q.item_name).strip() or q.item_name
+
+    raw_new_name = str(item_name or "").strip()
+    q.item_name = raw_new_name or q.item_name
     q.unit = str(unit or q.unit).strip() or q.unit
 
     clean_formula = str(qty_formula or "").strip()
@@ -190,48 +247,75 @@ def apply_formula_and_row_edits(
         q.qty_formula = ""
         q.base_qty = max(0.0, float(base_qty or 0.0))
 
+    norm_switched = False
     if norm_code is not None:
-        q.norm_code = str(norm_code or "").strip()
-
-    if show_detail:
-        old_m = int(round(float(q.material_unit_price_vnd or 0.0)))
-        old_l = int(round(float(q.labor_unit_price_vnd or 0.0)))
-        old_c = int(round(float(q.machine_unit_price_vnd or 0.0)))
-        new_m = max(0.0, float(mat_price_vnd if mat_price_vnd is not None else old_m))
-        new_l = max(0.0, float(lab_price_vnd if lab_price_vnd is not None else old_l))
-        new_c = max(0.0, float(mac_price_vnd if mac_price_vnd is not None else old_c))
-        q.material_unit_price_vnd = new_m
-        q.labor_unit_price_vnd = new_l
-        q.machine_unit_price_vnd = new_c
-        if price_mode_lbl is not None:
-            q.price_mode = "manual" if str(price_mode_lbl) == "Khoán tay" else "auto_g8"
-        if (int(round(new_m)) != old_m) or (int(round(new_l)) != old_l) or (int(round(new_c)) != old_c):
-            if price_mode_lbl is None:
-                q.price_mode = "manual"
-        if category is not None:
-            q.category = str(category or q.category).strip() or q.category
-        if multiplier is not None:
-            q.multiplier = max(0.0, float(multiplier))
-        if norm_summary is not None:
-            q.norm_summary = str(norm_summary or "").strip()
-    elif merged_unit_price_vnd is not None:
-        old_tot = int(round(float(q.effective_unit_price_vnd or 0.0)))
-        new_tot = max(0.0, float(merged_unit_price_vnd or 0.0))
-        if int(round(new_tot)) != old_tot:
-            cur_sum = float(q.material_unit_price_vnd or 0.0) + float(q.labor_unit_price_vnd or 0.0) + float(q.machine_unit_price_vnd or 0.0)
-            if cur_sum > 0.0:
-                ratio = new_tot / cur_sum
-                new_m = round(float(q.material_unit_price_vnd or 0.0) * ratio, 0)
-                new_l = round(float(q.labor_unit_price_vnd or 0.0) * ratio, 0)
-                new_c = max(0.0, round(new_tot - new_m - new_l, 0))
-                q.material_unit_price_vnd = new_m
-                q.labor_unit_price_vnd = new_l
-                q.machine_unit_price_vnd = new_c
+        new_code = str(norm_code or "").strip()
+        q.norm_code = new_code
+        if new_code != old_code and new_code in NORM_BY_CODE:
+            spec = NORM_BY_CODE[new_code]
+            norm_switched = True
+            q.unit = str(spec.get("unit", q.unit) or q.unit)
+            q.category = str(spec.get("category", q.category) or q.category)
+            q.norm_summary = str(spec.get("norm_summary", "") or "")
+            q.spec_note = str(spec.get("spec_note", "") or "")
+            # Nếu người dùng chưa gõ tên riêng (để trống hoặc đang là tên mặc định của mã cũ) -> điền tên chuẩn của mã mới
+            if (not raw_new_name) or (old_default_name and raw_new_name == old_default_name):
+                q.item_name = str(spec.get("item_name", q.item_name) or q.item_name)
+            q.price_mode = "auto_g8"
+            if sm is not None:
+                m_u, l_u, c_u, _ = compute_norm_preview_unit_price(new_code, sm)
+                q.material_unit_price_vnd = m_u
+                q.labor_unit_price_vnd = l_u
+                q.machine_unit_price_vnd = c_u
             else:
-                q.material_unit_price_vnd = round(new_tot, 0)
-                q.labor_unit_price_vnd = 0.0
-                q.machine_unit_price_vnd = 0.0
-            q.price_mode = "manual"
+                q.material_unit_price_vnd = float(spec.get("material_unit_price_vnd", 0.0) or 0.0)
+                q.labor_unit_price_vnd = float(spec.get("labor_unit_price_vnd", 0.0) or 0.0)
+                q.machine_unit_price_vnd = float(spec.get("machine_unit_price_vnd", 0.0) or 0.0)
+
+    if not norm_switched:
+        if show_detail:
+            old_m = int(round(float(q.material_unit_price_vnd or 0.0)))
+            old_l = int(round(float(q.labor_unit_price_vnd or 0.0)))
+            old_c = int(round(float(q.machine_unit_price_vnd or 0.0)))
+            new_m = max(0.0, float(mat_price_vnd if mat_price_vnd is not None else old_m))
+            new_l = max(0.0, float(lab_price_vnd if lab_price_vnd is not None else old_l))
+            new_c = max(0.0, float(mac_price_vnd if mac_price_vnd is not None else old_c))
+            q.material_unit_price_vnd = new_m
+            q.labor_unit_price_vnd = new_l
+            q.machine_unit_price_vnd = new_c
+            if price_mode_lbl is not None:
+                q.price_mode = "manual" if str(price_mode_lbl) == "Khoán tay" else "auto_g8"
+            if (int(round(new_m)) != old_m) or (int(round(new_l)) != old_l) or (int(round(new_c)) != old_c):
+                if price_mode_lbl is None:
+                    q.price_mode = "manual"
+            if category is not None:
+                q.category = str(category or q.category).strip() or q.category
+            if multiplier is not None:
+                q.multiplier = max(0.0, float(multiplier))
+            if norm_summary is not None:
+                q.norm_summary = str(norm_summary or "").strip()
+        elif merged_unit_price_vnd is not None:
+            old_tot = int(round(float(q.effective_unit_price_vnd or 0.0)))
+            new_tot = max(0.0, float(merged_unit_price_vnd or 0.0))
+            if int(round(new_tot)) != old_tot:
+                cur_sum = (
+                    float(q.material_unit_price_vnd or 0.0)
+                    + float(q.labor_unit_price_vnd or 0.0)
+                    + float(q.machine_unit_price_vnd or 0.0)
+                )
+                if cur_sum > 0.0:
+                    ratio = new_tot / cur_sum
+                    new_m = round(float(q.material_unit_price_vnd or 0.0) * ratio, 0)
+                    new_l = round(float(q.labor_unit_price_vnd or 0.0) * ratio, 0)
+                    new_c = max(0.0, round(new_tot - new_m - new_l, 0))
+                    q.material_unit_price_vnd = new_m
+                    q.labor_unit_price_vnd = new_l
+                    q.machine_unit_price_vnd = new_c
+                else:
+                    q.material_unit_price_vnd = round(new_tot, 0)
+                    q.labor_unit_price_vnd = 0.0
+                    q.machine_unit_price_vnd = 0.0
+                q.price_mode = "manual"
 
     q.sync_unit_price_from_components(force=True)
     return err_msg
@@ -300,272 +384,8 @@ def bulk_swap_concrete_mode(sm: SiteManagementData, target_mode: str, *, num_sto
     return changed
 
 
-def clone_floor_zone_items(
-    sm: SiteManagementData,
-    source_zone: str,
-    target_zones: Sequence[str],
-    *,
-    num_stories: int = 4,
-) -> List[QuoteLineItem]:
-    """Nhân bản toàn bộ công tác từ 1 Hạng mục / Tầng sang 1 hoặc nhiều tầng mới và chiết tính lại G8 (gồm phụ cấp tầng cao)."""
-    src = str(source_zone or "").strip()
-    if not src:
-        return []
-    src_items = [
-        q
-        for q in (getattr(sm, "quote_items", None) or [])
-        if (str(getattr(q, "floor_zone", "") or "").strip() or "Toàn nhà") == src
-    ]
-    if not src_items:
-        return []
-
-    clean_targets = [
-        str(z).strip()
-        for z in target_zones
-        if str(z).strip() and str(z).strip() != src
-    ]
-    clean_targets = list(dict.fromkeys(clean_targets))
-    if not clean_targets:
-        return []
-
-    created: List[QuoteLineItem] = []
-    next_idx = len(sm.quote_items or [])
-    for tz in clean_targets:
-        for q in src_items:
-            next_idx += 1
-            cloned = QuoteLineItem.from_dict(q.__dict__)
-            cloned.line_id = f"BG-{next_idx:02d}"
-            cloned.floor_zone = tz
-            created.append(cloned)
-
-    if created:
-        sm.quote_items.extend(created)
-        recalculate_quote_from_g8_master(sm, num_stories=max(1, int(num_stories or 4)), include_manual=False)
-    return created
-
-
-def build_quote_excel_import_template_bytes() -> bytes:
-    """Tạo file Excel mẫu chuẩn (.xlsx) để kỹ sư điền hoặc copy-paste bảng tiên lượng rồi nhập nhanh vào Báo giá Đơn lẻ."""
-    from openpyxl import Workbook
-
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "TienLuong_Mau"
-    ws.append(
-        [
-            "Tầng / HM",
-            "Giai đoạn",
-            "Mã ĐM",
-            "Hạng mục công tác",
-            "ĐVT",
-            "Diễn giải KL",
-            "KL",
-            "ĐG Vật tư",
-            "ĐG Nhân công",
-            "ĐG Máy",
-            "Đơn giá",
-            "Quy cách / Ghi chú",
-        ]
-    )
-    ws.append(["HM 1 — Tầng 1", "Phần Thô", "NG-BTP-B225", "Bê tông sàn Tầng 1 B22.5 (để trống giá -> tự lấy G8)", "m³", "5*12*0.12", "", "", "", "", "", "Đổ bơm"])
-    ws.append(["HM 1 — Tầng 1", "Phần Thô", "AE.22213", "Xây tường gạch ống 100mm Tầng 1", "m²", "2*(4.5+12)*3.4 - 3*1.2*2.2", "", "", "", "", "", "Vữa XM M75"])
-    ws.append(["HM 1 — Tầng 1", "Phần Hoàn Thiện", "", "Cung cấp & lắp đặt tủ bếp gỗ An Cường (khoán trọn gói)", "md", "", 4.5, 4_200_000, 800_000, 0, 5_000_000, "MDF chống ẩm"])
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
-
-
-def _parse_float_cell(val: Any) -> Optional[float]:
-    if val is None or isinstance(val, bool):
-        return None
-    if isinstance(val, (int, float)):
-        return float(val)
-    raw = str(val).strip()
-    if not raw:
-        return None
-    cleaned = raw.replace("đ", "").replace("VNĐ", "").replace("VND", "").replace(" ", "")
-    if "," in cleaned and "." in cleaned:
-        cleaned = cleaned.replace(",", "")
-    elif cleaned.count(",") == 1 and len(cleaned.split(",")[1]) <= 2:
-        cleaned = cleaned.replace(",", ".")
-    else:
-        cleaned = cleaned.replace(",", "")
-    try:
-        return float(cleaned)
-    except ValueError:
-        return None
-
-
-def import_quote_items_from_excel_bytes(
-    raw_bytes: bytes,
-    sm: SiteManagementData,
-    *,
-    default_zone: str = "Tầng 1",
-    default_phase: str = "Phần Thô",
-    num_stories: int = 4,
-    replace_existing: bool = False,
-) -> Tuple[List[QuoteLineItem], List[str]]:
-    """Nhập bảng tiên lượng từ file Excel (.xlsx) vào Báo giá Đơn lẻ: tự nhận cột, tính sống Diễn giải KL và chiết tính G8."""
-    from openpyxl import load_workbook
-
-    warnings: List[str] = []
-    try:
-        wb = load_workbook(io.BytesIO(raw_bytes), data_only=True)
-    except Exception as exc:
-        return [], [f"Không đọc được tệp Excel (.xlsx): {exc}"]
-
-    ws = wb.active
-    for name in wb.sheetnames:
-        if any(k in strip_vn_accents(name) for k in ("baogia", "tienluong", "du toan", "dutoan", "boq")):
-            ws = wb[name]
-            break
-
-    all_rows = list(ws.iter_rows(values_only=True))
-    if not all_rows:
-        return [], ["Tệp Excel trống, không có dữ liệu."]
-
-    # Tự dò dòng tiêu đề trong 15 dòng đầu tiên
-    col_map: Dict[str, int] = {}
-    header_row_idx = -1
-    for r_idx, row in enumerate(all_rows[:15]):
-        cand: Dict[str, int] = {}
-        for c_idx, cell in enumerate(row):
-            lbl = strip_vn_accents(str(cell or "")).strip()
-            if not lbl:
-                continue
-            if "hang muc" in lbl or "ten cong" in lbl or "noi dung" in lbl or lbl in ("cong tac", "item"):
-                cand.setdefault("name", c_idx)
-            elif "dien giai" in lbl or "cong thuc" in lbl or "formula" in lbl:
-                cand.setdefault("formula", c_idx)
-            elif lbl in ("dvt", "don vi", "don vi tinh", "unit"):
-                cand.setdefault("unit", c_idx)
-            elif lbl in ("kl", "khoi luong", "kl tinh gia", "kl ap dung", "so luong", "qty") or "khoi luong" in lbl:
-                cand.setdefault("qty", c_idx)
-            elif "ma dm" in lbl or "ma hieu" in lbl or "norm" in lbl:
-                cand.setdefault("norm_code", c_idx)
-            elif "tang" in lbl or "khu vuc" in lbl or lbl in ("hm", "zone"):
-                cand.setdefault("zone", c_idx)
-            elif "giai doan" in lbl or "phase" in lbl:
-                cand.setdefault("phase", c_idx)
-            elif "dg vat" in lbl or "vat tu" in lbl or "vat lieu" in lbl:
-                if "tt " not in lbl and "thanh tien" not in lbl:
-                    cand.setdefault("mat_up", c_idx)
-            elif "dg nhan" in lbl or "nhan cong" in lbl:
-                if "tt " not in lbl and "thanh tien" not in lbl:
-                    cand.setdefault("lab_up", c_idx)
-            elif "dg may" in lbl or "may thi cong" in lbl:
-                if "tt " not in lbl and "thanh tien" not in lbl:
-                    cand.setdefault("mac_up", c_idx)
-            elif "don gia" in lbl or "tong dg" in lbl or lbl == "dg":
-                cand.setdefault("unit_price", c_idx)
-            elif "quy cach" in lbl or "ghi chu" in lbl or "dinh muc" in lbl:
-                cand.setdefault("spec", c_idx)
-        if "name" in cand and ("qty" in cand or "unit" in cand or "unit_price" in cand or "mat_up" in cand):
-            col_map = cand
-            header_row_idx = r_idx
-            break
-
-    if header_row_idx < 0:
-        return [], ["Không tìm thấy dòng tiêu đề hợp lệ (cần tối thiểu cột «Hạng mục công tác» và «KL» hoặc «ĐVT»/«Đơn giá»)."]
-
-    if replace_existing:
-        sm.quote_items = []
-
-    created: List[QuoteLineItem] = []
-    next_idx = len(sm.quote_items or [])
-
-    def _cell(row_t: Tuple[Any, ...], key: str) -> Any:
-        ci = col_map.get(key)
-        if ci is None or ci >= len(row_t):
-            return None
-        return row_t[ci]
-
-    for row_num, row in enumerate(all_rows[header_row_idx + 1 :], start=header_row_idx + 2):
-        raw_name = str(_cell(row, "name") or "").strip()
-        if not raw_name:
-            continue
-        low_name = strip_vn_accents(raw_name)
-        if any(low_name.startswith(pref) for pref in ("tong", "cong ", "cong chi phi", "subtotal", "total")):
-            continue
-
-        norm_code = str(_cell(row, "norm_code") or "").strip()
-        zone = str(_cell(row, "zone") or default_zone).strip() or default_zone
-        phase = str(_cell(row, "phase") or "").strip()
-        unit = str(_cell(row, "unit") or "").strip()
-        spec = str(_cell(row, "spec") or "").strip()
-        raw_formula = str(_cell(row, "formula") or "").strip()
-
-        qty_val = _parse_float_cell(_cell(row, "qty"))
-        if raw_formula:
-            f_val, f_err = eval_qty_formula(raw_formula)
-            if f_val is not None:
-                qty_val = max(0.0, float(f_val))
-            elif f_err:
-                warnings.append(f"Dòng {row_num}: {f_err}")
-                raw_formula = ""
-        base_qty = max(0.0, float(qty_val or 0.0))
-
-        mat_p = _parse_float_cell(_cell(row, "mat_up"))
-        lab_p = _parse_float_cell(_cell(row, "lab_up"))
-        mac_p = _parse_float_cell(_cell(row, "mac_up"))
-        tot_p = _parse_float_cell(_cell(row, "unit_price"))
-        has_custom_price = any(v is not None and v > 0.0 for v in (mat_p, lab_p, mac_p, tot_p))
-
-        next_idx += 1
-        if norm_code and norm_code in NORM_BY_CODE and not has_custom_price:
-            q = build_quote_item_from_norm(
-                norm_code=norm_code,
-                base_qty=base_qty,
-                multiplier=1.0,
-                line_id=f"BG-{next_idx:02d}",
-                source="Nhập Excel (G8)",
-                item_name_override=raw_name,
-                spec_note_override=spec or None,
-                phase_override=phase or None,
-                floor_zone=zone,
-            )
-            q.qty_formula = raw_formula
-            created.append(q)
-        else:
-            m_v = max(0.0, float(mat_p or 0.0))
-            l_v = max(0.0, float(lab_p or 0.0))
-            c_v = max(0.0, float(mac_p or 0.0))
-            if (m_v + l_v + c_v) <= 0.0 and (tot_p or 0.0) > 0.0:
-                m_v = round(float(tot_p or 0.0), 0)
-            eff_phase = phase or (str(NORM_BY_CODE[norm_code].get("phase", default_phase)) if norm_code in NORM_BY_CODE else default_phase)
-            eff_unit = unit or (str(NORM_BY_CODE[norm_code].get("unit", "m²")) if norm_code in NORM_BY_CODE else "m²")
-            q = QuoteLineItem(
-                line_id=f"BG-{next_idx:02d}",
-                phase=eff_phase,
-                category=str(NORM_BY_CODE[norm_code].get("category", eff_phase)) if norm_code in NORM_BY_CODE else eff_phase,
-                item_name=raw_name,
-                spec_note=spec,
-                norm_code=norm_code,
-                norm_summary=spec,
-                unit=eff_unit,
-                base_qty=base_qty,
-                qty_formula=raw_formula,
-                multiplier=1.0,
-                material_unit_price_vnd=m_v,
-                labor_unit_price_vnd=l_v,
-                machine_unit_price_vnd=c_v,
-                floor_zone=zone,
-                included=True,
-                price_mode="manual",
-                source="Nhập Excel",
-                boq_link_key="finish" if eff_phase == "Phần Hoàn Thiện" else "other",
-            )
-            q.sync_unit_price_from_components(force=True)
-            created.append(q)
-
-    if created:
-        sm.quote_items.extend(created)
-        recalculate_quote_from_g8_master(sm, num_stories=max(1, int(num_stories or 4)), include_manual=False)
-    return created, warnings
-
-
 # ==============================================================================
-# HỘP THOẠI @st.dialog: TRA THƯ VIỆN ĐỊNH MỨC CÔNG TY (CHỌN NHIỀU DÒNG)
+# HỘP THOẠI @st.dialog: TRA TOÀN BỘ THƯ VIỆN ĐỊNH MỨC CÔNG TY
 # ==============================================================================
 @st.dialog("📚 Tra Thư viện Định mức Công ty — Chọn nhiều & Nhập khối lượng", width="large")
 def open_company_norm_library_dialog(
@@ -584,11 +404,11 @@ def open_company_norm_library_dialog(
     c1, c2, c3, c4 = st.columns([1.6, 1.0, 1.0, 1.0], gap="small")
     with c1:
         q_kw = st.text_input(
-            "🔍 Gõ từ khóa không dấu / viết tắt:",
+            "🔍 Gõ Mã ĐM hoặc từ khóa không dấu:",
             value="",
-            placeholder="VD: bt tc, bt tp, xay tuong, op lat, duc gach...",
+            placeholder="VD: AE, bt tc, bt tp, xay tuong, op lat...",
             key=f"p7_dlg_lib_kw_{ver}",
-            help="Hỗ trợ gõ không dấu, nhiều từ khóa rời và viết tắt thi công (bt, tc, tp, vk, ct, wc, me, xb...).",
+            help="Hỗ trợ gõ mã định mức, từ khóa không dấu và viết tắt thi công (bt, tc, tp, vk, ct, wc, me, xb...).",
         )
     with c2:
         scope_opts = ["Đúng chế độ dự án", "Toàn bộ thư viện"]
@@ -634,8 +454,8 @@ def open_company_norm_library_dialog(
         )
     with z2:
         st.caption(
-            f"📌 Chế độ hiện hành: **{sm.quote_project_type}** • Thư viện có **{len(CONSTRUCTION_NORM_CATALOG)}** định mức Công ty. "
-            "Tích cột **Chọn**, gõ trực tiếp **KL** hoặc **Diễn giải KL** rồi bấm Chèn."
+            f"📌 Thư viện gồm **{len(CONSTRUCTION_NORM_CATALOG)}** định mức chuẩn tách rõ Vật tư + Công thợ chính + Công phụ. "
+            "Tích cột **Chọn**, sửa tên hoặc nhập **KL** rồi bấm Chèn."
         )
 
     matches = search_company_norms(
@@ -661,6 +481,7 @@ def open_company_norm_library_dialog(
                 "ĐVT": str(item["unit"]),
                 "KL": 1.0,
                 "Diễn giải KL": "",
+                "Định mức (VL • Thợ chính • Công phụ)": str(item.get("norm_summary", "") or ""),
                 "ĐG G8 (đ)": int(round(tot_up)),
                 "Giai đoạn": str(item.get("phase", "Phần Thô")),
             }
@@ -669,12 +490,13 @@ def open_company_norm_library_dialog(
     ed_df = st.data_editor(
         pd.DataFrame(rows),
         column_config={
-            "Chọn": st.column_config.CheckboxColumn("Chọn", width="small", help="Tích chọn các công tác muốn thêm vào báo giá."),
+            "Chọn": st.column_config.CheckboxColumn("Chọn", width="small", help="Tích chọn các công tác muốn thêm vào bảng Tiên lượng."),
             "Mã ĐM": st.column_config.TextColumn("Mã ĐM", disabled=True, width="small"),
-            "Tên công tác": st.column_config.TextColumn("Tên công tác", disabled=True, width="large"),
+            "Tên công tác": st.column_config.TextColumn("Tên công tác", width="medium", help="Có thể sửa tên trực tiếp cho phù hợp thực tế công việc."),
             "ĐVT": st.column_config.TextColumn("ĐVT", disabled=True, width="small"),
             "KL": st.column_config.NumberColumn("KL", min_value=0.0, format="%.2f", width="small", help="Khối lượng dự toán."),
-            "Diễn giải KL": st.column_config.TextColumn("Diễn giải KL", width="medium", help="Tùy chọn nhập công thức (VD: 2*(4.5+12)*3.4)."),
+            "Diễn giải KL": st.column_config.TextColumn("Diễn giải KL", width="small", help="Tùy chọn nhập công thức (VD: 2*(4.5+12)*3.4)."),
+            "Định mức (VL • Thợ chính • Công phụ)": st.column_config.TextColumn("Định mức (VL • Thợ chính • Công phụ)", disabled=True, width="large"),
             "ĐG G8 (đ)": st.column_config.NumberColumn("ĐG G8 (đ)", disabled=True, format=_VND_FMT, width="small"),
             "Giai đoạn": st.column_config.TextColumn("Giai đoạn", disabled=True, width="small"),
         },
@@ -691,7 +513,7 @@ def open_company_norm_library_dialog(
             type="primary",
             width="stretch",
             key=f"p7_dlg_lib_insert_{ver}",
-            help="Thêm toàn bộ các dòng đã tích chọn kèm chiết tính đơn giá sống G8.",
+            help="Thêm toàn bộ các dòng đã tích chọn vào 2 cột Mã ĐM & Hạng mục kèm chiết tính đơn giá sống G8.",
         ):
             picks: List[Dict[str, Any]] = []
             for i in range(len(ed_df)):
@@ -700,6 +522,7 @@ def open_company_norm_library_dialog(
                     picks.append(
                         {
                             "norm_code": str(r["Mã ĐM"]),
+                            "item_name": str(r["Tên công tác"] or "").strip(),
                             "qty": float(r["KL"] or 0.0),
                             "qty_formula": str(r["Diễn giải KL"] or "").strip(),
                             "floor_zone": target_hm,
@@ -733,7 +556,10 @@ def open_template_checklist_dialog(
     """Cho phép chọn 1 trong 6 Bộ Báo giá Mẫu (ưu tiên đúng chế độ Xây mới / Cải tạo) và tick chọn từng công tác."""
     ordered_packs = get_template_packs_for_project_type(sm.quote_project_type)
     pack_keys = [k for k, _ in ordered_packs]
-    pack_labels = [f"[{v['project_type']}] {v.get('label', v.get('title', ''))} ({len(v['items'])} công tác)" for _, v in ordered_packs]
+    pack_labels = [
+        f"[{v.get('project_type', '')}] {v.get('label', v.get('title', k))} ({len(v.get('items') or [])} công tác)"
+        for k, v in ordered_packs
+    ]
 
     sel_lbl = st.selectbox(
         "📦 Chọn Bộ Báo giá Mẫu (ưu tiên đúng chế độ Hồ sơ Dự án Chung):",
@@ -744,7 +570,8 @@ def open_template_checklist_dialog(
     )
     pack_key = pack_keys[pack_labels.index(sel_lbl)]
     pack = COMPANY_QUOTE_TEMPLATE_PACKS[pack_key]
-    st.caption(f"ℹ️ {pack.get('description', '')}")
+    if pack.get("description"):
+        st.caption(f"ℹ️ {pack.get('description', '')}")
 
     custom_hm = list(st.session_state.get("_p7_custom_hm_zones", []))
     hm_choices = ["— Giữ nguyên phân nhóm Hạng mục (HM) của Bộ Mẫu —"] + get_available_hm_zones(sm, custom_zones=custom_hm)
@@ -792,7 +619,7 @@ def open_template_checklist_dialog(
     c_ok, c_close = st.columns([1.4, 0.9], gap="small")
     with c_ok:
         if st.button(
-            "✅ Chèn các công tác đã tick vào Bảng Báo giá",
+            "✅ Chèn các công tác đã tick vào Bảng Tiên lượng",
             type="primary",
             width="stretch",
             key=f"p7_dlg_tpl_apply_{ver}",
@@ -819,7 +646,7 @@ def open_template_checklist_dialog(
 
 
 # ==============================================================================
-# THANH GÕ NHANH + MÀN HÌNH TRỐNG + QUẢN LÝ HM/THM
+# THANH TRA MÃ ĐM KIỂU G8 (NHẤN ENTER -> BẢNG CHỌN CÔNG TÁC CHUẨN) + QUẢN LÝ HM/THM
 # ==============================================================================
 def render_quick_entry_and_hm_bar(
     sm: SiteManagementData,
@@ -828,19 +655,19 @@ def render_quick_entry_and_hm_bar(
     pf: Dict[str, Any],
     ver: int,
 ) -> None:
-    """Hiển thị Trạng thái khởi đầu trống (nếu chưa có công tác), Thanh Gõ Nhanh, nút mở 2 @st.dialog & Quản lý HM/THM."""
+    """Trạng thái khởi đầu trống, Thanh Tra Mã ĐM kiểu G8 (nhấn Enter hiện bảng chọn công tác chuẩn) & Quản lý HM/THM."""
     n_st = int(pf.get("num_stories", 4) or 4)
     def_wt = resolve_work_type_for_project(sm.quote_project_type)
     custom_hm = list(st.session_state.get("_p7_custom_hm_zones", []))
     hm_opts = get_available_hm_zones(sm, custom_zones=custom_hm)
 
-    # 1. Màn hình khởi đầu trống sạch khi chưa có công tác nào (mặc định của Nhánh Quản lý Đơn lẻ)
+    # 1. Màn hình khởi đầu trống sạch khi chưa có công tác nào (mặc định Nhánh Quản lý Đơn lẻ)
     if not sm.quote_items:
         with st.container(border=True):
             st.markdown(
-                f"#### 🧾 Bảng Báo giá đang trống — Chế độ: **{sm.quote_project_type}**\n"
-                "Nhánh **Quản lý Công trình Đơn lẻ** khởi đầu trống hoàn toàn để anh chọn đúng công tác thực tế của công trình. "
-                "Chọn 1 trong 3 cách bắt đầu nhanh bên dưới hoặc gõ thẳng vào **Thanh Gõ Nhanh**:"
+                f"#### 🧾 Bảng Tiên lượng đang trống — Chế độ: **{sm.quote_project_type}**\n"
+                "Gõ **Mã Định mức / tên công tác** vào ô bên dưới rồi nhấn **Enter** để chọn công tác chuẩn kiểu G8, "
+                "hoặc chọn nhanh một Bộ Mẫu Checklist:"
             )
             e1, e2, e3 = st.columns(3, gap="small")
             with e1:
@@ -854,10 +681,10 @@ def render_quick_entry_and_hm_bar(
                     open_template_checklist_dialog(sm, pf, ver)
             with e2:
                 if st.button(
-                    "📚 Tra Định mức Công ty (Chọn nhiều)",
+                    "📚 Tra Thư viện Định mức (Chọn nhiều)",
                     width="stretch",
                     key=f"p7_empty_open_lib_{ver}",
-                    help="Mở hộp thoại tra cứu không dấu toàn bộ thư viện định mức (gồm cả BT Thương phẩm & BT Trộn thủ công).",
+                    help="Mở hộp thoại tra cứu toàn bộ thư viện định mức chuẩn (tách rõ Vật tư, Công thợ chính & Công phụ).",
                 ):
                     open_company_norm_library_dialog(sm, pf, ver, default_zone=hm_opts[0])
             with e3:
@@ -890,122 +717,175 @@ def render_quick_entry_and_hm_bar(
                     _bump_editor_revs()
                     st.rerun()
 
-    # 2. Thanh Gõ Nhanh & 2 nút mở hộp thoại @st.dialog
-    with st.container(border=True):
-        st.markdown("##### ⚡ Thanh Gõ Nhanh Công tác & Tra Thư viện Định mức Công ty")
-        q1, q2, q3, q4 = st.columns([1.45, 1.55, 1.0, 0.95], gap="small")
-        with q1:
+    # 2. Thanh Tra Mã ĐM kiểu G8/Eta: Gõ Mã ĐM hoặc tên -> Nhấn Enter -> Hiện Bảng Công tác chuẩn để chọn
+    lookup_flag_key = f"_p7_g8_lookup_active_{ver}"
+    lookup_q_key = f"_p7_g8_lookup_q_{ver}"
+    lookup_hm_key = f"_p7_g8_lookup_hm_{ver}"
+
+    with st.form(key=f"p7_g8_lookup_form_{ver}", border=True):
+        st.markdown("##### ⚡ Tra Mã Định mức & Chèn Công tác kiểu G8 *(Gõ Mã ĐM hoặc từ khóa rồi nhấn **Enter**)*")
+        fc1, fc2, fc3 = st.columns([2.0, 1.15, 0.95], gap="small")
+        with fc1:
             quick_kw = st.text_input(
-                "Gõ nhanh (không dấu / viết tắt):",
-                value="",
-                placeholder="VD: bt tc, bt tp, xay 100, op lat, chong tham...",
+                "Mã Định mức / Tên công tác (không dấu hoặc viết tắt):",
+                value=str(st.session_state.get(lookup_q_key, "")),
+                placeholder="VD: AE, AK, AF, NG-XT, xay tuong, to trat, bt tc, bt tp, op lat...",
                 key=f"p7_quick_kw_{ver}",
-                help="Gõ từ khóa không dấu hoặc viết tắt (bt, tc, tp, vk, ct, wc, me, xb...) để lọc tức thì công tác chuẩn Công ty.",
+                help="Nhập Mã ĐM (VD: AE.22213, NG-BTC-DS) hoặc gõ từ khóa không dấu rồi nhấn phím Enter để hiện bảng chọn công tác chuẩn hệ thống.",
             )
-        matches = search_company_norms(quick_kw, work_type=def_wt if not quick_kw.strip() else "all", limit=25)
-        match_labels = [
-            f"{m['norm_code']} | {m['item_name']} ({m['unit']})"
-            for m in matches
-        ] or ["— Không có kết quả khớp —"]
-        with q2:
-            picked_lbl = st.selectbox(
-                "Chọn nhanh công tác khớp:",
-                match_labels,
-                index=0,
-                key=f"p7_quick_pick_{ver}",
-                help="Chọn nhanh công tác từ danh sách gợi ý để chèn 1 chạm vào bảng báo giá.",
-            )
-        with q3:
+        with fc2:
             quick_hm = st.selectbox(
-                "Hạng mục (HM / Tầng):",
+                "Chèn vào Hạng mục (HM / Tầng):",
                 hm_opts,
                 index=0,
                 key=f"p7_quick_hm_{ver}",
-                help="Gắn công tác vừa chọn vào Hạng mục (HM / THM) hoặc Tầng tương ứng.",
+                help="Các công tác chọn từ bảng tra sẽ được gắn vào Hạng mục (HM / THM) hoặc Tầng này.",
             )
-        with q4:
-            quick_expr = st.text_input(
-                "KL hoặc Diễn giải KL:",
-                value="10",
-                placeholder="VD: 2*(4.5+12)*3.4",
-                key=f"p7_quick_expr_{ver}",
-                help="Nhập trực tiếp số khối lượng (VD: 25.5) hoặc biểu thức diễn giải (VD: 2*(4.5+12)*3.4 - 3*1.2*2.2).",
-            )
-
-        picked_code = picked_lbl.split("|", 1)[0].strip() if "|" in picked_lbl else ""
-        preview_qty, preview_err = eval_qty_formula(quick_expr) if quick_expr.strip() else (0.0, "")
-        if picked_code and picked_code in NORM_BY_CODE:
-            m_up, l_up, c_up, t_up = compute_norm_preview_unit_price(picked_code, sm)
-            qty_txt = f"KL = **{preview_qty:,.2f}**" if preview_qty is not None else f"⚠️ {preview_err}"
-            st.caption(
-                f"📌 `{picked_code}` • ĐG sống G8: **{_fmt_vnd(t_up)}** "
-                f"(VL {_fmt_vnd(m_up)} | NC {_fmt_vnd(l_up)} | Máy {_fmt_vnd(c_up)}) • {qty_txt}"
-            )
-
-        b1, b2, b3, b4 = st.columns([1.05, 1.15, 1.15, 1.05], gap="small")
-        with b1:
-            if st.button(
-                "➕ Chèn ngay công tác",
+        with fc3:
+            st.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+            submitted_lookup = st.form_submit_button(
+                "⏎ Tra Mã ĐM (Enter)",
                 type="primary",
                 width="stretch",
-                disabled=not (picked_code in NORM_BY_CODE),
-                key=f"p7_quick_add_btn_{ver}",
-                help="Chèn ngay công tác đang chọn kèm tính sống biểu thức Diễn giải KL và chiết tính G8.",
-            ):
-                raw_ex = quick_expr.strip()
-                is_formula = any(ch in raw_ex for ch in ("+", "-", "*", "/", "(", ")", "×", "÷"))
-                sel_item = {
-                    "norm_code": picked_code,
-                    "qty": float(preview_qty or 0.0) if preview_qty is not None else 0.0,
-                    "qty_formula": raw_ex if is_formula else "",
-                    "floor_zone": quick_hm,
-                }
-                created, warns = append_norms_with_quantities(sm, [sel_item], num_stories=n_st, default_zone=quick_hm)
-                _clear_export_cache()
-                _bump_editor_revs()
-                if warns:
-                    st.warning("; ".join(warns))
-                if created:
-                    st.success(f"Đã chèn `{created[0].line_id}` ({picked_code}) vào «{quick_hm}».")
-                    st.rerun()
-        with b2:
-            if st.button(
-                "📚 Tra Định mức (Chọn nhiều)",
-                width="stretch",
-                key=f"p7_bar_open_lib_{ver}",
-                help="Mở hộp thoại Tra Định mức Công ty để tích chọn nhiều công tác và nhập khối lượng cùng lúc.",
-            ):
-                open_company_norm_library_dialog(sm, pf, ver, default_zone=quick_hm)
-        with b3:
-            if st.button(
-                "📋 Bộ Báo giá Mẫu (Checklist)",
-                width="stretch",
-                key=f"p7_bar_open_tpl_{ver}",
-                help="Mở 6 Bộ Báo giá Mẫu dạng Checklist (Xây mới nhà phố / Sửa chữa – Cải tạo) để tick chọn trước khi chèn.",
-            ):
-                open_template_checklist_dialog(sm, pf, ver)
-        with b4:
-            # Đổi nhanh 1 chạm toàn bộ Bê tông trong bảng
-            has_comm = any(get_concrete_swap_target(q.norm_code)[1] == "manual" for q in (sm.quote_items or []))
-            has_man = any(get_concrete_swap_target(q.norm_code)[1] == "commercial" for q in (sm.quote_items or []))
-            swap_lbl = "🔄 Đổi BT → Trộn thủ công" if has_comm else ("🔄 Đổi BT → Thương phẩm" if has_man else "🔄 Đổi nhanh BT TP ↔ TC")
-            if st.button(
-                swap_lbl,
-                width="stretch",
-                disabled=not (has_comm or has_man),
-                key=f"p7_bar_bulk_swap_bt_{ver}",
-                help="Chuyển đổi 1 chạm toàn bộ các dòng Bê tông trong bảng giữa Bê tông Thương phẩm và Bê tông Trộn thủ công.",
-            ):
-                target_m = "manual" if has_comm else "commercial"
-                n_sw = bulk_swap_concrete_mode(sm, target_m, num_stories=n_st)
-                _clear_export_cache()
-                _bump_editor_revs()
-                lbl_m = "Bê tông Trộn thủ công" if target_m == "manual" else "Bê tông Thương phẩm"
-                st.success(f"Đã chuyển {n_sw} công tác Bê tông sang {lbl_m} & chiết tính lại G8.")
-                st.rerun()
+                help="Nhấn Enter hoặc bấm nút này để mở bảng tên các công tác chuẩn hệ thống cho bạn chọn.",
+            )
+        if submitted_lookup:
+            st.session_state[lookup_flag_key] = True
+            st.session_state[lookup_q_key] = quick_kw.strip()
+            st.session_state[lookup_hm_key] = quick_hm
 
-    # 3. Quản lý Hạng mục (HM / THM) tùy biến
-    with st.expander("🗂️ Quản lý Hạng mục (HM / THM) tùy biến — Thêm nhóm mới hoặc đổi tên hàng loạt", expanded=False):
+    # Bảng Công tác chuẩn hệ thống hiện ngay dưới Thanh Tra Mã khi người dùng nhấn Enter
+    if st.session_state.get(lookup_flag_key, False):
+        active_q = str(st.session_state.get(lookup_q_key, "") or "").strip()
+        active_hm = str(st.session_state.get(lookup_hm_key, hm_opts[0]) or hm_opts[0])
+        matches = search_company_norms(
+            active_q,
+            work_type=def_wt if not active_q else "all",
+            limit=40,
+        )
+        with st.container(border=True):
+            lh1, lh2 = st.columns([2.6, 0.7], gap="small")
+            with lh1:
+                st.markdown(
+                    f"**📋 Bảng Công tác chuẩn Hệ thống** — Khớp `{len(matches)}` định mức"
+                    + (f" cho từ khóa **`{active_q}`**" if active_q else f" (chế độ **{sm.quote_project_type}**)")
+                    + f" • Đích: **{active_hm}**"
+                )
+            with lh2:
+                if st.button("✖ Đóng bảng tra", width="stretch", key=f"p7_g8_lookup_close_{ver}", help="Ẩn bảng tra mã định mức."):
+                    st.session_state[lookup_flag_key] = False
+                    st.rerun()
+
+            if not matches:
+                st.info("Không tìm thấy mã định mức phù hợp. Thử gõ ngắn hơn (VD: `xay`, `to`, `bt`, `op lat`) rồi nhấn Enter.")
+            else:
+                pick_rows: List[Dict[str, Any]] = []
+                for item in matches:
+                    code = str(item["norm_code"])
+                    _, _, _, tot_up = compute_norm_preview_unit_price(code, sm)
+                    pick_rows.append(
+                        {
+                            "Chọn": False,
+                            "Mã ĐM": code,
+                            "Hạng mục (tên chuẩn — sửa tự do)": str(item["item_name"]),
+                            "ĐVT": str(item["unit"]),
+                            "KL": 1.0,
+                            "Diễn giải KL": "",
+                            "Định mức (VL • Công thợ • Công phụ • Máy)": str(item.get("norm_summary", "") or ""),
+                            "ĐG ĐM (đ)": int(round(tot_up)),
+                            "Giai đoạn": str(item.get("phase", "Phần Thô")),
+                        }
+                    )
+                ed_pick = st.data_editor(
+                    pd.DataFrame(pick_rows),
+                    column_config={
+                        "Chọn": st.column_config.CheckboxColumn("Chọn", width="small", help="Tích chọn công tác muốn đưa vào Bảng Tiên lượng."),
+                        "Mã ĐM": st.column_config.TextColumn("Mã ĐM", disabled=True, width="small"),
+                        "Hạng mục (tên chuẩn — sửa tự do)": st.column_config.TextColumn("Hạng mục (tên chuẩn — sửa tự do)", width="medium", help="Có thể đổi tên ngay tại đây hoặc sau khi đã vào bảng Tiên lượng."),
+                        "ĐVT": st.column_config.TextColumn("ĐVT", disabled=True, width="small"),
+                        "KL": st.column_config.NumberColumn("KL", min_value=0.0, format="%.2f", width="small", help="Nhập khối lượng dự toán."),
+                        "Diễn giải KL": st.column_config.TextColumn("Diễn giải KL", width="small", help="Tùy chọn nhập công thức (VD: 2*(4.5+12)*3.4)."),
+                        "Định mức (VL • Công thợ • Công phụ • Máy)": st.column_config.TextColumn("Định mức (VL • Công thợ • Công phụ • Máy)", disabled=True, width="large"),
+                        "ĐG ĐM (đ)": st.column_config.NumberColumn("ĐG ĐM (đ)", disabled=True, format=_VND_FMT, width="small"),
+                        "Giai đoạn": st.column_config.TextColumn("Giai đoạn", disabled=True, width="small"),
+                    },
+                    hide_index=True,
+                    width="stretch",
+                    height=min(360, max(150, 42 + 35 * len(pick_rows))),
+                    key=f"p7_g8_lookup_tbl_{active_q}_{len(sm.quote_items)}_{ver}",
+                )
+                if st.button(
+                    f"✅ Áp công tác đã chọn vào Bảng Tiên lượng ({active_hm})",
+                    type="primary",
+                    width="stretch",
+                    key=f"p7_g8_lookup_insert_{ver}",
+                    help="Điền đúng Mã ĐM và tên Hạng mục vào Bảng Tiên lượng, đồng thời tự áp đơn giá định mức G8.",
+                ):
+                    picks: List[Dict[str, Any]] = []
+                    for i in range(len(ed_pick)):
+                        r = ed_pick.iloc[i]
+                        if bool(r["Chọn"]):
+                            picks.append(
+                                {
+                                    "norm_code": str(r["Mã ĐM"]),
+                                    "item_name": str(r["Hạng mục (tên chuẩn — sửa tự do)"] or "").strip(),
+                                    "qty": float(r["KL"] or 0.0),
+                                    "qty_formula": str(r["Diễn giải KL"] or "").strip(),
+                                    "floor_zone": active_hm,
+                                    "phase": str(r["Giai đoạn"]),
+                                }
+                            )
+                    if not picks:
+                        st.warning("Hãy tích ít nhất 1 dòng ở cột «Chọn» để chèn vào Bảng Tiên lượng.")
+                    else:
+                        created, warns = append_norms_with_quantities(sm, picks, num_stories=n_st, default_zone=active_hm)
+                        st.session_state[lookup_flag_key] = False
+                        _clear_export_cache()
+                        _bump_editor_revs()
+                        if warns:
+                            st.warning("Lưu ý Diễn giải KL: " + "; ".join(warns))
+                        st.success(f"Đã chèn {len(created)} công tác chuẩn vào «{active_hm}» và tự áp đơn giá G8.")
+                        st.rerun()
+
+    # Hàng nút tiện ích gọn (không thừa)
+    b1, b2, b3 = st.columns([1.15, 1.15, 1.05], gap="small")
+    with b1:
+        if st.button(
+            "📚 Mở toàn bộ Thư viện Định mức",
+            width="stretch",
+            key=f"p7_bar_open_lib_{ver}",
+            help="Mở hộp thoại duyệt toàn bộ thư viện định mức Công ty theo từng nhóm công tác.",
+        ):
+            open_company_norm_library_dialog(sm, pf, ver, default_zone=hm_opts[0])
+    with b2:
+        if st.button(
+            "📋 Mở Bộ Báo giá Mẫu (Checklist)",
+            width="stretch",
+            key=f"p7_bar_open_tpl_{ver}",
+            help="Mở 6 Bộ Báo giá Mẫu dạng Checklist (Xây mới nhà phố / Sửa chữa – Cải tạo) để tick chọn trước khi chèn.",
+        ):
+            open_template_checklist_dialog(sm, pf, ver)
+    with b3:
+        has_comm = any(get_concrete_swap_target(q.norm_code)[1] == "manual" for q in (sm.quote_items or []))
+        has_man = any(get_concrete_swap_target(q.norm_code)[1] == "commercial" for q in (sm.quote_items or []))
+        swap_lbl = "🔄 Đổi BT → Trộn thủ công" if has_comm else ("🔄 Đổi BT → Thương phẩm" if has_man else "🔄 Đổi nhanh BT TP ↔ TC")
+        if st.button(
+            swap_lbl,
+            width="stretch",
+            disabled=not (has_comm or has_man),
+            key=f"p7_bar_bulk_swap_bt_{ver}",
+            help="Chuyển đổi 1 chạm toàn bộ các dòng Bê tông trong bảng giữa Bê tông Thương phẩm và Bê tông Trộn thủ công.",
+        ):
+            target_m = "manual" if has_comm else "commercial"
+            n_sw = bulk_swap_concrete_mode(sm, target_m, num_stories=n_st)
+            _clear_export_cache()
+            _bump_editor_revs()
+            lbl_m = "Bê tông Trộn thủ công" if target_m == "manual" else "Bê tông Thương phẩm"
+            st.success(f"Đã chuyển {n_sw} công tác Bê tông sang {lbl_m} & chiết tính lại G8.")
+            st.rerun()
+
+    # 3. Quản lý Hạng mục (HM / THM) tùy biến & Nhân bản Tầng
+    with st.expander("🗂️ Quản lý Hạng mục (HM / THM) & Nhân bản Tầng", expanded=False):
         h1, h2, h3 = st.columns([1.2, 1.2, 0.85], gap="small")
         with h1:
             new_hm_name = st.text_input(
@@ -1021,7 +901,7 @@ def render_quick_entry_and_hm_bar(
                 "➕ Lưu Hạng mục mới vào danh sách chọn",
                 width="stretch",
                 key=f"p7_hm_add_btn_{ver}",
-                help="Thêm Hạng mục tùy biến vào đầu danh sách chọn trên Thanh Gõ Nhanh và các hộp thoại.",
+                help="Thêm Hạng mục tùy biến vào đầu danh sách chọn trên Thanh Tra Mã ĐM.",
             ):
                 clean_hm = new_hm_name.strip()
                 if clean_hm:
@@ -1103,103 +983,42 @@ def render_quick_entry_and_hm_bar(
                     else:
                         st.warning("Hãy nhập ít nhất 1 tên HM / Tầng mới khác với tầng nguồn.")
 
-    # 4. Nhập (Import) bảng tiên lượng từ tệp Excel (.xlsx)
-    with st.expander("📥 Nhập (Import) bảng tiên lượng từ Excel (.xlsx)", expanded=False):
-        imp_l, imp_r = st.columns([1.6, 1.0], gap="small")
-        with imp_l:
-            up_xlsx = st.file_uploader(
-                "Chọn tệp Excel tiên lượng (.xlsx):",
-                type=["xlsx"],
-                key=f"p7_xlsx_import_up_{ver}",
-                help="Hỗ trợ tệp Excel có cột «Hạng mục công tác», «ĐVT», «KL», «Diễn giải KL», «Mã ĐM», «Đơn giá» hoặc «ĐG Vật tư/Nhân công/Máy».",
-            )
-        with imp_r:
-            st.markdown("<div style='height:1.65rem'></div>", unsafe_allow_html=True)
-            st.download_button(
-                "📄 Tải file Excel mẫu chuẩn (.xlsx)",
-                data=build_quote_excel_import_template_bytes(),
-                file_name="Mau_Nhap_TienLuong_BaoGia_G8.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                width="stretch",
-                key=f"p7_xlsx_tpl_dl_{ver}",
-                help="Tải tệp Excel mẫu có sẵn tiêu đề chuẩn và ví dụ cả công tác theo mã G8 lẫn công tác khoán trọn gói.",
-            )
-        if up_xlsx is not None:
-            ic1, ic2, ic3 = st.columns([1.1, 1.0, 1.1], gap="small")
-            with ic1:
-                imp_zone = st.selectbox(
-                    "HM / Tầng mặc định (nếu file thiếu cột Tầng):",
-                    hm_opts,
-                    index=0,
-                    key=f"p7_xlsx_imp_zone_{ver}",
-                    help="Áp dụng cho các dòng Excel chưa ghi rõ cột Tầng / HM.",
-                )
-            with ic2:
-                st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
-                imp_replace = st.checkbox(
-                    "Thay thế toàn bộ bảng hiện tại",
-                    value=False,
-                    key=f"p7_xlsx_imp_rep_{ver}",
-                    help="Bỏ tích = Nối thêm vào cuối bảng báo giá; Tích = Xóa bảng cũ và nạp mới từ Excel.",
-                )
-            with ic3:
-                st.markdown("<div style='height:1.65rem'></div>", unsafe_allow_html=True)
-                if st.button(
-                    "📥 Nạp dữ liệu Excel vào Báo giá",
-                    type="primary",
-                    width="stretch",
-                    key=f"p7_xlsx_imp_go_{ver}",
-                    help="Đọc tệp Excel, tự tính sống Diễn giải KL và chiết tính đơn giá G8 cho các dòng có Mã ĐM.",
-                ):
-                    added_xl, warns_xl = import_quote_items_from_excel_bytes(
-                        up_xlsx.getvalue(),
-                        sm,
-                        default_zone=imp_zone,
-                        num_stories=n_st,
-                        replace_existing=imp_replace,
-                    )
-                    if warns_xl:
-                        st.warning("Lưu ý khi nhập Excel: " + " | ".join(warns_xl))
-                    if added_xl:
-                        _clear_export_cache()
-                        _bump_editor_revs()
-                        st.success(f"Đã nhập thành công {len(added_xl)} hạng mục từ tệp Excel.")
-                        st.rerun()
-
 
 # ==============================================================================
-# NGĂN SOI / TÙY BIẾN ĐỊNH MỨC TẠI CHỖ & ĐỔI 1 CHẠM BÊ TÔNG TP <-> TC
+# NGĂN CHIẾT TÍNH ĐỊNH MỨC CHI TIẾT (VẬT TƯ • CÔNG THỢ CHÍNH • CÔNG PHỤ • MÁY)
 # ==============================================================================
 def render_inline_norm_inspector_and_concrete_swap(
     sm: SiteManagementData,
     pf: Dict[str, Any],
     ver: int,
 ) -> None:
-    """Ngăn soi & chỉnh sửa hao phí định mức trực tiếp ngay trên bảng Báo giá + đổi 1 chạm BT Thương phẩm <-> Thủ công."""
+    """Ngăn soi & chỉnh sửa định mức hao phí trực tiếp dưới Bảng Tiên lượng: tách bạch Vật tư, Công Thợ chính, Công Phụ & Máy."""
     if not sm.quote_items:
         return
     n_st = int(pf.get("num_stories", 4) or 4)
 
-    with st.expander("🔬 Soi / Tùy biến Định mức tại chỗ & Đổi 1 chạm Bê tông Thương phẩm ↔ Thủ công", expanded=False):
+    with st.expander(
+        "🔬 Chiết tính Định mức chi tiết tại chỗ (Vật tư • Công Thợ chính • Công Phụ • Máy) & Đổi BT TP ↔ TC",
+        expanded=(sm.mode == "standalone"),
+    ):
         item_labels = [
-            f"{i + 1}. [{q.line_id}] ({q.floor_zone}) {q.norm_code or 'Tự nhập'} — {q.item_name[:58]}"
+            f"{i + 1}. [{q.line_id}] ({q.floor_zone}) {q.norm_code or 'Khoán tay'} — {q.item_name[:60]}"
             for i, q in enumerate(sm.quote_items)
         ]
         sel_idx = st.selectbox(
-            "Chọn dòng công tác cần soi chiết tính / tùy biến định mức:",
+            "Chọn dòng công tác cần xem / chỉnh định mức hao phí:",
             range(len(item_labels)),
             format_func=lambda i: item_labels[i],
             key=f"p7_insp_item_{ver}",
-            help="Chọn bất kỳ công tác nào trong bảng báo giá để xem hao phí vật tư – nhân công – máy, sửa định mức tại chỗ hoặc đổi nhanh Bê tông.",
+            help="Xem rõ từng thành phần xi măng, cát, đá, gạch, số công Thợ chính, số công Phụ hồ và ca máy cho 1 đơn vị công tác.",
         )
         q = sm.quote_items[sel_idx]
 
-        # Nút đổi 1 chạm Bê tông Thương phẩm <-> Trộn thủ công cho đúng dòng đang chọn
         tgt_code, tgt_mode = get_concrete_swap_target(q.norm_code)
-        top_l, top_r = st.columns([1.8, 1.1], gap="small")
+        top_l, top_r = st.columns([1.85, 1.05], gap="small")
         with top_l:
             st.caption(
-                f"📌 Mã ĐM: **`{q.norm_code or '—'}`** • Giai đoạn: **{q.phase}** • HM: **{q.floor_zone}** • "
+                f"📌 Mã ĐM: **`{q.norm_code or '—'}`** • HM: **{q.floor_zone}** • "
                 f"ĐG hiện tại: **{_fmt_vnd(q.effective_unit_price_vnd)}/{q.unit}** "
                 f"(VL {_fmt_vnd(q.material_unit_price_vnd)} | NC {_fmt_vnd(q.labor_unit_price_vnd)} | Máy {_fmt_vnd(q.machine_unit_price_vnd)})"
             )
@@ -1211,7 +1030,7 @@ def render_inline_norm_inspector_and_concrete_swap(
                     type="primary",
                     width="stretch",
                     key=f"p7_insp_swap_bt_{sel_idx}_{ver}",
-                    help="Đổi 1 chạm giữa Bê tông Thương phẩm và Bê tông Trộn thủ công theo cấp phối Xi măng – Cát – Đá – Máy trộn 250L.",
+                    help="Đổi 1 chạm giữa Bê tông Thương phẩm và Bê tông Trộn thủ công theo cấp phối Xi măng – Cát – Đá – Công thợ – Công phụ.",
                 ):
                     ok, msg = toggle_concrete_norm_mode(q, sm)
                     if ok:
@@ -1221,36 +1040,50 @@ def render_inline_norm_inspector_and_concrete_swap(
                         st.rerun()
 
         if not q.norm_code or q.norm_code not in NORM_BY_CODE:
-            st.info("Công tác tự nhập (khoán tay) chưa gắn mã định mức G8. Bạn có thể sửa trực tiếp đơn giá trên bảng.")
+            st.info("Công tác khoán tay chưa gắn mã định mức chuẩn. Bạn có thể gõ Mã ĐM ngay trên bảng Tiên lượng hoặc sửa trực tiếp đơn giá.")
             return
 
         base_prices = get_effective_g8_base_prices(sm)
         res_rows = get_effective_norm_resources(q.norm_code, sm=sm)
         df_rows: List[Dict[str, Any]] = []
+        skilled_qty_sum = 0.0
+        helper_qty_sum = 0.0
         for r in res_rows:
             rc = str(r["res_code"])
             nqty = float(r.get("norm_qty", 0.0) or 0.0)
             up = float(base_prices.get(rc, G8_RESOURCE_BY_CODE.get(rc, {}).get("default_price_vnd", 0.0)) or 0.0)
+            r_name = str(r["name"])
+            r_type = str(r["res_type"])
+            if r_type == "Nhân công":
+                if r_name == HELPER_LABOR_NAME:
+                    helper_qty_sum += nqty
+                else:
+                    skilled_qty_sum += nqty
             df_rows.append(
                 {
-                    "Mã VT/NC": rc,
-                    "Loại": str(r["res_type"]),
-                    "Tên tài nguyên": str(r["name"]),
+                    "Mã TN": rc,
+                    "Nhóm": r_type,
+                    "Thành phần hao phí (Vật tư / Thợ chính / Công phụ / Máy)": r_name,
                     "ĐVT": str(r["unit"]),
-                    "Hao phí ĐM": round(nqty, 4),
+                    "Hao phí / 1 ĐVT": round(nqty, 4),
                     "Giá gốc (đ)": int(round(up)),
                     "Thành tiền ĐG (đ)": int(round(nqty * up)),
                 }
             )
 
+        st.caption(
+            f"👷 Cơ cấu nhân công / 1 {q.unit}: **Thợ chính = {skilled_qty_sum:.4g} công** • "
+            f"**Công phụ (phụ hồ) = {helper_qty_sum:.4g} công** *(Chỉnh đơn giá ngày công tại tab A1b. Giá gốc VT–NC–Máy)*"
+        )
+
         ed_res = st.data_editor(
             pd.DataFrame(df_rows),
             column_config={
-                "Mã VT/NC": st.column_config.TextColumn("Mã VT/NC", disabled=True, width="small"),
-                "Loại": st.column_config.TextColumn("Loại", disabled=True, width="small"),
-                "Tên tài nguyên": st.column_config.TextColumn("Tên tài nguyên", disabled=True, width="medium"),
+                "Mã TN": st.column_config.TextColumn("Mã TN", disabled=True, width="small"),
+                "Nhóm": st.column_config.TextColumn("Nhóm", disabled=True, width="small"),
+                "Thành phần hao phí (Vật tư / Thợ chính / Công phụ / Máy)": st.column_config.TextColumn("Thành phần hao phí (Vật tư / Thợ chính / Công phụ / Máy)", disabled=True, width="large"),
                 "ĐVT": st.column_config.TextColumn("ĐVT", disabled=True, width="small"),
-                "Hao phí ĐM": st.column_config.NumberColumn("Hao phí ĐM", min_value=0.0, step=0.01, format="%.4f", width="small", help="Chỉnh trực tiếp định mức hao phí cho 1 đơn vị công tác."),
+                "Hao phí / 1 ĐVT": st.column_config.NumberColumn("Hao phí / 1 ĐVT", min_value=0.0, step=0.01, format="%.4f", width="small", help="Chỉnh trực tiếp lượng xi măng, cát, gạch, công thợ chính hoặc công phụ cho 1 đơn vị công tác."),
                 "Giá gốc (đ)": st.column_config.NumberColumn("Giá gốc (đ)", disabled=True, format=_VND_FMT, width="small"),
                 "Thành tiền ĐG (đ)": st.column_config.NumberColumn("Thành tiền ĐG (đ)", disabled=True, format=_VND_FMT, width="small"),
             },
@@ -1267,15 +1100,15 @@ def render_inline_norm_inspector_and_concrete_swap(
                 type="primary",
                 width="stretch",
                 key=f"p7_insp_save_norm_{sel_idx}_{ver}",
-                help="Lưu hệ số hao phí vừa chỉnh vào dự án và chiết tính lại tức thì toàn bộ dòng dùng chung mã định mức này.",
+                help="Lưu định mức hao phí vừa chỉnh vào dự án và tự chiết tính lại toàn bộ dòng dùng mã này.",
             ):
                 payload = [
                     {
-                        "res_code": str(ed_res.iloc[i]["Mã VT/NC"]),
-                        "res_type": str(ed_res.iloc[i]["Loại"]),
-                        "name": str(ed_res.iloc[i]["Tên tài nguyên"]),
+                        "res_code": str(ed_res.iloc[i]["Mã TN"]),
+                        "res_type": str(ed_res.iloc[i]["Nhóm"]),
+                        "name": str(ed_res.iloc[i]["Thành phần hao phí (Vật tư / Thợ chính / Công phụ / Máy)"]),
                         "unit": str(ed_res.iloc[i]["ĐVT"]),
-                        "norm_qty": float(ed_res.iloc[i]["Hao phí ĐM"] or 0.0),
+                        "norm_qty": float(ed_res.iloc[i]["Hao phí / 1 ĐVT"] or 0.0),
                     }
                     for i in range(len(ed_res))
                 ]

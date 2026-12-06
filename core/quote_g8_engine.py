@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core.quote_norms_engine import (
     CONSTRUCTION_NORM_CATALOG,
     NORM_BY_CODE,
+    STANDARD_LABOR_WAGES_VND,
     _labor_uplift_for_zone,
     compute_detailed_quote_breakdown,
 )
@@ -115,6 +116,7 @@ _FACTORY_RESOURCE_PRICE_BY_NAME: Dict[str, float] = {
     "Máy cắt & máy đục cầm tay": 540_000.0,
     "Máy cắt bê tông & búa đục": 790_000.0,
     "Xe tải / ba gác chở đổ xà bần": 650_000.0,
+    **STANDARD_LABOR_WAGES_VND,
 }
 
 

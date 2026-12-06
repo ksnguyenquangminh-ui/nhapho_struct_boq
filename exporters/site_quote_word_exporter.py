@@ -6,7 +6,9 @@ import io
 from datetime import datetime
 from typing import Any, List
 
+from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.shared import Cm
 
 from core.site_management import compute_quote_totals, summarize_site_management
 from exporters.site_docs_common import _add_national_header, _fmt_vnd, _new_vn_doc
@@ -48,6 +50,15 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
         else "(Chi tiết từng Tầng & Cấu kiện • Báo giá Đơn giá trọn gói từng hạng mục gửi Chủ đầu tư • Kèm Quy đổi m²)"
     )
     doc = _new_vn_doc()
+    if show_split:
+        for _sec in doc.sections:
+            _sec.orientation = WD_ORIENT.LANDSCAPE
+            _sec.page_width = Cm(29.7)
+            _sec.page_height = Cm(21.0)
+            _sec.left_margin = Cm(1.5)
+            _sec.right_margin = Cm(1.5)
+            _sec.top_margin = Cm(1.6)
+            _sec.bottom_margin = Cm(1.6)
     eff_branding = resolve_effective_branding(sm)
     apply_word_branding_header_footer(doc, eff_branding, fallback_company_name=str(pf.get("contractor_name", "") or ""))
     _add_national_header(doc, doc_title, sub_hdr)

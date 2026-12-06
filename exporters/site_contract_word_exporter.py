@@ -106,7 +106,7 @@ def _new_contract_doc() -> Document:
         sec.right_margin = Cm(1.8)
     normal = doc.styles["Normal"]
     normal.font.name = "Times New Roman"
-    normal.font.size = Pt(11)
+    normal.font.size = Pt(12.0)
     return doc
 
 

@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 # Khổ giấy A4 ở 150 DPI (210mm x 297mm)
 A4_W = 1240
 A4_H = 1754
+PDF_STANDARD_FONT_PT = 12.0
+PDF_FONT_12PT_PX = int(round(PDF_STANDARD_FONT_PT * 150.0 / 72.0))  # 25px = 12pt @ 150 DPI
 MARGIN_X = 68
 MARGIN_TOP = 64
 MARGIN_BOTTOM = 76

@@ -10,8 +10,8 @@ Lõi phân tích & so sánh Báo giá Công trình vs Thi công Thực tế:
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
-from typing import Any, Dict, List
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.site_management import compute_quote_totals, summarize_site_management
 from models.project_model import ProjectInfo
@@ -62,6 +62,169 @@ _BUCKET_LABELS: Dict[str, tuple[str, str, str]] = {
     "other": ("Phá dỡ, Gia cố & Công tác cải tạo khác", "Phần Thô / Cải tạo", "mục"),
     "subcontract": ("Thầu phụ / Khoán gọn & CP chung", "Tổng hợp", "gói"),
 }
+
+
+def _build_schedule_gantt_and_scurve(
+    sm: SiteManagementData,
+    cashflow_timeline: List[Dict[str, Any]],
+    benchmark_revenue: float,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """Sinh dữ liệu Biểu đồ Gantt (Kế hoạch vs Thực tế) và Đường cong S-Curve lũy kế (%)."""
+    records = list(sm.acceptance_records or [])
+    parsed_items: List[Tuple[Any, Optional[datetime], Optional[datetime]]] = []
+    all_dates: List[datetime] = []
+    for rec in records:
+        p_dt = _parse_dt(rec.planned_date)
+        a_dt = _parse_dt(rec.inspect_date)
+        if p_dt is None and a_dt is None:
+            continue
+        parsed_items.append((rec, p_dt, a_dt))
+        if p_dt is not None:
+            all_dates.append(p_dt)
+        if a_dt is not None:
+            all_dates.append(a_dt)
+
+    if not parsed_items:
+        return [], [], {
+            "total_milestones": len(records),
+            "completed_milestones": sum(1 for r in records if str(r.status) == "Đạt"),
+            "planned_progress_pct": 0.0,
+            "actual_progress_pct": 0.0,
+            "schedule_variance_pct": 0.0,
+        }
+
+    # Sắp xếp mốc theo ngày kế hoạch (ưu tiên) rồi đến ngày thực tế
+    parsed_items.sort(key=lambda it: (it[1] or it[2] or datetime.max, str(it[0].record_no)))
+
+    start_dt = _parse_dt(getattr(sm.contract, "start_date", ""))
+    earliest_rec = min(all_dates)
+    if start_dt is None or start_dt > earliest_rec:
+        start_dt = earliest_rec - timedelta(days=7)
+
+    # 1. Dựng dữ liệu Gantt nối tiếp theo chuỗi mốc
+    gantt_rows: List[Dict[str, Any]] = []
+    prev_plan = start_dt
+    prev_act = start_dt
+    for rec, p_dt, a_dt in parsed_items:
+        p_start = p_end = None
+        if p_dt is not None:
+            p_start = prev_plan if prev_plan <= p_dt else p_dt - timedelta(days=3)
+            p_end = p_dt if p_dt > p_start else p_start + timedelta(days=1)
+            prev_plan = p_dt
+
+        a_start = a_end = None
+        if a_dt is not None:
+            a_start = prev_act if prev_act <= a_dt else a_dt - timedelta(days=3)
+            a_end = a_dt if a_dt > a_start else a_start + timedelta(days=1)
+            prev_act = a_dt
+
+        delta_days = (a_dt - p_dt).days if (p_dt is not None and a_dt is not None) else None
+        if delta_days is None:
+            status_code = "pending" if a_dt is None else "unplanned"
+            eval_txt = str(rec.status or "Chưa thực hiện")
+        elif delta_days > 0:
+            status_code = "delayed"
+            eval_txt = f"Trễ {delta_days} ngày"
+        elif delta_days < 0:
+            status_code = "ahead"
+            eval_txt = f"Sớm {abs(delta_days)} ngày"
+        else:
+            status_code = "ontime"
+            eval_txt = "Đúng tiến độ"
+
+        title_short = str(rec.title or "").strip()
+        if len(title_short) > 42:
+            title_short = title_short[:39].rstrip() + "..."
+        gantt_rows.append(
+            {
+                "Số BB": rec.record_no,
+                "Nhãn": f"{rec.record_no} — {title_short}" if title_short else rec.record_no,
+                "Giai đoạn": rec.stage or "Chung",
+                "Hạng mục": rec.title or rec.record_no,
+                "Kế hoạch bắt đầu": p_start.strftime("%Y-%m-%d") if p_start else "",
+                "Kế hoạch kết thúc": p_end.strftime("%Y-%m-%d") if p_end else "",
+                "Thực tế bắt đầu": a_start.strftime("%Y-%m-%d") if a_start else "",
+                "Thực tế kết thúc": a_end.strftime("%Y-%m-%d") if a_end else "",
+                "Chênh lệch (ngày)": delta_days,
+                "Trạng thái": rec.status,
+                "Mã trạng thái": status_code,
+                "Đánh giá": eval_txt,
+            }
+        )
+
+    # 2. Dựng Đường cong S-Curve lũy kế (% Kế hoạch, % Thực tế, % Thực chi)
+    planned_dates = sorted(p_dt for _r, p_dt, _a in parsed_items if p_dt is not None)
+    actual_done_dates = sorted(
+        a_dt
+        for r, _p, a_dt in parsed_items
+        if a_dt is not None and "không đạt" not in str(r.status or "").lower()
+    )
+    total_plan = len(planned_dates)
+    total_scope = max(total_plan, len(parsed_items))
+
+    # Map ngày -> tổng chi lũy kế từ cashflow_timeline
+    cf_points: List[Tuple[datetime, float]] = []
+    for row in cashflow_timeline:
+        dt_cf = _parse_dt(row.get("Ngày", ""))
+        if dt_cf is not None:
+            cf_points.append((dt_cf, float(row.get("Tổng Chi lũy kế (VNĐ)", 0.0) or 0.0)))
+    cf_points.sort(key=lambda x: x[0])
+    max_cf_dt = cf_points[-1][0] if cf_points else None
+    max_act_dt = actual_done_dates[-1] if actual_done_dates else None
+
+    timeline_set = {start_dt}
+    timeline_set.update(planned_dates)
+    timeline_set.update(actual_done_dates)
+    for dt_cf, _v in cf_points:
+        timeline_set.add(dt_cf)
+    sorted_dates = sorted(timeline_set)
+
+    scurve_rows: List[Dict[str, Any]] = []
+    for dt in sorted_dates:
+        plan_pct: Optional[float] = None
+        if total_plan > 0:
+            done_p = sum(1 for pdt in planned_dates if pdt <= dt)
+            plan_pct = round(done_p / total_plan * 100.0, 1)
+
+        act_pct: Optional[float] = None
+        if max_act_dt is not None and dt <= max_act_dt:
+            done_a = sum(1 for adt in actual_done_dates if adt <= dt)
+            act_pct = round(done_a / total_scope * 100.0, 1)
+        elif max_act_dt is None and dt == start_dt:
+            act_pct = 0.0
+
+        cost_pct: Optional[float] = None
+        if benchmark_revenue > 0 and cf_points and max_cf_dt is not None and dt <= max_cf_dt:
+            cum_spend = 0.0
+            for dt_cf, val_cf in cf_points:
+                if dt_cf <= dt:
+                    cum_spend = val_cf
+                else:
+                    break
+            cost_pct = round(cum_spend / benchmark_revenue * 100.0, 1)
+
+        scurve_rows.append(
+            {
+                "Ngày": dt.strftime("%Y-%m-%d"),
+                "Kế hoạch tiến độ (%)": plan_pct,
+                "Thực tế hoàn thành (%)": act_pct,
+                "Thực chi lũy kế (% Ngân sách)": cost_pct,
+            }
+        )
+
+    # KPI tiến độ tại mốc thực tế mới nhất (hoặc ngày hiện tại nếu chưa nghiệm thu)
+    ref_dt = max_act_dt or datetime.now()
+    planned_at_ref = round(sum(1 for pdt in planned_dates if pdt <= ref_dt) / total_plan * 100.0, 1) if total_plan > 0 else 0.0
+    actual_total_pct = round(len(actual_done_dates) / total_scope * 100.0, 1) if total_scope > 0 else 0.0
+
+    prog_kpi = {
+        "total_milestones": total_scope,
+        "completed_milestones": len(actual_done_dates),
+        "planned_progress_pct": planned_at_ref,
+        "actual_progress_pct": actual_total_pct,
+        "schedule_variance_pct": round(actual_total_pct - planned_at_ref, 1),
+    }
+    return gantt_rows, scurve_rows, prog_kpi
 
 
 def build_site_comparison_analytics(info: ProjectInfo, boq_report: Any = None) -> Dict[str, Any]:
@@ -319,6 +482,12 @@ def build_site_comparison_analytics(info: ProjectInfo, boq_report: Any = None) -
             }
         )
 
+    gantt_rows, scurve_rows, progress_kpi = _build_schedule_gantt_and_scurve(
+        sm=sm,
+        cashflow_timeline=cashflow_timeline,
+        benchmark_revenue=benchmark_revenue,
+    )
+
     # 6. Chẩn đoán & Cảnh báo quản trị tự động
     alerts: List[str] = []
     if q_grand <= 0:
@@ -364,11 +533,18 @@ def build_site_comparison_analytics(info: ProjectInfo, boq_report: Any = None) -
             "actual_rough_vnd": round(tot_act_r, 0),
             "actual_finish_vnd": round(tot_act_f, 0),
             "delayed_milestones": delayed_count,
+            "total_milestones": progress_kpi["total_milestones"],
+            "completed_milestones": progress_kpi["completed_milestones"],
+            "planned_progress_pct": progress_kpi["planned_progress_pct"],
+            "actual_progress_pct": progress_kpi["actual_progress_pct"],
+            "schedule_variance_pct": progress_kpi["schedule_variance_pct"],
         },
         "phase_comparison_rows": phase_comparison_rows,
         "item_variance_rows": item_variance_rows,
         "cashflow_timeline": cashflow_timeline,
         "price_history_rows": price_history_rows,
         "schedule_rows": schedule_rows,
+        "gantt_rows": gantt_rows,
+        "scurve_rows": scurve_rows,
         "diagnostic_alerts": alerts,
     }

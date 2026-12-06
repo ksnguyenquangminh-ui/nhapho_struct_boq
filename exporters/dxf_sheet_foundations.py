@@ -289,8 +289,8 @@ def _draw_single_foundation_pair_dxf(
     cov_f = 60.0
     msp.add_lwpolyline([(ox + cov_f, oy + B * 0.28 + 110.0), (ox + cov_f, oy + B * 0.28), (ox + L - cov_f, oy + B * 0.28), (ox + L - cov_f, oy + B * 0.28 + 110.0)], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 10.0})
     msp.add_lwpolyline([(ox + L * 0.24 + 110.0, oy + cov_f), (ox + L * 0.24, oy + cov_f), (ox + L * 0.24, oy + B - cov_f), (ox + L * 0.24 + 110.0, oy + B - cov_f)], dxfattribs={"layer": "KC_THEP_CHU", "const_width": 10.0})
-    add_rebar_leader(msp, cx + L * 0.15, oy + B * 0.28, cx + L * 0.20, oy + B * 0.28 + 150.0, "01", ft.bot_rebar_x_label, float(sc))
-    add_rebar_leader(msp, ox + L * 0.24, cy + B * 0.10, ox + L * 0.24 + 180.0, cy + B * 0.20, "02", ft.bot_rebar_y_label, float(sc))
+    add_rebar_leader(msp, cx + L * 0.15, oy + B * 0.28, cx + L * 0.20, oy + B * 0.28 + 150.0, "01", ft.bot_rebar_x_label, float(sc), anchor_style="tick45")
+    add_rebar_leader(msp, ox + L * 0.24, cy + B * 0.10, ox + L * 0.24 + 180.0, cy + B * 0.20, "02", ft.bot_rebar_y_label, float(sc), anchor_style="tick45")
 
     # Dim Mặt bằng móng (gồm BT lót 100 + kích thước đài L, B)
     add_dim_chain(doc, msp, [ox - le, ox, ox + L, ox + L + le], ref_coord=oy - le, dim_line_coord=oy - le - 220.0, scale=sc, orientation="H")

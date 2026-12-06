@@ -1516,6 +1516,130 @@ CONSTRUCTION_NORM_CATALOG: List[Dict[str, Any]] = [
     },
 ]
 
+
+# ==============================================================================
+# ĐỢT 51: CHUẨN HÓA TÁCH NHÂN CÔNG THÀNH CÔNG THỢ CHÍNH & CÔNG THỢ PHỤ (PHỤ HỒ)
+# ==============================================================================
+HELPER_LABOR_NAME = "Công Thợ phụ / Phụ hồ"
+
+STANDARD_LABOR_WAGES_VND: Dict[str, float] = {
+    HELPER_LABOR_NAME: 420_000.0,
+    "Công Thợ chính Xây – Tô – Cán nền": 560_000.0,
+    "Công Thợ chính Bê tông & Đầm dùi": 560_000.0,
+    "Công Thợ chính Cốt thép (Sắt)": 580_000.0,
+    "Công Thợ chính Cốp pha / Giàn giáo": 580_000.0,
+    "Công Thợ chính Ốp lát gạch & Đá": 600_000.0,
+    "Công Thợ chính Sơn nước & Thạch cao": 560_000.0,
+    "Công Thợ chính Điện nước (M&E)": 620_000.0,
+    "Công Thợ chính Chống thấm & Xử lý nứt": 580_000.0,
+    "Công Thợ chính Cơ khí – Cửa – Lan can": 620_000.0,
+}
+
+# Ánh xạ mỗi tên nhân công cũ -> (Tên Công Thợ chính chuẩn | None nếu thuần phụ hồ, tỷ lệ công thợ chính)
+STANDARD_LABOR_SPLIT_RULES: Dict[str, Tuple[Optional[str], float]] = {
+    "Nhân công ép cọc & hàn nối bản mã": ("Công Thợ chính Cơ khí – Cửa – Lan can", 0.65),
+    "Nhân công sửa hố móng thủ công": ("Công Thợ chính Xây – Tô – Cán nền", 0.25),
+    "Nhân công đổ & đầm bê tông lót": ("Công Thợ chính Bê tông & Đầm dùi", 0.45),
+    "Nhân công đổ, đầm & bảo dưỡng bê tông": ("Công Thợ chính Bê tông & Đầm dùi", 0.50),
+    "Nhân công đổ & đầm bê tông móng": ("Công Thợ chính Bê tông & Đầm dùi", 0.48),
+    "Nhân công đổ & đầm bê tông cột": ("Công Thợ chính Bê tông & Đầm dùi", 0.52),
+    "Nhân công đổ & đầm bê tông dầm sàn": ("Công Thợ chính Bê tông & Đầm dùi", 0.48),
+    "Nhân công đổ bê tông cầu thang/vách": ("Công Thợ chính Bê tông & Đầm dùi", 0.52),
+    "Nhân công tổ cốt thép": ("Công Thợ chính Cốt thép (Sắt)", 0.68),
+    "Nhân công tổ cốp pha & tháo dỡ": ("Công Thợ chính Cốp pha / Giàn giáo", 0.65),
+    "Nhân công tổ thợ xây": ("Công Thợ chính Xây – Tô – Cán nền", 0.65),
+    "Nhân công tổ thợ tô trát": ("Công Thợ chính Xây – Tô – Cán nền", 0.68),
+    "Nhân công cán nền": ("Công Thợ chính Xây – Tô – Cán nền", 0.60),
+    "Nhân công tổ M&E (điện)": ("Công Thợ chính Điện nước (M&E)", 0.72),
+    "Nhân công tổ M&E (nước)": ("Công Thợ chính Điện nước (M&E)", 0.70),
+    "Nhân công chống thấm": ("Công Thợ chính Chống thấm & Xử lý nứt", 0.70),
+    "Nhân công tổ ốp lát": ("Công Thợ chính Ốp lát gạch & Đá", 0.70),
+    "Nhân công tổ sơn nước": ("Công Thợ chính Sơn nước & Thạch cao", 0.68),
+    "Nhân công đóng trần thạch cao": ("Công Thợ chính Sơn nước & Thạch cao", 0.70),
+    "Nhân công gia công & ốp đá": ("Công Thợ chính Ốp lát gạch & Đá", 0.72),
+    "Nhân công lắp dựng cửa nhôm kính": ("Công Thợ chính Cơ khí – Cửa – Lan can", 0.75),
+    "Nhân công lắp lan can": ("Công Thợ chính Cơ khí – Cửa – Lan can", 0.72),
+    "Nhân công vệ sinh công nghiệp": (None, 0.0),
+    "Nhân công chuẩn bị & che chắn": ("Công Thợ chính Xây – Tô – Cán nền", 0.30),
+    "Nhân công đục phá & gom xà bần": ("Công Thợ chính Bê tông & Đầm dùi", 0.35),
+    "Nhân công đục phá BTCT": ("Công Thợ chính Bê tông & Đầm dùi", 0.55),
+    "Nhân công tháo dỡ cải tạo": ("Công Thợ chính Xây – Tô – Cán nền", 0.35),
+    "Nhân công đóng bao & vận chuyển xà bần": (None, 0.0),
+    "Nhân công khoan cấy thép": ("Công Thợ chính Cốt thép (Sắt)", 0.72),
+    "Nhân công cơ khí lắp dựng sàn cải tạo": ("Công Thợ chính Cơ khí – Cửa – Lan can", 0.70),
+    "Nhân công xử lý nứt & chống thấm": ("Công Thợ chính Chống thấm & Xử lý nứt", 0.72),
+    "Nhân công cơ khí lợp mái": ("Công Thợ chính Cơ khí – Cửa – Lan can", 0.68),
+}
+
+
+def _fmt_norm_qty_short(val: float) -> str:
+    if abs(val - round(val)) < 1e-6:
+        return f"{int(round(val))}"
+    if val < 0.05:
+        return f"{val:.4f}".rstrip("0").rstrip(".")
+    return f"{val:.3f}".rstrip("0").rstrip(".")
+
+
+def _normalize_catalog_labor_split(catalog: List[Dict[str, Any]]) -> None:
+    """Tách toàn bộ định mức nhân công thành Công Thợ chính & Công Thợ phụ (Phụ hồ) và đồng bộ norm_summary."""
+    for item in catalog:
+        orig_res = list(item.get("resources") or [])
+        new_res: List[Tuple[str, str, float, str]] = []
+        skilled_tot = 0.0
+        helper_tot = 0.0
+        for r_name, r_unit, r_qty, r_type in orig_res:
+            qty = max(0.0, float(r_qty or 0.0))
+            if r_type != "Nhân công":
+                new_res.append((r_name, r_unit, qty, r_type))
+                continue
+            if r_name in STANDARD_LABOR_WAGES_VND:
+                new_res.append((r_name, r_unit, qty, "Nhân công"))
+                if r_name == HELPER_LABOR_NAME:
+                    helper_tot += qty
+                else:
+                    skilled_tot += qty
+                continue
+            skilled_role, ratio = STANDARD_LABOR_SPLIT_RULES.get(
+                r_name, ("Công Thợ chính Xây – Tô – Cán nền", 0.65)
+            )
+            prec = 4 if qty < 0.05 else 3
+            if skilled_role is None or ratio <= 0.0:
+                h_qty = round(qty, prec)
+                if h_qty > 0.0:
+                    new_res.append((HELPER_LABOR_NAME, r_unit, h_qty, "Nhân công"))
+                    helper_tot += h_qty
+            else:
+                s_qty = round(qty * ratio, prec)
+                h_qty = round(max(0.0, qty - s_qty), prec)
+                if s_qty > 0.0:
+                    new_res.append((skilled_role, r_unit, s_qty, "Nhân công"))
+                    skilled_tot += s_qty
+                if h_qty > 0.0:
+                    new_res.append((HELPER_LABOR_NAME, r_unit, h_qty, "Nhân công"))
+                    helper_tot += h_qty
+
+        item["resources"] = new_res
+        # Tạo chuỗi tóm tắt định mức minh bạch: Vật tư + Công thợ chính + Công phụ + Máy
+        parts: List[str] = []
+        for r_name, r_unit, qty, r_type in new_res:
+            if r_type == "Vật tư":
+                short_n = r_name.split("(")[0].strip()
+                parts.append(f"{_fmt_norm_qty_short(qty)}{r_unit} {short_n}")
+        if skilled_tot > 0.0:
+            parts.append(f"{_fmt_norm_qty_short(skilled_tot)} công thợ chính")
+        if helper_tot > 0.0:
+            parts.append(f"{_fmt_norm_qty_short(helper_tot)} công phụ")
+        for r_name, r_unit, qty, r_type in new_res:
+            if r_type == "Máy thi công":
+                short_m = r_name.split("&")[0].strip()
+                parts.append(f"{_fmt_norm_qty_short(qty)} {r_unit} {short_m}")
+        if parts:
+            unit_lbl = str(item.get("unit", "") or "")
+            item["norm_summary"] = " + ".join(parts) + (f" / {unit_lbl}" if unit_lbl else "")
+
+
+_normalize_catalog_labor_split(CONSTRUCTION_NORM_CATALOG)
+
 NORM_BY_CODE: Dict[str, Dict[str, Any]] = {item["norm_code"]: item for item in CONSTRUCTION_NORM_CATALOG}
 
 

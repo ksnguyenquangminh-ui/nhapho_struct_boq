@@ -289,7 +289,7 @@ def _draw_beam_elevation_row_dxf(
             min_gap_factor=2.6,
         )
         for (xb, yb_p, mk, txt), yt in zip(top_leaders, top_ys):
-            add_rebar_leader(msp, xb, yb_p, xb + 95.0, yt, mk, txt, float(sc))
+            add_rebar_leader(msp, xb, yb_p, xb + 95.0, yt, mk, txt, float(sc), anchor_style="tick45")
 
     if bot_leaders:
         bot_ys = resolve_vertical_label_collisions(
@@ -298,7 +298,7 @@ def _draw_beam_elevation_row_dxf(
             min_gap_factor=2.6,
         )
         for (xb, yb_p, mk, txt), yt in zip(bot_leaders, bot_ys):
-            add_rebar_leader(msp, xb, yb_p, xb + 95.0, yt, mk, txt, float(sc))
+            add_rebar_leader(msp, xb, yb_p, xb + 95.0, yt, mk, txt, float(sc), anchor_style="tick45")
 
     # 4. Ký hiệu vị trí mặt cắt ngang 1-1, 2-2... trên dòng dầm
     for cut in row.cut_sections:
