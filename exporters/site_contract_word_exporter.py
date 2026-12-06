@@ -11,6 +11,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt, RGBColor
 
 from core.site_management import summarize_site_management
+from exporters.word_branding import apply_word_branding_header_footer, resolve_effective_branding
 from exporters.word_report_primitives import _add_paragraph, _add_styled_table, _set_run_font
 from models.project_model import ProjectInfo
 from models.site_management_model import SiteManagementData
@@ -147,6 +148,7 @@ def export_construction_contract_word_bytes(
     ct = sm.contract
 
     doc = _new_contract_doc()
+    apply_word_branding_header_footer(doc, resolve_effective_branding(info.site_management), fallback_company_name=str(info.site_management.standalone_info.contractor_name or ""))
 
     # Quốc hiệu & Tiêu ngữ chuẩn Nghị định 30/2020/NĐ-CP
     _add_paragraph(doc, "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", size_pt=11.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_before=0, space_after=1)

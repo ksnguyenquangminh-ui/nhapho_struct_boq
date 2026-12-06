@@ -483,3 +483,110 @@ def compute_contractor_thkp(
         "rows": rows,
         "breakdown": bd,
     }
+DEFAULT_BRANDING_PATH = _REPO_ROOT / "data" / "default_contractor_branding.json"
+G8_PRICE_PACK_EXT = ".g8price"
+
+
+def load_default_contractor_branding(
+    store_path: Optional[Path | str] = None,
+) -> Tuple[Dict[str, Any], str]:
+    """Nạp cấu hình Thương hiệu Nhà thầu mặc định công ty đã lưu (`data/default_contractor_branding.json`)."""
+    p = Path(store_path) if store_path else DEFAULT_BRANDING_PATH
+    if not p.exists():
+        return {}, ""
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            branding_d = raw.get("branding") if isinstance(raw.get("branding"), dict) else raw
+            updated_at = str(raw.get("updated_at", "") or "")
+            return dict(branding_d), updated_at
+    except Exception as exc:
+        logger.warning("Không đọc được file thương hiệu nhà thầu mặc định (%s): %s", p, exc)
+    return {}, ""
+
+
+def save_default_contractor_branding(
+    branding_dict: Dict[str, Any],
+    store_path: Optional[Path | str] = None,
+) -> Path:
+    """Lưu cấu hình Thương hiệu Nhà thầu (Logo, tên công ty, tài khoản, điều khoản) làm chuẩn mặc định công ty."""
+    p = Path(store_path) if store_path else DEFAULT_BRANDING_PATH
+    p.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "format": "nhapho_contractor_branding_defaults",
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "branding": dict(branding_dict or {}),
+    }
+    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
+
+
+def reset_default_contractor_branding(store_path: Optional[Path | str] = None) -> None:
+    """Xóa file thương hiệu nhà thầu mặc định tùy chỉnh."""
+    p = Path(store_path) if store_path else DEFAULT_BRANDING_PATH
+    if p.exists():
+        p.unlink()
+
+
+def serialize_g8_price_pack_bytes(
+    base_prices: Dict[str, float],
+    custom_norms: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    branding_dict: Optional[Dict[str, Any]] = None,
+    pack_name: str = "BoGia_DinhMuc_CongTy",
+) -> bytes:
+    """Đóng gói Bộ Giá gốc VT–NC–Máy + Định mức dùng chung + Thương hiệu Nhà thầu thành tệp `.g8price` (dùng bền trên Cloud/chuyển máy)."""
+    clean_prices = get_factory_g8_base_prices()
+    for k, v in (base_prices or {}).items():
+        if str(k) in clean_prices:
+            clean_prices[str(k)] = round(max(0.0, float(v or 0.0)), 0)
+    payload: Dict[str, Any] = {
+        "format": "nhapho_g8_price_pack",
+        "version": "1.0",
+        "pack_name": str(pack_name or "BoGia_DinhMuc_CongTy"),
+        "exported_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "base_prices": clean_prices,
+        "custom_norms": dict(custom_norms or {}),
+    }
+    if isinstance(branding_dict, dict) and branding_dict:
+        payload["branding"] = dict(branding_dict)
+    return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def parse_g8_price_pack_bytes(raw_bytes: bytes) -> Dict[str, Any]:
+    """Đọc & kiểm chứng tệp `.g8price` (hoặc JSON bộ giá G8) trả về `base_prices`, `custom_norms`, `branding`."""
+    try:
+        raw = json.loads(raw_bytes.decode("utf-8-sig"))
+    except Exception as exc:
+        raise ValueError(f"Tệp bộ giá .g8price không phải định dạng JSON UTF-8 hợp lệ: {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise ValueError("Cấu trúc tệp .g8price không hợp lệ (cần đối tượng JSON).")
+
+    raw_prices = raw.get("base_prices")
+    if not isinstance(raw_prices, dict) or not raw_prices:
+        raise ValueError("Tệp .g8price không chứa bảng `base_prices` hợp lệ.")
+
+    valid_codes = set(G8_RESOURCE_BY_CODE.keys())
+    clean_prices: Dict[str, float] = {}
+    for k, v in raw_prices.items():
+        sk = str(k)
+        if sk in valid_codes:
+            clean_prices[sk] = round(max(0.0, float(v or 0.0)), 0)
+    if not clean_prices:
+        raise ValueError("Không có mã tài nguyên G8 hợp lệ nào trong tệp .g8price.")
+
+    raw_norms = raw.get("custom_norms")
+    clean_norms: Dict[str, List[Dict[str, Any]]] = {}
+    if isinstance(raw_norms, dict):
+        for ncode, rlist in raw_norms.items():
+            if str(ncode) in NORM_BY_CODE and isinstance(rlist, list):
+                clean_norms[str(ncode)] = [dict(x) for x in rlist if isinstance(x, dict)]
+
+    branding_d = dict(raw["branding"]) if isinstance(raw.get("branding"), dict) else None
+    return {
+        "pack_name": str(raw.get("pack_name", "") or ""),
+        "exported_at": str(raw.get("exported_at", "") or ""),
+        "base_prices": clean_prices,
+        "custom_norms": clean_norms,
+        "branding": branding_d,
+    }

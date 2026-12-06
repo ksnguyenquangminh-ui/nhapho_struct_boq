@@ -7,6 +7,8 @@ from typing import Any, Dict, List
 import pandas as pd
 import streamlit as st
 
+from dataclasses import asdict
+
 from core.quote_g8_engine import (
     G8_RESOURCE_CATALOG,
     build_g8_material_analysis,
@@ -14,11 +16,17 @@ from core.quote_g8_engine import (
     compute_contractor_thkp,
     get_effective_g8_base_prices,
     get_effective_norm_resources,
+    load_default_contractor_branding,
     load_g8_master_defaults,
+    parse_g8_price_pack_bytes,
     recalculate_quote_from_g8_master,
+    reset_default_contractor_branding,
     reset_g8_master_defaults,
+    save_default_contractor_branding,
     save_g8_master_defaults,
+    serialize_g8_price_pack_bytes,
 )
+from exporters.word_branding import encode_logo_image_to_b64, resolve_effective_branding
 from core.quote_norms_engine import (
     CONSTRUCTION_NORM_CATALOG,
     NORM_BY_CODE,
@@ -35,7 +43,7 @@ from core.quote_norms_engine import (
     generate_floor_detailed_renovation_items,
 )
 from models.project_model import ProjectInfo
-from models.site_management_model import QuoteAreaItem, QuoteLineItem, SiteManagementData
+from models.site_management_model import ContractorBrandingConfig, QuoteAreaItem, QuoteLineItem, SiteManagementData
 from ui.ui_helpers import render_zone_header
 
 UNIT_OPTIONS: List[str] = ["m²", "m³", "kg", "md", "lỗ", "tầng", "phòng", "bộ", "cái", "trọn gói", "chuyến", "tấn"]
@@ -678,6 +686,57 @@ def _render_g8_base_prices_and_norms_tab(sm: SiteManagementData, pf: Dict[str, A
             st.success("Đã khôi phục Bộ Giá & Định mức gốc ban đầu.")
             st.rerun()
 
+    # Xuất / Nhập tệp .g8price để dùng bền vững trên Streamlit Cloud hoặc chuyển giữa các máy
+    with st.container(border=True):
+        st.markdown("##### 📦 Chia sẻ & Sao lưu Bộ Giá Công ty (`.g8price` — Dùng bền vững trên Cloud & chuyển máy)")
+        pk_c1, pk_c2 = st.columns([1.05, 1.35], gap="small")
+        with pk_c1:
+            eff_br = resolve_effective_branding(sm)
+            pack_bytes = serialize_g8_price_pack_bytes(
+                eff_prices,
+                custom_norms=sm.quote_g8_custom_norms,
+                branding_dict=asdict(eff_br) if eff_br.has_custom_content() else None,
+            )
+            st.download_button(
+                "⬇️ Xuất file Bộ giá & Định mức (.g8price)",
+                data=pack_bytes,
+                file_name="BoGia_DinhMuc_CongTy.g8price",
+                mime="application/octet-stream",
+                width="stretch",
+                key=f"p7_g8_pack_dl_{ver}",
+                help="Tải về file .g8price chứa trọn bộ Giá gốc VT–NC–Máy, Định mức tùy chỉnh và Thương hiệu công ty để giữ bản sao trên máy hoặc nạp lại trên Cloud.",
+            )
+        with pk_c2:
+            up_pack = st.file_uploader(
+                "⬆️ Nạp file Bộ giá (.g8price) đã lưu:",
+                type=["g8price", "json"],
+                key=f"p7_g8_pack_up_{ver}",
+                help="Chọn tệp .g8price để khôi phục ngay toàn bộ Giá gốc, Định mức công ty và Thương hiệu nhà thầu (kể cả khi Streamlit Cloud khởi động lại).",
+            )
+            if up_pack is not None:
+                if st.button(
+                    "✅ Áp dụng tệp .g8price này & Tính lại công trình",
+                    type="primary",
+                    width="stretch",
+                    key=f"p7_g8_pack_apply_{ver}",
+                    help="Nạp giá gốc, định mức và thương hiệu từ tệp .g8price vào dự án hiện tại, lưu làm mặc định và tính lại bảng báo giá.",
+                ):
+                    try:
+                        parsed = parse_g8_price_pack_bytes(up_pack.getvalue())
+                        sm.quote_g8_base_prices = dict(parsed["base_prices"])
+                        sm.quote_g8_custom_norms = dict(parsed["custom_norms"])
+                        save_g8_master_defaults(sm.quote_g8_base_prices, custom_norms=sm.quote_g8_custom_norms)
+                        if parsed.get("branding"):
+                            sm.branding = ContractorBrandingConfig.from_dict(parsed["branding"])
+                            save_default_contractor_branding(asdict(sm.branding))
+                        n_u = recalculate_quote_from_g8_master(sm, num_stories=n_st)
+                        _clear_export_cache()
+                        _bump_editor_revs()
+                        st.success(f"Đã nạp tệp `{up_pack.name}` ({len(parsed['base_prices'])} đơn giá gốc) và tính lại {n_u} công tác.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Lỗi đọc tệp .g8price: {exc}")
+
     # Khung tùy chỉnh hao phí của 1 Bộ Định mức dùng chung
     with st.expander(f"✍️ Tùy chỉnh Hao phí của Bộ Định mức Dùng chung ({len(CONSTRUCTION_NORM_CATALOG)} mã công tác)", expanded=False):
         norm_opts = [f"{n['norm_code']} — [{n['category']}] {n['item_name']} ({n['unit']})" for n in CONSTRUCTION_NORM_CATALOG]
@@ -794,6 +853,176 @@ def _render_resource_norms_tab(sm: SiteManagementData, pf: Dict[str, Any], bd: D
             st.caption("Chưa có dữ liệu chiết tính.")
 
 
+def _render_contractor_branding_box(sm: SiteManagementData, pf: Dict[str, Any], ver: int) -> None:
+    """Khung cấu hình Logo & Thương hiệu Nhà thầu chèn trực tiếp vào hồ sơ Word gửi Khách hàng."""
+    eff_b = resolve_effective_branding(sm)
+    _, def_ts = load_default_contractor_branding()
+    badge = " • Đã cấu hình" if eff_b.has_custom_content() else ""
+    with st.expander(f"🏢 Thương hiệu Nhà thầu, Logo & Điều khoản trên Hồ sơ Word{badge}", expanded=False):
+        if def_ts:
+            st.caption(f"📌 Đã có cấu hình thương hiệu mặc định công ty lưu lúc `{def_ts}` (cũng tự đính kèm khi xuất file `.g8price`).")
+        b_on = bool(
+            st.checkbox(
+                "Chèn Logo, Letterhead & Chân trang Thương hiệu lên các hồ sơ Word (Báo giá, Hợp đồng, Nghiệm thu, Nhật ký)",
+                value=bool(eff_b.show_branding_on_word),
+                key=f"p7_br_on_{ver}",
+                help="Bật để chèn tự động Logo, tên công ty, tài khoản và điều khoản bảo hành vào các file Word xuất ra gửi Chủ đầu tư.",
+            )
+        )
+        r1c1, r1c2 = st.columns([1.35, 1.05], gap="small")
+        with r1c1:
+            ed_comp = st.text_input(
+                "Tên Công ty / Nhà thầu (Letterhead):",
+                value=eff_b.company_name or str(pf.get("contractor_name", "") or ""),
+                key=f"p7_br_comp_{ver}",
+                help="Hiển thị in đậm ở đầu trang và Header của hồ sơ Word.",
+            )
+        with r1c2:
+            ed_tag = st.text_input(
+                "Khẩu hiệu / Lĩnh vực (Tagline):",
+                value=eff_b.tagline,
+                placeholder="VD: Thiết kế Kiến trúc – Kết cấu & Thi công Nhà phố Trọn gói",
+                key=f"p7_br_tag_{ver}",
+                help="Dòng mô tả ngắn nằm ngay dưới tên công ty ở đầu trang báo giá.",
+            )
+
+        r2c1, r2c2, r2c3 = st.columns([1.25, 0.9, 0.85], gap="small")
+        with r2c1:
+            ed_addr = st.text_input(
+                "Địa chỉ văn phòng:",
+                value=eff_b.address,
+                key=f"p7_br_addr_{ver}",
+                help="Địa chỉ trụ sở / chi nhánh hiển thị ở đầu trang Word.",
+            )
+        with r2c2:
+            ed_phone = st.text_input(
+                "Hotline / Zalo:",
+                value=eff_b.phone,
+                key=f"p7_br_phone_{ver}",
+                help="Số điện thoại liên hệ của Nhà thầu.",
+            )
+        with r2c3:
+            ed_mst = st.text_input(
+                "Mã số thuế (MST):",
+                value=eff_b.tax_code,
+                key=f"p7_br_mst_{ver}",
+                help="Mã số thuế doanh nghiệp (nếu có).",
+            )
+
+        r3c1, r3c2 = st.columns([1.0, 1.4], gap="small")
+        with r3c1:
+            ed_email = st.text_input(
+                "Email / Website:",
+                value=eff_b.email,
+                key=f"p7_br_email_{ver}",
+                help="Email hoặc website chính thức của công ty.",
+            )
+        with r3c2:
+            ed_bank = st.text_input(
+                "Thông tin tài khoản ngân hàng (in cuối Báo giá):",
+                value=eff_b.bank_account,
+                placeholder="VD: STK 0123456789 — Vietcombank CN TP.HCM — CTY TNHH XD...",
+                key=f"p7_br_bank_{ver}",
+                help="Thông tin chuyển khoản đặt cọc / thanh toán theo đợt in trên Báo giá & Chân trang.",
+            )
+
+        ed_footer = st.text_input(
+            "Dòng chân trang (Footer mỗi trang Word):",
+            value=eff_b.footer_text,
+            placeholder="VD: Cam kết đúng tiến độ – đúng vật tư – không phát sinh vô lý",
+            key=f"p7_br_ftr_{ver}",
+            help="Hiển thị căn giữa ở chân mỗi trang hồ sơ Word.",
+        )
+        t1, t2 = st.columns(2, gap="small")
+        with t1:
+            ed_terms = st.text_area(
+                "Điều khoản phạm vi & hiệu lực báo giá mặc định:",
+                value=eff_b.default_quote_terms,
+                height=82,
+                placeholder="VD: Báo giá có hiệu lực 15 ngày. Đơn giá chưa gồm ép cọc/xin phép xây dựng trừ khi nêu rõ trong bảng.",
+                key=f"p7_br_terms_{ver}",
+                help="Tự động in thành mục Điều khoản ở cuối file Word Báo giá gửi Chủ đầu tư.",
+            )
+        with t2:
+            ed_warr = st.text_area(
+                "Cam kết bảo hành công trình:",
+                value=eff_b.warranty_terms,
+                height=82,
+                placeholder="VD: Bảo hành kết cấu 05 năm; chống thấm 02 năm; phần hoàn thiện & M&E 12 tháng kể từ ngày bàn giao.",
+                key=f"p7_br_warr_{ver}",
+                help="Chính sách bảo hành in rõ trên file Word Báo giá.",
+            )
+
+        lg_c1, lg_c2 = st.columns([1.4, 1.0], gap="small")
+        with lg_c1:
+            up_logo = st.file_uploader(
+                "🖼️ Tải lên Logo Công ty (PNG / JPG — tự nén gọn <480px):",
+                type=["png", "jpg", "jpeg", "webp"],
+                key=f"p7_br_logo_up_{ver}",
+                help="Logo công ty chèn vào góc trái đầu trang hồ sơ Word (khuyên dùng nền trong suốt PNG).",
+            )
+        with lg_c2:
+            if eff_b.logo_b64:
+                st.caption(f"✅ Đang có logo: `{eff_b.logo_filename or 'logo.png'}`")
+                if st.button("🗑️ Xóa logo hiện tại", key=f"p7_br_logo_clr_{ver}", help="Gỡ ảnh logo khỏi cấu hình thương hiệu dự án."):
+                    sm.branding.logo_b64 = ""
+                    sm.branding.logo_filename = ""
+                    _clear_export_cache()
+                    st.rerun()
+            else:
+                st.caption("Chưa tải logo (hồ sơ Word vẫn in gọn Letterhead bằng chữ nếu điền Tên công ty).")
+
+        def _collect_branding() -> ContractorBrandingConfig:
+            logo_b64 = eff_b.logo_b64
+            logo_fname = eff_b.logo_filename
+            if up_logo is not None:
+                logo_b64 = encode_logo_image_to_b64(up_logo.getvalue())
+                logo_fname = up_logo.name
+            return ContractorBrandingConfig(
+                show_branding_on_word=b_on,
+                company_name=ed_comp.strip(),
+                tagline=ed_tag.strip(),
+                address=ed_addr.strip(),
+                phone=ed_phone.strip(),
+                email=ed_email.strip(),
+                tax_code=ed_mst.strip(),
+                bank_account=ed_bank.strip(),
+                footer_text=ed_footer.strip(),
+                default_quote_terms=ed_terms.strip(),
+                warranty_terms=ed_warr.strip(),
+                logo_filename=logo_fname,
+                logo_b64=logo_b64,
+            )
+
+        ba1, ba2, ba3 = st.columns([1.2, 1.3, 0.9], gap="small")
+        with ba1:
+            if st.button("💾 Lưu Thương hiệu cho dự án này", type="primary", width="stretch", key=f"p7_br_save_proj_{ver}", help="Lưu cấu hình Logo & Thương hiệu vào tệp dự án .boq hiện tại."):
+                try:
+                    sm.branding = _collect_branding()
+                    _clear_export_cache()
+                    st.success("Đã lưu Thương hiệu & Logo cho dự án hiện tại.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Lỗi xử lý ảnh logo: {exc}")
+        with ba2:
+            if st.button("🏢 Lưu làm Thương hiệu Mặc định công ty", width="stretch", key=f"p7_br_save_def_{ver}", help="Lưu làm chuẩn mặc định cho mọi dự án tạo mới (tự đính kèm vào file .g8price)."):
+                try:
+                    sm.branding = _collect_branding()
+                    save_default_contractor_branding(asdict(sm.branding))
+                    _clear_export_cache()
+                    st.success("Đã lưu làm Thương hiệu Mặc định công ty.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Lỗi xử lý ảnh logo: {exc}")
+        with ba3:
+            if st.button("↩️ Xóa mặc định", width="stretch", key=f"p7_br_reset_{ver}", help="Xóa thương hiệu mặc định tùy chỉnh của công ty."):
+                reset_default_contractor_branding()
+                sm.branding = ContractorBrandingConfig()
+                _clear_export_cache()
+                st.success("Đã xóa cấu hình thương hiệu tùy chỉnh.")
+                st.rerun()
+
+
 def _render_contractor_thkp_tab(sm: SiteManagementData, pf: Dict[str, Any], ver: int) -> None:
     """Tab A4: Bảng Tổng hợp Kinh phí (THKP — Chế độ Nhà thầu dân dụng) & Chốt Giá trị Hợp đồng."""
     ct = sm.contract
@@ -872,6 +1101,8 @@ def _render_contractor_thkp_tab(sm: SiteManagementData, pf: Dict[str, Any], ver:
             help="Tích chọn để in minh bạch cơ cấu Vật tư – Nhân công – Máy; bỏ tích để in gọn 1 cột Đơn giá gửi Chủ đầu tư.",
         )
     )
+
+    _render_contractor_branding_box(sm, pf, ver)
 
     sum_c1, sum_c2 = st.columns([1.45, 1.15], gap="medium")
     with sum_c1:

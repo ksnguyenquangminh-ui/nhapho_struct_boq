@@ -1,0 +1,4 @@
+# Thư viện phục vụ kiểm thử tự động & chạy song song cục bộ (không cần cài trên Streamlit Cloud)
+-r requirements.txt
+pytest>=8.0.0
+pytest-xdist>=3.6.0

@@ -648,6 +648,65 @@ class PaymentMilestone:
 
 
 @dataclass
+class ContractorBrandingConfig:
+    """Cấu hình Thương hiệu Nhà thầu & Logo chèn vào hồ sơ Word gửi Chủ đầu tư (Báo giá, Hợp đồng, Nghiệm thu)."""
+
+    show_branding_on_word: bool = True
+    company_name: str = ""
+    tagline: str = ""
+    address: str = ""
+    phone: str = ""
+    email: str = ""
+    tax_code: str = ""
+    bank_account: str = ""
+    footer_text: str = ""
+    default_quote_terms: str = ""
+    warranty_terms: str = ""
+    logo_filename: str = ""
+    logo_b64: str = ""
+
+    def has_custom_content(self) -> bool:
+        return any(
+            str(getattr(self, f, "") or "").strip()
+            for f in (
+                "company_name",
+                "tagline",
+                "address",
+                "phone",
+                "email",
+                "tax_code",
+                "bank_account",
+                "footer_text",
+                "default_quote_terms",
+                "warranty_terms",
+                "logo_b64",
+            )
+        )
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any] | None) -> "ContractorBrandingConfig":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            show_branding_on_word=bool(
+                data.get("show_branding_on_word", True) if data.get("show_branding_on_word") is not None else True
+            ),
+            company_name=str(data.get("company_name", "") or ""),
+            tagline=str(data.get("tagline", "") or ""),
+            address=str(data.get("address", "") or ""),
+            phone=str(data.get("phone", "") or ""),
+            email=str(data.get("email", "") or ""),
+            tax_code=str(data.get("tax_code", "") or ""),
+            bank_account=str(data.get("bank_account", "") or ""),
+            footer_text=str(data.get("footer_text", "") or ""),
+            default_quote_terms=str(data.get("default_quote_terms", "") or ""),
+            warranty_terms=str(data.get("warranty_terms", "") or ""),
+            logo_filename=str(data.get("logo_filename", "") or ""),
+            logo_b64=str(data.get("logo_b64", "") or ""),
+        )
+
+
+@dataclass
 class SiteManagementData:
     """Toàn bộ dữ liệu phân hệ Quản Lý & Nghiệm Thu (lưu đồng bộ trong file .json dự án)."""
 
@@ -681,6 +740,7 @@ class SiteManagementData:
     contract: ContractInfo = field(default_factory=ContractInfo)
     addenda: List[ContractAddendum] = field(default_factory=list)
     payment_milestones: List[PaymentMilestone] = field(default_factory=list)
+    branding: ContractorBrandingConfig = field(default_factory=ContractorBrandingConfig)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -722,4 +782,5 @@ class SiteManagementData:
             contract=ContractInfo.from_dict(data.get("contract")),
             addenda=[ContractAddendum.from_dict(x) for x in (data.get("addenda") or []) if isinstance(x, dict)],
             payment_milestones=[PaymentMilestone.from_dict(x) for x in (data.get("payment_milestones") or []) if isinstance(x, dict)],
+            branding=ContractorBrandingConfig.from_dict(data.get("branding")),
         )
