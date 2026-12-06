@@ -243,8 +243,10 @@ def export_report_to_word_bytes(
         render_col_fn=render_column_nm_png,
     )
     from exporters.word_report_advanced import append_advanced_mechanics_word_section
+    from exporters.word_report_complex_details import append_complex_detailing_word_section
 
     append_advanced_mechanics_word_section(doc, info, building_analysis, _add_paragraph, _add_styled_table)
+    append_complex_detailing_word_section(doc, info, results, _add_paragraph, _add_styled_table)
     _append_chapters_4_5(
         doc=doc,
         info=info,

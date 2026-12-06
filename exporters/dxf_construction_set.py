@@ -16,6 +16,7 @@ from core.rebar_bbs_generator import generate_project_bbs_items
 from exporters.cad_standards import A3SheetManager, SheetSlot, create_standard_dxf_doc
 from exporters.dxf_sheet_beam_slab_plans import draw_beam_plan_sheets, draw_slab_rebar_plan_sheets
 from exporters.dxf_sheet_beams_cols import draw_beam_detail_sheets, draw_column_sheets
+from exporters.dxf_sheet_complex_details import draw_complex_details_sheet
 from exporters.dxf_sheet_foundations import draw_foundation_detail_sheets, draw_foundation_plan_sheet
 from exporters.dxf_sheet_kc01_notes import draw_kc01_general_notes_sheet
 from exporters.dxf_sheet_stair_aux_bbs import (
@@ -91,6 +92,9 @@ def build_full_construction_dxf_doc(
 
     # 9. Chi tiết Cấu kiện phụ (Lanh tô, Bể ngầm, Hố pít Thang máy, Tường chắn Tầng hầm)
     draw_aux_structures_sheet(doc, mgr, info, results, sheet_code=f"KC-{_next_no():02d}")
+
+    # 9b. Chi tiết Cấu tạo Phức tạp (Móng biên lệch tâm – Dầm giằng, Nối cột, Lỗ mở sàn, Vách hầm/Nút khung)
+    draw_complex_details_sheet(doc, mgr, info, results, sheet_code=f"KC-{_next_no():02d}")
 
     # 10. Bảng Thống kê Cốt thép (BBS) & Tổng hợp Cắt cây 11.7m
     if include_bbs_sheets and bbs_items:
