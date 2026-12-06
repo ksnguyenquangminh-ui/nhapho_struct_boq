@@ -106,6 +106,8 @@ class QuoteLineItem:
     machine_unit_price_vnd: float = 0.0
     norm_code: str = ""
     norm_summary: str = ""
+    floor_zone: str = "Toàn nhà"  # Móng & Phần ngầm | Tầng 1 | Tầng 2 | ... | Tầng Mái | Chung / Toàn nhà
+    included: bool = True  # Tích chọn tính vào tổng báo giá (bỏ tích để thử loại hạng mục không mất dòng)
     source: str = "Tự nhập"  # BOQ Bước 5 | Định mức chuẩn | Tự nhập
     boq_link_key: str = ""  # concrete | rebar | pile | formwork | earthwork | brick | finish | labor | me | other
 
@@ -148,18 +150,26 @@ class QuoteLineItem:
 
     @property
     def material_total_vnd(self) -> float:
+        if not self.included:
+            return 0.0
         return round(self.effective_qty * max(0.0, float(self.material_unit_price_vnd or 0.0)), 0)
 
     @property
     def labor_total_vnd(self) -> float:
+        if not self.included:
+            return 0.0
         return round(self.effective_qty * max(0.0, float(self.labor_unit_price_vnd or 0.0)), 0)
 
     @property
     def machine_total_vnd(self) -> float:
+        if not self.included:
+            return 0.0
         return round(self.effective_qty * max(0.0, float(self.machine_unit_price_vnd or 0.0)), 0)
 
     @property
     def total_vnd(self) -> float:
+        if not self.included:
+            return 0.0
         return round(self.effective_qty * self.effective_unit_price_vnd, 0)
 
     @classmethod
@@ -179,6 +189,8 @@ class QuoteLineItem:
             machine_unit_price_vnd=max(0.0, float(d.get("machine_unit_price_vnd", 0.0) or 0.0)),
             norm_code=str(d.get("norm_code", "") or ""),
             norm_summary=str(d.get("norm_summary", "") or ""),
+            floor_zone=str(d.get("floor_zone", "Toàn nhà") or "Toàn nhà"),
+            included=bool(d.get("included", True) if d.get("included") is not None else True),
             source=str(d.get("source", "Tự nhập") or "Tự nhập"),
             boq_link_key=str(d.get("boq_link_key", "") or ""),
         )
@@ -649,6 +661,8 @@ class SiteManagementData:
     quote_condition_label: str = "Mặt tiền đường lớn (> 5m), thi công bình thường"
     quote_overhead_pct: float = 0.0
     quote_contingency_pct: float = 0.0
+    quote_high_floor_pct: float = 0.0  # Phụ cấp % nhân công/tầng từ Tầng 3 trở lên
+    quote_show_split_in_export: bool = True  # True: Xuất Word tách VT/NC/Máy; False: Gộp 1 cột Đơn giá gửi CĐT
     quote_rough_factor: float = 1.0
     quote_vat_pct: float = 0.0
     quote_discount_vnd: float = 0.0
@@ -685,6 +699,8 @@ class SiteManagementData:
             quote_condition_label=str(data.get("quote_condition_label", "Mặt tiền đường lớn (> 5m), thi công bình thường") or "Mặt tiền đường lớn (> 5m), thi công bình thường"),
             quote_overhead_pct=max(0.0, min(30.0, float(data.get("quote_overhead_pct", 0.0) or 0.0))),
             quote_contingency_pct=max(0.0, min(30.0, float(data.get("quote_contingency_pct", 0.0) or 0.0))),
+            quote_high_floor_pct=max(0.0, min(25.0, float(data.get("quote_high_floor_pct", 0.0) or 0.0))),
+            quote_show_split_in_export=bool(data.get("quote_show_split_in_export", True) if data.get("quote_show_split_in_export") is not None else True),
             quote_rough_factor=max(0.0, float(data.get("quote_rough_factor", 1.0) if data.get("quote_rough_factor") is not None else 1.0)),
             quote_vat_pct=max(0.0, min(20.0, float(data.get("quote_vat_pct", 0.0) or 0.0))),
             quote_discount_vnd=max(0.0, float(data.get("quote_discount_vnd", 0.0) or 0.0)),

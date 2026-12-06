@@ -735,6 +735,235 @@ CONSTRUCTION_NORM_CATALOG: List[Dict[str, Any]] = [
             ("Nhân công cơ khí lợp mái", "công", 0.25, "Nhân công"),
         ],
     },
+    # --- VII. ĐỊNH MỨC TÁCH RIÊNG CẤU KIỆN BTCT (MÓNG / CỘT / DẦM–SÀN CHUNG / CẦU THANG) ---
+    {
+        "norm_code": "AF.11211",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Bê tông",
+        "item_name": "Bê tông Móng, Cổ cột & Đà kiềng",
+        "spec_note": "BT thương phẩm đúng mác thiết kế, bơm cần/bơm tĩnh + đầm dùi & bảo dưỡng",
+        "unit": "m³",
+        "boq_link_key": "concrete",
+        "material_unit_price_vnd": 1_350_000.0,
+        "labor_unit_price_vnd": 210_000.0,
+        "machine_unit_price_vnd": 110_000.0,
+        "norm_summary": "1.025 m³ BT thương phẩm + 0.42 công đầm + bơm BT/m³",
+        "resources": [
+            ("Bê tông thương phẩm kết cấu", "m³", 1.025, "Vật tư"),
+            ("Nhân công đổ & đầm bê tông móng", "công", 0.42, "Nhân công"),
+            ("Xe bơm bê tông & đầm dùi", "ca", 0.025, "Máy thi công"),
+        ],
+    },
+    {
+        "norm_code": "AF.11212",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Bê tông",
+        "item_name": "Bê tông Cột",
+        "spec_note": "BT thương phẩm đúng mác, đổ theo lớp đầm kỹ tránh rỗ chân cột",
+        "unit": "m³",
+        "boq_link_key": "concrete",
+        "material_unit_price_vnd": 1_380_000.0,
+        "labor_unit_price_vnd": 310_000.0,
+        "machine_unit_price_vnd": 130_000.0,
+        "norm_summary": "1.025 m³ BT + 0.62 công đổ cột thủ công/bơm + đầm dùi/m³",
+        "resources": [
+            ("Bê tông thương phẩm kết cấu", "m³", 1.025, "Vật tư"),
+            ("Nhân công đổ & đầm bê tông cột", "công", 0.62, "Nhân công"),
+            ("Xe bơm bê tông & đầm dùi", "ca", 0.03, "Máy thi công"),
+        ],
+    },
+    {
+        "norm_code": "AF.11214",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Bê tông",
+        "item_name": "Bê tông Dầm – Sàn (chung Dầm + Sàn)",
+        "spec_note": "Đổ toàn khối Dầm + Sàn + Ban công, xoa mặt phẳng & bảo dưỡng ẩm 7 ngày",
+        "unit": "m³",
+        "boq_link_key": "concrete",
+        "material_unit_price_vnd": 1_360_000.0,
+        "labor_unit_price_vnd": 240_000.0,
+        "machine_unit_price_vnd": 140_000.0,
+        "norm_summary": "1.025 m³ BT + 0.48 công đầm xoa mặt + bơm cần/m³",
+        "resources": [
+            ("Bê tông thương phẩm kết cấu", "m³", 1.025, "Vật tư"),
+            ("Nhân công đổ & đầm bê tông dầm sàn", "công", 0.48, "Nhân công"),
+            ("Xe bơm bê tông & đầm dùi", "ca", 0.03, "Máy thi công"),
+        ],
+    },
+    {
+        "norm_code": "AF.11215",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Bê tông",
+        "item_name": "Bê tông Cầu thang / Vách BTCT",
+        "spec_note": "BT độ sụt phù hợp bản nghiêng cầu thang hoặc vách hầm chống thấm",
+        "unit": "m³",
+        "boq_link_key": "concrete",
+        "material_unit_price_vnd": 1_380_000.0,
+        "labor_unit_price_vnd": 330_000.0,
+        "machine_unit_price_vnd": 120_000.0,
+        "norm_summary": "1.025 m³ BT + 0.65 công đổ tạo bậc thang/vách/m³",
+        "resources": [
+            ("Bê tông thương phẩm kết cấu", "m³", 1.025, "Vật tư"),
+            ("Nhân công đổ bê tông cầu thang/vách", "công", 0.65, "Nhân công"),
+            ("Xe bơm bê tông & đầm dùi", "ca", 0.03, "Máy thi công"),
+        ],
+    },
+    {
+        "norm_code": "AF.61112",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Cốt thép",
+        "item_name": "Cốt thép Móng, Cổ cột & Đà kiềng",
+        "spec_note": "Thép Việt Nhật/Hòa Phát đúng đường kính BBS, kẽm buộc + cục kê BT 50mm",
+        "unit": "kg",
+        "boq_link_key": "rebar",
+        "material_unit_price_vnd": 17_200.0,
+        "labor_unit_price_vnd": 5_400.0,
+        "machine_unit_price_vnd": 500.0,
+        "norm_summary": "1.02 kg thép + 0.015 kg dây kẽm + 0.010 công sắt móng/kg",
+        "resources": [
+            ("Cốt thép xây dựng (theo BBS)", "kg", 1.02, "Vật tư"),
+            ("Dây kẽm buộc 1mm & con kê BT", "kg", 0.015, "Vật tư"),
+            ("Nhân công tổ cốt thép", "công", 0.010, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.61113",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Cốt thép",
+        "item_name": "Cốt thép Cột",
+        "spec_note": "Thép dọc + đai kín móc 135° đúng vùng nối & khoảng cách đai đầu cột",
+        "unit": "kg",
+        "boq_link_key": "rebar",
+        "material_unit_price_vnd": 17_200.0,
+        "labor_unit_price_vnd": 6_200.0,
+        "machine_unit_price_vnd": 600.0,
+        "norm_summary": "1.02 kg thép + 0.016 kg dây kẽm + 0.012 công sắt cột/kg",
+        "resources": [
+            ("Cốt thép xây dựng (theo BBS)", "kg", 1.02, "Vật tư"),
+            ("Dây kẽm buộc 1mm & con kê BT", "kg", 0.016, "Vật tư"),
+            ("Nhân công tổ cốt thép", "công", 0.012, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.61114",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Cốt thép",
+        "item_name": "Cốt thép Dầm – Sàn (chung Dầm + Sàn)",
+        "spec_note": "Thép dầm chính/phụ + thép sàn 2 lớp + chân chó kê lớp trên chuẩn TCVN",
+        "unit": "kg",
+        "boq_link_key": "rebar",
+        "material_unit_price_vnd": 17_200.0,
+        "labor_unit_price_vnd": 5_800.0,
+        "machine_unit_price_vnd": 600.0,
+        "norm_summary": "1.02 kg thép + 0.015 kg dây kẽm + 0.011 công sắt dầm sàn/kg",
+        "resources": [
+            ("Cốt thép xây dựng (theo BBS)", "kg", 1.02, "Vật tư"),
+            ("Dây kẽm buộc 1mm & con kê BT", "kg", 0.015, "Vật tư"),
+            ("Nhân công tổ cốt thép", "công", 0.011, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.61115",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Cốt thép",
+        "item_name": "Cốt thép Cầu thang / Vách BTCT",
+        "spec_note": "Thép bản thang, dầm chiếu nghỉ, neo kỹ vào dầm biên & dầm sàn",
+        "unit": "kg",
+        "boq_link_key": "rebar",
+        "material_unit_price_vnd": 17_200.0,
+        "labor_unit_price_vnd": 6_800.0,
+        "machine_unit_price_vnd": 600.0,
+        "norm_summary": "1.02 kg thép + 0.018 kg dây kẽm + 0.013 công sắt thang/kg",
+        "resources": [
+            ("Cốt thép xây dựng (theo BBS)", "kg", 1.02, "Vật tư"),
+            ("Dây kẽm buộc 1mm & con kê BT", "kg", 0.018, "Vật tư"),
+            ("Nhân công tổ cốt thép", "công", 0.013, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.81121",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Ván khuôn",
+        "item_name": "Ván khuôn Móng, Cổ cột & Đà kiềng",
+        "spec_note": "Ván khuôn thành móng/xây gạch be thành + chống gông cố định đúng tim trục",
+        "unit": "m²",
+        "boq_link_key": "formwork",
+        "material_unit_price_vnd": 85_000.0,
+        "labor_unit_price_vnd": 90_000.0,
+        "machine_unit_price_vnd": 15_000.0,
+        "norm_summary": "Ván phủ phim/gạch be thành + cây chống + 0.17 công/m²",
+        "resources": [
+            ("Ván khuôn phủ phim (khấu hao luân chuyển)", "m²", 0.22, "Vật tư"),
+            ("Đinh, ty ren, dầu bôi trơn ván khuôn", "kg", 0.10, "Vật tư"),
+            ("Nhân công tổ cốp pha & tháo dỡ", "công", 0.17, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.81123",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Ván khuôn",
+        "item_name": "Ván khuôn Cột",
+        "spec_note": "Ván phủ phim 18mm + gông thép hộp/ty xuyên, cân chỉnh thẳng đứng bằng laser",
+        "unit": "m²",
+        "boq_link_key": "formwork",
+        "material_unit_price_vnd": 95_000.0,
+        "labor_unit_price_vnd": 120_000.0,
+        "machine_unit_price_vnd": 25_000.0,
+        "norm_summary": "Ván phủ phim + gông cột + 0.23 công lắp tháo cột/m²",
+        "resources": [
+            ("Ván khuôn phủ phim (khấu hao luân chuyển)", "m²", 0.25, "Vật tư"),
+            ("Đinh, ty ren, dầu bôi trơn ván khuôn", "kg", 0.14, "Vật tư"),
+            ("Nhân công tổ cốp pha & tháo dỡ", "công", 0.23, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.81124",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Ván khuôn",
+        "item_name": "Ván khuôn Dầm – Sàn (chung Dầm + Sàn)",
+        "spec_note": "Ván phủ phim 18mm, xà gồ thép hộp 50×50, cây chống tăng & giàn giáo kiểm định",
+        "unit": "m²",
+        "boq_link_key": "formwork",
+        "material_unit_price_vnd": 100_000.0,
+        "labor_unit_price_vnd": 115_000.0,
+        "machine_unit_price_vnd": 30_000.0,
+        "norm_summary": "Ván phủ phim + hệ chống sàn + 0.22 công cốp pha dầm sàn/m²",
+        "resources": [
+            ("Ván khuôn phủ phim (khấu hao luân chuyển)", "m²", 0.26, "Vật tư"),
+            ("Đinh, ty ren, dầu bôi trơn ván khuôn", "kg", 0.13, "Vật tư"),
+            ("Nhân công tổ cốp pha & tháo dỡ", "công", 0.22, "Nhân công"),
+        ],
+    },
+    {
+        "norm_code": "AF.81125",
+        "work_type": "new",
+        "phase": "Phần Thô",
+        "category": "Ván khuôn",
+        "item_name": "Ván khuôn Cầu thang / Vách BTCT",
+        "spec_note": "Ván đáy bản nghiêng, chắn cổ bậc chính xác kích thước & chống đỡ chắc chắn",
+        "unit": "m²",
+        "boq_link_key": "formwork",
+        "material_unit_price_vnd": 110_000.0,
+        "labor_unit_price_vnd": 145_000.0,
+        "machine_unit_price_vnd": 30_000.0,
+        "norm_summary": "Ván phủ phim + ván chắn bậc + 0.28 công cốp pha thang/m²",
+        "resources": [
+            ("Ván khuôn phủ phim (khấu hao luân chuyển)", "m²", 0.28, "Vật tư"),
+            ("Đinh, ty ren, dầu bôi trơn ván khuôn", "kg", 0.16, "Vật tư"),
+            ("Nhân công tổ cốp pha & tháo dỡ", "công", 0.28, "Nhân công"),
+        ],
+    },
 ]
 
 NORM_BY_CODE: Dict[str, Dict[str, Any]] = {item["norm_code"]: item for item in CONSTRUCTION_NORM_CATALOG}
@@ -749,11 +978,21 @@ def build_quote_item_from_norm(
     item_name_override: str = "",
     spec_note_override: str = "",
     phase_override: str = "",
+    floor_zone: str = "Toàn nhà",
+    labor_uplift_factor: float = 1.0,
 ) -> QuoteLineItem:
     """Tạo 1 dòng QuoteLineItem chuẩn tách sẵn Vật tư/Nhân công/Máy từ mã định mức."""
     spec = NORM_BY_CODE.get(norm_code)
     if spec is None:
-        return QuoteLineItem(line_id=line_id, item_name=item_name_override or norm_code, base_qty=base_qty, multiplier=multiplier, source=source)
+        return QuoteLineItem(
+            line_id=line_id,
+            item_name=item_name_override or norm_code,
+            base_qty=base_qty,
+            multiplier=multiplier,
+            floor_zone=floor_zone,
+            source=source,
+        )
+    lab_p = round(float(spec["labor_unit_price_vnd"]) * max(0.5, float(labor_uplift_factor or 1.0)), -2)
     return QuoteLineItem(
         line_id=line_id,
         phase=phase_override or str(spec["phase"]),
@@ -764,10 +1003,12 @@ def build_quote_item_from_norm(
         base_qty=round(max(0.0, float(base_qty or 0.0)), 2),
         multiplier=max(0.0, float(multiplier if multiplier is not None else 1.0)),
         material_unit_price_vnd=float(spec["material_unit_price_vnd"]),
-        labor_unit_price_vnd=float(spec["labor_unit_price_vnd"]),
+        labor_unit_price_vnd=lab_p,
         machine_unit_price_vnd=float(spec["machine_unit_price_vnd"]),
         norm_code=str(spec["norm_code"]),
         norm_summary=str(spec["norm_summary"]),
+        floor_zone=floor_zone or "Toàn nhà",
+        included=True,
         source=source,
         boq_link_key=str(spec["boq_link_key"]),
     )
@@ -1027,8 +1268,11 @@ def compute_detailed_quote_breakdown(
     sm: SiteManagementData,
     total_floor_area_m2: float = 0.0,
 ) -> Dict[str, Any]:
-    """Tính tổng hợp Báo giá đầy đủ: tách Vật tư / Nhân công / Máy, Chi phí chung, Dự phòng, VAT & Đối chiếu m²."""
-    items = list(getattr(sm, "quote_items", None) or [])
+    """Tính tổng hợp Báo giá đầy đủ: tách Vật tư / Nhân công / Máy, Chi phí chung, Dự phòng, VAT, theo Tầng & Đối chiếu m²."""
+    all_items = list(getattr(sm, "quote_items", None) or [])
+    items = [q for q in all_items if getattr(q, "included", True)]
+    excluded_count = len(all_items) - len(items)
+
     rough_tot = sum(q.total_vnd for q in items if q.phase in ROUGH_PHASES)
     finish_tot = sum(q.total_vnd for q in items if q.phase not in ROUGH_PHASES)
 
@@ -1038,9 +1282,12 @@ def compute_detailed_quote_breakdown(
     unsplit_tot = sum(q.total_vnd for q in items if not q.has_split_prices)
 
     phase_totals: Dict[str, float] = {}
+    floor_totals: Dict[str, float] = {}
     for q in items:
         ph = str(q.phase or "Phần Thô")
         phase_totals[ph] = round(phase_totals.get(ph, 0.0) + q.total_vnd, 0)
+        fz = str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà")
+        floor_totals[fz] = round(floor_totals.get(fz, 0.0) + q.total_vnd, 0)
 
     direct_sub = round(rough_tot + finish_tot, 0)
     cond_fac = max(0.5, float(getattr(sm, "quote_condition_factor", 1.0) or 1.0))
@@ -1079,6 +1326,8 @@ def compute_detailed_quote_breakdown(
         "machine_total_vnd": round(mac_tot, 0),
         "unsplit_total_vnd": round(unsplit_tot, 0),
         "phase_totals": phase_totals,
+        "floor_totals": floor_totals,
+        "excluded_count": excluded_count,
         "direct_subtotal_vnd": direct_sub,
         "condition_factor": cond_fac,
         "condition_extra_vnd": cond_extra,
@@ -1101,7 +1350,7 @@ def analyze_quote_resource_norms(sm: SiteManagementData) -> List[Dict[str, Any]]
     """Tổng hợp hao phí Vật tư, Ngày công & Ca máy toàn công trình từ các dòng báo giá gắn định mức."""
     agg: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     for q in getattr(sm, "quote_items", None) or []:
-        if q.effective_qty <= 0 or not q.norm_code:
+        if not getattr(q, "included", True) or q.effective_qty <= 0 or not q.norm_code:
             continue
         spec = NORM_BY_CODE.get(q.norm_code)
         if not spec:
@@ -1133,3 +1382,338 @@ def analyze_quote_resource_norms(sm: SiteManagementData) -> List[Dict[str, Any]]
             }
         )
     return rows
+def _floor_level_index(floor_zone: str) -> int:
+    """Trả về thứ tự tầng (0: Móng, 1: Tầng 1, 2: Tầng 2, ..., 90: Mái) để tính phụ cấp lên tầng cao."""
+    import re as _re
+
+    low = (floor_zone or "").strip().lower()
+    if any(k in low for k in ("móng", "ngầm", "hầm", "chuẩn bị", "chung")):
+        return 0
+    m = _re.search(r"tầng\s*(\d+)", low)
+    if m:
+        return int(m.group(1))
+    if "mái" in low or "sân thượng" in low or "tum" in low:
+        return 90
+    return 1
+
+
+def _labor_uplift_for_zone(floor_zone: str, high_floor_pct: float, num_stories: int = 4) -> float:
+    """Tính hệ số phụ cấp nhân công vận chuyển lên tầng cao từ Tầng 3 trở lên."""
+    pct = max(0.0, float(high_floor_pct or 0.0))
+    if pct <= 1e-6:
+        return 1.0
+    lvl = _floor_level_index(floor_zone)
+    if lvl == 90:
+        lvl = max(3, int(num_stories) + 1)
+    if lvl >= 3:
+        return round(1.0 + (lvl - 2) * (pct / 100.0), 4)
+    return 1.0
+
+
+def _classify_boq_item_zone_and_bucket(story_name: str, element_name: str) -> Tuple[str, str]:
+    """
+    Phân loại 1 dòng BOQ Bước 5 về đúng (Tầng / Khu vực, Nhóm cấu kiện):
+    - foundation: Móng, Cổ cột, Đà kiềng, Giằng móng, Bể ngầm, Hố pit
+    - basement: Vách hầm BTCT
+    - column: Cột BTCT từng tầng
+    - beam_slab: Dầm – Sàn chung (Dầm chính, Dầm phụ, Sàn, Ban công, Lanh tô, Mái)
+    - stair: Cầu thang BTCT
+    """
+    st_raw = str(story_name or "").strip()
+    st_low = st_raw.lower()
+    el_low = str(element_name or "").strip().lower()
+
+    if any(k in el_low for k in ("vách hầm", "tầng hầm", "bán hầm")):
+        return ("Móng & Ngầm", "basement")
+    if (
+        st_low in ("phần móng", "móng", "phần ngầm")
+        or any(k in el_low for k in ("móng", "cổ cột", "cổ móng", "đà kiềng", "giằng móng", "bể nước", "bể phốt", "tự hoại", "hố pit"))
+    ):
+        return ("Móng & Ngầm", "foundation")
+    if any(k in el_low for k in ("cầu thang", "bản thang", "chiếu nghỉ", "chiếu tới")) or st_low == "cầu thang & phụ":
+        if "lanh tô" in el_low or "ô văng" in el_low:
+            return (st_raw if st_raw and st_low != "cầu thang & phụ" else "Chung / Phụ trợ", "beam_slab")
+        return (st_raw if st_raw and st_low != "cầu thang & phụ" else "Cầu thang", "stair")
+    if "cột" in el_low and "dầm" not in el_low and "sàn" not in el_low:
+        return (st_raw or "Tầng 1", "column")
+    return (st_raw or "Tầng 1", "beam_slab")
+
+
+def generate_floor_detailed_new_build_items(
+    info: ProjectInfo,
+    boq_report: Any,
+    profile: Dict[str, Any],
+    default_multiplier: float = 1.0,
+    high_floor_labor_pct: float = 0.0,
+) -> List[QuoteLineItem]:
+    """
+    Sinh Bảng Báo giá Xây mới CHI TIẾT THEO TỪNG TẦNG & TỪNG CẤU KIỆN:
+    - Móng & Ngầm riêng (Ép cọc, Đào đất, BT lót, BT/Thép/VK Móng–Đà kiềng; tách Vách hầm nếu có).
+    - Từng tầng thân (Tầng 1..N, Tầng Mái): BT Cột riêng, BT Dầm–Sàn chung, Thép Cột riêng, Thép Dầm–Sàn chung,
+      VK Cột riêng, VK Dầm–Sàn chung, Cầu thang riêng; Xây tường 200/100, Tô trát, Cán nền, M&E âm & Hoàn thiện từng tầng.
+    - Chế độ linked: khớp 100% khối lượng thật theo từng tầng & từng cấu kiện từ BOQ Bước 5.
+    """
+    mult = max(0.0, float(default_multiplier if default_multiplier is not None else 1.0))
+    area = max(10.0, float(profile.get("total_floor_area_m2", 250.0) or 250.0))
+    n_st = max(1, int(profile.get("num_stories", 4) or 4))
+    c_gr = str(profile.get("concrete_grade", "B25") or "B25")
+    r_gr = str(profile.get("rebar_grade", "CB400-V") or "CB400-V")
+    linked_boq = profile.get("mode") == "linked" and boq_report is not None
+
+    # Danh sách tầng có thứ tự chuẩn
+    if linked_boq and getattr(info, "stories", None):
+        body_stories = [s.name for s in info.stories]
+    else:
+        body_stories = [f"Tầng {i + 1}" for i in range(n_st)]
+    roof_zone = "Tầng Mái"
+    ordered_zones = ["Móng & Ngầm"] + body_stories + [roof_zone, "Cầu thang", "Chung / Phụ trợ"]
+
+    items: List[QuoteLineItem] = []
+    seq_tho = 1
+    seq_ht = 1
+
+    def _add(
+        phase: str,
+        floor_zone: str,
+        norm_code: str,
+        qty: float,
+        src: str,
+        name_ov: str = "",
+        spec_ov: str = "",
+        use_rough_mult: bool = True,
+    ) -> None:
+        nonlocal seq_tho, seq_ht
+        if qty <= 1e-4:
+            return
+        if phase == "Phần Thô":
+            lid = f"THO-{seq_tho:02d}"
+            seq_tho += 1
+        else:
+            lid = f"HT-{seq_ht:02d}"
+            seq_ht += 1
+        uplift = _labor_uplift_for_zone(floor_zone, high_floor_labor_pct, num_stories=len(body_stories))
+        items.append(
+            build_quote_item_from_norm(
+                norm_code,
+                base_qty=qty,
+                multiplier=mult if use_rough_mult else 1.0,
+                line_id=lid,
+                source=src,
+                item_name_override=name_ov,
+                spec_note_override=spec_ov,
+                phase_override=phase,
+                floor_zone=floor_zone,
+                labor_uplift_factor=uplift,
+            )
+        )
+
+    # --- A. PHẦN THÔ KẾT CẤU: MÓNG & NGẦM + TỪNG TẦNG (BT / THÉP / VÁN KHUÔN TÁCH CỘT vs DẦM–SÀN) ---
+    if linked_boq:
+        kpi = getattr(boq_report, "kpi", {}) or {}
+        pile_md = round(float(profile.get("boq_pile_md", 0.0) or 0.0), 1)
+        exc_m3 = round(float(kpi.get("total_excavation_m3", 0.0) or 0.0), 2)
+        lean_m3 = round(float(kpi.get("total_lean_concrete_m3", 0.0) or 0.0), 2)
+        if pile_md > 0:
+            _add("Phần Thô", "Móng & Ngầm", "AC.25112", pile_md, "BOQ Bước 5", name_ov="Ép cọc BTCT đúc sẵn")
+        if exc_m3 > 0:
+            _add("Phần Thô", "Móng & Ngầm", "AB.11411", exc_m3, "BOQ Bước 5", name_ov="Đào đất hố móng, đà kiềng & vận chuyển")
+        if lean_m3 > 0:
+            _add("Phần Thô", "Móng & Ngầm", "AF.11111", lean_m3, "BOQ Bước 5", name_ov="Bê tông lót móng & đà kiềng B10")
+
+        # Gom chính xác từng BOQLineItem vào (zone, bucket) cho Bê tông, Cốt thép, Ván khuôn
+        conc_map: Dict[Tuple[str, str], float] = {}
+        reb_map: Dict[Tuple[str, str], float] = {}
+        fw_map: Dict[Tuple[str, str], float] = {}
+
+        for x in getattr(boq_report, "concrete_items", None) or []:
+            z, b = _classify_boq_item_zone_and_bucket(x.story_name, x.element_name)
+            if z not in ordered_zones:
+                ordered_zones.append(z)
+            conc_map[(z, b)] = conc_map.get((z, b), 0.0) + float(x.gross_qty or 0.0)
+        for x in getattr(boq_report, "rebar_items", None) or []:
+            z, b = _classify_boq_item_zone_and_bucket(x.story_name, x.element_name)
+            if z not in ordered_zones:
+                ordered_zones.append(z)
+            reb_map[(z, b)] = reb_map.get((z, b), 0.0) + float(x.gross_qty or 0.0)
+        for x in getattr(boq_report, "formwork_items", None) or []:
+            z, b = _classify_boq_item_zone_and_bucket(x.story_name, x.element_name)
+            if z not in ordered_zones:
+                ordered_zones.append(z)
+            fw_map[(z, b)] = fw_map.get((z, b), 0.0) + float(x.gross_qty or 0.0)
+
+        bucket_meta = [
+            ("foundation", "AF.11211", "AF.61112", "AF.81121", f"BT Móng, Cổ cột & Đà kiềng ({c_gr})", f"Thép Móng, Cổ cột & Đà kiềng ({r_gr})", "VK Móng, Cổ cột & Đà kiềng"),
+            ("basement", "AF.11215", "AF.61115", "AF.81125", f"BT Vách tầng hầm ({c_gr})", f"Thép Vách tầng hầm ({r_gr})", "VK Vách tầng hầm"),
+            ("column", "AF.11212", "AF.61113", "AF.81123", f"BT Cột ({c_gr})", f"Thép Cột ({r_gr})", "VK Cột"),
+            ("beam_slab", "AF.11214", "AF.61114", "AF.81124", f"BT Dầm – Sàn ({c_gr})", f"Thép Dầm – Sàn ({r_gr})", "VK Dầm – Sàn"),
+            ("stair", "AF.11215", "AF.61115", "AF.81125", f"BT Cầu thang ({c_gr})", f"Thép Cầu thang ({r_gr})", "VK Cầu thang"),
+        ]
+
+        for z in ordered_zones:
+            for bkey, c_code, r_code, f_code, c_lbl, r_lbl, f_lbl in bucket_meta:
+                cq = round(conc_map.get((z, bkey), 0.0), 2)
+                rq = round(reb_map.get((z, bkey), 0.0), 1)
+                fq = round(fw_map.get((z, bkey), 0.0), 2)
+                if cq > 0:
+                    _add("Phần Thô", z, c_code, cq, "BOQ Bước 5", name_ov=c_lbl)
+                if rq > 0:
+                    _add("Phần Thô", z, r_code, rq, "BOQ Bước 5", name_ov=r_lbl)
+                if fq > 0:
+                    _add("Phần Thô", z, f_code, fq, "BOQ Bước 5", name_ov=f_lbl)
+        src_floor_est = "Ước tính theo tầng"
+    else:
+        # Chế độ độc lập (chưa chạy 6 bước): phân bổ hợp lý theo số tầng & diện tích sàn
+        fp = round(area / max(1, len(body_stories)), 2)
+        if "cọc" in str(profile.get("foundation_type", "")).lower():
+            _add("Phần Thô", "Móng & Ngầm", "AC.25112", round(fp * 2.2, 1), "Tự nhập", name_ov="Ép cọc BTCT đúc sẵn")
+        _add("Phần Thô", "Móng & Ngầm", "AB.11411", round(fp * 1.15, 1), "Tự nhập", name_ov="Đào đất hố móng, đà kiềng & vận chuyển")
+        _add("Phần Thô", "Móng & Ngầm", "AF.11111", round(fp * 0.12, 2), "Tự nhập", name_ov="Bê tông lót móng & đà kiềng B10")
+        _add("Phần Thô", "Móng & Ngầm", "AF.11211", round(fp * 0.24, 2), "Tự nhập", name_ov=f"BT Móng, Cổ cột & Đà kiềng ({c_gr})")
+        _add("Phần Thô", "Móng & Ngầm", "AF.61112", round(fp * 26.0, 1), "Tự nhập", name_ov=f"Thép Móng, Cổ cột & Đà kiềng ({r_gr})")
+        _add("Phần Thô", "Móng & Ngầm", "AF.81121", round(fp * 0.95, 1), "Tự nhập", name_ov="VK Móng, Cổ cột & Đà kiềng")
+
+        for z in body_stories:
+            _add("Phần Thô", z, "AF.11212", round(fp * 0.045, 2), "Tự nhập", name_ov=f"BT Cột ({c_gr})")
+            _add("Phần Thô", z, "AF.61113", round(fp * 7.5, 1), "Tự nhập", name_ov=f"Thép Cột ({r_gr})")
+            _add("Phần Thô", z, "AF.81123", round(fp * 0.42, 1), "Tự nhập", name_ov="VK Cột")
+            _add("Phần Thô", z, "AF.11214", round(fp * 0.175, 2), "Tự nhập", name_ov=f"BT Dầm – Sàn ({c_gr})")
+            _add("Phần Thô", z, "AF.61114", round(fp * 21.5, 1), "Tự nhập", name_ov=f"Thép Dầm – Sàn ({r_gr})")
+            _add("Phần Thô", z, "AF.81124", round(fp * 1.55, 1), "Tự nhập", name_ov="VK Dầm – Sàn")
+
+        _add("Phần Thô", roof_zone, "AF.11214", round(fp * 0.14, 2), "Tự nhập", name_ov=f"BT Dầm – Sàn Mái ({c_gr})")
+        _add("Phần Thô", roof_zone, "AF.61114", round(fp * 16.0, 1), "Tự nhập", name_ov=f"Thép Dầm – Sàn Mái ({r_gr})")
+        _add("Phần Thô", roof_zone, "AF.81124", round(fp * 1.35, 1), "Tự nhập", name_ov="VK Dầm – Sàn Mái")
+        _add("Phần Thô", "Cầu thang", "AF.11215", round(len(body_stories) * 1.8, 2), "Tự nhập", name_ov=f"BT Cầu thang ({c_gr})")
+        _add("Phần Thô", "Cầu thang", "AF.61115", round(len(body_stories) * 210.0, 1), "Tự nhập", name_ov=f"Thép Cầu thang ({r_gr})")
+        _add("Phần Thô", "Cầu thang", "AF.81125", round(len(body_stories) * 14.0, 1), "Tự nhập", name_ov="VK Cầu thang")
+        src_floor_est = "Tự nhập"
+
+    # --- B. XÂY TÔ, CÁN NỀN & M&E ÂM TÁCH RIÊNG TỪNG TẦNG ---
+    fp_each = round(area / max(1, len(body_stories)), 2)
+    for z in body_stories:
+        _add("Phần Thô", z, "AE.22213", round(fp_each * 0.80, 1), src_floor_est, name_ov="Xây tường bao 200mm")
+        _add("Phần Thô", z, "AE.22223", round(fp_each * 0.90, 1), src_floor_est, name_ov="Xây tường ngăn 100mm")
+        _add("Phần Thô", z, "AK.21223", round(fp_each * 2.95, 1), src_floor_est, name_ov="Tô trát tường trong/ngoài")
+        _add("Phần Thô", z, "AK.23212", round(fp_each * 0.92, 1), src_floor_est, name_ov="Cán nền & tạo dốc sàn")
+        _add("Phần Thô", z, "BA.11101", round(fp_each, 1), src_floor_est, name_ov="Điện âm tường/sàn")
+        _add("Phần Thô", z, "BB.11101", round(fp_each, 1), src_floor_est, name_ov="Cấp thoát nước âm")
+
+    _add("Phần Thô", roof_zone, "AE.22213", round(fp_each * 0.25, 1), src_floor_est, name_ov="Xây tường chắn mái 200mm")
+    _add("Phần Thô", roof_zone, "AK.21223", round(fp_each * 0.65, 1), src_floor_est, name_ov="Tô trát tường chắn mái & sê nô")
+    _add("Phần Thô", roof_zone, "AK.23212", round(fp_each * 0.95, 1), src_floor_est, name_ov="Cán vữa tạo dốc chống đọng mái")
+
+    # --- C. PHẦN HOÀN THIỆN TÁCH RIÊNG TỪNG TẦNG ---
+    for idx_s, z in enumerate(body_stories):
+        _add("Phần Hoàn Thiện", z, "AK.91112", round(fp_each * 0.16, 1), "Định mức chuẩn", name_ov="Chống thấm WC & ban công", use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "AK.51222", round(fp_each * 0.92, 1), "Định mức chuẩn", name_ov="Lát gạch nền Porcelain", use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "AK.31222", 22.0, "Định mức chuẩn", name_ov="Ốp gạch tường WC" + (" & Bếp" if idx_s == 0 else ""), use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "AK.71112", round(fp_each * 0.85, 1), "Định mức chuẩn", name_ov="Trần thạch cao khung chìm", use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "AK.82112", round(fp_each * 2.75, 1), "Định mức chuẩn", name_ov="Bả matit & Sơn nội thất", use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "AI.61112", round(fp_each * 0.24, 1), "Định mức chuẩn", name_ov="Cửa đi, cửa sổ nhôm Xingfa", use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "BA.21102", 1.0, "Định mức chuẩn", name_ov="Thiết bị điện chiếu sáng & CB", use_rough_mult=False)
+        _add("Phần Hoàn Thiện", z, "BB.21102", 1.0, "Định mức chuẩn", name_ov="Thiết bị vệ sinh trọn bộ", use_rough_mult=False)
+
+    _add("Phần Hoàn Thiện", roof_zone, "AK.91112", round(fp_each, 1), "Định mức chuẩn", name_ov="Chống thấm toàn bộ sàn mái", use_rough_mult=False)
+    _add("Phần Hoàn Thiện", roof_zone, "AK.51222", round(fp_each * 0.90, 1), "Định mức chuẩn", name_ov="Lát gạch chống nóng sân thượng/mái", use_rough_mult=False)
+    _add("Phần Hoàn Thiện", "Cầu thang", "AK.54111", round(len(body_stories) * 13.5, 1), "Định mức chuẩn", name_ov="Ốp đá Granite cầu thang & tam cấp", use_rough_mult=False)
+    _add("Phần Hoàn Thiện", "Cầu thang", "AI.63112", round(len(body_stories) * 9.5, 1), "Định mức chuẩn", name_ov="Lan can kính cầu thang & ban công", use_rough_mult=False)
+    _add("Phần Hoàn Thiện", "Chung / Phụ trợ", "AK.82212", round(area * 0.45, 1), "Định mức chuẩn", name_ov="Sơn ngoại thất mặt tiền & hông", use_rough_mult=False)
+    _add("Phần Hoàn Thiện", "Chung / Phụ trợ", "HT.99001", round(area, 1), "Định mức chuẩn", name_ov="Vệ sinh công nghiệp & bàn giao", use_rough_mult=False)
+
+    return items
+
+
+def generate_floor_detailed_renovation_items(
+    profile: Dict[str, Any],
+    default_multiplier: float = 1.0,
+    high_floor_labor_pct: float = 0.0,
+) -> List[QuoteLineItem]:
+    """Sinh Báo giá Sửa chữa – Cải tạo tách chi tiết theo từng tầng (Tầng 1..N, Mái & Chung/Chuẩn bị)."""
+    area = max(15.0, float(profile.get("total_floor_area_m2", 180.0) or 180.0))
+    n_st = max(1, int(profile.get("num_stories", 3) or 3))
+    fp = round(area / n_st, 1)
+    mult = max(0.0, float(default_multiplier if default_multiplier is not None else 1.0))
+
+    items: List[QuoteLineItem] = []
+    cnt = {"Phá dỡ & Chuẩn bị": 0, "Gia cố & Cải tạo": 0, "Phần Hoàn Thiện": 0}
+    pref_map = {"Phá dỡ & Chuẩn bị": "PD", "Gia cố & Cải tạo": "CT", "Phần Hoàn Thiện": "HT"}
+
+    def _push(phase: str, z: str, code: str, qty: float, name_ov: str = "") -> None:
+        if qty <= 1e-4:
+            return
+        cnt[phase] += 1
+        lid = f"{pref_map[phase]}-{cnt[phase]:02d}"
+        uplift = _labor_uplift_for_zone(z, high_floor_labor_pct, num_stories=n_st)
+        items.append(
+            build_quote_item_from_norm(
+                code,
+                base_qty=qty,
+                multiplier=mult if phase != "Phần Hoàn Thiện" else 1.0,
+                line_id=lid,
+                source="Định mức cải tạo",
+                item_name_override=name_ov,
+                phase_override=phase,
+                floor_zone=z,
+                labor_uplift_factor=uplift,
+            )
+        )
+
+    # Chung / Chuẩn bị
+    _push("Phá dỡ & Chuẩn bị", "Chung / Chuẩn bị", "SC.01", round(area, 1), "Che chắn bụi & bảo vệ hiện trạng")
+    _push("Phá dỡ & Chuẩn bị", "Chung / Chuẩn bị", "SC.06", round(max(6.0, area * 0.14), 1), "Đóng bao, bốc vác & đổ xà bần")
+
+    # Từng tầng cải tạo
+    for i in range(1, n_st + 1):
+        z = f"Tầng {i}"
+        _push("Phá dỡ & Chuẩn bị", z, "SC.02", round(fp * 0.65, 1), "Đục gạch nền & tường cũ")
+        _push("Phá dỡ & Chuẩn bị", z, "SC.03", round(fp * 0.22, 1), "Đập phá tường gạch cũ")
+        _push("Phá dỡ & Chuẩn bị", z, "SC.05", round(fp * 0.55, 1), "Tháo trần, cửa & TBVS cũ")
+
+        _push("Gia cố & Cải tạo", z, "SC.07", 16.0, "Khoan cấy thép chờ hóa chất")
+        if i >= 2:
+            _push("Gia cố & Cải tạo", z, "SC.08", round(max(6.0, fp * 0.20), 1), "Cấy sàn giả / mở rộng sàn deck")
+        _push("Gia cố & Cải tạo", z, "SC.09", round(fp * 0.18, 1), "Xử lý nứt & chống thấm ngược WC")
+        _push("Gia cố & Cải tạo", z, "AE.22223", round(fp * 0.25, 1), "Xây tường ngăn 100mm mới")
+        _push("Gia cố & Cải tạo", z, "AK.21223", round(fp * 0.75, 1), "Tô trát dặm vá & tường mới")
+        _push("Gia cố & Cải tạo", z, "SC.10", round(fp * 0.65, 1), "Đục rãnh & đi mới điện nước âm")
+
+        _push("Phần Hoàn Thiện", z, "AK.51222", round(fp * 0.65, 1), "Lát mới gạch nền Porcelain")
+        _push("Phần Hoàn Thiện", z, "AK.31222", 20.0, "Ốp mới gạch tường WC")
+        _push("Phần Hoàn Thiện", z, "AK.71112", round(fp * 0.60, 1), "Đóng mới trần thạch cao")
+        _push("Phần Hoàn Thiện", z, "SC.11", round(fp * 2.40, 1), "Cạo sủi, dặm bột & sơn lại")
+        _push("Phần Hoàn Thiện", z, "BB.21102", 1.0, "Lắp mới thiết bị vệ sinh")
+
+    # Mái / Sân thượng & Bàn giao
+    _push("Gia cố & Cải tạo", "Mái / Sân thượng", "SC.09", round(fp * 0.45, 1), "Chống thấm sàn mái / sân thượng")
+    _push("Gia cố & Cải tạo", "Mái / Sân thượng", "SC.12", round(fp, 1), "Thay / lợp mới mái tôn PU chống nóng")
+    _push("Phần Hoàn Thiện", "Chung / Chuẩn bị", "HT.99001", round(area, 1), "Vệ sinh công nghiệp & bàn giao")
+    return items
+
+
+def apply_bulk_unit_price_update(
+    sm: SiteManagementData,
+    match_norm_code: str = "",
+    match_category: str = "",
+    material_price_vnd: float | None = None,
+    labor_price_vnd: float | None = None,
+    machine_price_vnd: float | None = None,
+    high_floor_labor_pct: float = 0.0,
+    num_stories: int = 4,
+) -> int:
+    """Cập nhật hàng loạt Đơn giá VT/NC/Máy cho tất cả các tầng khớp mã định mức hoặc nhóm công tác (kèm phụ cấp tầng cao)."""
+    updated = 0
+    for q in getattr(sm, "quote_items", None) or []:
+        if match_norm_code and q.norm_code != match_norm_code:
+            continue
+        if match_category and q.category != match_category:
+            continue
+        if material_price_vnd is not None:
+            q.material_unit_price_vnd = max(0.0, float(material_price_vnd))
+        if labor_price_vnd is not None:
+            uplift = _labor_uplift_for_zone(getattr(q, "floor_zone", ""), high_floor_labor_pct, num_stories=num_stories)
+            q.labor_unit_price_vnd = round(max(0.0, float(labor_price_vnd)) * uplift, -2)
+        if machine_price_vnd is not None:
+            q.machine_unit_price_vnd = max(0.0, float(machine_price_vnd))
+        q.sync_unit_price_from_components(force=True)
+        updated += 1
+    return updated

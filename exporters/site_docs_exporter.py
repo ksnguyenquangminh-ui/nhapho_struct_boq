@@ -73,7 +73,7 @@ def _fmt_vn_date(date_str: str, long_form: bool = True) -> str:
 
 
 def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> bytes:
-    """Xuất Bảng Báo Giá Thi Công Chuyên Nghiệp (.docx): Xây mới & Cải tạo, tách VT/NC/Máy, Định mức & Báo giá theo m²."""
+    """Xuất Bảng Báo Giá Thi Công Chi Tiết theo Tầng & Cấu kiện (.docx): Xây mới & Cải tạo, tùy chọn tách/gộp VT–NC–Máy & Bảng m²."""
     from core.quote_norms_engine import (
         QUOTE_PACKAGE_PRESETS,
         QUOTE_PRICING_METHODS,
@@ -86,6 +86,7 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
     summ = summarize_site_management(info, boq_report=boq_report)
     pf = summ["profile"]
     qt = compute_quote_totals(sm, total_floor_area_m2=float(pf.get("total_floor_area_m2", 0.0) or 0.0))
+    show_split = bool(getattr(sm, "quote_show_split_in_export", True))
 
     is_reno = str(getattr(sm, "quote_project_type", QUOTE_PROJECT_TYPES[0]) or QUOTE_PROJECT_TYPES[0]) == QUOTE_PROJECT_TYPES[1]
     doc_title = (
@@ -93,12 +94,13 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
         if is_reno
         else "BẢNG BÁO GIÁ THI CÔNG XÂY DỰNG CÔNG TRÌNH"
     )
-    doc = _new_vn_doc()
-    _add_national_header(
-        doc,
-        doc_title,
-        "(Tách bạch Đơn giá Vật tư – Nhân công – Máy • Kèm Định mức thi công TT 12/2021 & Quy đổi diện tích theo m²)",
+    sub_hdr = (
+        "(Chi tiết từng Tầng & Cấu kiện • Tách bạch Đơn giá Vật tư – Nhân công – Máy • Kèm Định mức TT 12/2021 & Quy đổi m²)"
+        if show_split
+        else "(Chi tiết từng Tầng & Cấu kiện • Báo giá Đơn giá trọn gói từng hạng mục gửi Chủ đầu tư • Kèm Quy đổi m²)"
     )
+    doc = _new_vn_doc()
+    _add_national_header(doc, doc_title, sub_hdr)
     _add_styled_table(
         doc,
         ["Thông tin công trình", "Chi tiết báo giá"],
@@ -110,12 +112,12 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
             ["Loại hình & Phương thức", f"{sm.quote_project_type} | {sm.quote_pricing_method}"],
             ["Quy mô & Diện tích sàn", f"{pf['num_stories']} tầng | {pf['total_floor_area_m2']:.1f} m² | {pf['foundation_type']} | BT {pf['concrete_grade']}, Thép {pf['rebar_grade']}"],
             ["Điều kiện mặt bằng / thi công", f"{sm.quote_condition_label} (Hệ số ×{qt['condition_factor']:.2f})"],
-            ["Nguồn khối lượng Phần Thô", "Đồng bộ BOQ Bước 5 (có hệ số nhân & định mức)" if pf["mode"] == "linked" else "Lập theo hồ sơ công trình & thư viện định mức chuẩn"],
+            ["Nguồn khối lượng Phần Thô", "Đồng bộ BOQ Bước 5 chi tiết từng tầng–cấu kiện" if pf["mode"] == "linked" else "Lập theo hồ sơ công trình & thư viện định mức chuẩn"],
         ],
         font_size=8.8,
     )
 
-    all_items = list(sm.quote_items or [])
+    all_items = [q for q in (sm.quote_items or []) if getattr(q, "included", True)]
     base_order = (
         ["Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo", "Phần Thô", "Phần Hoàn Thiện"]
         if is_reno
@@ -128,7 +130,7 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
     if not present_phases:
         present_phases = ["Phần Thô", "Phần Hoàn Thiện"]
 
-    roman = ["I", "II", "III", "IV", "V", "VI", "VII"]
+    roman = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"]
     sec_idx = 0
     for ph in present_phases:
         ph_items = [q for q in all_items if q.phase == ph]
@@ -139,43 +141,103 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
         r_lbl = roman[sec_idx] if sec_idx < len(roman) else str(sec_idx + 1)
         sec_idx += 1
 
-        _add_paragraph(
-            doc,
-            f"PHẦN {r_lbl}. {ph.upper()} (Tổng: {_fmt_vnd(ph_tot)} VNĐ — VT: {_fmt_vnd(ph_mat)} | NC: {_fmt_vnd(ph_lab)} | Máy: {_fmt_vnd(ph_mac)})",
-            size_pt=10.2,
-            bold=True,
-            space_before=8,
-            space_after=3,
+        ph_hdr = (
+            f"PHẦN {r_lbl}. {ph.upper()} (Tổng: {_fmt_vnd(ph_tot)} VNĐ — VT: {_fmt_vnd(ph_mat)} | NC: {_fmt_vnd(ph_lab)} | Máy: {_fmt_vnd(ph_mac)})"
+            if show_split
+            else f"PHẦN {r_lbl}. {ph.upper()} (Tổng: {_fmt_vnd(ph_tot)} VNĐ)"
         )
-        ph_rows = []
-        for q in ph_items:
-            desc = q.item_name
-            extra_parts = []
-            if q.spec_note:
-                extra_parts.append(f"QC: {q.spec_note}")
-            if q.norm_summary:
-                extra_parts.append(f"ĐM: {q.norm_summary}")
-            if extra_parts:
-                desc = f"{desc}\n" + " | ".join(extra_parts)
-            ph_rows.append(
+        _add_paragraph(doc, ph_hdr, size_pt=10.2, bold=True, space_before=8, space_after=3)
+
+        # Nhóm dòng theo từng Tầng / Khu vực & thêm dòng Cộng từng tầng
+        zones_in_ph = list(dict.fromkeys(str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà") for q in ph_items))
+        ph_rows: List[List[str]] = []
+        for fz in zones_in_ph:
+            z_items = [q for q in ph_items if (getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà") == fz]
+            z_tot = sum(q.total_vnd for q in z_items)
+            for q in z_items:
+                desc = q.item_name
+                if show_split:
+                    extra_parts = []
+                    if q.spec_note:
+                        extra_parts.append(f"QC: {q.spec_note}")
+                    if q.norm_summary:
+                        extra_parts.append(f"ĐM: {q.norm_summary}")
+                    if extra_parts:
+                        desc = f"{desc}\n" + " | ".join(extra_parts)
+                    ph_rows.append(
+                        [
+                            q.line_id,
+                            f"{fz}\n({q.norm_code})" if q.norm_code else fz,
+                            desc,
+                            q.unit,
+                            f"{q.effective_qty:,.2f}",
+                            _fmt_vnd(q.material_unit_price_vnd),
+                            _fmt_vnd(q.labor_unit_price_vnd),
+                            _fmt_vnd(q.machine_unit_price_vnd),
+                            _fmt_vnd(q.effective_unit_price_vnd),
+                            _fmt_vnd(q.total_vnd),
+                        ]
+                    )
+                else:
+                    if q.spec_note:
+                        desc = f"{desc} ({q.spec_note})"
+                    ph_rows.append(
+                        [
+                            q.line_id,
+                            fz,
+                            desc,
+                            q.unit,
+                            f"{q.effective_qty:,.2f}",
+                            _fmt_vnd(q.effective_unit_price_vnd),
+                            _fmt_vnd(q.total_vnd),
+                        ]
+                    )
+            if len(zones_in_ph) > 1:
+                if show_split:
+                    ph_rows.append(["", "", f"Cộng {fz} ({len(z_items)} mục)", "", "", "", "", "", "", _fmt_vnd(z_tot)])
+                else:
+                    ph_rows.append(["", "", f"Cộng {fz} ({len(z_items)} mục)", "", "", "", _fmt_vnd(z_tot)])
+
+        if show_split:
+            _add_styled_table(
+                doc,
+                ["Mã", "Tầng / Mã ĐM", "Hạng mục công tác / Quy cách & Định mức", "ĐVT", "KL", "ĐG Vật tư", "ĐG Nhân công", "ĐG Máy", "Tổng ĐG", "Thành tiền"],
+                ph_rows or [["—", "—", f"Chưa có hạng mục {ph}", "—", "0", "0", "0", "0", "0", "0"]],
+                font_size=7.3,
+            )
+        else:
+            _add_styled_table(
+                doc,
+                ["Mã", "Tầng / Khu vực", "Hạng mục công tác & Quy cách", "ĐVT", "KL", "Đơn giá (đ)", "Thành tiền (đ)"],
+                ph_rows or [["—", "—", f"Chưa có hạng mục {ph}", "—", "0", "0", "0"]],
+                font_size=8.2,
+            )
+
+    # Bảng tổng hợp theo từng Tầng / Khu vực (nếu có nhiều hơn 1 tầng)
+    floor_totals = qt.get("floor_totals") or {}
+    if len(floor_totals) > 1:
+        r_fl = roman[sec_idx] if sec_idx < len(roman) else str(sec_idx + 1)
+        sec_idx += 1
+        _add_paragraph(doc, f"PHẦN {r_fl}. TỔNG HỢP CHI PHÍ TRỰC TIẾP THEO TỪNG TẦNG / KHU VỰC", size_pt=10.2, bold=True, space_before=8, space_after=3)
+        tot_dir = max(1.0, float(qt.get("direct_subtotal_vnd", 1.0) or 1.0))
+        fl_rows = []
+        for fz, val in floor_totals.items():
+            z_its = [q for q in all_items if (getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà") == fz]
+            fl_rows.append(
                 [
-                    q.line_id,
-                    q.norm_code or "—",
-                    desc,
-                    q.unit,
-                    f"{q.effective_qty:,.2f}",
-                    _fmt_vnd(q.material_unit_price_vnd),
-                    _fmt_vnd(q.labor_unit_price_vnd),
-                    _fmt_vnd(q.machine_unit_price_vnd),
-                    _fmt_vnd(q.effective_unit_price_vnd),
-                    _fmt_vnd(q.total_vnd),
+                    fz,
+                    str(len(z_its)),
+                    _fmt_vnd(sum(q.material_total_vnd for q in z_its)),
+                    _fmt_vnd(sum(q.labor_total_vnd + q.machine_total_vnd for q in z_its)),
+                    _fmt_vnd(val),
+                    f"{val * 100.0 / tot_dir:.1f}%",
                 ]
             )
         _add_styled_table(
             doc,
-            ["Mã", "Mã ĐM", "Hạng mục công tác / Quy cách & Định mức", "ĐVT", "KL", "ĐG Vật tư", "ĐG Nhân công", "ĐG Máy", "Tổng ĐG", "Thành tiền"],
-            ph_rows or [["—", "—", f"Chưa có hạng mục {ph}", "—", "0", "0", "0", "0", "0", "0"]],
-            font_size=7.4,
+            ["Tầng / Khu vực", "Số mục", "Vật tư (đ)", "Nhân công & Máy (đ)", "Tổng cộng (đ)", "Tỷ trọng"],
+            fl_rows,
+            font_size=8.2,
         )
 
     # Bảng Báo giá theo m² xây dựng quy đổi
@@ -239,33 +301,41 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
         font_size=8.0,
     )
 
-    # Bảng Tổng hợp giá trị Báo giá (phân tích cơ cấu VT / NC / Máy + chi phí gián tiếp + VAT)
+    # Bảng Tổng hợp giá trị Báo giá
     r_sum = roman[sec_idx] if sec_idx < len(roman) else str(sec_idx + 1)
     sec_idx += 1
     _add_paragraph(doc, f"PHẦN {r_sum}. TỔNG HỢP GIÁ TRỊ BÁO GIÁ & CƠ CẤU CHI PHÍ", size_pt=10.4, bold=True, space_before=8, space_after=3)
-    sum_rows = [
-        ["1. Cơ cấu Vật tư (BOQ chi tiết)", _fmt_vnd(qt["material_total_vnd"]), "Vật tư chính & phụ theo định mức"],
-        ["2. Cơ cấu Nhân công (BOQ chi tiết)", _fmt_vnd(qt["labor_total_vnd"]), "Nhân công trực tiếp thi công"],
-        ["3. Cơ cấu Máy thi công & Phụ trợ", _fmt_vnd(qt["machine_total_vnd"]), "Bơm BT, ép cọc, máy đào/đục, xe xà bần"],
-        ["4. Cộng chi phí trực tiếp (BOQ)", _fmt_vnd(qt["direct_subtotal_vnd"]), f"{len(all_items)} hạng mục chi tiết"],
-        [f"5. Điều chỉnh điều kiện thi công (×{qt['condition_factor']:.2f})", _fmt_vnd(qt["condition_extra_vnd"]), sm.quote_condition_label],
-        [f"6. Chi phí chung & Quản lý ({sm.quote_overhead_pct:.1f}%)", _fmt_vnd(qt["overhead_vnd"]), "Chỉ huy công trường, điện nước tạm, ATLĐ"],
-        [f"7. Dự phòng phát sinh ({sm.quote_contingency_pct:.1f}%)", _fmt_vnd(qt["contingency_vnd"]), "Dự phòng kỹ thuật & trượt giá"],
-        ["8. Chiết khấu / Giảm giá thương mại", f"-{_fmt_vnd(qt['discount_vnd'])}", "Ưu đãi Chủ đầu tư"],
-        [f"9. Thuế VAT ({sm.quote_vat_pct:.1f}%)", _fmt_vnd(qt["vat_vnd"]), "Theo thỏa thuận hợp đồng"],
-        ["TỔNG BÁO GIÁ CHI TIẾT (BOQ)", _fmt_vnd(qt["boq_grand_total_vnd"]), "Tổng cộng chi tiết sau thuế/chiết khấu"],
-        [f"TỔNG BÁO GIÁ THEO m² ({pkg_tier})", _fmt_vnd(m2_grand), f"{m2_conv:,.1f} m² quy đổi × {_fmt_vnd(m2_up)} đ/m²"],
+    sum_rows = []
+    if show_split:
+        sum_rows.extend(
+            [
+                ["1. Cơ cấu Vật tư (BOQ chi tiết)", _fmt_vnd(qt["material_total_vnd"]), "Vật tư chính & phụ theo định mức"],
+                ["2. Cơ cấu Nhân công (BOQ chi tiết)", _fmt_vnd(qt["labor_total_vnd"]), "Nhân công trực tiếp thi công"],
+                ["3. Cơ cấu Máy thi công & Phụ trợ", _fmt_vnd(qt["machine_total_vnd"]), "Bơm BT, ép cọc, máy đào/đục, xe xà bần"],
+            ]
+        )
+    sum_rows.extend(
         [
-            f"GIÁ TRỊ BÁO GIÁ CHỐT HIỆU LỰC ({'THEO m²' if sm.quote_pricing_method == QUOTE_PRICING_METHODS[1] else 'THEO BOQ CHI TIẾT'})",
-            _fmt_vnd(qt["grand_total_vnd"]),
-            f"Đơn giá BQ: {_fmt_vnd(qt['unit_price_per_m2_vnd'])} đ/m² sàn",
-        ],
-    ]
+            ["Cộng chi phí trực tiếp (BOQ)", _fmt_vnd(qt["direct_subtotal_vnd"]), f"{len(all_items)} hạng mục chi tiết"],
+            [f"Điều chỉnh điều kiện thi công (×{qt['condition_factor']:.2f})", _fmt_vnd(qt["condition_extra_vnd"]), sm.quote_condition_label],
+            [f"Chi phí chung & Quản lý ({sm.quote_overhead_pct:.1f}%)", _fmt_vnd(qt["overhead_vnd"]), "Chỉ huy công trường, điện nước tạm, ATLĐ"],
+            [f"Dự phòng phát sinh ({sm.quote_contingency_pct:.1f}%)", _fmt_vnd(qt["contingency_vnd"]), "Dự phòng kỹ thuật & trượt giá"],
+            ["Chiết khấu / Giảm giá thương mại", f"-{_fmt_vnd(qt['discount_vnd'])}", "Ưu đãi Chủ đầu tư"],
+            [f"Thuế VAT ({sm.quote_vat_pct:.1f}%)", _fmt_vnd(qt["vat_vnd"]), "Theo thỏa thuận hợp đồng"],
+            ["TỔNG BÁO GIÁ CHI TIẾT (BOQ)", _fmt_vnd(qt["boq_grand_total_vnd"]), "Tổng cộng chi tiết sau thuế/chiết khấu"],
+            [f"TỔNG BÁO GIÁ THEO m² ({pkg_tier})", _fmt_vnd(m2_grand), f"{m2_conv:,.1f} m² quy đổi × {_fmt_vnd(m2_up)} đ/m²"],
+            [
+                f"GIÁ TRỊ BÁO GIÁ CHỐT HIỆU LỰC ({'THEO m²' if sm.quote_pricing_method == QUOTE_PRICING_METHODS[1] else 'THEO BOQ CHI TIẾT'})",
+                _fmt_vnd(qt["grand_total_vnd"]),
+                f"Đơn giá BQ: {_fmt_vnd(qt['unit_price_per_m2_vnd'])} đ/m² sàn",
+            ],
+        ]
+    )
     _add_styled_table(doc, ["Khoản mục tổng hợp", "Giá trị (VNĐ)", "Ghi chú"], sum_rows, font_size=8.8)
 
-    # Phụ lục tổng hợp hao phí vật tư & ngày công theo định mức
+    # Phụ lục tổng hợp hao phí vật tư & ngày công theo định mức (khi bật tách chi tiết)
     res_rows = analyze_quote_resource_norms(sm)
-    if res_rows:
+    if res_rows and show_split:
         r_res = roman[sec_idx] if sec_idx < len(roman) else str(sec_idx + 1)
         _add_paragraph(
             doc,
@@ -802,17 +872,34 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
     _style_sheet(
         ws2,
         [
-            "Mã", "Giai đoạn", "Mã ĐM", "Nhóm", "Hạng mục báo giá", "Quy cách", "Định mức thi công",
-            "ĐVT", "KL gốc", "Hệ số", "KL tính giá",
+            "Mã", "Tầng / Khu vực", "Giai đoạn", "Mã ĐM", "Nhóm", "Hạng mục báo giá", "Định mức / Quy cách",
+            "ĐVT", "KL tính giá",
             "ĐG Vật tư (VNĐ)", "ĐG Nhân công (VNĐ)", "ĐG Máy (VNĐ)", "Tổng ĐG (VNĐ)",
-            "TT Vật tư (VNĐ)", "TT Nhân công (VNĐ)", "TT Máy (VNĐ)", "Thành tiền (VNĐ)", "Nguồn KL",
+            "TT Vật tư (VNĐ)", "TT Nhân công (VNĐ)", "TT Máy (VNĐ)", "Thành tiền (VNĐ)",
+            "Tính giá", "Hệ số", "Nguồn KL",
         ],
         [
             [
-                q.line_id, q.phase, q.norm_code, q.category, q.item_name, q.spec_note, q.norm_summary,
-                q.unit, q.base_qty, q.multiplier, q.effective_qty,
-                q.material_unit_price_vnd, q.labor_unit_price_vnd, q.machine_unit_price_vnd, q.effective_unit_price_vnd,
-                q.material_total_vnd, q.labor_total_vnd, q.machine_total_vnd, q.total_vnd, q.source,
+                q.line_id,
+                getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà",
+                q.phase,
+                q.norm_code,
+                q.category,
+                q.item_name,
+                q.norm_summary or q.spec_note,
+                q.unit,
+                q.effective_qty,
+                q.material_unit_price_vnd,
+                q.labor_unit_price_vnd,
+                q.machine_unit_price_vnd,
+                q.effective_unit_price_vnd,
+                q.material_total_vnd,
+                q.labor_total_vnd,
+                q.machine_total_vnd,
+                q.total_vnd,
+                "Có" if getattr(q, "included", True) else "Bỏ chọn",
+                q.multiplier,
+                q.source,
             ]
             for q in (sm.quote_items or [])
         ],
