@@ -7,7 +7,7 @@ GUIDE_6_STEPS_MD: str = r"""
 - **Ký hiệu màu sắc:** `✍️` **Người dùng nhập / chọn** • `🤖` **Hệ thống tự tính** • `📌` **Đối chiếu TCVN**.
 - **Trạng thái thanh quy trình:** `✅` Đã tính xong & đồng bộ • `🔵` Bước đang mở • `⚠️` Thông số bước trước vừa đổi, cần bấm xác nhận/chạy lại để đồng bộ • `🔒` Chưa mở khóa (hoàn tất bước trước).
 - **Khóa khung nhìn 2D/3D & Bảng dữ liệu:** Mọi biểu đồ Plotly, mô hình 3D Three.js và bảng dữ liệu mặc định **khóa cuộn** để cuộn trang mượt mà — **Click / Double-click** vào khung để mở zoom/xoay, nhấn **`Esc`** hoặc click ra ngoài để khóa lại.
-- **Lưu / Mở dự án (`.json`) & Chế độ Test tự động:** Dùng thanh bên trái (**💾 Quản lý Dự án**) để lưu/mở file `.json`, tạo dự án mới hoặc bấm **🧪 Chạy Test tự động 6 bước** để kiểm chứng trọn quy trình bằng bộ giải thật rồi **Tắt Test / Trở về ban đầu** khi xong.
+- **Lưu / Mở dự án (`.boq` / `.json`) & Chế độ Test tự động:** Dùng thanh bên trái (**💾 Quản lý Dự án**) để tự đặt tên và lưu file `.boq` riêng (tương thích mở lại cả `.json` cũ), tạo dự án mới hoặc bấm **🧪 Chạy Test tự động 6 bước** để kiểm chứng trọn quy trình bằng bộ giải thật rồi **Tắt Test / Trở về ban đầu** khi xong.
 
 ---
 

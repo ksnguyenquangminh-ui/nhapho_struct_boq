@@ -30,7 +30,7 @@ def test_project_bytes_roundtrip_and_schema_version():
     assert len(loaded_info.stories) == len(info.stories)
     assert isinstance(loaded_geom, BuildingGeometry)
     assert isinstance(loaded_res, ProjectResults)
-    assert get_suggested_project_filename(info).endswith(".json")
+    assert get_suggested_project_filename(info).endswith(".boq")
 
 
 def test_load_project_ignores_unknown_future_or_deprecated_keys():

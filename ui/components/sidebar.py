@@ -815,7 +815,16 @@ def render_sidebar() -> str:
             )
             st.session_state["_sb_proj_bytes_key"] = _sb_ser_key
             st.session_state["_sb_proj_bytes_val"] = proj_bytes
-        dl_fname = get_suggested_project_filename(st.session_state.project_info)
+        p_ver_io = int(st.session_state.get("project_version", 0))
+        default_save_stem = get_suggested_project_filename(st.session_state.project_info).removesuffix(".boq")
+        custom_save_name = st.text_input(
+            "✍️ Tên file sao lưu (.boq):",
+            value=default_save_stem,
+            key=f"sb_save_fname_{p_ver_io}",
+            help="Tự đặt tên file sao lưu rõ ràng (ví dụ: NhaPho_5x15_AnhMinh_v1). Hệ thống tự lọc ký tự đặc biệt và tự gắn đuôi .boq.",
+        )
+        dl_fname = get_suggested_project_filename(st.session_state.project_info, custom_name=custom_save_name)
+        st.caption(f"📄 File sẽ lưu: **`{dl_fname}`**")
         up_rev = int(st.session_state.get("_sb_up_rev", 0))
 
         def _apply_loaded_project(loaded_info: ProjectInfo, geom: BuildingGeometry, res: ProjectResults, label: str) -> None:
@@ -840,13 +849,13 @@ def render_sidebar() -> str:
         if cloud_mode:
             with col1:
                 st.download_button(
-                    "⬇️ Lưu (.json)",
+                    "⬇️ Lưu (.boq)",
                     data=proj_bytes,
                     file_name=dl_fname,
-                    mime="application/json",
+                    mime="application/octet-stream",
                     width="stretch",
                     type="primary",
-                    help="Tải file dự án (.json) trực tiếp về máy của bạn — riêng tư, không lưu chung trên máy chủ.",
+                    help="Tải file dự án (.boq) trực tiếp về máy của bạn với đúng tên đã đặt — riêng tư, không lưu chung trên máy chủ.",
                     key="sb_cloud_dl_json",
                 )
             with col2:
@@ -855,10 +864,10 @@ def render_sidebar() -> str:
                     st.rerun()
 
             up_file = st.file_uploader(
-                "📂 Mở dự án từ máy (.json):",
-                type=["json"],
+                "📂 Mở dự án từ máy (.boq / .json):",
+                type=["boq", "json"],
                 key=f"sb_cloud_up_json_{up_rev}",
-                help="Chọn file .json đã tải xuống trước đó để tiếp tục thiết kế.",
+                help="Chọn file dự án .boq (hoặc file .json phiên bản cũ) đã lưu trước đó để tiếp tục thiết kế.",
             )
             if up_file is not None:
                 if st.button("📥 Nạp file vừa chọn", width="stretch", type="primary", key=f"sb_cloud_load_btn_{up_rev}"):
@@ -887,11 +896,12 @@ def render_sidebar() -> str:
             st.caption("🔒 **Chế độ Web riêng tư:** File dự án lưu/mở trực tiếp trên máy bạn, không chia sẻ chung với người dùng khác.")
         else:
             with col1:
-                if st.button("Lưu dự án", width="stretch", type="primary"):
+                if st.button("💾 Lưu (.boq)", width="stretch", type="primary"):
                     saved_path = save_project(
                         st.session_state.project_info,
                         st.session_state.geometry,
                         st.session_state.results,
+                        filename=custom_save_name,
                     )
                     st.success(f"Đã lưu: {saved_path.name}")
 
@@ -903,7 +913,7 @@ def render_sidebar() -> str:
             saved_files = list_saved_projects()
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
-                chosen_name = st.selectbox("Mở dự án đã lưu:", list(file_map.keys()), help="Chọn file dự án (.json) đã lưu cục bộ trong thư mục data/projects/ để tiếp tục thiết kế.")
+                chosen_name = st.selectbox("Mở dự án đã lưu (.boq / .json):", list(file_map.keys()), help="Chọn file dự án (.boq hoặc .json cũ) đã lưu cục bộ trong thư mục data/projects/ để tiếp tục thiết kế.")
                 if st.button("Tải dự án", width="stretch"):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_file_with_meta(file_map[chosen_name])
@@ -916,21 +926,21 @@ def render_sidebar() -> str:
             else:
                 st.caption("Chưa có file dự án nào trong data/projects/.")
 
-            with st.expander("📤 Xuất / Nhập file .json di động", expanded=False):
+            with st.expander("📤 Xuất / Nhập file .boq di động", expanded=False):
                 st.download_button(
-                    "⬇️ Tải file .json về máy",
+                    "⬇️ Tải file .boq về máy",
                     data=proj_bytes,
                     file_name=dl_fname,
-                    mime="application/json",
+                    mime="application/octet-stream",
                     width="stretch",
                     key="sb_local_dl_json",
                 )
                 up_local = st.file_uploader(
-                    "📂 Nhập file .json từ ngoài:",
-                    type=["json"],
+                    "📂 Nhập file .boq / .json từ ngoài:",
+                    type=["boq", "json"],
                     key=f"sb_local_up_json_{up_rev}",
                 )
-                if up_local is not None and st.button("📥 Nạp file .json", width="stretch", key=f"sb_local_load_btn_{up_rev}"):
+                if up_local is not None and st.button("📥 Nạp file dự án", width="stretch", key=f"sb_local_load_btn_{up_rev}"):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_with_meta(up_local.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1

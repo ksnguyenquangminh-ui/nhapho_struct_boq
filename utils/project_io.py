@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 PROJECTS_DIR = Path(__file__).resolve().parent.parent / "data" / "projects"
 CURRENT_SCHEMA_VERSION = "1.2"
+PROJECT_FILE_EXT = ".boq"
+SUPPORTED_PROJECT_EXTS = (".boq", ".json")
 
 
 def _parse_schema_version(raw_ver: Any) -> Tuple[int, int]:
@@ -37,15 +39,31 @@ def _format_schema_version(ver: Tuple[int, int]) -> str:
     return f"{ver[0]}.{ver[1]}"
 
 
+def _strip_known_project_ext(name: str) -> str:
+    raw = (name or "").strip()
+    low = raw.lower()
+    for ext in SUPPORTED_PROJECT_EXTS:
+        if low.endswith(ext):
+            return raw[: -len(ext)].strip()
+    return raw
+
+
 def _sanitize_filename(name: str) -> str:
-    cleaned = re.sub(r"[^\w\s-]", "", (name or "").strip(), flags=re.UNICODE)
-    cleaned = re.sub(r"[-\s]+", "_", cleaned)
+    base = _strip_known_project_ext(name)
+    cleaned = re.sub(r"[^\w\s-]", "", base, flags=re.UNICODE)
+    cleaned = re.sub(r"[-\s]+", "_", cleaned).strip("_")
     return cleaned or "du_an_nha_pho"
 
 
-def get_suggested_project_filename(project_info: ProjectInfo) -> str:
-    """Trả về tên file .json gợi ý an toàn cho thao tác tải xuống trên trình duyệt."""
-    return f"{_sanitize_filename(getattr(project_info, 'project_name', ''))}.json"
+def get_suggested_project_filename(
+    project_info: ProjectInfo,
+    custom_name: str | None = None,
+    ext: str = PROJECT_FILE_EXT,
+) -> str:
+    """Trả về tên file .boq gợi ý an toàn (hỗ trợ tên do người dùng tự đặt)."""
+    raw_name = custom_name if (custom_name is not None and str(custom_name).strip()) else getattr(project_info, "project_name", "")
+    clean_ext = ext if str(ext).startswith(".") else f".{ext}"
+    return f"{_sanitize_filename(str(raw_name))}{clean_ext}"
 
 
 def is_cloud_runtime() -> bool:
@@ -233,6 +251,7 @@ def build_project_payload(
     results: ProjectResults,
 ) -> Dict[str, Any]:
     return {
+        "format": "nhapho_struct_boq",
         "schema_version": CURRENT_SCHEMA_VERSION,
         "project_info": project_info.to_dict(),
         "geometry": geometry.to_dict(),
@@ -285,7 +304,11 @@ def load_project_from_bytes(raw_bytes: bytes) -> Tuple[ProjectInfo, BuildingGeom
 
 def list_saved_projects() -> List[Path]:
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    return sorted(PROJECTS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = [
+        p for p in PROJECTS_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in SUPPORTED_PROJECT_EXTS
+    ]
+    return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
 def save_project(
@@ -296,7 +319,7 @@ def save_project(
 ) -> Path:
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
     file_stem = _sanitize_filename(filename or project_info.project_name)
-    target_path = PROJECTS_DIR / f"{file_stem}.json"
+    target_path = PROJECTS_DIR / f"{file_stem}{PROJECT_FILE_EXT}"
 
     target_path.write_bytes(serialize_project_bytes(project_info, geometry, results))
     return target_path
