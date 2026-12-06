@@ -68,9 +68,25 @@ class ProjectInfo:
 
     location: str = "TP. Hồ Chí Minh"
 
+    address: str = ""
+
+    project_type: str = "Xây mới nhà phố"  # Xây mới nhà phố | Sửa chữa – Cải tạo
+
     client_name: str = ""
 
+    client_phone: str = ""
+
+    design_unit: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+
     engineer_name: str = ""
+
+    contractor_name: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+
+    supervisor_name: str = ""
+
+    permit_number: str = ""
+
+    prelim_area_m2: float = 0.0
 
     wind_zone: str = "II"
 

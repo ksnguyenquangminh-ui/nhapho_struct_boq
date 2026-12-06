@@ -87,6 +87,8 @@ def init_session_state() -> None:
         st.session_state.results = ProjectResults()
     if "project_version" not in st.session_state:
         st.session_state.project_version = 0
+    if "workspace_branch" not in st.session_state:
+        st.session_state.workspace_branch = "home"
 
     cur_ver = st.session_state.project_version
     if st.session_state.get("_app_synced_project_ver") != cur_ver:
@@ -136,10 +138,17 @@ def main() -> None:
         st.session_state._app_synced_project_ver = cur_ver
 
     render_scroll_top_anchor()
-    render_step_nav_top(selected_step)
-    page_mod = load_step_module(selected_step)
-    page_mod.render()
-    render_step_nav_bottom(selected_step)
+    _branch = str(st.session_state.get("workspace_branch", "home"))
+    if _branch == "home":
+        importlib.import_module("ui.pages.p0_project_profile").render()
+    elif _branch == "site_standalone":
+        render_step_nav_top(STEPS[6])
+        load_step_module(STEPS[6]).render()
+    else:
+        render_step_nav_top(selected_step)
+        page_mod = load_step_module(selected_step)
+        page_mod.render()
+        render_step_nav_bottom(selected_step)
     render_author_footer()
     inject_click_to_activate_charts()
     render_scroll_to_top_if_needed(with_anchor=False)

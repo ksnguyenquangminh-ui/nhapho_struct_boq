@@ -97,32 +97,24 @@ def test_dot13_vn_date_format_phuluc_vib_and_zip_prebuilt_reuse():
 
 
 def test_dot13_e2e_apptest_site_management_gate_and_4_tabs():
-    """E2E AppTest: mở Quản Lý & Nghiệm Thu -> cổng 2 lựa chọn -> tạo nhật ký -> lướt đủ 4 tab không lỗi TypeError."""
+    """E2E AppTest (Đợt 48B): mở Hồ sơ Dự án Chung -> vào Nhánh Quản lý Công trình Đơn lẻ -> tạo nhật ký -> lướt đủ 6 tab."""
     at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=60).run()
     assert not at.exception, f"App startup exception: {at.exception}"
 
-    # 1. Click Quản Lý & Nghiệm Thu trên thanh ngang (luôn mở khóa)
-    nav_btn = next(b for b in at.button if b.key == "top_nav_step_6")
-    assert not nav_btn.disabled
-    nav_btn.click().run()
-    assert not at.exception, f"Nav click exception: {at.exception}"
+    # 1. Trang vào đầu tiên là Hồ sơ Dự án Chung (1 nguồn dữ liệu gốc)
+    assert any(t.key == "home_proj_name_0" for t in at.text_input)
 
-    # 2. Bấm lựa chọn 2 (Sau 6 bước) -> hiện nút quay lại Bước 1
-    btn_linked = next(b for b in at.button if b.key == "p7_gate_btn_linked_0")
-    btn_linked.click().run()
-    assert not at.exception
-    assert any(b.key == "p7_gate_btn_back_step1_0" for b in at.button)
+    # 2. Vào thẳng Nhánh Quản lý Công trình Đơn lẻ (không lặp lại form p7_st_name_0, không có cổng 2 lựa chọn)
+    btn_site = next(b for b in at.button if b.key == "home_enter_site_btn_0")
+    btn_site.click().run()
+    assert not at.exception, f"Standalone branch render exception: {at.exception}"
+    assert not any(t.key == "p7_st_name_0" for t in at.text_input)
+    assert not any(b.key == "top_nav_step_0" for b in at.button)
 
-    # 3. Bấm lựa chọn 1 (Quản lý trực tiếp công trình mới) -> vào thẳng giao diện + thanh 4 tab không TypeError
-    btn_standalone = next(b for b in at.button if b.key == "p7_gate_btn_standalone_0")
-    btn_standalone.click().run()
-    assert not at.exception, f"Standalone render exception: {at.exception}"
-    assert any(t.key == "p7_st_name_0" for t in at.text_input)
-
-    # 4. Tab 1 (Báo giá & Hợp đồng) hiển thị nút lưu Hợp đồng & đồng bộ Báo giá
+    # 3. Tab 1 (Báo giá & Hợp đồng) hiển thị nút lưu Hợp đồng
     assert any(b.key == "p7_ct_save_btn_0" for b in at.button)
 
-    # 5. Chuyển sang Tab 2 (Vật tư – NC & Nhật ký) và mở 1 trang nhật ký ngày mới
+    # 4. Chuyển sang Tab 2 (Vật tư – NC & Nhật ký) và mở 1 trang nhật ký ngày mới
     tab_diary = next(b for b in at.button if b.key == "p7_active_tab_0_btn_1")
     tab_diary.click().run()
     assert not at.exception, f"Tab 2 Diary exception: {at.exception}"
@@ -130,7 +122,7 @@ def test_dot13_e2e_apptest_site_management_gate_and_4_tabs():
     btn_add_day.click().run()
     assert not at.exception, f"Diary add exception: {at.exception}"
 
-    # 6. Lướt qua Tab 3 (Nghiệm thu + nút Lưu), Tab 4 (Phát sinh & TT), Tab 5 (Phân tích & Biểu đồ), Tab 6 (Xuất hồ sơ)
+    # 5. Lướt qua Tab 3 (Nghiệm thu + nút Lưu), Tab 4 (Phát sinh & TT), Tab 5 (Phân tích & Biểu đồ), Tab 6 (Xuất hồ sơ)
     for idx, expected_key in ((2, "p7_acc_save_0_0"), (3, "p7_recalc_pay_0"), (4, None), (5, None)):
         tab_btn = next(b for b in at.button if b.key == f"p7_active_tab_0_btn_{idx}")
         tab_btn.click().run()

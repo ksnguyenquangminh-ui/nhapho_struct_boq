@@ -410,18 +410,32 @@ def _render_entry_mode_gate(info: ProjectInfo, ver: int) -> bool:
 
 
 def render() -> None:
+    from core.project_profile import (
+        WORKSPACE_BRANCH_DESIGN,
+        WORKSPACE_BRANCH_SITE,
+        sync_shared_profile_to_site_management,
+    )
+
     info: ProjectInfo = st.session_state.project_info
     ver: int = int(st.session_state.get("project_version", 0))
     boq_report = st.session_state.get("boq_report")
+    branch = str(st.session_state.get("workspace_branch", WORKSPACE_BRANCH_DESIGN))
 
     inject_workflow_css()
-    st.header("📋 Quản Lý & Nghiệm Thu Công trình (Báo giá • Hợp đồng • Vật tư/NC • Nhật ký • Nghiệm thu • Phân tích)")
+    sm: SiteManagementData = info.site_management
+
+    # Khóa đúng chế độ theo nhánh làm việc trên nền 1 Hồ sơ Dự án Chung (không lặp lại form nhập dự án)
+    if branch == WORKSPACE_BRANCH_SITE:
+        sm.mode = "standalone"
+        sync_shared_profile_to_site_management(info, sync_scale=True)
+        st.header("🏗️ Quản Lý Công Trình Đơn Lẻ")
+    else:
+        sm.mode = "linked"
+        sync_shared_profile_to_site_management(info, sync_scale=False)
+        st.header("7. Quản Lý & Nghiệm Thu Công Trình (Khép kín — Đồng bộ BOQ Bước 5)")
+
     render_input_auto_legend()
 
-    if not _render_entry_mode_gate(info, ver):
-        return
-
-    sm: SiteManagementData = info.site_management
     if sm.mode == "linked":
         boq_report = _ensure_linked_boq_report(info)
 
@@ -430,82 +444,69 @@ def render() -> None:
     summ = summarize_site_management(info, boq_report=eff_boq)
     pf = summ["profile"]
 
-    b_info, b_sw = st.columns([3.0, 1.2], gap="small")
-    with b_info:
+    if sm.mode == "linked" and eff_boq is None and not _is_6_steps_completed():
+        w_c1, w_c2 = st.columns([3.3, 1.2], gap="small")
+        with w_c1:
+            st.warning(
+                "⚠️ **Chưa có dữ liệu BOQ từ Bước 5 để khóa đồng bộ tự động.** "
+                "Bạn vẫn có thể xem trước cấu trúc Bước 7, hoặc quay lại hoàn tất Bước 1 → Bước 5 để tự động đổ khối lượng BT/Thép/Cọc vào Báo giá & Kiểm soát vật tư."
+            )
+        with w_c2:
+            if st.button(
+                "◀ Về Bước 1–5 hoàn tất BOQ",
+                type="primary",
+                width="stretch",
+                key=f"p7_linked_back_step1_{ver}",
+            ):
+                st.session_state["nav_step"] = STEPS[0]
+                request_scroll_to_top()
+                st.rerun()
+    elif sm.mode == "linked":
         _sync_tag = ""
         if eff_boq is not None and getattr(eff_boq, "kpi", None):
             _gl = eff_boq.kpi.get("grouping_label", "")
             _fs = eff_boq.kpi.get("final_sync_signature", "")
             if _gl or _fs:
-                _sync_tag = f"  •  🔗 **Khối lượng đồng bộ BOQ–Bước 6:** {_gl} (`{_fs}`)"
+                _sync_tag = f"  •  🔗 **Khóa đồng bộ BOQ Bước 5–6:** {_gl} (`{_fs}`)"
         st.info(
-            f"📌 **Chế độ đang hoạt động:** {pf['mode_label']}  •  **Công trình:** {pf['project_name']} "
+            f"🔗 **Bước 7 Khép kín:** Dùng chung Hồ sơ Dự án **{pf['project_name']}** "
             f"({pf['num_stories']} tầng, {pf['building_grade']}, {pf['foundation_type']}){_sync_tag}"
         )
-    with b_sw:
-        if sm.mode == "standalone":
-            if st.button(
-                "🔄 Đổi chế độ (2 lựa chọn)",
-                width="stretch",
-                key=f"p7_switch_to_gate_{ver}",
-                help="Quay lại bảng chọn 2 phương thức (Quản lý trực tiếp công trình mới / Quản lý công trình sau 6 bước).",
-            ):
-                sm.mode = ""
-                st.rerun()
-        else:
-            if st.button(
-                "🏗️ Chuyển sang Công trình mới độc lập",
-                width="stretch",
-                key=f"p7_switch_to_standalone_{ver}",
-                help="Tách sang chế độ nhập thông tin công trình riêng độc lập với Bước 1–6.",
-            ):
-                sm.mode = "standalone"
-                st.rerun()
-
-    if sm.mode == "standalone":
-        _render_standalone_project_info_table(info, ver)
     else:
-        with st.expander("📋 Thông tin bổ sung hiện trường (TVGS, Số GPXD, Địa chỉ chi tiết, Nhà thầu — Chế độ đồng bộ 6 bước)", expanded=False):
-            st_l = sm.standalone_info
-            l1, l2, l3 = st.columns(3)
-            with l1:
-                st_l.address = st.text_input(
-                    "Địa chỉ xây dựng chi tiết:",
-                    value=st_l.address or info.location,
-                    key=f"p7_lk_addr_{ver}",
-                    help="Số nhà, đường, phường/xã in trên Sổ nhật ký & Biên bản nghiệm thu.",
+        with st.expander("⚙️ Mục tiêu khối lượng đối chiếu tùy chọn (Dự toán Bê tông / Thép — không bắt buộc)", expanded=False):
+            st_i = sm.standalone_info
+            ec1, ec2, ec3 = st.columns([1.1, 1.1, 1.2])
+            with ec1:
+                st_i.est_concrete_m3 = float(
+                    st.number_input(
+                        "Mốc Bê tông dự toán (m³):",
+                        min_value=0.0,
+                        max_value=5000.0,
+                        value=float(st_i.est_concrete_m3),
+                        step=5.0,
+                        key=f"p7_st_ec_{ver}",
+                        help="Nhập khối lượng bê tông dự toán (nếu có) để cảnh báo khi nhập vượt > 5%.",
+                    )
                 )
-                st_l.permit_number = st.text_input(
-                    "Số Giấy phép xây dựng (GPXD):",
-                    value=st_l.permit_number,
-                    key=f"p7_lk_gpxd_{ver}",
-                    help="Số GPXD đưa vào Hồ sơ nghiệm thu & Phụ lục VIb NĐ 06/2021.",
+            with ec2:
+                st_i.est_rebar_kg = float(
+                    st.number_input(
+                        "Mốc Cốt thép dự toán (kg):",
+                        min_value=0.0,
+                        max_value=500_000.0,
+                        value=float(st_i.est_rebar_kg),
+                        step=500.0,
+                        key=f"p7_st_er_{ver}",
+                        help="Nhập tổng khối lượng cốt thép dự toán (nếu có) để đối chiếu với lượng thép nhập hàng ngày.",
+                    )
                 )
-            with l2:
-                st_l.supervisor_name = st.text_input(
-                    "Tư vấn giám sát (TVGS):",
-                    value=st_l.supervisor_name,
-                    key=f"p7_lk_sup_{ver}",
-                    help="Họ tên/đơn vị Tư vấn giám sát ký trên Nhật ký và Biên bản nghiệm thu.",
-                )
-                st_l.contractor_name = st.text_input(
-                    "Nhà thầu thi công:",
-                    value=st_l.contractor_name,
-                    key=f"p7_lk_ctr_{ver}",
-                    help="Tên nhà thầu thi công in trên Sổ nhật ký & Bộ biên bản nghiệm thu.",
-                )
-            with l3:
-                info.engineer_name = st.text_input(
-                    "Chỉ huy trưởng / Kỹ sư chủ trì:",
-                    value=info.engineer_name or st_l.site_manager_name,
-                    key=f"p7_lk_mgr_{ver}",
-                    help="Đồng bộ trực tiếp với tên kỹ sư trên Bước 1 và khung ký hồ sơ thi công.",
-                )
-                st_l.client_phone = st.text_input(
-                    "SĐT liên hệ Chủ đầu tư:",
-                    value=st_l.client_phone,
-                    key=f"p7_lk_cph_{ver}",
-                    help="Số điện thoại Chủ đầu tư phục vụ liên hệ hiện trường.",
+            with ec3:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                st_i.has_transfer_beam = st.checkbox(
+                    "Có Dầm chuyển / Cột cấy",
+                    value=bool(st_i.has_transfer_beam),
+                    key=f"p7_st_tb_{ver}",
+                    help="Bật để gắn lưu ý kiểm tra cốt treo & dầm chuyển trên biên bản nghiệm thu tầng 1.",
                 )
 
     m1, m2, m3, m4 = st.columns(4)

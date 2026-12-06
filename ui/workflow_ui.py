@@ -27,14 +27,30 @@ from core.workflow_state import (
 
 
 def inject_workflow_css() -> None:
-    """Nhúng CSS đúng 1 lần mỗi lượt render cho nút Đỏ/Xanh và thanh Stepper (Nguyễn Gia Dark)."""
+    """Nhúng CSS đúng 1 lần mỗi lượt render cho nút Đỏ/Xanh và thanh Stepper (tự thích ứng Sáng & Tối)."""
+    from ui.ui_theme_css import is_light_theme
+
+    is_light = is_light_theme()
     _rid = st.session_state.get("_render_run_id")
     if _rid is not None:
-        if st.session_state.get("_wf_css_injected_rid") == _rid:
+        _cache_key = (_rid, is_light)
+        if st.session_state.get("_wf_css_injected_key") == _cache_key:
             return
-        st.session_state["_wf_css_injected_rid"] = _rid
+        st.session_state["_wf_css_injected_key"] = _cache_key
+
+    if is_light:
+        red_lock_bg, red_lock_fg, red_lock_bd = "#FEE2E2", "#991B1B", "#DC2626"
+        done_bg, done_fg, done_bd = "#DCFCE7", "#14532D", "#16A34A"
+        lock_bg, lock_fg, lock_bd = "#E2E8F0", "#475569", "#94A3B8"
+        dirty_bg, dirty_fg, dirty_bd, dirty_box_bd = "#FEF2F2", "#991B1B", "#DC2626", "#FECACA"
+    else:
+        red_lock_bg, red_lock_fg, red_lock_bd = "#7A1C1C", "#FFD6D6", "#E03131"
+        done_bg, done_fg, done_bd = "#163A2B", "#8CE99A", "#2F9E44"
+        lock_bg, lock_fg, lock_bd = "#25262B", "#94A3B8", "#495057"
+        dirty_bg, dirty_fg, dirty_bd, dirty_box_bd = "rgba(201, 42, 42, 0.18)", "#FFE3E3", "#FA5252", "rgba(250, 82, 82, 0.35)"
+
     st.markdown(
-        """
+        f"""
         <style>
         /* Ẩn triệt để khung chứa marker để các nút trong cùng hàng cột thẳng tắp 100% */
         div.element-container:has(.ng-btn-red),
@@ -48,94 +64,132 @@ def inject_workflow_css() -> None:
         div.stElementContainer:has(.ng-btn-green),
         div.stElementContainer:has(.ng-tab-active),
         div.stElementContainer:has(.ng-tab-done),
-        div.stElementContainer:has(.ng-tab-locked) {
+        div.stElementContainer:has(.ng-tab-locked) {{
             display: none !important;
             height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
-        }
+        }}
 
         /* Nút trạng thái ĐỎ (Chưa xác nhận / Cần xác nhận lại) */
         div.element-container:has(.ng-btn-red) + div.element-container button,
-        div.stElementContainer:has(.ng-btn-red) + div.stElementContainer button {
+        div.stElementContainer:has(.ng-btn-red) + div.stElementContainer button {{
             background-color: #C92A2A !important;
             color: #FFFFFF !important;
             border: 1px solid #FF6B6B !important;
             font-weight: 700 !important;
             border-radius: 8px !important;
-        }
+        }}
+        div.element-container:has(.ng-btn-red) + div.element-container button p,
+        div.element-container:has(.ng-btn-red) + div.element-container button span,
+        div.stElementContainer:has(.ng-btn-red) + div.stElementContainer button p,
+        div.stElementContainer:has(.ng-btn-red) + div.stElementContainer button span {{
+            color: #FFFFFF !important;
+        }}
         div.element-container:has(.ng-btn-red) + div.element-container button:hover:not(:disabled),
-        div.stElementContainer:has(.ng-btn-red) + div.stElementContainer button:hover:not(:disabled) {
+        div.stElementContainer:has(.ng-btn-red) + div.stElementContainer button:hover:not(:disabled) {{
             background-color: #E03131 !important;
             border-color: #FFA8A8 !important;
-        }
+        }}
 
         /* Nút trạng thái ĐỎ BỊ KHÓA (Nút Tiếp tục khi chưa xác nhận) */
         div.element-container:has(.ng-btn-red-locked) + div.element-container button,
-        div.stElementContainer:has(.ng-btn-red-locked) + div.stElementContainer button {
-            background-color: #7A1C1C !important;
-            color: #FFD6D6 !important;
-            border: 1px dashed #E03131 !important;
-            opacity: 0.90 !important;
+        div.stElementContainer:has(.ng-btn-red-locked) + div.stElementContainer button {{
+            background-color: {red_lock_bg} !important;
+            color: {red_lock_fg} !important;
+            border: 1px dashed {red_lock_bd} !important;
+            opacity: 0.94 !important;
             font-weight: 600 !important;
             border-radius: 8px !important;
             cursor: not-allowed !important;
-        }
+        }}
+        div.element-container:has(.ng-btn-red-locked) + div.element-container button p,
+        div.element-container:has(.ng-btn-red-locked) + div.element-container button span,
+        div.stElementContainer:has(.ng-btn-red-locked) + div.stElementContainer button p,
+        div.stElementContainer:has(.ng-btn-red-locked) + div.stElementContainer button span {{
+            color: {red_lock_fg} !important;
+        }}
 
         /* Nút trạng thái XANH (Đã xác nhận / Mở khóa đi tiếp) */
         div.element-container:has(.ng-btn-green) + div.element-container button,
-        div.stElementContainer:has(.ng-btn-green) + div.stElementContainer button {
+        div.stElementContainer:has(.ng-btn-green) + div.stElementContainer button {{
             background-color: #1B874B !important;
             color: #FFFFFF !important;
             border: 1px solid #40C057 !important;
             font-weight: 700 !important;
             border-radius: 8px !important;
-        }
+        }}
+        div.element-container:has(.ng-btn-green) + div.element-container button p,
+        div.element-container:has(.ng-btn-green) + div.element-container button span,
+        div.stElementContainer:has(.ng-btn-green) + div.stElementContainer button p,
+        div.stElementContainer:has(.ng-btn-green) + div.stElementContainer button span {{
+            color: #FFFFFF !important;
+        }}
         div.element-container:has(.ng-btn-green) + div.element-container button:hover:not(:disabled),
-        div.stElementContainer:has(.ng-btn-green) + div.stElementContainer button:hover:not(:disabled) {
+        div.stElementContainer:has(.ng-btn-green) + div.stElementContainer button:hover:not(:disabled) {{
             background-color: #23A25B !important;
             border-color: #69DB7C !important;
-        }
+        }}
 
         /* Nút bước/tab đang chọn (Active) */
         div.element-container:has(.ng-tab-active) + div.element-container button,
-        div.stElementContainer:has(.ng-tab-active) + div.stElementContainer button {
+        div.stElementContainer:has(.ng-tab-active) + div.stElementContainer button {{
             background-color: #1C7ED6 !important;
             color: #FFFFFF !important;
             border: 1px solid #74C0FC !important;
             font-weight: 700 !important;
             border-radius: 8px !important;
-        }
+        }}
+        div.element-container:has(.ng-tab-active) + div.element-container button p,
+        div.element-container:has(.ng-tab-active) + div.element-container button span,
+        div.stElementContainer:has(.ng-tab-active) + div.stElementContainer button p,
+        div.stElementContainer:has(.ng-tab-active) + div.stElementContainer button span {{
+            color: #FFFFFF !important;
+        }}
 
         /* Nút bước/tab đã hoàn thành (Done) */
         div.element-container:has(.ng-tab-done) + div.element-container button,
-        div.stElementContainer:has(.ng-tab-done) + div.stElementContainer button {
-            background-color: #163A2B !important;
-            color: #8CE99A !important;
-            border: 1px solid #2F9E44 !important;
+        div.stElementContainer:has(.ng-tab-done) + div.stElementContainer button {{
+            background-color: {done_bg} !important;
+            color: {done_fg} !important;
+            border: 1px solid {done_bd} !important;
             font-weight: 600 !important;
             border-radius: 8px !important;
-        }
+        }}
+        div.element-container:has(.ng-tab-done) + div.element-container button p,
+        div.element-container:has(.ng-tab-done) + div.element-container button span,
+        div.stElementContainer:has(.ng-tab-done) + div.stElementContainer button p,
+        div.stElementContainer:has(.ng-tab-done) + div.stElementContainer button span {{
+            color: {done_fg} !important;
+        }}
 
         /* Nút bước/tab đang bị khóa (Locked) */
         div.element-container:has(.ng-tab-locked) + div.element-container button,
-        div.stElementContainer:has(.ng-tab-locked) + div.stElementContainer button {
-            background-color: #25262B !important;
-            color: #868E96 !important;
-            border: 1px dashed #495057 !important;
+        div.stElementContainer:has(.ng-tab-locked) + div.stElementContainer button {{
+            background-color: {lock_bg} !important;
+            color: {lock_fg} !important;
+            border: 1px dashed {lock_bd} !important;
             border-radius: 8px !important;
-        }
+        }}
+        div.element-container:has(.ng-tab-locked) + div.element-container button p,
+        div.element-container:has(.ng-tab-locked) + div.element-container button span,
+        div.stElementContainer:has(.ng-tab-locked) + div.stElementContainer button p,
+        div.stElementContainer:has(.ng-tab-locked) + div.stElementContainer button span {{
+            color: {lock_fg} !important;
+        }}
 
         /* Banner cảnh báo thay đổi thông số */
-        .ng-dirty-banner {
-            background: rgba(201, 42, 42, 0.16);
-            border-left: 4px solid #FA5252;
+        .ng-dirty-banner {{
+            background: {dirty_bg};
+            border: 1px solid {dirty_box_bd};
+            border-left: 4px solid {dirty_bd};
             padding: 10px 14px;
             border-radius: 6px;
             margin: 10px 0;
-            color: #FFE3E3;
+            color: {dirty_fg};
             font-size: 0.92rem;
-        }
+            font-weight: 500;
+        }}
         </style>
         """,
         unsafe_allow_html=True,

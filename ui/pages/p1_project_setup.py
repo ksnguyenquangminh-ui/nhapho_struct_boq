@@ -332,21 +332,36 @@ def render() -> None:
     active_tab = tab_labels[0] if _wf_p1["active_p1_top_tab"] == "project_info" else tab_labels[1]
     st.session_state["_p1_active_tab_idx"] = 0 if active_tab == tab_labels[0] else 1
 
-    # --- TAB 1: THÔNG TIN DỰ ÁN (HỒ SƠ CHUNG + LƯỚI TRỤC & TẦNG + ĐỊA CHẤT CÔNG TRÌNH) ---
+    # --- TAB 1: THÔNG TIN DỰ ÁN (ĐỒNG BỘ TỪ HỒ SƠ DỰ ÁN CHUNG + LƯỚI TRỤC & TẦNG + ĐỊA CHẤT) ---
     if active_tab == tab_labels[0]:
         render_zone_header(
-            "Thông tin chung hồ sơ Dự án",
-            "input",
+            "Thông tin Hành chính Dự án (Đồng bộ từ Hồ sơ Dự án Chung)",
+            "auto",
+            "Mọi thông tin hành chính được nhập 1 lần tại Hồ sơ Dự án Chung để tránh nhập trùng. Bấm nút bên phải nếu cần cập nhật.",
         )
-        pi1, pi2, pi3, pi4 = st.columns(4, gap="small")
-        with pi1:
-            info.project_name = st.text_input("✍️ Tên công trình", value=info.project_name, key=f"t1_proj_name_{ver}", help="Tên dự án hiển thị trên khung tên bản vẽ AutoCAD (.dxf), bìa thuyết minh Word/PDF và bảng BOQ Excel.")
-        with pi2:
-            info.location = st.text_input("✍️ Địa điểm xây dựng", value=info.location, key=f"t1_proj_loc_{ver}", help="Địa chỉ xây dựng công trình dùng ghi hồ sơ thuyết minh và đối chiếu phân vùng gió theo TCVN 2737:2023.")
-        with pi3:
-            info.client_name = st.text_input("✍️ Chủ đầu tư", value=info.client_name, key=f"t1_proj_client_{ver}", help="Tên chủ đầu tư in trong khung tên bản vẽ và trang bìa thuyết minh thiết kế kết cấu.")
-        with pi4:
-            info.engineer_name = st.text_input("✍️ Kỹ sư thiết kế", value=info.engineer_name, key=f"t1_proj_eng_{ver}", help="Họ tên kỹ sư chủ trì thiết kế kết cấu hiển thị ở khung tên bản vẽ và mục ký duyệt thuyết minh.")
+        _pc1, _pc2 = st.columns([3.8, 1.1], gap="small")
+        with _pc1:
+            _addr_txt = str(getattr(info, "address", "") or info.location)
+            _cli_txt = str(info.client_name or "Chưa nhập")
+            _eng_txt = str(info.engineer_name or "Chưa nhập")
+            _sup_txt = str(getattr(info, "supervisor_name", "") or "CĐT tự giám sát")
+            st.markdown(
+                f'<div class="nhapho-card" style="padding:10px 14px;margin-bottom:6px;font-size:0.86rem;">'
+                f'<b>Công trình:</b> {info.project_name} &nbsp;•&nbsp; <b>Loại hình:</b> {getattr(info, "project_type", "Xây mới nhà phố")}<br/>'
+                f'<b>Địa điểm:</b> {_addr_txt} &nbsp;•&nbsp; <b>Chủ đầu tư:</b> {_cli_txt} &nbsp;•&nbsp; '
+                f'<b>Kỹ sư chủ trì:</b> {_eng_txt} &nbsp;•&nbsp; <b>TVGS:</b> {_sup_txt}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        with _pc2:
+            if st.button(
+                "✏️ Sửa Hồ sơ Chung",
+                key=f"p1_edit_shared_profile_{ver}",
+                width="stretch",
+                help="Mở lại trang Hồ sơ Dự án Chung để chỉnh sửa tên công trình, địa điểm, CĐT, các đơn vị tham gia.",
+            ):
+                st.session_state["workspace_branch"] = "home"
+                st.rerun()
 
         _render_project_standards_block(info)
 

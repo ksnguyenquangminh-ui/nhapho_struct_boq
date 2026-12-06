@@ -43,6 +43,15 @@ from ui.components.viewport_scroll import (  # noqa: F401
     render_scroll_top_anchor,
     request_scroll_to_top,
 )
+from core.project_profile import (
+    SITE_STANDALONE_TABS,
+    WORKSPACE_BRANCH_DESIGN,
+    WORKSPACE_BRANCH_HOME,
+    WORKSPACE_BRANCH_SITE,
+    get_effective_display_area_m2,
+    hydrate_shared_profile_from_legacy,
+    sync_shared_profile_to_site_management,
+)
 from ui.components.workflow_status import (  # noqa: F401
     STEPS,
     _compute_sigs_light,
@@ -57,7 +66,7 @@ STEP_SHORT_LABELS = [
     "4. Cốt thép",
     "5. BOQ",
     "6. Xuất HS",
-    "Quản Lý & NT",
+    "7. Quản Lý & NT",
 ]
 
 STEP_GUIDES: Dict[str, Dict[str, str]] = {
@@ -340,15 +349,103 @@ def inject_click_to_activate_charts() -> None:
     st.iframe(html_code, height=1, width=1)
 
 
+def _set_workspace_branch(target_branch: str) -> None:
+    """Callback chuyển đổi an toàn giữa Hồ sơ Dự án Chung và 2 nhánh làm việc."""
+    info: ProjectInfo = st.session_state.project_info
+    sync_shared_profile_to_site_management(info, sync_scale=True)
+    if target_branch == WORKSPACE_BRANCH_DESIGN:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
+        info.site_management.mode = "linked"
+        if st.session_state.get("nav_step") not in STEPS:
+            st.session_state["nav_step"] = STEPS[0]
+    elif target_branch == WORKSPACE_BRANCH_SITE:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
+        info.site_management.mode = "standalone"
+        st.session_state["nav_step"] = STEPS[6]
+    else:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
+    request_scroll_to_top()
+
+
+def _set_site_standalone_tab(tab_label: str) -> None:
+    """Callback nhảy thẳng tới 1 phân mục trong nhánh Quản lý Công trình Đơn lẻ từ Sidebar."""
+    ver = int(st.session_state.get("project_version", 0))
+    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
+    st.session_state.project_info.site_management.mode = "standalone"
+    st.session_state["nav_step"] = STEPS[6]
+    st.session_state[f"p7_active_tab_{ver}"] = tab_label
+    request_scroll_to_top()
+
+
 def _set_nav_step(target_step: str) -> None:
     """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar & workflow."""
     if target_step in STEPS:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
         st.session_state["nav_step"] = target_step
+        if target_step == STEPS[6]:
+            st.session_state.project_info.site_management.mode = "linked"
         try:
             get_workflow_state()["active_step"] = f"step{STEPS.index(target_step) + 1}"
         except Exception as exc:
             logger.debug("Không thể đồng bộ active_step (%s) vào workflow_state: %s", target_step, exc)
         request_scroll_to_top()
+
+
+def render_project_context_bar() -> None:
+    """Thanh ngữ cảnh dự án ghim gọn đầu trang khi đang làm việc trong 1 trong 2 nhánh."""
+    branch = str(st.session_state.get("workspace_branch", WORKSPACE_BRANCH_HOME))
+    if branch == WORKSPACE_BRANCH_HOME:
+        return
+
+    info: ProjectInfo = st.session_state.project_info
+    eff_grade = resolve_effective_building_grade(info)
+    eff_area = get_effective_display_area_m2(info, branch=branch)
+    ptype = str(getattr(info, "project_type", "Xây mới nhà phố") or "Xây mới nhà phố")
+    branch_badge = (
+        "📐 Thiết kế Khép kín (7 Bước)"
+        if branch == WORKSPACE_BRANCH_DESIGN
+        else "🏗️ Quản lý Công trình Đơn lẻ"
+    )
+    switch_lbl = (
+        "🏗️ Sang QL Đơn lẻ"
+        if branch == WORKSPACE_BRANCH_DESIGN
+        else "📐 Sang TK 7 Bước"
+    )
+    switch_target = (
+        WORKSPACE_BRANCH_SITE
+        if branch == WORKSPACE_BRANCH_DESIGN
+        else WORKSPACE_BRANCH_DESIGN
+    )
+
+    c_info, c_home, c_sw = st.columns([3.8, 0.95, 1.15], gap="small")
+    with c_info:
+        st.markdown(
+            f'<div class="nhapho-ctx-bar">'
+            f'<div><b>{branch_badge}</b> &nbsp;•&nbsp; '
+            f'<b>{info.project_name}</b> ({info.location}) &nbsp;•&nbsp; '
+            f'{ptype} &nbsp;•&nbsp; {info.num_stories} tầng ({eff_grade}) &nbsp;•&nbsp; '
+            f'<span style="font-variant-numeric:tabular-nums;">{eff_area:,.1f} m²</span></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with c_home:
+        st.button(
+            "🏠 Hồ sơ Dự án",
+            key="ctx_btn_home",
+            width="stretch",
+            help="Quay về trang Hồ sơ Dự án Chung để chỉnh sửa thông tin hành chính / quy mô.",
+            on_click=_set_workspace_branch,
+            args=(WORKSPACE_BRANCH_HOME,),
+        )
+    with c_sw:
+        st.button(
+            switch_lbl,
+            key="ctx_btn_switch_branch",
+            width="stretch",
+            help="Chuyển nhanh sang nhánh làm việc còn lại trên cùng dữ liệu Hồ sơ Dự án Chung.",
+            on_click=_set_workspace_branch,
+            args=(switch_target,),
+        )
 
 
 def _open_p1_subtab(tab_idx: int) -> None:
@@ -372,7 +469,18 @@ def _responsive_box(key: str):
 
 
 def render_step_nav_top(selected_step: str) -> None:
-    """Thanh tiến trình 6 bước có trạng thái đồng bộ + Hộp bắt đầu nhanh (Bước 1) + Chỉ dẫn quy trình."""
+    """Thanh ngữ cảnh dự án + Thanh tiến trình 7 bước (chỉ hiển thị trong nhánh Thiết kế Khép kín)."""
+    branch = str(st.session_state.get("workspace_branch", WORKSPACE_BRANCH_HOME))
+    if branch == WORKSPACE_BRANCH_HOME:
+        return
+
+    render_project_context_bar()
+    if branch != WORKSPACE_BRANCH_DESIGN:
+        flash_msg = st.session_state.pop("_workflow_flash_msg", None)
+        if flash_msg:
+            st.success(flash_msg)
+        return
+
     visited = set(st.session_state.get("_visited_steps") or ())
     visited.add(selected_step)
     st.session_state["_visited_steps"] = visited
@@ -474,41 +582,101 @@ def render_step_nav_bottom(selected_step: str) -> None:
 def render_sidebar() -> str:
     info: ProjectInfo = st.session_state.project_info
 
+    if st.session_state.get("workspace_branch") not in (
+        WORKSPACE_BRANCH_HOME,
+        WORKSPACE_BRANCH_DESIGN,
+        WORKSPACE_BRANCH_SITE,
+    ):
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
+    branch = str(st.session_state["workspace_branch"])
+
     if st.session_state.get("nav_step") not in STEPS:
         st.session_state["nav_step"] = STEPS[0]
 
     statuses = get_workflow_step_statuses(st.session_state)
 
     unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
-    unlocked_map[STEPS[6]] = True  # Quản Lý & Nghiệm Thu luôn mở khóa
+    unlocked_map[STEPS[6]] = True  # Bước 7 luôn mở khóa để rà soát / đối chiếu đồng bộ
     # Bảo vệ: nếu bước hiện tại vừa bị khóa lại do sửa thông số ở bước trước -> đưa về Bước 1
-    if not unlocked_map.get(str(st.session_state["nav_step"]), False):
+    if branch == WORKSPACE_BRANCH_DESIGN and not unlocked_map.get(str(st.session_state["nav_step"]), False):
         st.session_state["nav_step"] = STEPS[0]
 
     with st.sidebar:
         st.markdown('<div class="nhapho-sb-sep"></div>', unsafe_allow_html=True)
-        st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình Thiết kế & Quản lý</div>', unsafe_allow_html=True)
-        selected_step = str(st.session_state["nav_step"])
-        for sb_idx, step_full in enumerate(STEPS):
-            st_item = statuses[step_full]
-            is_cur = step_full == selected_step
-            is_unlocked = unlocked_map.get(step_full, sb_idx == 0)
-            if not is_unlocked:
-                sb_icon = "🔒"
-                sb_help = "Bị khóa — hãy hoàn tất & xác nhận bước trước đó."
-            else:
-                sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
-                sb_help = st_item["detail"]
+        st.markdown('<div class="nhapho-sb-sec">🧭 Không gian làm việc</div>', unsafe_allow_html=True)
+        st.button(
+            "🏠 Hồ sơ Dự án Chung",
+            key="sb_nav_home",
+            type="primary" if branch == WORKSPACE_BRANCH_HOME else "secondary",
+            width="stretch",
+            help="Trang nhập 1 lần thông tin hành chính, các bên & quy mô chung cho toàn dự án.",
+            on_click=_set_workspace_branch,
+            args=(WORKSPACE_BRANCH_HOME,),
+        )
+        b_col1, b_col2 = st.columns(2, gap="small")
+        with b_col1:
             st.button(
-                f"{sb_icon} {step_full}",
-                key=f"sb_nav_step_{sb_idx}",
-                type="primary" if is_cur else "secondary",
-                disabled=not is_unlocked,
+                "📐 TK 7 Bước",
+                key="sb_branch_design",
+                type="primary" if branch == WORKSPACE_BRANCH_DESIGN else "secondary",
                 width="stretch",
-                help=sb_help,
-                on_click=_set_nav_step,
-                args=(step_full,),
+                help="Nhánh Thiết kế Kết cấu – BOQ – Hồ sơ – Quản lý & Nghiệm thu khép kín (7 bước).",
+                on_click=_set_workspace_branch,
+                args=(WORKSPACE_BRANCH_DESIGN,),
             )
+        with b_col2:
+            st.button(
+                "🏗️ QL Đơn lẻ",
+                key="sb_branch_site",
+                type="primary" if branch == WORKSPACE_BRANCH_SITE else "secondary",
+                width="stretch",
+                help="Nhánh Quản lý Công trình Đơn lẻ (Báo giá G8/m², Nhật ký, Nghiệm thu, Hợp đồng, Phân tích).",
+                on_click=_set_workspace_branch,
+                args=(WORKSPACE_BRANCH_SITE,),
+            )
+
+        selected_step = str(st.session_state["nav_step"])
+        if branch == WORKSPACE_BRANCH_DESIGN:
+            st.markdown('<div class="nhapho-sb-sec">📐 Thiết kế Khép kín (7 Bước)</div>', unsafe_allow_html=True)
+            for sb_idx, step_full in enumerate(STEPS):
+                st_item = statuses[step_full]
+                is_cur = step_full == selected_step
+                is_unlocked = unlocked_map.get(step_full, sb_idx == 0)
+                if not is_unlocked:
+                    sb_icon = "🔒"
+                    sb_help = "Bị khóa — hãy hoàn tất & xác nhận bước trước đó."
+                else:
+                    sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
+                    sb_help = st_item["detail"]
+                disp_lbl = "7. Quản Lý & Nghiệm Thu" if sb_idx == 6 else step_full
+                st.button(
+                    f"{sb_icon} {disp_lbl}",
+                    key=f"sb_nav_step_{sb_idx}",
+                    type="primary" if is_cur else "secondary",
+                    disabled=not is_unlocked,
+                    width="stretch",
+                    help=sb_help,
+                    on_click=_set_nav_step,
+                    args=(step_full,),
+                )
+        elif branch == WORKSPACE_BRANCH_SITE:
+            st.markdown('<div class="nhapho-sb-sec">🏗️ Quản lý Công trình Đơn lẻ</div>', unsafe_allow_html=True)
+            ver_sb = int(st.session_state.get("project_version", 0))
+            cur_p7_tab = str(st.session_state.get(f"p7_active_tab_{ver_sb}", SITE_STANDALONE_TABS[0]))
+            if cur_p7_tab not in SITE_STANDALONE_TABS:
+                cur_p7_tab = SITE_STANDALONE_TABS[0]
+            for t_idx, t_lbl in enumerate(SITE_STANDALONE_TABS):
+                st.button(
+                    t_lbl,
+                    key=f"sb_site_tab_{t_idx}",
+                    type="primary" if t_lbl == cur_p7_tab else "secondary",
+                    width="stretch",
+                    help=f"Mở nhanh mục {t_lbl} trong nhánh Quản lý Công trình Đơn lẻ.",
+                    on_click=_set_site_standalone_tab,
+                    args=(t_lbl,),
+                )
+        else:
+            st.caption("Nhập Hồ sơ Dự án Chung rồi chọn **📐 TK 7 Bước** hoặc **🏗️ QL Đơn lẻ** để bắt đầu.")
 
         st.markdown('<div class="nhapho-sb-sep-lg"></div>', unsafe_allow_html=True)
         st.markdown('<div class="nhapho-sb-sec">💾 Quản lý Dự án</div>', unsafe_allow_html=True)
@@ -566,12 +734,22 @@ def render_sidebar() -> str:
             from utils.perf_cache import evict_heavy_export_caches
 
             evict_heavy_export_caches(st.session_state, clear_all_project_caches=True)
+            hydrate_shared_profile_from_legacy(loaded_info)
             st.session_state.project_info = loaded_info
             st.session_state.geometry = geom
             st.session_state.results = res
             st.session_state.project_version = int(st.session_state.get("project_version", 0)) + 1
             st.session_state.pop("_visited_steps", None)
-            unlock_all_nodes_for_loaded_project(has_results=bool(getattr(res, "beam_results", None)))
+            _has_res = bool(getattr(res, "beam_results", None))
+            unlock_all_nodes_for_loaded_project(has_results=_has_res)
+            if label == "Dự án mới mặc định":
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
+                st.session_state["nav_step"] = STEPS[0]
+            elif getattr(getattr(loaded_info, "site_management", None), "mode", "") == "standalone" and not _has_res:
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
+                st.session_state["nav_step"] = STEPS[6]
+            elif _has_res:
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
             st.session_state.pop("_workflow_flash_msg", None)
             if file_path:
                 st.session_state["_sb_current_file_path"] = str(file_path)
@@ -800,6 +978,7 @@ def render_sidebar() -> str:
             ):
                 with st.spinner("Đang chạy bộ giải thật trọn quy trình 6 bước (2D + 3D + Thiết kế + BOQ/BBS + QA/QC)..."):
                     _sum = run_auto_test_6_steps(st.session_state, scenario_key=_sel_at)
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
                 st.session_state["nav_step"] = STEPS[5]
                 st.session_state["_visited_steps"] = list(STEPS)
                 st.session_state["_workflow_flash_msg"] = (
@@ -825,6 +1004,7 @@ def render_sidebar() -> str:
                 help="Xóa sạch kết quả Test và khôi phục ứng dụng về trạng thái ban đầu ở Bước 1 để tự nhập liệu.",
             ):
                 reset_auto_test_to_initial(st.session_state, STEPS[0])
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
                 request_scroll_to_top()
                 st.rerun()
 

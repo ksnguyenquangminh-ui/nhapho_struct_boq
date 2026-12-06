@@ -22,18 +22,24 @@ def _fmt_tr(v: float) -> str:
 
 
 def _apply_dark_chart_style(fig: go.Figure, title: str, y_title: str = "") -> go.Figure:
+    from ui.ui_theme_css import is_light_theme
+
+    is_light = is_light_theme()
+    plot_bg = "rgba(241,245,249,0.78)" if is_light else "rgba(15,23,42,0.35)"
+    font_col = "#0F172A" if is_light else "#E2E8F0"
+    grid_col = "rgba(15,23,42,0.12)" if is_light else "rgba(148,163,184,0.20)"
     fig.update_layout(
-        title=dict(text=title, font=dict(size=14)),
+        title=dict(text=title, font=dict(size=14, color=font_col)),
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(15,23,42,0.35)",
-        font=dict(color="#E2E8F0", size=12),
+        plot_bgcolor=plot_bg,
+        font=dict(color=font_col, size=12),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
         margin=dict(l=45, r=20, t=55, b=40),
         yaxis_title=y_title,
         hovermode="x unified",
     )
-    fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(gridcolor="rgba(148,163,184,0.20)")
+    fig.update_xaxes(showgrid=False, tickfont=dict(color=font_col), title_font=dict(color=font_col))
+    fig.update_yaxes(gridcolor=grid_col, tickfont=dict(color=font_col), title_font=dict(color=font_col))
     return fig
 
 

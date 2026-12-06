@@ -76,7 +76,7 @@ def build_interactive_3d_html(
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     border-bottom: 1px solid __BORDER__; padding-bottom: 6px; margin-bottom: 6px;
   }
-  .hud-ttl { font-size: 13px; font-weight: 700; color: #FB7185; }
+  .hud-ttl { font-size: 13px; font-weight: 700; color: __HUD_TTL__; }
   .hud-close {
     background: transparent; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
     padding: 1px 7px; font-size: 12px; cursor: pointer;
@@ -108,7 +108,7 @@ def build_interactive_3d_html(
     padding: 7px 12px; background: __CARD_BG__; border-bottom: 1px solid __BORDER__; font-size: 12.8px;
   }
   .badge { font-weight: 600; color: __ACCENT__; flex: 1 1 280px; }
-  .badge.active { color: #FB7185; }
+  .badge.active { color: __HUD_TTL__; }
   .ctrl { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; justify-content: flex-end; }
   select {
     background: __BG__; color: __FG__; border: 1px solid __BORDER__; border-radius: 6px;
@@ -123,8 +123,8 @@ def build_interactive_3d_html(
   #stageCanvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
   #stageCanvas:active { cursor: grabbing; }
   .hint-pill {
-    position: absolute; left: 10px; bottom: 8px; font-size: 11.5px; color: __MUTED__;
-    background: rgba(11,17,32,0.68); padding: 3px 8px; border-radius: 6px; pointer-events: none;
+    position: absolute; left: 10px; bottom: 8px; font-size: 11.5px; color: __HINT_FG__;
+    background: __HINT_BG__; border: 1px solid __BORDER__; padding: 3px 8px; border-radius: 6px; pointer-events: none;
   }
   .info-panel {
     padding: 11px 14px; background: __CARD_BG__; border-top: 1px solid __BORDER__;
@@ -156,9 +156,9 @@ def build_interactive_3d_html(
   .status-legend { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: __MUTED__; }
   .st-pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
   .st-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11.8px; }
-  .st-PASS { background: rgba(22,163,74,0.22); color: #4ADE80; border: 1px solid #16A34A; }
-  .st-WARN { background: rgba(245,158,11,0.22); color: #FBBF24; border: 1px solid #F59E0B; }
-  .st-FAIL { background: rgba(239,68,68,0.25); color: #F87171; border: 1px solid #EF4444; }
+  .st-PASS { background: __ST_PASS_BG__; color: __ST_PASS_FG__; border: 1px solid #16A34A; }
+  .st-WARN { background: __ST_WARN_BG__; color: __ST_WARN_FG__; border: 1px solid #D97706; }
+  .st-FAIL { background: __ST_FAIL_BG__; color: __ST_FAIL_FG__; border: 1px solid #DC2626; }
   .st-NONE { background: rgba(100,116,139,0.20); color: __MUTED__; border: 1px solid __BORDER__; }
 </style>
 </head>
@@ -1006,10 +1006,28 @@ def build_interactive_3d_html(
         wrap_cls_parts.append("floating-info")
     wrap_cls = " ".join(wrap_cls_parts)
     hud_bg = "rgba(15, 23, 42, 0.93)" if dark_bg else "rgba(255, 255, 255, 0.95)"
+    hud_ttl = "#FB7185" if dark_bg else "#BE123C"
+    hint_bg = "rgba(11, 17, 32, 0.72)" if dark_bg else "rgba(255, 255, 255, 0.92)"
+    hint_fg = "#CBD5E1" if dark_bg else "#1E293B"
+    st_pass_bg = "rgba(22,163,74,0.22)" if dark_bg else "#DCFCE7"
+    st_pass_fg = "#4ADE80" if dark_bg else "#166534"
+    st_warn_bg = "rgba(245,158,11,0.22)" if dark_bg else "#FEF3C7"
+    st_warn_fg = "#FBBF24" if dark_bg else "#92400E"
+    st_fail_bg = "rgba(239,68,68,0.25)" if dark_bg else "#FEE2E2"
+    st_fail_fg = "#F87171" if dark_bg else "#991B1B"
 
     return (
         tpl.replace("__BG__", bg)
-        .replace("__HUD_BG__", hud_bg)
+                .replace("__HUD_BG__", hud_bg)
+        .replace("__HUD_TTL__", hud_ttl)
+        .replace("__HINT_BG__", hint_bg)
+        .replace("__HINT_FG__", hint_fg)
+        .replace("__ST_PASS_BG__", st_pass_bg)
+        .replace("__ST_PASS_FG__", st_pass_fg)
+        .replace("__ST_WARN_BG__", st_warn_bg)
+        .replace("__ST_WARN_FG__", st_warn_fg)
+        .replace("__ST_FAIL_BG__", st_fail_bg)
+        .replace("__ST_FAIL_FG__", st_fail_fg)
         .replace("__FLOATING_INFO__", "true" if floating_info else "false")
         .replace("__ALLOW_XRAY__", "true" if show_xray else "false")
         .replace("__CARD_BG__", card_bg)

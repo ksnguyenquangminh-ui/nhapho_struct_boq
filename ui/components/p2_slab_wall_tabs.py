@@ -108,9 +108,9 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     st.markdown(f"**Chi tiết các lớp cấu tạo — `{sel_preset}`**")
                 with hc2:
                     st.markdown(
-                        f"<div style='text-align:right;font-weight:600;padding-top:2px;'>"
+                        f"<div style='text-align:right;font-weight:600;padding-top:2px;font-variant-numeric:tabular-nums;'>"
                         f"Tổng: {sum(x.gk_kN_m2 for x in cur_layers):.2f} tc / "
-                        f"<span style='color:#38BDF8'>{sum(x.gd_kN_m2 for x in cur_layers):.2f} kN/m² tt</span></div>",
+                        f"<span style='color:var(--nhapho-info-text, #0369a1);font-weight:700;'>{sum(x.gd_kN_m2 for x in cur_layers):.2f} kN/m² tt</span></div>",
                         unsafe_allow_html=True,
                     )
 

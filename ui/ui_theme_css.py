@@ -23,12 +23,14 @@ THEME_PRESETS: Dict[str, Dict[str, str]] = {
         "label": "🌙 Tối kỹ thuật (Dark)",
         "mode": "dark",
         "app_bg": "#0e1117",
-        "sidebar_bg": "#161b22",
-        "surface_bg": "#1c2128",
-        "input_bg": "#22272e",
+        "sidebar_bg": "#141921",
+        "surface_bg": "#1b212b",
+        "surface_elev": "#222a36",
+        "input_bg": "#121720",
         "text_main": "#f1f5f9",
-        "text_muted": "#cbd5e1",
-        "border": "#30363d",
+        "text_muted": "#b8c4d4",
+        "border": "#2f3745",
+        "border_strong": "#475569",
         "accent": "#2ea043",
         "accent_soft": "#122b1d",
         "legend_bg": "#161b22",
@@ -46,10 +48,12 @@ THEME_PRESETS: Dict[str, Dict[str, str]] = {
         "app_bg": "#0b1324",
         "sidebar_bg": "#101b33",
         "surface_bg": "#152340",
-        "input_bg": "#1b2c4d",
+        "surface_elev": "#1c2e52",
+        "input_bg": "#0f192f",
         "text_main": "#e6f1ff",
         "text_muted": "#9fb8d9",
         "border": "#263d66",
+        "border_strong": "#3b5b92",
         "accent": "#38bdf8",
         "accent_soft": "#102a43",
         "legend_bg": "#101b33",
@@ -67,10 +71,12 @@ THEME_PRESETS: Dict[str, Dict[str, str]] = {
         "app_bg": "#0b1510",
         "sidebar_bg": "#102018",
         "surface_bg": "#152a1f",
-        "input_bg": "#1a3326",
+        "surface_elev": "#1b3628",
+        "input_bg": "#0e1c15",
         "text_main": "#ecfdf5",
         "text_muted": "#a7c4b5",
         "border": "#264d39",
+        "border_strong": "#3a7054",
         "accent": "#16a34a",
         "accent_soft": "#123524",
         "legend_bg": "#102018",
@@ -88,10 +94,12 @@ THEME_PRESETS: Dict[str, Dict[str, str]] = {
         "app_bg": "#141210",
         "sidebar_bg": "#1d1a16",
         "surface_bg": "#25211c",
-        "input_bg": "#2d2822",
+        "surface_elev": "#302b24",
+        "input_bg": "#1a1714",
         "text_main": "#f7f3ed",
         "text_muted": "#c9bfb2",
         "border": "#3f3830",
+        "border_strong": "#5e5346",
         "accent": "#d97706",
         "accent_soft": "#332411",
         "legend_bg": "#1d1a16",
@@ -103,92 +111,115 @@ THEME_PRESETS: Dict[str, Dict[str, str]] = {
         "zone_mix_bg": "#1e2e20",
         "zone_mix_txt": "#dcfce7",
     },
-    # --- NHÓM GIAO DIỆN SÁNG (4 PHƯƠNG ÁN) ---
+    # --- NHÓM GIAO DIỆN SÁNG (4 PHƯƠNG ÁN - PHÂN TẦNG ĐỘ SÂU RÕ RỆT) ---
     "light": {
         "label": "☀️ Sáng tiêu chuẩn (Light)",
         "mode": "light",
-        "app_bg": "#f8fafc",
-        "sidebar_bg": "#ffffff",
+        "app_bg": "#eef2f6",
+        "sidebar_bg": "#f8fafc",
         "surface_bg": "#ffffff",
+        "surface_elev": "#e3eaf2",
         "input_bg": "#ffffff",
         "text_main": "#0f172a",
         "text_muted": "#475569",
         "border": "#cbd5e1",
+        "border_strong": "#94a3b8",
         "accent": "#2563eb",
-        "accent_soft": "#eff6ff",
+        "accent_soft": "#dbeafe",
         "legend_bg": "#ffffff",
         "legend_text": "#0f172a",
-        "zone_in_bg": "#eff6ff",
+        "zone_in_bg": "#e0edff",
         "zone_in_txt": "#1e3a8a",
-        "zone_auto_bg": "#f1f5f9",
+        "zone_auto_bg": "#e8eef5",
         "zone_auto_txt": "#1e293b",
-        "zone_mix_bg": "#f0fdf4",
+        "zone_mix_bg": "#dcfce7",
         "zone_mix_txt": "#14532d",
     },
     "nguyengia": {
         "label": "🌿 Xanh Nguyễn Gia (Thương hiệu)",
         "mode": "light",
-        "app_bg": "#f4f8f5",
-        "sidebar_bg": "#ffffff",
+        "app_bg": "#e9f1ec",
+        "sidebar_bg": "#f4faf6",
         "surface_bg": "#ffffff",
+        "surface_elev": "#dcebe1",
         "input_bg": "#ffffff",
         "text_main": "#0f2419",
-        "text_muted": "#3f5b4c",
-        "border": "#b7d4c2",
+        "text_muted": "#365243",
+        "border": "#b5d2c0",
+        "border_strong": "#7ea88f",
         "accent": "#0d5c2f",
-        "accent_soft": "#e6f4ec",
+        "accent_soft": "#d7efe0",
         "legend_bg": "#ffffff",
         "legend_text": "#0f2419",
-        "zone_in_bg": "#e8f3ff",
+        "zone_in_bg": "#dfeeff",
         "zone_in_txt": "#1e3a8a",
-        "zone_auto_bg": "#edf3ef",
-        "zone_auto_txt": "#1f3d2d",
-        "zone_mix_bg": "#e6f4ec",
+        "zone_auto_bg": "#e4ede7",
+        "zone_auto_txt": "#1b3829",
+        "zone_mix_bg": "#d8f0e1",
         "zone_mix_txt": "#0d5c2f",
     },
     "warm_paper": {
         "label": "📜 Giấy kỹ thuật ấm (Sepia)",
         "mode": "light",
-        "app_bg": "#f7f3ea",
-        "sidebar_bg": "#fcfaf5",
+        "app_bg": "#eee8db",
+        "sidebar_bg": "#f8f4ec",
         "surface_bg": "#fffdf9",
+        "surface_elev": "#e5dccb",
         "input_bg": "#ffffff",
         "text_main": "#29221a",
-        "text_muted": "#615445",
-        "border": "#d8cdbc",
+        "text_muted": "#5c4f40",
+        "border": "#d2c3ad",
+        "border_strong": "#ae9a7f",
         "accent": "#b45309",
-        "accent_soft": "#fef3c7",
+        "accent_soft": "#fde68a",
         "legend_bg": "#fffdf9",
         "legend_text": "#29221a",
-        "zone_in_bg": "#edf4ff",
+        "zone_in_bg": "#e2eeff",
         "zone_in_txt": "#1e3a8a",
-        "zone_auto_bg": "#f1ece1",
-        "zone_auto_txt": "#3f3529",
-        "zone_mix_bg": "#edf7ee",
+        "zone_auto_bg": "#e9e1d2",
+        "zone_auto_txt": "#3b3125",
+        "zone_mix_bg": "#dff3e2",
         "zone_mix_txt": "#14532d",
     },
     "architect_teal": {
         "label": "🏗️ Xanh Kiến trúc (Teal)",
         "mode": "light",
-        "app_bg": "#f2f8f9",
-        "sidebar_bg": "#ffffff",
+        "app_bg": "#e7f1f3",
+        "sidebar_bg": "#f3f9fa",
         "surface_bg": "#ffffff",
+        "surface_elev": "#d8e9ed",
         "input_bg": "#ffffff",
         "text_main": "#0d262b",
-        "text_muted": "#42636b",
-        "border": "#b6d4da",
+        "text_muted": "#3a5a62",
+        "border": "#b1cfd6",
+        "border_strong": "#77a3ae",
         "accent": "#0f766e",
-        "accent_soft": "#e6f7f5",
+        "accent_soft": "#d5f1ee",
         "legend_bg": "#ffffff",
         "legend_text": "#0d262b",
-        "zone_in_bg": "#e8f3ff",
+        "zone_in_bg": "#dfeeff",
         "zone_in_txt": "#1e3a8a",
-        "zone_auto_bg": "#eaf2f4",
-        "zone_auto_txt": "#1d3d44",
-        "zone_mix_bg": "#e6f7f5",
+        "zone_auto_bg": "#e1ecef",
+        "zone_auto_txt": "#19383f",
+        "zone_mix_bg": "#d7f2ee",
         "zone_mix_txt": "#115e59",
     },
 }
+
+
+def get_active_theme_palette(theme_key: str | None = None) -> Dict[str, str]:
+    """Trả về bản sao bảng màu đang kích hoạt (an toàn cả ngoài phiên Streamlit)."""
+    if theme_key is None:
+        try:
+            theme_key = str(st.session_state.get("ui_theme_mode", DEFAULT_THEME_KEY))
+        except Exception:
+            theme_key = DEFAULT_THEME_KEY
+    return dict(THEME_PRESETS.get(theme_key, THEME_PRESETS[DEFAULT_THEME_KEY]))
+
+
+def is_light_theme(theme_key: str | None = None) -> bool:
+    """Trả về True nếu bảng màu hiện tại thuộc nhóm Sáng (Light Mode)."""
+    return get_active_theme_palette(theme_key).get("mode") == "light"
 FONT_SCALE_PRESETS: Dict[str, str] = {
     "Nhỏ gọn (14px)": "14px",
     "Tiêu chuẩn (15px)": "15px",
@@ -353,7 +384,7 @@ def build_brand_card_html(logo_uri: str) -> str:
         "</div>"
         "</div>"
         f'<div class="nhapho-brand-free">{APP_FREE_NOTICE} • '
-        f'<span class="nhapho-brand-ver" style="color:#14532d !important;">Phiên bản: {APP_VERSION}</span>'
+        f'<span class="nhapho-brand-ver">Phiên bản: {APP_VERSION}</span>'
         "</div>"
         "</div>"
     )
@@ -377,14 +408,41 @@ def _build_theme_css_base(
     pad_top = "1.1rem" if compact else "2.0rem"
     pad_side = "1.4rem" if compact else "2.4rem"
     is_light = t.get("mode") == "light"
+    surface_elev = t.get("surface_elev", t["surface_bg"])
+    border_strong = t.get("border_strong", t["border"])
     role_color = "#dc2626" if is_light else "#f87171"
-    alert_bg = "#f1f5f9" if is_light else t["surface_bg"]
+    alert_bg = t["surface_bg"] if is_light else t["surface_bg"]
+    info_text = "#0369a1" if is_light else "#38bdf8"
+    danger_bg = "#fef2f2" if is_light else "rgba(201,42,42,0.18)"
+    danger_txt = "#991b1b" if is_light else "#fecaca"
+    success_bg = "#f0fdf4" if is_light else "rgba(22,163,74,0.18)"
+    success_txt = "#166534" if is_light else "#bbf7d0"
+    warn_bg = "#fffbeb" if is_light else "rgba(217,119,6,0.18)"
+    warn_txt = "#92400e" if is_light else "#fde68a"
+    card_shadow = "0 1px 3px rgba(15,23,42,0.07),0 1px 2px rgba(15,23,42,0.04)" if is_light else "0 1px 4px rgba(0,0,0,0.28)"
+    subtab_shadow = "0 1px 2px rgba(15,23,42,0.10)" if is_light else "0 1px 3px rgba(0,0,0,0.35)"
+    input_border = border_strong if is_light else t["border"]
+    link_color = t["accent"] if is_light else "#38bdf8"
 
     mode_overrides = (
-        f":root{{--primary-color:{t['accent']};--background-color:{t['app_bg']};"
-        f"--secondary-background-color:{t['surface_bg']};--text-color:{t['text_main']};}}"
+        f":root{{"
+        f"--primary-color:{t['accent']};--background-color:{t['app_bg']};"
+        f"--secondary-background-color:{t['surface_bg']};--text-color:{t['text_main']};"
+        f"--nhapho-bg:{t['app_bg']};--nhapho-sidebar:{t['sidebar_bg']};"
+        f"--nhapho-surface:{t['surface_bg']};--nhapho-surface-elev:{surface_elev};"
+        f"--nhapho-input:{t['input_bg']};--nhapho-text:{t['text_main']};"
+        f"--nhapho-muted:{t['text_muted']};--nhapho-border:{t['border']};"
+        f"--nhapho-border-strong:{border_strong};--nhapho-accent:{t['accent']};"
+        f"--nhapho-accent-soft:{t['accent_soft']};--nhapho-card-shadow:{card_shadow};"
+        f"--nhapho-info-text:{info_text};--nhapho-danger-bg:{danger_bg};--nhapho-danger-txt:{danger_txt};"
+        f"--nhapho-success-bg:{success_bg};--nhapho-success-txt:{success_txt};"
+        f"--nhapho-warn-bg:{warn_bg};--nhapho-warn-txt:{warn_txt};"
+        f"}}"
         f"[data-testid='stAppViewContainer']{{color-scheme:{'light' if is_light else 'dark'};}}"
-        # 1. Ô nhập chữ, nhập số, textarea & hộp chọn (phủ cả data-testid lẫn data-baseweb)
+        # 1. TẦNG 4 — Nhãn ô nhập gọn (muted) vs Con số / dữ liệu nhập sắc nét (tabular-nums)
+        f"[data-testid='stWidgetLabel'],[data-testid='stWidgetLabel'] label,[data-testid='stWidgetLabel'] p{{"
+        f"color:{t['text_muted']} !important;font-size:0.82rem !important;font-weight:600 !important;"
+        f"letter-spacing:0.008em;line-height:1.3 !important;}}"
         f"[data-testid='stTextInputRootElement'],[data-testid='stTextInputRootElement']>div,"
         f"[data-testid='stNumberInputContainer'],[data-testid='stNumberInputContainer']>div,"
         f"[data-testid='stTextInput'] [data-baseweb='input'],[data-testid='stTextInput'] [data-baseweb='base-input'],"
@@ -393,17 +451,26 @@ def _build_theme_css_base(
         f"[data-testid='stSelectbox'] [data-baseweb='select']>div,"
         f"[data-testid='stSelectbox'] [data-baseweb='select']>div>div,"
         f"[data-testid='stMultiSelect'] [data-baseweb='select']>div,"
-        f"[data-testid='stMultiSelect'] [data-baseweb='select']>div>div{{"
+        f"[data-testid='stMultiSelect'] [data-baseweb='select']>div>div,"
+        f"[data-testid='stDateInput'] [data-baseweb='input']{{"
         f"background-color:{t['input_bg']} !important;color:{t['text_main']} !important;"
-        f"border-color:{t['border']} !important;}}"
+        f"border-color:{input_border} !important;}}"
+        f"[data-testid='stTextInput'] [data-baseweb='input']:focus-within,"
+        f"[data-testid='stNumberInput'] [data-baseweb='input']:focus-within,"
+        f"[data-testid='stTextArea'] [data-baseweb='textarea']:focus-within,"
+        f"[data-testid='stSelectbox'] [data-baseweb='select']>div:focus-within{{"
+        f"border-color:{t['accent']} !important;box-shadow:0 0 0 1px {t['accent']} !important;}}"
         f"[data-testid='stTextInput'] input,[data-testid='stNumberInput'] input,"
         f"[data-testid='stTextArea'] textarea,[data-testid='stSelectbox'] input,"
         f"[data-testid='stMultiSelect'] input,[data-testid='stDateInput'] input{{"
         f"background-color:{t['input_bg']} !important;color:{t['text_main']} !important;"
-        f"-webkit-text-fill-color:{t['text_main']} !important;caret-color:{t['text_main']} !important;}}"
+        f"-webkit-text-fill-color:{t['text_main']} !important;caret-color:{t['text_main']} !important;"
+        f"font-weight:600 !important;}}"
+        f"[data-testid='stNumberInput'] input{{"
+        f"font-variant-numeric:tabular-nums !important;font-weight:700 !important;font-size:0.94rem !important;}}"
         f"[data-testid='stTextInput'] input::placeholder,[data-testid='stNumberInput'] input::placeholder,"
         f"[data-testid='stTextArea'] textarea::placeholder{{"
-        f"color:{t['text_muted']} !important;-webkit-text-fill-color:{t['text_muted']} !important;opacity:0.75 !important;}}"
+        f"color:{t['text_muted']} !important;-webkit-text-fill-color:{t['text_muted']} !important;opacity:0.75 !important;font-weight:400 !important;}}"
         f"[data-testid='stSelectbox'] [data-baseweb='select'] span,"
         f"[data-testid='stSelectbox'] [data-baseweb='select'] div,"
         f"[data-testid='stSelectbox'] [data-baseweb='select'] svg,"
@@ -416,22 +483,27 @@ def _build_theme_css_base(
         f"[data-testid='stMultiSelect'] span[data-baseweb='tag'] svg{{"
         f"color:#ffffff !important;fill:#ffffff !important;}}"
         f"button[data-testid='stNumberInputStepDown'],button[data-testid='stNumberInputStepUp']{{"
-        f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
-        f"border-color:{t['border']} !important;}}"
+        f"background-color:{surface_elev} !important;color:{t['text_main']} !important;"
+        f"border-color:{input_border} !important;}}"
         f"button[data-testid='stNumberInputStepDown'] svg,button[data-testid='stNumberInputStepUp'] svg{{"
         f"fill:{t['text_main']} !important;color:{t['text_main']} !important;}}"
+        # Checkbox / Toggle / Radio text rõ nét trên cả Light & Dark
+        f"[data-testid='stCheckbox'] label p,[data-testid='stCheckbox'] span,"
+        f"[data-testid='stToggle'] label p,[data-testid='stRadio'] label p{{"
+        f"color:{t['text_main']} !important;font-weight:500 !important;}}"
         # 2. Menu xổ xuống của Selectbox / Multiselect / Popover
         f"div[data-baseweb='popover'],div[data-baseweb='popover']>div,div[data-baseweb='menu'],"
         f"div[data-baseweb='popover'] ul,div[data-baseweb='popover'] li[role='option']{{"
-        f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;}}"
+        f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
+        f"border-color:{t['border']} !important;}}"
         f"div[data-baseweb='popover'] li[role='option']:hover,"
         f"div[data-baseweb='popover'] li[aria-selected='true']{{"
-        f"background-color:{t['accent_soft']} !important;color:{t['text_main']} !important;}}"
+        f"background-color:{t['accent_soft']} !important;color:{t['text_main']} !important;font-weight:600 !important;}}"
         # 3. Nút phụ & Nút chính
         f"button[kind='secondary'],button[data-testid='stBaseButton-secondary'],"
         f"[data-testid='stDownloadButton'] button,[data-testid='stPopover'] button{{"
         f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
-        f"border:1px solid {t['border']} !important;}}"
+        f"border:1px solid {input_border} !important;box-shadow:{card_shadow};}}"
         f"button[kind='secondary'] p,button[kind='secondary'] span,"
         f"button[data-testid='stBaseButton-secondary'] p,button[data-testid='stBaseButton-secondary'] span,"
         f"[data-testid='stDownloadButton'] button p,[data-testid='stPopover'] button p,"
@@ -445,21 +517,23 @@ def _build_theme_css_base(
         f"background-color:{t['accent']} !important;border-color:{t['accent']} !important;color:#ffffff !important;}}"
         f"button[kind='primary'] p,button[kind='primary'] span,"
         f"button[data-testid='stBaseButton-primary'] p,button[data-testid='stBaseButton-primary'] span{{"
-        f"color:#ffffff !important;font-weight:600 !important;}}"
-        # 4. Thanh Tab Lazy (st.segmented_control / stButtonGroup)
+        f"color:#ffffff !important;font-weight:700 !important;}}"
+        # 4. TẦNG 2 — Tab con (st.segmented_control / stButtonGroup) dạng khay pill gọn, tách biệt Tab cha
         f"[data-testid='stButtonGroup'],[data-baseweb='button-group'],[data-testid='stSegmentedControl']{{"
-        f"background-color:transparent !important;}}"
+        f"background-color:{surface_elev} !important;border:1px solid {t['border']} !important;"
+        f"border-radius:10px !important;padding:3px !important;gap:3px !important;}}"
         f"[data-testid='stButtonGroup'] button,[data-baseweb='button-group'] button,"
         f"[data-testid='stSegmentedControl'] button,button[data-testid*='segmented_control']{{"
-        f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
-        f"border:1px solid {t['border']} !important;}}"
+        f"background-color:transparent !important;color:{t['text_muted']} !important;"
+        f"border:1px solid transparent !important;border-radius:7px !important;"
+        f"font-size:0.84rem !important;font-weight:600 !important;padding:5px 11px !important;box-shadow:none !important;}}"
         f"[data-testid='stButtonGroup'] button p,[data-testid='stButtonGroup'] button span,"
         f"[data-baseweb='button-group'] button p,[data-baseweb='button-group'] button span,"
         f"[data-testid='stSegmentedControl'] button p,[data-testid='stSegmentedControl'] button span{{"
-        f"color:{t['text_main']} !important;}}"
+        f"color:inherit !important;font-weight:inherit !important;font-size:inherit !important;}}"
         f"[data-testid='stButtonGroup'] button:hover,[data-baseweb='button-group'] button:hover,"
         f"[data-testid='stSegmentedControl'] button:hover{{"
-        f"background-color:{t['accent_soft']} !important;border-color:{t['accent']} !important;"
+        f"background-color:{t['surface_bg']} !important;border-color:{t['border']} !important;"
         f"color:{t['text_main']} !important;}}"
         f"[data-testid='stButtonGroup'] button[aria-checked='true'],"
         f"[data-testid='stButtonGroup'] button[aria-pressed='true'],"
@@ -470,19 +544,19 @@ def _build_theme_css_base(
         f"[data-testid='stSegmentedControl'] button[aria-checked='true'],"
         f"[data-testid='stSegmentedControl'] button[aria-pressed='true'],"
         f"button[data-testid*='segmented_controlActive']{{"
-        f"background-color:{t['accent_soft']} !important;color:{t['text_main']} !important;"
-        f"border:1.5px solid {t['accent']} !important;font-weight:700 !important;}}"
+        f"background-color:{t['surface_bg']} !important;color:{t['accent']} !important;"
+        f"border:1.5px solid {t['accent']} !important;font-weight:700 !important;box-shadow:{subtab_shadow} !important;}}"
         f"[data-testid='stButtonGroup'] button[aria-checked='true'] p,"
         f"[data-testid='stButtonGroup'] button[aria-pressed='true'] p,"
         f"[data-testid='stButtonGroup'] button[data-testid*='Active'] p,"
         f"[data-baseweb='button-group'] button[aria-checked='true'] p,"
         f"[data-baseweb='button-group'] button[aria-pressed='true'] p,"
         f"[data-baseweb='button-group'] button[data-testid*='Active'] p{{"
-        f"color:{t['text_main']} !important;font-weight:700 !important;}}"
+        f"color:{t['accent']} !important;font-weight:700 !important;}}"
         # 5. Hộp thông báo st.info / st.warning / st.success / st.error (nền & chữ luôn tương phản cao)
         f"div[data-testid='stAlert']>div,div[data-testid='stAlertContainer'],div[data-testid='stAlert'] [role='alert']{{"
         f"background-color:{alert_bg} !important;border:1px solid {t['border']} !important;"
-        f"color:{t['text_main']} !important;}}"
+        f"color:{t['text_main']} !important;box-shadow:{card_shadow};}}"
         f"div[data-testid='stAlert'] p,div[data-testid='stAlert'] span,div[data-testid='stAlert'] li,"
         f"div[data-testid='stAlert'] strong,div[data-testid='stAlert'] code{{"
         f"color:{t['text_main']} !important;}}"
@@ -490,35 +564,61 @@ def _build_theme_css_base(
         f"[data-testid='stAlertContentWarning']{{border-left:4px solid #d97706 !important;padding-left:10px !important;}}"
         f"[data-testid='stAlertContentSuccess']{{border-left:4px solid #16a34a !important;padding-left:10px !important;}}"
         f"[data-testid='stAlertContentError']{{border-left:4px solid #dc2626 !important;padding-left:10px !important;}}"
-        # 6. Metric, Tab chuẩn, Expander, FileUploader & Header
+        # 6. TẦNG 3 — Độ sâu khối (Metric, Form, Expander, Tab cha, Markdown Table, Link)
         f"div[data-testid='stMetric']{{background:{t['surface_bg']};border:1px solid {t['border']};"
-        f"border-radius:8px;padding:10px 12px;}}"
+        f"border-radius:10px;padding:11px 14px;box-shadow:{card_shadow};}}"
+        f"div[data-testid='stMetricLabel'] p{{font-size:0.79rem !important;font-weight:600 !important;"
+        f"color:{t['text_muted']} !important;margin-bottom:2px !important;}}"
+        f"div[data-testid='stMetricValue'],div[data-testid='stMetricValue']>div{{"
+        f"font-size:1.38rem !important;font-weight:800 !important;font-variant-numeric:tabular-nums !important;"
+        f"letter-spacing:-0.015em;color:{t['text_main']} !important;}}"
         f"div[data-testid='stMetricDelta']{{background-color:{t['accent_soft']} !important;"
-        f"color:{t['text_main']} !important;border:1px solid {t['border']} !important;}}"
+        f"color:{t['text_main']} !important;border:1px solid {t['border']} !important;"
+        f"border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums !important;}}"
         f"div[data-testid='stMetricDelta'] div,div[data-testid='stMetricDelta'] span,"
         f"div[data-testid='stMetricDelta'] p{{background-color:transparent !important;"
-        f"color:{t['text_main']} !important;}}"
+        f"color:{t['text_main']} !important;font-weight:600 !important;}}"
         f"div[data-testid='stMetricDelta'] svg{{color:{t['text_main']} !important;fill:{t['text_main']} !important;}}"
+        f"div[data-testid='stForm']{{background-color:{t['surface_bg']} !important;"
+        f"border:1px solid {t['border']} !important;border-radius:10px !important;box-shadow:{card_shadow};}}"
+        f"div[data-testid='stMarkdownContainer'] a{{color:{link_color} !important;text-decoration:underline;}}"
+        f"div[data-testid='stMarkdownContainer'] table{{width:100%;border-collapse:collapse;margin:8px 0;"
+        f"background:{t['surface_bg']};border:1px solid {t['border']};border-radius:8px;overflow:hidden;}}"
+        f"div[data-testid='stMarkdownContainer'] th{{background:{surface_elev} !important;color:{t['text_main']} !important;"
+        f"font-weight:700 !important;border:1px solid {t['border']} !important;padding:6px 10px !important;text-align:left;}}"
+        f"div[data-testid='stMarkdownContainer'] td{{color:{t['text_main']} !important;"
+        f"border:1px solid {t['border']} !important;padding:6px 10px !important;}}"
         f"code{{background-color:{t['accent_soft']} !important;color:{t['text_main']} !important;"
         f"border:1px solid {t['border']} !important;border-radius:4px;padding:1px 5px;}}"
         f"pre,pre code{{background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
         f"border:none !important;}}"
         f"[data-testid='stSliderThumbValue'],[data-testid='stSliderTickBarMin'],"
-        f"[data-testid='stSliderTickBarMax']{{color:{t['text_main']} !important;}}"
+        f"[data-testid='stSliderTickBarMax']{{color:{t['text_main']} !important;font-variant-numeric:tabular-nums;}}"
         f"[data-testid='stTooltipContent'],div[data-baseweb='tooltip']>div{{"
         f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
         f"border:1px solid {t['border']} !important;}}"
-        f"button[data-baseweb='tab']{{color:{t['text_muted']} !important;}}"
+        # Tab cha (st.tabs): lớn hơn, gạch chân đậm, nền tint khi active
+        f"div[data-baseweb='tab-list']{{gap:4px !important;border-bottom:2px solid {t['border']} !important;"
+        f"margin-bottom:0.75rem !important;}}"
+        f"button[data-baseweb='tab']{{color:{t['text_muted']} !important;font-size:0.94rem !important;"
+        f"font-weight:600 !important;padding:8px 14px !important;border-radius:8px 8px 0 0 !important;"
+        f"background-color:transparent !important;}}"
+        f"button[data-baseweb='tab'] p{{color:inherit !important;font-weight:inherit !important;font-size:inherit !important;}}"
+        f"button[data-baseweb='tab']:hover{{background-color:{surface_elev} !important;color:{t['text_main']} !important;}}"
         f"button[data-baseweb='tab'][aria-selected='true']{{"
-        f"color:{t['accent']} !important;border-bottom-color:{t['accent']} !important;font-weight:700 !important;}}"
+        f"background-color:{t['accent_soft']} !important;color:{t['accent']} !important;"
+        f"border-bottom:3px solid {t['accent']} !important;font-weight:700 !important;}}"
+        # Expander: header nền surface_elev tách bạch phần thân surface_bg
         f"div[data-testid='stExpander']{{background:{t['surface_bg']} !important;"
-        f"border:1px solid {t['border']} !important;border-radius:8px;}}"
-        f"div[data-testid='stExpander'] summary{{background-color:{t['surface_bg']} !important;"
-        f"color:{t['text_main']} !important;}}"
+        f"border:1px solid {t['border']} !important;border-radius:10px !important;box-shadow:{card_shadow};overflow:hidden;}}"
+        f"div[data-testid='stExpander'] summary{{background-color:{surface_elev} !important;"
+        f"color:{t['text_main']} !important;font-weight:650 !important;}}"
         f"div[data-testid='stExpander'] summary p,div[data-testid='stExpander'] summary span,"
         f"div[data-testid='stExpander'] summary svg{{color:{t['text_main']} !important;fill:{t['text_main']} !important;}}"
+        f"div[data-testid='stExpanderDetails']{{background-color:{t['surface_bg']} !important;"
+        f"border-top:1px solid {t['border']} !important;}}"
         f"[data-testid='stFileUploaderDropzone']{{background-color:{t['input_bg']} !important;"
-        f"color:{t['text_main']} !important;border-color:{t['border']} !important;}}"
+        f"color:{t['text_main']} !important;border:1.5px dashed {input_border} !important;}}"
         f"[data-testid='stFileUploaderDropzone'] small,[data-testid='stFileUploaderDropzone'] span{{"
         f"color:{t['text_muted']} !important;}}"
         f"[data-testid='stHeader'] button,[data-testid='stHeader'] svg{{"
@@ -535,12 +635,19 @@ def _build_theme_css_base(
         f"{anti_flicker_css}"
         f"html,body,[data-testid='stAppViewContainer']{{font-size:{font_size};}}"
         f"[data-testid='stAppViewContainer']{{background-color:{t['app_bg']} !important;color:{t['text_main']} !important;}}"
-        f"[data-testid='stHeader']{{background-color:{t['app_bg']} !important;}}"
+        f"[data-testid='stHeader']{{background-color:{t['app_bg']} !important;border-bottom:1px solid {t['border']};}}"
         f"[data-testid='stSidebar']{{background-color:{t['sidebar_bg']} !important;border-right:1px solid {t['border']};}}"
         f"[data-testid='stSidebar'] h1,[data-testid='stSidebar'] h2,[data-testid='stSidebar'] h3,"
         f"[data-testid='stSidebar'] p,[data-testid='stSidebar'] label{{color:{t['text_main']};}}"
         f".block-container{{padding-top:{pad_top} !important;padding-left:{pad_side} !important;padding-right:{pad_side} !important;}}"
+        # TẦNG 1 — Phân cấp tiêu đề trang (h1) vs tiêu đề khu vực (h2, h3, h4)
         f"h1,h2,h3,h4,p,label{{color:{t['text_main']};}}"
+        f".block-container h1{{font-size:1.56rem !important;font-weight:800 !important;letter-spacing:-0.015em;"
+        f"line-height:1.25 !important;padding-bottom:0.35rem;margin-bottom:0.65rem !important;border-bottom:2px solid {t['border']};}}"
+        f".block-container h2{{font-size:1.24rem !important;font-weight:750 !important;letter-spacing:-0.01em;"
+        f"line-height:1.30 !important;margin-top:0.85rem !important;margin-bottom:0.45rem !important;}}"
+        f".block-container h3{{font-size:1.05rem !important;font-weight:700 !important;line-height:1.32 !important;"
+        f"margin-top:0.65rem !important;margin-bottom:0.35rem !important;}}"
         f"[data-testid='stMetricLabel'],.stCaption,small{{color:{t['text_muted']} !important;}}"
         f"[data-testid='stMetricValue']{{color:{t['text_main']} !important;}}"
         f"{mode_overrides}"
@@ -601,11 +708,16 @@ def _build_theme_css_base(
         ".nhapho-legend-item{display:inline-flex;align-items:center;gap:5px;line-height:1.35;}"
         ".nhapho-legend span.nhapho-pill{padding:1px 7px !important;font-size:0.70rem !important;line-height:1.35 !important;gap:4px !important;}"
         ".nhapho-zone-hdr{display:flex;align-items:center;justify-content:space-between;"
-        "flex-wrap:wrap;gap:6px;padding:6px 12px;border-radius:6px;margin:6px 0 8px 0;"
-        "font-weight:600;font-size:0.93rem;}"
+        f"flex-wrap:wrap;gap:6px;padding:8px 13px;border-radius:8px;margin:10px 0 10px 0;"
+        f"border:1px solid {t['border']};box-shadow:{card_shadow};font-weight:600;font-size:0.95rem;}}"
         ".nhapho-zone-hdr span.nhapho-pill{padding:2px 8px !important;font-size:0.70rem !important;line-height:1.3 !important;gap:4px !important;}"
-        ".nhapho-zone-title{display:block;font-weight:700;}"
-        ".nhapho-zone-sub{display:block;font-weight:400;font-size:0.82rem;opacity:0.92;margin-top:2px;}"
+        ".nhapho-zone-title{display:block;font-weight:750;font-size:0.96rem;letter-spacing:-0.005em;}"
+        ".nhapho-zone-sub{display:block;font-weight:400;font-size:0.80rem;opacity:0.88;margin-top:2px;}"
+        f".nhapho-card{{background:{t['surface_bg']};border:1px solid {t['border']};border-radius:10px;"
+        f"padding:14px 16px;box-shadow:{card_shadow};margin-bottom:10px;}}"
+        f".nhapho-ctx-bar{{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;"
+        f"padding:7px 12px;border-radius:9px;background:{t['surface_bg']};border:1px solid {t['border']};"
+        f"border-left:4px solid {t['accent']};box-shadow:{card_shadow};margin-bottom:10px;font-size:0.84rem;color:{t['text_main']};}}"
         f".nhapho-zone-input{{background:{t['zone_in_bg']};border-left:4px solid #2563eb;color:{t['zone_in_txt']} !important;}}"
         f".nhapho-zone-input .nhapho-zone-title,.nhapho-zone-input .nhapho-zone-sub{{color:{t['zone_in_txt']} !important;}}"
         f".nhapho-zone-auto{{background:{t['zone_auto_bg']};border-left:4px solid #64748b;color:{t['zone_auto_txt']} !important;}}"

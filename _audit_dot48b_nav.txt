@@ -1,0 +1,1624 @@
+======================================================================================
+FILE: app.py | LINES: 1..149 / 149
+======================================================================================
+   1 | """Điểm khởi chạy chính của ứng dụng Web Thiết kế Kết cấu & BOQ Nhà phố (< 7 tầng) — Nạp lười theo trang."""
+   2 | 
+   3 | import importlib
+   4 | from types import ModuleType
+   5 | from typing import Dict
+   6 | 
+   7 | import streamlit as st
+   8 | 
+   9 | from models.geometry_model import BuildingGeometry
+  10 | from models.project_model import ProjectInfo
+  11 | from models.result_model import ProjectResults
+  12 | from ui.components.sidebar import (
+  13 |     STEPS,
+  14 |     inject_click_to_activate_charts,
+  15 |     render_scroll_to_top_if_needed,
+  16 |     render_scroll_top_anchor,
+  17 |     render_sidebar,
+  18 |     render_step_nav_bottom,
+  19 |     render_step_nav_top,
+  20 | )
+  21 | from ui.ui_helpers import render_author_footer, render_brand_and_theme_sidebar
+  22 | 
+  23 | # Ánh xạ từng Bước sang đường dẫn module để chỉ import đúng trang đang mở (giảm mạnh độ trễ khởi động & chuyển trang)
+  24 | STEP_MODULE_MAP: Dict[str, str] = {
+  25 |     STEPS[0]: "ui.pages.p1_project_setup",
+  26 |     STEPS[1]: "ui.pages.p2_loads",
+  27 |     STEPS[2]: "ui.pages.p3_analysis",
+  28 |     STEPS[3]: "ui.pages.p4_rebar_design",
+  29 |     STEPS[4]: "ui.pages.p5_boq",
+  30 |     STEPS[5]: "ui.pages.p6_export",
+  31 |     STEPS[6]: "ui.pages.p7_site_management",
+  32 | }
+  33 | 
+  34 | _DERIVED_CACHE_KEYS = (
+  35 |     "_prelim_cache_key",
+  36 |     "_prelim_cache_report",
+  37 |     "_lt_cache_key",
+  38 |     "_lt_cache_report",
+  39 |     "_p3_audit_cache",
+  40 |     "_p3_solved_sig",
+  41 |     "_p3_solved_opts",
+  42 |     "_p3_pv_bundle",
+  43 |     "_p3_pv_bundle_key",
+  44 |     "_p3_eq_cache_id",
+  45 |     "building_analysis",
+  46 |     "frame_bundle",
+  47 |     "prelim_applied_snapshot",
+  48 |     "prelim_draft_selections",
+  49 |     "prelim_custom_applied",
+  50 |     "all_column_base_loads",
+  51 |     "boq_report",
+  52 |     "boq_sync_sig",
+  53 |     "boq_bbs_sync_info",
+  54 |     "p2_bl_rev",
+  55 |     "p2_wall_rev",
+  56 |     "p4_slab_sync_sig",
+  57 |     "p4_beam_sync_sig",
+  58 |     "p4_col_sync_sig",
+  59 |     "p4_fnd_sync_sig",
+  60 |     "_p6_export_cache_sig",
+  61 |     "_p6_export_cache_bundle",
+  62 |     "ng_workflow_state",
+  63 |     "_p1_project_info_confirmed_sig",
+  64 | )
+  65 | 
+  66 | 
+  67 | def load_step_module(step_label: str) -> ModuleType:
+  68 |     """Nạp lười (lazy-import) đúng module của trang đang chọn."""
+  69 |     mod_name = STEP_MODULE_MAP.get(step_label, STEP_MODULE_MAP[STEPS[0]])
+  70 |     return importlib.import_module(mod_name)
+  71 | 
+  72 | 
+  73 | def clear_derived_caches(state: Dict) -> None:
+  74 |     """Dọn sạch toàn bộ bộ đệm tính toán cũ (Tab 1.6 -> Quản Lý & Nghiệm Thu) khi nạp/tạo mới dự án."""
+  75 |     for key in _DERIVED_CACHE_KEYS:
+  76 |         state.pop(key, None)
+  77 |     for k in [str(k) for k in list(state.keys()) if str(k).startswith(("_p7_", "p7_selected_diary_date_", "p7_active_tab_"))]:
+  78 |         state.pop(k, None)
+  79 | 
+  80 | 
+  81 | def init_session_state() -> None:
+  82 |     if "project_info" not in st.session_state:
+  83 |         st.session_state.project_info = ProjectInfo()
+  84 |     if "geometry" not in st.session_state:
+  85 |         st.session_state.geometry = BuildingGeometry()
+  86 |     if "results" not in st.session_state:
+  87 |         st.session_state.results = ProjectResults()
+  88 |     if "project_version" not in st.session_state:
+  89 |         st.session_state.project_version = 0
+  90 | 
+  91 |     cur_ver = st.session_state.project_version
+  92 |     if st.session_state.get("_app_synced_project_ver") != cur_ver:
+  93 |         if "_app_synced_project_ver" in st.session_state:
+  94 |             clear_derived_caches(st.session_state)
+  95 |         st.session_state._app_synced_project_ver = cur_ver
+  96 | 
+  97 | 
+  98 | def main() -> None:
+  99 |     st.set_page_config(
+ 100 |         page_title="Kết cấu & BOQ Nhà phố (< 7 tầng)",
+ 101 |         page_icon="🏗️",
+ 102 |         layout="wide",
+ 103 |     )
+ 104 | 
+ 105 |     init_session_state()
+ 106 |     st.session_state["_render_run_id"] = int(st.session_state.get("_render_run_id", 0)) + 1
+ 107 |     st.markdown(
+ 108 |         """<style id="nhapho-hide-code-toolbar">
+ 109 |         [data-testid="stToolbarActions"],
+ 110 |         .stAppDeployButton,
+ 111 |         header a[href*="github.com"] {
+ 112 |             display: none !important;
+ 113 |         }
+ 114 |         /* Khử nháy mờ & giật khung khi chuyển bước/tab */
+ 115 |         [data-stale="true"],
+ 116 |         .stale-element,
+ 117 |         div[data-testid="stVerticalBlock"][data-stale="true"] {
+ 118 |             opacity: 1 !important;
+ 119 |             transition: none !important;
+ 120 |             filter: none !important;
+ 121 |         }
+ 122 |         section.stMain,
+ 123 |         [data-testid="stAppViewContainer"] {
+ 124 |             scroll-behavior: auto !important;
+ 125 |         }
+ 126 |         </style>""",
+ 127 |         unsafe_allow_html=True,
+ 128 |     )
+ 129 |     render_brand_and_theme_sidebar()
+ 130 |     selected_step = render_sidebar()
+ 131 | 
+ 132 |     # Nếu thao tác trong Sidebar (nạp JSON / tạo mới) vừa tăng project_version -> làm sạch cache ngay trong lượt này
+ 133 |     cur_ver = st.session_state.get("project_version", 0)
+ 134 |     if st.session_state.get("_app_synced_project_ver") != cur_ver:
+ 135 |         clear_derived_caches(st.session_state)
+ 136 |         st.session_state._app_synced_project_ver = cur_ver
+ 137 | 
+ 138 |     render_scroll_top_anchor()
+ 139 |     render_step_nav_top(selected_step)
+ 140 |     page_mod = load_step_module(selected_step)
+ 141 |     page_mod.render()
+ 142 |     render_step_nav_bottom(selected_step)
+ 143 |     render_author_footer()
+ 144 |     inject_click_to_activate_charts()
+ 145 |     render_scroll_to_top_if_needed(with_anchor=False)
+ 146 | 
+ 147 | 
+ 148 | if __name__ == "__main__":
+ 149 |     main()
+======================================================================================
+FILE: ui/components/sidebar.py | LINES: 1..500 / 843
+======================================================================================
+   1 | """Thanh điều hướng quy trình 6 bước có dẫn hướng, trạng thái đồng bộ thời gian thực và chạy thử 1 chạm."""
+   2 | 
+   3 | import logging
+   4 | from pathlib import Path
+   5 | from typing import Dict
+   6 | 
+   7 | import streamlit as st
+   8 | 
+   9 | from models.geometry_model import BuildingGeometry
+  10 | from models.project_model import (
+  11 |     ProjectInfo,
+  12 |     resolve_effective_building_grade,
+  13 | )
+  14 | from models.result_model import ProjectResults
+  15 | from core.workflow_state import (
+  16 |     get_workflow_state,
+  17 |     is_node_confirmed,
+  18 |     is_step1_all_applied,
+  19 |     sync_step2_to_6_gates_from_statuses,
+  20 |     unlock_all_nodes_for_loaded_project,
+  21 | )
+  22 | from ui.workflow_ui import inject_workflow_css
+  23 | from utils.project_io import (
+  24 |     get_suggested_project_filename,
+  25 |     is_cloud_runtime,
+  26 |     list_saved_projects,
+  27 |     load_project,
+  28 |     load_project_file_with_meta,
+  29 |     load_project_with_meta,
+  30 |     save_project_to_path,
+  31 |     serialize_project_bytes,
+  32 | )
+  33 | from utils.native_file_dialog import (
+  34 |     build_web_save_as_button_html,
+  35 |     pick_open_file_path,
+  36 |     pick_save_file_path,
+  37 | )
+  38 | 
+  39 | logger = logging.getLogger(__name__)
+  40 | 
+  41 | from ui.components.viewport_scroll import (  # noqa: F401
+  42 |     render_scroll_to_top_if_needed,
+  43 |     render_scroll_top_anchor,
+  44 |     request_scroll_to_top,
+  45 | )
+  46 | from ui.components.workflow_status import (  # noqa: F401
+  47 |     STEPS,
+  48 |     _compute_sigs_light,
+  49 |     _compute_stair_sig_light,
+  50 |     get_workflow_step_statuses,
+  51 | )
+  52 | 
+  53 | STEP_SHORT_LABELS = [
+  54 |     "1. Thông Số",
+  55 |     "2. Tải trọng",
+  56 |     "3. Nội lực",
+  57 |     "4. Cốt thép",
+  58 |     "5. BOQ",
+  59 |     "6. Xuất HS",
+  60 |     "Quản Lý & NT",
+  61 | ]
+  62 | 
+  63 | STEP_GUIDES: Dict[str, Dict[str, str]] = {
+  64 |     STEPS[0]: {
+  65 |         "goal": "Khai báo tên công trình, lưới trục X–Y, số tầng (VD: chọn 5 tầng = Tầng 1, Tầng 2, Tầng 3, Tầng 4, Tầng 5 + Tầng Mái), mặt bằng dầm–sàn (gồm Tầng Mái), cầu thang, vật liệu và địa chất.",
+  66 |         "subflow": "Thông số chung & Lưới trục → Phân tầng (Tầng 1..N + Tầng Mái) → Dầm–Sàn (tới Tầng Mái) & Cột → Mô hình 3D soi cấu kiện → Áp dụng đồng bộ",
+  67 |         "next_hint": "Tiếp tục đến tab Thông số đầu vào để thiết kế mô hình kết cấu công trình.",
+  68 |     },
+  69 |     STEPS[1]: {
+  70 |         "goal": "Khai báo cấu tạo hoàn thiện sàn, tường xây trên dầm/sàn, tải đặc biệt, kiểm tra dòng truyền tải 4 cấp và tải gió.",
+  71 |         "subflow": "Tĩnh/Hoạt tải & Tải đặc biệt → Tải trọng Tường → Sơ đồ Truyền tải 4 cấp → Tải trọng Gió từng tầng",
+  72 |         "next_hint": "Xác nhận sai số bảo toàn truyền tải |Δ| ≈ 0 và vùng gió đúng tiêu chuẩn rồi chuyển sang Bước 3.",
+  73 |     },
+  74 |     STEPS[2]: {
+  75 |         "goal": "Xem trước sơ đồ khung – tải trọng – bảng tổ hợp và bấm chạy giải FEM toàn bộ khung X, khung Y, dầm phụ.",
+  76 |         "subflow": "Kiểm tra 3 sơ đồ xem trước → Bấm [🚀 Chạy giải Toàn bộ Công trình] → Soát biểu đồ & Kiểm chứng 6 lớp",
+  77 |         "next_hint": "Khi kiểm chứng FEM 6 lớp báo ĐẠT, chuyển sang Bước 4 để tính và chọn cốt thép toàn nhà.",
+  78 |     },
+  79 |     STEPS[3]: {
+  80 |         "goal": "Tính đồng bộ cốt thép Sàn, Dầm, Cột (2 phương), Móng (2 phương) và Cầu thang; đối chiếu hoặc tự chọn thép nếu cần.",
+  81 |         "subflow": "Bấm [🚀 Chạy đồng bộ toàn bộ Thiết kế Bước 4] → Soát lần lượt Bản sàn → Dầm → Cột → Móng & Thang",
+  82 |         "next_hint": "Rà soát trạng thái ĐẠT của các cấu kiện (và Lanh tô/Bể ngầm nếu cần) rồi chuyển sang Bước 5.",
+  83 |     },
+  84 |     STEPS[4]: {
+  85 |         "goal": "Bóc tách khối lượng Đất – Bê tông – Cốt thép – Ván khuôn, khớp Bảng Số hiệu (BBS) & cắt thép cây 11.7m, xem khái toán.",
+  86 |         "subflow": "Chỉnh hao hụt & đà kiềng → Bấm [🚀 Chạy Bóc tách Khối lượng] → Soát BOQ, BBS 11.7m & Khái toán",
+  87 |         "next_hint": "Kiểm tra định mức m³ bê tông / kg thép trên m² sàn hợp lý rồi sang Bước 6 tải trọn bộ hồ sơ.",
+  88 |     },
+  89 |     STEPS[5]: {
+  90 |         "goal": "Kiểm tra trạng thái đồng bộ cuối cùng và tải trọn bộ hồ sơ kỹ thuật (Excel BOQ, BBS 11.7m, Word .docx, AutoCAD .dxf).",
+  91 |         "subflow": "Soát bảng hoàn tất dữ liệu → Tải từng file lẻ hoặc bấm [📦 TẢI TRỌN BỘ HỒ SƠ (.zip)]",
+  92 |         "next_hint": "Hoàn tất quy trình thiết kế! Có thể chuyển sang [Quản Lý & Nghiệm Thu] để theo dõi thi công, chấm công, nghiệm thu & hợp đồng.",
+  93 |     },
+  94 |     STEPS[6]: {
+  95 |         "goal": "Quản lý thi công thực tế: Sổ Nhật ký (Chấm nhân công + Vật tư nhập ngày), Bộ Hồ sơ Nghiệm thu nhà dân dụng (NĐ 06/2021) & Quản lý Hợp đồng (TT 02/2023).",
+  96 |         "subflow": "Chọn Quản lý trực tiếp công trình mới hoặc Sau 6 bước → Nhật ký/Chấm công/Vật tư → Nghiệm thu → Hợp đồng → Xuất Word/Excel",
+  97 |         "next_hint": "Mục này luôn mở khóa độc lập; có thể dùng ngay cho công trình mới hoặc đồng bộ tự động BOQ sau Bước 6.",
+  98 |     },
+  99 | }
+ 100 | def inject_click_to_activate_charts() -> None:
+ 101 |     """
+ 102 |     Khóa tương tác v3 trên TOÀN BỘ khung bản vẽ/biểu đồ (2D & 3D Plotly, Vega) và Bảng số liệu (dataframe, data_editor, table):
+ 103 |     - Tự phục hồi lớp phủ khi Streamlit/React hoặc @st.fragment re-render.
+ 104 |     - Rê chuột ngang qua hoặc lăn chuột cuộn trang KHÔNG kích hoạt khung nhìn, KHÔNG bật toolbar/tooltip.
+ 105 |     - Chỉ mở khóa khi nhấn CHUỘT TRÁI hoặc DOUBLE CLICK vào khung; click ngoài hoặc nhấn Esc để khóa lại.
+ 106 |     """
+ 107 | 
+ 108 |     run_id = int(st.session_state.get("_render_run_id", 0))
+ 109 |     html_code = (
+ 110 |         f"<!-- nhapho-view-click-guard-v3:{run_id} -->\n"
+ 111 |         + r"""<script>
+ 112 | (function() {
+ 113 |   var win = window.parent || window;
+ 114 |   var doc = win.document || document;
+ 115 |   if (!doc || !doc.head || !doc.body) return;
+ 116 | 
+ 117 |   var TARGET_SELECTOR = [
+ 118 |     '[data-testid="stPlotlyChart"]',
+ 119 |     '.stPlotlyChart',
+ 120 |     '[data-testid="stDataFrame"]',
+ 121 |     '[data-testid="stTable"]',
+ 122 |     '.stDataFrame',
+ 123 |     '[data-testid="stVegaLiteChart"]',
+ 124 |     '[data-testid="stArrowVegaLiteChart"]'
+ 125 |   ].join(', ');
+ 126 | 
+ 127 |   var STYLE_ID = 'nhapho-view-guard-style-v3';
+ 128 |   ['nhapho-chart-guard-style', 'nhapho-view-guard-style-v2'].forEach(function(oid) {
+ 129 |     var old = doc.getElementById(oid);
+ 130 |     if (old) old.remove();
+ 131 |   });
+ 132 | 
+ 133 |   if (!doc.getElementById(STYLE_ID)) {
+ 134 |     var stEl = doc.createElement('style');
+ 135 |     stEl.id = STYLE_ID;
+ 136 |     stEl.textContent = [
+ 137 |       '.nhapho-view-guarded { position: relative !important; }',
+ 138 |       '.nhapho-view-locked * { pointer-events: none !important; }',
+ 139 |       '.nhapho-view-locked > .nhapho-view-shield { pointer-events: auto !important; }',
+ 140 |       '.nhapho-view-locked .modebar, .nhapho-view-locked .modebar-container, .nhapho-view-locked [data-testid="stElementToolbar"], .nhapho-host-locked [data-testid="stElementToolbar"] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }',
+ 141 |       '.nhapho-view-shield {',
+ 142 |       '  position: absolute !important; inset: 0 !important; z-index: 999 !important; cursor: pointer !important;',
+ 143 |       '  background: transparent; border: 1px solid transparent; border-radius: 8px;',
+ 144 |       '  transition: background-color 0.14s ease, border-color 0.14s ease;',
+ 145 |       '  display: flex !important; align-items: flex-start; justify-content: flex-end; padding: 6px 8px;',
+ 146 |       '}',
+ 147 |       '.nhapho-view-shield:hover {',
+ 148 |       '  background: rgba(59, 130, 246, 0.05); border-color: rgba(59, 130, 246, 0.50);',
+ 149 |       '}',
+ 150 |       '.nhapho-view-hint {',
+ 151 |       '  font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 600;',
+ 152 |       '  color: #f8fafc; background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.55);',
+ 153 |       '  border-radius: 999px; padding: 2px 9px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);',
+ 154 |       '  opacity: 0.62; transition: opacity 0.14s ease; pointer-events: none !important; user-select: none;',
+ 155 |       '}',
+ 156 |       '.nhapho-view-shield:hover .nhapho-view-hint { opacity: 1; }',
+ 157 |       '.nhapho-view-active {',
+ 158 |       '  outline: 2px solid rgba(59, 130, 246, 0.82) !important; border-radius: 8px;',
+ 159 |       '}',
+ 160 |       '.nhapho-view-active > .nhapho-view-shield { display: none !important; }',
+ 161 |       '.nhapho-view-exit {',
+ 162 |       '  display: none; position: absolute !important; top: 6px; left: 8px; z-index: 1000 !important;',
+ 163 |       '  font-family: system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 600;',
+ 164 |       '  color: #ffffff; background: rgba(37, 99, 235, 0.94); border: 1px solid rgba(255, 255, 255, 0.28);',
+ 165 |       '  border-radius: 999px; padding: 2px 9px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.30);',
+ 166 |       '}',
+ 167 |       '.nhapho-view-active > .nhapho-view-exit { display: inline-flex !important; align-items: center; gap: 4px; pointer-events: auto !important; }'
+ 168 |     ].join(' ');
+ 169 |     doc.head.appendChild(stEl);
+ 170 |   }
+ 171 | 
+ 172 |   function setHostLocked(el, locked) {
+ 173 |     if (!el || !el.closest) return;
+ 174 |     var host = el.closest('[data-testid="stElementContainer"]');
+ 175 |     if (!host) return;
+ 176 |     if (locked) host.classList.add('nhapho-host-locked');
+ 177 |     else host.classList.remove('nhapho-host-locked');
+ 178 |   }
+ 179 | 
+ 180 |   function lockElement(el) {
+ 181 |     if (!el) return;
+ 182 |     el.classList.remove('nhapho-view-active');
+ 183 |     el.classList.add('nhapho-view-locked');
+ 184 |     setHostLocked(el, true);
+ 185 |   }
+ 186 | 
+ 187 |   function unlockElement(el) {
+ 188 |     if (!el) return;
+ 189 |     deactivateAll(el);
+ 190 |     el.classList.remove('nhapho-view-locked');
+ 191 |     el.classList.add('nhapho-view-active');
+ 192 |     setHostLocked(el, false);
+ 193 |   }
+ 194 | 
+ 195 |   function deactivateAll(exceptEl) {
+ 196 |     var actives = doc.querySelectorAll('.nhapho-view-active');
+ 197 |     for (var i = 0; i < actives.length; i++) {
+ 198 |       if (actives[i] !== exceptEl) {
+ 199 |         lockElement(actives[i]);
+ 200 |       }
+ 201 |     }
+ 202 |   }
+ 203 | 
+ 204 |   function isTableElement(el) {
+ 205 |     var tid = el.getAttribute('data-testid') || '';
+ 206 |     var cls = el.className || '';
+ 207 |     return (
+ 208 |       tid === 'stDataFrame' ||
+ 209 |       tid === 'stTable' ||
+ 210 |       (typeof cls === 'string' && cls.indexOf('stDataFrame') >= 0)
+ 211 |     );
+ 212 |   }
+ 213 | 
+ 214 |   function isEditableGrid(el) {
+ 215 |     if (!el) return false;
+ 216 |     var tid = el.getAttribute ? (el.getAttribute('data-testid') || '') : '';
+ 217 |     var cls = el.className || '';
+ 218 |     return (
+ 219 |       tid === 'stDataEditor' ||
+ 220 |       (typeof cls === 'string' && cls.indexOf('stDataEditor') >= 0) ||
+ 221 |       !!(el.closest && el.closest('[data-testid="stDataEditor"], .stDataEditor'))
+ 222 |     );
+ 223 |   }
+ 224 | 
+ 225 |   function findDirectChild(el, clsName) {
+ 226 |     var ch = el.children || [];
+ 227 |     for (var i = 0; i < ch.length; i++) {
+ 228 |       if (ch[i].classList && ch[i].classList.contains(clsName)) return ch[i];
+ 229 |     }
+ 230 |     return null;
+ 231 |   }
+ 232 | 
+ 233 |   function guardElement(container) {
+ 234 |     if (!container || isEditableGrid(container)) return;
+ 235 |     if (container.parentElement && container.parentElement.closest && container.parentElement.closest(TARGET_SELECTOR)) {
+ 236 |       return;
+ 237 |     }
+ 238 |     var existingShield = findDirectChild(container, 'nhapho-view-shield');
+ 239 |     if (existingShield) {
+ 240 |       if (!container.classList.contains('nhapho-view-active') && !container.classList.contains('nhapho-view-locked')) {
+ 241 |         lockElement(container);
+ 242 |       }
+ 243 |       return;
+ 244 |     }
+ 245 | 
+ 246 |     container.classList.add('nhapho-view-guarded');
+ 247 |     var wasActive = container.classList.contains('nhapho-view-active');
+ 248 |     if (!wasActive) lockElement(container);
+ 249 | 
+ 250 |     var shield = doc.createElement('div');
+ 251 |     shield.className = 'nhapho-view-shield';
+ 252 |     var isTbl = isTableElement(container);
+ 253 |     shield.title = isTbl
+ 254 |       ? 'Nhấn chuột trái hoặc double-click để xem / lướt bảng số liệu'
+ 255 |       : 'Nhấn chuột trái hoặc double-click để kích hoạt chế độ xem bản vẽ';
+ 256 | 
+ 257 |     var hint = doc.createElement('span');
+ 258 |     hint.className = 'nhapho-view-hint';
+ 259 |     hint.textContent = isTbl ? '🖱️ Click để mở bảng' : '🖱️ Click để xem bản vẽ';
+ 260 |     shield.appendChild(hint);
+ 261 | 
+ 262 |     shield.addEventListener('click', function(ev) {
+ 263 |       if (ev.button !== 0) return;
+ 264 |       ev.stopPropagation();
+ 265 |       unlockElement(container);
+ 266 |     });
+ 267 |     shield.addEventListener('dblclick', function(ev) {
+ 268 |       ev.stopPropagation();
+ 269 |       unlockElement(container);
+ 270 |     });
+ 271 | 
+ 272 |     var exitBtn = findDirectChild(container, 'nhapho-view-exit');
+ 273 |     if (!exitBtn) {
+ 274 |       exitBtn = doc.createElement('button');
+ 275 |       exitBtn.type = 'button';
+ 276 |       exitBtn.className = 'nhapho-view-exit';
+ 277 |       exitBtn.textContent = '🔒 Khóa lại (Esc)';
+ 278 |       exitBtn.addEventListener('click', function(ev) {
+ 279 |         ev.stopPropagation();
+ 280 |         lockElement(container);
+ 281 |       });
+ 282 |       container.appendChild(exitBtn);
+ 283 |     }
+ 284 | 
+ 285 |     container.appendChild(shield);
+ 286 |   }
+ 287 | 
+ 288 |   function scanAllTargets() {
+ 289 |     var list = doc.querySelectorAll(TARGET_SELECTOR);
+ 290 |     for (var i = 0; i < list.length; i++) {
+ 291 |       guardElement(list[i]);
+ 292 |     }
+ 293 |   }
+ 294 | 
+ 295 |   win.__nhaphoScanViewGuardV3 = scanAllTargets;
+ 296 |   if (!win.__nhaphoViewGuardV3Bound) {
+ 297 |     win.__nhaphoViewGuardV3Bound = true;
+ 298 |     doc.addEventListener('mousedown', function(ev) {
+ 299 |       var t = ev.target;
+ 300 |       if (!t || !t.closest) {
+ 301 |         deactivateAll(null);
+ 302 |         return;
+ 303 |       }
+ 304 |       if (
+ 305 |         t.closest('.nhapho-view-active') ||
+ 306 |         t.closest('#portal') ||
+ 307 |         t.closest('.gdg-portal') ||
+ 308 |         t.closest('[role="listbox"]') ||
+ 309 |         t.closest('[role="menu"]') ||
+ 310 |         t.closest('[role="dialog"]') ||
+ 311 |         t.closest('[data-baseweb="popover"]') ||
+ 312 |         t.closest('[data-baseweb="menu"]') ||
+ 313 |         t.closest('[data-testid="stElementToolbar"]') ||
+ 314 |         t.closest('.modebar')
+ 315 |       ) {
+ 316 |         return;
+ 317 |       }
+ 318 |       deactivateAll(null);
+ 319 |     }, true);
+ 320 | 
+ 321 |     doc.addEventListener('keydown', function(ev) {
+ 322 |       if (ev.key === 'Escape') {
+ 323 |         deactivateAll(null);
+ 324 |       }
+ 325 |     }, true);
+ 326 | 
+ 327 |     var obs = new MutationObserver(function() {
+ 328 |       if (win.__nhaphoScanViewGuardV3) win.__nhaphoScanViewGuardV3();
+ 329 |     });
+ 330 |     obs.observe(doc.body, { childList: true, subtree: true });
+ 331 |     win.setInterval(function() {
+ 332 |       if (win.__nhaphoScanViewGuardV3) win.__nhaphoScanViewGuardV3();
+ 333 |     }, 350);
+ 334 |   }
+ 335 |   try{var _fe=window.frameElement;if(_fe){_fe.style.height='0px';_fe.style.width='0px';_fe.style.border='0';var _bx=_fe.closest('[data-testid="stElementContainer"]')||_fe.parentElement;if(_bx){_bx.style.height='0px';_bx.style.minHeight='0px';_bx.style.margin='0';_bx.style.padding='0';_bx.style.overflow='hidden';}}}catch(_e){}
+ 336 |   scanAllTargets();
+ 337 | })();
+ 338 | </script>"""
+ 339 |     )
+ 340 |     st.iframe(html_code, height=1, width=1)
+ 341 | 
+ 342 | 
+ 343 | def _set_nav_step(target_step: str) -> None:
+ 344 |     """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar & workflow."""
+ 345 |     if target_step in STEPS:
+ 346 |         st.session_state["nav_step"] = target_step
+ 347 |         try:
+ 348 |             get_workflow_state()["active_step"] = f"step{STEPS.index(target_step) + 1}"
+ 349 |         except Exception as exc:
+ 350 |             logger.debug("Không thể đồng bộ active_step (%s) vào workflow_state: %s", target_step, exc)
+ 351 |         request_scroll_to_top()
+ 352 | 
+ 353 | 
+ 354 | def _open_p1_subtab(tab_idx: int) -> None:
+ 355 |     """Callback chuyển giữa 2 tab chính của Bước 1 (0: Thông tin dự án, 1: Thông số đầu vào) và cuộn lên đầu trang."""
+ 356 |     st.session_state["nav_step"] = STEPS[0]
+ 357 |     if tab_idx == 1:
+ 358 |         st.session_state["_p1_force_open_input_tab"] = True
+ 359 |         st.session_state.pop("_p1_force_open_project_tab", None)
+ 360 |     else:
+ 361 |         st.session_state["_p1_force_open_project_tab"] = True
+ 362 |         st.session_state.pop("_p1_force_open_input_tab", None)
+ 363 |     request_scroll_to_top()
+ 364 | 
+ 365 | 
+ 366 | def _responsive_box(key: str):
+ 367 |     """Tạo container gắn key gốc Streamlit để CSS responsive nhận diện nhanh không cần :has()."""
+ 368 |     try:
+ 369 |         return st.container(key=key)
+ 370 |     except TypeError:
+ 371 |         return st.container()
+ 372 | 
+ 373 | 
+ 374 | def render_step_nav_top(selected_step: str) -> None:
+ 375 |     """Thanh tiến trình 6 bước có trạng thái đồng bộ + Hộp bắt đầu nhanh (Bước 1) + Chỉ dẫn quy trình."""
+ 376 |     visited = set(st.session_state.get("_visited_steps") or ())
+ 377 |     visited.add(selected_step)
+ 378 |     st.session_state["_visited_steps"] = visited
+ 379 | 
+ 380 |     statuses = get_workflow_step_statuses(st.session_state)
+ 381 |     done_steps = sum(1 for _s in STEPS[:6] if statuses[_s]["code"] == "done")
+ 382 |     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
+ 383 | 
+ 384 |     inject_workflow_css()
+ 385 |     unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
+ 386 |     unlocked_map[STEPS[6]] = True  # Quản Lý & Nghiệm Thu luôn mở khóa để vào trực tiếp công trình mới
+ 387 | 
+ 388 |     # 1. Thanh 6 bước thiết kế + Quản Lý & Nghiệm Thu
+ 389 |     cols = _responsive_box("nhapho_topnav").columns(len(STEPS), gap="small")
+ 390 |     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
+ 391 |         is_active = step_full == selected_step
+ 392 |         is_unlocked = True if idx == 6 else unlocked_map.get(step_full, idx == 0)
+ 393 |         st_info = statuses[step_full]
+ 394 |         is_step_done = (
+ 395 |             (st_info["code"] == "done")
+ 396 |             if idx == 6
+ 397 |             else (is_step1_all_applied() if idx == 0 else is_node_confirmed(f"step{idx + 1}"))
+ 398 |         )
+ 399 |         with cols[idx]:
+ 400 |             if is_active:
+ 401 |                 _tab_cls = "ng-tab-active"
+ 402 |                 icon = "⚠️" if st_info["code"] == "stale" else "🔵"
+ 403 |                 help_txt = f"{step_full} — {st_info['detail']}"
+ 404 |             elif not is_unlocked:
+ 405 |                 _tab_cls = "ng-tab-locked"
+ 406 |                 icon = "🔒"
+ 407 |                 help_txt = f"{step_full} — Bị khóa: vui lòng nhấn nút Xác nhận ở bước trước đó."
+ 408 |             elif is_step_done and st_info["code"] != "stale":
+ 409 |                 _tab_cls = "ng-tab-done"
+ 410 |                 icon = "✓"
+ 411 |                 help_txt = f"{step_full} — Đã xác nhận ({st_info['detail']})"
+ 412 |             else:
+ 413 |                 _tab_cls = "ng-tab-done"
+ 414 |                 icon = "⚠️" if st_info["code"] == "stale" else "▶"
+ 415 |                 help_txt = f"{step_full} — {st_info['detail']}"
+ 416 |             st.markdown(f'<span class="{_tab_cls}" style="display:none"></span>', unsafe_allow_html=True)
+ 417 |             st.button(
+ 418 |                 f"{icon} {step_short}",
+ 419 |                 key=f"top_nav_step_{idx}",
+ 420 |                 disabled=not is_unlocked,
+ 421 |                 width="stretch",
+ 422 |                 help=help_txt,
+ 423 |                 on_click=_set_nav_step,
+ 424 |                 args=(step_full,),
+ 425 |             )
+ 426 | 
+ 427 |     # 2. Thanh tiến độ + Thông báo kết quả chạy thử 1 chạm (nếu có)
+ 428 |     st.progress(
+ 429 |         done_steps / 6.0,
+ 430 |         text=f"Tiến độ thiết kế công trình: {done_steps}/6 bước thiết kế hoàn tất & đồng bộ  •  Đang ở: {selected_step}",
+ 431 |     )
+ 432 | 
+ 433 |     if st.session_state.get("_auto_test_mode"):
+ 434 |         _at_sum = st.session_state.get("_auto_test_summary") or {}
+ 435 |         _at_c1, _at_c2 = st.columns([3.2, 1.1], gap="small")
+ 436 |         with _at_c1:
+ 437 |             st.info(
+ 438 |                 f"🧪 **Đang ở Chế độ Test tự động 6 bước** ({_at_sum.get('scenario_label', 'Mẫu 3D')}) — "
+ 439 |                 f"ΣN_3D = {_at_sum.get('fem_3d_base_kN', 0):,.1f} kN • "
+ 440 |                 f"BT = {_at_sum.get('concrete_m3', 0):.1f} m³ • Thép = {_at_sum.get('rebar_kg', 0):,.0f} kg • "
+ 441 |                 f"Đã mở khóa đủ 6 bước để kiểm tra tự do."
+ 442 |             )
+ 443 |         with _at_c2:
+ 444 |             if st.button(
+ 445 |                 "🔄 Tắt Test / Trở về ban đầu",
+ 446 |                 type="primary",
+ 447 |                 width="stretch",
+ 448 |                 key="top_btn_exit_auto_test",
+ 449 |                 help="Tắt chế độ Test tự động và khôi phục sạch toàn bộ ứng dụng về trạng thái trống ban đầu ở Bước 1.",
+ 450 |             ):
+ 451 |                 from core.auto_test_runner import reset_auto_test_to_initial
+ 452 |                 reset_auto_test_to_initial(st.session_state, STEPS[0])
+ 453 |                 request_scroll_to_top()
+ 454 |                 st.rerun()
+ 455 |     flash_msg = st.session_state.pop("_workflow_flash_msg", None)
+ 456 |     if flash_msg:
+ 457 |         st.success(flash_msg)
+ 458 | 
+ 459 |     # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước (kèm Động đất/Modal) & Phạm vi áp dụng / Miễn trừ trách nhiệm
+ 460 |     if cur_idx == 0:
+ 461 |         from core.technical_scope import GUIDE_6_STEPS_MD, TECHNICAL_SCOPE_DISCLAIMER_MD
+ 462 | 
+ 463 |         with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước 2D/3D, Động đất/Modal, Tầng hầm & QA/QC)", expanded=False):
+ 464 |             st.markdown(GUIDE_6_STEPS_MD)
+ 465 |         with st.expander("⚖️ Phạm vi áp dụng, Giả định mô hình & Miễn trừ trách nhiệm kỹ thuật", expanded=False):
+ 466 |             st.markdown(TECHNICAL_SCOPE_DISCLAIMER_MD)
+ 467 | 
+ 468 | 
+ 469 | def render_step_nav_bottom(selected_step: str) -> None:
+ 470 |     """Đã bỏ thanh 'Gợi ý chuyển bước' & 3 nút đáy trùng lặp trên toàn bộ Bước 1–6 (dùng thống nhất thanh Xác nhận Đỏ/Xanh)."""
+ 471 |     return
+ 472 | 
+ 473 | 
+ 474 | def render_sidebar() -> str:
+ 475 |     info: ProjectInfo = st.session_state.project_info
+ 476 | 
+ 477 |     if st.session_state.get("nav_step") not in STEPS:
+ 478 |         st.session_state["nav_step"] = STEPS[0]
+ 479 | 
+ 480 |     statuses = get_workflow_step_statuses(st.session_state)
+ 481 | 
+ 482 |     unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
+ 483 |     unlocked_map[STEPS[6]] = True  # Quản Lý & Nghiệm Thu luôn mở khóa
+ 484 |     # Bảo vệ: nếu bước hiện tại vừa bị khóa lại do sửa thông số ở bước trước -> đưa về Bước 1
+ 485 |     if not unlocked_map.get(str(st.session_state["nav_step"]), False):
+ 486 |         st.session_state["nav_step"] = STEPS[0]
+ 487 | 
+ 488 |     with st.sidebar:
+ 489 |         st.markdown('<div class="nhapho-sb-sep"></div>', unsafe_allow_html=True)
+ 490 |         st.markdown('<div class="nhapho-sb-sec">🏗️ Quy trình Thiết kế & Quản lý</div>', unsafe_allow_html=True)
+ 491 |         selected_step = str(st.session_state["nav_step"])
+ 492 |         for sb_idx, step_full in enumerate(STEPS):
+ 493 |             st_item = statuses[step_full]
+ 494 |             is_cur = step_full == selected_step
+ 495 |             is_unlocked = unlocked_map.get(step_full, sb_idx == 0)
+ 496 |             if not is_unlocked:
+ 497 |                 sb_icon = "🔒"
+ 498 |                 sb_help = "Bị khóa — hãy hoàn tất & xác nhận bước trước đó."
+ 499 |             else:
+ 500 |                 sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
+======================================================================================
+FILE: ui/components/workflow_status.py | LINES: 1..214 / 214
+======================================================================================
+   1 | """Động cơ tính chữ ký thay đổi kết cấu & trạng thái đồng bộ quy trình 6 bước + Quản Lý Thi Công."""
+   2 | 
+   3 | import hashlib
+   4 | import json
+   5 | from dataclasses import asdict
+   6 | from typing import (
+   7 |     Any,
+   8 |     Dict,
+   9 |     List,
+  10 |     Mapping,
+  11 |     Tuple,
+  12 | )
+  13 | import streamlit as st
+  14 | from models.project_model import ProjectInfo
+  15 | from models.result_model import ProjectResults
+  16 | 
+  17 | 
+  18 | STEPS = [
+  19 |     "1. Thông Số",
+  20 |     "2. Tải trọng",
+  21 |     "3. Tổ hợp & Phân tích Nội lực",
+  22 |     "4. Thiết kế Cốt thép",
+  23 |     "5. Bóc tách Khối lượng (BOQ)",
+  24 |     "6. Xuất Hồ sơ Kỹ thuật",
+  25 |     "Quản Lý & Nghiệm Thu",
+  26 | ]
+  27 | 
+  28 | 
+  29 | def _compute_sigs_light(info: ProjectInfo, layers: List[Any] | None) -> Tuple[str, str]:
+  30 |     """Trả về (model_sig, struct_sig) khớp tuyệt đối với Bước 3, Bước 4 và Bước 6."""
+  31 |     info_dict = info.to_dict()
+  32 |     layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
+  33 | 
+  34 |     raw_full = json.dumps(
+  35 |         {"project": info_dict, "layers": layer_payload},
+  36 |         sort_keys=True,
+  37 |         ensure_ascii=False,
+  38 |         default=str,
+  39 |     ).encode("utf-8")
+  40 |     model_sig = hashlib.md5(raw_full).hexdigest()
+  41 | 
+  42 |     struct_dict = dict(info_dict)
+  43 |     for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
+  44 |         struct_dict.pop(meta_k, None)
+  45 |     raw_struct = json.dumps(
+  46 |         {"project": struct_dict, "layers": layer_payload},
+  47 |         sort_keys=True,
+  48 |         ensure_ascii=False,
+  49 |         default=str,
+  50 |     ).encode("utf-8")
+  51 |     struct_sig = hashlib.md5(raw_struct).hexdigest()
+  52 |     return model_sig, struct_sig
+  53 | 
+  54 | 
+  55 | def _compute_stair_sig_light(sw: Any) -> str:
+  56 |     payload = (
+  57 |         bool(sw.enabled),
+  58 |         str(getattr(sw, "stair_type_code", "2_ve_chu_U")),
+  59 |         int(sw.bay_ix),
+  60 |         int(sw.bay_iy),
+  61 |         bool(sw.full_bay),
+  62 |         str(sw.span_direction),
+  63 |         int(sw.start_story_index),
+  64 |         int(sw.end_story_index),
+  65 |         int(sw.num_steps),
+  66 |         float(sw.tread_mm),
+  67 |         int(sw.waist_mm),
+  68 |         float(sw.flight_width_m),
+  69 |         float(sw.landing_width_m),
+  70 |         int(sw.landing_beam_h_mm),
+  71 |         int(getattr(sw, "flight1_steps", 12)),
+  72 |         int(getattr(sw, "middle_flight_steps", 3)),
+  73 |     )
+  74 |     return hashlib.md5(str(payload).encode("utf-8")).hexdigest()
+  75 | 
+  76 | 
+  77 | def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+  78 |     """
+  79 |     Tính trạng thái đồng bộ thời gian thực cho cả 6 bước:
+  80 |     state code: 'done' (✅) | 'stale' (⚠️) | 'partial' (🟡) | 'pending' (⚪)
+  81 |     """
+  82 |     _rid = state.get("_render_run_id") if state is st.session_state else None
+  83 |     if _rid is not None and st.session_state.get("_wf_status_cache_rid") == _rid:
+  84 |         _cached = st.session_state.get("_wf_status_cache_val")
+  85 |         if _cached is not None:
+  86 |             return _cached
+  87 | 
+  88 |     info: ProjectInfo | None = state.get("project_info")
+  89 |     results: ProjectResults | None = state.get("results")
+  90 |     if info is None:
+  91 |         return {s: {"code": "pending", "icon": "⚪", "detail": "Chưa khởi tạo"} for s in STEPS}
+  92 | 
+  93 |     layers = state.get("slab_layers")
+  94 |     if layers is None:
+  95 |         from core.loads.dead_live_load import get_default_finishing_layers
+  96 | 
+  97 |         layers = get_default_finishing_layers()
+  98 | 
+  99 |     model_sig, struct_sig = _compute_sigs_light(info, layers)
+ 100 |     if state is st.session_state:
+ 101 |         st.session_state["_cur_model_sig"] = model_sig
+ 102 |     visited = set(state.get("_visited_steps") or ())
+ 103 | 
+ 104 |     # Bước 3: FEM
+ 105 |     has_fem = state.get("building_analysis") is not None
+ 106 |     p3_sig = state.get("_p3_solved_sig")
+ 107 |     if not has_fem:
+ 108 |         s3 = {"code": "pending", "icon": "⚪", "detail": "Chưa giải FEM"}
+ 109 |     elif p3_sig not in (None, struct_sig):
+ 110 |         s3 = {"code": "stale", "icon": "⚠️", "detail": "Cần giải lại FEM"}
+ 111 |     else:
+ 112 |         s3 = {"code": "done", "icon": "✅", "detail": "FEM đã đồng bộ"}
+ 113 | 
+ 114 |     # Bước 1 & Bước 2
+ 115 |     s1_ready = bool(info.stories and info.grid.x_spans_m and info.grid.y_spans_m)
+ 116 |     s1 = (
+ 117 |         {"code": "done", "icon": "✅", "detail": f"{info.num_stories} tầng • {info.total_floor_area_m2} m²"}
+ 118 |         if s1_ready
+ 119 |         else {"code": "pending", "icon": "⚪", "detail": "Chưa thiết lập"}
+ 120 |     )
+ 121 |     s2_done = (state.get("_lt_cache_report") is not None) or (s3["code"] == "done") or (STEPS[1] in visited)
+ 122 |     s2 = (
+ 123 |         {"code": "done", "icon": "✅", "detail": f"Gió vùng {info.wind_zone}"}
+ 124 |         if s2_done
+ 125 |         else {"code": "pending", "icon": "⚪", "detail": "Chưa rà tải trọng"}
+ 126 |     )
+ 127 | 
+ 128 |     # Bước 4: Thiết kế Cốt thép (4 hạng mục khi chưa bật cầu thang, 5 hạng mục khi bật cầu thang)
+ 129 |     total_4 = 5 if info.stairwell.enabled else 4
+ 130 |     if results is None:
+ 131 |         s4 = {"code": "pending", "icon": "⚪", "detail": f"0/{total_4} hạng mục"}
+ 132 |         done_4 = 0
+ 133 |     else:
+ 134 |         done_4 = sum(
+ 135 |             [
+ 136 |                 1 if results.slab_results else 0,
+ 137 |                 1 if results.beam_results else 0,
+ 138 |                 1 if results.column_results else 0,
+ 139 |                 1 if results.foundation_results else 0,
+ 140 |             ]
+ 141 |             + ([1 if results.stair_results else 0] if info.stairwell.enabled else [])
+ 142 |         )
+ 143 |         p4_stale = (
+ 144 |             (bool(results.slab_results) and state.get("p4_slab_sync_sig") not in (None, model_sig))
+ 145 |             or (bool(results.beam_results) and state.get("p4_beam_sync_sig") not in (None, model_sig))
+ 146 |             or (bool(results.column_results) and state.get("p4_col_sync_sig") not in (None, model_sig))
+ 147 |             or (bool(results.foundation_results) and state.get("p4_fnd_sync_sig") not in (None, model_sig))
+ 148 |             or (
+ 149 |                 info.stairwell.enabled
+ 150 |                 and bool(results.stair_results)
+ 151 |                 and results.stair_results[0].get("_stair_sync_sig") not in (None, _compute_stair_sig_light(info.stairwell))
+ 152 |             )
+ 153 |             or (done_4 > 0 and s3["code"] == "stale")
+ 154 |         )
+ 155 |         if done_4 == 0:
+ 156 |             s4 = {"code": "pending", "icon": "⚪", "detail": f"Chưa tính thép (0/{total_4})"}
+ 157 |         elif p4_stale:
+ 158 |             s4 = {"code": "stale", "icon": "⚠️", "detail": f"Cũ ({done_4}/{total_4}) — cần chạy lại"}
+ 159 |         elif done_4 < total_4:
+ 160 |             s4 = {"code": "partial", "icon": "🟡", "detail": f"Mới tính {done_4}/{total_4} hạng mục"}
+ 161 |         else:
+ 162 |             s4 = {"code": "done", "icon": "✅", "detail": f"Đủ {total_4}/{total_4} hạng mục"}
+ 163 | 
+ 164 |     # Bước 5: BOQ & BBS
+ 165 |     has_boq = state.get("boq_report") is not None
+ 166 |     if not has_boq:
+ 167 |         s5 = {"code": "pending", "icon": "⚪", "detail": "Chưa bóc tách BOQ"}
+ 168 |     else:
+ 169 |         boq_stale = s3["code"] == "stale" or s4["code"] == "stale"
+ 170 |         if not boq_stale and results is not None and state.get("boq_sync_sig") is not None:
+ 171 |             from core.boq import BOQSettings
+ 172 |             from ui.pages.p5_boq import compute_boq_sync_sig
+ 173 | 
+ 174 |             boq_cfg = state.get("boq_settings") or BOQSettings()
+ 175 |             if state.get("boq_sync_sig") != compute_boq_sync_sig(info, results, boq_cfg):
+ 176 |                 boq_stale = True
+ 177 |         if boq_stale:
+ 178 |             s5 = {"code": "stale", "icon": "⚠️", "detail": "BOQ cũ — cần chạy lại"}
+ 179 |         else:
+ 180 |             s5 = {"code": "done", "icon": "✅", "detail": "BOQ & BBS đã khớp"}
+ 181 | 
+ 182 |     # Bước 6: Xuất hồ sơ
+ 183 |     if s3["code"] == "done" and s4["code"] == "done" and s5["code"] == "done":
+ 184 |         s6 = {"code": "done", "icon": "✅", "detail": "Sẵn sàng xuất trọn bộ"}
+ 185 |     elif "stale" in (s3["code"], s4["code"], s5["code"]):
+ 186 |         s6 = {"code": "stale", "icon": "⚠️", "detail": "Có mục cần cập nhật"}
+ 187 |     elif s4["code"] in ("done", "partial") or s5["code"] == "done":
+ 188 |         s6 = {"code": "partial", "icon": "🟡", "detail": "Có thể xuất bản nháp"}
+ 189 |     else:
+ 190 |         s6 = {"code": "pending", "icon": "⚪", "detail": "Chờ hoàn tất Bước 3–5"}
+ 191 | 
+ 192 |     _sm_sb = getattr(info, "site_management", None)
+ 193 |     if _sm_sb is not None and (getattr(_sm_sb, "diary_entries", None) or getattr(_sm_sb, "acceptance_records", None)):
+ 194 |         _n_dk_sb = len(getattr(_sm_sb, "diary_entries", None) or [])
+ 195 |         _n_nt_sb = sum(1 for _a in (getattr(_sm_sb, "acceptance_records", None) or []) if getattr(_a, "status", "") == "Đạt")
+ 196 |         s7 = {"code": "done", "icon": "✅", "detail": f"{_n_dk_sb} ngày nhật ký • {_n_nt_sb} BB đạt"}
+ 197 |     elif _sm_sb is not None and getattr(_sm_sb, "mode", ""):
+ 198 |         s7 = {"code": "partial", "icon": "🟡", "detail": "Đang quản lý công trường"}
+ 199 |     else:
+ 200 |         s7 = {"code": "pending", "icon": "📋", "detail": "Luôn mở — Chọn quản lý mới hoặc sau 6 bước"}
+ 201 | 
+ 202 |     _res = {
+ 203 |         STEPS[0]: s1,
+ 204 |         STEPS[1]: s2,
+ 205 |         STEPS[2]: s3,
+ 206 |         STEPS[3]: s4,
+ 207 |         STEPS[4]: s5,
+ 208 |         STEPS[5]: s6,
+ 209 |         STEPS[6]: s7,
+ 210 |     }
+ 211 |     if _rid is not None:
+ 212 |         st.session_state["_wf_status_cache_rid"] = _rid
+ 213 |         st.session_state["_wf_status_cache_val"] = _res
+ 214 |     return _res
+======================================================================================
+FILE: ui/pages/p7_site_management.py | LINES: 1..220 / 661
+======================================================================================
+   1 | """Trang Quản Lý & Nghiệm Thu Công trình (Nhật ký, Chấm công, Vật tư, Nghiệm thu & Hợp đồng chuẩn hiện hành)."""
+   2 | 
+   3 | from __future__ import annotations
+   4 | 
+   5 | import hashlib
+   6 | import inspect
+   7 | import json
+   8 | import re
+   9 | from datetime import datetime
+  10 | from typing import List
+  11 | 
+  12 | import streamlit as st
+  13 | 
+  14 | from core.site_management import (
+  15 |     SITE_STANDARDS_OVERVIEW_MD,
+  16 |     generate_default_acceptance_records,
+  17 |     generate_default_finishing_quote_items,
+  18 |     generate_default_material_catalog,
+  19 |     generate_default_payment_milestones,
+  20 |     generate_default_worker_roster,
+  21 |     generate_rough_quote_items,
+  22 |     get_min_warranty_months_by_grade,
+  23 |     resolve_effective_site_profile,
+  24 |     summarize_site_management,
+  25 | )
+  26 | from core.workflow_state import is_node_confirmed
+  27 | from exporters.site_docs_exporter import (
+  28 |     export_acceptance_dossier_word_bytes,
+  29 |     export_comparison_analytics_word_bytes,
+  30 |     export_construction_contract_word_bytes,
+  31 |     export_contract_payment_word_bytes,
+  32 |     export_quotation_word_bytes,
+  33 |     export_site_diary_word_bytes,
+  34 |     export_site_management_excel_bytes,
+  35 |     export_site_management_zip_bytes,
+  36 | )
+  37 | from models.project_model import ProjectInfo
+  38 | from models.site_management_model import SiteManagementData
+  39 | from ui.components.p7_acceptance_contract_tabs import render_acceptance_tab, render_addenda_payments_tab
+  40 | from ui.components.p7_analytics_tab import render_analytics_comparison_tab
+  41 | from ui.components.p7_diary_tab import render_site_diary_tab
+  42 | from ui.components.p7_quote_contract_tab import render_quote_and_contract_tab
+  43 | from ui.components.sidebar import STEPS, request_scroll_to_top
+  44 | from ui.ui_helpers import render_input_auto_legend, render_zone_header
+  45 | from ui.workflow_ui import inject_workflow_css
+  46 | 
+  47 | 
+  48 | def _slugify(name: str) -> str:
+  49 |     s = re.sub(r"[^0-9A-Za-zÀ-ỹ]+", "_", str(name or "CongTrinh")).strip("_")
+  50 |     return s[:40] or "CongTrinh"
+  51 | 
+  52 | 
+  53 | def _render_p7_tab_bar(tab_keys: List[str], state_key: str) -> str:
+  54 |     """Thanh chuyển 4 tab lười của Quản Lý & Nghiệm Thu (độc lập, tránh mọi lỗi TypeError tham số)."""
+  55 |     cur = st.session_state.get(state_key, tab_keys[0])
+  56 |     if cur not in tab_keys:
+  57 |         cur = tab_keys[0]
+  58 |         st.session_state[state_key] = cur
+  59 |     cols = st.columns(len(tab_keys), gap="small")
+  60 |     for idx, lbl in enumerate(tab_keys):
+  61 |         is_act = lbl == cur
+  62 |         with cols[idx]:
+  63 |             if st.button(
+  64 |                 lbl,
+  65 |                 key=f"{state_key}_btn_{idx}",
+  66 |                 type="primary" if is_act else "secondary",
+  67 |                 width="stretch",
+  68 |                 help=f"Mở mục {lbl}",
+  69 |             ):
+  70 |                 if cur != lbl:
+  71 |                     st.session_state[state_key] = lbl
+  72 |                     st.rerun()
+  73 |     return cur
+  74 | 
+  75 | 
+  76 | def _ensure_linked_boq_report(info: ProjectInfo):
+  77 |     """Tự động khôi phục đúng 1 nguồn boq_report đã chốt ở Bước 5–6 (theo đúng PA gom nhóm & BBS) khi mở chế độ linked."""
+  78 |     boq_rep = st.session_state.get("boq_report")
+  79 |     res = st.session_state.get("results")
+  80 |     saved_mode = (
+  81 |         st.session_state.get("boq_grouping_mode")
+  82 |         or (getattr(getattr(res, "boq_summary", None), "grouping_mode", "original") if res is not None else "original")
+  83 |         or "original"
+  84 |     )
+  85 |     if boq_rep is not None and boq_rep.kpi.get("grouping_mode", saved_mode) == saved_mode:
+  86 |         return boq_rep
+  87 |     if res is not None and (getattr(res, "beam_results", None) or getattr(res, "column_results", None)):
+  88 |         try:
+  89 |             from core.boq import BOQSettings
+  90 |             from core.boq.grouping_and_sync import build_synchronized_boq_bundle
+  91 | 
+  92 |             boq_cfg = st.session_state.get("boq_settings") or BOQSettings()
+  93 |             sync_on = bool(getattr(getattr(res, "boq_summary", None), "sync_bbs_rebar", True))
+  94 |             bundle = build_synchronized_boq_bundle(
+  95 |                 info, res, boq_cfg, grouping_mode=saved_mode, sync_bbs_rebar=sync_on
+  96 |             )
+  97 |             boq_rep = bundle["boq_report"]
+  98 |             st.session_state["boq_report"] = boq_rep
+  99 |             st.session_state["boq_final_bundle"] = bundle
+ 100 |             st.session_state["boq_grouping_mode"] = saved_mode
+ 101 |             return boq_rep
+ 102 |         except Exception:
+ 103 |             return boq_rep
+ 104 |     return boq_rep
+ 105 | 
+ 106 | 
+ 107 | def _is_6_steps_completed() -> bool:
+ 108 |     """Kiểm tra công trình đã hoàn tất quy trình thiết kế 6 bước (đã xác nhận Bước 6 hoặc đủ kết quả Bước 4–5)."""
+ 109 |     if is_node_confirmed("step6"):
+ 110 |         return True
+ 111 |     res = st.session_state.get("results")
+ 112 |     return bool(
+ 113 |         res is not None
+ 114 |         and getattr(res, "beam_results", None)
+ 115 |         and getattr(res, "column_results", None)
+ 116 |     )
+ 117 | 
+ 118 | 
+ 119 | def _ensure_initial_templates(info: ProjectInfo, boq_report) -> None:
+ 120 |     """Tự khởi tạo sẵn Báo giá Thô/HT, Danh mục Vật tư/Nhân công, Nghiệm thu & Lịch thanh toán mẫu trong lần mở đầu."""
+ 121 |     sm: SiteManagementData = info.site_management
+ 122 |     pf = resolve_effective_site_profile(info, boq_report=boq_report)
+ 123 |     base_dt = sm.contract.start_date or sm.standalone_info.start_date
+ 124 |     if not sm.material_catalog:
+ 125 |         sm.material_catalog = generate_default_material_catalog(pf, base_date=base_dt)
+ 126 |     if not sm.worker_roster:
+ 127 |         sm.worker_roster = generate_default_worker_roster(base_date=base_dt)
+ 128 |     if not sm.quote_items:
+ 129 |         sm.quote_items = (
+ 130 |             generate_rough_quote_items(info, boq_report, pf, default_multiplier=sm.quote_rough_factor)
+ 131 |             + generate_default_finishing_quote_items(pf)
+ 132 |         )
+ 133 |     if not sm.acceptance_records:
+ 134 |         sm.acceptance_records = generate_default_acceptance_records(pf)
+ 135 |     if not sm.payment_milestones:
+ 136 |         ref_val = sm.contract.original_value_vnd or pf.get("boq_estimated_cost_vnd") or 1_200_000_000.0
+ 137 |         sm.contract.original_value_vnd = float(ref_val)
+ 138 |         sm.contract.warranty_months = max(int(sm.contract.warranty_months), int(pf["min_warranty_months"]))
+ 139 |         sm.payment_milestones = generate_default_payment_milestones(
+ 140 |             pf, sm.contract.original_value_vnd, sm.contract.advance_pct, sm.contract.retention_pct
+ 141 |         )
+ 142 | 
+ 143 | 
+ 144 | def _render_standalone_project_info_table(info: ProjectInfo, ver: int) -> None:
+ 145 |     """Bảng nhập thông tin công trình riêng khi người dùng chọn «Quản lý trực tiếp công trình mới»."""
+ 146 |     sm: SiteManagementData = info.site_management
+ 147 |     st_i = sm.standalone_info
+ 148 |     is_default = st_i.project_name == "Công trình nhà ở riêng lẻ mới"
+ 149 |     with st.expander(
+ 150 |         f"📋 Bảng Thông tin Công trình (Nhập riêng cho Quản Lý & Nghiệm Thu) — {st_i.project_name}",
+ 151 |         expanded=is_default,
+ 152 |     ):
+ 153 |         st.caption("✍️ Nhập thông tin công trình đang thi công thực tế để tự động điền vào Sổ Nhật ký, Bộ Biên bản Nghiệm thu, Hợp đồng và kiểm soát vật tư.")
+ 154 |         c1, c2, c3 = st.columns([1.4, 1.0, 1.0])
+ 155 |         with c1:
+ 156 |             st_i.project_name = st.text_input(
+ 157 |                 "Tên công trình:",
+ 158 |                 value=st_i.project_name,
+ 159 |                 key=f"p7_st_name_{ver}",
+ 160 |                 help="Tên chính thức của công trình ghi trên GPXD, Hợp đồng và Bộ biên bản nghiệm thu.",
+ 161 |             )
+ 162 |             st_i.address = st.text_input(
+ 163 |                 "Địa chỉ xây dựng chi tiết:",
+ 164 |                 value=st_i.address,
+ 165 |                 key=f"p7_st_addr_{ver}",
+ 166 |                 help="Số nhà, đường, phường/xã, quận/huyện nơi thi công công trình.",
+ 167 |             )
+ 168 |         with c2:
+ 169 |             st_i.location = st.text_input(
+ 170 |                 "Tỉnh / Thành phố:",
+ 171 |                 value=st_i.location,
+ 172 |                 key=f"p7_st_loc_{ver}",
+ 173 |                 help="Tỉnh/Thành phố ghi trên đầu mẫu biên bản và cuối hồ sơ thanh toán.",
+ 174 |             )
+ 175 |             st_i.permit_number = st.text_input(
+ 176 |                 "Số Giấy phép xây dựng (GPXD):",
+ 177 |                 value=st_i.permit_number,
+ 178 |                 key=f"p7_st_gpxd_{ver}",
+ 179 |                 help="Số Giấy phép xây dựng làm căn cứ định vị tim trục và nghiệm thu hoàn thành.",
+ 180 |             )
+ 181 |         with c3:
+ 182 |             st_i.client_name = st.text_input(
+ 183 |                 "Chủ đầu tư (Ông/Bà):",
+ 184 |                 value=st_i.client_name,
+ 185 |                 key=f"p7_st_cli_{ver}",
+ 186 |                 help="Họ tên Chủ đầu tư ký trên Sổ nhật ký, Biên bản nghiệm thu và Hợp đồng.",
+ 187 |             )
+ 188 |             st_i.supervisor_name = st.text_input(
+ 189 |                 "Tư vấn giám sát (TVGS):",
+ 190 |                 value=st_i.supervisor_name,
+ 191 |                 key=f"p7_st_sup_{ver}",
+ 192 |                 help="Tên đơn vị hoặc kỹ sư Tư vấn giám sát (để trống nếu Chủ đầu tư tự giám sát).",
+ 193 |             )
+ 194 | 
+ 195 |         c4, c5, c6, c7 = st.columns(4)
+ 196 |         with c4:
+ 197 |             st_i.contractor_name = st.text_input(
+ 198 |                 "Nhà thầu thi công:",
+ 199 |                 value=st_i.contractor_name,
+ 200 |                 key=f"p7_st_ctr_{ver}",
+ 201 |                 help="Tên doanh nghiệp / đội thi công chịu trách nhiệm chất lượng công trình.",
+ 202 |             )
+ 203 |         with c5:
+ 204 |             st_i.site_manager_name = st.text_input(
+ 205 |                 "Chỉ huy trưởng công trường:",
+ 206 |                 value=st_i.site_manager_name,
+ 207 |                 key=f"p7_st_mgr_{ver}",
+ 208 |                 help="Kỹ sư trực tiếp ghi nhật ký thi công và ký biên bản nghiệm thu.",
+ 209 |             )
+ 210 |         with c6:
+ 211 |             st_i.num_stories = int(
+ 212 |                 st.number_input(
+ 213 |                     "Số tầng công trình:",
+ 214 |                     min_value=1,
+ 215 |                     max_value=7,
+ 216 |                     value=int(st_i.num_stories),
+ 217 |                     step=1,
+ 218 |                     key=f"p7_st_nst_{ver}",
+ 219 |                     help="Số tầng cao để phần mềm tự sinh đầy đủ biên bản nghiệm thu cột/dầm/sàn từng tầng.",
+ 220 |                 )
+======================================================================================
+FILE: ui/pages/p1_project_setup.py | LINES: 1..260 / 935
+======================================================================================
+   1 | """Trang 1: Khai báo thông tin công trình, vật liệu, lưới trục, chiều cao tầng và bố trí nền móng."""
+   2 | 
+   3 | import copy
+   4 | import hashlib
+   5 | import json
+   6 | import re
+   7 | from typing import Any, Dict, List, Tuple
+   8 | 
+   9 | import pandas as pd
+  10 | import streamlit as st
+  11 | from ui.components.foundation_plan_2d import render_foundation_plan_editor
+  12 | from ui.components.model_3d_viewer import render_building_3d_expander, render_building_3d_inline
+  13 | from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
+  14 | from core.geotech_soil import (
+  15 |     TCVN9362_SOIL_PRESETS,
+  16 |     build_geotech_template_csv,
+  17 |     build_geotech_template_xlsx,
+  18 |     calc_bearing_from_geotech,
+  19 |     calc_pile_capacity_spt,
+  20 |     get_default_geotech_layers,
+  21 |     parse_geotech_upload,
+  22 | )
+  23 | from models.project_model import BUILDING_GRADE_OPTIONS, BUILDING_GRADE_ORDER, classify_building_grade_tt34
+  24 | 
+  25 | from config.standards_registry import get_project_standards_registry
+  26 | from config.load_standards import (
+  27 |     IMPORTANCE_FACTORS,
+  28 |     LIVE_LOAD_PRESETS,
+  29 |     TERRAIN_DESCRIPTIONS,
+  30 |     WIND_ZONES_W0_DAN_M2,
+  31 | )
+  32 | from config.materials import (
+  33 |     CONCRETE_GRADES,
+  34 |     REBAR_GRADES,
+  35 |     calc_alpha_R,
+  36 |     calc_xi_R,
+  37 |     get_concrete,
+  38 |     get_rebar,
+  39 | )
+  40 | from core.design.preliminary_sizing import (
+  41 |     DetailedPreliminaryElement,
+  42 |     PreliminarySizingReport,
+  43 |     apply_detailed_preliminary_to_project,
+  44 |     calc_preliminary_sizing,
+  45 | )
+  46 | from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
+  47 | from core.loads.dead_live_load import get_default_finishing_layers
+  48 | from models.project_model import (
+  49 |     get_story_scope_note,
+  50 |     get_story_slab_level_name,
+  51 |     make_default_story_name,
+  52 |     BAY_MODES,
+  53 |     BEAM_TYPES,
+  54 |     STAIR_ANCHORS,
+  55 |     ProjectInfo,
+  56 |     StoryBeam,
+  57 |     StoryConfig,
+  58 |     generate_default_bay_modes,
+  59 |     generate_default_story_beams,
+  60 |     generate_default_walls,
+  61 |     make_beam_full_id,
+  62 |     make_column_axis_id,
+  63 |     make_column_full_id,
+  64 |     make_slab_panel_id,
+  65 |     make_story_tag,
+  66 | )
+  67 | from ui.ui_helpers import (
+  68 |     compute_prelim_sync_state,
+  69 |     evaluate_size_status,
+  70 |     render_apply_sync_banner,
+  71 |     render_input_auto_legend,
+  72 |     render_lazy_tab_bar,
+  73 |     render_zone_header,
+  74 | )
+  75 | from utils.calc_notes import build_column_k_factor_memo, build_preliminary_glossary_memo
+  76 | from utils.plotting import plot_ground_tie_beam_plan, plot_master_grid_elevation, plot_master_grid_plan, plot_story_framing_plan
+  77 | 
+  78 | _fragment = getattr(st, "fragment", lambda fn: fn)
+  79 | _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
+  80 | 
+  81 | # Tái xuất các khối chức năng đã tách để bảo toàn 100% tương thích import cũ
+  82 | from ui.components.p1_guides_materials import (
+  83 |     _render_materials_reference_memo,
+  84 |     _render_building_grade_guide,
+  85 |     _render_tcvn9362_soil_guide,
+  86 |     _render_tcvn10304_pile_guide,
+  87 |     _render_materials_section,
+  88 |     _render_k_factor_guide_body,
+  89 |     _render_project_standards_block,
+  90 | )
+  91 | from ui.components.p1_prelim_helpers import (
+  92 |     _parse_int_opt,
+  93 |     _build_str_options,
+  94 |     _compute_prelim_cache_key,
+  95 |     _get_cached_prelim_report,
+  96 |     _invalidate_prelim_cache,
+  97 |     _render_prelim_category_tab,
+  98 |     _el_matches_story,
+  99 |     _extract_axis_from_el,
+ 100 |     _match_beam_prelim_el,
+ 101 |     _match_bay_prelim_el,
+ 102 |     _match_cant_prelim_el,
+ 103 |     _match_col_prelim_el,
+ 104 | )
+ 105 | from ui.components.p1_geotech_foundation import (
+ 106 |     _render_geotech_section,
+ 107 |     _render_foundation_workspace,
+ 108 | )
+ 109 | from ui.components.p1_input_workspace import (
+ 110 |     _render_tab_input_unified_fragment,
+ 111 | )
+ 112 | 
+ 113 | 
+ 114 | def _parse_spans(raw_text: str, fallback: List[float]) -> List[float]:
+ 115 |     try:
+ 116 |         vals = [float(x.strip().replace(",", ".")) for x in raw_text.split(";") if x.strip()]
+ 117 |         if not vals or any(v <= 0 for v in vals):
+ 118 |             return fallback
+ 119 |         return vals
+ 120 |     except ValueError:
+ 121 |         return fallback
+ 122 | 
+ 123 | 
+ 124 | def _resize_stories_count(info: ProjectInfo, target_n: int) -> None:
+ 125 |     """Điều chỉnh số tầng cao (1–7) theo chuẩn thống nhất Tầng 1, Tầng 2, ..., Tầng N (Cách A)."""
+ 126 |     import re as _re
+ 127 | 
+ 128 |     target_n = max(1, min(7, int(target_n)))
+ 129 |     cur = list(info.stories)
+ 130 |     cur_n = len(cur)
+ 131 |     if target_n == cur_n:
+ 132 |         return
+ 133 | 
+ 134 |     auto_pat = _re.compile(r"^(Tầng Trệt|Lầu\s+\d+|Tầng\s+\d+|Tầng Tum\s*/\s*Mái|Tầng Mái)$", _re.I)
+ 135 | 
+ 136 |     def _is_auto_name(nm: str) -> bool:
+ 137 |         return bool(auto_pat.match((nm or "").strip()))
+ 138 | 
+ 139 |     if target_n < cur_n:
+ 140 |         kept = cur[:target_n]
+ 141 |         for idx, st_item in enumerate(kept):
+ 142 |             st_item.is_roof = idx == target_n - 1
+ 143 |             if _is_auto_name(st_item.name):
+ 144 |                 st_item.name = make_default_story_name(idx)
+ 145 |         info.stories = kept
+ 146 |         return
+ 147 | 
+ 148 |     has_roof_top = cur_n >= 2 and cur[-1].is_roof
+ 149 |     base = cur[:-1] if has_roof_top else cur
+ 150 |     roof_item = cur[-1] if has_roof_top else None
+ 151 | 
+ 152 |     for _ in range(target_n - cur_n):
+ 153 |         fl_idx = len(base)
+ 154 |         base.append(
+ 155 |             StoryConfig(
+ 156 |                 name=make_default_story_name(fl_idx),
+ 157 |                 height_m=3.8 if fl_idx == 0 else 3.4,
+ 158 |                 usage="A1_PHONG_O",
+ 159 |                 is_roof=False,
+ 160 |                 front_cantilever_h_mm=info.preliminary.slab_h_mm,
+ 161 |                 rear_cantilever_h_mm=info.preliminary.slab_h_mm,
+ 162 |             )
+ 163 |         )
+ 164 | 
+ 165 |     if roof_item is not None:
+ 166 |         base.append(roof_item)
+ 167 | 
+ 168 |     for idx, st_item in enumerate(base):
+ 169 |         st_item.is_roof = idx == len(base) - 1
+ 170 |         if _is_auto_name(st_item.name):
+ 171 |             st_item.name = make_default_story_name(idx)
+ 172 | 
+ 173 |     info.stories = base
+ 174 | 
+ 175 | 
+ 176 | def _build_p1_project_info_payload(info: ProjectInfo) -> Dict[str, Any]:
+ 177 |     """
+ 178 |     Tạo chữ ký dữ liệu chuẩn CHỈ gồm các thông số thuộc Tab 1.1 (Thông tin dự án).
+ 179 |     Không băm `foundation_type` / `pile_*` (thuộc Tab 5 Phần ngầm) để tránh đóng khóa oan
+ 180 |     khi người dùng quay lại Tab 1.1 xem mà không sửa gì.
+ 181 |     """
+ 182 |     soil = getattr(info, "soil", None)
+ 183 |     soil_meta: Dict[str, Any] = {}
+ 184 |     if soil is not None:
+ 185 |         s_mode = str(getattr(soil, "soil_input_mode", "quick_tcvn") or "quick_tcvn")
+ 186 |         soil_meta = {
+ 187 |             "foundation_neck_height_m": round(float(getattr(soil, "foundation_neck_height_m", 0.0) or 0.0), 3),
+ 188 |             "soil_input_mode": s_mode,
+ 189 |         }
+ 190 |         if s_mode == "quick_tcvn":
+ 191 |             soil_meta["soil_preset_key"] = str(getattr(soil, "soil_preset_key", "") or "")
+ 192 |             soil_meta["quick_R0_kPa"] = round(
+ 193 |                 float(getattr(soil, "quick_R0_kPa", getattr(soil, "soil_bearing_R0_kPa", 0.0)) or 0.0), 2
+ 194 |             )
+ 195 |         else:
+ 196 |             soil_meta["groundwater_depth_m"] = round(float(getattr(soil, "groundwater_depth_m", 3.0) or 3.0), 2)
+ 197 |             soil_meta["assumed_footing_b_m"] = round(float(getattr(soil, "assumed_footing_b_m", 1.4) or 1.4), 2)
+ 198 |             soil_meta["soil_m1"] = round(float(getattr(soil, "soil_m1", 1.05) or 1.05), 3)
+ 199 |             soil_meta["soil_m2"] = round(float(getattr(soil, "soil_m2", 1.00) or 1.00), 3)
+ 200 |             soil_meta["soil_ktc"] = round(float(getattr(soil, "soil_ktc", 1.00) or 1.00), 3)
+ 201 |             soil_meta["soil_layers"] = list(getattr(soil, "soil_layers", []) or [])
+ 202 | 
+ 203 |     return {
+ 204 |         "project_name": str(getattr(info, "project_name", "")),
+ 205 |         "location": str(getattr(info, "location", "")),
+ 206 |         "client_name": str(getattr(info, "client_name", "")),
+ 207 |         "engineer_name": str(getattr(info, "engineer_name", "")),
+ 208 |         "building_grade": str(getattr(info, "building_grade", "")),
+ 209 |         "x_spans_m": [round(float(x), 4) for x in getattr(info.grid, "x_spans_m", [])],
+ 210 |         "y_spans_m": [round(float(y), 4) for y in getattr(info.grid, "y_spans_m", [])],
+ 211 |         "x_labels": list(getattr(info.grid, "x_labels", [])),
+ 212 |         "y_labels": list(getattr(info.grid, "y_labels", [])),
+ 213 |         "stories": [
+ 214 |             {
+ 215 |                 "name": str(s.name),
+ 216 |                 "height_m": round(float(s.height_m), 3),
+ 217 |                 "usage": str(getattr(s, "usage", "")),
+ 218 |                 "is_roof": bool(getattr(s, "is_roof", False)),
+ 219 |             }
+ 220 |             for s in getattr(info, "stories", [])
+ 221 |         ],
+ 222 |         "basement_proj": (
+ 223 |             {
+ 224 |                 "enabled": bool(getattr(info.basement, "enabled", False)),
+ 225 |                 "mode": str(getattr(info.basement, "mode", "ban_ham") or "ban_ham"),
+ 226 |                 "clear_height_m": round(float(getattr(info.basement, "clear_height_m", 2.4) or 2.4), 3),
+ 227 |                 "buried_depth_m": round(float(getattr(info.basement, "buried_depth_m", 1.6) or 1.6), 3),
+ 228 |                 "wall_thick_mm": int(getattr(info.basement, "wall_thick_mm", 250) or 250),
+ 229 |                 "bottom_slab_mm": int(getattr(info.basement, "bottom_slab_mm", 300) or 300),
+ 230 |             }
+ 231 |             if getattr(info, "basement", None) is not None
+ 232 |             else {"enabled": False}
+ 233 |         ),
+ 234 |         "soil_meta": soil_meta,
+ 235 |     }
+ 236 | 
+ 237 | 
+ 238 | def _sync_project_info_to_all_steps(info: ProjectInfo) -> None:
+ 239 |     """Đẩy toàn bộ thông số từ Tab 1.1 (Thông tin dự án) đồng bộ cho 5 bước còn lại."""
+ 240 |     from models.substructure_model import get_or_sync_substructure_config
+ 241 | 
+ 242 |     info.ensure_story_layouts(force_reset=False)
+ 243 |     get_or_sync_substructure_config(info)
+ 244 |     _invalidate_prelim_cache()
+ 245 |     invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)
+ 246 |     st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
+ 247 |     # Cập nhật luôn trạng thái sơ bộ để buộc kiểm tra lại khi thông số dự án thay đổi
+ 248 |     st.session_state.prelim_applied_snapshot = None
+ 249 | 
+ 250 | 
+ 251 | def render() -> None:
+ 252 |     info: ProjectInfo = st.session_state.project_info
+ 253 |     ver: int = st.session_state.project_version
+ 254 |     if "layout_rev" not in st.session_state:
+ 255 |         st.session_state.layout_rev = 0
+ 256 |     if "plan_dark_bg" not in st.session_state:
+ 257 |         st.session_state.plan_dark_bg = True
+ 258 | 
+ 259 |     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+ 260 |     info.ensure_story_layouts()
+======================================================================================
+FILE: models/project_model.py | LINES: 1..140 / 574
+======================================================================================
+   1 | """Dataclass chính ProjectInfo và Facade tương thích ngược cho toàn bộ mô hình dữ liệu dự án."""
+   2 | 
+   3 | from __future__ import annotations
+   4 | 
+   5 | from dataclasses import asdict, dataclass, field
+   6 | from datetime import datetime
+   7 | from typing import Any, Dict, List, Tuple
+   8 | from models.site_management_model import SiteManagementData
+   9 | 
+  10 | from models.project_submodels import (  # noqa: F401
+  11 |     BAY_MODES,
+  12 |     BEAM_TYPES,
+  13 |     WALL_BRICK_TYPES,
+  14 |     STAIR_ANCHORS,
+  15 |     make_story_tag,
+  16 |     make_column_axis_id,
+  17 |     make_column_full_id,
+  18 |     make_beam_full_id,
+  19 |     make_slab_panel_id,
+  20 |     make_foundation_id,
+  21 |     get_wall_height_on_story_beam_m,
+  22 |     MaterialSelection,
+  23 |     GridSystem,
+  24 |     WallSegment,
+  25 |     SlabLoadConfig,
+  26 |     SlabPartitionWall,
+  27 |     StairwellConfig,
+  28 |     ElevatorConfig,
+  29 |     BasementConfig,
+  30 |     PlantedColumnConfig,
+  31 |     SpecialLoadItem,
+  32 |     StoryBeam,
+  33 |     PreliminarySizingConfig,
+  34 |     StoryConfig,
+  35 |     SoilConfig,
+  36 |     generate_default_bay_modes,
+  37 |     generate_default_story_beams,
+  38 |     generate_default_walls,
+  39 |     SeismicConfig,
+  40 | )
+  41 | from models.project_standards_meta import (  # noqa: F401
+  42 |     BUILDING_GRADE_ORDER,
+  43 |     BUILDING_GRADE_OPTIONS,
+  44 |     classify_building_grade_tt34,
+  45 |     resolve_effective_building_grade,
+  46 |     make_default_story_name,
+  47 |     get_story_slab_level_name,
+  48 |     get_story_scope_note,
+  49 |     WIND_SIDE_EXPOSURE_OPTIONS,
+  50 |     get_effective_tie_beam_dims,
+  51 |     TIE_BEAM_DIRECTION_OPTIONS,
+  52 |     TIE_BEAM_PLACEMENT_OPTIONS,
+  53 |     get_tie_beam_role_meta,
+  54 | )
+  55 | from models.project_info_helpers import (
+  56 |     _pi_analyze_bay_stairwell_geometry,
+  57 |     _pi_calc_planted_column_base_loads,
+  58 |     _pi_ensure_story_layouts,
+  59 |     _pi_from_dict,
+  60 |     _pi_get_effective_special_loads,
+  61 |     _pi_get_planted_column_geometry,
+  62 |     _pi_get_stairwell_rect_in_bay,
+  63 | )
+  64 | 
+  65 | @dataclass
+  66 | class ProjectInfo:
+  67 |     project_name: str = "Nhà phố dân dụng 4 tầng"
+  68 | 
+  69 |     location: str = "TP. Hồ Chí Minh"
+  70 | 
+  71 |     client_name: str = ""
+  72 | 
+  73 |     engineer_name: str = ""
+  74 | 
+  75 |     wind_zone: str = "II"
+  76 | 
+  77 |     terrain_category: str = "C"
+  78 | 
+  79 |     importance_class: str = "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)"
+  80 | 
+  81 |     building_grade: str = "Tự động theo quy mô"
+  82 | 
+  83 |     created_at: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M"))
+  84 | 
+  85 |     materials: MaterialSelection = field(default_factory=MaterialSelection)
+  86 | 
+  87 |     grid: GridSystem = field(default_factory=GridSystem)
+  88 | 
+  89 |     soil: SoilConfig = field(default_factory=SoilConfig)
+  90 | 
+  91 |     walls: List[WallSegment] = field(default_factory=list)
+  92 | 
+  93 |     preliminary: PreliminarySizingConfig = field(default_factory=PreliminarySizingConfig)
+  94 | 
+  95 |     foundation_prelim_dims: Dict[str, List[int]] = field(default_factory=dict)  # VD: {"DC-1-A": [n_coc, H_dai]}
+  96 | 
+  97 |     stairwell: StairwellConfig = field(default_factory=StairwellConfig)
+  98 | 
+  99 |     elevator: ElevatorConfig = field(default_factory=ElevatorConfig)
+ 100 | 
+ 101 |     basement: BasementConfig = field(default_factory=BasementConfig)
+ 102 | 
+ 103 |     planted_columns: List[PlantedColumnConfig] = field(default_factory=list)
+ 104 | 
+ 105 |     column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Định vị & bật/tắt từng cột (Cột góc/biên/giữa)
+ 106 | 
+ 107 |     column_draw_confirmed: bool = False       # Đã bấm 'Xác nhận vẽ cột' ở Tab Cột
+ 108 |     column_draw_confirmed_by_story: Dict[str, bool] = field(default_factory=dict)  # Trạng thái đã bấm 'Xác nhận vẽ cột' riêng từng tầng
+ 109 | 
+ 110 |     beam_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ dầm' theo tầng
+ 111 | 
+ 112 |     slab_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ sàn' theo tầng
+ 113 | 
+ 114 |     finishing_presets: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+ 115 | 
+ 116 |     wind_gf: float = 0.85
+ 117 | 
+ 118 |     wind_side_exposure: str = "Độc lập (không che chắn)"
+ 119 | 
+ 120 |     wind_neighbor_height_m: float = 0.0
+ 121 |     wind_neighbor_left_height_m: float = -1.0   # -1.0 = kế thừa wind_neighbor_height_m (tương thích ngược)
+ 122 |     wind_neighbor_right_height_m: float = -1.0  # -1.0 = kế thừa wind_neighbor_height_m (tương thích ngược)
+ 123 |     wind_neighbor_one_side: str = "left"        # "left" hoặc "right" khi chọn Liền kề 1 bên
+ 124 | 
+ 125 |     parapet_height_m: float = 1.0
+ 126 | 
+ 127 |     balcony_railing_kN_m: float = 0.0         # Tải đường tiêu chuẩn lan can đầu ban công (kN/m)
+ 128 | 
+ 129 |     use_live_load_reduction: bool = False     # Bật/tắt hệ số giảm hoạt tải theo số tầng ψ_n (TCVN 2737 §8.3.3)
+ 130 | 
+ 131 |     special_loads: List[SpecialLoadItem] = field(default_factory=list)
+ 132 | 
+ 133 |     analysis_mode: str = "2D"                # Nguồn nội lực FEM chuyển sang Bước 4–5–6 ("2D" | "3D")
+ 134 | 
+ 135 |     rigid_diaphragm_3d: bool = True           # Bật/tắt Sàn cứng (Master-Slave Rigid Diaphragm) cho mô hình 3D
+ 136 | 
+ 137 |     enable_timoshenko_rigid_zones: bool = False  # Bật/tắt biến dạng cắt Timoshenko & vùng nút cứng (TCVN 5574 & 9386 §4.3.1)
+ 138 | 
+ 139 |     rigid_zone_factor: float = 0.50              # Hệ số cứng hóa vùng nút giao dầm-cột (0.0..1.0; khuyến nghị 0.50 cho BTCT)
+ 140 | 
+======================================================================================
+FILE: core/site_management.py | LINES: 1..120 / 807
+======================================================================================
+   1 | """
+   2 | core/site_management.py
+   3 | Lõi nghiệp vụ phân hệ Quản Lý & Nghiệm Thu Công trình Nhà dân dụng theo chuẩn hiện hành:
+   4 | - NĐ 06/2021/NĐ-CP (sửa đổi bởi NĐ 35/2023/NĐ-CP) & TT 10/2021/TT-BXD: Quản lý chất lượng, Nhật ký (Phụ lục IIa), Nghiệm thu & Bảo hành (Điều 28).
+   5 | - NĐ 37/2015/NĐ-CP (sửa đổi bởi NĐ 50/2021/NĐ-CP) & TT 02/2023/TT-BXD: Quản lý Hợp đồng xây dựng, Phụ lục phát sinh & Thanh toán.
+   6 | - TT 34/2026/TT-BXD: Phân cấp công trình xây dựng.
+   7 | - TCVN 4453:1995, TCVN 3118:2022, TCVN 9394:2012, TCVN 4447:2012, TCVN 9377-2:2012.
+   8 | """
+   9 | 
+  10 | from __future__ import annotations
+  11 | 
+  12 | import re
+  13 | from collections import defaultdict
+  14 | from typing import Any, Dict, List
+  15 | 
+  16 | from models.project_model import ProjectInfo, resolve_effective_building_grade
+  17 | from models.site_management_model import (
+  18 |     AcceptanceRecord,
+  19 |     ConcreteTestSample,
+  20 |     MaterialCatalogItem,
+  21 |     PaymentMilestone,
+  22 |     PriceHistoryPoint,
+  23 |     QuoteLineItem,
+  24 |     SiteManagementData,
+  25 |     WorkerProfile,
+  26 | )
+  27 | 
+  28 | # Cường độ chịu nén trung bình yêu cầu R28 (MPa) cho mẫu lập phương 150x150x150 (TCVN 5574:2018 Bảng 6 / TCVN 3118:2022)
+  29 | CONCRETE_CUBE_R28_MPA: Dict[str, float] = {
+  30 |     "B15": 19.3,
+  31 |     "B20": 25.7,
+  32 |     "B22.5": 28.9,
+  33 |     "B25": 32.1,
+  34 |     "B30": 38.5,
+  35 |     "B35": 44.9,
+  36 |     "B40": 51.3,
+  37 | }
+  38 | 
+  39 | WEATHER_OPTIONS: List[str] = [
+  40 |     "Nắng ráo",
+  41 |     "Mát / Có mây",
+  42 |     "Mưa nhẹ (vẫn thi công)",
+  43 |     "Mưa lớn (tạm dừng ngoài trời)",
+  44 |     "Nắng gắt",
+  45 | ]
+  46 | 
+  47 | LABOR_TEAM_PRESETS: List[str] = [
+  48 |     "Tổ thợ xây / nề",
+  49 |     "Tổ cốt thép (sắt)",
+  50 |     "Tổ cốp pha / giàn giáo",
+  51 |     "Tổ đổ bê tông",
+  52 |     "Tổ điện nước (M&E)",
+  53 |     "Tổ sơn nước / chống thấm",
+  54 |     "Tổ ốp lát / hoàn thiện",
+  55 |     "Phụ hồ / vệ sinh công trường",
+  56 |     "Chỉ huy / kỹ thuật hiện trường",
+  57 | ]
+  58 | 
+  59 | MATERIAL_GROUP_OPTIONS: List[str] = [
+  60 |     "Bê tông thương phẩm",
+  61 |     "Thép xây dựng",
+  62 |     "Xi măng",
+  63 |     "Cát - Đá",
+  64 |     "Gạch xây",
+  65 |     "Cọc BTCT",
+  66 |     "Ván khuôn - Phụ liệu",
+  67 |     "Vật tư M&E",
+  68 |     "Vật tư hoàn thiện",
+  69 | ]
+  70 | 
+  71 | UNIT_OPTIONS: List[str] = ["m³", "kg", "tấn", "bao", "viên", "m²", "md", "cây", "bộ", "cái"]
+  72 | 
+  73 | CONTRACT_TYPE_OPTIONS: List[str] = [
+  74 |     "Thi công phần thô & Nhân công hoàn thiện",
+  75 |     "Trọn gói (Chìa khóa trao tay)",
+  76 |     "Hợp đồng nhân công",
+  77 |     "Đơn giá cố định",
+  78 | ]
+  79 | 
+  80 | SITE_STANDARDS_OVERVIEW_MD: str = r"""
+  81 | #### Cơ sở Pháp lý & Tiêu chuẩn hiện hành áp dụng cho phân hệ Quản Lý & Nghiệm Thu
+  82 | - **Nghị định 06/2021/NĐ-CP** *(sửa đổi, bổ sung bởi **Nghị định 35/2023/NĐ-CP**)* & **Thông tư 10/2021/TT-BXD**: Quy định chi tiết về quản lý chất lượng, Sổ Nhật ký thi công xây dựng *(Phụ lục IIa)*, tổ chức nghiệm thu vật liệu/công việc/giai đoạn/hoàn thành công trình nhà ở riêng lẻ *(Điều 21, 22, 23)* và thời hạn bảo hành tối thiểu *(Điều 28: $\ge 12$ tháng với công trình Cấp III/IV; $\ge 24$ tháng với công trình Cấp II trở lên)*.
+  83 | - **Thông tư 34/2026/TT-BXD**: Quy định phân cấp công trình xây dựng phục vụ xác định yêu cầu quản lý chất lượng & thời hạn bảo hành.
+  84 | - **Nghị định 37/2015/NĐ-CP** *(sửa đổi, bổ sung bởi **Nghị định 50/2021/NĐ-CP**)* & **Thông tư 02/2023/TT-BXD**: Hướng dẫn hợp đồng xây dựng, tạm ứng, phụ lục phát sinh khối lượng, thanh toán theo mốc nghiệm thu và giữ lại bảo hành.
+  85 | - **Hệ tiêu chuẩn nghiệm thu kỹ thuật thi công:** **TCVN 4453:1995** *(Kết cấu BT & BTCT toàn khối)*, **TCVN 3118:2022** *(Xác định cường độ nén bê tông)*, **TCVN 9394:2012** *(Đóng và ép cọc)*, **TCVN 4447:2012** *(Công tác đất)*, **TCVN 9377-2:2012** *(Công tác hoàn thiện xây dựng)* và **TCVN 9360:2012** *(Quan trắc lún công trình)*.
+  86 | """
+  87 | 
+  88 | 
+  89 | 
+  90 | 
+  91 | WORK_PHASE_OPTIONS: List[str] = ["Phần Thô", "Phần Hoàn Thiện"]
+  92 | 
+  93 | SUBCONTRACT_GROUP_OPTIONS: List[str] = [
+  94 |     "Khoán thầu phụ (Ép cọc / Cửa / Đá / Lan can / M&E)",
+  95 |     "Máy móc, Ca bơm BT & Vận chuyển",
+  96 |     "Thuê giàn giáo / Cốp pha / Cây chống",
+  97 |     "Chi phí chung công trường (Điện nước, bảo vệ, lán trại)",
+  98 | ]
+  99 | 
+ 100 | 
+ 101 | def resolve_price_on_date(history: List[PriceHistoryPoint], target_date: str, default_price: float = 0.0) -> float:
+ 102 |     """
+ 103 |     Tra đơn giá vật tư hoặc lương nhân công có hiệu lực tại đúng ngày `target_date` (YYYY-MM-DD).
+ 104 |     - Chọn mốc có `effective_date <= target_date` mới nhất (trước ngày đổi giá giữ nguyên giá cũ, từ ngày đổi giá dùng giá mới).
+ 105 |     - Nếu `target_date` sớm hơn tất cả mốc hiện có, lấy mốc sớm nhất để tránh trả về 0 vô lý.
+ 106 |     """
+ 107 |     if not history:
+ 108 |         return round(max(0.0, float(default_price or 0.0)), 0)
+ 109 |     ordered = sorted(history, key=lambda p: str(p.effective_date or "")[:10])
+ 110 |     t_str = str(target_date or "").strip()[:10]
+ 111 |     if not t_str:
+ 112 |         return round(max(0.0, float(ordered[-1].unit_price_vnd or 0.0)), 0)
+ 113 |     chosen = ordered[0]
+ 114 |     for pt in ordered:
+ 115 |         if str(pt.effective_date or "")[:10] <= t_str:
+ 116 |             chosen = pt
+ 117 |         else:
+ 118 |             break
+ 119 |     return round(max(0.0, float(chosen.unit_price_vnd or 0.0)), 0)
+ 120 | 

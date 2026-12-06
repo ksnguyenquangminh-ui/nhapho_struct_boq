@@ -40,7 +40,21 @@ def _compute_sigs_light(info: ProjectInfo, layers: List[Any] | None) -> Tuple[st
     model_sig = hashlib.md5(raw_full).hexdigest()
 
     struct_dict = dict(info_dict)
-    for meta_k in ("project_name", "location", "client_name", "engineer_name", "created_at"):
+    for meta_k in (
+        "project_name",
+        "location",
+        "address",
+        "project_type",
+        "client_name",
+        "client_phone",
+        "design_unit",
+        "engineer_name",
+        "contractor_name",
+        "supervisor_name",
+        "permit_number",
+        "prelim_area_m2",
+        "created_at",
+    ):
         struct_dict.pop(meta_k, None)
     raw_struct = json.dumps(
         {"project": struct_dict, "layers": layer_payload},

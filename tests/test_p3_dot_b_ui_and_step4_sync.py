@@ -112,6 +112,11 @@ def test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4() -> None:
     assert len(at.exception) == 0
 
     ver = int(at.session_state["project_version"]) if "project_version" in at.session_state else 0
+    for _hb in at.button:
+        if _hb.key == f"home_enter_design_btn_{ver}":
+            _hb.click().run(timeout=120.0)
+            assert len(at.exception) == 0
+            break
 
     def _click(key: str) -> None:
         for b in at.button:

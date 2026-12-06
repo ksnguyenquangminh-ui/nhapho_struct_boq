@@ -66,8 +66,8 @@ def render_subtab_header_with_guide(
     """
     with st.container(border=True):
         st.markdown(
-            f'<div style="font-size: 1.02rem; font-weight: 700; color: #F1F3F5; '
-            f'border-left: 4px solid #2F9E44; padding-left: 10px; margin-bottom: 8px;">'
+            f'<div style="font-size: 1.02rem; font-weight: 750; color: var(--nhapho-text, inherit); '
+            f'border-left: 4px solid var(--nhapho-accent, #16a34a); padding-left: 10px; margin-bottom: 8px;">'
             f'{title}</div>',
             unsafe_allow_html=True,
         )

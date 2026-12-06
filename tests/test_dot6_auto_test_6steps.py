@@ -29,6 +29,10 @@ def test_dot6_auto_test_6steps_run_browse_and_clean_reset() -> None:
     at.run(timeout=180.0)
     _assert_clean(at, "boot")
 
+    # Đợt 48B: Mở ứng dụng vào Hồ sơ Dự án Chung -> chọn Nhánh Thiết kế Khép kín (7 Bước)
+    _find_btn(at, "home_enter_design_btn_0").click().run(timeout=180.0)
+    _assert_clean(at, "enter_design_branch")
+
     assert _find_btn(at, "top_nav_step_1").disabled is True
     assert not (at.session_state["_auto_test_mode"] if "_auto_test_mode" in at.session_state else False)
 

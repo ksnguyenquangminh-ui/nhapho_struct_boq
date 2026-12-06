@@ -41,7 +41,9 @@ def test_e2e_initial_gate_locks_and_widget_boot() -> None:
     """Kh?i ??ng app.py s?ch, kh?ng exception, kh?a ??ng c?c b??c ch?a m?."""
     at = AppTest.from_file(str(APP_FILE), default_timeout=90.0)
     at.run(timeout=90.0)
-    _assert_no_exceptions(at, "boot_step1")
+    _assert_no_exceptions(at, "boot_home")
+
+    _click_and_run(at, "home_enter_design_btn_0", "enter_design_branch")
 
     # Tab 'Th?ng s? ??u v?o' ph?i b? kh?a tr??c khi x?c nh?n Th?ng tin d? ?n
     inp_btn = _find_button(at, "p1_top_btn_inp_0")
@@ -60,6 +62,7 @@ def test_e2e_full_6_steps_workflow_and_revisit() -> None:
     _assert_no_exceptions(at, "init")
 
     ver = int(_ss_get(at, "project_version", 0))
+    _click_and_run(at, f"home_enter_design_btn_{ver}", "enter_design_branch")
 
     # --- B??C 1: Th?ng tin d? ?n ---
     _click_and_run(at, f"p1_btn_confirm_project_info_{ver}", "step1_confirm_project_info")
@@ -179,6 +182,7 @@ def test_e2e_dirty_detection_on_project_info_edit() -> None:
     _assert_no_exceptions(at, "dirty_boot")
 
     ver = int(_ss_get(at, "project_version", 0))
+    _click_and_run(at, f"home_enter_design_btn_{ver}", "dirty_enter_design_branch")
     _click_and_run(at, f"p1_btn_confirm_project_info_{ver}", "dirty_confirm_p1")
     assert _find_button(at, f"p1_top_btn_inp_{ver}").disabled is False
 
