@@ -467,7 +467,7 @@ def open_template_checklist_dialog(
     """Cho phép chọn 1 trong 6 Bộ Báo giá Mẫu (ưu tiên đúng chế độ Xây mới / Cải tạo) và tick chọn từng công tác."""
     ordered_packs = get_template_packs_for_project_type(sm.quote_project_type)
     pack_keys = [k for k, _ in ordered_packs]
-    pack_labels = [f"[{v['project_type']}] {v['title']} ({len(v['items'])} công tác)" for _, v in ordered_packs]
+    pack_labels = [f"[{v['project_type']}] {v.get('label', v.get('title', ''))} ({len(v['items'])} công tác)" for _, v in ordered_packs]
 
     sel_lbl = st.selectbox(
         "📦 Chọn Bộ Báo giá Mẫu (ưu tiên đúng chế độ Hồ sơ Dự án Chung):",
@@ -478,7 +478,7 @@ def open_template_checklist_dialog(
     )
     pack_key = pack_keys[pack_labels.index(sel_lbl)]
     pack = COMPANY_QUOTE_TEMPLATE_PACKS[pack_key]
-    st.caption(f"ℹ️ {pack['description']}")
+    st.caption(f"ℹ️ {pack.get('description', '')}")
 
     custom_hm = list(st.session_state.get("_p7_custom_hm_zones", []))
     hm_choices = ["— Giữ nguyên phân nhóm Hạng mục (HM) của Bộ Mẫu —"] + get_available_hm_zones(sm, custom_zones=custom_hm)
@@ -545,7 +545,7 @@ def open_template_checklist_dialog(
                 )
                 _clear_export_cache()
                 _bump_editor_revs()
-                st.success(f"Đã chèn {len(created)} công tác từ «{pack['title']}».")
+                st.success(f"Đã chèn {len(created)} công tác từ «{pack.get('label', pack.get('title', pack_key))}».")
                 st.rerun()
     with c_close:
         if st.button("Đóng", width="stretch", key=f"p7_dlg_tpl_close_{ver}", help="Đóng hộp thoại Bộ Báo giá Mẫu."):

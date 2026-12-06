@@ -179,3 +179,15 @@ def test_dot49b_e2e_standalone_branch_boots_empty_with_quick_bar_and_dialogs() -
     assert any(b.key == "p7_empty_open_tpl_0" for b in at.button)
     assert any(b.key == "p7_empty_open_lib_0" for b in at.button)
     assert any(t.key == "p7_quick_kw_0" for t in at.text_input)
+
+    # Mo thuc te hop thoai Bo Bao gia Mau (Checklist)
+    next(b for b in at.button if b.key == "p7_empty_open_tpl_0").click().run(timeout=90.0)
+    assert not at.exception, f"Template dialog exception: {at.exception}"
+    assert any(s.key == "p7_dlg_tpl_pack_0" for s in at.selectbox)
+    next(b for b in at.button if b.key == "p7_dlg_tpl_close_0").click().run(timeout=90.0)
+    assert not at.exception
+
+    # Mo thuc te hop thoai Tra Dinh muc Cong ty
+    next(b for b in at.button if b.key == "p7_empty_open_lib_0").click().run(timeout=90.0)
+    assert not at.exception, f"Library dialog exception: {at.exception}"
+    assert any(t.key == "p7_dlg_lib_kw_0" for t in at.text_input)
