@@ -1296,10 +1296,12 @@ def compute_detailed_quote_breakdown(
 
     ov_pct = max(0.0, float(getattr(sm, "quote_overhead_pct", 0.0) or 0.0))
     cont_pct = max(0.0, float(getattr(sm, "quote_contingency_pct", 0.0) or 0.0))
+    prof_pct = max(0.0, float(getattr(sm, "quote_profit_pct", 0.0) or 0.0))
     ov_vnd = round(after_cond * ov_pct / 100.0, 0)
     cont_vnd = round(after_cond * cont_pct / 100.0, 0)
+    prof_vnd = round((after_cond + ov_vnd + cont_vnd) * prof_pct / 100.0, 0)
 
-    sub_tot = round(after_cond + ov_vnd + cont_vnd, 0)
+    sub_tot = round(after_cond + ov_vnd + cont_vnd + prof_vnd, 0)
     disc = min(sub_tot, max(0.0, float(getattr(sm, "quote_discount_vnd", 0.0) or 0.0)))
     after_disc = max(0.0, sub_tot - disc)
     vat_pct = max(0.0, float(getattr(sm, "quote_vat_pct", 0.0) or 0.0))
@@ -1333,6 +1335,8 @@ def compute_detailed_quote_breakdown(
         "condition_extra_vnd": cond_extra,
         "overhead_vnd": ov_vnd,
         "contingency_vnd": cont_vnd,
+        "profit_vnd": prof_vnd,
+        "bid_markup_factor": round(grand / direct_sub, 4) if direct_sub > 0 else 1.0,
         "subtotal_vnd": sub_tot,
         "discount_vnd": round(disc, 0),
         "vat_vnd": vat_vnd,

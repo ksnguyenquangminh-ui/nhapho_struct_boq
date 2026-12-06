@@ -320,6 +320,7 @@ def export_quotation_word_bytes(info: ProjectInfo, boq_report: Any = None) -> by
             [f"Điều chỉnh điều kiện thi công (×{qt['condition_factor']:.2f})", _fmt_vnd(qt["condition_extra_vnd"]), sm.quote_condition_label],
             [f"Chi phí chung & Quản lý ({sm.quote_overhead_pct:.1f}%)", _fmt_vnd(qt["overhead_vnd"]), "Chỉ huy công trường, điện nước tạm, ATLĐ"],
             [f"Dự phòng phát sinh ({sm.quote_contingency_pct:.1f}%)", _fmt_vnd(qt["contingency_vnd"]), "Dự phòng kỹ thuật & trượt giá"],
+            [f"Lợi nhuận nhà thầu ({float(getattr(sm, 'quote_profit_pct', 0.0) or 0.0):.1f}%)", _fmt_vnd(qt.get("profit_vnd", 0.0)), "Chế độ Nhà thầu dân dụng"],
             ["Chiết khấu / Giảm giá thương mại", f"-{_fmt_vnd(qt['discount_vnd'])}", "Ưu đãi Chủ đầu tư"],
             [f"Thuế VAT ({sm.quote_vat_pct:.1f}%)", _fmt_vnd(qt["vat_vnd"]), "Theo thỏa thuận hợp đồng"],
             ["TỔNG BÁO GIÁ CHI TIẾT (BOQ)", _fmt_vnd(qt["boq_grand_total_vnd"]), "Tổng cộng chi tiết sau thuế/chiết khấu"],
@@ -862,23 +863,23 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
         ],
     )
 
+    from core.quote_g8_engine import (
+        G8_RESOURCE_CATALOG,
+        build_g8_material_analysis,
+        build_g8_material_summary,
+        get_effective_g8_base_prices,
+    )
     from core.quote_norms_engine import (
-        analyze_quote_resource_norms,
         compute_m2_quote_summary,
         generate_default_m2_area_items,
     )
 
+    # Sheet 2: Tiên lượng Công trình với công thức Excel sống chuẩn G8
+    q_list = list(sm.quote_items or [])
     ws2 = wb.create_sheet("2_BaoGia_Tho_HoanThien")
-    _style_sheet(
-        ws2,
-        [
-            "Mã", "Tầng / Khu vực", "Giai đoạn", "Mã ĐM", "Nhóm", "Hạng mục báo giá", "Định mức / Quy cách",
-            "ĐVT", "KL tính giá",
-            "ĐG Vật tư (VNĐ)", "ĐG Nhân công (VNĐ)", "ĐG Máy (VNĐ)", "Tổng ĐG (VNĐ)",
-            "TT Vật tư (VNĐ)", "TT Nhân công (VNĐ)", "TT Máy (VNĐ)", "Thành tiền (VNĐ)",
-            "Tính giá", "Hệ số", "Nguồn KL",
-        ],
-        [
+    ws2_rows = []
+    for idx_q, q in enumerate(q_list, start=2):
+        ws2_rows.append(
             [
                 q.line_id,
                 getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà",
@@ -892,53 +893,176 @@ def export_site_management_excel_bytes(info: ProjectInfo, boq_report: Any = None
                 q.material_unit_price_vnd,
                 q.labor_unit_price_vnd,
                 q.machine_unit_price_vnd,
-                q.effective_unit_price_vnd,
-                q.material_total_vnd,
-                q.labor_total_vnd,
-                q.machine_total_vnd,
-                q.total_vnd,
+                f"=J{idx_q}+K{idx_q}+L{idx_q}",
+                f'=IF(R{idx_q}="Có",ROUND(I{idx_q}*J{idx_q},0),0)',
+                f'=IF(R{idx_q}="Có",ROUND(I{idx_q}*K{idx_q},0),0)',
+                f'=IF(R{idx_q}="Có",ROUND(I{idx_q}*L{idx_q},0),0)',
+                f"=N{idx_q}+O{idx_q}+P{idx_q}",
                 "Có" if getattr(q, "included", True) else "Bỏ chọn",
                 q.multiplier,
-                q.source,
+                "Khoán tay" if getattr(q, "price_mode", "auto_g8") == "manual" else "G8 tự động",
             ]
-            for q in (sm.quote_items or [])
+        )
+    last_q_row = max(2, len(q_list) + 1)
+    tot_q_row = len(q_list) + 2
+    if q_list:
+        ws2_rows.append(
+            [
+                "TỔNG", "", "", "", "", "CỘNG CHI PHÍ TRỰC TIẾP (T = VL + NC + M)", "", "", "",
+                "", "", "", "",
+                f"=SUM(N2:N{last_q_row})",
+                f"=SUM(O2:O{last_q_row})",
+                f"=SUM(P2:P{last_q_row})",
+                f"=SUM(Q2:Q{last_q_row})",
+                "", "", "",
+            ]
+        )
+    _style_sheet(
+        ws2,
+        [
+            "Mã", "Tầng / Khu vực", "Giai đoạn", "Mã ĐM", "Nhóm", "Hạng mục báo giá", "Định mức / Quy cách",
+            "ĐVT", "KL tính giá",
+            "ĐG Vật tư (VNĐ)", "ĐG Nhân công (VNĐ)", "ĐG Máy (VNĐ)", "Tổng ĐG (VNĐ)",
+            "TT Vật tư (VNĐ)", "TT Nhân công (VNĐ)", "TT Máy (VNĐ)", "Thành tiền (VNĐ)",
+            "Tính giá", "Hệ số", "Kiểu giá",
         ],
+        ws2_rows,
     )
+    for r_i in range(2, ws2.max_row + 1):
+        ws2.cell(r_i, 9).number_format = "#,##0.00"
+        for c_i in range(10, 18):
+            ws2.cell(r_i, c_i).number_format = "#,##0"
 
+    # Sheet 2b: Báo giá theo m² xây dựng với công thức sống
     area_items_xl = list(getattr(sm, "quote_area_items", None) or []) or generate_default_m2_area_items(info, pf)
     m2_up_xl = max(0.0, float(getattr(sm, "quote_m2_unit_price_vnd", 6_500_000.0) or 0.0))
     m2_sum_xl = compute_m2_quote_summary(sm)
     ws2b = wb.create_sheet("2b_BaoGia_Theo_m2")
+    ws2b_rows = [
+        [
+            a.area_id, a.part_name, a.length_m, a.width_m, a.base_area_m2, a.coeff_pct,
+            f"=ROUND(E{r_i}*F{r_i}/100,2)", m2_up_xl, f"=ROUND(G{r_i}*H{r_i},0)", a.note,
+        ]
+        for r_i, a in enumerate(area_items_xl, start=2)
+    ]
+    last_m2_r = max(2, len(area_items_xl) + 1)
+    ws2b_rows.append(
+        [
+            "TỔNG", f"Gói: {m2_sum_xl['package_tier']} (HSĐK ×{m2_sum_xl['condition_factor']:.2f})",
+            0.0, 0.0, f"=SUM(E2:E{last_m2_r})", 0.0,
+            f"=SUM(G2:G{last_m2_r})", m2_up_xl, f"=ROUND(SUM(I2:I{last_m2_r})*{m2_sum_xl['condition_factor']:.4f},0)",
+            sm.quote_condition_label,
+        ]
+    )
     _style_sheet(
         ws2b,
         ["Mã", "Hạng mục diện tích", "Dài (m)", "Rộng (m)", "DT thực (m²)", "Hệ số (%)", "DT quy đổi (m²)", "Đơn giá m² (VNĐ)", "Thành tiền (VNĐ)", "Ghi chú"],
-        [
-            [
-                a.area_id, a.part_name, a.length_m, a.width_m, a.base_area_m2, a.coeff_pct,
-                a.converted_area_m2, m2_up_xl, round(a.converted_area_m2 * m2_up_xl, 0), a.note,
-            ]
-            for a in area_items_xl
-        ]
-        + [
-            [
-                "TỔNG", f"Gói: {m2_sum_xl['package_tier']} (HSĐK ×{m2_sum_xl['condition_factor']:.2f}, sau CK/VAT)",
-                0.0, 0.0, round(sum(a.base_area_m2 for a in area_items_xl), 2), 0.0,
-                round(sum(a.converted_area_m2 for a in area_items_xl), 2), m2_up_xl, m2_sum_xl["grand_total_vnd"],
-                sm.quote_condition_label,
-            ]
-        ],
+        ws2b_rows,
     )
+    for r_i in range(2, ws2b.max_row + 1):
+        ws2b.cell(r_i, 5).number_format = "#,##0.00"
+        ws2b.cell(r_i, 7).number_format = "#,##0.00"
+        ws2b.cell(r_i, 8).number_format = "#,##0"
+        ws2b.cell(r_i, 9).number_format = "#,##0"
 
-    res_rows_xl = analyze_quote_resource_norms(sm)
+    # Sheet 2c: Tổng hợp Vật tư – Nhân công – Máy (THVT chuẩn G8, liên kết sống sang 2d_GiaGoc_G8)
+    n_st_xl = int(pf.get("num_stories", 4) or 4)
+    thvt_xl = build_g8_material_summary(sm, num_stories=n_st_xl)
     ws2c = wb.create_sheet("2c_DinhMuc_VatTu_Cong")
+    ws2c_rows = [
+        [
+            r["Mã TN"],
+            r["Nhóm"],
+            r["Tên Vật tư / Nhân công / Máy"],
+            r["ĐVT"],
+            r["Tổng khối lượng"],
+            f"=INDEX('2d_GiaGoc_G8'!$E$2:$E$200,MATCH(A{r_i},'2d_GiaGoc_G8'!$A$2:$A$200,0))",
+            f"=ROUND(E{r_i}*F{r_i},0)",
+        ]
+        for r_i, r in enumerate(thvt_xl["rows"], start=2)
+    ]
+    if thvt_xl["rows"]:
+        last_c_r = len(thvt_xl["rows"]) + 1
+        ws2c_rows.append(["TỔNG", "", "TỔNG HỢP VẬT TƯ – NHÂN CÔNG – MÁY (THVT)", "", "", "", f"=SUM(G2:G{last_c_r})"])
     _style_sheet(
         ws2c,
-        ["Nhóm hao phí", "Tên vật tư / Nhân công / Máy", "ĐVT", "Tổng hao phí", "Mã công tác liên quan"],
+        ["Mã TN", "Nhóm hao phí", "Tên vật tư / Nhân công / Máy", "ĐVT", "Tổng hao phí", "Giá gốc (VNĐ)", "Thành tiền (VNĐ)"],
+        ws2c_rows,
+    )
+    for r_i in range(2, ws2c.max_row + 1):
+        ws2c.cell(r_i, 5).number_format = "#,##0.00"
+        ws2c.cell(r_i, 6).number_format = "#,##0"
+        ws2c.cell(r_i, 7).number_format = "#,##0"
+
+    # Sheet 2d: Bảng Giá gốc Vật tư – Nhân công – Máy chuẩn G8
+    eff_bp_xl = get_effective_g8_base_prices(sm)
+    ws2d = wb.create_sheet("2d_GiaGoc_G8")
+    _style_sheet(
+        ws2d,
+        ["Mã TN", "Nhóm", "Tên Vật tư / Nhân công / Máy", "ĐVT", "Giá gốc (VNĐ)"],
         [
-            [r["Nhóm hao phí"], r["Tên vật tư / Nhân công / Máy"], r["ĐVT"], r["Tổng hao phí"], r["Mã công tác liên quan"]]
-            for r in res_rows_xl
+            [r["res_code"], r["res_type"], r["name"], r["unit"], int(round(eff_bp_xl.get(r["res_code"], r["default_price_vnd"])))]
+            for r in G8_RESOURCE_CATALOG
         ],
     )
+    for r_i in range(2, ws2d.max_row + 1):
+        ws2d.cell(r_i, 5).number_format = "#,##0"
+
+    # Sheet 2e: Phân tích Vật tư (Chiết tính từng công tác kiểu G8, công thức sống)
+    ana_g8_xl = build_g8_material_analysis(sm, num_stories=n_st_xl)
+    ws2e = wb.create_sheet("2e_PhanTich_VT_G8")
+    _style_sheet(
+        ws2e,
+        ["Mã CV", "Tầng", "Mã ĐM", "Tên công tác", "KL công tác", "Mã TN", "Nhóm", "Tên Vật tư / NC / Máy", "ĐVT", "ĐM / 1 ĐVT", "Tổng hao phí", "Giá gốc (VNĐ)", "Thành tiền (VNĐ)"],
+        [
+            [
+                r["Mã CV"], r["Tầng"], r["Mã ĐM"], r["Tên công tác"], r["KL công tác"],
+                r["Mã tài nguyên"], r["Nhóm"], r["Tên Vật tư / Nhân công / Máy"], r["ĐVT"],
+                r["Định mức / 1 ĐVT"],
+                f"=ROUND(E{r_i}*J{r_i},3)",
+                f"=INDEX('2d_GiaGoc_G8'!$E$2:$E$200,MATCH(F{r_i},'2d_GiaGoc_G8'!$A$2:$A$200,0))",
+                f"=ROUND(K{r_i}*L{r_i},0)",
+            ]
+            for r_i, r in enumerate(ana_g8_xl, start=2)
+        ],
+    )
+    for r_i in range(2, ws2e.max_row + 1):
+        ws2e.cell(r_i, 12).number_format = "#,##0"
+        ws2e.cell(r_i, 13).number_format = "#,##0"
+
+    # Sheet 2f: Tổng hợp Kinh phí (THKP — Chế độ Nhà thầu dân dụng, 100% công thức sống liên kết từ Sheet 2)
+    ws2f = wb.create_sheet("2f_THKP_NhaThau_G8")
+    cf_xl = max(0.5, float(getattr(sm, "quote_condition_factor", 1.0) or 1.0))
+    ov_xl = max(0.0, float(getattr(sm, "quote_overhead_pct", 0.0) or 0.0))
+    ct_xl = max(0.0, float(getattr(sm, "quote_contingency_pct", 0.0) or 0.0))
+    pr_xl = max(0.0, float(getattr(sm, "quote_profit_pct", 0.0) or 0.0))
+    dc_xl = max(0.0, float(getattr(sm, "quote_discount_vnd", 0.0) or 0.0))
+    vt_xl = max(0.0, float(getattr(sm, "quote_vat_pct", 0.0) or 0.0))
+    vl_ref = f"='2_BaoGia_Tho_HoanThien'!N{tot_q_row}" if q_list else 0
+    nc_ref = f"='2_BaoGia_Tho_HoanThien'!O{tot_q_row}" if q_list else 0
+    mc_ref = f"='2_BaoGia_Tho_HoanThien'!P{tot_q_row}" if q_list else 0
+    _style_sheet(
+        ws2f,
+        ["Ký hiệu", "Khoản mục chi phí (Chế độ Nhà thầu dân dụng)", "Tỷ lệ / Hệ số", "Giá trị (VNĐ)"],
+        [
+            ["VL", "Chi phí Vật liệu trực tiếp", "", vl_ref],
+            ["NC", "Chi phí Nhân công trực tiếp", "", nc_ref],
+            ["M", "Chi phí Máy thi công & Phụ trợ", "", mc_ref],
+            ["T", "CỘNG CHI PHÍ TRỰC TIẾP (VL + NC + M)", "", "=SUM(D2:D4)"],
+            ["ĐK", f"Điều chỉnh điều kiện thi công ({sm.quote_condition_label})", cf_xl, "=ROUND(D5*(C6-1),0)"],
+            ["C", "Chi phí chung & Quản lý công trường (%)", ov_xl / 100.0, "=ROUND((D5+D6)*C7,0)"],
+            ["DP", "Chi phí Dự phòng phát sinh (%)", ct_xl / 100.0, "=ROUND((D5+D6)*C8,0)"],
+            ["LN", "Lợi nhuận nhà thầu dự kiến (%)", pr_xl / 100.0, "=ROUND((D5+D6+D7+D8)*C9,0)"],
+            ["Gtt", "Cộng giá trị trước thuế & chiết khấu", "", "=D5+D6+D7+D8+D9"],
+            ["CK", "Chiết khấu / Giảm giá cho Chủ đầu tư", "", -dc_xl],
+            ["VAT", "Thuế Giá trị gia tăng (VAT %)", vt_xl / 100.0, "=ROUND(MAX(0,D10+D11)*C12,0)"],
+            ["G", "TỔNG GIÁ TRỊ DỰ TOÁN / BÁO GIÁ (BOQ G8)", "", "=MAX(0,D10+D11)+D12"],
+        ],
+    )
+    for r_i in range(2, ws2f.max_row + 1):
+        ws2f.cell(r_i, 4).number_format = "#,##0"
+    for r_pct in (7, 8, 9, 12):
+        ws2f.cell(r_pct, 3).number_format = "0.0%"
 
     ws3 = wb.create_sheet("3_DanhMuc_LichSuGia")
     _style_sheet(

@@ -311,6 +311,21 @@ def list_saved_projects() -> List[Path]:
     return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
+def save_project_to_path(
+    project_info: ProjectInfo,
+    geometry: BuildingGeometry,
+    results: ProjectResults,
+    target_path: Path | str,
+) -> Path:
+    """Lưu file dự án trực tiếp vào bất kỳ đường dẫn ổ đĩa/thư mục nào người dùng chọn từ hộp thoại Save As."""
+    p = Path(target_path)
+    if p.suffix.lower() not in SUPPORTED_PROJECT_EXTS:
+        p = p.with_suffix(PROJECT_FILE_EXT)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(serialize_project_bytes(project_info, geometry, results))
+    return p
+
+
 def save_project(
     project_info: ProjectInfo,
     geometry: BuildingGeometry,
@@ -321,8 +336,7 @@ def save_project(
     file_stem = _sanitize_filename(filename or project_info.project_name)
     target_path = PROJECTS_DIR / f"{file_stem}{PROJECT_FILE_EXT}"
 
-    target_path.write_bytes(serialize_project_bytes(project_info, geometry, results))
-    return target_path
+    return save_project_to_path(project_info, geometry, results, target_path)
 
 
 def load_project_file_with_meta(

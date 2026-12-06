@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+from pathlib import Path
 from dataclasses import asdict
 from typing import Any, Dict, List, Mapping, Tuple
 
@@ -30,7 +31,13 @@ from utils.project_io import (
     load_project_from_bytes,
     load_project_with_meta,
     save_project,
+    save_project_to_path,
     serialize_project_bytes,
+)
+from utils.native_file_dialog import (
+    build_web_save_as_button_html,
+    pick_open_file_path,
+    pick_save_file_path,
 )
 
 logger = logging.getLogger(__name__)
@@ -827,7 +834,13 @@ def render_sidebar() -> str:
         st.caption(f"📄 File sẽ lưu: **`{dl_fname}`**")
         up_rev = int(st.session_state.get("_sb_up_rev", 0))
 
-        def _apply_loaded_project(loaded_info: ProjectInfo, geom: BuildingGeometry, res: ProjectResults, label: str) -> None:
+        def _apply_loaded_project(
+            loaded_info: ProjectInfo,
+            geom: BuildingGeometry,
+            res: ProjectResults,
+            label: str,
+            file_path: str | None = None,
+        ) -> None:
             from utils.perf_cache import evict_heavy_export_caches
 
             evict_heavy_export_caches(st.session_state, clear_all_project_caches=True)
@@ -838,6 +851,11 @@ def render_sidebar() -> str:
             st.session_state.pop("_visited_steps", None)
             unlock_all_nodes_for_loaded_project(has_results=bool(getattr(res, "beam_results", None)))
             st.session_state.pop("_workflow_flash_msg", None)
+            if file_path:
+                st.session_state["_sb_current_file_path"] = str(file_path)
+                st.session_state["_sb_last_dir"] = str(Path(file_path).parent)
+            else:
+                st.session_state.pop("_sb_current_file_path", None)
             st.session_state["_sb_io_flash"] = f"Đã mở dự án: {label}"
             request_scroll_to_top()
 
@@ -859,9 +877,14 @@ def render_sidebar() -> str:
                     key="sb_cloud_dl_json",
                 )
             with col2:
-                if st.button("🆕 Tạo mới", width="stretch", key="sb_new_proj_cloud"):
+                if st.button("🆕 Tạo mới", width="stretch", key="sb_new_proj_cloud", help="Khởi tạo dự án nhà phố mới mặc định."):
                     _apply_loaded_project(ProjectInfo(), BuildingGeometry(), ProjectResults(), "Dự án mới mặc định")
                     st.rerun()
+
+            st.iframe(
+                build_web_save_as_button_html(proj_bytes, dl_fname, "📁 Lưu thành... (Chọn thư mục)"),
+                height=54,
+            )
 
             up_file = st.file_uploader(
                 "📂 Mở dự án từ máy (.boq / .json):",
@@ -895,31 +918,97 @@ def render_sidebar() -> str:
 
             st.caption("🔒 **Chế độ Web riêng tư:** File dự án lưu/mở trực tiếp trên máy bạn, không chia sẻ chung với người dùng khác.")
         else:
+            cur_file_str = str(st.session_state.get("_sb_current_file_path") or "").strip()
+            last_dir_str = str(st.session_state.get("_sb_last_dir") or "").strip()
+            if cur_file_str:
+                st.caption(f"📌 Đang mở: `{Path(cur_file_str).name}` ({Path(cur_file_str).parent})")
+
             with col1:
-                if st.button("💾 Lưu (.boq)", width="stretch", type="primary"):
-                    saved_path = save_project(
-                        st.session_state.project_info,
-                        st.session_state.geometry,
-                        st.session_state.results,
-                        filename=custom_save_name,
-                    )
-                    st.success(f"Đã lưu: {saved_path.name}")
+                if st.button(
+                    "💾 Lưu (.boq)",
+                    width="stretch",
+                    type="primary",
+                    key="sb_local_save_quick",
+                    help="Lưu nhanh vào tệp hiện tại (như Ctrl+S trong Excel/AutoCAD). Nếu chưa từng lưu, tự mở cửa sổ chọn thư mục và đặt tên file.",
+                ):
+                    if cur_file_str:
+                        saved_path = save_project_to_path(
+                            st.session_state.project_info,
+                            st.session_state.geometry,
+                            st.session_state.results,
+                            cur_file_str,
+                        )
+                        st.success(f"Đã lưu nhanh: {saved_path.name}")
+                    else:
+                        picked = pick_save_file_path(dl_fname, initial_dir=last_dir_str or None)
+                        if picked is not None:
+                            saved_path = save_project_to_path(
+                                st.session_state.project_info,
+                                st.session_state.geometry,
+                                st.session_state.results,
+                                picked,
+                            )
+                            st.session_state["_sb_current_file_path"] = str(saved_path)
+                            st.session_state["_sb_last_dir"] = str(saved_path.parent)
+                            st.success(f"Đã lưu: {saved_path}")
+                        else:
+                            st.info("Đã hủy chọn vị trí lưu.")
 
             with col2:
-                if st.button("Tạo mới", width="stretch"):
+                if st.button(
+                    "📁 Lưu thành...",
+                    width="stretch",
+                    key="sb_local_save_as",
+                    help="Mở cửa sổ Windows Explorer chọn bất kỳ ổ đĩa/thư mục và đặt tên file (.boq) giống Save As trong Excel/AutoCAD.",
+                ):
+                    picked = pick_save_file_path(dl_fname, initial_dir=last_dir_str or None)
+                    if picked is not None:
+                        saved_path = save_project_to_path(
+                            st.session_state.project_info,
+                            st.session_state.geometry,
+                            st.session_state.results,
+                            picked,
+                        )
+                        st.session_state["_sb_current_file_path"] = str(saved_path)
+                        st.session_state["_sb_last_dir"] = str(saved_path.parent)
+                        st.success(f"Đã lưu thành: {saved_path}")
+                    else:
+                        st.info("Đã hủy chọn vị trí lưu.")
+
+            col3, col4 = st.columns(2, gap="small")
+            with col3:
+                if st.button(
+                    "📂 Mở file...",
+                    width="stretch",
+                    key="sb_local_open_dialog",
+                    help="Mở cửa sổ Windows Explorer chọn tệp dự án (.boq hoặc .json) từ bất kỳ thư mục nào trên máy.",
+                ):
+                    opened = pick_open_file_path(initial_dir=last_dir_str or None)
+                    if opened is not None:
+                        try:
+                            loaded_info, geom, res, _pmeta = load_project_file_with_meta(opened)
+                            if _pmeta.get("migrated") or _pmeta.get("is_future_version"):
+                                st.session_state["_sb_migration_notice"] = _pmeta
+                            _apply_loaded_project(loaded_info, geom, res, opened.name, file_path=str(opened))
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Lỗi mở dự án: {exc}")
+            with col4:
+                if st.button("🆕 Tạo mới", width="stretch", key="sb_local_new_proj", help="Khởi tạo dự án nhà phố mới mặc định."):
                     _apply_loaded_project(ProjectInfo(), BuildingGeometry(), ProjectResults(), "Dự án mới mặc định")
                     st.rerun()
 
             saved_files = list_saved_projects()
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
-                chosen_name = st.selectbox("Mở dự án đã lưu (.boq / .json):", list(file_map.keys()), help="Chọn file dự án (.boq hoặc .json cũ) đã lưu cục bộ trong thư mục data/projects/ để tiếp tục thiết kế.")
-                if st.button("Tải dự án", width="stretch"):
+                chosen_name = st.selectbox("Mở nhanh trong data/projects/:", list(file_map.keys()), help="Chọn file dự án (.boq hoặc .json cũ) lưu trong thư mục dự án mặc định.")
+                if st.button("Tải dự án", width="stretch", key="sb_local_load_quick", help="Mở tệp dự án đã chọn từ thư mục data/projects/."):
                     try:
-                        loaded_info, geom, res, _pmeta = load_project_file_with_meta(file_map[chosen_name])
+                        fpath = file_map[chosen_name]
+                        loaded_info, geom, res, _pmeta = load_project_file_with_meta(fpath)
                         if _pmeta.get("migrated") or _pmeta.get("is_future_version"):
                             st.session_state["_sb_migration_notice"] = _pmeta
-                        _apply_loaded_project(loaded_info, geom, res, chosen_name)
+                        _apply_loaded_project(loaded_info, geom, res, chosen_name, file_path=str(fpath))
                         st.rerun()
                     except Exception as exc:
                         st.error(f"Lỗi mở dự án: {exc}")

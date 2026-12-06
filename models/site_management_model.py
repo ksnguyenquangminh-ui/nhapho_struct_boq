@@ -108,6 +108,7 @@ class QuoteLineItem:
     norm_summary: str = ""
     floor_zone: str = "Toàn nhà"  # Móng & Phần ngầm | Tầng 1 | Tầng 2 | ... | Tầng Mái | Chung / Toàn nhà
     included: bool = True  # Tích chọn tính vào tổng báo giá (bỏ tích để thử loại hạng mục không mất dòng)
+    price_mode: str = "auto_g8"  # auto_g8 (tự chiết tính từ Bảng Giá Gốc × 1 Định mức dùng chung) | manual (nhập tay)
     source: str = "Tự nhập"  # BOQ Bước 5 | Định mức chuẩn | Tự nhập
     boq_link_key: str = ""  # concrete | rebar | pile | formwork | earthwork | brick | finish | labor | me | other
 
@@ -191,6 +192,7 @@ class QuoteLineItem:
             norm_summary=str(d.get("norm_summary", "") or ""),
             floor_zone=str(d.get("floor_zone", "Toàn nhà") or "Toàn nhà"),
             included=bool(d.get("included", True) if d.get("included") is not None else True),
+            price_mode=str(d.get("price_mode", "auto_g8") or "auto_g8"),
             source=str(d.get("source", "Tự nhập") or "Tự nhập"),
             boq_link_key=str(d.get("boq_link_key", "") or ""),
         )
@@ -661,7 +663,10 @@ class SiteManagementData:
     quote_condition_label: str = "Mặt tiền đường lớn (> 5m), thi công bình thường"
     quote_overhead_pct: float = 0.0
     quote_contingency_pct: float = 0.0
+    quote_profit_pct: float = 0.0  # Lợi nhuận nhà thầu (%) — Chế độ Nhà thầu dân dụng
     quote_high_floor_pct: float = 0.0  # Phụ cấp % nhân công/tầng từ Tầng 3 trở lên
+    quote_g8_base_prices: Dict[str, float] = field(default_factory=dict)  # Giá gốc VT/NC/Máy riêng của dự án
+    quote_g8_custom_norms: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)  # Tùy chỉnh định mức hao phí dùng chung
     quote_show_split_in_export: bool = True  # True: Xuất Word tách VT/NC/Máy; False: Gộp 1 cột Đơn giá gửi CĐT
     quote_rough_factor: float = 1.0
     quote_vat_pct: float = 0.0
@@ -699,7 +704,10 @@ class SiteManagementData:
             quote_condition_label=str(data.get("quote_condition_label", "Mặt tiền đường lớn (> 5m), thi công bình thường") or "Mặt tiền đường lớn (> 5m), thi công bình thường"),
             quote_overhead_pct=max(0.0, min(30.0, float(data.get("quote_overhead_pct", 0.0) or 0.0))),
             quote_contingency_pct=max(0.0, min(30.0, float(data.get("quote_contingency_pct", 0.0) or 0.0))),
+            quote_profit_pct=max(0.0, min(40.0, float(data.get("quote_profit_pct", 0.0) or 0.0))),
             quote_high_floor_pct=max(0.0, min(25.0, float(data.get("quote_high_floor_pct", 0.0) or 0.0))),
+            quote_g8_base_prices={str(k): max(0.0, float(v or 0.0)) for k, v in (data.get("quote_g8_base_prices") or {}).items()} if isinstance(data.get("quote_g8_base_prices"), dict) else {},
+            quote_g8_custom_norms=dict(data.get("quote_g8_custom_norms") or {}) if isinstance(data.get("quote_g8_custom_norms"), dict) else {},
             quote_show_split_in_export=bool(data.get("quote_show_split_in_export", True) if data.get("quote_show_split_in_export") is not None else True),
             quote_rough_factor=max(0.0, float(data.get("quote_rough_factor", 1.0) if data.get("quote_rough_factor") is not None else 1.0)),
             quote_vat_pct=max(0.0, min(20.0, float(data.get("quote_vat_pct", 0.0) or 0.0))),
