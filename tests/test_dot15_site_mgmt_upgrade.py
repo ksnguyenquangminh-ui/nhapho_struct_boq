@@ -295,7 +295,7 @@ def test_dot15_acceptance_save_persistence_analytics_variance_and_6_exports():
     assert "PHÂN TÍCH & SO SÁNH" in "\n".join(p.text for p in Document(io.BytesIO(b_ana)).paragraphs)
 
     wb = load_workbook(io.BytesIO(b_xlsx))
-    assert len(wb.sheetnames) == 10
+    assert len(wb.sheetnames) >= 12
     assert "2_BaoGia_Tho_HoanThien" in wb.sheetnames
     assert "3_DanhMuc_LichSuGia" in wb.sheetnames
     assert "10_PhanTich_SoSanh" in wb.sheetnames

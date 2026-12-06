@@ -403,80 +403,9 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
     ct = sm.contract
     summ = summarize_site_management(info, boq_report=boq_report)
     pf = summ["profile"]
-    qt = compute_quote_totals(sm, total_floor_area_m2=float(pf.get("total_floor_area_m2", 0.0) or 0.0))
+    from ui.components.p7_quote_pro_panel import render_professional_quote_panel
 
-    render_zone_header(
-        "📋 Phần A — Bảng Báo Giá Thi Công Công Trình (Phần Thô & Phần Hoàn Thiện)",
-        "input",
-        "Lập báo giá chi tiết 2 phần Thô & Hoàn thiện gửi Chủ đầu tư; chế độ sau 6 bước tự đồng bộ khối lượng Phần Thô từ BOQ Bước 5 kèm hệ số nhân.",
-    )
-
-    q1, q2, q3, q4 = st.columns(4)
-    q1.metric("🏗️ Báo giá Phần Thô", _fmt_vnd(qt["rough_total_vnd"]), f"{len([x for x in sm.quote_items if x.phase == 'Phần Thô'])} hạng mục")
-    q2.metric("🎨 Báo giá Hoàn Thiện", _fmt_vnd(qt["finish_total_vnd"]), f"{len([x for x in sm.quote_items if x.phase != 'Phần Thô'])} hạng mục")
-    q3.metric("💰 Tổng Báo Giá (sau VAT/CK)", _fmt_vnd(qt["grand_total_vnd"]), f"VAT: {_fmt_vnd(qt['vat_vnd'])}")
-    q4.metric("📐 Đơn giá BQ / m² sàn", _fmt_vnd(qt["unit_price_per_m2_vnd"]), f"Sàn: {pf['total_floor_area_m2']:.1f} m²")
-
-    _boq_sig_now = str((getattr(boq_report, "kpi", None) or {}).get("final_sync_signature", "") or "")
-    if (
-        pf.get("mode") == "linked"
-        and boq_report is not None
-        and _boq_sig_now
-        and sm.quote_boq_sync_signature
-        and sm.quote_boq_sync_signature != _boq_sig_now
-    ):
-        st.warning(
-            f"⚠️ **Khối lượng BOQ Bước 5 vừa thay đổi** (Mã đồng bộ mới `{_boq_sig_now}` khác với Báo giá đang lưu `{sm.quote_boq_sync_signature}`). "
-            "Bấm nút **🔄 Làm mới từ BOQ Bước 5** trong bảng Phần Thô bên dưới để cập nhật Báo giá khớp 100% với Phương án gom nhóm mới nhất."
-        )
-    _render_quote_section(sm, info, boq_report, pf, "Phần Thô", ver)
-    _render_quote_section(sm, info, boq_report, pf, "Phần Hoàn Thiện", ver)
-
-    with st.container(border=True):
-        s1, s2, s3 = st.columns([0.9, 1.1, 1.3], gap="medium")
-        with s1:
-            sm.quote_vat_pct = float(
-                st.number_input(
-                    "Thuế VAT báo giá (%):",
-                    min_value=0.0,
-                    max_value=20.0,
-                    value=float(sm.quote_vat_pct or 0.0),
-                    step=1.0,
-                    key=f"p7_q_vat_{ver}",
-                    help="Thuế suất VAT áp lên tổng báo giá (để 0% nếu báo giá đã bao gồm thuế hoặc hợp đồng khoán trọn gói không tách thuế).",
-                )
-            )
-        with s2:
-            sm.quote_discount_vnd = float(
-                st.number_input(
-                    "Chiết khấu / Giảm giá (VNĐ):",
-                    min_value=0.0,
-                    max_value=50_000_000_000.0,
-                    value=float(sm.quote_discount_vnd or 0.0),
-                    step=5_000_000.0,
-                    key=f"p7_q_disc_{ver}",
-                    help="Khoản giảm trừ thương mại hoặc ưu đãi cho Chủ đầu tư trước khi cộng VAT.",
-                )
-            )
-        qt_now = compute_quote_totals(sm, total_floor_area_m2=float(pf.get("total_floor_area_m2", 0.0) or 0.0))
-        with s3:
-            st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
-            if st.button(
-                f"🔗 Đồng bộ Tổng Báo giá ({qt_now['grand_total_vnd'] / 1e6:,.1f} tr) → Giá trị Hợp đồng gốc",
-                type="primary",
-                width="stretch",
-                key=f"p7_q_sync_to_ct_{ver}",
-                help="Ghi trực tiếp Tổng Báo giá sau VAT/Chiết khấu sang trường Giá trị Hợp đồng gốc bên dưới và cập nhật lại tiền phải thu theo % các đợt.",
-            ):
-                ct.original_value_vnd = float(qt_now["grand_total_vnd"])
-                ct.vat_included = sm.quote_vat_pct > 0.0
-                approved_add = sum(a.signed_amount_vnd for a in sm.addenda if a.status == "Đã duyệt")
-                rev_ct = max(0.0, ct.original_value_vnd + approved_add)
-                for m in sm.payment_milestones:
-                    m.amount_due_vnd = round(rev_ct * float(m.pct_contract) / 100.0, 0)
-                _clear_export_cache()
-                st.success(f"Đã đồng bộ Giá trị Hợp đồng gốc = {_fmt_vnd(ct.original_value_vnd)} và cập nhật lại lịch thanh toán.")
-                st.rerun()
+    render_professional_quote_panel(info, boq_report=boq_report, pf=pf, ver=ver)
 
     st.divider()
     render_zone_header(

@@ -90,10 +90,10 @@ class WorkerProfile:
 
 @dataclass
 class QuoteLineItem:
-    """Một dòng hạng mục trong Bảng Báo giá Công trình (chia rạch ròi Phần Thô & Phần Hoàn Thiện)."""
+    """Một dòng hạng mục trong Bảng Báo giá Công trình (tách Vật tư / Nhân công / Máy & gắn Định mức thi công)."""
 
     line_id: str = "BG-01"
-    phase: str = "Phần Thô"  # Phần Thô | Phần Hoàn Thiện
+    phase: str = "Phần Thô"  # Phần Thô | Phần Hoàn Thiện | Phá dỡ & Chuẩn bị | Gia cố & Cải tạo
     category: str = "Kết cấu BTCT"
     item_name: str = ""
     spec_note: str = ""
@@ -101,16 +101,66 @@ class QuoteLineItem:
     base_qty: float = 0.0
     multiplier: float = 1.0
     unit_price_vnd: float = 0.0
-    source: str = "Tự nhập"  # BOQ Bước 5 | Tự nhập
-    boq_link_key: str = ""  # concrete | rebar | pile | formwork | earthwork | brick | finish | labor | other
+    material_unit_price_vnd: float = 0.0
+    labor_unit_price_vnd: float = 0.0
+    machine_unit_price_vnd: float = 0.0
+    norm_code: str = ""
+    norm_summary: str = ""
+    source: str = "Tự nhập"  # BOQ Bước 5 | Định mức chuẩn | Tự nhập
+    boq_link_key: str = ""  # concrete | rebar | pile | formwork | earthwork | brick | finish | labor | me | other
+
+    def __post_init__(self) -> None:
+        if float(self.unit_price_vnd or 0.0) <= 0.0:
+            self.sync_unit_price_from_components()
+
+    def sync_unit_price_from_components(self, force: bool = False) -> None:
+        """Đồng bộ unit_price_vnd = Vật tư + Nhân công + Máy."""
+        comp_sum = (
+            max(0.0, float(self.material_unit_price_vnd or 0.0))
+            + max(0.0, float(self.labor_unit_price_vnd or 0.0))
+            + max(0.0, float(self.machine_unit_price_vnd or 0.0))
+        )
+        if force or comp_sum > 0.0:
+            self.unit_price_vnd = round(comp_sum, 0)
+
+    @property
+    def has_split_prices(self) -> bool:
+        return (
+            max(0.0, float(self.material_unit_price_vnd or 0.0))
+            + max(0.0, float(self.labor_unit_price_vnd or 0.0))
+            + max(0.0, float(self.machine_unit_price_vnd or 0.0))
+        ) > 0.0
+
+    @property
+    def effective_unit_price_vnd(self) -> float:
+        if float(self.unit_price_vnd or 0.0) > 0.0:
+            return round(max(0.0, float(self.unit_price_vnd or 0.0)), 0)
+        comp_sum = (
+            max(0.0, float(self.material_unit_price_vnd or 0.0))
+            + max(0.0, float(self.labor_unit_price_vnd or 0.0))
+            + max(0.0, float(self.machine_unit_price_vnd or 0.0))
+        )
+        return round(comp_sum, 0)
 
     @property
     def effective_qty(self) -> float:
         return round(max(0.0, float(self.base_qty or 0.0)) * max(0.0, float(self.multiplier or 0.0)), 3)
 
     @property
+    def material_total_vnd(self) -> float:
+        return round(self.effective_qty * max(0.0, float(self.material_unit_price_vnd or 0.0)), 0)
+
+    @property
+    def labor_total_vnd(self) -> float:
+        return round(self.effective_qty * max(0.0, float(self.labor_unit_price_vnd or 0.0)), 0)
+
+    @property
+    def machine_total_vnd(self) -> float:
+        return round(self.effective_qty * max(0.0, float(self.machine_unit_price_vnd or 0.0)), 0)
+
+    @property
     def total_vnd(self) -> float:
-        return round(self.effective_qty * max(0.0, float(self.unit_price_vnd or 0.0)), 0)
+        return round(self.effective_qty * self.effective_unit_price_vnd, 0)
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "QuoteLineItem":
@@ -124,8 +174,49 @@ class QuoteLineItem:
             base_qty=max(0.0, float(d.get("base_qty", 0.0) or 0.0)),
             multiplier=max(0.0, float(d.get("multiplier", 1.0) if d.get("multiplier") is not None else 1.0)),
             unit_price_vnd=max(0.0, float(d.get("unit_price_vnd", 0.0) or 0.0)),
+            material_unit_price_vnd=max(0.0, float(d.get("material_unit_price_vnd", 0.0) or 0.0)),
+            labor_unit_price_vnd=max(0.0, float(d.get("labor_unit_price_vnd", 0.0) or 0.0)),
+            machine_unit_price_vnd=max(0.0, float(d.get("machine_unit_price_vnd", 0.0) or 0.0)),
+            norm_code=str(d.get("norm_code", "") or ""),
+            norm_summary=str(d.get("norm_summary", "") or ""),
             source=str(d.get("source", "Tự nhập") or "Tự nhập"),
             boq_link_key=str(d.get("boq_link_key", "") or ""),
+        )
+
+
+@dataclass
+class QuoteAreaItem:
+    """Một dòng hạng mục quy đổi diện tích xây dựng cho Bảng Báo giá theo m²."""
+
+    area_id: str = "DT-01"
+    part_name: str = "Tầng 1 (Trệt)"
+    length_m: float = 0.0
+    width_m: float = 0.0
+    raw_area_m2: float = 0.0
+    coeff_pct: float = 100.0
+    note: str = ""
+
+    @property
+    def base_area_m2(self) -> float:
+        raw = max(0.0, float(self.raw_area_m2 or 0.0))
+        if raw > 0.0:
+            return round(raw, 2)
+        return round(max(0.0, float(self.length_m or 0.0)) * max(0.0, float(self.width_m or 0.0)), 2)
+
+    @property
+    def converted_area_m2(self) -> float:
+        return round(self.base_area_m2 * max(0.0, float(self.coeff_pct or 0.0)) / 100.0, 2)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "QuoteAreaItem":
+        return cls(
+            area_id=str(d.get("area_id", "DT-01") or "DT-01"),
+            part_name=str(d.get("part_name", "") or ""),
+            length_m=max(0.0, float(d.get("length_m", 0.0) or 0.0)),
+            width_m=max(0.0, float(d.get("width_m", 0.0) or 0.0)),
+            raw_area_m2=max(0.0, float(d.get("raw_area_m2", 0.0) or 0.0)),
+            coeff_pct=max(0.0, min(300.0, float(d.get("coeff_pct", 100.0) if d.get("coeff_pct") is not None else 100.0))),
+            note=str(d.get("note", "") or ""),
         )
 
 
@@ -549,6 +640,15 @@ class SiteManagementData:
     mode: str = ""  # "" (chưa chọn) | "standalone" (quản lý trực tiếp công trình mới) | "linked" (sau 6 bước)
     standalone_info: SiteStandaloneProjectInfo = field(default_factory=SiteStandaloneProjectInfo)
     quote_items: List[QuoteLineItem] = field(default_factory=list)
+    quote_project_type: str = "Xây mới nhà phố"  # Xây mới nhà phố | Sửa chữa – Cải tạo
+    quote_pricing_method: str = "Chi tiết hạng mục (BOQ & Định mức)"  # Chi tiết hạng mục (BOQ & Định mức) | Trọn gói theo m² xây dựng
+    quote_package_tier: str = "Trọn gói — Mức Khá"
+    quote_m2_unit_price_vnd: float = 6_500_000.0
+    quote_area_items: List[QuoteAreaItem] = field(default_factory=list)
+    quote_condition_factor: float = 1.0
+    quote_condition_label: str = "Mặt tiền đường lớn (> 5m), thi công bình thường"
+    quote_overhead_pct: float = 0.0
+    quote_contingency_pct: float = 0.0
     quote_rough_factor: float = 1.0
     quote_vat_pct: float = 0.0
     quote_discount_vnd: float = 0.0
@@ -576,6 +676,15 @@ class SiteManagementData:
             mode=mode_val,
             standalone_info=SiteStandaloneProjectInfo.from_dict(data.get("standalone_info")),
             quote_items=[QuoteLineItem.from_dict(x) for x in (data.get("quote_items") or []) if isinstance(x, dict)],
+            quote_project_type=str(data.get("quote_project_type", "Xây mới nhà phố") or "Xây mới nhà phố"),
+            quote_pricing_method=str(data.get("quote_pricing_method", "Chi tiết hạng mục (BOQ & Định mức)") or "Chi tiết hạng mục (BOQ & Định mức)"),
+            quote_package_tier=str(data.get("quote_package_tier", "Trọn gói — Mức Khá") or "Trọn gói — Mức Khá"),
+            quote_m2_unit_price_vnd=max(0.0, float(data.get("quote_m2_unit_price_vnd", 6_500_000.0) if data.get("quote_m2_unit_price_vnd") is not None else 6_500_000.0)),
+            quote_area_items=[QuoteAreaItem.from_dict(x) for x in (data.get("quote_area_items") or []) if isinstance(x, dict)],
+            quote_condition_factor=max(0.5, min(2.5, float(data.get("quote_condition_factor", 1.0) if data.get("condition_factor") is None and data.get("quote_condition_factor") is not None else 1.0))),
+            quote_condition_label=str(data.get("quote_condition_label", "Mặt tiền đường lớn (> 5m), thi công bình thường") or "Mặt tiền đường lớn (> 5m), thi công bình thường"),
+            quote_overhead_pct=max(0.0, min(30.0, float(data.get("quote_overhead_pct", 0.0) or 0.0))),
+            quote_contingency_pct=max(0.0, min(30.0, float(data.get("quote_contingency_pct", 0.0) or 0.0))),
             quote_rough_factor=max(0.0, float(data.get("quote_rough_factor", 1.0) if data.get("quote_rough_factor") is not None else 1.0)),
             quote_vat_pct=max(0.0, min(20.0, float(data.get("quote_vat_pct", 0.0) or 0.0))),
             quote_discount_vnd=max(0.0, float(data.get("quote_discount_vnd", 0.0) or 0.0)),

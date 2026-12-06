@@ -231,139 +231,24 @@ def generate_rough_quote_items(
     profile: Dict[str, Any],
     default_multiplier: float = 1.0,
 ) -> List[QuoteLineItem]:
-    """
-    Tạo danh sách hạng mục Báo giá Phần Thô:
-    - Chế độ `linked` (sau 6 bước) & có `boq_report`: tự động lấy khối lượng tổng (gross) trực tiếp từ Bước 5 BOQ kèm hệ số nhân.
-    - Chế độ `standalone` (công trình mới): tạo khung hạng mục chuẩn để người dùng tự nhập khối lượng & đơn giá.
-    """
-    mult = max(0.0, float(default_multiplier if default_multiplier is not None else 1.0))
-    area = max(10.0, float(profile.get("total_floor_area_m2", 250.0) or 250.0))
-    c_gr = str(profile.get("concrete_grade", "B25") or "B25")
-    r_gr = str(profile.get("rebar_grade", "CB400-V") or "CB400-V")
+    """Tạo bộ hạng mục Báo giá Phần Thô chuẩn nhà thầu (tách Vật tư/Nhân công/Máy + Định mức TT 12/2021)."""
+    from core.quote_norms_engine import generate_detailed_new_build_rough_items
 
-    if profile.get("mode") == "linked" and boq_report is not None:
-        kpi = getattr(boq_report, "kpi", {}) or {}
-        exc_m3 = round(float(kpi.get("total_excavation_m3", 0.0) or 0.0), 2)
-        lean_m3 = round(float(kpi.get("total_lean_concrete_m3", 0.0) or 0.0), 2)
-        conc_m3 = round(float(kpi.get("total_concrete_gross_m3", 0.0) or 0.0), 2)
-        reb_kg = round(float(kpi.get("total_rebar_gross_kg", 0.0) or 0.0), 1)
-        fw_m2 = round(float(kpi.get("total_formwork_gross_m2", 0.0) or 0.0), 2)
-        pile_md = round(float(profile.get("boq_pile_md", 0.0) or 0.0), 1)
-
-        items: List[QuoteLineItem] = []
-        seq = 1
-
-        def _add_r(cat: str, name: str, spec: str, unit: str, qty: float, price: float, link: str, src: str = "BOQ Bước 5") -> None:
-            nonlocal seq
-            items.append(
-                QuoteLineItem(
-                    line_id=f"THO-{seq:02d}",
-                    phase="Phần Thô",
-                    category=cat,
-                    item_name=name,
-                    spec_note=spec,
-                    unit=unit,
-                    base_qty=round(max(0.0, qty), 2),
-                    multiplier=mult,
-                    unit_price_vnd=price,
-                    source=src,
-                    boq_link_key=link,
-                )
-            )
-            seq += 1
-
-        if pile_md > 0.0:
-            _add_r("Móng & Đất", "Cung cấp & ép cọc BTCT đúc sẵn", str(profile.get("foundation_type", "Móng cọc ép")), "md", pile_md, 310_000.0, "pile")
-        _add_r("Móng & Đất", "Đào đất hố móng, đà kiềng & vận chuyển đất thừa", "Khối lượng BOQ Bước 5", "m³", exc_m3, 185_000.0, "earthwork")
-        _add_r("Móng & Đất", "Bê tông lót móng & đà kiềng (B10 dày 100mm)", "Khối lượng BOQ Bước 5", "m³", lean_m3, 1_150_000.0, "earthwork")
-        _add_r("Kết cấu BTCT", f"Bê tông kết cấu toàn khối ({c_gr}) — Móng, Cột, Dầm, Sàn, Thang", f"Mác {c_gr} (tự lấy BOQ Bước 5)", "m³", conc_m3, 1_550_000.0, "concrete")
-        _add_r("Kết cấu BTCT", f"Cốt thép kết cấu ({r_gr}) — Cung cấp, gia công & lắp dựng", f"Mác {r_gr} (tự lấy BOQ/BBS Bước 5)", "kg", reb_kg, 23_500.0, "rebar")
-        _add_r("Kết cấu BTCT", "Ván khuôn & hệ cây chống giàn giáo toàn công trình", "Khối lượng BOQ Bước 5", "m²", fw_m2, 210_000.0, "formwork")
-        _add_r("Xây tô & Nhân công", "Xây tường gạch ống, tô trát tường trong/ngoài & cán nền", "Dự trù theo diện tích sàn (tùy chỉnh)", "m²", round(area * 1.65, 1), 390_000.0, "brick", src="Ước tính diện tích")
-        _add_r("Xây tô & Nhân công", "Nhân công thi công phần thô & điện nước âm thô", "Khoán / công nhật theo m² sàn", "m²", round(area, 1), 1_450_000.0, "labor", src="Ước tính diện tích")
-        return items
-
-    # Chế độ standalone: cho phép người dùng tự nhập khối lượng & đơn giá (gợi ý sẵn theo m² hoặc est_*)
-    est_c = float(profile.get("boq_concrete_m3", 0.0) or 0.0)
-    est_r = float(profile.get("boq_rebar_kg", 0.0) or 0.0)
-    rows = [
-        ("THO-01", "Móng & Đất", "Đào đất, BT lót & xử lý nền móng", str(profile.get("foundation_type", "")), "m²", round(area / max(1, int(profile.get("num_stories", 4))), 1), 1_200_000.0, "earthwork"),
-        ("THO-02", "Kết cấu BTCT", f"Bê tông kết cấu ({c_gr})", f"Mác {c_gr}", "m³", est_c, 1_550_000.0, "concrete"),
-        ("THO-03", "Kết cấu BTCT", f"Cốt thép kết cấu ({r_gr})", f"Mác {r_gr}", "kg", est_r, 23_500.0, "rebar"),
-        ("THO-04", "Kết cấu BTCT", "Ván khuôn, giàn giáo & vật tư phụ phần thô", "Tự nhập theo thực tế", "m²", round(area * 2.2, 1), 195_000.0, "formwork"),
-        ("THO-05", "Xây tô & Vật tư", "Gạch xây, xi măng, cát đá xây tô", "Tự nhập theo thực tế", "m²", round(area, 1), 780_000.0, "brick"),
-        ("THO-06", "Xây tô & Nhân công", "Nhân công thi công phần thô & M&E âm", "Tự nhập theo thực tế", "m²", round(area, 1), 1_450_000.0, "labor"),
-    ]
-    return [
-        QuoteLineItem(
-            line_id=lid,
-            phase="Phần Thô",
-            category=cat,
-            item_name=name,
-            spec_note=spec,
-            unit=unit,
-            base_qty=qty,
-            multiplier=mult,
-            unit_price_vnd=price,
-            source="Tự nhập",
-            boq_link_key=link,
-        )
-        for lid, cat, name, spec, unit, qty, price, link in rows
-    ]
+    return generate_detailed_new_build_rough_items(info, boq_report, profile, default_multiplier=default_multiplier)
 
 
 def generate_default_finishing_quote_items(profile: Dict[str, Any]) -> List[QuoteLineItem]:
-    """Tạo bộ hạng mục mẫu Báo giá Phần Hoàn Thiện nhà phố dân dụng để người dùng tùy chỉnh."""
-    area = max(10.0, float(profile.get("total_floor_area_m2", 250.0) or 250.0))
-    n_st = max(1, int(profile.get("num_stories", 4) or 4))
-    rows = [
-        ("HT-01", "Chống thấm", "Chống thấm sàn WC, ban công & sân thượng", "Sika / Kova 2 lớp + ngâm thử 24h", "m²", round(area * 0.22, 1), 240_000.0, "finish"),
-        ("HT-02", "Ốp lát", "Gạch lát nền, ốp tường WC & nhân công ốp lát", "Porcelain 60×60 / 80×80", "m²", round(area * 1.15, 1), 420_000.0, "finish"),
-        ("HT-03", "Sơn bả", "Bột trét & Sơn nước nội/ngoại thất (1 lót + 2 phủ)", "Dulux / Jotun / Nippon", "m²", round(area * 2.8, 1), 115_000.0, "finish"),
-        ("HT-04", "Trần thạch cao", "Trần thạch cao khung chìm chống ẩm & đèn led hắt", "Vĩnh Tường / Gyproc", "m²", round(area * 0.85, 1), 195_000.0, "finish"),
-        ("HT-05", "Cửa & Lan can", "Hệ cửa mặt tiền, cửa phòng, cửa WC & lan can cầu thang", "Nhôm Xingfa / Gỗ / Kính cường lực", "m²", round(area * 0.25, 1), 2_200_000.0, "finish"),
-        ("HT-06", "Đá ốp lát", "Đá Granite cầu thang, tam cấp & mặt bếp", "Đá tự nhiên / Quartz", "m²", round(n_st * 14.0, 1), 1_350_000.0, "finish"),
-        ("HT-07", "Thiết bị M&E", "Thiết bị điện chiếu sáng, công tắc, ổ cắm & thiết bị vệ sinh", "Panasonic / Toto / Inax", "tầng", float(n_st), 28_000_000.0, "me"),
-    ]
-    return [
-        QuoteLineItem(
-            line_id=lid,
-            phase="Phần Hoàn Thiện",
-            category=cat,
-            item_name=name,
-            spec_note=spec,
-            unit=unit,
-            base_qty=qty,
-            multiplier=1.0,
-            unit_price_vnd=price,
-            source="Tự nhập",
-            boq_link_key=link,
-        )
-        for lid, cat, name, spec, unit, qty, price, link in rows
-    ]
+    """Tạo bộ hạng mục Báo giá Phần Hoàn Thiện đầy đủ (tách Vật tư/Nhân công/Máy + Định mức)."""
+    from core.quote_norms_engine import generate_detailed_new_build_finishing_items
+
+    return generate_detailed_new_build_finishing_items(profile)
 
 
-def compute_quote_totals(sm: SiteManagementData, total_floor_area_m2: float = 0.0) -> Dict[str, float]:
-    """Tính tổng Báo giá Phần Thô, Phần Hoàn Thiện, Chiết khấu, VAT & Đơn giá bình quân/m²."""
-    rough_tot = sum(q.total_vnd for q in (sm.quote_items or []) if q.phase == "Phần Thô")
-    finish_tot = sum(q.total_vnd for q in (sm.quote_items or []) if q.phase != "Phần Thô")
-    sub_tot = rough_tot + finish_tot
-    disc = min(sub_tot, max(0.0, float(getattr(sm, "quote_discount_vnd", 0.0) or 0.0)))
-    after_disc = max(0.0, sub_tot - disc)
-    vat_pct = max(0.0, float(getattr(sm, "quote_vat_pct", 0.0) or 0.0))
-    vat_vnd = round(after_disc * vat_pct / 100.0, 0)
-    grand = round(after_disc + vat_vnd, 0)
-    area = max(0.0, float(total_floor_area_m2 or 0.0))
-    unit_m2 = round(grand / area, 0) if area > 1e-6 else 0.0
-    return {
-        "rough_total_vnd": round(rough_tot, 0),
-        "finish_total_vnd": round(finish_tot, 0),
-        "subtotal_vnd": round(sub_tot, 0),
-        "discount_vnd": round(disc, 0),
-        "vat_vnd": vat_vnd,
-        "grand_total_vnd": grand,
-        "unit_price_per_m2_vnd": unit_m2,
-    }
+def compute_quote_totals(sm: SiteManagementData, total_floor_area_m2: float = 0.0) -> Dict[str, Any]:
+    """Tính tổng Báo giá đầy đủ (Vật tư / Nhân công / Máy, Điều kiện TC, Chi phí chung, Dự phòng, VAT & Đối chiếu m²)."""
+    from core.quote_norms_engine import compute_detailed_quote_breakdown
+
+    return compute_detailed_quote_breakdown(sm, total_floor_area_m2=total_floor_area_m2)
 
 
 def normalize_rebar_spec_code(spec_code: str, material_name: str = "") -> str:
