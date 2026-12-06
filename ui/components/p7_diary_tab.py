@@ -17,6 +17,7 @@ from core.site_management import (
     WORK_PHASE_OPTIONS,
     generate_default_material_catalog,
     generate_default_worker_roster,
+    is_renovation_site_profile,
     normalize_rebar_spec_code,
     recalculate_entries_by_price_history,
     resolve_price_on_date,
@@ -91,7 +92,7 @@ def _render_master_catalogs_section(sm: SiteManagementData, pf: dict, ver: int) 
             st.markdown("##### 📦 1. Danh mục Vật tư Công trình & Lịch sử Đơn giá")
             if not sm.material_catalog:
                 if st.button(
-                    "🔄 Nạp 15 vật tư nhà phố mẫu",
+                    ("🔄 Tạo bộ 15 vật tư Cải tạo chuẩn" if is_renovation_site_profile(pf) else "🔄 Tạo bộ 15 vật tư nhà phố chuẩn"),
                     key=f"p7_cat_init_{ver}",
                     help="Khởi tạo nhanh 15 loại vật tư Phần Thô & Hoàn thiện thông dụng kèm giá khởi điểm.",
                 ):

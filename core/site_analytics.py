@@ -59,6 +59,7 @@ _BUCKET_LABELS: Dict[str, tuple[str, str, str]] = {
     "labor": ("Nhân công thi công", "Tổng hợp", "công"),
     "me": ("Vật tư & Thi công M&E", "Phần Hoàn Thiện", "bộ"),
     "finish": ("Vật tư & Hạng mục Hoàn thiện", "Phần Hoàn Thiện", "m²"),
+    "other": ("Phá dỡ, Gia cố & Công tác cải tạo khác", "Phần Thô / Cải tạo", "mục"),
     "subcontract": ("Thầu phụ / Khoán gọn & CP chung", "Tổng hợp", "gói"),
 }
 
@@ -99,7 +100,12 @@ def build_site_comparison_analytics(info: ProjectInfo, boq_report: Any = None) -
         else:
             act_sub_r += amt
 
-    q_rough = float(qt["rough_total_vnd"])
+    active_q_items = [qi for qi in (sm.quote_items or []) if getattr(qi, "included", True)]
+    q_reno_prep = round(
+        sum(qi.total_vnd for qi in active_q_items if str(qi.phase or "").strip() in ("Phá dỡ & Chuẩn bị", "Gia cố & Cải tạo")),
+        0,
+    )
+    q_rough = float(qt["rough_total_vnd"]) + q_reno_prep
     q_finish = float(qt["finish_total_vnd"])
     q_grand = float(qt["grand_total_vnd"])
 
@@ -134,15 +140,16 @@ def build_site_comparison_analytics(info: ProjectInfo, boq_report: Any = None) -
             "Đánh giá": status,
         }
 
+    rough_lbl = "Phá dỡ, Gia cố & Phần Thô" if q_reno_prep > 0 else "Phần Thô"
     phase_comparison_rows = [
-        _phase_row("Phần Thô", q_rough, add_rough, act_mat_r, act_lab_r, act_sub_r),
+        _phase_row(rough_lbl, q_rough, add_rough, act_mat_r, act_lab_r, act_sub_r),
         _phase_row("Phần Hoàn Thiện", q_finish, add_finish, act_mat_f, act_lab_f, act_sub_f),
         _phase_row("TỔNG CỘNG (Gồm VAT/CK/PS chung)", q_grand if q_grand > 0 else summ["original_contract_vnd"], summ["approved_addenda_vnd"], act_mat_r + act_mat_f, act_lab_r + act_lab_f, act_sub_r + act_sub_f),
     ]
 
-    # 2. So sánh Chi tiết theo Hạng mục & Phân rã Trượt giá vs Hao hụt Khối lượng
+    # 2. So sánh Chi tiết theo Hạng mục & Phân rã Trượt giá vs Hao hụt Khối lượng (chỉ tính các dòng đang tích chọn)
     q_buckets: Dict[str, Dict[str, float]] = defaultdict(lambda: {"qty": 0.0, "cost": 0.0})
-    for qi in (sm.quote_items or []):
+    for qi in active_q_items:
         bk = qi.boq_link_key or ("finish" if qi.phase == "Phần Hoàn Thiện" else "other")
         q_buckets[bk]["qty"] += qi.effective_qty
         q_buckets[bk]["cost"] += qi.total_vnd

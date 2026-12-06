@@ -13,6 +13,7 @@ from core.site_management import (
     evaluate_concrete_sample_status,
     generate_default_acceptance_records,
     generate_default_payment_milestones,
+    is_renovation_site_profile,
     summarize_site_management,
 )
 from models.project_model import ProjectInfo
@@ -40,6 +41,15 @@ def render_acceptance_tab(info: ProjectInfo, boq_report: Any, ver: int) -> None:
     sm: SiteManagementData = info.site_management
     summ = summarize_site_management(info, boq_report=boq_report)
     pf = summ["profile"]
+
+    if is_renovation_site_profile(pf) and any(
+        "cọc" in str(r.title or "").lower() or "móng" in str(r.stage or "").lower()
+        for r in (sm.acceptance_records or [])
+    ):
+        st.info(
+            "💡 **Công trình đang ở chế độ «Sửa chữa – Cải tạo»**, nhưng danh mục nghiệm thu hiện có mục Phần Móng/Cọc của Xây mới. "
+            "Bấm nút tạo lại bộ Nghiệm thu chuẩn bên dưới để chuyển sang bộ 10 biên bản chuyên biệt cho Sửa chữa – Cải tạo."
+        )
 
     render_zone_header(
         "✅ Bộ Hồ sơ Nghiệm thu Công trình Nhà dân dụng (NĐ 06/2021 • NĐ 35/2023 • TT 10/2021 • TCVN 4453:1995)",
@@ -362,6 +372,14 @@ def render_addenda_payments_tab(info: ProjectInfo, boq_report: Any, ver: int) ->
     ct = sm.contract
     summ = summarize_site_management(info, boq_report=boq_report)
     pf = summ["profile"]
+    if is_renovation_site_profile(pf) and any(
+        "phần móng" in str(m.milestone_name or "").lower()
+        for m in (sm.payment_milestones or [])
+    ):
+        st.info(
+            "💡 **Công trình đang ở chế độ «Sửa chữa – Cải tạo»**, nhưng lịch thanh toán hiện còn mốc Phần Móng của Xây mới. "
+            "Bấm nút tạo lại lịch thanh toán mặc định bên dưới để chuyển sang 6 đợt chuẩn Sửa chữa – Cải tạo."
+        )
 
     render_zone_header(
         "💰 Phụ lục Phát sinh Tăng/Giảm & Tiến độ Thanh toán theo Mốc Nghiệm thu (TT 02/2023/TT-BXD)",

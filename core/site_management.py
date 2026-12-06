@@ -165,11 +165,47 @@ def recalculate_entries_by_price_history(sm: SiteManagementData) -> Dict[str, in
     return {"labor_updated": n_lab, "material_updated": n_mat}
 
 
+def is_renovation_site_profile(profile: Dict[str, Any]) -> bool:
+    """Kiểm tra hồ sơ công trình có đang ở chế độ Sửa chữa – Cải tạo hay không."""
+    pt = str((profile or {}).get("project_type", "") or "").strip().lower()
+    return ("sửa chữa" in pt) or ("cải tạo" in pt) or ("sua chua" in pt) or ("cai tao" in pt)
+
+
 def generate_default_material_catalog(profile: Dict[str, Any], base_date: str = "") -> List[MaterialCatalogItem]:
-    """Tạo bộ Danh mục vật tư thi công nhà phố chuẩn kèm giá khởi điểm theo ngày bắt đầu công trình."""
+    """Tạo bộ Danh mục vật tư thi công chuẩn (tự phân nhánh Xây mới nhà phố vs Sửa chữa – Cải tạo)."""
     d0 = str(base_date or "").strip()[:10] or "2026-01-01"
     c_gr = str(profile.get("concrete_grade", "B25") or "B25")
     r_gr = str(profile.get("rebar_grade", "CB400-V") or "CB400-V")
+    if is_renovation_site_profile(profile):
+        presets = [
+            ("VT-01", "Xi măng", "Phần Thô", "Xi măng xây tô & đổ bù PCB40 (50kg)", "PCB40", "bao", 92_000.0),
+            ("VT-02", "Cát - Đá", "Phần Thô", "Cát xây tô / Cát vàng trộn bê tông đóng bao", "Cát", "m³", 520_000.0),
+            ("VT-03", "Cát - Đá", "Phần Thô", "Đá 1×2 xanh đóng bao (trộn BT thủ công)", "1×2", "m³", 560_000.0),
+            ("VT-04", "Gạch xây", "Phần Thô", "Gạch ống 4 lỗ 8×8×18 / Gạch đinh xây ngăn", "8×8×18", "viên", 1_500.0),
+            ("VT-05", "Thép xây dựng", "Phần Thô", f"Thép gia cố & cấy dầm/sàn Ø10–Ø16 ({r_gr})", "Ø12", "kg", 16_800.0),
+            ("VT-06", "Vật tư cải tạo & gia cố", "Phần Thô", "Keo cấy thép Ramset / Hilti & phụ gia kết nối Sika Latex", "Keo cấy", "tuýp", 420_000.0),
+            ("VT-07", "Ván khuôn - Phụ liệu", "Phần Thô", "Ván phủ phim, cây chống & lưới mắt cáo chống nứt tường", "Cốp pha", "m²", 125_000.0),
+            ("VT-08", "Phá dỡ & Xà bần", "Phần Thô", "Bao tải dứa, bạt che bụi & vật tư bao che hiện trạng", "Che chắn", "gói", 350_000.0),
+            ("VT-09", "Vật tư M&E", "Phần Hoàn Thiện", "Dây điện Cadivi, ống gen luồn dây & CB cải tạo", "Điện", "bộ", 520_000.0),
+            ("VT-10", "Vật tư M&E", "Phần Hoàn Thiện", "Ống cấp nước PPR nóng/lạnh & ống thoát uPVC Bình Minh", "Nước", "bộ", 480_000.0),
+            ("VT-11", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Vật liệu chống thấm 2 thành phần & cổ ống SikaGrout", "CT", "m²", 185_000.0),
+            ("VT-12", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Gạch lát nền Porcelain 60×60 & gạch ốp tường WC", "60×60", "m²", 270_000.0),
+            ("VT-13", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Keo dán gạch, keo chà ron chống thấm & nẹp góc", "Keo gạch", "bao", 195_000.0),
+            ("VT-14", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Khung xương Vĩnh Tường & tấm thạch cao chống ẩm", "Trần TC", "m²", 165_000.0),
+            ("VT-15", "Vật tư hoàn thiện", "Phần Hoàn Thiện", "Bột trét, sơn lót kháng kiềm & sơn nước nội/ngoại thất", "Sơn", "m²", 98_000.0),
+        ]
+        return [
+            MaterialCatalogItem(
+                item_id=iid,
+                material_group=grp,
+                work_phase=ph,
+                material_name=name,
+                spec_code=spec,
+                unit=unit,
+                price_history=[PriceHistoryPoint(effective_date=d0, unit_price_vnd=price, note="Giá khởi điểm cải tạo")],
+            )
+            for iid, grp, ph, name, spec, unit, price in presets
+        ]
     presets = [
         ("VT-01", "Bê tông thương phẩm", "Phần Thô", f"Bê tông tươi {c_gr} (đá 1×2)", c_gr, "m³", 1_450_000.0),
         ("VT-02", "Thép xây dựng", "Phần Thô", f"Thép cây Ø16 {r_gr}", "Ø16", "kg", 16_500.0),
@@ -301,6 +337,7 @@ def resolve_effective_site_profile(
             "supervisor_name": st_i.supervisor_name,
             "design_consultant_name": st_i.design_consultant_name,
             "permit_number": st_i.permit_number,
+            "project_type": getattr(info, "project_type", sm.quote_project_type) or sm.quote_project_type or "Xây mới nhà phố",
             "num_stories": int(st_i.num_stories),
             "story_names": story_names,
             "total_floor_area_m2": float(st_i.total_floor_area_m2),
@@ -394,6 +431,90 @@ def generate_default_acceptance_records(profile: Dict[str, Any]) -> List[Accepta
             )
         )
         seq += 1
+
+    if is_renovation_site_profile(profile):
+        _add(
+            "Vật liệu đầu vào",
+            "Chuẩn bị & Vật liệu",
+            f"Nghiệm thu vật tư xây tô, thép gia cố ({profile['rebar_grade']}) & keo cấy thép/phụ gia kết nối",
+            "Kho bãi công trường",
+            "NĐ 06/2021/NĐ-CP Điều 21; TCVN 1651-2:2018; TCVN 1450:2009",
+            "Đúng chủng loại, xuất xứ, hạn sử dụng hóa chất cấy thép/chống thấm, có CO/CQ & xác nhận Chủ đầu tư.",
+        )
+        _add(
+            "Vật liệu đầu vào",
+            "Chuẩn bị & Vật liệu",
+            "Nghiệm thu vật tư M&E (dây điện, ống cấp thoát nước) & vật liệu hoàn thiện (gạch, sơn, trần thạch cao)",
+            "Kho bãi công trường",
+            "NĐ 06/2021/NĐ-CP; TCVN 9377-2:2012; QCVN 12:2014",
+            "Đúng mã vật tư, mẫu mã, quy cách đã chốt tại Phụ lục Hợp đồng cải tạo.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Phá dỡ & Hiện trạng",
+            "Biên bản khảo sát hiện trạng kết cấu, che chắn bảo vệ khu vực giữ lại & biện pháp an toàn phá dỡ",
+            "Toàn khu vực cải tạo",
+            "NĐ 06/2021/NĐ-CP; QCVN 18:2021/BXD",
+            "Ghi nhận nứt/thấm hiện hữu (kèm ảnh chụp), ngắt điện nước khu vực tháo dỡ, che chắn chống bụi & chống đỡ an toàn.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Phá dỡ & Hiện trạng",
+            "Nghiệm thu hoàn thành công tác đục phá, tháo dỡ & thu gom vận chuyển xà bần sạch sẽ",
+            "Toàn khu vực cải tạo",
+            "NĐ 06/2021/NĐ-CP; TCVN 4055:2012",
+            "Phá dỡ đúng ranh thiết kế, không xâm hại kết cấu chịu lực giữ lại (cột/dầm chính), mặt bằng sạch sẵn sàng thi công.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Gia cố & Kết cấu cải tạo",
+            f"Nghiệm thu khoan cấy thép, lắp đặt cốt thép gia cố & đổ bù bê tông ({profile['concrete_grade']})",
+            "Khu vực cải tạo kết cấu",
+            "TCVN 4453:1995; TCVN 5574:2018",
+            "Vệ sinh lỗ khoan đúng quy trình, đúng chiều sâu neo keo cấy thép, xử lý hồ dầu/Sika Latex mạch ngừng bê tông cũ–mới.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Hoàn thiện & M&E",
+            "Nghiệm thu xây tường ngăn mới, lanh tô, đóng lưới chống nứt tiếp giáp tường cũ–mới & tô trát phẳng",
+            "Toàn khu vực cải tạo",
+            "TCVN 4085:2011; TCVN 9377-2:2012",
+            "Cấy râu thép liên kết vào tường/cột cũ, đóng lưới mắt cáo đầy đủ vị trí tiếp giáp & đường cắt ống M&E, bề mặt thẳng phẳng.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Hoàn thiện & M&E",
+            "Nghiệm thu cải tạo hệ thống Điện – Cấp thoát nước âm tường/sàn & thử áp lực đường ống",
+            "WC, Bếp & các tầng cải tạo",
+            "TCVN 4519:1988; TCVN 9206:2012; QCVN 12:2014",
+            "Thử áp ống cấp nước ≥ 6 bar trong 2h không tụt áp, kiểm tra độ dốc ống thoát nước, đo thông mạch & tiếp địa an toàn.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Hoàn thiện & M&E",
+            "Nghiệm thu xử lý chống thấm sàn WC, ban công, sân thượng cải tạo & ngâm thử nước 24–48 giờ",
+            "WC, Ban công, Mái",
+            "TCVN 9377-2:2012; NĐ 06/2021/NĐ-CP",
+            "Bóc sạch lớp vữa cũ yếu, bo chân tường, quét chống thấm đủ lớp định mức, ngâm nước ≥ 24h không thấm trần dưới.",
+        )
+        _add(
+            "Nghiệm thu công việc xây dựng",
+            "Hoàn thiện & M&E",
+            "Nghiệm thu công tác ốp lát gạch, đóng trần thạch cao, sơn nước & lắp đặt thiết bị hoàn thiện",
+            "Toàn khu vực cải tạo",
+            "TCVN 9377-1,2,3:2012",
+            "Mặt lát phẳng, không bộp rỗng, mạch ron đều, trần thạch cao phẳng mối nối, sơn đều màu & thiết bị vận hành ổn định.",
+        )
+        _add(
+            "Nghiệm thu hoàn thành",
+            "Bàn giao & Bảo hành",
+            "Nghiệm thu hoàn thành công trình Sửa chữa – Cải tạo bàn giao đưa vào sử dụng",
+            "Toàn công trình",
+            "NĐ 06/2021/NĐ-CP Điều 23 & 28; TT 34/2026/TT-BXD",
+            f"Hoàn tất đầy đủ các hạng mục theo Phụ lục Báo giá & Phát sinh đã duyệt, vệ sinh công nghiệp và kích hoạt bảo hành {profile['min_warranty_months']} tháng.",
+            att="Nhật ký thi công cải tạo, Biên bản nghiệm thu các công tác khuất (M&E, chống thấm), ảnh hoàn công & Phiếu bảo hành.",
+        )
+        return recs
 
     _add(
         "Vật liệu đầu vào",
@@ -568,14 +689,28 @@ def generate_default_payment_milestones(
     p_tho = round(rem * 0.38, 1)
     p_ht = round(rem * 0.25, 1)
     p_bg = round(max(0.0, rem - p_m - p_tho - p_ht), 1)
-    rows = [
-        ("Đợt 1", "Tạm ứng ký hợp đồng thi công", "Hợp đồng thi công đã ký", adv),
-        ("Đợt 2", "Hoàn thành Phần Móng & Công trình ngầm", "Nghiệm thu giai đoạn Phần Móng", p_m),
-        ("Đợt 3", f"Hoàn thành đổ bê tông khung thô ({profile['num_stories']} tầng + Mái)", "Nghiệm thu giai đoạn Phần Thân BTCT", p_tho),
-        ("Đợt 4", "Hoàn thành xây tô, chống thấm & đi âm M&E", "Nghiệm thu xây tô, chống thấm & M&E", p_ht),
-        ("Đợt 5", "Nghiệm thu hoàn thành & Bàn giao công trình", "Biên bản Nghiệm thu hoàn thành đưa vào sử dụng", p_bg),
-        ("Đợt 6", f"Quyết toán tiền giữ lại bảo hành ({profile['min_warranty_months']} tháng)", "Biên bản hết hạn bảo hành (Điều 28 NĐ 06/2021)", ret),
-    ]
+    if is_renovation_site_profile(profile):
+        p_pd = round(rem * 0.25, 1)
+        p_xt = round(rem * 0.30, 1)
+        p_ct = round(rem * 0.25, 1)
+        p_bg_r = round(max(0.0, rem - p_pd - p_xt - p_ct), 1)
+        rows = [
+            ("Đợt 1", "Tạm ứng ký hợp đồng Sửa chữa – Cải tạo", "Hợp đồng & Biên bản bàn giao mặt bằng", adv),
+            ("Đợt 2", "Hoàn thành Phá dỡ, dọn xà bần & Gia cố kết cấu", "Nghiệm thu Phá dỡ & Gia cố cải tạo", p_pd),
+            ("Đợt 3", "Hoàn thành Xây tô cải tạo, cán nền & đi âm M&E", "Nghiệm thu Xây tô & Thử áp M&E", p_xt),
+            ("Đợt 4", "Hoàn thành Chống thấm (ngâm thử nước), Ốp lát & Trần thạch cao", "Nghiệm thu Chống thấm & Ốp lát", p_ct),
+            ("Đợt 5", "Nghiệm thu hoàn thành & Bàn giao công trình cải tạo", "Biên bản Nghiệm thu hoàn thành đưa vào sử dụng", p_bg_r),
+            ("Đợt 6", f"Quyết toán tiền giữ lại bảo hành ({profile['min_warranty_months']} tháng)", "Biên bản hết hạn bảo hành cải tạo", ret),
+        ]
+    else:
+        rows = [
+            ("Đợt 1", "Tạm ứng ký hợp đồng thi công", "Hợp đồng thi công đã ký", adv),
+            ("Đợt 2", "Hoàn thành Phần Móng & Công trình ngầm", "Nghiệm thu giai đoạn Phần Móng", p_m),
+            ("Đợt 3", f"Hoàn thành đổ bê tông khung thô ({profile['num_stories']} tầng + Mái)", "Nghiệm thu giai đoạn Phần Thân BTCT", p_tho),
+            ("Đợt 4", "Hoàn thành xây tô, chống thấm & đi âm M&E", "Nghiệm thu xây tô, chống thấm & M&E", p_ht),
+            ("Đợt 5", "Nghiệm thu hoàn thành & Bàn giao công trình", "Biên bản Nghiệm thu hoàn thành đưa vào sử dụng", p_bg),
+            ("Đợt 6", f"Quyết toán tiền giữ lại bảo hành ({profile['min_warranty_months']} tháng)", "Biên bản hết hạn bảo hành (Điều 28 NĐ 06/2021)", ret),
+        ]
     return [
         PaymentMilestone(
             stage_no=s_no,

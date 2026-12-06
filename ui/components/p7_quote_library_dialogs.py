@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -17,6 +18,7 @@ from core.quote_company_library import (
     get_norm_categories,
     get_template_packs_for_project_type,
     search_company_norms,
+    strip_vn_accents,
     toggle_concrete_norm_mode,
 )
 from core.quote_g8_engine import (
@@ -296,6 +298,270 @@ def bulk_swap_concrete_mode(sm: SiteManagementData, target_mode: str, *, num_sto
     if changed:
         recalculate_quote_from_g8_master(sm, num_stories=max(1, int(num_stories or 4)), include_manual=False)
     return changed
+
+
+def clone_floor_zone_items(
+    sm: SiteManagementData,
+    source_zone: str,
+    target_zones: Sequence[str],
+    *,
+    num_stories: int = 4,
+) -> List[QuoteLineItem]:
+    """Nhân bản toàn bộ công tác từ 1 Hạng mục / Tầng sang 1 hoặc nhiều tầng mới và chiết tính lại G8 (gồm phụ cấp tầng cao)."""
+    src = str(source_zone or "").strip()
+    if not src:
+        return []
+    src_items = [
+        q
+        for q in (getattr(sm, "quote_items", None) or [])
+        if (str(getattr(q, "floor_zone", "") or "").strip() or "Toàn nhà") == src
+    ]
+    if not src_items:
+        return []
+
+    clean_targets = [
+        str(z).strip()
+        for z in target_zones
+        if str(z).strip() and str(z).strip() != src
+    ]
+    clean_targets = list(dict.fromkeys(clean_targets))
+    if not clean_targets:
+        return []
+
+    created: List[QuoteLineItem] = []
+    next_idx = len(sm.quote_items or [])
+    for tz in clean_targets:
+        for q in src_items:
+            next_idx += 1
+            cloned = QuoteLineItem.from_dict(q.__dict__)
+            cloned.line_id = f"BG-{next_idx:02d}"
+            cloned.floor_zone = tz
+            created.append(cloned)
+
+    if created:
+        sm.quote_items.extend(created)
+        recalculate_quote_from_g8_master(sm, num_stories=max(1, int(num_stories or 4)), include_manual=False)
+    return created
+
+
+def build_quote_excel_import_template_bytes() -> bytes:
+    """Tạo file Excel mẫu chuẩn (.xlsx) để kỹ sư điền hoặc copy-paste bảng tiên lượng rồi nhập nhanh vào Báo giá Đơn lẻ."""
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "TienLuong_Mau"
+    ws.append(
+        [
+            "Tầng / HM",
+            "Giai đoạn",
+            "Mã ĐM",
+            "Hạng mục công tác",
+            "ĐVT",
+            "Diễn giải KL",
+            "KL",
+            "ĐG Vật tư",
+            "ĐG Nhân công",
+            "ĐG Máy",
+            "Đơn giá",
+            "Quy cách / Ghi chú",
+        ]
+    )
+    ws.append(["HM 1 — Tầng 1", "Phần Thô", "NG-BTP-B225", "Bê tông sàn Tầng 1 B22.5 (để trống giá -> tự lấy G8)", "m³", "5*12*0.12", "", "", "", "", "", "Đổ bơm"])
+    ws.append(["HM 1 — Tầng 1", "Phần Thô", "AE.22213", "Xây tường gạch ống 100mm Tầng 1", "m²", "2*(4.5+12)*3.4 - 3*1.2*2.2", "", "", "", "", "", "Vữa XM M75"])
+    ws.append(["HM 1 — Tầng 1", "Phần Hoàn Thiện", "", "Cung cấp & lắp đặt tủ bếp gỗ An Cường (khoán trọn gói)", "md", "", 4.5, 4_200_000, 800_000, 0, 5_000_000, "MDF chống ẩm"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _parse_float_cell(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    raw = str(val).strip()
+    if not raw:
+        return None
+    cleaned = raw.replace("đ", "").replace("VNĐ", "").replace("VND", "").replace(" ", "")
+    if "," in cleaned and "." in cleaned:
+        cleaned = cleaned.replace(",", "")
+    elif cleaned.count(",") == 1 and len(cleaned.split(",")[1]) <= 2:
+        cleaned = cleaned.replace(",", ".")
+    else:
+        cleaned = cleaned.replace(",", "")
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def import_quote_items_from_excel_bytes(
+    raw_bytes: bytes,
+    sm: SiteManagementData,
+    *,
+    default_zone: str = "Tầng 1",
+    default_phase: str = "Phần Thô",
+    num_stories: int = 4,
+    replace_existing: bool = False,
+) -> Tuple[List[QuoteLineItem], List[str]]:
+    """Nhập bảng tiên lượng từ file Excel (.xlsx) vào Báo giá Đơn lẻ: tự nhận cột, tính sống Diễn giải KL và chiết tính G8."""
+    from openpyxl import load_workbook
+
+    warnings: List[str] = []
+    try:
+        wb = load_workbook(io.BytesIO(raw_bytes), data_only=True)
+    except Exception as exc:
+        return [], [f"Không đọc được tệp Excel (.xlsx): {exc}"]
+
+    ws = wb.active
+    for name in wb.sheetnames:
+        if any(k in strip_vn_accents(name) for k in ("baogia", "tienluong", "du toan", "dutoan", "boq")):
+            ws = wb[name]
+            break
+
+    all_rows = list(ws.iter_rows(values_only=True))
+    if not all_rows:
+        return [], ["Tệp Excel trống, không có dữ liệu."]
+
+    # Tự dò dòng tiêu đề trong 15 dòng đầu tiên
+    col_map: Dict[str, int] = {}
+    header_row_idx = -1
+    for r_idx, row in enumerate(all_rows[:15]):
+        cand: Dict[str, int] = {}
+        for c_idx, cell in enumerate(row):
+            lbl = strip_vn_accents(str(cell or "")).strip()
+            if not lbl:
+                continue
+            if "hang muc" in lbl or "ten cong" in lbl or "noi dung" in lbl or lbl in ("cong tac", "item"):
+                cand.setdefault("name", c_idx)
+            elif "dien giai" in lbl or "cong thuc" in lbl or "formula" in lbl:
+                cand.setdefault("formula", c_idx)
+            elif lbl in ("dvt", "don vi", "don vi tinh", "unit"):
+                cand.setdefault("unit", c_idx)
+            elif lbl in ("kl", "khoi luong", "kl tinh gia", "kl ap dung", "so luong", "qty") or "khoi luong" in lbl:
+                cand.setdefault("qty", c_idx)
+            elif "ma dm" in lbl or "ma hieu" in lbl or "norm" in lbl:
+                cand.setdefault("norm_code", c_idx)
+            elif "tang" in lbl or "khu vuc" in lbl or lbl in ("hm", "zone"):
+                cand.setdefault("zone", c_idx)
+            elif "giai doan" in lbl or "phase" in lbl:
+                cand.setdefault("phase", c_idx)
+            elif "dg vat" in lbl or "vat tu" in lbl or "vat lieu" in lbl:
+                if "tt " not in lbl and "thanh tien" not in lbl:
+                    cand.setdefault("mat_up", c_idx)
+            elif "dg nhan" in lbl or "nhan cong" in lbl:
+                if "tt " not in lbl and "thanh tien" not in lbl:
+                    cand.setdefault("lab_up", c_idx)
+            elif "dg may" in lbl or "may thi cong" in lbl:
+                if "tt " not in lbl and "thanh tien" not in lbl:
+                    cand.setdefault("mac_up", c_idx)
+            elif "don gia" in lbl or "tong dg" in lbl or lbl == "dg":
+                cand.setdefault("unit_price", c_idx)
+            elif "quy cach" in lbl or "ghi chu" in lbl or "dinh muc" in lbl:
+                cand.setdefault("spec", c_idx)
+        if "name" in cand and ("qty" in cand or "unit" in cand or "unit_price" in cand or "mat_up" in cand):
+            col_map = cand
+            header_row_idx = r_idx
+            break
+
+    if header_row_idx < 0:
+        return [], ["Không tìm thấy dòng tiêu đề hợp lệ (cần tối thiểu cột «Hạng mục công tác» và «KL» hoặc «ĐVT»/«Đơn giá»)."]
+
+    if replace_existing:
+        sm.quote_items = []
+
+    created: List[QuoteLineItem] = []
+    next_idx = len(sm.quote_items or [])
+
+    def _cell(row_t: Tuple[Any, ...], key: str) -> Any:
+        ci = col_map.get(key)
+        if ci is None or ci >= len(row_t):
+            return None
+        return row_t[ci]
+
+    for row_num, row in enumerate(all_rows[header_row_idx + 1 :], start=header_row_idx + 2):
+        raw_name = str(_cell(row, "name") or "").strip()
+        if not raw_name:
+            continue
+        low_name = strip_vn_accents(raw_name)
+        if any(low_name.startswith(pref) for pref in ("tong", "cong ", "cong chi phi", "subtotal", "total")):
+            continue
+
+        norm_code = str(_cell(row, "norm_code") or "").strip()
+        zone = str(_cell(row, "zone") or default_zone).strip() or default_zone
+        phase = str(_cell(row, "phase") or "").strip()
+        unit = str(_cell(row, "unit") or "").strip()
+        spec = str(_cell(row, "spec") or "").strip()
+        raw_formula = str(_cell(row, "formula") or "").strip()
+
+        qty_val = _parse_float_cell(_cell(row, "qty"))
+        if raw_formula:
+            f_val, f_err = eval_qty_formula(raw_formula)
+            if f_val is not None:
+                qty_val = max(0.0, float(f_val))
+            elif f_err:
+                warnings.append(f"Dòng {row_num}: {f_err}")
+                raw_formula = ""
+        base_qty = max(0.0, float(qty_val or 0.0))
+
+        mat_p = _parse_float_cell(_cell(row, "mat_up"))
+        lab_p = _parse_float_cell(_cell(row, "lab_up"))
+        mac_p = _parse_float_cell(_cell(row, "mac_up"))
+        tot_p = _parse_float_cell(_cell(row, "unit_price"))
+        has_custom_price = any(v is not None and v > 0.0 for v in (mat_p, lab_p, mac_p, tot_p))
+
+        next_idx += 1
+        if norm_code and norm_code in NORM_BY_CODE and not has_custom_price:
+            q = build_quote_item_from_norm(
+                norm_code=norm_code,
+                base_qty=base_qty,
+                multiplier=1.0,
+                line_id=f"BG-{next_idx:02d}",
+                source="Nhập Excel (G8)",
+                item_name_override=raw_name,
+                spec_note_override=spec or None,
+                phase_override=phase or None,
+                floor_zone=zone,
+            )
+            q.qty_formula = raw_formula
+            created.append(q)
+        else:
+            m_v = max(0.0, float(mat_p or 0.0))
+            l_v = max(0.0, float(lab_p or 0.0))
+            c_v = max(0.0, float(mac_p or 0.0))
+            if (m_v + l_v + c_v) <= 0.0 and (tot_p or 0.0) > 0.0:
+                m_v = round(float(tot_p or 0.0), 0)
+            eff_phase = phase or (str(NORM_BY_CODE[norm_code].get("phase", default_phase)) if norm_code in NORM_BY_CODE else default_phase)
+            eff_unit = unit or (str(NORM_BY_CODE[norm_code].get("unit", "m²")) if norm_code in NORM_BY_CODE else "m²")
+            q = QuoteLineItem(
+                line_id=f"BG-{next_idx:02d}",
+                phase=eff_phase,
+                category=str(NORM_BY_CODE[norm_code].get("category", eff_phase)) if norm_code in NORM_BY_CODE else eff_phase,
+                item_name=raw_name,
+                spec_note=spec,
+                norm_code=norm_code,
+                norm_summary=spec,
+                unit=eff_unit,
+                base_qty=base_qty,
+                qty_formula=raw_formula,
+                multiplier=1.0,
+                material_unit_price_vnd=m_v,
+                labor_unit_price_vnd=l_v,
+                machine_unit_price_vnd=c_v,
+                floor_zone=zone,
+                included=True,
+                price_mode="manual",
+                source="Nhập Excel",
+                boq_link_key="finish" if eff_phase == "Phần Hoàn Thiện" else "other",
+            )
+            q.sync_unit_price_from_components(force=True)
+            created.append(q)
+
+    if created:
+        sm.quote_items.extend(created)
+        recalculate_quote_from_g8_master(sm, num_stories=max(1, int(num_stories or 4)), include_manual=False)
+    return created, warnings
 
 
 # ==============================================================================
@@ -799,6 +1065,105 @@ def render_quick_entry_and_hm_bar(
                         _clear_export_cache()
                         _bump_editor_revs()
                         st.success(f"Đã đổi tên {n_ch} dòng từ «{old_z}» → «{ren_to.strip()}».")
+                        st.rerun()
+
+            st.divider()
+            cl1, cl2, cl3 = st.columns([1.15, 1.25, 0.9], gap="small")
+            with cl1:
+                clone_src = st.selectbox(
+                    "Nhân bản từ HM / Tầng:",
+                    cur_zones,
+                    index=0,
+                    key=f"p7_hm_clone_src_{ver}",
+                    help="Chọn Hạng mục / Tầng đã lập xong công tác để sao chép sang các tầng tương tự.",
+                )
+            with cl2:
+                clone_targets_raw = st.text_input(
+                    "Sang các HM / Tầng mới (cách nhau bằng dấu phẩy):",
+                    value="",
+                    placeholder="VD: Tầng 3, Tầng 4",
+                    key=f"p7_hm_clone_dst_{ver}",
+                    help="Nhập 1 hoặc nhiều tên tầng/HM mới cách nhau bằng dấu phẩy; hệ thống tự chiết tính G8 và áp phụ cấp tầng cao.",
+                )
+            with cl3:
+                st.markdown("<div style='height:1.7rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "📋 Nhân bản HM / Tầng",
+                    width="stretch",
+                    key=f"p7_hm_clone_btn_{ver}",
+                    help="Sao chép toàn bộ công tác và công thức Diễn giải KL sang các tầng mới.",
+                ):
+                    targets = [t.strip() for t in clone_targets_raw.split(",") if t.strip()]
+                    cloned = clone_floor_zone_items(sm, clone_src, targets, num_stories=n_st)
+                    if cloned:
+                        _clear_export_cache()
+                        _bump_editor_revs()
+                        st.success(f"Đã nhân bản {len(cloned)} dòng từ «{clone_src}» sang {', '.join(targets)}.")
+                        st.rerun()
+                    else:
+                        st.warning("Hãy nhập ít nhất 1 tên HM / Tầng mới khác với tầng nguồn.")
+
+    # 4. Nhập (Import) bảng tiên lượng từ tệp Excel (.xlsx)
+    with st.expander("📥 Nhập (Import) bảng tiên lượng từ Excel (.xlsx)", expanded=False):
+        imp_l, imp_r = st.columns([1.6, 1.0], gap="small")
+        with imp_l:
+            up_xlsx = st.file_uploader(
+                "Chọn tệp Excel tiên lượng (.xlsx):",
+                type=["xlsx"],
+                key=f"p7_xlsx_import_up_{ver}",
+                help="Hỗ trợ tệp Excel có cột «Hạng mục công tác», «ĐVT», «KL», «Diễn giải KL», «Mã ĐM», «Đơn giá» hoặc «ĐG Vật tư/Nhân công/Máy».",
+            )
+        with imp_r:
+            st.markdown("<div style='height:1.65rem'></div>", unsafe_allow_html=True)
+            st.download_button(
+                "📄 Tải file Excel mẫu chuẩn (.xlsx)",
+                data=build_quote_excel_import_template_bytes(),
+                file_name="Mau_Nhap_TienLuong_BaoGia_G8.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width="stretch",
+                key=f"p7_xlsx_tpl_dl_{ver}",
+                help="Tải tệp Excel mẫu có sẵn tiêu đề chuẩn và ví dụ cả công tác theo mã G8 lẫn công tác khoán trọn gói.",
+            )
+        if up_xlsx is not None:
+            ic1, ic2, ic3 = st.columns([1.1, 1.0, 1.1], gap="small")
+            with ic1:
+                imp_zone = st.selectbox(
+                    "HM / Tầng mặc định (nếu file thiếu cột Tầng):",
+                    hm_opts,
+                    index=0,
+                    key=f"p7_xlsx_imp_zone_{ver}",
+                    help="Áp dụng cho các dòng Excel chưa ghi rõ cột Tầng / HM.",
+                )
+            with ic2:
+                st.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
+                imp_replace = st.checkbox(
+                    "Thay thế toàn bộ bảng hiện tại",
+                    value=False,
+                    key=f"p7_xlsx_imp_rep_{ver}",
+                    help="Bỏ tích = Nối thêm vào cuối bảng báo giá; Tích = Xóa bảng cũ và nạp mới từ Excel.",
+                )
+            with ic3:
+                st.markdown("<div style='height:1.65rem'></div>", unsafe_allow_html=True)
+                if st.button(
+                    "📥 Nạp dữ liệu Excel vào Báo giá",
+                    type="primary",
+                    width="stretch",
+                    key=f"p7_xlsx_imp_go_{ver}",
+                    help="Đọc tệp Excel, tự tính sống Diễn giải KL và chiết tính đơn giá G8 cho các dòng có Mã ĐM.",
+                ):
+                    added_xl, warns_xl = import_quote_items_from_excel_bytes(
+                        up_xlsx.getvalue(),
+                        sm,
+                        default_zone=imp_zone,
+                        num_stories=n_st,
+                        replace_existing=imp_replace,
+                    )
+                    if warns_xl:
+                        st.warning("Lưu ý khi nhập Excel: " + " | ".join(warns_xl))
+                    if added_xl:
+                        _clear_export_cache()
+                        _bump_editor_revs()
+                        st.success(f"Đã nhập thành công {len(added_xl)} hạng mục từ tệp Excel.")
                         st.rerun()
 
 

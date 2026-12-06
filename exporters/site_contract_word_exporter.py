@@ -292,24 +292,46 @@ def export_construction_contract_word_bytes(
         f"(Bằng chữ: {vnd_to_vietnamese_words(val_orig)}).",
         bold_prefix="4.1. Tổng giá trị Hợp đồng: ",
     )
-    q_rough_vnd = round(sum(q.total_vnd for q in (sm.quote_items or []) if str(q.phase or "").strip() == "Phần Thô"), 0)
-    q_finish_vnd = round(sum(q.total_vnd for q in (sm.quote_items or []) if str(q.phase or "").strip() != "Phần Thô"), 0)
-    q_disc_vnd = round(max(0.0, float(sm.quote_discount_vnd or 0.0)), 0)
-    q_sub_after_disc = max(0.0, q_rough_vnd + q_finish_vnd - q_disc_vnd)
-    q_vat_vnd = round(q_sub_after_disc * max(0.0, float(sm.quote_vat_pct or 0.0)) / 100.0, 0)
-    q_grand_vnd = round(q_sub_after_disc + q_vat_vnd, 0)
+    from core.quote_norms_engine import compute_detailed_quote_breakdown
 
-    if sm.quote_items:
+    active_quote_items = [q for q in (sm.quote_items or []) if getattr(q, "included", True)]
+    q_bd = compute_detailed_quote_breakdown(
+        sm,
+        total_floor_area_m2=float(pf.get("total_floor_area_m2", 0.0) or 0.0),
+    )
+    q_rough_vnd = round(float(q_bd.get("rough_total_vnd", 0.0) or 0.0), 0)
+    q_finish_vnd = round(float(q_bd.get("finish_total_vnd", 0.0) or 0.0), 0)
+    q_dir_vnd = round(float(q_bd.get("direct_subtotal_vnd", 0.0) or 0.0), 0)
+    q_cond_fac = float(q_bd.get("condition_factor", 1.0) or 1.0)
+    q_cond_adj_vnd = round(q_dir_vnd * (q_cond_fac - 1.0), 0)
+    q_ov_vnd = round(float(q_bd.get("overhead_vnd", 0.0) or 0.0), 0)
+    q_cont_vnd = round(float(q_bd.get("contingency_vnd", 0.0) or 0.0), 0)
+    q_prof_vnd = round(float(q_bd.get("profit_vnd", q_bd.get("contractor_profit_vnd", 0.0)) or 0.0), 0)
+    q_disc_vnd = round(float(q_bd.get("discount_vnd", sm.quote_discount_vnd or 0.0) or 0.0), 0)
+    q_vat_vnd = round(float(q_bd.get("vat_vnd", 0.0) or 0.0), 0)
+    q_grand_vnd = round(float(q_bd.get("grand_total_vnd", 0.0) or 0.0), 0)
+
+    if active_quote_items:
         diff_ct_q = round(val_orig - q_grand_vnd, 0)
         recon_note = (
             f" Tổng cộng Phụ lục 01 = {_fmt_vnd(q_grand_vnd)} VNĐ (khớp 100% giá trị Hợp đồng tại Điều 4.1)."
             if abs(diff_ct_q) < 1000.0
             else f" Tổng cộng Phụ lục 01 = {_fmt_vnd(q_grand_vnd)} VNĐ (chênh {diff_ct_q:+,.0f} VNĐ so với Điều 4.1 theo thỏa thuận làm tròn / chốt trọn gói giữa hai bên; hai bên thống nhất lấy giá trị tại Điều 4.1 làm căn cứ thanh toán chính thức)."
         )
+        extra_thkp_parts = []
+        if abs(q_cond_adj_vnd) >= 1.0:
+            extra_thkp_parts.append(f"Đ/c điều kiện thi công (×{q_cond_fac:.2f}) = {_fmt_vnd(q_cond_adj_vnd)} VNĐ")
+        if q_ov_vnd > 0:
+            extra_thkp_parts.append(f"Chi phí chung ({sm.quote_overhead_pct:.1f}%) = {_fmt_vnd(q_ov_vnd)} VNĐ")
+        if q_cont_vnd > 0:
+            extra_thkp_parts.append(f"Dự phòng ({sm.quote_contingency_pct:.1f}%) = {_fmt_vnd(q_cont_vnd)} VNĐ")
+        if q_prof_vnd > 0:
+            extra_thkp_parts.append(f"Lợi nhuận nhà thầu ({sm.quote_profit_pct:.1f}%) = {_fmt_vnd(q_prof_vnd)} VNĐ")
+        thkp_mid = ("; " + "; ".join(extra_thkp_parts)) if extra_thkp_parts else ""
         _add_clause(
             doc,
-            f"Cơ cấu theo Bảng Báo giá chi tiết đính kèm Phụ lục 01: Phần Thô = {_fmt_vnd(q_rough_vnd)} VNĐ; "
-            f"Phần Hoàn Thiện = {_fmt_vnd(q_finish_vnd)} VNĐ; "
+            f"Cơ cấu theo Bảng Báo giá chi tiết đính kèm Phụ lục 01 ({len(active_quote_items)} hạng mục hiệu lực): "
+            f"Phần Thô = {_fmt_vnd(q_rough_vnd)} VNĐ; Phần Hoàn Thiện & khác = {_fmt_vnd(q_finish_vnd)} VNĐ{thkp_mid}; "
             f"Chiết khấu = {_fmt_vnd(q_disc_vnd)} VNĐ; Thuế VAT ({sm.quote_vat_pct:.1f}%) = {_fmt_vnd(q_vat_vnd)} VNĐ.{recon_note}",
             bold_prefix="4.2. Cơ cấu giá trị Phần Thô & Phần Hoàn Thiện: ",
         )
@@ -480,8 +502,8 @@ def export_construction_contract_word_bytes(
         font_size=9.5,
     )
 
-    # PHỤ LỤC 01: TÓM TẮT BẢNG BÁO GIÁ ĐÍNH KÈM HỢP ĐỒNG (nếu đã lập báo giá)
-    if sm.quote_items:
+    # PHỤ LỤC 01: TÓM TẮT BẢNG BÁO GIÁ ĐÍNH KÈM HỢP ĐỒNG (lọc mục hiệu lực, nhóm theo HM/Tầng & kèm Diễn giải KL)
+    if active_quote_items:
         doc.add_page_break()
         _add_paragraph(
             doc,
@@ -493,25 +515,48 @@ def export_construction_contract_word_bytes(
             space_after=6,
             color=RGBColor(0x0F, 0x2C, 0x59),
         )
-        q_rows = [
-            [
-                q.line_id,
-                q.phase,
-                q.item_name,
-                q.unit,
-                f"{q.effective_qty:,.2f}",
-                _fmt_vnd(q.unit_price_vnd),
-                _fmt_vnd(q.total_vnd),
-                q.spec_note or "Đạt TCVN",
-            ]
-            for q in sm.quote_items
-        ]
+        q_rows = []
+        zones_order = list(dict.fromkeys(str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà") for q in active_quote_items))
+        for fz in zones_order:
+            z_items = [q for q in active_quote_items if (str(getattr(q, "floor_zone", "Toàn nhà") or "Toàn nhà") == fz)]
+            for q in z_items:
+                qty_f = str(getattr(q, "qty_formula", "") or "").strip()
+                item_desc = f"{q.item_name}\nDiễn giải KL: {qty_f}" if qty_f else q.item_name
+                q_rows.append(
+                    [
+                        q.line_id,
+                        f"{fz}\n({q.phase})" if q.phase else fz,
+                        item_desc,
+                        q.unit,
+                        f"{q.effective_qty:,.2f}",
+                        _fmt_vnd(q.effective_unit_price_vnd),
+                        _fmt_vnd(q.total_vnd),
+                        q.spec_note or "Đạt TCVN",
+                    ]
+                )
+            if len(zones_order) > 1:
+                z_tot = round(sum(q.total_vnd for q in z_items), 0)
+                q_rows.append(["", fz, f"Cộng {fz} ({len(z_items)} mục)", "", "", "", _fmt_vnd(z_tot), ""])
+
+        q_rows.append(["", "T", "Cộng Chi phí trực tiếp (VL + NC + Máy)", "", "", "", _fmt_vnd(q_dir_vnd), ""])
+        if abs(q_cond_adj_vnd) >= 1.0:
+            q_rows.append(["", "ĐK", f"Điều chỉnh điều kiện thi công (×{q_cond_fac:.2f})", "", "", "", _fmt_vnd(q_cond_adj_vnd), sm.quote_condition_label])
+        if q_ov_vnd > 0:
+            q_rows.append(["", "C", f"Chi phí chung & Quản lý công trường ({sm.quote_overhead_pct:.1f}%)", "", "", "", _fmt_vnd(q_ov_vnd), ""])
+        if q_cont_vnd > 0:
+            q_rows.append(["", "DP", f"Chi phí Dự phòng phát sinh ({sm.quote_contingency_pct:.1f}%)", "", "", "", _fmt_vnd(q_cont_vnd), ""])
+        if q_prof_vnd > 0:
+            q_rows.append(["", "LN", f"Lợi nhuận nhà thầu dự kiến ({sm.quote_profit_pct:.1f}%)", "", "", "", _fmt_vnd(q_prof_vnd), ""])
+        if q_disc_vnd > 0:
+            q_rows.append(["", "CK", "Chiết khấu / Giảm giá cho Chủ đầu tư", "", "", "", f"-{_fmt_vnd(q_disc_vnd)}", ""])
+        if q_vat_vnd > 0:
+            q_rows.append(["", "VAT", f"Thuế Giá trị gia tăng ({sm.quote_vat_pct:.1f}%)", "", "", "", _fmt_vnd(q_vat_vnd), ""])
         q_rows.append(["", "TỔNG", "Tổng cộng sau Chiết khấu & VAT", "", "", "", _fmt_vnd(q_grand_vnd), f"Bằng chữ: {vnd_to_vietnamese_words(q_grand_vnd)}"])
         _add_styled_table(
             doc,
-            ["Mã", "Giai đoạn", "Hạng mục công việc", "ĐVT", "KL áp dụng", "Đơn giá (đ)", "Thành tiền (đ)", "Quy cách / TCVN"],
+            ["Mã", "Tầng / HM & GĐ", "Hạng mục công việc", "ĐVT", "KL áp dụng", "Đơn giá (đ)", "Thành tiền (đ)", "Quy cách / TCVN"],
             q_rows,
-            font_size=8.2,
+            font_size=8.0,
         )
 
     buf = io.BytesIO()

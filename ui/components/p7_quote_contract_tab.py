@@ -622,10 +622,15 @@ def render_quote_and_contract_tab(info: ProjectInfo, boq_report: Any, ver: int) 
             help="Các thỏa thuận riêng về phạt chậm tiến độ, thay đổi chủng loại vật tư, điều chỉnh giá...",
         )
 
-        _q_sub_now = sum(q.total_vnd for q in (sm.quote_items or []))
-        _q_after_disc = max(0.0, _q_sub_now - max(0.0, float(sm.quote_discount_vnd or 0.0)))
-        _q_grand_now = round(_q_after_disc * (1.0 + max(0.0, float(sm.quote_vat_pct or 0.0)) / 100.0), 0)
-        if sm.quote_items and abs(float(ct.original_value_vnd or 0.0) - _q_grand_now) >= 1000.0:
+        from core.quote_norms_engine import compute_detailed_quote_breakdown
+
+        _q_bd_now = compute_detailed_quote_breakdown(
+            sm,
+            total_floor_area_m2=float(pf.get("total_floor_area_m2", 0.0) or 0.0),
+        )
+        _q_grand_now = float(_q_bd_now.get("grand_total_vnd", 0.0) or 0.0)
+        _has_active_quote = any(getattr(q, "included", True) for q in (sm.quote_items or []))
+        if (_has_active_quote or _q_grand_now > 0.0) and abs(float(ct.original_value_vnd or 0.0) - _q_grand_now) >= 1000.0:
             _m_col1, _m_col2 = st.columns([2.2, 1.0], gap="small")
             with _m_col1:
                 st.warning(
