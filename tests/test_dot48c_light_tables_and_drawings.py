@@ -84,3 +84,31 @@ def test_dot48c_layered_cad_and_basement_charts_switch_to_white_in_light_mode() 
             st.session_state.pop("plan_dark_bg", None)
         else:
             st.session_state["plan_dark_bg"] = prev_bg
+
+
+def test_dot48c_cad_light_theme_wcag_contrast_no_washed_out_labels() -> None:
+    """Mọi nhãn sáng bất kỳ (trục, đài cọc, giằng móng pastel) & hộp nền tối đều phải tương phản rõ trên nền trắng."""
+    from utils.layered_plan_primitives import _parse_css_color, _rel_luminance
+
+    fig = go.Figure()
+    # Nhãn vòng tròn trục & đài cọc màu xám trắng + giằng móng xanh ngọc pastel + hộp cao độ nền tối
+    fig.add_annotation(x=0, y=0, text="A", font=dict(color="#EDF2FF"))
+    fig.add_annotation(x=2, y=2, text="ĐC9 (2C•0.75×1.50)", font=dict(color="#F1F3F5"))
+    fig.add_annotation(x=2, y=3, text="GMX1 (300×450)", font=dict(color="#96F2D7"))
+    fig.add_annotation(
+        x=4,
+        y=5,
+        text="Đà kiềng (Tầng 1): ±0.000 m | Giằng móng: -1.000 m",
+        font=dict(color="#F8FAFC"),
+        bgcolor="rgba(20, 27, 36, 0.92)",
+    )
+    apply_cad_light_theme(fig)
+
+    for ann in fig.layout.annotations:
+        rgba = _parse_css_color(str(ann.font.color))
+        assert rgba is not None
+        assert _rel_luminance(*rgba[:3]) < 0.36, f"Nhãn '{ann.text}' vẫn quá sáng trên nền trắng: {ann.font.color}"
+
+    box_bg = _parse_css_color(str(fig.layout.annotations[3].bgcolor))
+    assert box_bg is not None
+    assert _rel_luminance(*box_bg[:3]) > 0.85, f"Hộp ghi chú vẫn giữ nền tối: {fig.layout.annotations[3].bgcolor}"

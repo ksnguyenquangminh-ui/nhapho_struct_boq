@@ -405,14 +405,23 @@ _CAD_LIGHT_COLOR_MAP: Dict[str, str] = {
     "#0B0F14": "#FFFFFF",
     "#0B1120": "#FFFFFF",
     "#141B24": "#F1F5F9",
+    "#1E293B": "#F8FAFC",
+    "#0F172A": "#F8FAFC",
     "#E9ECEF": "#0F172A",
     "#F8F9FA": "#0F172A",
+    "#F1F3F5": "#0F172A",
+    "#F1F5F9": "#0F172A",
+    "#E2E8F0": "#1E293B",
     "#DEE2E6": "#1E293B",
+    "#CED4DA": "#334155",
+    "#ADB5BD": "#475569",
     "#FFFFFF": "#0F172A",
     "#8FA3BF": "#475569",
     "#74C0FC": "#1D4ED8",
-    "#D0EBFF": "#1E40AF",
+    "#4DABF7": "#1D4ED8",
+    "#D0EBFF": "#1E3A8A",
     "#A5D8FF": "#1D4ED8",
+    "#E7F5FF": "#1E3A8A",
     "#38BDF8": "#0369A1",
     "#FFD43B": "#B45309",
     "#FFE066": "#92400E",
@@ -421,46 +430,144 @@ _CAD_LIGHT_COLOR_MAP: Dict[str, str] = {
     "#FDE047": "#92400E",
     "#63E6BE": "#0F766E",
     "#38D9A9": "#0F766E",
+    "#96F2D7": "#0F766E",
     "#C3FAE8": "#115E59",
+    "#E6FCF5": "#0F766E",
     "#B2F2BB": "#166534",
+    "#8CE99A": "#166534",
+    "#69DB7C": "#15803D",
     "#FFA94D": "#C2410C",
+    "#FFC078": "#C2410C",
     "#FFD8A8": "#9A3412",
     "#FF8787": "#DC2626",
+    "#FFA8A8": "#B91C1C",
     "#FCA5A5": "#B91C1C",
     "#C084FC": "#7E22CE",
+    "#D0BFFF": "#6B21A8",
     "#E9D5FF": "#6B21A8",
 }
 
 
-def _map_cad_color_to_light(col: Any, *, is_fill: bool = False) -> Any:
+def _parse_css_color(col: str) -> Optional[Tuple[int, int, int, Optional[float]]]:
+    """Phân tích chuỗi màu #RGB / #RRGGBB / rgb(...) / rgba(...) thành (r, g, b, alpha|None)."""
+    import re as _re
+
+    s = col.strip()
+    if s.startswith("#"):
+        h = s[1:]
+        if len(h) == 3:
+            h = "".join(c * 2 for c in h)
+        if len(h) == 6:
+            try:
+                return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), None
+            except ValueError:
+                return None
+        if len(h) == 8:
+            try:
+                return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), round(int(h[6:8], 16) / 255.0, 3)
+            except ValueError:
+                return None
+    m = _re.match(
+        r"^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*(?:,\s*([0-9.]+)\s*)?\)$",
+        s,
+        _re.IGNORECASE,
+    )
+    if m:
+        r = max(0, min(255, int(round(float(m.group(1))))))
+        g = max(0, min(255, int(round(float(m.group(2))))))
+        b = max(0, min(255, int(round(float(m.group(3))))))
+        a = float(m.group(4)) if m.group(4) is not None else None
+        return r, g, b, a
+    return None
+
+
+def _rel_luminance(r: int, g: int, b: int) -> float:
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+
+
+def _darken_for_white_bg(r: int, g: int, b: int, alpha: Optional[float], *, target_l: float = 0.30) -> str:
+    """Hạ độ sáng màu quá nhạt về mực kỹ thuật đậm trên nền trắng, giữ nguyên hệ màu nhận diện."""
+    import colorsys
+
+    h, l, s = colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
+    if s < 0.16:
+        # Tông không sắc (trắng/xám) -> mực đen/xám than kỹ thuật
+        nr, ng, nb = (15, 23, 42) if l >= 0.72 else (51, 65, 85)
+    else:
+        new_l = min(l, target_l)
+        new_s = min(0.88, max(s, 0.58))
+        fr, fg, fb = colorsys.hls_to_rgb(h, new_l, new_s)
+        nr, ng, nb = int(round(fr * 255)), int(round(fg * 255)), int(round(fb * 255))
+    if alpha is None:
+        return f"#{nr:02X}{ng:02X}{nb:02X}"
+    return f"rgba({nr},{ng},{nb},{alpha:.2f})"
+
+
+def _map_cad_color_to_light(col: Any, *, is_fill: bool = False, is_box: bool = False) -> Any:
+    if isinstance(col, (list, tuple)):
+        return [_map_cad_color_to_light(c, is_fill=is_fill, is_box=is_box) for c in col]
     if not isinstance(col, str):
         return col
     raw = col.strip()
+    if not raw or raw.lower() in ("transparent", "none"):
+        return col
+
     up = raw.upper()
+    parsed = _parse_css_color(raw)
+
+    # 1. Nền hộp chú thích / nhãn (annotation bgcolor) hoặc fill đặc nền tối -> đổi sang nền sáng sạch
+    if is_box:
+        if parsed is not None:
+            r, g, b, a = parsed
+            lum = _rel_luminance(r, g, b)
+            if lum < 0.32:
+                return "rgba(248,250,252,0.95)" if (a is None or a >= 0.65) else "rgba(255,255,255,0.88)"
+            if lum > 0.85:
+                return "rgba(255,255,255,0.92)"
+        return col
+
+    if is_fill:
+        if parsed is not None:
+            r, g, b, a = parsed
+            lum = _rel_luminance(r, g, b)
+            # Nền tối đặc (#0B0F14, #141B24, #1E293B...) dùng cho bong bóng trục / tâm lỗ mở
+            if (a is None or a >= 0.70) and lum < 0.24:
+                return "#FFFFFF" if lum < 0.08 else "#EFF6FF"
+            # Fill trong suốt (ô sàn, móng, dầm, giằng móng)
+            if a is not None and a < 0.65:
+                if lum > 0.82:
+                    return f"rgba(15,23,42,{min(0.10, max(0.05, a)):.2f})"
+                if lum < 0.18:
+                    return "rgba(248,250,252,0.90)"
+                return _darken_for_white_bg(r, g, b, min(0.20, max(0.09, a)), target_l=0.40)
+            # Fill đặc màu quá nhạt -> hơi dịu xuống để rõ trên nền trắng
+            if lum > 0.72:
+                return _darken_for_white_bg(r, g, b, a, target_l=0.42)
+        if up in ("#0B0F14", "#0B1120"):
+            return "#FFFFFF"
+        if up in ("#141B24", "#1E293B"):
+            return "#EFF6FF"
+        return col
+
+    # 2. Nét vẽ & Chữ (stroke / text / annotation font) -> luôn đảm bảo độ tương phản cao trên nền trắng
     if up in _CAD_LIGHT_COLOR_MAP:
-        if is_fill and up in ("#0B0F14", "#0B1120", "#141B24"):
-            return "#FFFFFF" if up != "#141B24" else "#F1F5F9"
         return _CAD_LIGHT_COLOR_MAP[up]
-    low = raw.lower().replace(" ", "")
-    if "11,15,20" in low or "15,23,42" in low or "11,17,32" in low:
-        return "rgba(255,255,255,0.92)"
-    if "180,195,215" in low:
-        return "rgba(100,116,139,0.42)"
-    if "140,155,175" in low:
-        return "rgba(100,116,139,0.26)"
-    if "248,249,250" in low:
-        return "rgba(15,23,42,0.06)"
-    if "255,212,59" in low:
-        return "rgba(217,119,6,0.14)"
-    if "56,217,169" in low:
-        return "rgba(15,118,110,0.12)"
-    if "255,169,77" in low:
-        return "rgba(194,65,12,0.12)"
+    if parsed is not None:
+        r, g, b, a = parsed
+        lum = _rel_luminance(r, g, b)
+        # Nét lưới mờ (rgba nhạt có alpha thấp) -> giữ nét mảnh xám xanh vừa mắt
+        if a is not None and a <= 0.45:
+            if lum > 0.45:
+                return f"rgba(100,116,139,{max(0.28, min(0.55, a + 0.12)):.2f})"
+            return col
+        # Mọi chữ / nét có độ sáng > 0.36 trên nền trắng -> tự hạ sáng về mực đậm sắc nét
+        if lum > 0.36:
+            return _darken_for_white_bg(r, g, b, a, target_l=0.30)
     return col
 
 
 def apply_cad_light_theme(fig: go.Figure) -> go.Figure:
-    """Chuyển bản vẽ CAD 2D nền tối sang nền trắng kỹ thuật độ tương phản cao cho Light Mode / In ấn."""
+    """Chuyển bản vẽ CAD 2D nền tối sang nền trắng kỹ thuật độ tương phản cao (chuẩn in ấn / Light Mode)."""
     fig.update_layout(
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
@@ -472,7 +579,7 @@ def apply_cad_light_theme(fig: go.Figure) -> go.Figure:
             align="left",
         ),
         legend=dict(
-            bgcolor="rgba(255,255,255,0.92)",
+            bgcolor="rgba(255,255,255,0.95)",
             bordercolor="#CBD5E1",
             borderwidth=1,
             font=dict(color="#0F172A", size=11),
@@ -498,10 +605,18 @@ def apply_cad_light_theme(fig: go.Figure) -> go.Figure:
             sh.line.color = _map_cad_color_to_light(sh.line.color)
 
     for ann in fig.layout.annotations or []:
+        if getattr(ann, "bgcolor", None):
+            orig_bg = str(ann.bgcolor)
+            ann.bgcolor = _map_cad_color_to_light(orig_bg, is_box=True)
+            parsed_bg = _parse_css_color(orig_bg)
+            if parsed_bg is not None and _rel_luminance(*parsed_bg[:3]) < 0.32:
+                if not getattr(ann, "bordercolor", None):
+                    ann.bordercolor = "#94A3B8"
+                    ann.borderwidth = max(1, int(getattr(ann, "borderwidth", 1) or 1))
         if getattr(ann, "font", None) is not None and getattr(ann.font, "color", None):
             ann.font.color = _map_cad_color_to_light(ann.font.color)
-        if getattr(ann, "bgcolor", None):
-            ann.bgcolor = _map_cad_color_to_light(ann.bgcolor, is_fill=True)
+        elif getattr(ann, "bgcolor", None):
+            ann.font = dict(color="#0F172A")
         if getattr(ann, "bordercolor", None):
             ann.bordercolor = _map_cad_color_to_light(ann.bordercolor)
 
