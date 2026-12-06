@@ -97,6 +97,13 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
         df_story = pd.DataFrame(report.story_summary_table)
         st.dataframe(df_story, width="stretch", hide_index=True)
 
+        from ui.ui_theme_css import is_light_theme
+
+        _p5_dark = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+        _p5_bg = "#0f172a" if _p5_dark else "#ffffff"
+        _p5_fg = "#e2e8f0" if _p5_dark else "#0f172a"
+        _p5_grid = "rgba(148,163,184,0.18)" if _p5_dark else "rgba(15,23,42,0.12)"
+
         ch1, ch2 = st.columns(2)
         with ch1:
             if report.rebar_diameter_table:
@@ -109,9 +116,17 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
                     title="Phân bổ Cốt thép theo từng đường kính (kg)",
                     color="Loại thép",
                 )
-                fig_d.update_traces(texttemplate="%{text:.0f}", textposition="outside")
-                fig_d.update_layout(height=370, margin=dict(l=10, r=10, t=45, b=20))
-                st.plotly_chart(fig_d, width="stretch", key=f"p5_chart_rebar_{ver}", config=_PLOTLY_CFG)
+                fig_d.update_traces(texttemplate="%{text:.0f}", textposition="outside", textfont=dict(color=_p5_fg))
+                fig_d.update_layout(
+                    height=370,
+                    margin=dict(l=10, r=10, t=45, b=20),
+                    paper_bgcolor=_p5_bg,
+                    plot_bgcolor=_p5_bg,
+                    font=dict(color=_p5_fg),
+                    title_font_color=_p5_fg,
+                )
+                fig_d.update_yaxes(gridcolor=_p5_grid)
+                st.plotly_chart(fig_d, width="stretch", key=f"p5_chart_rebar_{ver}_{int(_p5_dark)}", config=_PLOTLY_CFG)
 
         with ch2:
             if not df_story.empty:
@@ -123,9 +138,17 @@ def _render_boq_tabs(info: ProjectInfo, report: BOQReport, ver: int) -> None:
                     title="Phân bổ Bê tông kết cấu theo tầng (m³)",
                     color_discrete_sequence=["#2c7fb8"],
                 )
-                fig_c.update_traces(texttemplate="%{text:.2f}", textposition="outside")
-                fig_c.update_layout(height=370, margin=dict(l=10, r=10, t=45, b=20))
-                st.plotly_chart(fig_c, width="stretch", key=f"p5_chart_conc_{ver}", config=_PLOTLY_CFG)
+                fig_c.update_traces(texttemplate="%{text:.2f}", textposition="outside", textfont=dict(color=_p5_fg))
+                fig_c.update_layout(
+                    height=370,
+                    margin=dict(l=10, r=10, t=45, b=20),
+                    paper_bgcolor=_p5_bg,
+                    plot_bgcolor=_p5_bg,
+                    font=dict(color=_p5_fg),
+                    title_font_color=_p5_fg,
+                )
+                fig_c.update_yaxes(gridcolor=_p5_grid)
+                st.plotly_chart(fig_c, width="stretch", key=f"p5_chart_conc_{ver}_{int(_p5_dark)}", config=_PLOTLY_CFG)
 
     elif active_tab == tab_labels[1]:
         st.subheader("Chi tiết Đào đất, Đắp đất, Vận chuyển, Bê tông lót & Cọc ép")

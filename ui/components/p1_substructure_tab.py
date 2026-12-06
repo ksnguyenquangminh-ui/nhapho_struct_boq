@@ -1572,6 +1572,7 @@ def render_substructure_tie_plinth_editor(
             "strips": strips_cad,
             "ties": [t.to_dict() for t in resolved.active_tie_beams],
             "plinths": [p.to_dict() for p in resolved.active_plinth_beams],
+            "dark_bg": bool(st.session_state.get("plan_dark_bg", True)),
         }
         cad_sig = hashlib.md5(json.dumps(sig_payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:10]
 

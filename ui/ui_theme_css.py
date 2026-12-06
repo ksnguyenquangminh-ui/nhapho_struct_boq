@@ -246,10 +246,21 @@ def sync_drawing_bg_with_theme(theme_key: str | None = None, *, force: bool = Fa
         if force or prev_mode != cur_mode or "plan_dark_bg" not in st.session_state:
             st.session_state["plan_dark_bg"] = want_dark
             st.session_state["_theme_synced_drawing_mode"] = cur_mode
+            st.session_state["_theme_bg_rev"] = int(st.session_state.get("_theme_bg_rev", 0)) + 1
             for k in list(st.session_state.keys()):
                 ks = str(k)
-                if ks.startswith(_DRAWING_BG_WIDGET_PREFIXES) or ks.startswith(("_fig_cache", "_perf_fig_cache")):
+                if (
+                    ks.startswith(_DRAWING_BG_WIDGET_PREFIXES)
+                    or ks.startswith(("_fig_cache", "_perf_fig_cache", "_p1_layered_fig_cache"))
+                    or ks.endswith("_fig_cache")
+                ):
                     st.session_state.pop(k, None)
+            try:
+                from utils.perf_cache import clear_figure_caches
+
+                clear_figure_caches()
+            except Exception:
+                pass
     except Exception:
         pass
     return want_dark

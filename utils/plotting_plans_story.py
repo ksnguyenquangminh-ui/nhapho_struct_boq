@@ -98,7 +98,6 @@ def plot_story_plan(
                     y=0.5 * (sy0 + sy1),
                     text=f"<b>THANG {_stair_short_tag(getattr(info.stairwell, 'stair_type_code', '2_ve_chu_U'))} ({info.stairwell.span_direction})</b>",
                     showarrow=False,
-                    bgcolor="rgba(255,255,255,0.86)",
                     font=dict(size=9.5, color="#6B21A8"),
                 )
 
@@ -420,11 +419,7 @@ def plot_story_framing_plan(
                     x=0.5 * (sx0 + sx1), y=0.5 * (sy0 + sy1),
                     text=f"<b>{'★ ' if highlight_stairwell else ''}THANG {_stair_short_tag(getattr(info.stairwell, 'stair_type_code', '2_ve_chu_U'))} ({info.stairwell.span_direction})</b><br>hs={info.stairwell.waist_mm}",
                     showarrow=False,
-                    bgcolor="#F5D0FE" if highlight_stairwell else lbl_bg,
-                    bordercolor="#A21CAF" if highlight_stairwell else stair_line,
-                    borderwidth=1.6 if highlight_stairwell else 0.8,
-                    borderpad=2,
-                    font=dict(family="Consolas, Arial, sans-serif", size=9.2, color="#4A044E" if highlight_stairwell else stair_txt),
+                    font=dict(family="Consolas, Arial, sans-serif", size=9.5 if highlight_stairwell else 9.2, color=("#F0ABFC" if dark_bg else "#701A75") if highlight_stairwell else stair_txt),
                 )
 
             if is_bay_hl:
@@ -452,8 +447,7 @@ def plot_story_framing_plan(
             if is_bay_hl:
                 fig.add_annotation(
                     x=lx_p, y=ly_p, text=f"<b>★ {lbl_bay}</b>", showarrow=False,
-                    bgcolor="#CFFAFE", bordercolor="#0284C7", borderwidth=2, borderpad=3.5,
-                    font=dict(family="Consolas, Arial, sans-serif", size=10, color="#0C4A6E"),
+                    font=dict(family="Consolas, Arial, sans-serif", size=10.2, color="#38BDF8" if dark_bg else "#0369A1"),
                 )
             else:
                 fig.add_annotation(
@@ -518,8 +512,8 @@ def plot_story_framing_plan(
             hl_bay_txt.extend([f"★ {tag_bc}"] * 5 + [""])
             fig.add_annotation(
                 x=max_x / 2.0, y=(y_start + y_end) / 2.0, text=f"<b>★ {tag_bc}</b>",
-                showarrow=False, bgcolor="#CFFAFE", bordercolor="#0284C7", borderwidth=2, borderpad=3,
-                font=dict(family="Consolas, Arial, sans-serif", size=9.5, color="#0C4A6E"),
+                showarrow=False,
+                font=dict(family="Consolas, Arial, sans-serif", size=9.8, color="#38BDF8" if dark_bg else "#0369A1"),
             )
         else:
             fig.add_annotation(
@@ -560,7 +554,7 @@ def plot_story_framing_plan(
             _olbl = str((_op.get("label", "GIẾNG TRỜI") if isinstance(_op, dict) else getattr(_op, "label", "GIẾNG TRỜI")) or "GIẾNG TRỜI")
             fig.add_annotation(
                 x=0.5 * (_ox0 + _ox1), y=0.5 * (_oy0 + _oy1), text=f"<b>{_olbl}</b>",
-                showarrow=False, bgcolor=lbl_bg, bordercolor="#F59E0B", borderwidth=1, borderpad=2,
+                showarrow=False,
                 font=dict(family="Consolas, Arial, sans-serif", size=8.6, color="#FDE047" if dark_bg else "#92400E"),
             )
     if op_x_s:
@@ -682,8 +676,7 @@ def plot_story_framing_plan(
             fig.add_annotation(
                 x=lx_o, y=ly_o, xshift=xs_px, yshift=ys_px, text=short_txt,
                 textangle=ang_o, showarrow=False,
-                font=dict(family="Consolas, Arial, sans-serif", size=8.4, color=lbl_hex),
-                bgcolor=lbl_bg, borderpad=1,
+                font=dict(family="Consolas, Arial, sans-serif", size=8.6, color=lbl_hex),
             )
 
     for btype, (bx_list, by_list, bt_list) in beam_batches.items():
@@ -784,8 +777,7 @@ def plot_story_framing_plan(
             fig.add_annotation(
                 x=lx_o, y=ly_o, xshift=xs_px, yshift=ys_px, text=f"<b>★ {b.label} ({eff_b}×{eff_h})</b>",
                 textangle=ang_o, showarrow=False,
-                bgcolor="#FEF08A", bordercolor="#B45309", borderwidth=1.8, borderpad=2,
-                font=dict(family="Consolas, Arial, sans-serif", size=9.5, color="#0F172A"),
+                font=dict(family="Consolas, Arial, sans-serif", size=9.8, color="#FDE047" if dark_bg else "#B45309"),
             )
         fig.add_trace(go.Scatter(x=hb_cx, y=hb_cy, mode="lines", line=dict(color="rgba(250, 204, 21, 0.36)" if dark_bg else "rgba(250, 204, 21, 0.52)", width=22), showlegend=False, hoverinfo="skip"))
         fig.add_trace(go.Scatter(x=hb_cx, y=hb_cy, mode="lines", line=dict(color="rgba(253, 224, 71, 0.78)" if dark_bg else "rgba(245, 158, 11, 0.75)", width=11), showlegend=False, hoverinfo="skip"))
@@ -803,10 +795,12 @@ def plot_story_framing_plan(
             is_w_vert = abs(ys_w[1] - ys_w[0]) > abs(xs_w[1] - xs_w[0])
             w_tag = f"★ Tường {w.thickness_mm}mm" if w.thickness_mm > 0 else "★ Không tường"
             fig.add_annotation(
-                x=mid_wx, y=mid_wy, text=f"<b>{w_tag}</b>",
+                x=mid_wx, y=mid_wy,
+                xshift=-14 if is_w_vert else 0,
+                yshift=0 if is_w_vert else 14,
+                text=f"<b>{w_tag}</b>",
                 textangle=-90 if is_w_vert else 0, showarrow=False,
-                bgcolor="#FCE7F3", bordercolor="#BE185D", borderwidth=1.8, borderpad=2,
-                font=dict(size=9.2, color="#831843"),
+                font=dict(size=9.5, color="#FDA4AF" if dark_bg else "#BE185D"),
             )
         fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="rgba(244, 63, 94, 0.36)" if dark_bg else "rgba(236, 72, 153, 0.36)", width=20), showlegend=False, hoverinfo="skip"))
         fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="rgba(251, 113, 133, 0.78)" if dark_bg else "rgba(219, 39, 119, 0.72)", width=10), showlegend=False, hoverinfo="skip"))
@@ -836,11 +830,11 @@ def plot_story_framing_plan(
                 hl_c_my.append(y)
                 hl_c_txt.append(f"★ Cột {ax}: {cb_mm}×{ch_mm} mm")
                 fig.add_annotation(
-                    x=x, y=y + hy_g + 0.22,
+                    x=x + hx_g + 0.10, y=y + hy_g + 0.12,
+                    xanchor="left", yanchor="bottom",
                     text=f"<b>★ C{ax} ({cb_mm}×{ch_mm})</b>",
                     showarrow=False,
-                    bgcolor="#F43F5E", bordercolor="#FFE4E6", borderwidth=1.5, borderpad=2,
-                    font=dict(family="Consolas, Arial, sans-serif", size=9.2, color="#FFFFFF"),
+                    font=dict(family="Consolas, Arial, sans-serif", size=9.5, color="#FB7185" if dark_bg else "#BE123C"),
                 )
             else:
                 col_px.extend([x - hx, x + hx, x + hx, x - hx, x - hx, None])
@@ -850,11 +844,10 @@ def plot_story_framing_plan(
                 col_txt.append(f"Cột {ax}: {cb_mm}×{ch_mm} mm")
                 if show_col_labels:
                     fig.add_annotation(
-                        x=x + hx + 0.06, y=y + hy + 0.08,
+                        x=x + hx + 0.09, y=y + hy + 0.09,
                         text=f"C{ax}({cb_mm}×{ch_mm})",
-                        xanchor="left", showarrow=False,
-                        bgcolor=lbl_bg, borderpad=1,
-                        font=dict(family="Consolas, Arial, sans-serif", size=7.8, color=col_txt_c),
+                        xanchor="left", yanchor="bottom", showarrow=False,
+                        font=dict(family="Consolas, Arial, sans-serif", size=8.0, color=col_txt_c),
                     )
 
     if col_px:

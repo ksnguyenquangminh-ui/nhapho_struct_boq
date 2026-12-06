@@ -753,7 +753,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     st.plotly_chart(
                         fig_ov_plan,
                         width="stretch",
-                        key=f"p1_ov_2d_plan_chart_{ver}_{sel_fl_key}",
+                        key=f"p1_ov_2d_plan_chart_{ver}_{sel_fl_key}_{int(_ov_dark_2d)}",
                         config=_PLOTLY_CFG,
                     )
                 else:
@@ -786,7 +786,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     st.plotly_chart(
                         fig_ov_elev,
                         width="stretch",
-                        key=f"p1_ov_2d_elev_chart_{ver}_{ov_el_dir}_{ov_el_ax}",
+                        key=f"p1_ov_2d_elev_chart_{ver}_{ov_el_dir}_{ov_el_ax}_{int(_ov_dark_el)}",
                         config=_PLOTLY_CFG,
                     )
             else:
@@ -805,6 +805,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                             {
                                 "k": "gslab",
                                 "ver": ver,
+                                "dark": plan_dark_bg,
                                 "gx": list(info.grid.x_spans_m),
                                 "gy": list(info.grid.y_spans_m),
                                 "xl": list(info.grid.x_labels),
@@ -821,12 +822,13 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         if len(_fig_cache) >= 24:
                             _fig_cache.pop(next(iter(_fig_cache)))
                         _fig_cache[_f_key] = fig_layered
-                    _plan_chart_key = f"layered_plan_slab_g1_{ver}"
+                    _plan_chart_key = f"layered_plan_slab_g1_{ver}_{int(plan_dark_bg)}"
                 else:
                     _sw_k = info.stairwell
                     _fig_sig_payload = {
                         "sub": active_sub_id,
                         "ver": ver,
+                        "dark": plan_dark_bg,
                         "s_idx": col_sel_idx if active_sub_id == "col" else sel_s_idx,
                         "fl": col_story_lbl if active_sub_id == "col" else slab_lvl_lbl,
                         "h_m": round(float(story.height_m), 3),
@@ -895,7 +897,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         if len(_fig_cache) >= 24:
                             _fig_cache.pop(next(iter(_fig_cache)))
                         _fig_cache[_f_key] = fig_layered
-                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{col_sel_idx if active_sub_id == 'col' else sel_s_idx}"
+                    _plan_chart_key = f"layered_plan_{active_sub_id}_{ver}_{col_sel_idx if active_sub_id == 'col' else sel_s_idx}_{int(plan_dark_bg)}"
                 st.plotly_chart(
                     fig_layered,
                     width="stretch",

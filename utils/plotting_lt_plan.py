@@ -431,7 +431,6 @@ def plot_load_transfer_plan(
                     st_lbl = f"<b>THANG</b><br>{st_mode_txt}<br>{st_q:.1f} kN/m²" if (show_load_values and st_q > 0) else f"<b>THANG</b><br>{st_mode_txt}"
                     fig.add_annotation(
                         x=cx_st, y=cy_st, text=st_lbl, showarrow=False,
-                        bgcolor=lbl_bg, bordercolor="#A855F7", borderwidth=1.0, borderpad=2.5,
                         font=dict(family="Consolas, Segoe UI, sans-serif", size=8.8, color="#E9D5FF" if dark_bg else "#6B21A8"),
                     )
 
@@ -468,10 +467,6 @@ def plot_load_transfer_plan(
                     lx_p, ly_p = _label_center_avoiding_stairwell(sp["x0"], sp["y0"], sp["x1"], sp["y1"], sw_rect)
                     fig.add_annotation(
                         x=lx_p, y=ly_p, text=txt_slab, showarrow=False,
-                        bgcolor=lbl_bg,
-                        bordercolor=arrow_c if mode_tag == "1P" else ("rgba(148,163,184,0.35)" if dark_bg else "#CBD5E1"),
-                        borderwidth=1.0 if mode_tag == "1P" else 0.7,
-                        borderpad=3,
                         font=dict(family="Consolas, Segoe UI, sans-serif", size=9.6, color=ink_c),
                     )
 
@@ -526,8 +521,6 @@ def plot_load_transfer_plan(
                 y=0.5 * (y_s + y_e),
                 text=f"<b>{bc_tag}</b> (Công xôn)",
                 showarrow=False,
-                bgcolor=lbl_bg,
-                borderpad=2,
                 font=dict(family="Times New Roman, Georgia, serif", size=9.6, color=ink_c),
             )
 
@@ -627,8 +620,6 @@ def plot_load_transfer_plan(
                 text=bm_txt,
                 textangle=txt_angle,
                 showarrow=False,
-                bgcolor="rgba(0,0,0,0)" if abs(bm.x2_m - bm.x1_m) < abs(bm.y2_m - bm.y1_m) else lbl_bg,
-                borderpad=1.0,
                 font=dict(family="Consolas, Segoe UI, sans-serif", size=9.0, color=beam_txt_c),
             )
 
@@ -851,9 +842,6 @@ def plot_load_transfer_plan(
                 y=(y_b + y_t) / 2.0,
                 text=f"<b>{ax}</b><br>A={c_it.trib_area_story_m2:.1f}m²<br>ΔN={n_del:.0f} | N={n_cum:.0f}kN",
                 showarrow=False,
-                bgcolor="rgba(15, 23, 42, 0.86)" if dark_bg else "rgba(255, 255, 255, 0.90)",
-                bordercolor=brd_c,
-                borderwidth=1.0,
                 font=dict(size=8.8, color="#F8FAFC" if dark_bg else "#0F172A"),
             )
 

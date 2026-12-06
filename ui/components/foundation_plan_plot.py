@@ -304,15 +304,17 @@ def plot_foundation_plan_2d(
 
             cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
             lbl_extra = f" | e={ecc:+.2f}m" if abs(ecc) > 1e-3 else ""
+            _is_h_stp = (x1 - x0) >= (y1 - y0)
             annotations.append(
                 dict(
-                    x=cx,
-                    y=cy,
-                    text=f"<b>{code}</b><br>B={w:.2f}m{lbl_extra}",
+                    x=cx if _is_h_stp else (x1 + 0.14),
+                    y=(y1 + 0.14) if _is_h_stp else cy,
+                    xanchor="center" if _is_h_stp else "left",
+                    yanchor="bottom" if _is_h_stp else "middle",
+                    textangle=0 if _is_h_stp else -90,
+                    text=f"<b>{code}</b> (B={w:.2f}m{lbl_extra})",
                     showarrow=False,
                     font=dict(size=10, color=warn_line if oob else txt_col),
-                    bgcolor="rgba(15,23,42,0.72)" if dark_bg else "rgba(255,255,255,0.82)",
-                    borderpad=2,
                 )
             )
             hover_x.append(cx)
@@ -418,15 +420,15 @@ def plot_foundation_plan_2d(
                     )
                 sub_lbl = f"{dx:.2f}×{dy:.2f}"
 
+            _put_below = y0 > -0.2
             annotations.append(
                 dict(
                     x=xf,
-                    y=y0 - 0.16 if y0 > -0.2 else y1 + 0.16,
+                    y=(y0 - 0.14) if _put_below else (y1 + 0.14),
+                    yanchor="top" if _put_below else "bottom",
                     text=f"<b>{code}</b> ({sub_lbl})",
                     showarrow=False,
                     font=dict(size=9.5, color=warn_line if oob else txt_col),
-                    bgcolor="rgba(15,23,42,0.68)" if dark_bg else "rgba(255,255,255,0.78)",
-                    borderpad=1.5,
                 )
             )
             hover_x.append(xf)

@@ -77,8 +77,20 @@ def _cached_layered_plan_impl(cache_sig: str, _builder: Callable[[], Any]) -> An
     return _builder()
 
 
+def _current_drawing_bg_tag() -> str:
+    """Trả về tag nền bản vẽ hiện hành ('D' hoặc 'L') để cache figure tự phân tách 100% giữa Sáng và Tối."""
+    try:
+        if "plan_dark_bg" in st.session_state:
+            return "D" if bool(st.session_state["plan_dark_bg"]) else "L"
+        from ui.ui_theme_css import is_light_theme
+
+        return "L" if is_light_theme() else "D"
+    except Exception:
+        return "D"
+
+
 def cached_layered_plan_figure(cache_sig: str, builder: Callable[[], Any]) -> Any:
-    return _cached_layered_plan_impl(str(cache_sig), builder)
+    return _cached_layered_plan_impl(f"{cache_sig}|bg={_current_drawing_bg_tag()}", builder)
 
 
 # ------------------------------------------------------------------------------
@@ -332,9 +344,18 @@ def _cached_plotly_figure_impl(kind: str, cache_sig: str, _builder: Callable[[],
 
 
 def cached_plotly_figure(kind: str, payload: Any, builder: Callable[[], Any]) -> Any:
-    """Dem figure Plotly (2D/3D) theo chu ky MD5 cua payload dau vao."""
+    """Đệm figure Plotly (2D/3D) theo chữ ký MD5 của payload đầu vào + trạng thái nền Sáng/Tối hiện hành."""
     sig = payload if isinstance(payload, str) and len(payload) == 32 else compute_md5_sig(payload)
-    return _cached_plotly_figure_impl(str(kind), str(sig), builder)
+    return _cached_plotly_figure_impl(str(kind), f"{sig}|bg={_current_drawing_bg_tag()}", builder)
+
+
+def clear_figure_caches() -> None:
+    """Xóa sạch bộ đệm hình vẽ 2D/3D khi người dùng đổi chủ đề Sáng ↔ Tối."""
+    for fn in (_cached_layered_plan_impl, _cached_plotly_figure_impl, _cached_building_3d_html_impl):
+        try:
+            fn.clear()
+        except Exception:
+            pass
 
 
 def clear_all_perf_caches() -> None:

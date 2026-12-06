@@ -154,7 +154,6 @@ def plot_overview_plan_cad_2d(
                     text=f"<b>S{m_c}-T1</b><br>h={h_mm}",
                     showarrow=False,
                     font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
-                    bgcolor="rgba(11,15,20,0.70)",
                 )
         _add_batched_polys(fig, s_px, s_py, CAD_SLAB_LINE, "rgba(56, 217, 169, 0.08)", 1.1, layer_tag="slab")
 
@@ -250,7 +249,6 @@ def plot_overview_plan_cad_2d(
                 text=f"<b>{sname}</b><br>h={hs}",
                 showarrow=False,
                 font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.72)",
             )
     fc = float(getattr(story, "front_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
     if fc > 0.01:
@@ -314,7 +312,6 @@ def plot_overview_plan_cad_2d(
                     x=0.5 * (_ox0 + _ox1), y=0.5 * (_oy0 + _oy1),
                     text=f"<b>{_olbl}</b>",
                     showarrow=False, font=dict(size=8.5, color="#FDE047", family="Consolas, monospace"),
-                    bgcolor="rgba(11,15,20,0.82)",
                 )
         if op_px:
             fig.add_trace(
@@ -353,8 +350,12 @@ def plot_overview_plan_cad_2d(
         hit_t.append(f"<b>{bm.label}</b> ({bm.beam_type} • {pl_b['position_role']})<br>{bm.b_mm}×{bm.h_mm} mm | L={bm.length_m:.2f} m")
         is_v = abs(dx) < abs(dy)
         fig.add_annotation(
-            x=mx - (hw + 0.14 if is_v else 0.0),
-            y=my + (0.0 if is_v else hw + 0.14),
+            x=mx - (hw + 0.12 if is_v else 0.0),
+            y=my + (0.0 if is_v else hw + 0.12),
+            xanchor="right" if is_v else "center",
+            yanchor="middle" if is_v else "bottom",
+            xshift=-4 if is_v else 0,
+            yshift=0 if is_v else 4,
             text=f"<b>{bm.label}</b> ({bm.b_mm}×{bm.h_mm})",
             textangle=-90 if is_v else 0,
             showarrow=False,

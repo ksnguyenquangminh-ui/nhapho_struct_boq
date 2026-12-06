@@ -1,0 +1,1506 @@
+======================================================================================
+FILE: utils/layered_plan_substructure.py (1038 lines, 13 label blocks)
+======================================================================================
+--- L103..L117 ---
+ 103 |             showlegend=True,
+ 104 |             legendgroup="boundary",
+ 105 |         )
+ 106 |         fig.add_annotation(
+ 107 |             x=(bx_min + bx_max) / 2.0,
+ 108 |             y=by_max + 0.14,
+ 109 |             text="<b>RANH ĐẤT</b>",
+ 110 |             showarrow=False,
+ 111 |             font=dict(size=9.5, color="#FF8787", family="Consolas, monospace"),
+ 112 |         )
+ 113 | 
+ 114 |     # 1. VẼ MÓNG / ĐÀI CỌC / MÓNG BĂNG + CỔ CỘT
+ 115 |     oob_codes: List[str] = []
+ 116 |     footing_legend_added = False
+ 117 | 
+--- L178..L198 ---
+ 178 |                 line_width=1.2,
+ 179 |                 layer_tag="strip_beam",
+ 180 |             )
+ 181 |             fig.add_annotation(
+ 182 |                 x=(rx0 + rx1) / 2.0,
+ 183 |                 y=(ry0 + ry1) / 2.0,
+ 184 |                 text=f"<b>{sname}</b> (B={int(round(w_m*1000))})",
+ 185 |                 showarrow=False,
+ 186 |                 font=dict(size=9.5, color=lcol, family="Consolas, monospace"),
+ 187 |                 bgcolor="rgba(11,15,20,0.80)",
+ 188 |             )
+ 189 | 
+ 190 |         # 1b. Móng đơn / Đài cọc
+ 191 |         for f in foundations or []:
+ 192 |             if not bool(f.get("active", True)):
+ 193 |                 continue
+ 194 |             cx, cy = float(f["x_m"]), float(f["y_m"])
+ 195 |             bx = float(f.get("bx_m", 1.4))
+ 196 |             by = float(f.get("by_m", 1.4))
+ 197 |             ex = float(f.get("ecc_x_m", 0.0))
+ 198 |             ey = float(f.get("ecc_y_m", 0.0))
+--- L314..L336 ---
+ 314 |                 if (ftype == "pile" and n_piles > 0)
+ 315 |                 else f"{int(round(bx*1000))}×{int(round(by*1000))}"
+ 316 |             )
+ 317 |             fig.add_annotation(
+ 318 |                 x=fx1 + 0.08,
+ 319 |                 y=fy0 - 0.06,
+ 320 |                 text=f"<b>{fname}</b> ({dim_lbl})",
+ 321 |                 xanchor="left",
+ 322 |                 yanchor="top",
+ 323 |                 showarrow=False,
+ 324 |                 font=dict(size=9.5, color="#FFE066" if is_hl else ("#FFA8A8" if is_oob else "#F1F3F5"), family="Consolas, monospace"),
+ 325 |                 bgcolor="rgba(11,15,20,0.82)",
+ 326 |             )
+ 327 | 
+ 328 |     # 2. VẼ GIẰNG MÓNG (nét liền cyan tại cao độ z_tie_m — căn biên đúng theo cột đi qua)
+ 329 |     tie_legend_added = False
+ 330 |     for t in (resolved.active_tie_beams if show_tie_beams else []):
+ 331 |         tx1 = float(t.x1_m) + float(getattr(t, "dx_off_m", 0.0) or 0.0)
+ 332 |         ty1 = float(t.y1_m) + float(getattr(t, "dy_off_m", 0.0) or 0.0)
+ 333 |         tx2 = float(t.x2_m) + float(getattr(t, "dx_off_m", 0.0) or 0.0)
+ 334 |         ty2 = float(t.y2_m) + float(getattr(t, "dy_off_m", 0.0) or 0.0)
+ 335 |         _add_beam_double_line(
+ 336 |             fig,
+--- L353..L374 ---
+ 353 | 
+ 354 |         mx, my = (tx1 + tx2) / 2.0, (ty1 + ty2) / 2.0
+ 355 |         is_vert = t.axis_dir == "Y"
+ 356 |         fig.add_annotation(
+ 357 |             x=mx - (0.20 if is_vert else 0.0),
+ 358 |             y=my + (0.0 if is_vert else 0.22),
+ 359 |             text=f"<b>{t.name}</b> ({t.b_mm}×{t.h_mm})",
+ 360 |             textangle=-90 if is_vert else 0,
+ 361 |             showarrow=False,
+ 362 |             font=dict(size=9.5, color="#96F2D7", family="Consolas, monospace"),
+ 363 |             bgcolor="rgba(11,15,20,0.82)",
+ 364 |         )
+ 365 | 
+ 366 |     # 3. VẼ ĐÀ KIỀNG (nét đứt cam tại cao độ z_plinth_m — đã tự khử trùng khi h_co_cot == 0)
+ 367 |     plinth_legend_added = False
+ 368 |     for p in (resolved.active_plinth_beams if show_plinth_beams else []):
+ 369 |         off = 0.04 if not resolved.same_elevation else 0.0
+ 370 |         _vis_off = off if (show_tie_beams and show_plinth_beams and abs(float(getattr(p, "dx_off_m", 0.0) or 0.0)) < 1e-6 and abs(float(getattr(p, "dy_off_m", 0.0) or 0.0)) < 1e-6) else 0.0
+ 371 |         ox = (_vis_off if p.axis_dir == "Y" else 0.0) + float(getattr(p, "dx_off_m", 0.0) or 0.0)
+ 372 |         oy = (-_vis_off if p.axis_dir == "X" else 0.0) + float(getattr(p, "dy_off_m", 0.0) or 0.0)
+ 373 | 
+ 374 |         _add_beam_double_line(
+--- L392..L443 ---
+ 392 | 
+ 393 |         mx, my = (p.x1_m + p.x2_m) / 2.0 + ox, (p.y1_m + p.y2_m) / 2.0 + oy
+ 394 |         is_vert = p.axis_dir == "Y"
+ 395 |         fig.add_annotation(
+ 396 |             x=mx + (0.22 if is_vert else 0.0),
+ 397 |             y=my - (0.0 if is_vert else 0.24),
+ 398 |             text=f"<b>{p.name}</b> ({p.b_mm}×{p.h_mm})",
+ 399 |             textangle=-90 if is_vert else 0,
+ 400 |             showarrow=False,
+ 401 |             font=dict(size=9.5, color="#FFD8A8", family="Consolas, monospace"),
+ 402 |             bgcolor="rgba(11,15,20,0.82)",
+ 403 |         )
+ 404 | 
+ 405 |     # 4. KHUNG GHI CHÚ CAO ĐỘ & KIỂM TRA RANH ĐẤT (Góc trên phải)
+ 406 |     note_lines = [
+ 407 |         f"Đà kiềng (Tầng 1): {_fmt_elev(resolved.z_plinth_m)} m | Giằng móng: {_fmt_elev(resolved.z_tie_m)} m",
+ 408 |     ]
+ 409 |     if resolved.same_elevation:
+ 410 |         note_lines.append(
+ 411 |             f"Cổ cột = 0 -> Đã loại {len(resolved.suppressed_plinth_beams)} đà kiềng trùng giằng móng"
+ 412 |         )
+ 413 |     if show_boundary and show_foundations:
+ 414 |         if oob_codes:
+ 415 |             note_lines.append(f"⚠️ Vượt ranh đất ({len(oob_codes)}): {', '.join(oob_codes[:6])}")
+ 416 |         else:
+ 417 |             note_lines.append("✅ Toàn bộ móng nằm gọn trong ranh đất")
+ 418 | 
+ 419 |     fig.add_annotation(
+ 420 |         xref="paper",
+ 421 |         yref="paper",
+ 422 |         x=0.99,
+ 423 |         y=0.99,
+ 424 |         xanchor="right",
+ 425 |         yanchor="top",
+ 426 |         align="right",
+ 427 |         text="<br>".join(note_lines),
+ 428 |         showarrow=False,
+ 429 |         font=dict(size=9.8, color="#CED4DA", family="Consolas, monospace"),
+ 430 |         bgcolor="rgba(20, 27, 36, 0.90)",
+ 431 |         bordercolor="#FF6B6B" if oob_codes else "#495057",
+ 432 |         borderwidth=1,
+ 433 |         borderpad=5,
+ 434 |     )
+ 435 | 
+ 436 |     return _apply_cad_layout(fig, title, bounds, height=height, show_legend=True)
+ 437 | 
+ 438 | 
+ 439 | def _add_elev_triangle_marker(
+ 440 |     fig: go.Figure,
+ 441 |     x_pos: float,
+ 442 |     z_pos: float,
+ 443 |     label: str,
+--- L472..L486 ---
+ 472 |             meta={"layer": "elev_marker"},
+ 473 |         )
+ 474 |     )
+ 475 |     fig.add_annotation(
+ 476 |         x=x_pos + (0.06 if align_left else -0.06),
+ 477 |         y=z_pos + tri_h + 0.04,
+ 478 |         xanchor="left" if align_left else "right",
+ 479 |         yanchor="bottom",
+ 480 |         text=f"<b>{label}</b>",
+ 481 |         showarrow=False,
+ 482 |         font=dict(size=9.5, color=color, family="Consolas, monospace"),
+ 483 |     )
+ 484 | 
+ 485 | 
+ 486 | def plot_substructure_elevation_2d(
+--- L599..L615 ---
+ 599 |         go.Scatter(
+ 600 |             x=s_coords,
+ 601 |             y=[z_bubble] * len(s_coords),
+ 602 |             mode="markers+text",
+ 603 |             text=s_labels,
+ 604 |             textposition="middle center",
+ 605 |             textfont=dict(color="#E7F5FF", size=11, family="Consolas, monospace"),
+ 606 |             marker=dict(size=24, color=CAD_AXIS_BUBBLE_BG, line=dict(color=CAD_AXIS_BUBBLE_LINE, width=1.4)),
+ 607 |             hoverinfo="skip",
+ 608 |             showlegend=False,
+ 609 |             meta={"layer": "grid_bubble"},
+ 610 |         )
+ 611 |     )
+ 612 |     # Dim nhịp trục ngang
+ 613 |     tick = 0.08
+ 614 |     dx_l, dy_l = [s_min, s_max, None], [z_dim_top, z_dim_top, None]
+ 615 |     for sv in s_coords:
+--- L628..L642 ---
+ 628 |     )
+ 629 |     for i in range(len(s_coords) - 1):
+ 630 |         sp_mm = int(round((s_coords[i + 1] - s_coords[i]) * 1000))
+ 631 |         fig.add_annotation(
+ 632 |             x=(s_coords[i] + s_coords[i + 1]) / 2.0,
+ 633 |             y=z_dim_top + 0.12,
+ 634 |             text=f"{sp_mm}",
+ 635 |             showarrow=False,
+ 636 |             font=dict(size=10, color=CAD_DIM, family="Consolas, monospace"),
+ 637 |         )
+ 638 | 
+ 639 |     # 2. ĐƯỜNG MỨC CAO ĐỘ NỀN TẦNG 1 (±0.000) & CỐT ĐỈNH MÓNG (-Df = -H_cổ)
+ 640 |     left_ext = s_min - max(1.6, span_total * 0.18)
+ 641 |     right_ext = s_max + max(1.8, span_total * 0.20)
+ 642 |     fig.add_trace(
+--- L786..L807 ---
+ 786 |                 )
+ 787 |                 fnd_leg = True
+ 788 | 
+ 789 |             fig.add_annotation(
+ 790 |                 x=fs,
+ 791 |                 y=z_bot - 0.12,
+ 792 |                 yanchor="top",
+ 793 |                 text=f"<b>{fname}</b> ({int(round(fw*1000))}×H{int(round(hm*1000))})",
+ 794 |                 showarrow=False,
+ 795 |                 font=dict(size=9.5, color="#F1F3F5", family="Consolas, monospace"),
+ 796 |                 bgcolor="rgba(11,15,20,0.80)",
+ 797 |             )
+ 798 | 
+ 799 |     # 4b. VẼ TƯỜNG CHẮN ĐẤT BTCT + BẢN ĐÁY HẦM + MẶT ĐẤT TỰ NHIÊN (KHI BẬT BÁN HẦM / TẦNG HẦM)
+ 800 |     if has_bm:
+ 801 |         # Bản đáy hầm chống thấm nằm gọn trong biên lưới trục (mép ngoài trùng s_min..s_max)
+ 802 |         _add_rect(
+ 803 |             fig,
+ 804 |             s_min,
+ 805 |             z_bm_bot,
+ 806 |             s_max,
+ 807 |             z_bm_floor,
+--- L836..L856 ---
+ 836 |                 legendgroup="basement_wall",
+ 837 |             )
+ 838 |             _wall_leg = True
+ 839 |         fig.add_annotation(
+ 840 |             x=(s_min + s_max) / 2.0,
+ 841 |             y=(z_bm_floor + z_bm_bot) / 2.0,
+ 842 |             text=f"<b>BẢN ĐÁY {bm_lbl.upper()} (t={int(round(bm_bot_t * 1000))}mm)</b>",
+ 843 |             showarrow=False,
+ 844 |             font=dict(size=9.5, color="#F3E8FF", family="Consolas, monospace"),
+ 845 |             bgcolor="rgba(11,15,20,0.82)",
+ 846 |         )
+ 847 |         # Đường nét đứt mặt sàn hầm
+ 848 |         fig.add_trace(
+ 849 |             go.Scatter(
+ 850 |                 x=[left_ext, right_ext],
+ 851 |                 y=[z_bm_floor, z_bm_floor],
+ 852 |                 mode="lines",
+ 853 |                 line=dict(color="rgba(217, 70, 239, 0.55)", width=1.1, dash="dash"),
+ 854 |                 hoverinfo="skip",
+ 855 |                 showlegend=False,
+ 856 |                 meta={"layer": "level_line"},
+--- L897..L917 ---
+ 897 |                 legendgroup="tie_beam",
+ 898 |             )
+ 899 |             tie_leg = True
+ 900 |             fig.add_annotation(
+ 901 |                 x=(s1 + s2) / 2.0,
+ 902 |                 y=z_top_fnd - h_m / 2.0,
+ 903 |                 text=f"<b>{t.name}</b> ({t.b_mm}×{t.h_mm})",
+ 904 |                 showarrow=False,
+ 905 |                 font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
+ 906 |                 bgcolor="rgba(11,15,20,0.85)",
+ 907 |             )
+ 908 | 
+ 909 |     # 6. VẼ ĐÀ KIỀNG TRÊN MẶT ĐỨNG (Đỉnh tại z_plinth = ±0.000)
+ 910 |     if show_plinth_beams:
+ 911 |         dk_leg = False
+ 912 |         for p in resolved.active_plinth_beams:
+ 913 |             if p.axis_dir != cut_dir or str(p.axis_line) != str(axis_label):
+ 914 |                 continue
+ 915 |             s1 = float(p.x1_m if cut_dir == "X" else p.y1_m)
+ 916 |             s2 = float(p.x2_m if cut_dir == "X" else p.y2_m)
+ 917 |             h_m = float(p.h_mm) / 1000.0
+--- L932..L952 ---
+ 932 |                 legendgroup="plinth_beam",
+ 933 |             )
+ 934 |             dk_leg = True
+ 935 |             fig.add_annotation(
+ 936 |                 x=(s1 + s2) / 2.0,
+ 937 |                 y=z_lvl1 - h_m / 2.0,
+ 938 |                 text=f"<b>{p.name}</b> ({p.b_mm}×{p.h_mm})",
+ 939 |                 showarrow=False,
+ 940 |                 font=dict(size=9.5, color="#FFE8CC", family="Consolas, monospace"),
+ 941 |                 bgcolor="rgba(11,15,20,0.85)",
+ 942 |             )
+ 943 | 
+ 944 |     # 7. MỐC CAO ĐỘ TAM GIÁC TCVN (BÊN PHẢI) & DIM CHIỀU SÂU (BÊN TRÁI)
+ 945 |     x_mark = s_max + max(0.75, span_total * 0.08)
+ 946 |     _add_elev_triangle_marker(
+ 947 |         fig,
+ 948 |         x_mark,
+ 949 |         z_lvl1,
+ 950 |         f"{_fmt_elev(z_lvl1)} ({'Nắp hầm / Tầng 1' if has_bm else 'Tầng 1 / ĐK'})",
+ 951 |         "#FFA94D",
+ 952 |         align_left=True,
+--- L981..L1017 ---
+ 981 |             z_bm_floor - tick, z_bm_floor + tick, None,
+ 982 |             z_bm_bot - tick, z_bm_bot + tick, None,
+ 983 |         ])
+ 984 |         fig.add_annotation(
+ 985 |             x=x_dim_v - 0.18,
+ 986 |             y=(z_lvl1 + z_bm_floor) / 2.0,
+ 987 |             text=f"H_hầm={int(round(bm_clear_h * 1000))}",
+ 988 |             textangle=-90,
+ 989 |             showarrow=False,
+ 990 |             font=dict(size=9.5, color="#F472B6", family="Consolas, monospace"),
+ 991 |         )
+ 992 |     elif neck_h > 1e-6:
+ 993 |         vx_d.extend([x_dim_v, x_dim_v, None, x_dim_v - tick, x_dim_v + tick, None, x_dim_v - tick, x_dim_v + tick, None])
+ 994 |         vy_d.extend([z_top_fnd, z_lvl1, None, z_lvl1 - tick, z_lvl1 + tick, None, z_top_fnd - tick, z_top_fnd + tick, None])
+ 995 |         fig.add_annotation(
+ 996 |             x=x_dim_v - 0.18,
+ 997 |             y=(z_lvl1 + z_top_fnd) / 2.0,
+ 998 |             text=f"Df=H_cổ={int(round(neck_h * 1000))}",
+ 999 |             textangle=-90,
+1000 |             showarrow=False,
+1001 |             font=dict(size=9.5, color="#74C0FC", family="Consolas, monospace"),
+1002 |         )
+1003 |     if show_foundations:
+1004 |         vx_d.extend([x_dim_v, x_dim_v, None, x_dim_v - tick, x_dim_v + tick, None])
+1005 |         vy_d.extend([z_bot_fnd_ref, z_top_fnd, None, z_bot_fnd_ref - tick, z_bot_fnd_ref + tick, None])
+1006 |         fig.add_annotation(
+1007 |             x=x_dim_v - 0.18,
+1008 |             y=(z_top_fnd + z_bot_fnd_ref) / 2.0,
+1009 |             text=f"Hm={int(round(max_hm * 1000))}",
+1010 |             textangle=-90,
+1011 |             showarrow=False,
+1012 |             font=dict(size=9.5, color=CAD_DIM, family="Consolas, monospace"),
+1013 |         )
+1014 |     if vx_d:
+1015 |         fig.add_trace(
+1016 |             go.Scatter(
+1017 |                 x=vx_d,
+======================================================================================
+FILE: utils/layered_plan_2d.py (413 lines, 3 label blocks)
+======================================================================================
+--- L149..L173 ---
+ 149 |             off_tag = ""
+ 150 |             if abs(dx_off) > 1e-4 or abs(dy_off) > 1e-4:
+ 151 |                 off_tag = f"<br><span style='color:#FFD43B'>Δ({dx_off*1000:+.0f},{dy_off*1000:+.0f})</span>"
+ 152 |             fig.add_annotation(
+ 153 |                 x=x1c + 0.06,
+ 154 |                 y=y1c + 0.06,
+ 155 |                 xshift=4,
+ 156 |                 yshift=4,
+ 157 |                 text=f"<b>{cname}</b><br>{b_mm}x{h_mm}{off_tag}",
+ 158 |                 xanchor="left",
+ 159 |                 yanchor="bottom",
+ 160 |                 showarrow=False,
+ 161 |                 font=dict(size=10, color="#D0EBFF", family="Consolas, monospace"),
+ 162 |                 bgcolor="rgba(0,0,0,0)",
+ 163 |             )
+ 164 | 
+ 165 |         _add_batched_polys(fig, col_px, col_py, "#FFD43B" if preview_highlight else CAD_COL_LINE, "rgba(255, 212, 59, 0.38)" if preview_highlight else CAD_COL_FILL, 2.5 if preview_highlight else 1.8, dash="dash" if preview_highlight else "solid", layer_tag="column")
+ 166 |         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=24)
+ 167 | 
+ 168 |         return _apply_cad_layout(
+ 169 |             fig,
+ 170 |             f"MẶT BẰNG ĐỊNH VỊ CỘT — {floor_label.upper()}" + (" [💡 XEM SÁNG VỊ TRÍ ĐÁNH DẤU — CHƯA XÁC NHẬN]" if preview_highlight else ""),
+ 171 |             bounds,
+ 172 |             height=height,
+ 173 |         )
+--- L235..L272 ---
+ 235 |             mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+ 236 |             is_vert = abs(dx) < abs(dy)
+ 237 |             if is_vert:
+ 238 |                 fig.add_annotation(
+ 239 |                     x=mx - half_w - lbl_gap_m,
+ 240 |                     y=my,
+ 241 |                     xanchor="center",
+ 242 |                     yanchor="middle",
+ 243 |                     xshift=-12,
+ 244 |                     text=f"<b>{bname}</b> ({b_mm}x{h_mm})",
+ 245 |                     textangle=-90,
+ 246 |                     showarrow=False,
+ 247 |                     font=dict(size=10, color=txt_col, family="Consolas, monospace"),
+ 248 |                     bgcolor="rgba(0,0,0,0)",
+ 249 |                 )
+ 250 |             else:
+ 251 |                 fig.add_annotation(
+ 252 |                     x=mx,
+ 253 |                     y=my + half_w + lbl_gap_m,
+ 254 |                     xanchor="center",
+ 255 |                     yanchor="bottom",
+ 256 |                     yshift=6,
+ 257 |                     text=f"<b>{bname}</b> ({b_mm}x{h_mm})",
+ 258 |                     textangle=0,
+ 259 |                     showarrow=False,
+ 260 |                     font=dict(size=10, color=txt_col, family="Consolas, monospace"),
+ 261 |                     bgcolor="rgba(0,0,0,0)",
+ 262 |                 )
+ 263 | 
+ 264 |         for (lcol, fcol, lw), (gx_b, gy_b) in beam_groups.items():
+ 265 |             _add_batched_polys(fig, gx_b, gy_b, "#FFD43B" if preview_highlight else lcol, "rgba(255, 212, 59, 0.30)" if preview_highlight else fcol, 2.4 if preview_highlight else lw, dash="dash" if preview_highlight else "solid", layer_tag="beam")
+ 266 | 
+ 267 |         # Gộp toàn bộ cột định vị tại nút giao trục vào 1 trace duy nhất
+ 268 |         ctx_cx: List[Optional[float]] = []
+ 269 |         ctx_cy: List[Optional[float]] = []
+ 270 |         for c in columns:
+ 271 |             cx, cy = float(c["x_m"]), float(c["y_m"])
+ 272 |             cb = float(c.get("dim_x_m") or (int(c.get("b_mm", 200)) / 1000.0))
+--- L341..L363 ---
+ 341 |                     hit_y.append(y0 + (y1 - y0) * fy)
+ 342 |                     hit_t.append(s_hover)
+ 343 | 
+ 344 |             fig.add_annotation(
+ 345 |                 x=(x0 + x1) / 2.0,
+ 346 |                 y=(y0 + y1) / 2.0,
+ 347 |                 text=f"<b>{sname}</b><br>h={hs_mm}",
+ 348 |                 showarrow=False,
+ 349 |                 font=dict(size=11, color="#C3FAE8", family="Consolas, monospace"),
+ 350 |                 bgcolor="rgba(11,15,20,0.72)",
+ 351 |                 bordercolor="rgba(99, 230, 190, 0.45)",
+ 352 |                 borderwidth=1,
+ 353 |             )
+ 354 | 
+ 355 |         _add_batched_polys(fig, reg_sx, reg_sy, "#FFD43B" if preview_highlight else CAD_SLAB_LINE, "rgba(255, 212, 59, 0.24)" if preview_highlight else CAD_SLAB_FILL, 2.3 if preview_highlight else 1.6, dash="dash" if preview_highlight else "solid", layer_tag="slab")
+ 356 |         _add_batched_polys(fig, bc_sx, bc_sy, "#74C0FC", "rgba(116, 192, 252, 0.16)", 1.6, dash="dash", layer_tag="slab")
+ 357 |         if diag_x:
+ 358 |             fig.add_trace(
+ 359 |                 go.Scatter(
+ 360 |                     x=diag_x,
+ 361 |                     y=diag_y,
+ 362 |                     mode="lines",
+ 363 |                     line=dict(color="rgba(99, 230, 190, 0.25)", width=0.8, dash="dot"),
+======================================================================================
+FILE: utils/overview_cad_2d.py (715 lines, 8 label blocks)
+======================================================================================
+--- L149..L168 ---
+ 149 |                 x0, x1, y0, y1 = xs[ix], xs[ix + 1], ys[iy], ys[iy + 1]
+ 150 |                 s_px.extend([x0, x1, x1, x0, x0, None])
+ 151 |                 s_py.extend([y0, y0, y1, y1, y0, None])
+ 152 |                 fig.add_annotation(
+ 153 |                     x=0.5 * (x0 + x1), y=0.5 * (y0 + y1),
+ 154 |                     text=f"<b>S{m_c}-T1</b><br>h={h_mm}",
+ 155 |                     showarrow=False,
+ 156 |                     font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
+ 157 |                     bgcolor="rgba(11,15,20,0.70)",
+ 158 |                 )
+ 159 |         _add_batched_polys(fig, s_px, s_py, CAD_SLAB_LINE, "rgba(56, 217, 169, 0.08)", 1.1, layer_tag="slab")
+ 160 | 
+ 161 |         neck_h = sync_foundation_depth_with_neck(info)
+ 162 |         resolved = resolve_substructure_beams(get_or_sync_substructure_config(info), neck_column_height_m=neck_h, level1_z_m=0.0)
+ 163 |         dk_px: List[Optional[float]] = []
+ 164 |         dk_py: List[Optional[float]] = []
+ 165 |         _dk_segs_g = (list(resolved.active_plinth_beams) + (list(resolved.active_tie_beams) if resolved.same_elevation else [])) if _g_dk_ok else []
+ 166 |         for seg in _dk_segs_g:
+ 167 |             dx_o = float(getattr(seg, "dx_off_m", 0.0) or 0.0)
+ 168 |             dy_o = float(getattr(seg, "dy_off_m", 0.0) or 0.0)
+--- L196..L210 ---
+ 196 |                 hit_x.append(pl_c["x_center_m"])
+ 197 |                 hit_y.append(pl_c["y_center_m"])
+ 198 |                 hit_t.append(f"<b>Cột C-{ax}</b> ({pl_c['role']}) • {cb}×{ch} mm • Δ=({pl_c['dx_m']*1000:+.0f}, {pl_c['dy_m']*1000:+.0f}) mm")
+ 199 |                 fig.add_annotation(
+ 200 |                     x=pl_c["x1_m"] + 0.05, y=pl_c["y1_m"] + 0.05,
+ 201 |                     xanchor="left", yanchor="bottom",
+ 202 |                     text=f"<b>C-{ax}</b> ({cb}×{ch})",
+ 203 |                     showarrow=False,
+ 204 |                     font=dict(size=8.8, color="#D0EBFF", family="Consolas, monospace"),
+ 205 |                 )
+ 206 |         _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
+ 207 |         _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
+ 208 |         return _apply_print_theme_if_light(_apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height), dark_bg=dark_bg)
+ 209 | 
+ 210 |     # 3. Mặt bằng Kết cấu các tầng trên (story_0 -> Tầng 2, ..., story_{N-1} -> Tầng Mái)
+--- L245..L297 ---
+ 245 |             x0, x1, y0, y1 = xs[ix], xs[ix + 1], ys[iy], ys[iy + 1]
+ 246 |             s_px.extend([x0, x1, x1, x0, x0, None])
+ 247 |             s_py.extend([y0, y0, y1, y1, y0, None])
+ 248 |             fig.add_annotation(
+ 249 |                 x=0.5 * (x0 + x1), y=0.5 * (y0 + y1),
+ 250 |                 text=f"<b>{sname}</b><br>h={hs}",
+ 251 |                 showarrow=False,
+ 252 |                 font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
+ 253 |                 bgcolor="rgba(11,15,20,0.72)",
+ 254 |             )
+ 255 |     fc = float(getattr(story, "front_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
+ 256 |     if fc > 0.01:
+ 257 |         bc_px.extend([xs[0], xs[-1], xs[-1], xs[0], xs[0], None])
+ 258 |         bc_py.extend([ys[0] - fc, ys[0] - fc, ys[0], ys[0], ys[0] - fc, None])
+ 259 |         fig.add_annotation(
+ 260 |             x=0.5 * (xs[0] + xs[-1]), y=ys[0] - 0.5 * fc,
+ 261 |             text=f"<b>BC-Trước</b> ({fc:.2f}m, h={story.front_cantilever_h_mm})",
+ 262 |             showarrow=False, font=dict(size=9.0, color="#A5D8FF", family="Consolas, monospace"),
+ 263 |         )
+ 264 |     rc = float(getattr(story, "rear_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
+ 265 |     if rc > 0.01:
+ 266 |         bc_px.extend([xs[0], xs[-1], xs[-1], xs[0], xs[0], None])
+ 267 |         bc_py.extend([ys[-1], ys[-1], ys[-1] + rc, ys[-1] + rc, ys[-1], None])
+ 268 |         fig.add_annotation(
+ 269 |             x=0.5 * (xs[0] + xs[-1]), y=ys[-1] + 0.5 * rc,
+ 270 |             text=f"<b>BC-Sau</b> ({rc:.2f}m, h={story.rear_cantilever_h_mm})",
+ 271 |             showarrow=False, font=dict(size=9.0, color="#A5D8FF", family="Consolas, monospace"),
+ 272 |         )
+ 273 |     lc = float(getattr(story, "left_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
+ 274 |     if lc > 0.01:
+ 275 |         bc_px.extend([xs[0] - lc, xs[0], xs[0], xs[0] - lc, xs[0] - lc, None])
+ 276 |         bc_py.extend([ys[0], ys[0], ys[-1], ys[-1], ys[0], None])
+ 277 |         fig.add_annotation(
+ 278 |             x=xs[0] - 0.5 * lc, y=0.5 * (ys[0] + ys[-1]),
+ 279 |             text=f"<b>BC-Trái</b><br>{lc:.2f}m",
+ 280 |             showarrow=False, textangle=-90, font=dict(size=8.6, color="#A5D8FF", family="Consolas, monospace"),
+ 281 |         )
+ 282 |     rrc = float(getattr(story, "right_cantilever_m", 0.0) or 0.0) if _draw_slabs_here else 0.0
+ 283 |     if rrc > 0.01:
+ 284 |         bc_px.extend([xs[-1], xs[-1] + rrc, xs[-1] + rrc, xs[-1], xs[-1], None])
+ 285 |         bc_py.extend([ys[0], ys[0], ys[-1], ys[-1], ys[0], None])
+ 286 |         fig.add_annotation(
+ 287 |             x=xs[-1] + 0.5 * rrc, y=0.5 * (ys[0] + ys[-1]),
+ 288 |             text=f"<b>BC-Phải</b><br>{rrc:.2f}m",
+ 289 |             showarrow=False, textangle=-90, font=dict(size=8.6, color="#A5D8FF", family="Consolas, monospace"),
+ 290 |         )
+ 291 |     if lc > 0.01 or rrc > 0.01 or fc > 0.01 or rc > 0.01:
+ 292 |         bounds = (
+ 293 |             min(bounds[0], xs[0] - lc - 0.5),
+ 294 |             max(bounds[1], xs[-1] + rrc + 0.5),
+ 295 |             min(bounds[2], ys[0] - fc - 0.5),
+ 296 |             max(bounds[3], ys[-1] + rc + 0.5),
+ 297 |         )
+--- L310..L328 ---
+ 310 |                 op_px.extend([_ox0, _ox1, _ox1, _ox0, _ox0, None, _ox0, _ox1, None, _ox0, _ox1, None])
+ 311 |                 op_py.extend([_oy0, _oy0, _oy1, _oy1, _oy0, None, _oy0, _oy1, None, _oy1, _oy0, None])
+ 312 |                 _olbl = str((_op.get("label", "GIẾNG TRỜI") if isinstance(_op, dict) else getattr(_op, "label", "GIẾNG TRỜI")) or "GIẾNG TRỜI")
+ 313 |                 fig.add_annotation(
+ 314 |                     x=0.5 * (_ox0 + _ox1), y=0.5 * (_oy0 + _oy1),
+ 315 |                     text=f"<b>{_olbl}</b>",
+ 316 |                     showarrow=False, font=dict(size=8.5, color="#FDE047", family="Consolas, monospace"),
+ 317 |                     bgcolor="rgba(11,15,20,0.82)",
+ 318 |                 )
+ 319 |         if op_px:
+ 320 |             fig.add_trace(
+ 321 |                 go.Scatter(
+ 322 |                     x=op_px, y=op_py, mode="lines",
+ 323 |                     line=dict(color="#FDE047", width=1.4, dash="dash"),
+ 324 |                     hoverinfo="skip", showlegend=False,
+ 325 |                 )
+ 326 |             )
+ 327 | 
+ 328 |     # 3b. Dầm đúng tọa độ lệch biên SSOT
+--- L352..L366 ---
+ 352 |         hit_y.append(my)
+ 353 |         hit_t.append(f"<b>{bm.label}</b> ({bm.beam_type} • {pl_b['position_role']})<br>{bm.b_mm}×{bm.h_mm} mm | L={bm.length_m:.2f} m")
+ 354 |         is_v = abs(dx) < abs(dy)
+ 355 |         fig.add_annotation(
+ 356 |             x=mx - (hw + 0.14 if is_v else 0.0),
+ 357 |             y=my + (0.0 if is_v else hw + 0.14),
+ 358 |             text=f"<b>{bm.label}</b> ({bm.b_mm}×{bm.h_mm})",
+ 359 |             textangle=-90 if is_v else 0,
+ 360 |             showarrow=False,
+ 361 |             font=dict(size=8.6, color=tcol, family="Consolas, monospace"),
+ 362 |         )
+ 363 |     for (lcol, fcol, lw), (gx_b, gy_b) in beam_groups.items():
+ 364 |         _add_batched_polys(fig, gx_b, gy_b, lcol, fcol, lw, layer_tag="beam")
+ 365 | 
+ 366 |     # 3c. Ô cầu thang & Thang máy (nếu có tại tầng này)
+--- L402..L416 ---
+ 402 |             hit_x.append(pl_c["x_center_m"])
+ 403 |             hit_y.append(pl_c["y_center_m"])
+ 404 |             hit_t.append(f"<b>Cột C-{ax}</b> ({pl_c['role']}) • {cb}×{ch} mm • Δ=({pl_c['dx_m']*1000:+.0f}, {pl_c['dy_m']*1000:+.0f}) mm")
+ 405 |             fig.add_annotation(
+ 406 |                 x=pl_c["x1_m"] + 0.04, y=pl_c["y1_m"] + 0.04,
+ 407 |                 xanchor="left", yanchor="bottom",
+ 408 |                 text=f"<b>C-{ax}</b>",
+ 409 |                 showarrow=False,
+ 410 |                 font=dict(size=8.6, color="#D0EBFF", family="Consolas, monospace"),
+ 411 |             )
+ 412 |     _add_batched_polys(fig, col_px, col_py, CAD_COL_LINE, CAD_COL_FILL, 1.8, layer_tag="column")
+ 413 |     _add_hover_hit_points(fig, hit_x, hit_y, hit_t, marker_size=18)
+ 414 | 
+ 415 |     y_min_b = min(bounds[2], ys[0] - fc - 0.6)
+ 416 |     y_max_b = max(bounds[3], ys[-1] + rc + 0.6)
+--- L498..L526 ---
+ 498 |     fig.add_trace(go.Scatter(x=gx, y=gy, mode="lines", line=dict(color=CAD_GRID, width=0.95, dash="dashdot"), hoverinfo="skip", showlegend=False))
+ 499 |     fig.add_trace(
+ 500 |         go.Scatter(
+ 501 |             x=s_coords, y=[z_bub_top] * len(s_coords), mode="markers+text",
+ 502 |             text=s_labels, textposition="middle center",
+ 503 |             textfont=dict(color="#E7F5FF", size=11, family="Consolas, monospace"),
+ 504 |             marker=dict(size=24, color=CAD_AXIS_BUBBLE_BG, line=dict(color=CAD_AXIS_BUBBLE_LINE, width=1.4)),
+ 505 |             hoverinfo="skip", showlegend=False,
+ 506 |         )
+ 507 |     )
+ 508 |     tick = max(0.08, min(0.14, span_total * 0.015))
+ 509 |     dx_l, dy_l = [s_min, s_max, None], [z_dim_top, z_dim_top, None]
+ 510 |     for sv in s_coords:
+ 511 |         dx_l.extend([sv - tick, sv + tick, None])
+ 512 |         dy_l.extend([z_dim_top - tick, z_dim_top + tick, None])
+ 513 |     fig.add_trace(go.Scatter(x=dx_l, y=dy_l, mode="lines", line=dict(color=CAD_DIM, width=1.0), hoverinfo="skip", showlegend=False))
+ 514 |     for i in range(len(s_coords) - 1):
+ 515 |         fig.add_annotation(
+ 516 |             x=0.5 * (s_coords[i] + s_coords[i + 1]), y=z_dim_top + 0.14,
+ 517 |             text=f"{int(round((s_coords[i + 1] - s_coords[i]) * 1000))}",
+ 518 |             showarrow=False, font=dict(size=9.5, color=CAD_DIM, family="Consolas, monospace"),
+ 519 |         )
+ 520 | 
+ 521 |     # Đường cao trình nền ±0.000
+ 522 |     x_l_ext = s_min - max_fc - max(1.4, span_total * 0.16)
+ 523 |     x_r_ext = s_max + max_rc + max(1.9, span_total * 0.20)
+ 524 |     fig.add_trace(go.Scatter(x=[x_l_ext, x_r_ext], y=[0.0, 0.0], mode="lines", line=dict(color="rgba(255,169,77,0.55)", width=1.2, dash="longdash"), hoverinfo="skip", showlegend=False))
+ 525 | 
+ 526 |     from ui.components.p1_overview_helpers import (
+--- L679..L700 ---
+ 679 |         vy_d.extend([zv - tick, zv + tick, None])
+ 680 |     for i in range(len(all_zs) - 1):
+ 681 |         dh_mm = int(round((all_zs[i + 1] - all_zs[i]) * 1000))
+ 682 |         fig.add_annotation(
+ 683 |             x=x_d1 - 0.16, y=0.5 * (all_zs[i] + all_zs[i + 1]),
+ 684 |             text=f"{dh_mm}", textangle=-90, showarrow=False,
+ 685 |             font=dict(size=9.2, color=CAD_DIM, family="Consolas, monospace"),
+ 686 |         )
+ 687 |     vx_d.extend([x_d2, x_d2, None, x_d2 - tick, x_d2 + tick, None, x_d2 - tick, x_d2 + tick, None])
+ 688 |     vy_d.extend([0.0, z_top_max, None, -tick, tick, None, z_top_max - tick, z_top_max + tick, None])
+ 689 |     fig.add_annotation(
+ 690 |         x=x_d2 - 0.16, y=0.5 * z_top_max,
+ 691 |         text=f"{int(round(z_top_max * 1000))}", textangle=-90, showarrow=False,
+ 692 |         font=dict(size=9.5, color="#A5D8FF", family="Consolas, monospace"),
+ 693 |     )
+ 694 |     fig.add_trace(go.Scatter(x=vx_d, y=vy_d, mode="lines", line=dict(color=CAD_DIM, width=1.0), hoverinfo="skip", showlegend=False))
+ 695 | 
+ 696 |     dir_lbl = "PHƯƠNG X (MẶT TIỀN)" if cut_dir == "X" else "PHƯƠNG Y (CHIỀU SÂU)"
+ 697 |     bounds = (x_d2 - 0.55, x_r_ext + max(1.1, span_total * 0.14), z_lowest - 0.40, z_bub_top + 0.55)
+ 698 |     return _apply_print_theme_if_light(
+ 699 |         _apply_cad_layout(
+ 700 |             fig,
+======================================================================================
+FILE: utils/plotting_plans_story.py (931 lines, 11 label blocks)
+======================================================================================
+--- L93..L112 ---
+  93 |                     layer="below",
+  94 |                 )
+  95 |                 _append_stairwell_tread_lines(stair_x, stair_y, sx0, sy0, sx1, sy1, info.stairwell.span_direction, getattr(info.stairwell, "stair_type_code", "2_ve_chu_U"))
+  96 |                 fig.add_annotation(
+  97 |                     x=0.5 * (sx0 + sx1),
+  98 |                     y=0.5 * (sy0 + sy1),
+  99 |                     text=f"<b>THANG {_stair_short_tag(getattr(info.stairwell, 'stair_type_code', '2_ve_chu_U'))} ({info.stairwell.span_direction})</b>",
+ 100 |                     showarrow=False,
+ 101 |                     bgcolor="rgba(255,255,255,0.86)",
+ 102 |                     font=dict(size=9.5, color="#6B21A8"),
+ 103 |                 )
+ 104 | 
+ 105 |             if full_stair:
+ 106 |                 continue
+ 107 | 
+ 108 |             if mode == "Trống":
+ 109 |                 fig.add_trace(
+ 110 |                     go.Scatter(
+ 111 |                         x=[x0, x1, None, x0, x1],
+ 112 |                         y=[y0, y1, None, y1, y0],
+--- L127..L141 ---
+ 127 |                 bay_lbl = f"<b>{tag}</b><br>{mode}"
+ 128 | 
+ 129 |             lx_p, ly_p = _label_center_avoiding_stairwell(x0, y0, x1, y1, sw_rect)
+ 130 |             fig.add_annotation(
+ 131 |                 x=lx_p, y=ly_p, text=bay_lbl, showarrow=False,
+ 132 |                 font=dict(size=10, color=txt_c),
+ 133 |             )
+ 134 | 
+ 135 |     if stair_x:
+ 136 |         fig.add_trace(
+ 137 |             go.Scatter(
+ 138 |                 x=stair_x, y=stair_y, mode="lines",
+ 139 |                 line=dict(color="#7E22CE", width=1.2),
+ 140 |                 name="Ô Cầu thang bộ", hoverinfo="skip",
+ 141 |             )
+--- L146..L203 ---
+ 146 |             type="rect", x0=0.0, y0=-fc, x1=max_x, y1=0.0,
+ 147 |             fillcolor="rgba(254, 243, 199, 0.85)", line=dict(color="#D97706", width=1.8), layer="below",
+ 148 |         )
+ 149 |         fig.add_annotation(
+ 150 |             x=max_x / 2.0, y=-fc / 2.0, text=f"<b>Ban công trước ({fc:.2f}m)</b>",
+ 151 |             showarrow=False, font=dict(size=10, color="#92400E"),
+ 152 |         )
+ 153 |     if rc > 0:
+ 154 |         fig.add_shape(
+ 155 |             type="rect", x0=0.0, y0=max_y, x1=max_x, y1=max_y + rc,
+ 156 |             fillcolor="rgba(254, 243, 199, 0.85)", line=dict(color="#D97706", width=1.8), layer="below",
+ 157 |         )
+ 158 |         fig.add_annotation(
+ 159 |             x=max_x / 2.0, y=max_y + rc / 2.0, text=f"<b>Ban công sau ({rc:.2f}m)</b>",
+ 160 |             showarrow=False, font=dict(size=10, color="#92400E"),
+ 161 |         )
+ 162 | 
+ 163 |     for x, label in zip(x_coords, info.grid.x_labels):
+ 164 |         is_hl = (highlight_dir == "Y") and (highlight_axis == label)
+ 165 |         fig.add_trace(
+ 166 |             go.Scatter(
+ 167 |                 x=[x, x], y=[y_min_all - pad * 0.45, y_max_all + pad * 0.45],
+ 168 |                 mode="lines",
+ 169 |                 line=dict(color="#7C3AED" if is_hl else "#64748B", width=3.5 if is_hl else 1.2, dash="solid" if is_hl else "dashdot"),
+ 170 |                 showlegend=False, hoverinfo="skip",
+ 171 |             )
+ 172 |         )
+ 173 |         fig.add_annotation(
+ 174 |             x=x, y=y_max_all + pad * 0.72, text=f"<b>{label}</b>", showarrow=False,
+ 175 |             bordercolor="#5B21B6" if is_hl else "#1E40AF", borderwidth=2, borderpad=4,
+ 176 |             bgcolor="#7C3AED" if is_hl else "#1D4ED8", font=dict(size=12, color="#FFFFFF"),
+ 177 |         )
+ 178 | 
+ 179 |     for y, label in zip(y_coords, info.grid.y_labels):
+ 180 |         is_hl = (highlight_dir == "X") and (highlight_axis == label)
+ 181 |         fig.add_trace(
+ 182 |             go.Scatter(
+ 183 |                 x=[-pad * 0.45, max_x + pad * 0.45], y=[y, y],
+ 184 |                 mode="lines",
+ 185 |                 line=dict(color="#7C3AED" if is_hl else "#64748B", width=3.5 if is_hl else 1.2, dash="solid" if is_hl else "dashdot"),
+ 186 |                 showlegend=False, hoverinfo="skip",
+ 187 |             )
+ 188 |         )
+ 189 |         fig.add_annotation(
+ 190 |             x=-pad * 0.75, y=y, text=f"<b>{label}</b>", showarrow=False,
+ 191 |             bordercolor="#5B21B6" if is_hl else "#1E40AF", borderwidth=2, borderpad=4,
+ 192 |             bgcolor="#7C3AED" if is_hl else "#1D4ED8", font=dict(size=12, color="#FFFFFF"),
+ 193 |         )
+ 194 | 
+ 195 |     legend_shown = set()
+ 196 |     x_idx_map = {lbl: idx for idx, lbl in enumerate(info.grid.x_labels)}
+ 197 |     y_idx_map = {lbl: idx for idx, lbl in enumerate(info.grid.y_labels)}
+ 198 | 
+ 199 |     for w in story_walls:
+ 200 |         coords = _resolve_wall_coords(w, story, info, x_coords, y_coords, x_idx_map, y_idx_map)
+ 201 |         if coords is None:
+ 202 |             continue
+ 203 |         xs_w, ys_w = coords
+--- L250..L274 ---
+ 250 |     )
+ 251 | 
+ 252 |     for i, span in enumerate(info.grid.x_spans_m):
+ 253 |         fig.add_annotation(
+ 254 |             x=(x_coords[i] + x_coords[i + 1]) / 2.0, y=y_min_all - pad * 0.72,
+ 255 |             text=f"<b>{span:.2f} m</b>", showarrow=False,
+ 256 |             bgcolor="#FFFFFF", bordercolor="#94A3B8", borderwidth=1, borderpad=3,
+ 257 |             font=dict(size=11, color="#0F172A"),
+ 258 |         )
+ 259 |     for i, span in enumerate(info.grid.y_spans_m):
+ 260 |         fig.add_annotation(
+ 261 |             x=max_x + pad * 0.80, y=(y_coords[i] + y_coords[i + 1]) / 2.0,
+ 262 |             text=f"<b>{span:.2f} m</b>", showarrow=False,
+ 263 |             bgcolor="#FFFFFF", bordercolor="#94A3B8", borderwidth=1, borderpad=3,
+ 264 |             font=dict(size=11, color="#0F172A"),
+ 265 |         )
+ 266 | 
+ 267 |     from models.project_model import get_story_slab_level_name
+ 268 |     st_area = info.get_story_area_m2(story)
+ 269 |     _safe_si = max(0, min(int(story_index), len(info.stories) - 1))
+ 270 |     slab_lvl = get_story_slab_level_name(info.stories, _safe_si)
+ 271 |     title_str = f"Mặt bằng Dầm–Sàn {slab_lvl} • Cột {story.name} (Cao {story.height_m}m | S={st_area} m²)"
+ 272 |     apply_high_contrast_theme(fig, title_str, height=height)
+ 273 |     fig.update_xaxes(range=[-pad * 1.35, max_x + pad * 1.55], visible=False, scaleanchor="y", scaleratio=1)
+ 274 |     fig.update_yaxes(range=[y_min_all - pad * 1.25, y_max_all + pad * 1.25], visible=False)
+--- L416..L436 ---
+ 416 |                 if highlight_stairwell:
+ 417 |                     hl_sw_x.extend([sx0, sx1, sx1, sx0, sx0, None])
+ 418 |                     hl_sw_y.extend([sy0, sy0, sy1, sy1, sy0, None])
+ 419 |                 fig.add_annotation(
+ 420 |                     x=0.5 * (sx0 + sx1), y=0.5 * (sy0 + sy1),
+ 421 |                     text=f"<b>{'★ ' if highlight_stairwell else ''}THANG {_stair_short_tag(getattr(info.stairwell, 'stair_type_code', '2_ve_chu_U'))} ({info.stairwell.span_direction})</b><br>hs={info.stairwell.waist_mm}",
+ 422 |                     showarrow=False,
+ 423 |                     bgcolor="#F5D0FE" if highlight_stairwell else lbl_bg,
+ 424 |                     bordercolor="#A21CAF" if highlight_stairwell else stair_line,
+ 425 |                     borderwidth=1.6 if highlight_stairwell else 0.8,
+ 426 |                     borderpad=2,
+ 427 |                     font=dict(family="Consolas, Arial, sans-serif", size=9.2, color="#4A044E" if highlight_stairwell else stair_txt),
+ 428 |                 )
+ 429 | 
+ 430 |             if is_bay_hl:
+ 431 |                 hl_bay_x.extend([x0, x1, x1, x0, x0, None])
+ 432 |                 hl_bay_y.extend([y0, y0, y1, y1, y0, None])
+ 433 |                 hl_bay_txt.extend([f"★ Ô ({bay_key}) • {mode} • h={hs}mm"] * 5 + [""])
+ 434 | 
+ 435 |             if full_stair:
+ 436 |                 continue
+--- L450..L470 ---
+ 450 | 
+ 451 |             lx_p, ly_p = _label_center_avoiding_stairwell(x0, y0, x1, y1, sw_rect)
+ 452 |             if is_bay_hl:
+ 453 |                 fig.add_annotation(
+ 454 |                     x=lx_p, y=ly_p, text=f"<b>★ {lbl_bay}</b>", showarrow=False,
+ 455 |                     bgcolor="#CFFAFE", bordercolor="#0284C7", borderwidth=2, borderpad=3.5,
+ 456 |                     font=dict(family="Consolas, Arial, sans-serif", size=10, color="#0C4A6E"),
+ 457 |                 )
+ 458 |             else:
+ 459 |                 fig.add_annotation(
+ 460 |                     x=lx_p, y=ly_p, text=lbl_bay, showarrow=False,
+ 461 |                     font=dict(family="Consolas, Arial, sans-serif", size=9.5, color=txt_c),
+ 462 |                 )
+ 463 | 
+ 464 |     if empty_x:
+ 465 |         fig.add_trace(
+ 466 |             go.Scatter(
+ 467 |                 x=empty_x, y=empty_y, mode="lines",
+ 468 |                 line=dict(color=empty_cross_c, width=1.1, dash="dash"),
+ 469 |                 showlegend=False, hoverinfo="skip",
+ 470 |             )
+--- L516..L536 ---
+ 516 |             hl_bay_x.extend([0.0, max_x, max_x, 0.0, 0.0, None])
+ 517 |             hl_bay_y.extend([y_start, y_start, y_end, y_end, y_start, None])
+ 518 |             hl_bay_txt.extend([f"★ {tag_bc}"] * 5 + [""])
+ 519 |             fig.add_annotation(
+ 520 |                 x=max_x / 2.0, y=(y_start + y_end) / 2.0, text=f"<b>★ {tag_bc}</b>",
+ 521 |                 showarrow=False, bgcolor="#CFFAFE", bordercolor="#0284C7", borderwidth=2, borderpad=3,
+ 522 |                 font=dict(family="Consolas, Arial, sans-serif", size=9.5, color="#0C4A6E"),
+ 523 |             )
+ 524 |         else:
+ 525 |             fig.add_annotation(
+ 526 |                 x=max_x / 2.0, y=(y_start + y_end) / 2.0, text=f"<b>{tag_bc}</b>",
+ 527 |                 showarrow=False, font=dict(family="Consolas, Arial, sans-serif", size=9.2, color=cant_txt),
+ 528 |             )
+ 529 | 
+ 530 |     # Ban công 2 hông Trái / Phải & Lỗ mở giếng trời bán phần
+ 531 |     _side_bcs = []
+ 532 |     if lc > 0:
+ 533 |         _lh = int(pv_cants.get("left", getattr(story, "left_cantilever_h_mm", 120) or 120))
+ 534 |         _side_bcs.append(("left", -lc, 0.0, f"BC trái ({lc:.2f}m) • h={_lh}mm"))
+ 535 |     if rrc > 0:
+ 536 |         _rh = int(pv_cants.get("right", getattr(story, "right_cantilever_h_mm", 120) or 120))
+--- L543..L574 ---
+ 543 |         for y_col in y_coords:
+ 544 |             cant_bx.extend([xs0_c, xs1_c, None])
+ 545 |             cant_by.extend([y_col, y_col, None])
+ 546 |         fig.add_annotation(
+ 547 |             x=0.5 * (xs0_c + xs1_c), y=0.5 * max_y, text=f"<b>{tag_bc_s}</b>",
+ 548 |             textangle=-90, showarrow=False, font=dict(family="Consolas, Arial, sans-serif", size=8.8, color=cant_txt),
+ 549 |         )
+ 550 | 
+ 551 |     op_x_s, op_y_s = [], []
+ 552 |     for _op in getattr(story, "slab_openings", None) or []:
+ 553 |         _ox0 = float(_op.get("x0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x0_m", 0.0))
+ 554 |         _oy0 = float(_op.get("y0_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y0_m", 0.0))
+ 555 |         _ox1 = float(_op.get("x1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "x1_m", 0.0))
+ 556 |         _oy1 = float(_op.get("y1_m", 0.0) if isinstance(_op, dict) else getattr(_op, "y1_m", 0.0))
+ 557 |         if _ox1 > _ox0 + 0.05 and _oy1 > _oy0 + 0.05:
+ 558 |             op_x_s.extend([_ox0, _ox1, _ox1, _ox0, _ox0, None, _ox0, _ox1, None, _ox0, _ox1, None])
+ 559 |             op_y_s.extend([_oy0, _oy0, _oy1, _oy1, _oy0, None, _oy0, _oy1, None, _oy1, _oy0, None])
+ 560 |             _olbl = str((_op.get("label", "GIẾNG TRỜI") if isinstance(_op, dict) else getattr(_op, "label", "GIẾNG TRỜI")) or "GIẾNG TRỜI")
+ 561 |             fig.add_annotation(
+ 562 |                 x=0.5 * (_ox0 + _ox1), y=0.5 * (_oy0 + _oy1), text=f"<b>{_olbl}</b>",
+ 563 |                 showarrow=False, bgcolor=lbl_bg, bordercolor="#F59E0B", borderwidth=1, borderpad=2,
+ 564 |                 font=dict(family="Consolas, Arial, sans-serif", size=8.6, color="#FDE047" if dark_bg else "#92400E"),
+ 565 |             )
+ 566 |     if op_x_s:
+ 567 |         fig.add_trace(
+ 568 |             go.Scatter(
+ 569 |                 x=op_x_s, y=op_y_s, mode="lines",
+ 570 |                 line=dict(color="#F59E0B", width=1.4, dash="dash"),
+ 571 |                 name="Lỗ mở giếng trời", hoverinfo="skip",
+ 572 |             )
+ 573 |         )
+ 574 | 
+--- L679..L697 ---
+ 679 |                 b.x1_m, b.y1_m, b.x2_m, b.y2_m, half_w, max_x, max_y, fc=fc, rc=rc, pixel_shift=10
+ 680 |             )
+ 681 |             short_txt = f"{b.label}({eff_b}×{eff_h})"
+ 682 |             fig.add_annotation(
+ 683 |                 x=lx_o, y=ly_o, xshift=xs_px, yshift=ys_px, text=short_txt,
+ 684 |                 textangle=ang_o, showarrow=False,
+ 685 |                 font=dict(family="Consolas, Arial, sans-serif", size=8.4, color=lbl_hex),
+ 686 |                 bgcolor=lbl_bg, borderpad=1,
+ 687 |             )
+ 688 | 
+ 689 |     for btype, (bx_list, by_list, bt_list) in beam_batches.items():
+ 690 |         if not bx_list:
+ 691 |             continue
+ 692 |         fill_rgba, line_hex, _ = beam_styles[btype]
+ 693 |         eff_fill = "rgba(0,0,0,0)" if show_walls else fill_rgba
+ 694 |         eff_lw = 1.05 if show_walls else 1.45
+ 695 |         fig.add_trace(
+ 696 |             go.Scatter(
+ 697 |                 x=bx_list, y=by_list, mode="lines", fill="toself",
+--- L781..L824 ---
+ 781 |             lx_o, ly_o, xs_px, ys_px, ang_o = _calc_beam_label_outside(
+ 782 |                 b.x1_m, b.y1_m, b.x2_m, b.y2_m, half_w, max_x, max_y, fc=fc, rc=rc, pixel_shift=14
+ 783 |             )
+ 784 |             fig.add_annotation(
+ 785 |                 x=lx_o, y=ly_o, xshift=xs_px, yshift=ys_px, text=f"<b>★ {b.label} ({eff_b}×{eff_h})</b>",
+ 786 |                 textangle=ang_o, showarrow=False,
+ 787 |                 bgcolor="#FEF08A", bordercolor="#B45309", borderwidth=1.8, borderpad=2,
+ 788 |                 font=dict(family="Consolas, Arial, sans-serif", size=9.5, color="#0F172A"),
+ 789 |             )
+ 790 |         fig.add_trace(go.Scatter(x=hb_cx, y=hb_cy, mode="lines", line=dict(color="rgba(250, 204, 21, 0.36)" if dark_bg else "rgba(250, 204, 21, 0.52)", width=22), showlegend=False, hoverinfo="skip"))
+ 791 |         fig.add_trace(go.Scatter(x=hb_cx, y=hb_cy, mode="lines", line=dict(color="rgba(253, 224, 71, 0.78)" if dark_bg else "rgba(245, 158, 11, 0.75)", width=11), showlegend=False, hoverinfo="skip"))
+ 792 |         fig.add_trace(go.Scatter(x=hb_px, y=hb_py, mode="lines", fill="toself", fillcolor="rgba(254, 240, 138, 0.88)", line=dict(color="#FEF08A" if dark_bg else "#B45309", width=3.0), name="✨ Dầm đang chọn", hovertext=hb_pt, hoverinfo="text"))
+ 793 | 
+ 794 |     # 5C. LỚP PHÁT SÁNG TƯỜNG ĐANG SOI
+ 795 |     if hl_wall_objs:
+ 796 |         hw_x, hw_y, hw_t = [], [], []
+ 797 |         for w, xs_w, ys_w in hl_wall_objs:
+ 798 |             hw_x.extend(xs_w + [None])
+ 799 |             hw_y.extend(ys_w + [None])
+ 800 |             htxt = f"★ {w.span_name}: Tường {w.thickness_mm}mm (Cửa {int(w.opening_ratio * 100)}%)"
+ 801 |             hw_t.extend([htxt, htxt, ""])
+ 802 |             mid_wx, mid_wy = (xs_w[0] + xs_w[1]) / 2.0, (ys_w[0] + ys_w[1]) / 2.0
+ 803 |             is_w_vert = abs(ys_w[1] - ys_w[0]) > abs(xs_w[1] - xs_w[0])
+ 804 |             w_tag = f"★ Tường {w.thickness_mm}mm" if w.thickness_mm > 0 else "★ Không tường"
+ 805 |             fig.add_annotation(
+ 806 |                 x=mid_wx, y=mid_wy, text=f"<b>{w_tag}</b>",
+ 807 |                 textangle=-90 if is_w_vert else 0, showarrow=False,
+ 808 |                 bgcolor="#FCE7F3", bordercolor="#BE185D", borderwidth=1.8, borderpad=2,
+ 809 |                 font=dict(size=9.2, color="#831843"),
+ 810 |             )
+ 811 |         fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="rgba(244, 63, 94, 0.36)" if dark_bg else "rgba(236, 72, 153, 0.36)", width=20), showlegend=False, hoverinfo="skip"))
+ 812 |         fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="rgba(251, 113, 133, 0.78)" if dark_bg else "rgba(219, 39, 119, 0.72)", width=10), showlegend=False, hoverinfo="skip"))
+ 813 |         fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="#FFE4E6" if dark_bg else "#BE185D", width=4.2), name="✨ Tường đang chọn", hovertext=hw_t, hoverinfo="text"))
+ 814 | 
+ 815 |     # 6. CỘT BTCT ĐÚNG TỶ LỆ TIẾT DIỆN + CHẾ ĐỘ SOI CỘT
+ 816 |     col_px: List[float | None] = []
+ 817 |     col_py: List[float | None] = []
+ 818 |     col_mx, col_my, col_txt = [], [], []
+ 819 |     hl_c_px: List[float | None] = []
+ 820 |     hl_c_py: List[float | None] = []
+ 821 |     hl_c_mx, hl_c_my, hl_c_txt = [], [], []
+ 822 | 
+ 823 |     for x, xl in zip(x_coords, info.grid.x_labels):
+ 824 |         for y, yl in zip(y_coords, info.grid.y_labels):
+--- L835..L867 ---
+ 835 |                 hl_c_mx.append(x)
+ 836 |                 hl_c_my.append(y)
+ 837 |                 hl_c_txt.append(f"★ Cột {ax}: {cb_mm}×{ch_mm} mm")
+ 838 |                 fig.add_annotation(
+ 839 |                     x=x, y=y + hy_g + 0.22,
+ 840 |                     text=f"<b>★ C{ax} ({cb_mm}×{ch_mm})</b>",
+ 841 |                     showarrow=False,
+ 842 |                     bgcolor="#F43F5E", bordercolor="#FFE4E6", borderwidth=1.5, borderpad=2,
+ 843 |                     font=dict(family="Consolas, Arial, sans-serif", size=9.2, color="#FFFFFF"),
+ 844 |                 )
+ 845 |             else:
+ 846 |                 col_px.extend([x - hx, x + hx, x + hx, x - hx, x - hx, None])
+ 847 |                 col_py.extend([y - hy, y - hy, y + hy, y + hy, y - hy, None])
+ 848 |                 col_mx.append(x)
+ 849 |                 col_my.append(y)
+ 850 |                 col_txt.append(f"Cột {ax}: {cb_mm}×{ch_mm} mm")
+ 851 |                 if show_col_labels:
+ 852 |                     fig.add_annotation(
+ 853 |                         x=x + hx + 0.06, y=y + hy + 0.08,
+ 854 |                         text=f"C{ax}({cb_mm}×{ch_mm})",
+ 855 |                         xanchor="left", showarrow=False,
+ 856 |                         bgcolor=lbl_bg, borderpad=1,
+ 857 |                         font=dict(family="Consolas, Arial, sans-serif", size=7.8, color=col_txt_c),
+ 858 |                     )
+ 859 | 
+ 860 |     if col_px:
+ 861 |         fig.add_trace(
+ 862 |             go.Scatter(
+ 863 |                 x=col_px, y=col_py, mode="lines", fill="toself",
+ 864 |                 fillcolor=col_fill, line=dict(color=col_line, width=1.1),
+ 865 |                 name="Cột", hoverinfo="skip",
+ 866 |             )
+ 867 |         )
+======================================================================================
+FILE: utils/plotting_plans_grid.py (889 lines, 11 label blocks)
+======================================================================================
+--- L47..L69 ---
+  47 |                 hoverinfo="skip",
+  48 |             )
+  49 |         )
+  50 |         fig.add_annotation(
+  51 |             x=x,
+  52 |             y=max_y + pad * 0.80,
+  53 |             text=f"<b>{label}</b>",
+  54 |             showarrow=False,
+  55 |             bordercolor="#5B21B6" if is_hl else "#1E40AF",
+  56 |             borderwidth=2,
+  57 |             borderpad=4,
+  58 |             bgcolor="#7C3AED" if is_hl else "#1D4ED8",
+  59 |             font=dict(size=12, color="#FFFFFF"),
+  60 |         )
+  61 | 
+  62 |     # 2. Đường trục Y (ngang: A, B, C...)
+  63 |     for y, label in zip(y_coords, info.grid.y_labels):
+  64 |         is_hl = (highlight_dir == "X") and (highlight_axis == label)
+  65 |         fig.add_trace(
+  66 |             go.Scatter(
+  67 |                 x=[-pad * 0.55, max_x + pad * 0.55],
+  68 |                 y=[y, y],
+  69 |                 mode="lines",
+--- L76..L98 ---
+  76 |                 hoverinfo="skip",
+  77 |             )
+  78 |         )
+  79 |         fig.add_annotation(
+  80 |             x=-pad * 0.80,
+  81 |             y=y,
+  82 |             text=f"<b>{label}</b>",
+  83 |             showarrow=False,
+  84 |             bordercolor="#5B21B6" if is_hl else "#1E40AF",
+  85 |             borderwidth=2,
+  86 |             borderpad=4,
+  87 |             bgcolor="#7C3AED" if is_hl else "#1D4ED8",
+  88 |             font=dict(size=12, color="#FFFFFF"),
+  89 |         )
+  90 | 
+  91 |     # 3. Vẽ các đoạn tường xây theo info.walls (nếu đã khai báo)
+  92 |     legend_shown = set()
+  93 |     x_label_to_idx = {lbl: idx for idx, lbl in enumerate(info.grid.x_labels)}
+  94 |     y_label_to_idx = {lbl: idx for idx, lbl in enumerate(info.grid.y_labels)}
+  95 | 
+  96 |     for w in info.walls:
+  97 |         if w.direction == "X":
+  98 |             iy = y_label_to_idx.get(w.axis_label)
+--- L156..L190 ---
+ 156 |     # 5. Ghi kích thước nhịp X & Y trên nền hộp trắng chữ đen rõ nét
+ 157 |     for i, span in enumerate(info.grid.x_spans_m):
+ 158 |         mid_x = (x_coords[i] + x_coords[i + 1]) / 2.0
+ 159 |         fig.add_annotation(
+ 160 |             x=mid_x,
+ 161 |             y=-pad * 0.80,
+ 162 |             text=f"<b>{span:.2f} m</b>",
+ 163 |             showarrow=False,
+ 164 |             bgcolor="#FFFFFF",
+ 165 |             bordercolor="#94A3B8",
+ 166 |             borderwidth=1,
+ 167 |             borderpad=3,
+ 168 |             font=dict(size=11, color="#0F172A"),
+ 169 |         )
+ 170 |     for i, span in enumerate(info.grid.y_spans_m):
+ 171 |         mid_y = (y_coords[i] + y_coords[i + 1]) / 2.0
+ 172 |         fig.add_annotation(
+ 173 |             x=max_x + pad * 0.85,
+ 174 |             y=mid_y,
+ 175 |             text=f"<b>{span:.2f} m</b>",
+ 176 |             showarrow=False,
+ 177 |             bgcolor="#FFFFFF",
+ 178 |             bordercolor="#94A3B8",
+ 179 |             borderwidth=1,
+ 180 |             borderpad=3,
+ 181 |             font=dict(size=11, color="#0F172A"),
+ 182 |         )
+ 183 | 
+ 184 |     title_str = f"Mặt bằng Lưới trục & Tường xây ({max_x:.2f}m × {max_y:.2f}m = {info.grid.footprint_area_m2} m²)"
+ 185 |     apply_high_contrast_theme(fig, title_str, height=height)
+ 186 |     fig.update_xaxes(range=[-pad * 1.4, max_x + pad * 1.6], visible=False, scaleanchor="y", scaleratio=1)
+ 187 |     fig.update_yaxes(range=[-pad * 1.3, max_y + pad * 1.3], visible=False)
+ 188 |     return fig
+ 189 | 
+ 190 | 
+--- L257..L271 ---
+ 257 |                 layer="below",
+ 258 |             )
+ 259 |         bm_name_p = "BÁN HẦM" if str(getattr(bm_cfg, "mode", "ban_ham")) == "ban_ham" else "TẦNG HẦM"
+ 260 |         fig.add_annotation(
+ 261 |             x=0.5 * max_x,
+ 262 |             y=max_y + pad * 0.22,
+ 263 |             text=f"<b>[{bm_name_p} BTCT]</b> Vách {int(round(tw_m*1000))}mm (mép ngoài trùng biên trục) • Đáy {tb_mm}mm • Cos -{ch_m:.2f}m (chôn -{bur_m:.2f}m)",
+ 264 |             showarrow=False,
+ 265 |             font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=bm_line_c),
+ 266 |         )
+ 267 |         if bool(getattr(bm_cfg, "has_ramp", False)):
+ 268 |             inner_x0, inner_y0 = tw_m, tw_m
+ 269 |             inner_w = max(0.5, max_x - 2.0 * tw_m)
+ 270 |             inner_l = max(0.5, max_y - 2.0 * tw_m)
+ 271 |             rw_m = min(inner_w * 0.85, max(1.8, float(getattr(bm_cfg, "ramp_width_m", 2.8) or 2.8)))
+--- L279..L293 ---
+ 279 |                 fillcolor="rgba(168, 85, 247, 0.16)" if dark_bg else "rgba(126, 34, 206, 0.12)",
+ 280 |                 layer="below",
+ 281 |             )
+ 282 |             fig.add_annotation(
+ 283 |                 x=0.5 * (inner_x0 + rx1),
+ 284 |                 y=0.5 * (inner_y0 + ry1),
+ 285 |                 text="⬇ RAM DỐC HẦM",
+ 286 |                 showarrow=False,
+ 287 |                 font=dict(family="Consolas, Arial, sans-serif", size=8.5, color=bm_line_c),
+ 288 |             )
+ 289 | 
+ 290 |     # Trace 1/2: Đường trục X & Y nét chấm gạch AutoCAD; vòng tròn trục vẽ bằng SVG shape
+ 291 |     gx: List[float | None] = []
+ 292 |     gy: List[float | None] = []
+ 293 |     bx: List[float | None] = []
+--- L319..L333 ---
+ 319 |     # Nhãn kích thước từng ô lưới (mm)
+ 320 |     for ix, lx in enumerate(info.grid.x_spans_m):
+ 321 |         for iy, ly in enumerate(info.grid.y_spans_m):
+ 322 |             fig.add_annotation(
+ 323 |                 x=(x_coords[ix] + x_coords[ix + 1]) / 2.0,
+ 324 |                 y=(y_coords[iy] + y_coords[iy + 1]) / 2.0,
+ 325 |                 text=f"Ô ({ix},{iy})<br>{int(round(lx * 1000))}×{int(round(ly * 1000))}",
+ 326 |                 showarrow=False,
+ 327 |                 font=dict(family="Consolas, Arial, sans-serif", size=9.5, color=bay_lbl_c),
+ 328 |             )
+ 329 | 
+ 330 |     # Lưới trục thuần (Tab Thông tin dự án): KHÔNG vẽ cột hay bất kỳ kết cấu nào — chỉ giao điểm lưới trục
+ 331 |     node_mx, node_my, node_txt = [], [], []
+ 332 |     for x, xl in zip(x_coords, info.grid.x_labels):
+ 333 |         for y, yl in zip(y_coords, info.grid.y_labels):
+--- L606..L620 ---
+ 606 |         tri_y.extend([zv, zv + tri_h, zv + tri_h, zv, None])
+ 607 | 
+ 608 |         txt_col = datum_line_c if abs(zv) < 1e-4 else (neck_line_c if zv < -1e-4 else cos_txt_c)
+ 609 |         fig.add_annotation(
+ 610 |             x=x_lvl_left - tri_w * 0.45,
+ 611 |             y=zv,
+ 612 |             text=f"<b>{cos_txt}</b>  {lv_nm}",
+ 613 |             showarrow=False,
+ 614 |             xanchor="right",
+ 615 |             yanchor="middle",
+ 616 |             font=dict(family="Consolas, Arial, sans-serif", size=9.3, color=txt_col),
+ 617 |         )
+ 618 |         hov_x.append(0.5 * max_h)
+ 619 |         hov_y.append(zv)
+ 620 |         hov_t.append(h_txt)
+--- L626..L657 ---
+ 626 |     # Nhãn tên từng tầng nằm nhẹ ở tâm khoảng tầng để dễ đối chiếu trực quan
+ 627 |     if has_bm:
+ 628 |         bm_name_b = "Bán hầm" if bm_mode == "ban_ham" else "Tầng hầm"
+ 629 |         fig.add_annotation(
+ 630 |             x=0.5 * max_h,
+ 631 |             y=0.5 * z_bm_flr,
+ 632 |             text=f"<b>{bm_name_b}</b> (H = {int(round(bm_ch_m * 1000))} • Chôn {int(round(bm_bur_m * 1000))} • Vách {int(round(bm_tw_m * 1000))})",
+ 633 |             showarrow=False,
+ 634 |             font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=bm_line_c),
+ 635 |         )
+ 636 |     elif neck_h_m > 1e-4:
+ 637 |         fig.add_annotation(
+ 638 |             x=0.5 * max_h,
+ 639 |             y=-0.5 * neck_h_m,
+ 640 |             text=f"Cổ móng (H = {int(round(neck_h_m * 1000))})",
+ 641 |             showarrow=False,
+ 642 |             font=dict(family="Consolas, Arial, sans-serif", size=9.0, color=neck_line_c),
+ 643 |         )
+ 644 |     for s_idx, st_cfg in enumerate(info.stories):
+ 645 |         z_mid = 0.5 * (z_levels[s_idx] + z_levels[s_idx + 1])
+ 646 |         fig.add_annotation(
+ 647 |             x=0.5 * max_h,
+ 648 |             y=z_mid,
+ 649 |             text=f"{st_cfg.name} (H = {int(round(float(st_cfg.height_m) * 1000))})",
+ 650 |             showarrow=False,
+ 651 |             font=dict(family="Consolas, Arial, sans-serif", size=9.2, color=band_lbl_c),
+ 652 |         )
+ 653 | 
+ 654 |     fig.add_trace(
+ 655 |         go.Scatter(
+ 656 |             x=hov_x,
+ 657 |             y=hov_y,
+--- L774..L796 ---
+ 774 |     # Lưới trục & ký hiệu đầu trục
+ 775 |     for xc, xl in zip(x_coords, x_labels):
+ 776 |         fig.add_shape(type="line", x0=xc, y0=-pad * 0.45, x1=xc, y1=max_y + pad * 0.65, line=dict(color=grid_c, width=1, dash="dashdot"))
+ 777 |         fig.add_annotation(
+ 778 |             x=xc, y=max_y + pad * 0.82, text=f"<b>{xl}</b>", showarrow=False,
+ 779 |             font=dict(size=11, color=bub_c), bgcolor=lbl_bg, bordercolor=bub_c, borderwidth=1.5, borderpad=3,
+ 780 |         )
+ 781 |     for yc, yl in zip(y_coords, y_labels):
+ 782 |         fig.add_shape(type="line", x0=-pad * 0.65, y0=yc, x1=max_x + pad * 0.45, y1=yc, line=dict(color=grid_c, width=1, dash="dashdot"))
+ 783 |         fig.add_annotation(
+ 784 |             x=-pad * 0.82, y=yc, text=f"<b>{yl}</b>", showarrow=False,
+ 785 |             font=dict(size=11, color=bub_c), bgcolor=lbl_bg, bordercolor=bub_c, borderwidth=1.5, borderpad=3,
+ 786 |         )
+ 787 | 
+ 788 |     # Hệ Đà kiềng / Giằng móng phương X (DK-X) & phương Y (DK-Y)
+ 789 |     n_dk_x, n_dk_y = 0, 0
+ 790 |     if dk_enabled:
+ 791 |         half_w = dk_w_m / 2.0
+ 792 |         for iy, yc in enumerate(y_coords):
+ 793 |             yl = y_labels[iy]
+ 794 |             for ix in range(len(info.grid.x_spans_m)):
+ 795 |                 x0, x1 = x_coords[ix], x_coords[ix + 1]
+ 796 |                 n_dk_x += 1
+--- L801..L847 ---
+ 801 |                     line=dict(color=dk_x_c, width=2.0),
+ 802 |                 )
+ 803 |                 if show_beam_labels:
+ 804 |                     fig.add_annotation(
+ 805 |                         x=0.5 * (x0 + x1), y=yc + half_w + 0.22,
+ 806 |                         text=f"DK-{yl}({x_labels[ix]}-{x_labels[ix+1]}) ({dk_b}×{dk_h})",
+ 807 |                         showarrow=False, font=dict(size=9.5, color=dk_x_c),
+ 808 |                         bgcolor=lbl_bg, borderpad=1.5,
+ 809 |                     )
+ 810 | 
+ 811 |         is_strip = info.soil.foundation_type == "Móng băng"
+ 812 |         for ix, xc in enumerate(x_coords):
+ 813 |             xl = x_labels[ix]
+ 814 |             for iy in range(len(info.grid.y_spans_m)):
+ 815 |                 y0, y1 = y_coords[iy], y_coords[iy + 1]
+ 816 |                 n_dk_y += 1
+ 817 |                 fig.add_shape(
+ 818 |                     type="rect",
+ 819 |                     x0=xc - half_w, y0=y0, x1=xc + half_w, y1=y1,
+ 820 |                     fillcolor="rgba(16,185,129,0.20)",
+ 821 |                     line=dict(color=dk_y_c, width=1.8, dash="dash" if is_strip else "solid"),
+ 822 |                 )
+ 823 |                 if show_beam_labels:
+ 824 |                     off_x = -(half_w + 0.24) if ix == 0 else (half_w + 0.24)
+ 825 |                     fig.add_annotation(
+ 826 |                         x=xc + off_x, y=0.5 * (y0 + y1),
+ 827 |                         text=f"DK-{xl}({y_labels[iy]}-{y_labels[iy+1]}) ({dk_b}×{dk_h})",
+ 828 |                         showarrow=False, textangle=-90,
+ 829 |                         font=dict(size=9.0, color=dk_y_c),
+ 830 |                         bgcolor=lbl_bg, borderpad=1.5,
+ 831 |                     )
+ 832 | 
+ 833 |     # Nhãn nền Tầng 1 giữa các ô
+ 834 |     for ix, lx in enumerate(info.grid.x_spans_m):
+ 835 |         for iy, ly in enumerate(info.grid.y_spans_m):
+ 836 |             fig.add_annotation(
+ 837 |                 x=0.5 * (x_coords[ix] + x_coords[ix + 1]),
+ 838 |                 y=0.5 * (y_coords[iy] + y_coords[iy + 1]),
+ 839 |                 text="<b>Nền Tầng 1</b><br>Cốt ±0.00",
+ 840 |                 showarrow=False,
+ 841 |                 font=dict(size=9.5, color=dim_c),
+ 842 |             )
+ 843 | 
+ 844 |     # Cột / Cổ móng tại các giao trục
+ 845 |     for xc, xl in zip(x_coords, x_labels):
+ 846 |         for yc, yl in zip(y_coords, y_labels):
+ 847 |             ax = make_column_axis_id(xl, yl)
+--- L854..L885 ---
+ 854 |                 fillcolor=col_c, line=dict(color=txt_c, width=1.2),
+ 855 |             )
+ 856 |             if show_col_labels:
+ 857 |                 fig.add_annotation(
+ 858 |                     x=xc, y=yc - hy - 0.22,
+ 859 |                     text=f"C-{ax} ({cb}×{ch})",
+ 860 |                     showarrow=False, font=dict(size=8.8, color=col_c),
+ 861 |                     bgcolor=lbl_bg, borderpad=1.2,
+ 862 |                 )
+ 863 | 
+ 864 |     # Kích thước nhịp (mm)
+ 865 |     dim_y_pos = -pad * 0.60
+ 866 |     for ix, lx in enumerate(info.grid.x_spans_m):
+ 867 |         fig.add_annotation(
+ 868 |             x=0.5 * (x_coords[ix] + x_coords[ix + 1]), y=dim_y_pos,
+ 869 |             text=f"{int(round(lx * 1000))}", showarrow=False,
+ 870 |             font=dict(size=10, color=dim_c),
+ 871 |         )
+ 872 |     dim_x_pos = max_x + pad * 0.58
+ 873 |     for iy, ly in enumerate(info.grid.y_spans_m):
+ 874 |         fig.add_annotation(
+ 875 |             x=dim_x_pos, y=0.5 * (y_coords[iy] + y_coords[iy + 1]),
+ 876 |             text=f"{int(round(ly * 1000))}", showarrow=False, textangle=-90,
+ 877 |             font=dict(size=10, color=dim_c),
+ 878 |         )
+ 879 | 
+ 880 |     fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", line=dict(color=dk_x_c, width=3), name=f"Giằng móng / ĐK phương X ({dk_b}×{dk_h})"))
+ 881 |     fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", line=dict(color=dk_y_c, width=3), name=f"Giằng móng / ĐK phương Y ({dk_b}×{dk_h})"))
+ 882 |     fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="square", size=10, color=col_c), name=f"Cổ cột Tầng 1 (H_cổ={neck_h:.2f}m)"))
+ 883 | 
+ 884 |     title_str = f"MB Kết cấu CAD — Tầng 1: Hệ Đà kiềng / Giằng móng (Cốt ±0.00 | {dk_b}×{dk_h} mm • {n_dk_x + n_dk_y} đoạn DK)"
+ 885 |     apply_high_contrast_theme(fig, title_str, height=height, dark_bg=dark_bg, uirevision=f"ground-dk-{int(dark_bg)}")
+======================================================================================
+FILE: utils/plotting_lt_plan.py (931 lines, 8 label blocks)
+======================================================================================
+--- L429..L445 ---
+ 429 |                     st_it = stair_by_bay.get(bay_key)
+ 430 |                     st_q = ((st_it.gd_kN_m2 + st_it.qd_kN_m2) if is_des else (st_it.gk_kN_m2 + st_it.qk_kN_m2)) if st_it else 0.0
+ 431 |                     st_lbl = f"<b>THANG</b><br>{st_mode_txt}<br>{st_q:.1f} kN/m²" if (show_load_values and st_q > 0) else f"<b>THANG</b><br>{st_mode_txt}"
+ 432 |                     fig.add_annotation(
+ 433 |                         x=cx_st, y=cy_st, text=st_lbl, showarrow=False,
+ 434 |                         bgcolor=lbl_bg, bordercolor="#A855F7", borderwidth=1.0, borderpad=2.5,
+ 435 |                         font=dict(family="Consolas, Segoe UI, sans-serif", size=8.8, color="#E9D5FF" if dark_bg else "#6B21A8"),
+ 436 |                     )
+ 437 | 
+ 438 |                 if full_stair or mode == "Trống":
+ 439 |                     continue
+ 440 | 
+ 441 |                 if mode == "Sân thượng":
+ 442 |                     roof_cnt += 1
+ 443 |                     base_tag = make_slab_panel_id(mode, roof_cnt)
+ 444 |                 else:
+ 445 |                     main_cnt += 1
+--- L466..L484 ---
+ 466 |                         else f"<b>{sp_lbl}</b><br>{mode_line}"
+ 467 |                     )
+ 468 |                     lx_p, ly_p = _label_center_avoiding_stairwell(sp["x0"], sp["y0"], sp["x1"], sp["y1"], sw_rect)
+ 469 |                     fig.add_annotation(
+ 470 |                         x=lx_p, y=ly_p, text=txt_slab, showarrow=False,
+ 471 |                         bgcolor=lbl_bg,
+ 472 |                         bordercolor=arrow_c if mode_tag == "1P" else ("rgba(148,163,184,0.35)" if dark_bg else "#CBD5E1"),
+ 473 |                         borderwidth=1.0 if mode_tag == "1P" else 0.7,
+ 474 |                         borderpad=3,
+ 475 |                         font=dict(family="Consolas, Segoe UI, sans-serif", size=9.6, color=ink_c),
+ 476 |                     )
+ 477 | 
+ 478 |                 if len(subpanels) > 1:
+ 479 |                     uniq_xs = sorted({round(sp["x0"], 4) for sp in subpanels} | {round(sp["x1"], 4) for sp in subpanels})
+ 480 |                     uniq_ys = sorted({round(sp["y0"], 4) for sp in subpanels} | {round(sp["y1"], 4) for sp in subpanels})
+ 481 |                     if len(uniq_xs) > 2:
+ 482 |                         y_sub_dim = y0 - pad * 0.24 if iy == 0 else y1 - 0.22
+ 483 |                         for k_i in range(len(uniq_xs) - 1):
+ 484 |                             _append_cad_dim_h(dim_x, dim_y, fig, uniq_xs[k_i], uniq_xs[k_i + 1], y_sub_dim, y0 if iy == 0 else y1, tick_sz * 0.75, dim_c, font_size=9.0)
+--- L521..L540 ---
+ 521 |                         _add_dir_arrow(ax_bc, in_y0 + 0.06, ax_bc, in_y1 - 0.03)
+ 522 |                     else:
+ 523 |                         _add_dir_arrow(ax_bc, in_y1 - 0.06, ax_bc, in_y0 + 0.03)
+ 524 |             fig.add_annotation(
+ 525 |                 x=0.5 * max_x,
+ 526 |                 y=0.5 * (y_s + y_e),
+ 527 |                 text=f"<b>{bc_tag}</b> (Công xôn)",
+ 528 |                 showarrow=False,
+ 529 |                 bgcolor=lbl_bg,
+ 530 |                 borderpad=2,
+ 531 |                 font=dict(family="Times New Roman, Georgia, serif", size=9.6, color=ink_c),
+ 532 |             )
+ 533 | 
+ 534 |         if hatch_x:
+ 535 |             fig.add_trace(
+ 536 |                 go.Scatter(
+ 537 |                     x=hatch_x,
+ 538 |                     y=hatch_y,
+ 539 |                     mode="lines",
+ 540 |                     line=dict(color=hatch_c, width=0.9),
+--- L619..L641 ---
+ 619 |                 bm.x1_m, bm.y1_m, bm.x2_m, bm.y2_m, hw, max_x, max_y, fc=fc, rc=rc, pixel_shift=12
+ 620 |             )
+ 621 |             bm_txt = f"{bm.label} ({w_val:.1f})" if (show_load_values and w_val > 0) else bm.label
+ 622 |             fig.add_annotation(
+ 623 |                 x=lx_pos,
+ 624 |                 y=ly_pos,
+ 625 |                 xshift=xs_px,
+ 626 |                 yshift=ys_px,
+ 627 |                 text=bm_txt,
+ 628 |                 textangle=txt_angle,
+ 629 |                 showarrow=False,
+ 630 |                 bgcolor="rgba(0,0,0,0)" if abs(bm.x2_m - bm.x1_m) < abs(bm.y2_m - bm.y1_m) else lbl_bg,
+ 631 |                 borderpad=1.0,
+ 632 |                 font=dict(family="Consolas, Segoe UI, sans-serif", size=9.0, color=beam_txt_c),
+ 633 |             )
+ 634 | 
+ 635 |         if bm_px:
+ 636 |             fig.add_trace(
+ 637 |                 go.Scatter(
+ 638 |                     x=bm_px,
+ 639 |                     y=bm_py,
+ 640 |                     mode="lines",
+ 641 |                     fill="toself",
+--- L755..L769 ---
+ 755 |             hoverdistance=32,
+ 756 |         )
+ 757 |         if not dark_bg:
+ 758 |             fig.update_layout(plot_bgcolor="#FFFFFF")
+ 759 |         fig.update_xaxes(range=[-pad * 1.15, max_x + pad * 1.56], visible=False, scaleanchor="y", scaleratio=1)
+ 760 |         fig.update_yaxes(range=[y_min_all - pad * 1.24, y_max_all + pad * 1.06], visible=False)
+ 761 |         return fig
+ 762 | 
+ 763 |     # =========================================================================
+ 764 |     # CHẾ ĐỘ 2: DIỆN TÍCH TRUYỀN TẢI & LỰC DỌC CỘNG DỒN VỀ TỪNG CỘT
+ 765 |     # =========================================================================
+ 766 |     axis_c = "#475569" if dark_bg else "#94A3B8"
+ 767 |     axis_bg = "#2563EB" if dark_bg else "#1D4ED8"
+ 768 |     col_fill = "#F8FAFC" if dark_bg else "#0F172A"
+ 769 |     col_line = "#0F172A" if dark_bg else "#FFFFFF"
+--- L775..L810 ---
+ 775 |     for x, label in zip(x_coords, info.grid.x_labels):
+ 776 |         gx.extend([x, x, None])
+ 777 |         gy.extend([y_min_all - pad * 0.4, y_max_all + pad * 0.4, None])
+ 778 |         fig.add_annotation(
+ 779 |             x=x,
+ 780 |             y=y_max_all + pad * 0.68,
+ 781 |             text=f"<b>{label}</b>",
+ 782 |             showarrow=False,
+ 783 |             bgcolor=axis_bg,
+ 784 |             bordercolor="#60A5FA" if dark_bg else "#1E40AF",
+ 785 |             borderwidth=1.8,
+ 786 |             borderpad=3,
+ 787 |             font=dict(size=11, color="#FFFFFF"),
+ 788 |         )
+ 789 |     for y, label in zip(y_coords, info.grid.y_labels):
+ 790 |         gx.extend([-pad * 0.4, max_x + pad * 0.4, None])
+ 791 |         gy.extend([y, y, None])
+ 792 |         fig.add_annotation(
+ 793 |             x=-pad * 0.72,
+ 794 |             y=y,
+ 795 |             text=f"<b>{label}</b>",
+ 796 |             showarrow=False,
+ 797 |             bgcolor=axis_bg,
+ 798 |             bordercolor="#60A5FA" if dark_bg else "#1E40AF",
+ 799 |             borderwidth=1.8,
+ 800 |             borderpad=3,
+ 801 |             font=dict(size=11, color="#FFFFFF"),
+ 802 |         )
+ 803 |     fig.add_trace(
+ 804 |         go.Scatter(
+ 805 |             x=gx,
+ 806 |             y=gy,
+ 807 |             mode="lines",
+ 808 |             line=dict(color=axis_c, width=1.1, dash="dashdot"),
+ 809 |             showlegend=False,
+ 810 |             hoverinfo="skip",
+--- L846..L867 ---
+ 846 |             )
+ 847 |             n_cum = c_it.cum_des_kN if is_des else c_it.cum_std_kN
+ 848 |             n_del = c_it.delta_des_kN if is_des else c_it.delta_std_kN
+ 849 |             fig.add_annotation(
+ 850 |                 x=(x_l + x_r) / 2.0,
+ 851 |                 y=(y_b + y_t) / 2.0,
+ 852 |                 text=f"<b>{ax}</b><br>A={c_it.trib_area_story_m2:.1f}m²<br>ΔN={n_del:.0f} | N={n_cum:.0f}kN",
+ 853 |                 showarrow=False,
+ 854 |                 bgcolor="rgba(15, 23, 42, 0.86)" if dark_bg else "rgba(255, 255, 255, 0.90)",
+ 855 |                 bordercolor=brd_c,
+ 856 |                 borderwidth=1.0,
+ 857 |                 font=dict(size=8.8, color="#F8FAFC" if dark_bg else "#0F172A"),
+ 858 |             )
+ 859 | 
+ 860 |     col_x, col_y, col_txt = [], [], []
+ 861 |     for x, xl in zip(x_coords, info.grid.x_labels):
+ 862 |         for y, yl in zip(y_coords, info.grid.y_labels):
+ 863 |             ax = f"{xl}-{yl}"
+ 864 |             c_it = col_by_ax.get(ax)
+ 865 |             col_x.append(x)
+ 866 |             col_y.append(y)
+ 867 |             if c_it:
+--- L884..L917 ---
+ 884 |     )
+ 885 | 
+ 886 |     for i, span in enumerate(info.grid.x_spans_m):
+ 887 |         fig.add_annotation(
+ 888 |             x=(x_coords[i] + x_coords[i + 1]) / 2.0,
+ 889 |             y=y_min_all - pad * 0.68,
+ 890 |             text=f"<b>{span:.2f} m</b>",
+ 891 |             showarrow=False,
+ 892 |             bgcolor=dim_bg,
+ 893 |             bordercolor=dim_border,
+ 894 |             borderwidth=1,
+ 895 |             borderpad=2.5,
+ 896 |             font=dict(size=10.5, color=dim_txt),
+ 897 |         )
+ 898 |     for i, span in enumerate(info.grid.y_spans_m):
+ 899 |         fig.add_annotation(
+ 900 |             x=max_x + pad * 0.78,
+ 901 |             y=(y_coords[i] + y_coords[i + 1]) / 2.0,
+ 902 |             text=f"<b>{span:.2f} m</b>",
+ 903 |             showarrow=False,
+ 904 |             bgcolor=dim_bg,
+ 905 |             bordercolor=dim_border,
+ 906 |             borderwidth=1,
+ 907 |             borderpad=2.5,
+ 908 |             font=dict(size=10.5, color=dim_txt),
+ 909 |         )
+ 910 | 
+ 911 |     from models.project_model import get_story_slab_level_name
+ 912 |     slab_lvl = get_story_slab_level_name(info.stories, st_idx)
+ 913 |     st_tag_lbl = "TTGH1 - ULS" if is_des else "TTGH2 - SLS"
+ 914 |     title_str = f"Diện truyền tải & Lực dọc về Cột — {slab_lvl} ({st_tag_lbl})"
+ 915 |     apply_high_contrast_theme(
+ 916 |         fig,
+ 917 |         title_str,
+======================================================================================
+FILE: ui/components/foundation_plan_plot.py (590 lines, 5 label blocks)
+======================================================================================
+--- L134..L150 ---
+ 134 |                 text=f"<b>{xl}</b>",
+ 135 |                 showarrow=False,
+ 136 |                 font=dict(size=12, color=bubble_txt),
+ 137 |                 bgcolor=bubble_fill,
+ 138 |                 bordercolor=bubble_fill,
+ 139 |                 borderwidth=1,
+ 140 |                 borderpad=4,
+ 141 |             )
+ 142 |         )
+ 143 | 
+ 144 |     for yc, yl in zip(y_coords, y_labels):
+ 145 |         shapes.append(
+ 146 |             dict(
+ 147 |                 type="line",
+ 148 |                 x0=-ext_g,
+ 149 |                 y0=yc,
+ 150 |                 x1=w_tot + ext_g,
+--- L160..L176 ---
+ 160 |                 text=f"<b>{yl}</b>",
+ 161 |                 showarrow=False,
+ 162 |                 font=dict(size=12, color=bubble_txt),
+ 163 |                 bgcolor=bubble_fill,
+ 164 |                 bordercolor=bubble_fill,
+ 165 |                 borderwidth=1,
+ 166 |                 borderpad=4,
+ 167 |             )
+ 168 |         )
+ 169 | 
+ 170 |     # Kích thước nhịp (Dim) phía dưới (X) và bên phải (Y)
+ 171 |     for i in range(len(x_coords) - 1):
+ 172 |         xm = 0.5 * (x_coords[i] + x_coords[i + 1])
+ 173 |         sp = x_coords[i + 1] - x_coords[i]
+ 174 |         annotations.append(
+ 175 |             dict(
+ 176 |                 x=xm,
+--- L311..L325 ---
+ 311 |                     text=f"<b>{code}</b><br>B={w:.2f}m{lbl_extra}",
+ 312 |                     showarrow=False,
+ 313 |                     font=dict(size=10, color=warn_line if oob else txt_col),
+ 314 |                     bgcolor="rgba(15,23,42,0.72)" if dark_bg else "rgba(255,255,255,0.82)",
+ 315 |                     borderpad=2,
+ 316 |                 )
+ 317 |             )
+ 318 |             hover_x.append(cx)
+ 319 |             hover_y.append(cy)
+ 320 |             hover_txt.append(
+ 321 |                 f"<b>{code} ({stp.get('axis_label', '')})</b><br>"
+ 322 |                 f"Hướng dải: Phương {adir}<br>"
+ 323 |                 f"Bề rộng B = {w:.2f} m | Dài L = {length_strip:.2f} m<br>"
+ 324 |                 f"Lệch tâm e = {ecc:+.2f} m<br>"
+ 325 |                 f"Diện tích đáy = {w * length_strip:.2f} m²"
+--- L425..L439 ---
+ 425 |                     text=f"<b>{code}</b> ({sub_lbl})",
+ 426 |                     showarrow=False,
+ 427 |                     font=dict(size=9.5, color=warn_line if oob else txt_col),
+ 428 |                     bgcolor="rgba(15,23,42,0.68)" if dark_bg else "rgba(255,255,255,0.78)",
+ 429 |                     borderpad=1.5,
+ 430 |                 )
+ 431 |             )
+ 432 |             hover_x.append(xf)
+ 433 |             hover_y.append(yf)
+ 434 |             hover_txt.append(
+ 435 |                 f"<b>{code} (Trục {it.get('axis', '')})</b><br>"
+ 436 |                 f"Hướng: {it.get('orientation', 'Phương X')}<br>"
+ 437 |                 f"Kích thước X×Y: {dx:.2f} × {dy:.2f} m (H={float(it.get('h_m', 0.5)):.2f} m)<br>"
+ 438 |                 f"Lệch tâm (ex, ey): ({ex:+.2f}, {ey:+.2f}) m<br>"
+ 439 |                 + (f"Số cọc: {int(it.get('n_piles', 2))} cọc {info.soil.pile_section_mm}×{info.soil.pile_section_mm}<br>" if is_pile else "")
+--- L549..L564 ---
+ 549 |         title=dict(text=title_txt, font=dict(size=14, color=txt_col), x=0.02),
+ 550 |         shapes=shapes,
+ 551 |         annotations=annotations,
+ 552 |         plot_bgcolor=bg_col,
+ 553 |         paper_bgcolor=bg_col,
+ 554 |         height=height,
+ 555 |         margin=dict(l=28, r=28, t=46, b=28),
+ 556 |         legend=dict(
+ 557 |             orientation="h",
+ 558 |             yanchor="bottom",
+ 559 |             y=-0.09,
+ 560 |             xanchor="center",
+ 561 |             x=0.5,
+ 562 |             font=dict(size=11, color=txt_col),
+ 563 |         ),
+ 564 |         xaxis=dict(

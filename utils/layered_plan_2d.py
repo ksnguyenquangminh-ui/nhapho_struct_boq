@@ -347,9 +347,6 @@ def plot_layered_story_plan(
                 text=f"<b>{sname}</b><br>h={hs_mm}",
                 showarrow=False,
                 font=dict(size=11, color="#C3FAE8", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.72)",
-                bordercolor="rgba(99, 230, 190, 0.45)",
-                borderwidth=1,
             )
 
         _add_batched_polys(fig, reg_sx, reg_sy, "#FFD43B" if preview_highlight else CAD_SLAB_LINE, "rgba(255, 212, 59, 0.24)" if preview_highlight else CAD_SLAB_FILL, 2.3 if preview_highlight else 1.6, dash="dash" if preview_highlight else "solid", layer_tag="slab")

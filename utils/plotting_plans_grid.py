@@ -802,10 +802,10 @@ def plot_ground_tie_beam_plan(
                 )
                 if show_beam_labels:
                     fig.add_annotation(
-                        x=0.5 * (x0 + x1), y=yc + half_w + 0.22,
+                        x=0.5 * (x0 + x1), y=yc + half_w + 0.14,
+                        yanchor="bottom", yshift=3,
                         text=f"DK-{yl}({x_labels[ix]}-{x_labels[ix+1]}) ({dk_b}×{dk_h})",
                         showarrow=False, font=dict(size=9.5, color=dk_x_c),
-                        bgcolor=lbl_bg, borderpad=1.5,
                     )
 
         is_strip = info.soil.foundation_type == "Móng băng"
@@ -821,13 +821,14 @@ def plot_ground_tie_beam_plan(
                     line=dict(color=dk_y_c, width=1.8, dash="dash" if is_strip else "solid"),
                 )
                 if show_beam_labels:
-                    off_x = -(half_w + 0.24) if ix == 0 else (half_w + 0.24)
+                    off_x = -(half_w + 0.16) if ix == 0 else (half_w + 0.16)
                     fig.add_annotation(
                         x=xc + off_x, y=0.5 * (y0 + y1),
+                        xanchor="right" if ix == 0 else "left",
+                        xshift=-3 if ix == 0 else 3,
                         text=f"DK-{xl}({y_labels[iy]}-{y_labels[iy+1]}) ({dk_b}×{dk_h})",
                         showarrow=False, textangle=-90,
                         font=dict(size=9.0, color=dk_y_c),
-                        bgcolor=lbl_bg, borderpad=1.5,
                     )
 
     # Nhãn nền Tầng 1 giữa các ô
@@ -855,10 +856,10 @@ def plot_ground_tie_beam_plan(
             )
             if show_col_labels:
                 fig.add_annotation(
-                    x=xc, y=yc - hy - 0.22,
+                    x=xc + hx + 0.09, y=yc - hy - 0.10,
+                    xanchor="left", yanchor="top",
                     text=f"C-{ax} ({cb}×{ch})",
                     showarrow=False, font=dict(size=8.8, color=col_c),
-                    bgcolor=lbl_bg, borderpad=1.2,
                 )
 
     # Kích thước nhịp (mm)

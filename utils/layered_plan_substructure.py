@@ -178,13 +178,16 @@ def plot_substructure_cad_tcvn(
                 line_width=1.2,
                 layer_tag="strip_beam",
             )
+            _is_strip_h = (rx1 - rx0) >= (ry1 - ry0)
             fig.add_annotation(
-                x=(rx0 + rx1) / 2.0,
-                y=(ry0 + ry1) / 2.0,
+                x=(rx0 + rx1) / 2.0 if _is_strip_h else (rx1 + 0.14),
+                y=(ry1 + 0.14) if _is_strip_h else (ry0 + ry1) / 2.0,
+                xanchor="center" if _is_strip_h else "left",
+                yanchor="bottom" if _is_strip_h else "middle",
+                textangle=0 if _is_strip_h else -90,
                 text=f"<b>{sname}</b> (B={int(round(w_m*1000))})",
                 showarrow=False,
                 font=dict(size=9.5, color=lcol, family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.80)",
             )
 
         # 1b. Móng đơn / Đài cọc
@@ -315,14 +318,15 @@ def plot_substructure_cad_tcvn(
                 else f"{int(round(bx*1000))}×{int(round(by*1000))}"
             )
             fig.add_annotation(
-                x=fx1 + 0.08,
-                y=fy0 - 0.06,
+                x=fx1 + 0.14,
+                y=fy0 - 0.10,
+                xshift=4,
+                yshift=-2,
                 text=f"<b>{fname}</b> ({dim_lbl})",
                 xanchor="left",
                 yanchor="top",
                 showarrow=False,
                 font=dict(size=9.5, color="#FFE066" if is_hl else ("#FFA8A8" if is_oob else "#F1F3F5"), family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.82)",
             )
 
     # 2. VẼ GIẰNG MÓNG (nét liền cyan tại cao độ z_tie_m — căn biên đúng theo cột đi qua)
@@ -353,14 +357,18 @@ def plot_substructure_cad_tcvn(
 
         mx, my = (tx1 + tx2) / 2.0, (ty1 + ty2) / 2.0
         is_vert = t.axis_dir == "Y"
+        _t_hw = (float(t.b_mm) / 1000.0) / 2.0
         fig.add_annotation(
-            x=mx - (0.20 if is_vert else 0.0),
-            y=my + (0.0 if is_vert else 0.22),
+            x=mx - (_t_hw + 0.14 if is_vert else 0.0),
+            y=my + (0.0 if is_vert else _t_hw + 0.14),
+            xanchor="right" if is_vert else "center",
+            yanchor="middle" if is_vert else "bottom",
+            xshift=-4 if is_vert else 0,
+            yshift=0 if is_vert else 4,
             text=f"<b>{t.name}</b> ({t.b_mm}×{t.h_mm})",
             textangle=-90 if is_vert else 0,
             showarrow=False,
             font=dict(size=9.5, color="#96F2D7", family="Consolas, monospace"),
-            bgcolor="rgba(11,15,20,0.82)",
         )
 
     # 3. VẼ ĐÀ KIỀNG (nét đứt cam tại cao độ z_plinth_m — đã tự khử trùng khi h_co_cot == 0)
@@ -392,14 +400,18 @@ def plot_substructure_cad_tcvn(
 
         mx, my = (p.x1_m + p.x2_m) / 2.0 + ox, (p.y1_m + p.y2_m) / 2.0 + oy
         is_vert = p.axis_dir == "Y"
+        _p_hw = (float(p.b_mm) / 1000.0) / 2.0
         fig.add_annotation(
-            x=mx + (0.22 if is_vert else 0.0),
-            y=my - (0.0 if is_vert else 0.24),
+            x=mx + (_p_hw + 0.14 if is_vert else 0.0),
+            y=my - (0.0 if is_vert else _p_hw + 0.14),
+            xanchor="left" if is_vert else "center",
+            yanchor="middle" if is_vert else "top",
+            xshift=4 if is_vert else 0,
+            yshift=0 if is_vert else -4,
             text=f"<b>{p.name}</b> ({p.b_mm}×{p.h_mm})",
             textangle=-90 if is_vert else 0,
             showarrow=False,
             font=dict(size=9.5, color="#FFD8A8", family="Consolas, monospace"),
-            bgcolor="rgba(11,15,20,0.82)",
         )
 
     # 4. KHUNG GHI CHÚ CAO ĐỘ & KIỂM TRA RANH ĐẤT (Góc trên phải)
@@ -788,12 +800,11 @@ def plot_substructure_elevation_2d(
 
             fig.add_annotation(
                 x=fs,
-                y=z_bot - 0.12,
+                y=z_bot - 0.14,
                 yanchor="top",
                 text=f"<b>{fname}</b> ({int(round(fw*1000))}×H{int(round(hm*1000))})",
                 showarrow=False,
                 font=dict(size=9.5, color="#F1F3F5", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.80)",
             )
 
     # 4b. VẼ TƯỜNG CHẮN ĐẤT BTCT + BẢN ĐÁY HẦM + MẶT ĐẤT TỰ NHIÊN (KHI BẬT BÁN HẦM / TẦNG HẦM)
@@ -838,11 +849,11 @@ def plot_substructure_elevation_2d(
             _wall_leg = True
         fig.add_annotation(
             x=(s_min + s_max) / 2.0,
-            y=(z_bm_floor + z_bm_bot) / 2.0,
+            y=z_bm_bot - 0.14,
+            yanchor="top",
             text=f"<b>BẢN ĐÁY {bm_lbl.upper()} (t={int(round(bm_bot_t * 1000))}mm)</b>",
             showarrow=False,
             font=dict(size=9.5, color="#F3E8FF", family="Consolas, monospace"),
-            bgcolor="rgba(11,15,20,0.82)",
         )
         # Đường nét đứt mặt sàn hầm
         fig.add_trace(
@@ -899,11 +910,11 @@ def plot_substructure_elevation_2d(
             tie_leg = True
             fig.add_annotation(
                 x=(s1 + s2) / 2.0,
-                y=z_top_fnd - h_m / 2.0,
+                y=z_top_fnd + 0.08,
+                yanchor="bottom",
                 text=f"<b>{t.name}</b> ({t.b_mm}×{t.h_mm})",
                 showarrow=False,
                 font=dict(size=9.5, color="#C3FAE8", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.85)",
             )
 
     # 6. VẼ ĐÀ KIỀNG TRÊN MẶT ĐỨNG (Đỉnh tại z_plinth = ±0.000)
@@ -934,11 +945,11 @@ def plot_substructure_elevation_2d(
             dk_leg = True
             fig.add_annotation(
                 x=(s1 + s2) / 2.0,
-                y=z_lvl1 - h_m / 2.0,
+                y=z_lvl1 + 0.08,
+                yanchor="bottom",
                 text=f"<b>{p.name}</b> ({p.b_mm}×{p.h_mm})",
                 showarrow=False,
                 font=dict(size=9.5, color="#FFE8CC", family="Consolas, monospace"),
-                bgcolor="rgba(11,15,20,0.85)",
             )
 
     # 7. MỐC CAO ĐỘ TAM GIÁC TCVN (BÊN PHẢI) & DIM CHIỀU SÂU (BÊN TRÁI)

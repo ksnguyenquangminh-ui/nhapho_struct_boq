@@ -1,0 +1,783 @@
+======================================================================================
+FILE: utils/perf_cache.py | LINES: 1..300 / 408
+======================================================================================
+   1 | """Lớp đệm hiệu năng tập trung dùng `@st.cache_data` khóa theo chữ ký MD5 dữ liệu (P0.3)."""
+   2 | 
+   3 | from __future__ import annotations
+   4 | 
+   5 | import hashlib
+   6 | import json
+   7 | from typing import Any, Callable, Dict, List, Optional
+   8 | 
+   9 | import streamlit as st
+  10 | 
+  11 | 
+  12 | def compute_md5_sig(payload: Any) -> str:
+  13 |     """Tính chữ ký MD5 ổn định cho mọi cấu trúc dữ liệu (dict/list/tuple/scalar)."""
+  14 |     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+  15 |     return hashlib.md5(raw).hexdigest()
+  16 | 
+  17 | 
+  18 | def compute_info_sig(info: Any) -> str:
+  19 |     data = info.to_dict() if hasattr(info, "to_dict") else info
+  20 |     return compute_md5_sig(data)
+  21 | 
+  22 | 
+  23 | def compute_results_sig(results: Any) -> str:
+  24 |     if results is None:
+  25 |         return "none"
+  26 |     data = results.to_dict() if hasattr(results, "to_dict") else results
+  27 |     return compute_md5_sig(data)
+  28 | 
+  29 | 
+  30 | def compute_layers_sig(layers: Any) -> str:
+  31 |     if not layers:
+  32 |         return "default"
+  33 |     sig_items = [
+  34 |         (
+  35 |             getattr(l, "name", ""),
+  36 |             round(float(getattr(l, "thickness_mm", 0.0) or 0.0), 4),
+  37 |             round(float(getattr(l, "unit_weight_kN_m3", 0.0) or 0.0), 4),
+  38 |             round(float(getattr(l, "gamma_f", 1.0) or 1.0), 4),
+  39 |         )
+  40 |         for l in layers
+  41 |     ]
+  42 |     return compute_md5_sig(sig_items)
+  43 | 
+  44 | 
+  45 | # ------------------------------------------------------------------------------
+  46 | # 1. TRUYỀN TẢI 4 CẤP & TẢI CHÂN CỘT
+  47 | # ------------------------------------------------------------------------------
+  48 | @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  49 | def _cached_load_transfer_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
+  50 |     from core.analysis.load_transfer import build_full_load_transfer_report
+  51 | 
+  52 |     return build_full_load_transfer_report(_info, finishing_layers=_finishing_layers)
+  53 | 
+  54 | 
+  55 | def cached_load_transfer_report(info: Any, finishing_layers: Any = None) -> Any:
+  56 |     sig = compute_md5_sig({"info": compute_info_sig(info), "layers": compute_layers_sig(finishing_layers)})
+  57 |     return _cached_load_transfer_impl(sig, info, finishing_layers)
+  58 | 
+  59 | 
+  60 | @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  61 | def _cached_column_base_loads_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
+  62 |     from core.analysis.load_transfer import compute_all_column_base_loads
+  63 | 
+  64 |     return compute_all_column_base_loads(info=_info, finishing_layers=_finishing_layers)
+  65 | 
+  66 | 
+  67 | def cached_column_base_loads(info: Any, finishing_layers: Any = None) -> Any:
+  68 |     sig = compute_md5_sig({"info": compute_info_sig(info), "layers": compute_layers_sig(finishing_layers)})
+  69 |     return _cached_column_base_loads_impl(sig, info, finishing_layers)
+  70 | 
+  71 | 
+  72 | # ------------------------------------------------------------------------------
+  73 | # 2. MẶT BẰNG TÁCH LỚP 2D (BƯỚC 1)
+  74 | # ------------------------------------------------------------------------------
+  75 | @st.cache_data(show_spinner=False, max_entries=32, ttl=900)
+  76 | def _cached_layered_plan_impl(cache_sig: str, _builder: Callable[[], Any]) -> Any:
+  77 |     return _builder()
+  78 | 
+  79 | 
+  80 | def cached_layered_plan_figure(cache_sig: str, builder: Callable[[], Any]) -> Any:
+  81 |     return _cached_layered_plan_impl(str(cache_sig), builder)
+  82 | 
+  83 | 
+  84 | # ------------------------------------------------------------------------------
+  85 | # 3. MÔ HÌNH 3D THREE.JS (HTML)
+  86 | # ------------------------------------------------------------------------------
+  87 | @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  88 | def _cached_building_3d_html_impl(
+  89 |     cache_sig: str,
+  90 |     _info: Any,
+  91 |     _results: Any,
+  92 |     dark_bg: bool,
+  93 |     chart_height: int,
+  94 |     default_color_mode: str,
+  95 |     show_status_mode: bool,
+  96 |     controls_bottom: bool,
+  97 |     show_xray: bool = True,
+  98 |     floating_info: bool = False,
+  99 |     only_drawn: bool = False,
+ 100 | ) -> str:
+ 101 |     from core.design.status_map_3d import enrich_3d_catalog_with_design_results
+ 102 |     from ui.components.model_3d_viewer import _build_scene_core, build_interactive_3d_html
+ 103 | 
+ 104 |     fig_3d, catalog, scene_payload = _build_scene_core(
+ 105 |         _info,
+ 106 |         show_slabs=True,
+ 107 |         show_beams=True,
+ 108 |         show_columns=True,
+ 109 |         show_foundations=True,
+ 110 |         show_stairs=True,
+ 111 |         show_level_markers=True,
+ 112 |         show_wireframe=False,
+ 113 |         show_pickers=False,
+ 114 |         dark_bg=dark_bg,
+ 115 |         height=chart_height,
+ 116 |         only_drawn=only_drawn,
+ 117 |     )
+ 118 |     st_stats = enrich_3d_catalog_with_design_results(_info, catalog, _results)
+ 119 |     scene_payload["status_stats"] = st_stats
+ 120 |     scene_payload["default_color_mode"] = default_color_mode if show_status_mode else "type"
+ 121 |     return build_interactive_3d_html(
+ 122 |         fig_3d,
+ 123 |         catalog,
+ 124 |         dark_bg=dark_bg,
+ 125 |         chart_height=chart_height,
+ 126 |         scene_payload=scene_payload,
+ 127 |         show_status_mode=show_status_mode,
+ 128 |         controls_bottom=controls_bottom, show_xray=show_xray, floating_info=floating_info)
+ 129 | 
+ 130 | 
+ 131 | def cached_building_3d_html(
+ 132 |     info: Any,
+ 133 |     results: Any = None,
+ 134 |     *,
+ 135 |     dark_bg: bool = True,
+ 136 |     chart_height: int = 520,
+ 137 |     default_color_mode: str = "type",
+ 138 |     show_status_mode: bool = True,
+ 139 |     controls_bottom: bool = False, show_xray: bool = True, floating_info: bool = False, only_drawn: bool = False) -> str:
+ 140 |     sig = compute_md5_sig(
+ 141 |         {
+ 142 |             "info": compute_info_sig(info),
+ 143 |             "results": compute_results_sig(results),
+ 144 |             "dark_bg": bool(dark_bg),
+ 145 |             "chart_height": int(chart_height),
+ 146 |             "default_color_mode": str(default_color_mode),
+ 147 |             "show_status_mode": bool(show_status_mode),
+ 148 |             "controls_bottom": bool(controls_bottom), "show_xray": bool(show_xray), "floating_info": bool(floating_info), "only_drawn": bool(only_drawn),
+ 149 |             "draw_state": (getattr(info, "column_draw_confirmed_by_story", {}), getattr(info, "beam_draw_confirmed", {}), getattr(info, "slab_draw_confirmed", {}), (getattr(getattr(info, "soil", None), "foundation_layout", {}) or {}).get("prelim_suggested", False), (getattr(getattr(info, "soil", None), "foundation_layout", {}) or {}).get("fnd_confirm_rev", 0)),
+ 150 |         }
+ 151 |     )
+ 152 |     return _cached_building_3d_html_impl(
+ 153 |         sig,
+ 154 |         info,
+ 155 |         results,
+ 156 |         bool(dark_bg),
+ 157 |         int(chart_height),
+ 158 |         str(default_color_mode),
+ 159 |         bool(show_status_mode),
+ 160 |         bool(controls_bottom),
+ 161 |         only_drawn=bool(only_drawn),
+ 162 |     )
+ 163 | 
+ 164 | 
+ 165 | # ------------------------------------------------------------------------------
+ 166 | # 4. BBS & TỐI ƯU CẮT THÉP CÂY 11.7m
+ 167 | # ------------------------------------------------------------------------------
+ 168 | @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+ 169 | def _cached_bbs_items_impl(
+ 170 |     cache_sig: str,
+ 171 |     _info: Any,
+ 172 |     _results: Any,
+ 173 |     tie_beam_b_mm: int,
+ 174 |     tie_beam_h_mm: int,
+ 175 |     tie_beam_d_mm: int,
+ 176 | ) -> List[Any]:
+ 177 |     from core.rebar_bbs_generator import generate_project_bbs_items
+ 178 | 
+ 179 |     return generate_project_bbs_items(_info, _results, tie_beam_b_mm, tie_beam_h_mm, tie_beam_d_mm)
+ 180 | 
+ 181 | 
+ 182 | def cached_bbs_items(
+ 183 |     info: Any,
+ 184 |     results: Any,
+ 185 |     tie_beam_b_mm: int = 200,
+ 186 |     tie_beam_h_mm: int = 350,
+ 187 |     tie_beam_d_mm: int = 16,
+ 188 | ) -> List[Any]:
+ 189 |     sig = compute_md5_sig(
+ 190 |         {
+ 191 |             "info": compute_info_sig(info),
+ 192 |             "results": compute_results_sig(results),
+ 193 |             "dk": (int(tie_beam_b_mm), int(tie_beam_h_mm), int(tie_beam_d_mm)),
+ 194 |         }
+ 195 |     )
+ 196 |     return _cached_bbs_items_impl(sig, info, results, int(tie_beam_b_mm), int(tie_beam_h_mm), int(tie_beam_d_mm))
+ 197 | 
+ 198 | 
+ 199 | @st.cache_data(show_spinner=False, max_entries=24, ttl=900)
+ 200 | def _cached_rebar_cutting_impl(
+ 201 |     cache_sig: str,
+ 202 |     _items: List[Any],
+ 203 |     stock_len_m: float,
+ 204 |     kerf_m: float,
+ 205 |     lap_multiplier: float,
+ 206 |     reusable_min_m: float,
+ 207 | ) -> Dict[str, Any]:
+ 208 |     from core.rebar_bbs_cutting import optimize_rebar_cutting
+ 209 | 
+ 210 |     return optimize_rebar_cutting(
+ 211 |         _items,
+ 212 |         stock_len_m=stock_len_m,
+ 213 |         kerf_m=kerf_m,
+ 214 |         lap_multiplier=lap_multiplier,
+ 215 |         reusable_min_m=reusable_min_m,
+ 216 |     )
+ 217 | 
+ 218 | 
+ 219 | def cached_rebar_cutting(
+ 220 |     items: List[Any],
+ 221 |     *,
+ 222 |     stock_len_m: float = 11.7,
+ 223 |     kerf_m: float = 0.005,
+ 224 |     lap_multiplier: float = 40.0,
+ 225 |     reusable_min_m: float = 1.0,
+ 226 | ) -> Dict[str, Any]:
+ 227 |     items_sig = [
+ 228 |         (
+ 229 |             getattr(it, "mark", ""),
+ 230 |             getattr(it, "diameter_mm", 0),
+ 231 |             getattr(it, "shape_code", ""),
+ 232 |             getattr(it, "cut_length_mm", 0),
+ 233 |             getattr(it, "bars_per_elem", 0),
+ 234 |             getattr(it, "num_elems", 0),
+ 235 |         )
+ 236 |         for it in (items or [])
+ 237 |     ]
+ 238 |     sig = compute_md5_sig(
+ 239 |         {
+ 240 |             "items": items_sig,
+ 241 |             "stock_len_m": round(float(stock_len_m), 4),
+ 242 |             "kerf_m": round(float(kerf_m), 5),
+ 243 |             "lap_multiplier": round(float(lap_multiplier), 2),
+ 244 |             "reusable_min_m": round(float(reusable_min_m), 4),
+ 245 |         }
+ 246 |     )
+ 247 |     return _cached_rebar_cutting_impl(
+ 248 |         sig,
+ 249 |         items,
+ 250 |         float(stock_len_m),
+ 251 |         float(kerf_m),
+ 252 |         float(lap_multiplier),
+ 253 |         float(reusable_min_m),
+ 254 |     )
+ 255 | 
+ 256 | 
+ 257 | # ------------------------------------------------------------------------------
+ 258 | # 5. HÌNH ẢNH PNG THUYẾT MINH WORD (PILLOW)
+ 259 | # ------------------------------------------------------------------------------
+ 260 | @st.cache_data(show_spinner=False, max_entries=32, ttl=900)
+ 261 | def _cached_png_by_sig(kind: str, cache_sig: str, _render_fn: Callable[[], Optional[bytes]]) -> Optional[bytes]:
+ 262 |     return _render_fn()
+ 263 | 
+ 264 | 
+ 265 | def cached_structural_plan_png(info: Any, render_impl: Callable[[Any], bytes]) -> bytes:
+ 266 |     sig = compute_info_sig(info)
+ 267 |     out = _cached_png_by_sig("structural_plan", sig, lambda: render_impl(info))
+ 268 |     return out if out is not None else b""
+ 269 | 
+ 270 | 
+ 271 | def cached_frame_moment_envelope_png(bundle: Any, render_impl: Callable[[Any], Optional[bytes]]) -> Optional[bytes]:
+ 272 |     if bundle is None or not getattr(bundle, "combo_solutions", None):
+ 273 |         return None
+ 274 |     node_sig = [(n.id, round(float(n.x_m), 4), round(float(n.y_m), 4)) for n in getattr(bundle, "nodes", [])]
+ 275 |     mem_sig = [(m.id, m.node_i, m.node_j, m.member_type, m.b_mm, m.h_mm) for m in getattr(bundle, "members", [])]
+ 276 |     combo_sig = {}
+ 277 |     for cname, sol in (getattr(bundle, "combo_solutions", {}) or {}).items():
+ 278 |         mforces = getattr(sol, "member_forces", {}) or {}
+ 279 |         combo_sig[str(cname)] = {
+ 280 |             str(mid): (
+ 281 |                 round(float(min(mf.M_kNm)), 3) if getattr(mf, "M_kNm", None) else 0.0,
+ 282 |                 round(float(max(mf.M_kNm)), 3) if getattr(mf, "M_kNm", None) else 0.0,
+ 283 |             )
+ 284 |             for mid, mf in mforces.items()
+ 285 |         }
+ 286 |     sig = compute_md5_sig(
+ 287 |         {
+ 288 |             "title": getattr(bundle, "frame_title", ""),
+ 289 |             "nodes": node_sig,
+ 290 |             "members": mem_sig,
+ 291 |             "combos": combo_sig,
+ 292 |         }
+ 293 |     )
+ 294 |     return _cached_png_by_sig("frame_moment_env", sig, lambda: render_impl(bundle))
+ 295 | 
+ 296 | 
+ 297 | def cached_beam_elevation_png(
+ 298 |     info: Any,
+ 299 |     beam_results: List[Dict[str, Any]],
+ 300 |     render_impl: Callable[[Any, List[Dict[str, Any]]], Optional[bytes]],
+======================================================================================
+FILE: ui/components/model_3d_viewer.py | LINES: 1..172 / 172
+======================================================================================
+   1 | """Trình xem Mô hình Kết cấu 3D toàn công trình (Facade tương thích ngược — Three.js WebGL & Plotly)."""
+   2 | 
+   3 | from __future__ import annotations
+   4 | 
+   5 | from typing import Any, Dict, List, Optional, Tuple
+   6 | 
+   7 | import plotly.graph_objects as go
+   8 | import streamlit as st
+   9 | 
+  10 | from core.design.status_map_3d import enrich_3d_catalog_with_design_results
+  11 | from models.project_model import ProjectInfo
+  12 | from ui.components.model_3d_html import build_interactive_3d_html
+  13 | from ui.components.model_3d_primitives import (
+  14 |     _BOX_EDGES,
+  15 |     _BOX_TRIS,
+  16 |     _append_box,
+  17 |     _append_hex8,
+  18 |     _append_ramp,
+  19 |     _build_scene_core,
+  20 |     _make_mesh_trace,
+  21 |     _make_ramp_verts,
+  22 |     _register_element,
+  23 |     find_clicked_3d_element,
+  24 | )
+  25 | 
+  26 | __all__ = [
+  27 |     "_BOX_TRIS",
+  28 |     "_BOX_EDGES",
+  29 |     "_append_hex8",
+  30 |     "_append_box",
+  31 |     "_make_ramp_verts",
+  32 |     "_append_ramp",
+  33 |     "_make_mesh_trace",
+  34 |     "_register_element",
+  35 |     "find_clicked_3d_element",
+  36 |     "_build_scene_core",
+  37 |     "build_building_3d_model_with_catalog",
+  38 |     "plot_building_3d_model",
+  39 |     "build_interactive_3d_html",
+  40 |     "render_building_3d_expander",
+  41 |     "render_building_3d_inline",
+  42 |     "enrich_3d_catalog_with_design_results",
+  43 | ]
+  44 | 
+  45 | 
+  46 | def build_building_3d_model_with_catalog(
+  47 |     info: ProjectInfo,
+  48 |     show_slabs: bool = True,
+  49 |     show_beams: bool = True,
+  50 |     show_columns: bool = True,
+  51 |     show_foundations: bool = True,
+  52 |     show_stairs: bool = True,
+  53 |     show_level_markers: bool = True,
+  54 |     show_wireframe: bool = False,
+  55 |     show_pickers: bool = False,
+  56 |     dark_bg: bool = True,
+  57 |     height: int = 530,
+  58 |     selected_uid: Optional[str] = None,
+  59 |     only_drawn: bool = False,
+  60 | ) -> Tuple[go.Figure, List[Dict[str, Any]]]:
+  61 |     """Dựng mô hình kết cấu 3D kèm danh mục cấu kiện."""
+  62 |     fig, catalog, _ = _build_scene_core(
+  63 |         info=info,
+  64 |         show_slabs=show_slabs,
+  65 |         show_beams=show_beams,
+  66 |         show_columns=show_columns,
+  67 |         show_foundations=show_foundations,
+  68 |         show_stairs=show_stairs,
+  69 |         show_level_markers=show_level_markers,
+  70 |         show_wireframe=show_wireframe,
+  71 |         show_pickers=show_pickers,
+  72 |         dark_bg=dark_bg,
+  73 |         height=height,
+  74 |         selected_uid=selected_uid,
+  75 |         only_drawn=only_drawn,
+  76 |     )
+  77 |     return fig, catalog
+  78 | 
+  79 | 
+  80 | def plot_building_3d_model(
+  81 |     info: ProjectInfo,
+  82 |     show_slabs: bool = True,
+  83 |     show_beams: bool = True,
+  84 |     show_columns: bool = True,
+  85 |     show_foundations: bool = True,
+  86 |     show_stairs: bool = True,
+  87 |     show_level_markers: bool = True,
+  88 |     dark_bg: bool = True,
+  89 |     height: int = 580,
+  90 | ) -> go.Figure:
+  91 |     """Hàm dựng mô hình 3D tương thích ngược (trả về đối tượng Figure)."""
+  92 |     fig, _, _ = _build_scene_core(
+  93 |         info=info,
+  94 |         show_slabs=show_slabs,
+  95 |         show_beams=show_beams,
+  96 |         show_columns=show_columns,
+  97 |         show_foundations=show_foundations,
+  98 |         show_stairs=show_stairs,
+  99 |         show_level_markers=show_level_markers,
+ 100 |         dark_bg=dark_bg,
+ 101 |         height=height,
+ 102 |     )
+ 103 |     return fig
+ 104 | 
+ 105 | 
+ 106 | def render_building_3d_expander(
+ 107 |     info: ProjectInfo,
+ 108 |     key_prefix: str = "p1",
+ 109 |     results: Any = None,
+ 110 |     default_color_mode: str = "type",
+ 111 |     expanded: bool = False,
+ 112 | ) -> None:
+ 113 |     """Hộp thu gọn hiển thị Mô hình Kết cấu 3D Three.js WebGL siêu mượt + Bản đồ Kiểm tra Đạt / Không đạt."""
+ 114 |     res_obj = results if results is not None else st.session_state.get("results")
+ 115 |     title_txt = (
+ 116 |         "🚦 Bản đồ 3D Kiểm tra Đạt / Sát ngưỡng / Không đạt (Three.js — Click cấu kiện xem thép Bước 4)"
+ 117 |         if default_color_mode == "status"
+ 118 |         else "🧊 Xem Mô hình Kết cấu 3D Toàn công trình (BIM-lite — xoay 360° & Click soi cấu kiện)"
+ 119 |     )
+ 120 |     tgl_txt = (
+ 121 |         "👁️ Hiển thị Bản đồ màu 3D Đạt / Sát ngưỡng / Không đạt toàn công trình"
+ 122 |         if default_color_mode == "status"
+ 123 |         else f"👁️ Dựng mô hình khối 3D ({(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')}, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, Cầu thang & Móng)"
+ 124 |     )
+ 125 |     with st.expander(title_txt, expanded=expanded):
+ 126 |         if st.toggle(tgl_txt, value=(default_color_mode == "status" and expanded), key=f"tgl_3d_{key_prefix}", help="Bật để tô màu cấu kiện 3D theo trạng thái kiểm tra Bước 4 (Xanh = ĐẠT, Đỏ = KHÔNG ĐẠT) thay vì màu phân loại cấu kiện."):
+ 127 |             from utils.perf_cache import cached_building_3d_html
+ 128 | 
+ 129 |             dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+ 130 |             html_3d = cached_building_3d_html(
+ 131 |                 info,
+ 132 |                 results=res_obj,
+ 133 |                 dark_bg=dark_bg,
+ 134 |                 chart_height=520,
+ 135 |                 default_color_mode=default_color_mode,
+ 136 |                 show_status_mode=True,
+ 137 |                 controls_bottom=False,
+ 138 |             )
+ 139 |             st.iframe(html_3d, height=890, width="stretch")
+ 140 | 
+ 141 | 
+ 142 | def render_building_3d_inline(
+ 143 |     info: ProjectInfo,
+ 144 |     key_prefix: str = "p1_ov",
+ 145 |     results: Any = None,
+ 146 |     default_color_mode: str = "type",
+ 147 |     show_status_mode: bool = False,
+ 148 |     controls_bottom: bool = True,
+ 149 |     chart_height: int = 520,
+ 150 |     iframe_height: int = 670,
+ 151 |     show_xray: bool = False,
+ 152 |     floating_info: bool = True,
+ 153 |     only_drawn: bool = False,
+ 154 | ) -> None:
+ 155 |     """Nhúng trực tiếp Mô hình 3D sơ bộ (HUD nổi ngay trên khung bản vẽ, ẩn panel dưới & ẩn X-ray ở Bước 1)."""
+ 156 |     from utils.perf_cache import cached_building_3d_html
+ 157 | 
+ 158 |     res_obj = results if results is not None else st.session_state.get("results")
+ 159 |     dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+ 160 |     html_3d = cached_building_3d_html(
+ 161 |         info,
+ 162 |         results=res_obj,
+ 163 |         dark_bg=dark_bg,
+ 164 |         chart_height=chart_height,
+ 165 |         default_color_mode=default_color_mode,
+ 166 |         show_status_mode=show_status_mode,
+ 167 |         controls_bottom=controls_bottom,
+ 168 |         show_xray=show_xray,
+ 169 |         floating_info=floating_info,
+ 170 |         only_drawn=only_drawn,
+ 171 |     )
+ 172 |     st.iframe(html_3d, height=iframe_height, width="stretch")
+
+======================================================================================
+SCAN: plan_dark_bg / cache_fig / plotly_chart / radio-checkbox bg
+======================================================================================
+--- ui/components/bbs_cutting_view.py (5 hits) ---
+    88 | from utils.perf_cache import cached_bbs_items, cached_rebar_cutting
+    97 | items = cached_bbs_items(info, eff_res_bbs, dk_b, dk_h, dk_d)
+   150 | else cached_rebar_cutting(
+   316 | dark_bg = bool(st.session_state.get("plan_dark_bg", False))
+   324 | st.plotly_chart(fig, width="stretch", key=f"uni_cut_chart_{sel_d}_{ver}", config=_PLOTLY_CFG)
+--- ui/components/cost_compare_view.py (3 hits) ---
+   291 | st.plotly_chart(fig_pie, width="stretch", key=f"p5_cost_pie_{ver}", config=_PLOTLY_CFG)
+   315 | st.plotly_chart(fig_rb, width="stretch", key=f"p5_cost_rebar_bar_{ver}", config=_PLOTLY_CFG)
+   366 | st.plotly_chart(fig_cmp, width="stretch", key=f"p5_cmp_bar_{ver}", config=_PLOTLY_CFG)
+--- ui/components/foundation_advanced_view.py (2 hits) ---
+   181 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   208 | st.plotly_chart(
+--- ui/components/foundation_plan_editor.py (4 hits) ---
+    83 | bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
+    91 | st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+   453 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   461 | chart_slot.plotly_chart(fig, width="stretch", key=f"fnd_plan_2d_chart_{ver}", config=_PLOTLY_CFG)
+--- ui/components/model_3d_viewer.py (6 hits) ---
+   127 | from utils.perf_cache import cached_building_3d_html
+   129 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   130 | html_3d = cached_building_3d_html(
+   156 | from utils.perf_cache import cached_building_3d_html
+   159 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   160 | html_3d = cached_building_3d_html(
+--- ui/components/p1_ground_slab.py (2 hits) ---
+    16 | from utils.layered_plan_2d import plot_layered_story_plan
+   253 | return plot_layered_story_plan(
+--- ui/components/p1_input_workspace.py (26 hits) ---
+    39 | _get_cached_prelim_report,
+   387 | prelim_report = _get_cached_prelim_report(info, layers, k_ecc)
+   437 | plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   678 | from utils.overview_cad_2d import plot_overview_elevation_cad_2d, plot_overview_plan_cad_2d
+   747 | value=bool(st.session_state.get("plan_dark_bg", True)),
+   751 | st.session_state.plan_dark_bg = bool(_ov_dark_2d)
+   752 | fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d, only_drawn=True)
+   753 | st.plotly_chart(
+   780 | value=bool(st.session_state.get("plan_dark_bg", True)),
+   784 | st.session_state.plan_dark_bg = bool(_ov_dark_el)
+   785 | fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el, only_drawn=True)
+   786 | st.plotly_chart(
+   800 | _fig_cache: Dict[str, Any] = st.session_state.setdefault("_p1_layered_fig_cache", {})
+   818 | fig_layered = _fig_cache.get(_f_key)
+   821 | if len(_fig_cache) >= 24:
+   822 | _fig_cache.pop(next(iter(_fig_cache)))
+   823 | _fig_cache[_f_key] = fig_layered
+   868 | from utils.perf_cache import cached_layered_plan_figure
+   870 | fig_layered = _fig_cache.get(_f_key)
+   872 | fig_layered = cached_layered_plan_figure(
+   895 | if len(_fig_cache) >= 24:
+   896 | _fig_cache.pop(next(iter(_fig_cache)))
+   897 | _fig_cache[_f_key] = fig_layered
+   899 | st.plotly_chart(
+  1174 | st.plotly_chart(
+  1181 | dark_bg=plan_dark_bg,
+--- ui/components/p1_layered_adapter.py (2 hits) ---
+    20 | from utils.layered_plan_2d import plot_layered_story_plan
+   358 | return plot_layered_story_plan(
+--- ui/components/p1_prelim_helpers.py (1 hits) ---
+    57 | def _get_cached_prelim_report(
+--- ui/components/p1_substructure_tab.py (6 hits) ---
+    49 | plot_substructure_cad_tcvn,
+  1578 | from utils.perf_cache import cached_plotly_figure
+  1581 | fig_cad = cached_plotly_figure(
+  1601 | fig_cad = cached_plotly_figure(
+  1604 | lambda: plot_substructure_cad_tcvn(
+  1624 | st.plotly_chart(
+--- ui/components/p2_basement_tab.py (4 hits) ---
+    21 | from ui.components.p2_load_helpers import _PLOTLY_CFG, _fragment, _get_cached_load_transfer_report
+    89 | dark_bg = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+   290 | report = _get_cached_load_transfer_report(info, layers)
+   320 | st.plotly_chart(
+--- ui/components/p2_ground_loads.py (2 hits) ---
+   880 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   882 | st.plotly_chart(fig_gw, width="stretch", key=f"p2_gw_plot_{ver}_{wrev}", config=plotly_cfg)
+--- ui/components/p2_load_helpers.py (3 hits) ---
+   120 | def _get_cached_load_transfer_report(
+   131 | from utils.perf_cache import cached_load_transfer_report
+   133 | rep = cached_load_transfer_report(info, finishing_layers=layers)
+--- ui/components/p2_seismic_tab.py (5 hits) ---
+    23 | from ui.components.p2_load_helpers import _get_cached_load_transfer_report, _invalidate_load_caches
+   246 | lt_rep = _get_cached_load_transfer_report(info, layers)
+   247 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   448 | st.plotly_chart(_plot_seismic_spectrum(eq_x, dark_bg=dark_bg), width="stretch", key=f"p2_eq_spec_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
+   450 | st.plotly_chart(_plot_seismic_story_forces(eq_x, eq_y, dark_bg=dark_bg), width="stretch", key=f"p2_eq_forces_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
+--- ui/components/p2_slab_wall_tabs.py (7 hits) ---
+   389 | dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+   392 | st.plotly_chart(fig_hm, width="stretch", key=f"p2_slab_hm_{ver}_{sel_s_idx}_{bl_rev}", config=_PLOTLY_CFG)
+   753 | bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
+   755 | st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+   770 | dark_bg=bool(st.session_state.plan_dark_bg),
+   775 | overlay_partition_walls_on_plan(fig_w, info, sel_s_idx, dark_bg=bool(st.session_state.plan_dark_bg))
+   776 | st.plotly_chart(fig_w, width="stretch", key=f"p2_wall_plan_{ver}_{sel_s_idx}", config=_PLOTLY_CFG)
+--- ui/components/p2_transfer_wind_tabs.py (15 hits) ---
+    26 | from ui.components.p2_load_helpers import _PLOTLY_CFG, _get_cached_load_transfer_report, _invalidate_load_caches
+    31 | report = _get_cached_load_transfer_report(info, layers)
+    73 | bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
+    82 | st.session_state.plan_dark_bg = dark_bg
+   189 | from utils.perf_cache import cached_plotly_figure, compute_info_sig
+   191 | fig_elev = cached_plotly_figure(
+   212 | st.plotly_chart(
+   241 | from utils.perf_cache import cached_plotly_figure, compute_info_sig
+   243 | fig_plan = cached_plotly_figure(
+   266 | st.plotly_chart(fig_plan, width="stretch", key=f"lt_plan_chart_{ver}_{sel_s_idx}_{plan_mode}", config=_PLOTLY_CFG)
+   315 | st.plotly_chart(fig_src, width="stretch", key=f"lt_src_bar_{ver}", config=_PLOTLY_CFG)
+   425 | st.plotly_chart(fig_th1, width="stretch", key=f"lt_theory_fig1_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+   426 | st.plotly_chart(fig_th2, width="stretch", key=f"lt_theory_fig2_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+   865 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   873 | st.plotly_chart(fig_wind_ctx, width="stretch", key=f"wind_ctx_diagram_{ver}_{wind_dir}", config=_PLOTLY_CFG)
+--- ui/components/p3_compare_2d_3d_tab.py (1 hits) ---
+   282 | st.plotly_chart(fig_show, width="stretch", key=f"p3_cmp_main_chart_{ver}", config=_PLOTLY_CFG)
+--- ui/components/p3_preview_and_helpers.py (8 hits) ---
+   131 | def _get_cached_benchmarks():
+   301 | from utils.perf_cache import cached_plotly_figure
+   305 | fig_pv_plan = cached_plotly_figure(
+   316 | fig_pv_frame = cached_plotly_figure(
+   330 | fig_pv_load = cached_plotly_figure(
+   345 | st.plotly_chart(
+   353 | st.plotly_chart(
+   361 | st.plotly_chart(
+--- ui/components/p3_results_2d_view.py (11 hits) ---
+    39 | _get_cached_benchmarks,
+    56 | bench_checks = _get_cached_benchmarks()
+   312 | _dr_dark = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+   341 | st.plotly_chart(fig_dr, width="stretch", key=f"p3_drift_curve_{ver}_{int(_dr_dark)}", config=_PLOTLY_CFG)
+   370 | from utils.perf_cache import cached_plotly_figure
+   405 | fig = cached_plotly_figure(
+   411 | fig = cached_plotly_figure(
+   417 | st.plotly_chart(fig, width="stretch", key=f"p3_frame_diag_{ver}", config=_PLOTLY_CFG)
+   424 | fig_benv = cached_plotly_figure(
+   430 | st.plotly_chart(
+   519 | st.plotly_chart(
+--- ui/components/p3_seismic_panel.py (2 hits) ---
+    26 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+    93 | st.plotly_chart(fig_m, width="stretch", key=f"p3_modal_fig_{mode}_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
+--- ui/components/p3_space_frame_tab.py (12 hits) ---
+    80 | value=bool(st.session_state.get("plan_dark_bg", True)),
+    95 | from utils.perf_cache import cached_plotly_figure, compute_info_sig
+   132 | fig_sf_geom = cached_plotly_figure(
+   137 | fig_sf_load = cached_plotly_figure(
+   145 | st.plotly_chart(
+   152 | st.plotly_chart(
+   159 | fig_sf_pv = cached_plotly_figure(
+   170 | st.plotly_chart(
+   431 | _dr3_dark = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+   457 | st.plotly_chart(fig3d, width="stretch", key=f"p3_3d_drift_fig_{ver}_{int(_dr3_dark)}", config=_PLOTLY_CFG)
+   511 | fig_diag_3d, top_rows = cached_plotly_figure(
+   525 | st.plotly_chart(fig_diag_3d, width="stretch", key=f"p3_3d_diag_chart_{ver}", config=_PLOTLY_CFG)
+--- ui/components/p4_column_tab.py (5 hits) ---
+   307 | st.plotly_chart(
+   312 | dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+   320 | st.plotly_chart(
+   351 | st.plotly_chart(
+   354 | dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+--- ui/components/p4_found_stair_aux_tab.py (16 hits) ---
+    65 | from utils.perf_cache import cached_column_base_loads, cached_load_transfer_report
+    67 | lt_report = cached_load_transfer_report(info, finishing_layers=layers)
+    68 | base_loads = cached_column_base_loads(info, finishing_layers=layers)
+   241 | dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+   245 | st.plotly_chart(fig_fp, width="stretch", key=f"p4_fnd_plan_2d_{ver}", config=_PLOTLY_CFG)
+   247 | st.plotly_chart(fig_fs, width="stretch", key=f"p4_fnd_sec_2d_{ver}", config=_PLOTLY_CFG)
+   310 | from utils.perf_cache import cached_plotly_figure
+   312 | _dk_dark = bool(st.session_state.get("plan_dark_bg", False))
+   313 | fig_dk_el = cached_plotly_figure(
+   319 | st.plotly_chart(fig_dk_el, width="stretch", key=f"p4_fnd_dk_draw_{ver}_{sel_dk_i}", config=_PLOTLY_CFG)
+   453 | dark_bg_st = bool(st.session_state.get("plan_dark_bg", True))
+   456 | st.plotly_chart(
+   463 | st.plotly_chart(
+   591 | dark_bg_bm = bool(st.session_state.get("plan_dark_bg", True))
+   594 | st.plotly_chart(
+   601 | st.plotly_chart(
+--- ui/components/p4_slab_beam_tabs.py (15 hits) ---
+   228 | from utils.perf_cache import cached_plotly_figure, compute_info_sig
+   230 | _slab_dark = bool(st.session_state.get("plan_dark_bg", True))
+   240 | fig_slab_plan = cached_plotly_figure(
+   255 | st.plotly_chart(
+   263 | st.plotly_chart(
+   275 | st.plotly_chart(
+   568 | dark_bg_now = bool(st.session_state.get("plan_dark_bg", True))
+   581 | from utils.perf_cache import cached_plotly_figure
+   584 | fig_bm_long = cached_plotly_figure(
+   594 | fig_bm_long = cached_plotly_figure(
+   600 | st.plotly_chart(
+   607 | st.plotly_chart(
+   619 | st.plotly_chart(
+   640 | st.plotly_chart(
+   661 | st.plotly_chart(
+--- ui/components/p7_analytics_tab.py (4 hits) ---
+   145 | st.plotly_chart(
+   172 | st.plotly_chart(
+   212 | st.plotly_chart(
+   247 | st.plotly_chart(
+--- ui/pages/p1_project_setup.py (10 hits) ---
+    95 | _get_cached_prelim_report,
+   256 | if "plan_dark_bg" not in st.session_state:
+   259 | st.session_state.plan_dark_bg = not is_light_theme()
+   800 | bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
+   808 | st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+   810 | from utils.perf_cache import cached_plotly_figure, compute_info_sig
+   813 | _grid_dark = bool(st.session_state.plan_dark_bg)
+   823 | fig_grid = cached_plotly_figure(
+   835 | fig_grid = cached_plotly_figure(
+   847 | st.plotly_chart(
+--- ui/pages/p2_loads.py (2 hits) ---
+    77 | _get_cached_load_transfer_report,
+   384 | _get_cached_load_transfer_report(info, layers)
+--- ui/pages/p3_analysis.py (1 hits) ---
+    26 | _get_cached_benchmarks,
+--- ui/pages/p5_boq.py (2 hits) ---
+   114 | st.plotly_chart(fig_d, width="stretch", key=f"p5_chart_rebar_{ver}", config=_PLOTLY_CFG)
+   128 | st.plotly_chart(fig_c, width="stretch", key=f"p5_chart_conc_{ver}", config=_PLOTLY_CFG)
+--- ui/pages/p6_export.py (17 hits) ---
+   293 | cached_bundle = (
+   299 | if cached_bundle is None:
+   375 | cached_bundle = {
+   391 | st.session_state._p6_export_cache_bundle = cached_bundle
+   393 | excel_bytes = cached_bundle["excel_bytes"]
+   394 | word_bytes = cached_bundle["word_bytes"]
+   395 | pdf_bytes = cached_bundle["pdf_bytes"]
+   396 | qa_pdf_bytes = cached_bundle["qa_pdf_bytes"]
+   397 | dxf_full_bytes = cached_bundle["dxf_full_bytes"]
+   398 | dxf_full_manifest = cached_bundle["dxf_full_manifest"]
+   399 | dxf_bytes = cached_bundle["dxf_bytes"]
+   400 | dm_dxf_bytes = cached_bundle["dm_dxf_bytes"]
+   401 | cut_dxf_bytes = cached_bundle["cut_dxf_bytes"]
+   402 | bbs_excel_bytes = cached_bundle["bbs_excel_bytes"]
+   403 | zip_bytes = cached_bundle["zip_bytes"]
+   404 | n_bbs_items = cached_bundle["n_bbs_items"]
+   405 | word_warnings = cached_bundle.get("word_warnings") or []
+--- ui/pages/p7_site_management.py (12 hits) ---
+   552 | _cached_exp = st.session_state.get("_p7_export_cache_bundle")
+   553 | if st.session_state.get("_p7_export_cache_sig") != _exp_sig or not isinstance(_cached_exp, dict):
+   567 | _cached_exp = {
+   578 | st.session_state["_p7_export_cache_bundle"] = _cached_exp
+   582 | data=_cached_exp["contract_doc"],
+   594 | data=_cached_exp["quote"],
+   604 | data=_cached_exp["diary"],
+   613 | data=_cached_exp["ct"],
+   623 | data=_cached_exp["acc"],
+   633 | data=_cached_exp["ana"],
+   642 | data=_cached_exp["xlsx"],
+   653 | data=_cached_exp["zip"],
+--- ui/ui_theme_css.py (4 hits) ---
+   238 | Tự động đồng bộ nền mặc định của toàn bộ bản vẽ 2D/3D (`plan_dark_bg`) mỗi khi chuyển giữa
+   246 | if force or prev_mode != cur_mode or "plan_dark_bg" not in st.session_state:
+   247 | st.session_state["plan_dark_bg"] = want_dark
+   251 | if ks.startswith(_DRAWING_BG_WIDGET_PREFIXES) or ks.startswith(("_fig_cache", "_perf_fig_cache")):
+--- utils/layered_plan_2d.py (2 hits) ---
+    54 | plot_substructure_cad_tcvn,
+    59 | def plot_layered_story_plan(
+--- utils/layered_plan_primitives.py (2 hits) ---
+   630 | if "plan_dark_bg" in _st.session_state:
+   631 | return bool(_st.session_state["plan_dark_bg"])
+--- utils/layered_plan_substructure.py (1 hits) ---
+    50 | def plot_substructure_cad_tcvn(
+--- utils/overview_cad_2d.py (5 hits) ---
+    63 | from utils.layered_plan_substructure import _add_elev_triangle_marker, plot_substructure_cad_tcvn
+    66 | def plot_overview_plan_cad_2d(
+    85 | # 1. Mặt bằng Phần ngầm (tái sử dụng plot_substructure_cad_tcvn đã đồng bộ SSOT)
+    98 | return _apply_print_theme_if_light(plot_substructure_cad_tcvn(
+   428 | def plot_overview_elevation_cad_2d(
+--- utils/perf_cache.py (39 hits) ---
+    49 | def _cached_load_transfer_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
+    55 | def cached_load_transfer_report(info: Any, finishing_layers: Any = None) -> Any:
+    57 | return _cached_load_transfer_impl(sig, info, finishing_layers)
+    61 | def _cached_column_base_loads_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
+    67 | def cached_column_base_loads(info: Any, finishing_layers: Any = None) -> Any:
+    69 | return _cached_column_base_loads_impl(sig, info, finishing_layers)
+    76 | def _cached_layered_plan_impl(cache_sig: str, _builder: Callable[[], Any]) -> Any:
+    80 | def cached_layered_plan_figure(cache_sig: str, builder: Callable[[], Any]) -> Any:
+    81 | return _cached_layered_plan_impl(str(cache_sig), builder)
+    88 | def _cached_building_3d_html_impl(
+   131 | def cached_building_3d_html(
+   152 | return _cached_building_3d_html_impl(
+   169 | def _cached_bbs_items_impl(
+   182 | def cached_bbs_items(
+   196 | return _cached_bbs_items_impl(sig, info, results, int(tie_beam_b_mm), int(tie_beam_h_mm), int(tie_beam_d_mm))
+   200 | def _cached_rebar_cutting_impl(
+   219 | def cached_rebar_cutting(
+   247 | return _cached_rebar_cutting_impl(
+   261 | def _cached_png_by_sig(kind: str, cache_sig: str, _render_fn: Callable[[], Optional[bytes]]) -> Optional[bytes]:
+   265 | def cached_structural_plan_png(info: Any, render_impl: Callable[[Any], bytes]) -> bytes:
+   267 | out = _cached_png_by_sig("structural_plan", sig, lambda: render_impl(info))
+   271 | def cached_frame_moment_envelope_png(bundle: Any, render_impl: Callable[[Any], Optional[bytes]]) -> Optional[bytes]:
+   294 | return _cached_png_by_sig("frame_moment_env", sig, lambda: render_impl(bundle))
+   297 | def cached_beam_elevation_png(
+   305 | return _cached_png_by_sig("beam_elevation", sig, lambda: render_impl(info, beam_results))
+   308 | def cached_column_nm_png(
+   322 | return _cached_png_by_sig("column_nm", sig, lambda: render_impl(info, col_rec))
+   330 | def _cached_plotly_figure_impl(kind: str, cache_sig: str, _builder: Callable[[], Any]) -> Any:
+   334 | def cached_plotly_figure(kind: str, payload: Any, builder: Callable[[], Any]) -> Any:
+   337 | return _cached_plotly_figure_impl(str(kind), str(sig), builder)
+   340 | def clear_all_perf_caches() -> None:
+   343 | _cached_load_transfer_impl,
+   344 | _cached_column_base_loads_impl,
+   345 | _cached_layered_plan_impl,
+   346 | _cached_building_3d_html_impl,
+   347 | _cached_bbs_items_impl,
+   348 | _cached_rebar_cutting_impl,
+   349 | _cached_png_by_sig,
+   350 | _cached_plotly_figure_impl,
