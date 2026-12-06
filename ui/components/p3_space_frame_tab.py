@@ -426,16 +426,35 @@ def render_space_frame_3d_tab(
                     annotation_text=f"H/500 = {res3d.drift_limit_mm:.1f} mm",
                     annotation_position="top left",
                 )
+                from ui.ui_theme_css import is_light_theme
+
+                _dr3_dark = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+                _dr3_bg = "#0f172a" if _dr3_dark else "#ffffff"
+                _dr3_fg = "#e2e8f0" if _dr3_dark else "#0f172a"
+                _dr3_grid = "rgba(148,163,184,0.18)" if _dr3_dark else "rgba(15,23,42,0.12)"
                 fig3d.update_layout(
-                    title="Đường cong Chuyển vị ngang 3D theo chiều cao (SLS-WIND 3D)",
-                    xaxis_title="Chuyển vị ngang 3D (mm)",
-                    yaxis_title="Cao độ tầng z (m)",
-                    xaxis=dict(range=[0.0, x_max]),
+                    title=dict(text="Đường cong Chuyển vị ngang 3D theo chiều cao (SLS-WIND 3D)", font=dict(color=_dr3_fg, size=13)),
+                    paper_bgcolor=_dr3_bg,
+                    plot_bgcolor=_dr3_bg,
+                    font=dict(color=_dr3_fg),
+                    xaxis=dict(
+                        title="Chuyển vị ngang 3D (mm)",
+                        range=[0.0, x_max],
+                        gridcolor=_dr3_grid,
+                        tickfont=dict(color=_dr3_fg),
+                        title_font=dict(color=_dr3_fg),
+                    ),
+                    yaxis=dict(
+                        title="Cao độ tầng z (m)",
+                        gridcolor=_dr3_grid,
+                        tickfont=dict(color=_dr3_fg),
+                        title_font=dict(color=_dr3_fg),
+                    ),
                     height=320,
                     margin=dict(l=50, r=25, t=45, b=40),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0, font=dict(color=_dr3_fg)),
                 )
-                st.plotly_chart(fig3d, width="stretch", key=f"p3_3d_drift_fig_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig3d, width="stretch", key=f"p3_3d_drift_fig_{ver}_{int(_dr3_dark)}", config=_PLOTLY_CFG)
 
     # ==========================================================================
     # KHỐI 2: 5 SUB-TAB KẾT QUẢ 3D (BIỂU ĐỒ M-Q-N-T 3D + CÁC BẢNG BAO)

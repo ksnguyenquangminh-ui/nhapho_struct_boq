@@ -84,6 +84,16 @@ def plot_basement_lateral_pressure_diagram(info: ProjectInfo, bm_sum: Dict[str, 
             )
         )
 
+    from ui.ui_theme_css import is_light_theme
+
+    dark_bg = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+    bg_c = "#0f172a" if dark_bg else "#ffffff"
+    fg_c = "#E2E8F0" if dark_bg else "#0F172A"
+    grid_c = "rgba(148,163,184,0.18)" if dark_bg else "rgba(15,23,42,0.12)"
+    zero_c = "rgba(148,163,184,0.50)" if dark_bg else "rgba(15,23,42,0.35)"
+    tot_txt_c = "#FCA5A5" if dark_bg else "#B91C1C"
+    mnn_c = "#38BDF8" if dark_bg else "#0284C7"
+
     # Tổng áp lực ngang e(z) + p_w(z)
     fig.add_trace(
         go.Scatter(
@@ -94,7 +104,7 @@ def plot_basement_lateral_pressure_diagram(info: ProjectInfo, bm_sum: Dict[str, 
             marker=dict(size=7, color="#EF4444"),
             text=[f"{v:.1f} kPa" for v in tot_vals],
             textposition="middle right",
-            textfont=dict(size=11, color="#FCA5A5"),
+            textfont=dict(size=11, color=tot_txt_c),
             name="Tổng áp lực ngang [kPa]",
             hovertemplate="Độ sâu z=%{y:.2f} m<br>Tổng=%{x:.1f} kPa<extra></extra>",
         )
@@ -106,35 +116,39 @@ def plot_basement_lateral_pressure_diagram(info: ProjectInfo, bm_sum: Dict[str, 
         fig.add_hline(
             y=-wt_m,
             line_dash="dot",
-            line_color="#38BDF8",
+            line_color=mnn_c,
             annotation_text=f"MNN (-{wt_m:.2f} m)",
             annotation_position="top right",
-            annotation_font_color="#38BDF8",
+            annotation_font_color=mnn_c,
         )
 
     fig.update_layout(
         title=dict(
             text=f"Biểu đồ Áp lực ngang Đất – Nước lên Vách hầm (H_chôn = {h_buried:.2f} m)",
-            font=dict(size=13, color="#E2E8F0"),
+            font=dict(size=13, color=fg_c),
         ),
         xaxis=dict(
             title="Áp lực ngang tiêu chuẩn (kPa)",
             range=[0.0, max_p * 1.28],
-            gridcolor="rgba(148,163,184,0.18)",
-            zerolinecolor="rgba(148,163,184,0.45)",
+            gridcolor=grid_c,
+            zerolinecolor=zero_c,
+            tickfont=dict(color=fg_c),
+            title_font=dict(color=fg_c),
         ),
         yaxis=dict(
             title="Độ sâu từ mặt đất tự nhiên z (m)",
             range=[-(h_buried + 0.35), 0.25],
-            gridcolor="rgba(148,163,184,0.18)",
-            zerolinecolor="rgba(148,163,184,0.55)",
+            gridcolor=grid_c,
+            zerolinecolor=zero_c,
+            tickfont=dict(color=fg_c),
+            title_font=dict(color=fg_c),
         ),
         height=390,
         margin=dict(l=55, r=30, t=48, b=45),
-        paper_bgcolor="#0f172a",
-        plot_bgcolor="#0f172a",
-        font=dict(color="#E2E8F0"),
-        legend=dict(orientation="h", yanchor="bottom", y=-0.24, x=0.0),
+        paper_bgcolor=bg_c,
+        plot_bgcolor=bg_c,
+        font=dict(color=fg_c),
+        legend=dict(orientation="h", yanchor="bottom", y=-0.24, x=0.0, font=dict(color=fg_c)),
     )
     return fig
 

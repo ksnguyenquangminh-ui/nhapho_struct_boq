@@ -1,0 +1,579 @@
+======================================================================================
+FILE: .streamlit/config.toml | LINES: 1..12 / 12
+======================================================================================
+   1 | [server]
+   2 | maxUploadSize = 50
+   3 | 
+   4 | [browser]
+   5 | gatherUsageStats = false
+   6 | 
+   7 | [theme]
+   8 | base = "dark"
+   9 | 
+  10 | [client]
+  11 | toolbarMode = "minimal"
+  12 | showErrorDetails = false
+
+======================================================================================
+SCAN: dark_bg / plan_dark_bg / plot_bgcolor / plotly_dark
+======================================================================================
+--- ui/components/bbs_cutting_view.py (2 hits) ---
+   316 | dark_bg = bool(st.session_state.get("plan_dark_bg", False))
+   322 | dark_bg=dark_bg,
+--- ui/components/foundation_advanced_view.py (2 hits) ---
+   181 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   209 | plot_settlement_stress_profile_2d(settle, dark_bg=dark_bg),
+--- ui/components/foundation_plan_editor.py (6 hits) ---
+    82 | bg_opts = ["⬛ Nền Đen (AutoCAD)", "⬜ Nền Trắng"]
+    83 | bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
+    89 | key=f"fnd_bg_sel_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù hợp in ấn thuyết minh."
+    91 | st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+   453 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   457 | dark_bg=dark_bg,
+--- ui/components/foundation_plan_plot.py (8 hits) ---
+    23 | dark_bg: bool = False,
+    42 | # Bảng màu chuẩn CAD (Nền trắng / Nền đen)
+    43 | if dark_bg:
+   314 | bgcolor="rgba(15,23,42,0.72)" if dark_bg else "rgba(255,255,255,0.82)",
+   428 | bgcolor="rgba(15,23,42,0.68)" if dark_bg else "rgba(255,255,255,0.78)",
+   552 | plot_bgcolor=bg_col,
+   553 | paper_bgcolor=bg_col,
+   578 | uirevision=f"fnd2d-{ft}-{int(dark_bg)}",
+--- ui/components/model_3d_html.py (42 hits) ---
+    14 | dark_bg: bool = True,
+    48 | bg = "#0B1120" if dark_bg else "#F8FAFC"
+    49 | card_bg = "#111C33" if dark_bg else "#FFFFFF"
+    50 | border = "#1E293B" if dark_bg else "#CBD5E1"
+    51 | fg = "#F1F5F9" if dark_bg else "#0F172A"
+    52 | muted = "#94A3B8" if dark_bg else "#475569"
+    53 | accent = "#38BDF8" if dark_bg else "#0284C7"
+    54 | hl_bg = "rgba(244, 63, 94, 0.16)" if dark_bg else "rgba(225, 29, 72, 0.09)"
+    55 | dark_flag = "true" if dark_bg else "false"
+   220 | const DARK_BG = __DARK_BG__;
+   324 | renderer.setClearColor(DARK_BG ? 0x0B1120 : 0xF8FAFC, 1);
+   330 | scene.add(new THREE.HemisphereLight(0xFFFFFF, DARK_BG ? 0x1E293B : 0x94A3B8, 0.72));
+   357 | col:     { color: DARK_BG ? 0x22D3EE : 0x0284C7, opacity: 1.0, transparent: false },
+   358 | neck:    { color: DARK_BG ? 0xFB7185 : 0xE11D48, opacity: 1.0, transparent: false },
+   359 | beam:    { color: DARK_BG ? 0xFACC15 : 0xD97706, opacity: 1.0, transparent: false },
+   360 | tie:     { color: DARK_BG ? 0xF97316 : 0xEA580C, opacity: 1.0, transparent: false },
+   361 | plinth:  { color: DARK_BG ? 0xA3E635 : 0x65A30D, opacity: 1.0, transparent: false },
+   362 | slab1:   { color: DARK_BG ? 0x14B8A6 : 0x2DD4BF, opacity: 0.48, transparent: true },
+   363 | slab:    { color: DARK_BG ? 0x3B82F6 : 0x60A5FA, opacity: 0.42, transparent: true },
+   365 | stair:   { color: DARK_BG ? 0xC084FC : 0x9333EA, opacity: 1.0, transparent: false },
+   366 | fnd:     { color: DARK_BG ? 0x10B981 : 0x059669, opacity: 1.0, transparent: false },
+   367 | pile:    { color: DARK_BG ? 0x94A3B8 : 0x64748B, opacity: 1.0, transparent: false }
+   418 | color: DARK_BG ? 0xCBD5E1 : 0x1E293B,
+   420 | opacity: DARK_BG ? 0.28 : 0.35
+   517 | const poleMat = new THREE.LineDashedMaterial({ color: DARK_BG ? 0x38BDF8 : 0x0369A1, dashSize: 0.35, gapSize: 0.22 });
+   524 | const tickMat = new THREE.MeshBasicMaterial({ color: DARK_BG ? 0x38BDF8 : 0x0284C7 });
+   539 | const txtCol = lv.is_datum ? (DARK_BG ? '#FACC15' : '#B45309') : (lv.is_neck ? (DARK_BG ? '#FB7185' : '#BE123C') : (DARK_BG ? '#FDE047' : '#0F172A'));
+   540 | const sp = makeTextSprite(lv.label, txtCol, DARK_BG ? 'rgba(11,17,32,0.78)' : 'rgba(255,255,255,0.86)', 0.68);
+   547 | const axBg = DARK_BG ? 'rgba(15,23,42,0.65)' : 'rgba(255,255,255,0.82)';
+   548 | const axCol = DARK_BG ? '#94A3B8' : '#334155';
+   661 | color: DARK_BG ? 0x94A3B8 : 0x64748B,
+  1008 | hud_bg = "rgba(15, 23, 42, 0.93)" if dark_bg else "rgba(255, 255, 255, 0.95)"
+  1009 | hud_ttl = "#FB7185" if dark_bg else "#BE123C"
+  1010 | hint_bg = "rgba(11, 17, 32, 0.72)" if dark_bg else "rgba(255, 255, 255, 0.92)"
+  1011 | hint_fg = "#CBD5E1" if dark_bg else "#1E293B"
+  1012 | st_pass_bg = "rgba(22,163,74,0.22)" if dark_bg else "#DCFCE7"
+  1013 | st_pass_fg = "#4ADE80" if dark_bg else "#166534"
+  1014 | st_warn_bg = "rgba(245,158,11,0.22)" if dark_bg else "#FEF3C7"
+  1015 | st_warn_fg = "#FBBF24" if dark_bg else "#92400E"
+  1016 | st_fail_bg = "rgba(239,68,68,0.25)" if dark_bg else "#FEE2E2"
+  ... (truncated)
+--- ui/components/model_3d_scene.py (18 hits) ---
+    33 | dark_bg: bool = True,
+   827 | _make_mesh_trace(c_buf, "#22D3EE" if dark_bg else "#0284C7", 1.0, "Cột BTCT (Phần thân)", group="col"),
+   828 | _make_mesh_trace(nk_buf, "#FB7185" if dark_bg else "#E11D48", 1.0, f"Cổ móng / Cổ cột (H={neck_h_m:.2f}m)", group="neck"),
+   829 | _make_mesh_trace(b_buf, "#FACC15" if dark_bg else "#D97706", 1.0, "Hệ Dầm phần thân", group="beam"),
+   830 | _make_mesh_trace(tie_buf, "#F97316" if dark_bg else "#EA580C", 1.0, "Hệ Giằng móng / Đà kiềng", group="tie"),
+   831 | _make_mesh_trace(s1_buf, "#14B8A6" if dark_bg else "#5EEAD4", 0.48, f"Bản sàn nền {first_st_name} (±0.00)", group="slab1"),
+   832 | _make_mesh_trace(s_buf, "#3B82F6" if dark_bg else "#93C5FD", 0.42, "Bản sàn BTCT (Tầng 2 → Tầng Mái)", group="slab"),
+   834 | _make_mesh_trace(st_buf, "#C084FC" if dark_bg else "#9333EA", 1.0, "Cầu thang bộ", group="stair"),
+   835 | _make_mesh_trace(f_buf, "#10B981" if dark_bg else "#059669", 1.0, f"Hệ Móng ({ftype})", group="fnd"),
+   836 | _make_mesh_trace(p_buf, "#94A3B8" if dark_bg else "#475569", 1.0, "Thân cọc ép BTCT", group="fnd"),
+   846 | line=dict(color="rgba(226, 232, 240, 0.30)" if dark_bg else "rgba(15, 23, 42, 0.32)", width=1.1),
+   871 | color=["#F43F5E" if el["uid"] == selected_uid else ("rgba(248,250,252,0.72)" if dark_bg else "rgba(15,23,42,0.58)") for el in catalog],
+   881 | bg_c = "#0B1120" if dark_bg else "#FFFFFF"
+   882 | txt_c = "#F8FAFC" if dark_bg else "#0F172A"
+   883 | grid_c = "#1E293B" if dark_bg else "#CBD5E1"
+   884 | lvl_line_c = "#38BDF8" if dark_bg else "#0369A1"
+   885 | lvl_txt_c = "#FDE047" if dark_bg else "#0F172A"
+   927 | paper_bgcolor=bg_c,
+--- ui/components/model_3d_viewer.py (8 hits) ---
+    56 | dark_bg: bool = True,
+    72 | dark_bg=dark_bg,
+    88 | dark_bg: bool = True,
+   100 | dark_bg=dark_bg,
+   129 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   133 | dark_bg=dark_bg,
+   159 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   163 | dark_bg=dark_bg,
+--- ui/components/p1_input_workspace.py (10 hits) ---
+   437 | plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   746 | "⬛ Nền đen chuẩn AutoCAD (bỏ tích để xem nền trắng in ấn)",
+   747 | value=bool(st.session_state.get("plan_dark_bg", True)),
+   749 | help="Chuyển nhanh giữa nền đen Model Space AutoCAD (tương phản cao) và nền trắng phục vụ in hồ sơ.",
+   751 | fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d, only_drawn=True)
+   778 | "⬛ Nền đen chuẩn AutoCAD (bỏ tích để xem nền trắng in ấn)",
+   779 | value=bool(st.session_state.get("plan_dark_bg", True)),
+   781 | help="Chuyển nhanh giữa nền đen Model Space AutoCAD và nền trắng in ấn cho Mặt đứng 2D.",
+   783 | fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el, only_drawn=True)
+  1179 | dark_bg=plan_dark_bg,
+--- ui/components/p2_basement_tab.py (2 hits) ---
+   134 | paper_bgcolor="#0f172a",
+   135 | plot_bgcolor="#0f172a",
+--- ui/components/p2_ground_loads.py (16 hits) ---
+   627 | dark_bg: bool = True,
+   636 | bg = "#0B1120" if dark_bg else "#FFFFFF"
+   637 | fg = "#F1F5F9" if dark_bg else "#0F172A"
+   638 | grid_c = "rgba(148,163,184,0.28)" if dark_bg else "rgba(71,85,105,0.28)"
+   639 | beam_c = "#475569" if dark_bg else "#94A3B8"
+   699 | fill_c = "rgba(239, 68, 68, 0.88)" if dark_bg else "rgba(185, 28, 28, 0.88)"
+   700 | line_c, lw = ("#FCA5A5" if dark_bg else "#7F1D1D"), 1.4
+   702 | fill_c = "rgba(14, 165, 233, 0.86)" if dark_bg else "rgba(2, 132, 199, 0.86)"
+   703 | line_c, lw = ("#BAE6FD" if dark_bg else "#075985"), 1.2
+   725 | font=dict(size=10, color="#FFFFFF" if dark_bg else "#0F172A"),
+   726 | bgcolor="rgba(15,23,42,0.75)" if dark_bg else "rgba(255,255,255,0.85)",
+   743 | marker=dict(symbol="square", size=9, color="#22D3EE" if dark_bg else "#0284C7", line=dict(color=fg, width=1)),
+   753 | paper_bgcolor=bg,
+   754 | plot_bgcolor=bg,
+   880 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   881 | fig_gw = _plot_ground_walls_plan_2d(info, segs, w_cfgs, st.session_state[hl_key], dark_bg=dark_bg, height=500)
+--- ui/components/p2_load_guides_and_wind_viz.py (5 hits) ---
+   164 | dark_bg: bool = True,
+   184 | if dark_bg:
+   737 | paper_bgcolor=bg_c,
+   738 | plot_bgcolor=plot_bg,
+   742 | uirevision=f"wind-ctx-{dir_u}-{side_exp}-{h_left}-{h_right}-{int(dark_bg)}",
+--- ui/components/p2_pro_widgets.py (10 hits) ---
+    79 | dark_bg: bool = True,
+    90 | bg = "#0B1120" if dark_bg else "#FFFFFF"
+    91 | fg = "#F1F5F9" if dark_bg else "#0F172A"
+    92 | grid_c = "rgba(148,163,184,0.28)" if dark_bg else "rgba(71,85,105,0.28)"
+   212 | bgcolor="rgba(15,23,42,0.55)" if dark_bg else "rgba(255,255,255,0.75)",
+   218 | paper_bgcolor=bg,
+   219 | plot_bgcolor=bg,
+   498 | def overlay_partition_walls_on_plan(fig: go.Figure, info: ProjectInfo, story_index: int, dark_bg: bool = True) -> None:
+   527 | font=dict(size=9.5, color="#FDE047" if dark_bg else "#9A3412"),
+   528 | bgcolor="rgba(120,53,15,0.72)" if dark_bg else "rgba(254,243,199,0.92)",
+--- ui/components/p2_seismic_tab.py (15 hits) ---
+    86 | def _plot_seismic_spectrum(eq_x: Any, dark_bg: bool = True) -> go.Figure:
+    88 | bg = "#0f172a" if dark_bg else "#ffffff"
+    89 | fg = "#e2e8f0" if dark_bg else "#0f172a"
+    90 | grid_c = "rgba(148,163,184,0.18)" if dark_bg else "rgba(15,23,42,0.12)"
+   100 | fillcolor="rgba(245, 158, 11, 0.13)" if dark_bg else "rgba(245, 158, 11, 0.16)",
+   106 | annotation_font=dict(size=9.5, color="#FBBF24" if dark_bg else "#B45309"),
+   138 | paper_bgcolor=bg, plot_bgcolor=bg, font=dict(color=fg),
+   146 | def _plot_seismic_story_forces(eq_x: Any, eq_y: Any, dark_bg: bool = True) -> go.Figure:
+   147 | bg = "#0f172a" if dark_bg else "#ffffff"
+   148 | fg = "#e2e8f0" if dark_bg else "#0f172a"
+   149 | grid_c = "rgba(148,163,184,0.18)" if dark_bg else "rgba(15,23,42,0.12)"
+   188 | paper_bgcolor=bg, plot_bgcolor=bg, font=dict(color=fg),
+   247 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   448 | st.plotly_chart(_plot_seismic_spectrum(eq_x, dark_bg=dark_bg), width="stretch", key=f"p2_eq_spec_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
+   450 | st.plotly_chart(_plot_seismic_story_forces(eq_x, eq_y, dark_bg=dark_bg), width="stretch", key=f"p2_eq_forces_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
+--- ui/components/p2_slab_wall_tabs.py (7 hits) ---
+   389 | dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+   752 | bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
+   753 | bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
+   754 | chosen_bg = st.radio("🎨 Nền bản vẽ:", bg_opts, index=bg_idx, horizontal=True, key=f"p2_w_bg_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù
+   755 | st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+   770 | dark_bg=bool(st.session_state.plan_dark_bg),
+   775 | overlay_partition_walls_on_plan(fig_w, info, sel_s_idx, dark_bg=bool(st.session_state.plan_dark_bg))
+--- ui/components/p2_transfer_wind_tabs.py (16 hits) ---
+    72 | bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
+    73 | bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
+    79 | key=f"lt_bg_{ver}", help="Chuyển nền sơ đồ 2D giữa nền đen AutoCAD và nền trắng in ấn."
+    81 | dark_bg = chosen_bg.startswith("⬛")
+    82 | st.session_state.plan_dark_bg = dark_bg
+   198 | "dark": dark_bg,
+   207 | dark_bg=dark_bg,
+   250 | "dark": dark_bg,
+   260 | dark_bg=dark_bg,
+   311 | dark_bg=dark_bg,
+   312 | uirevision=f"lt-src-{state_choice}-{int(dark_bg)}",
+   424 | fig_th1, fig_th2 = plot_load_transfer_theory_diagrams(dark_bg=dark_bg)
+   425 | st.plotly_chart(fig_th1, width="stretch", key=f"lt_theory_fig1_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+   426 | st.plotly_chart(fig_th2, width="stretch", key=f"lt_theory_fig2_{ver}_{int(dark_bg)}", config={"displayModeBar": False})
+   865 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   870 | dark_bg=dark_bg,
+--- ui/components/p3_preview_and_helpers.py (1 hits) ---
+   337 | dark_bg=False,
+--- ui/components/p3_seismic_panel.py (6 hits) ---
+    26 | dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+    27 | bg = "#0f172a" if dark_bg else "#ffffff"
+    28 | fg = "#e2e8f0" if dark_bg else "#0f172a"
+    29 | grid_c = "rgba(148,163,184,0.18)" if dark_bg else "rgba(15,23,42,0.12)"
+    88 | paper_bgcolor=bg, plot_bgcolor=bg, font=dict(color=fg),
+    93 | st.plotly_chart(fig_m, width="stretch", key=f"p3_modal_fig_{mode}_{ver}_{int(dark_bg)}", config=_PLOTLY_CFG)
+--- ui/components/p3_space_frame_tab.py (10 hits) ---
+    78 | dark_bg_3d = st.checkbox(
+    79 | "⬛ Nền đen CAD 3D",
+    80 | value=bool(st.session_state.get("plan_dark_bg", True)),
+    81 | key=f"p3_3d_dark_bg_{ver}", help="Chuyển nền biểu đồ khung không gian 3D giữa nền tối phong cách AutoCAD và nền sáng phục vụ in ấn."
+   113 | "dark": bool(dark_bg_3d),
+   135 | lambda: plot_space_frame_geometry_3d(info, sf_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=460),
+   140 | lambda: plot_space_frame_load_3d(info, sf_model, load_case=sel_lc, dark_bg=dark_bg_3d, height=460),
+   161 | {"info": _sf_info_sig, "rigid": bool(rigid_diaphragm), "dark": bool(dark_bg_3d)},
+   165 | dark_bg=dark_bg_3d,
+   501 | dark_bg=dark_bg_3d,
+--- ui/components/p4_column_tab.py (2 hits) ---
+   312 | dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+   354 | dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+--- ui/components/p4_found_stair_aux_tab.py (9 hits) ---
+   241 | dark_bg=bool(st.session_state.get("plan_dark_bg", False)),
+   312 | _dk_dark = bool(st.session_state.get("plan_dark_bg", False))
+   316 | lambda: plot_beam_longitudinal_2d(sel_dk, dark_bg=_dk_dark),
+   453 | dark_bg_st = bool(st.session_state.get("plan_dark_bg", True))
+   457 | plot_stair_rebar_plan_2d(info, r, dark_bg=dark_bg_st),
+   464 | plot_stair_section_2d(info, r, dark_bg=dark_bg_st),
+   591 | dark_bg_bm = bool(st.session_state.get("plan_dark_bg", True))
+   595 | plot_basement_rebar_plan_2d(info, bm_cur, dark_bg=dark_bg_bm),
+   602 | plot_basement_section_2d(info, bm_cur, dark_bg=dark_bg_bm),
+--- ui/components/p4_slab_beam_tabs.py (10 hits) ---
+   230 | _slab_dark = bool(st.session_state.get("plan_dark_bg", True))
+   248 | dark_bg=_slab_dark,
+   269 | dark_bg=_slab_dark,
+   281 | dark_bg=_slab_dark,
+   568 | dark_bg_now = bool(st.session_state.get("plan_dark_bg", True))
+   586 | {"spans": line_spans, "title": sel_b.get("beam_line_title", ""), "dark": dark_bg_now},
+   590 | dark_bg=dark_bg_now,
+   596 | {"b": sel_b, "dark": dark_bg_now},
+   597 | lambda: plot_beam_longitudinal_2d(sel_b, dark_bg=dark_bg_now),
+   608 | plot_beam_longitudinal_2d(sel_b, dark_bg=dark_bg_now),
+--- ui/components/p7_analytics_tab.py (2 hits) ---
+    33 | paper_bgcolor="rgba(0,0,0,0)",
+    34 | plot_bgcolor=plot_bg,
+--- ui/components/rebar_drawings_beam_col.py (21 hits) ---
+    25 | dark_bg: bool = False,
+    33 | p = _palette(dark_bg)
+   252 | paper_bgcolor=p["bg"],
+   253 | plot_bgcolor=p["bg"],
+   265 | dark_bg: bool = False,
+   276 | dark_bg=dark_bg,
+   284 | dark_bg: bool = False,
+   291 | return plot_beam_longitudinal_2d(line_spans[0], dark_bg=dark_bg, bbs_items=bbs_items)
+   298 | dark_bg=dark_bg,
+   303 | def plot_beam_cross_section_2d(cut_spec: BeamCutSectionSpec, dark_bg: bool = False) -> go.Figure:
+   305 | p = _palette(dark_bg)
+   341 | paper_bgcolor=p["bg"],
+   342 | plot_bgcolor=p["bg"],
+   352 | def plot_column_section_2d(col_rec_or_spec: Any, dark_bg: bool = False) -> go.Figure:
+   355 | p = _palette(dark_bg)
+   386 | paper_bgcolor=p["bg"],
+   387 | plot_bgcolor=p["bg"],
+   401 | dark_bg: bool = False,
+   404 | p = _palette(dark_bg)
+   525 | paper_bgcolor=p["bg"],
+   526 | plot_bgcolor=p["bg"],
+--- ui/components/rebar_drawings_common.py (2 hits) ---
+    12 | def _palette(dark_bg: bool) -> Dict[str, str]:
+    13 | if dark_bg:
+--- ui/components/rebar_drawings_slab_plan.py (8 hits) ---
+    15 | dark_bg: bool = False,
+    27 | p = _palette(dark_bg)
+   111 | beam_line_col = "rgba(148,163,184,0.68)" if dark_bg else "rgba(51,65,85,0.62)"
+   123 | fillcolor="rgba(148,163,184,0.08)" if dark_bg else "rgba(100,116,139,0.10)",
+   138 | fillcolor="rgba(148,163,184,0.08)" if dark_bg else "rgba(100,116,139,0.10)",
+   747 | cut_col = "#facc15" if dark_bg else "#b45309"
+   861 | paper_bgcolor=p["bg"],
+   862 | plot_bgcolor=p["bg"],
+--- ui/components/rebar_drawings_slab_section.py (10 hits) ---
+    20 | dark_bg: bool = False,
+    28 | p = _palette(dark_bg)
+    88 | conc_fill = "rgba(148,163,184,0.18)" if dark_bg else "rgba(203,213,225,0.55)"
+   203 | beam_fill = "rgba(100,116,139,0.28)" if dark_bg else "rgba(148,163,184,0.45)"
+   695 | paper_bgcolor=p["bg"],
+   696 | plot_bgcolor=p["bg"],
+   728 | dark_bg: bool = False,
+   782 | dark_bg=dark_bg,
+   791 | dark_bg: bool = False,
+   862 | dark_bg=dark_bg,
+--- ui/components/rebar_drawings_stair.py (12 hits) ---
+    12 | def plot_stair_rebar_plan_2d(info: ProjectInfo, stair_rec: Dict[str, Any], dark_bg: bool = False) -> go.Figure:
+    20 | p = _palette(dark_bg)
+    54 | fillcolor="rgba(34,197,94,0.22)" if dark_bg else "rgba(22,163,74,0.16)",
+   218 | paper_bgcolor=p["bg"],
+   219 | plot_bgcolor=p["bg"],
+   229 | def plot_stair_plan_schematic_2d(info: ProjectInfo, stair_rec: Dict[str, Any], dark_bg: bool = False) -> go.Figure:
+   231 | return plot_stair_rebar_plan_2d(info, stair_rec, dark_bg=dark_bg)
+   234 | def plot_stair_section_2d(info: ProjectInfo, stair_rec: Dict[str, Any], dark_bg: bool = False) -> go.Figure:
+   243 | p = _palette(dark_bg)
+   374 | line=dict(color="#38BDF8" if dark_bg else "#0284C7", width=2.8),
+   517 | paper_bgcolor=p["bg"],
+   518 | plot_bgcolor=p["bg"],
+--- ui/components/rebar_drawings_sub.py (23 hits) ---
+    15 | dark_bg: bool = False,
+    18 | p = _palette(dark_bg)
+   134 | paper_bgcolor=p["bg"],
+   135 | plot_bgcolor=p["bg"],
+   418 | paper_bgcolor=p["bg"],
+   419 | plot_bgcolor=p["bg"],
+   432 | dark_bg: bool = False,
+   440 | p = _palette(dark_bg)
+   461 | wall_fill = "rgba(168,85,247,0.34)" if dark_bg else "rgba(126,34,206,0.22)"
+   462 | wall_line = "#C084FC" if dark_bg else "#7E22CE"
+   531 | paper_bgcolor=p["bg"],
+   532 | plot_bgcolor=p["bg"],
+   545 | dark_bg: bool = False,
+   553 | p = _palette(dark_bg)
+   587 | gnd_c = "#F59E0B" if dark_bg else "#B45309"
+   588 | mnn_c = "#38BDF8" if dark_bg else "#0284C7"
+   649 | fig.add_trace(go.Scatter(x=sb_x, y=sb_y, mode="lines", line=dict(color="#38BDF8" if dark_bg else "#0369A1", width=2.6), name=f"④ Thép bản đáy 2 lớp ({slab_lbl})", hoverinfo="s
+   694 | paper_bgcolor=p["bg"],
+   695 | plot_bgcolor=p["bg"],
+   709 | dark_bg: bool = False,
+   714 | p = _palette(dark_bg)
+   759 | paper_bgcolor=p["bg"],
+   760 | plot_bgcolor=p["bg"],
+--- ui/pages/p1_project_setup.py (9 hits) ---
+   256 | if "plan_dark_bg" not in st.session_state:
+   257 | st.session_state.plan_dark_bg = True
+   797 | bg_opts = ["⬛ Nền Đen (AutoCAD)", "⬜ Nền Trắng"]
+   798 | bg_idx = 0 if st.session_state.get("plan_dark_bg", True) else 1
+   804 | key=f"plan_bg_t3_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù hợp in ấn thuyết minh."
+   806 | st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
+   811 | _grid_dark = bool(st.session_state.plan_dark_bg)
+   828 | dark_bg=_grid_dark,
+   839 | dark_bg=_grid_dark,
+--- utils/layered_plan_primitives.py (4 hits) ---
+     1 | """Primitives, bảng màu CAD nền tối và hàm vẽ lưới trục/cầu thang cho bản vẽ 2D tách lớp (Bước 1)."""
+    15 | # Bảng màu CAD nền tối (tương thích chủ đề Nguyễn Gia Dark)
+   419 | paper_bgcolor=CAD_BG,
+   420 | plot_bgcolor=CAD_BG,
+--- utils/overview_cad_2d.py (11 hits) ---
+    70 | dark_bg: bool = True,
+   113 | ), dark_bg=dark_bg)
+   208 | return _apply_print_theme_if_light(_apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height), dark_bg=dark_bg)
+   424 | dark_bg=dark_bg,
+   433 | dark_bg: bool = True,
+   705 | dark_bg=dark_bg,
+   709 | def _apply_print_theme_if_light(fig: go.Figure, dark_bg: bool) -> go.Figure:
+   710 | """Chuyển bản vẽ CAD 2D sang nền trắng in ấn khi người dùng tắt chế độ nền đen AutoCAD."""
+   711 | if dark_bg:
+   714 | paper_bgcolor="#FFFFFF",
+   715 | plot_bgcolor="#FFFFFF",
+--- utils/perf_cache.py (6 hits) ---
+    92 | dark_bg: bool,
+   114 | dark_bg=dark_bg,
+   124 | dark_bg=dark_bg,
+   135 | dark_bg: bool = True,
+   144 | "dark_bg": bool(dark_bg),
+   156 | bool(dark_bg),
+--- utils/plotting_3d_frame.py (33 hits) ---
+    14 | def _scene_layout(dark_bg: bool, title: str, height: int = 500) -> Dict[str, Any]:
+    15 | bg = "#0B1120" if dark_bg else "#FFFFFF"
+    16 | grid_c = "rgba(148,163,184,0.22)" if dark_bg else "rgba(100,116,139,0.22)"
+    17 | txt_c = "#F1F5F9" if dark_bg else "#0F172A"
+    20 | paper_bgcolor=bg,
+    21 | plot_bgcolor=bg,
+   163 | dark_bg: bool = True,
+   179 | "col": ("Cột khung BTCT", "#38BDF8" if dark_bg else "#0284C7", 4.2),
+   180 | "neck": (_nk_leg_3d, "#C084FC" if dark_bg else "#7E22CE", 4.6),
+   181 | "beam_x": ("Dầm chính phương X (DC)", "#F59E0B" if dark_bg else "#D97706", 3.4),
+   182 | "beam_y": ("Dầm dọc phương Y (DD)", "#10B981" if dark_bg else "#059669", 3.0),
+   183 | "tie": (_dk_leg_3d, "#FB7185" if dark_bg else "#E11D48", 3.2),
+   244 | marker=dict(size=2.8, color="#E2E8F0" if dark_bg else "#334155"),
+   294 | dark_bg,
+   306 | dark_bg: bool = True,
+   341 | line=dict(color="rgba(148,163,184,0.48)" if dark_bg else "rgba(71,85,105,0.42)", width=2.2),
+   394 | color="#22C55E" if dark_bg else "#10B981",
+   405 | line=dict(color="#4ADE80" if dark_bg else "#047857", width=2.2),
+   417 | textfont=dict(size=9.5, color="#86EFAC" if dark_bg else "#065F46"),
+   478 | textfont=dict(size=9, color="#FDE047" if dark_bg else "#B45309"),
+   532 | textfont=dict(size=8.5, color="#FCA5A5" if dark_bg else "#B91C1C"),
+   582 | textfont=dict(size=8.5, color="#67E8F9" if dark_bg else "#0E7490"),
+   617 | dark_bg,
+   731 | dark_bg: bool = True,
+   753 | fig_empty.update_layout(**_scene_layout(dark_bg, "Chưa có dữ liệu chuyển vị 3D", height=height))
+   799 | line=dict(color="rgba(148,163,184,0.35)" if dark_bg else "rgba(100,116,139,0.35)", width=1.6, dash="dash"),
+   808 | line=dict(color="#38BDF8" if dark_bg else "#0284C7", width=3.4),
+   869 | fig.update_layout(**_scene_layout(dark_bg, title_str, height=height))
+   879 | dark_bg: bool = True,
+   887 | return plot_space_frame_deformed_3d(info=info, sf_model=sf_model, combo_code=combo_code, scope_filter=scope_filter, dark_bg=dark_bg, height=height)
+   996 | line=dict(color="rgba(148,163,184,0.55)" if dark_bg else "rgba(71,85,105,0.48)", width=2.4),
+  1112 | textfont=dict(size=9.5, color="#FDE047" if dark_bg else "#9A3412"),
+  1122 | dark_bg,
+--- utils/plotting_common.py (5 hits) ---
+    13 | dark_bg: bool = False,
+    16 | """Áp dụng bảng màu tương phản cao đồng bộ cho cả nền Trắng (giấy kỹ thuật) và nền Đen (CAD)."""
+    17 | if dark_bg:
+    38 | paper_bgcolor=paper_bg,
+    39 | plot_bgcolor=plot_bg,
+--- utils/plotting_frames_diagrams.py (6 hits) ---
+   421 | dark_bg: bool = False,
+   478 | if dark_bg:
+   782 | dark_bg=dark_bg,
+   783 | uirevision=f"frame-load-{frame_ttl}-{load_case}-{int(dark_bg)}",
+   785 | if not dark_bg:
+   786 | fig.update_layout(plot_bgcolor="#FFFFFF")
+--- utils/plotting_lt_plan.py (35 hits) ---
+    20 | dark_bg: bool = False,
+    32 | return plot_master_grid_plan(info, height=height, dark_bg=dark_bg)
+    58 | ink_c = "#E2E8F0" if dark_bg else "#0F172A"
+    59 | beam_line_c = "#FACC15" if dark_bg else "#1E3A8A"
+    60 | beam_txt_c = "#FEF08A" if dark_bg else "#1E3A8A"
+    61 | hatch_c = "rgba(148, 163, 184, 0.30)" if dark_bg else "rgba(100, 116, 139, 0.34)"
+    62 | arrow_c = "#38BDF8" if dark_bg else "#0284C7"
+    63 | dim_c = "#94A3B8" if dark_bg else "#334155"
+    64 | void_c = "#94A3B8" if dark_bg else "#475569"
+    65 | axis_c = "rgba(148, 163, 184, 0.28)" if dark_bg else "#CBD5E1"
+    66 | beam_fill = "rgba(250, 204, 21, 0.12)" if dark_bg else "rgba(30, 58, 138, 0.08)"
+    67 | col_fill = "#74C0FC" if dark_bg else "#0F172A"
+    68 | col_line_c = "#E7F5FF" if dark_bg else "#0F172A"
+    69 | lbl_bg = "rgba(11, 17, 32, 0.88)" if dark_bg else "rgba(255, 255, 255, 0.92)"
+   435 | font=dict(family="Consolas, Segoe UI, sans-serif", size=8.8, color="#E9D5FF" if dark_bg else "#6B21A8"),
+   472 | bordercolor=arrow_c if mode_tag == "1P" else ("rgba(148,163,184,0.35)" if dark_bg else "#CBD5E1"),
+   494 | line=dict(color="#C084FC" if dark_bg else "#7E22CE", width=1.25),
+   748 | dark_bg=dark_bg,
+   749 | uirevision=f"lt-plan-cad-s{st_idx}-{max_x:.2f}x{max_y:.2f}-{load_state}-{int(dark_bg)}-{int(show_load_values)}",
+   757 | if not dark_bg:
+   758 | fig.update_layout(plot_bgcolor="#FFFFFF")
+   766 | axis_c = "#475569" if dark_bg else "#94A3B8"
+   767 | axis_bg = "#2563EB" if dark_bg else "#1D4ED8"
+   768 | col_fill = "#F8FAFC" if dark_bg else "#0F172A"
+   769 | col_line = "#0F172A" if dark_bg else "#FFFFFF"
+   770 | dim_bg = "#1E293B" if dark_bg else "#FFFFFF"
+   771 | dim_txt = "#F8FAFC" if dark_bg else "#0F172A"
+   772 | dim_border = "#64748B" if dark_bg else "#94A3B8"
+   784 | bordercolor="#60A5FA" if dark_bg else "#1E40AF",
+   798 | bordercolor="#60A5FA" if dark_bg else "#1E40AF",
+   821 | if dark_bg
+   854 | bgcolor="rgba(15, 23, 42, 0.86)" if dark_bg else "rgba(255, 255, 255, 0.90)",
+   857 | font=dict(size=8.8, color="#F8FAFC" if dark_bg else "#0F172A"),
+   919 | dark_bg=dark_bg,
+   920 | uirevision=f"lt-plan-s{st_idx}-{max_x:.2f}x{max_y:.2f}-{view_mode}-{load_state}-{int(dark_bg)}",
+--- utils/plotting_lt_views.py (27 hits) ---
+    19 | dark_bg: bool = False,
+    83 | link_colors.append("rgba(148, 163, 184, 0.34)" if dark_bg else "rgba(100, 116, 139, 0.28)")
+    92 | line=dict(color="#1E293B" if dark_bg else "#FFFFFF", width=1.0),
+   114 | dark_bg=dark_bg,
+   115 | uirevision=f"sankey-{load_state}-{int(dark_bg)}",
+   127 | dark_bg: bool = False,
+   134 | - Hỗ trợ đầy đủ ULS (TTGH1) / SLS (TTGH2), nền Đen CAD / Nền Trắng và hover thông số chi tiết.
+   177 | if dark_bg:
+   253 | textfont=dict(color="#E7F5FF" if dark_bg else "#0F172A", size=11, family="Consolas, monospace"),
+   256 | color="#141B24" if dark_bg else "#FFFFFF",
+   257 | line=dict(color="#74C0FC" if dark_bg else "#1D4ED8", width=1.5),
+   294 | line=dict(color="rgba(255,169,77,0.55)" if dark_bg else "rgba(217,119,6,0.55)", width=1.2, dash="longdash"),
+   597 | dark_bg=dark_bg,
+   598 | uirevision=f"lt-elev-{cut_dir}-{axis_label}-{load_state}-{int(dark_bg)}",
+   612 | def plot_load_transfer_theory_diagrams(dark_bg: bool = True) -> Tuple[go.Figure, go.Figure]:
+   618 | bg = "#0B1120" if dark_bg else "#FFFFFF"
+   619 | ink = "#E2E8F0" if dark_bg else "#0F172A"
+   620 | muted = "#94A3B8" if dark_bg else "#475569"
+   621 | beam_c = "#FACC15" if dark_bg else "#1E3A8A"
+   622 | arr_c = "#38BDF8" if dark_bg else "#0284C7"
+   623 | tri_fill = "rgba(56, 189, 248, 0.16)" if dark_bg else "rgba(2, 132, 199, 0.12)"
+   624 | trap_fill = "rgba(52, 211, 153, 0.16)" if dark_bg else "rgba(5, 150, 105, 0.12)"
+   625 | cant_fill = "rgba(251, 146, 60, 0.18)" if dark_bg else "rgba(234, 88, 12, 0.14)"
+   657 | _add_arrow(fig1, 8.4, 2.25, 8.4, 1.22, "#34D399" if dark_bg else "#059669")
+   658 | _add_arrow(fig1, 8.4, 2.55, 8.4, 3.58, "#34D399" if dark_bg else "#059669")
+   675 | paper_bgcolor=bg, plot_bgcolor=bg, height=285,
+   733 | paper_bgcolor=bg, plot_bgcolor=bg, height=320,
+--- utils/plotting_plans_grid.py (18 hits) ---
+   194 | dark_bg: bool = False,
+   205 | if dark_bg:
+   241 | bm_line_c = "#A855F7" if dark_bg else "#7E22CE"
+   242 | bm_fill_c = "rgba(168, 85, 247, 0.14)" if dark_bg else "rgba(147, 51, 234, 0.10)"
+   279 | fillcolor="rgba(168, 85, 247, 0.16)" if dark_bg else "rgba(126, 34, 206, 0.12)",
+   381 | dark_bg=dark_bg,
+   382 | uirevision=f"master-grid-{int(dark_bg)}",
+   393 | dark_bg: bool = False,
+   438 | if dark_bg:
+   491 | bm_line_c = "#C084FC" if dark_bg else "#7E22CE"
+   492 | bm_ground_c = "#F59E0B" if dark_bg else "#B45309"
+   496 | bm_fill = "rgba(168, 85, 247, 0.14)" if dark_bg else "rgba(147, 51, 234, 0.09)"
+   497 | bm_wall_fill = "rgba(192, 132, 252, 0.34)" if dark_bg else "rgba(126, 34, 206, 0.22)"
+   709 | dark_bg=dark_bg,
+   710 | uirevision=f"master-grid-elev-{dir_code}-{int(dark_bg)}",
+   722 | dark_bg: bool = True,
+   742 | if dark_bg:
+   885 | apply_high_contrast_theme(fig, title_str, height=height, dark_bg=dark_bg, uirevision=f"ground-dk-{int(dark_bg)}")
+--- utils/plotting_plans_story.py (19 hits) ---
+   286 | dark_bg: bool = False,
+   301 | - Mặc định nền Đen AutoCAD Model Space (#0A0D12), có chế độ nền Trắng (#FFFFFF).
+   306 | return plot_master_grid_plan(info, height=height, dark_bg=dark_bg)
+   336 | if dark_bg:
+   564 | font=dict(family="Consolas, Arial, sans-serif", size=8.6, color="#FDE047" if dark_bg else "#92400E"),
+   587 | line=dict(color="rgba(34, 211, 238, 0.38)" if dark_bg else "rgba(14, 165, 233, 0.35)", width=14),
+   594 | fillcolor="rgba(34, 211, 238, 0.30)" if dark_bg else "rgba(56, 189, 248, 0.36)",
+   595 | line=dict(color="#67E8F9" if dark_bg else "#0284C7", width=3.5),
+   743 | fillcolor="rgba(239, 68, 68, 0.88)" if dark_bg else "rgba(185, 28, 28, 0.88)",
+   744 | line=dict(color="#FCA5A5" if dark_bg else "#7F1D1D", width=1.4),
+   752 | fillcolor="rgba(14, 165, 233, 0.86)" if dark_bg else "rgba(2, 132, 199, 0.86)",
+   753 | line=dict(color="#BAE6FD" if dark_bg else "#075985", width=1.2),
+   790 | fig.add_trace(go.Scatter(x=hb_cx, y=hb_cy, mode="lines", line=dict(color="rgba(250, 204, 21, 0.36)" if dark_bg else "rgba(250, 204, 21, 0.52)", width=22), showlegend=False, ho
+   791 | fig.add_trace(go.Scatter(x=hb_cx, y=hb_cy, mode="lines", line=dict(color="rgba(253, 224, 71, 0.78)" if dark_bg else "rgba(245, 158, 11, 0.75)", width=11), showlegend=False, ho
+   792 | fig.add_trace(go.Scatter(x=hb_px, y=hb_py, mode="lines", fill="toself", fillcolor="rgba(254, 240, 138, 0.88)", line=dict(color="#FEF08A" if dark_bg else "#B45309", width=3.0),
+   811 | fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="rgba(244, 63, 94, 0.36)" if dark_bg else "rgba(236, 72, 153, 0.36)", width=20), showlegend=False, hover
+   812 | fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="rgba(251, 113, 133, 0.78)" if dark_bg else "rgba(219, 39, 119, 0.72)", width=10), showlegend=False, hov
+   813 | fig.add_trace(go.Scatter(x=hw_x, y=hw_y, mode="lines", line=dict(color="#FFE4E6" if dark_bg else "#BE185D", width=4.2), name="✨ Tường đang chọn", hovertext=hw_t, hoverinfo="te
+   927 | apply_high_contrast_theme(fig, title_str, height=height, dark_bg=dark_bg, uirevision=f"framing-s{st_idx}-{int(dark_bg)}")
+
+======================================================================================
+SCAN: st.table / Styler / stDataFrame / stDataEditor CSS
+======================================================================================
+--- ui/components/model_3d_html.py (13 hits) ---
+   254 | if (hud) { hud.style.display = 'none'; hud.innerHTML = ''; }
+   284 | hud.style.display = 'block';
+   515 | const zMinP = Math.min.apply(null, levels.map(l => l.z));
+   516 | const zMaxP = Math.max.apply(null, levels.map(l => l.z));
+   830 | btnModeStatus.style.opacity = '0.5';
+   831 | btnModeStatus.style.cursor = 'not-allowed';
+   859 | shield3d.style.cssText = 'position:absolute;inset:0;z-index:40;cursor:pointer;display:flex;align-items:flex-start;justify-content:flex-end;padding:10px;background:transparent;
+   863 | hint3d.style.cssText = 'font-family:system-ui,sans-serif;font-size:12px;font-weight:600;color:#0f172a;background:rgba(255,255,255,0.92);border:1px solid rgba(148,163,184,0.7);
+   869 | exit3d.style.cssText = 'display:none;position:absolute;top:10px;right:10px;z-index:45;font-family:system-ui,sans-serif;font-size:11.5px;font-weight:600;color:#ffffff;backgroun
+   873 | canvasHost.style.position = 'relative';
+   880 | shield3d.style.display = viewerActive3d ? 'none' : 'flex';
+   881 | exit3d.style.display = viewerActive3d ? 'inline-flex' : 'none';
+   882 | canvas.style.outline = viewerActive3d ? '2px solid rgba(37,99,235,0.7)' : 'none';
+--- ui/components/sidebar.py (9 hits) ---
+   129 | '[data-testid="stDataFrame"]',
+   131 | '.stDataFrame',
+   153 | '  transition: background-color 0.14s ease, border-color 0.14s ease;',
+   217 | tid === 'stDataFrame' ||
+   219 | (typeof cls === 'string' && cls.indexOf('stDataFrame') >= 0)
+   228 | tid === 'stDataEditor' ||
+   229 | (typeof cls === 'string' && cls.indexOf('stDataEditor') >= 0) ||
+   230 | !!(el.closest && el.closest('[data-testid="stDataEditor"], .stDataEditor'))
+   344 | try{var _fe=window.frameElement;if(_fe){_fe.style.height='0px';_fe.style.width='0px';_fe.style.border='0';var _bx=_fe.closest('[data-testid="stElementContainer"]')||_fe.parent
+--- ui/components/viewport_scroll.py (1 hits) ---
+    29 | try{{var _fe=window.frameElement;if(_fe){{_fe.style.height='0px';_fe.style.width='0px';_fe.style.border='0';var _bx=_fe.closest('[data-testid="stElementContainer"]')||_fe.pare
+--- ui/ui_theme_css.py (42 hits) ---
+   239 | background-color: #DC2626 !important;
+   246 | background-color: #B91C1C !important;
+   263 | background-color: #16A34A !important;
+   270 | background-color: #15803D !important;
+   282 | background-color: #15803D !important;
+   429 | f"--primary-color:{t['accent']};--background-color:{t['app_bg']};"
+   430 | f"--secondary-background-color:{t['surface_bg']};--text-color:{t['text_main']};"
+   456 | f"background-color:{t['input_bg']} !important;color:{t['text_main']} !important;"
+   466 | f"background-color:{t['input_bg']} !important;color:{t['text_main']} !important;"
+   481 | f"background-color:{t['accent']} !important;color:#ffffff !important;}}"
+   486 | f"background-color:{surface_elev} !important;color:{t['text_main']} !important;"
+   497 | f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
+   501 | f"background-color:{t['accent_soft']} !important;color:{t['text_main']} !important;font-weight:600 !important;}}"
+   505 | f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
+   514 | f"background-color:{t['accent_soft']} !important;border-color:{t['accent']} !important;"
+   517 | f"background-color:{t['accent']} !important;border-color:{t['accent']} !important;color:#ffffff !important;}}"
+   523 | f"background-color:{surface_elev} !important;border:1px solid {t['border']} !important;"
+   527 | f"background-color:transparent !important;color:{t['text_muted']} !important;"
+   536 | f"background-color:{t['surface_bg']} !important;border-color:{t['border']} !important;"
+   547 | f"background-color:{t['surface_bg']} !important;color:{t['accent']} !important;"
+   558 | f"background-color:{alert_bg} !important;border:1px solid {t['border']} !important;"
+   575 | f"div[data-testid='stMetricDelta']{{background-color:{t['accent_soft']} !important;"
+   579 | f"div[data-testid='stMetricDelta'] p{{background-color:transparent !important;"
+   582 | f"div[data-testid='stForm']{{background-color:{t['surface_bg']} !important;"
+   591 | f"code{{background-color:{t['accent_soft']} !important;color:{t['text_main']} !important;"
+  ... (truncated)
+--- ui/workflow_ui.py (8 hits) ---
+    77 | background-color: #C92A2A !important;
+    91 | background-color: #E03131 !important;
+    98 | background-color: {red_lock_bg} !important;
+   116 | background-color: #1B874B !important;
+   130 | background-color: #23A25B !important;
+   137 | background-color: #1C7ED6 !important;
+   153 | background-color: {done_bg} !important;
+   169 | background-color: {lock_bg} !important;

@@ -254,7 +254,9 @@ def render() -> None:
     if "layout_rev" not in st.session_state:
         st.session_state.layout_rev = 0
     if "plan_dark_bg" not in st.session_state:
-        st.session_state.plan_dark_bg = True
+        from ui.ui_theme_css import is_light_theme
+
+        st.session_state.plan_dark_bg = not is_light_theme()
 
     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
     info.ensure_story_layouts()

@@ -307,16 +307,38 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     annotation_text=f"Giới hạn [u] = H/500 = {full_res.drift_limit_mm:.1f} mm",
                     annotation_position="top left",
                 )
+                from ui.ui_theme_css import is_light_theme
+
+                _dr_dark = bool(st.session_state.get("plan_dark_bg", not is_light_theme()))
+                _dr_bg = "#0f172a" if _dr_dark else "#ffffff"
+                _dr_fg = "#e2e8f0" if _dr_dark else "#0f172a"
+                _dr_grid = "rgba(148,163,184,0.18)" if _dr_dark else "rgba(15,23,42,0.12)"
                 fig_dr.update_layout(
-                    title="Biểu đồ Kiểm tra Độ võng / Chuyển vị ngang đỉnh nhà theo chiều cao (Tổ hợp Gió tiêu chuẩn SLS-WIND)",
-                    xaxis_title="Chuyển vị ngang tích lũy uₓ (mm) — Càng nhỏ càng cứng",
-                    yaxis_title="Cao độ tầng z (m)",
-                    xaxis=dict(range=[0.0, _x_max_dr]),
+                    title=dict(
+                        text="Biểu đồ Kiểm tra Độ võng / Chuyển vị ngang đỉnh nhà theo chiều cao (Tổ hợp Gió tiêu chuẩn SLS-WIND)",
+                        font=dict(color=_dr_fg, size=13),
+                    ),
+                    paper_bgcolor=_dr_bg,
+                    plot_bgcolor=_dr_bg,
+                    font=dict(color=_dr_fg),
+                    xaxis=dict(
+                        title="Chuyển vị ngang tích lũy uₓ (mm) — Càng nhỏ càng cứng",
+                        range=[0.0, _x_max_dr],
+                        gridcolor=_dr_grid,
+                        tickfont=dict(color=_dr_fg),
+                        title_font=dict(color=_dr_fg),
+                    ),
+                    yaxis=dict(
+                        title="Cao độ tầng z (m)",
+                        gridcolor=_dr_grid,
+                        tickfont=dict(color=_dr_fg),
+                        title_font=dict(color=_dr_fg),
+                    ),
                     height=340,
                     margin=dict(l=50, r=25, t=48, b=40),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0, font=dict(color=_dr_fg)),
                 )
-                st.plotly_chart(fig_dr, width="stretch", key=f"p3_drift_curve_{ver}", config=_PLOTLY_CFG)
+                st.plotly_chart(fig_dr, width="stretch", key=f"p3_drift_curve_{ver}_{int(_dr_dark)}", config=_PLOTLY_CFG)
 
                 with st.expander("📖 Thuyết minh cơ sở tiêu chuẩn & cách đọc biểu đồ Chuyển vị ngang (SLS-WIND)", expanded=False):
                     st.markdown(

@@ -1,0 +1,542 @@
+======================================================================================
+FILE: ui/components/p2_basement_tab.py | LINES: 35..160 / 317
+======================================================================================
+  35 | 
+  36 |     wt_cfg = float(getattr(bm, "water_table_depth_m", -1.0))
+  37 |     wt_m = wt_cfg if wt_cfg >= 0.0 else float(getattr(info.soil, "groundwater_depth_m", 3.0) or 3.0)
+  38 |     wt_m = max(0.0, wt_m)
+  39 | 
+  40 |     z_pts: List[float] = [0.0]
+  41 |     if 0.0 < wt_m < h_buried:
+  42 |         z_pts.append(round(wt_m, 3))
+  43 |     z_pts.append(round(h_buried, 3))
+  44 | 
+  45 |     e_vals: List[float] = []
+  46 |     pw_vals: List[float] = []
+  47 |     tot_vals: List[float] = []
+  48 |     for z in z_pts:
+  49 |         z_dry = min(z, wt_m)
+  50 |         z_sub = max(0.0, z - wt_m)
+  51 |         ez = round(ke * (gamma_soil * z_dry + gamma_sub * z_sub + q_sur), 2)
+  52 |         pw = round(gamma_w * z_sub, 2)
+  53 |         e_vals.append(ez)
+  54 |         pw_vals.append(pw)
+  55 |         tot_vals.append(round(ez + pw, 2))
+  56 | 
+  57 |     y_vals = [-z for z in z_pts]
+  58 |     fig = go.Figure()
+  59 | 
+  60 |     # Áp lực đất e(z)
+  61 |     fig.add_trace(
+  62 |         go.Scatter(
+  63 |             x=[0.0] + e_vals + [0.0],
+  64 |             y=[y_vals[0]] + y_vals + [y_vals[-1]],
+  65 |             fill="toself",
+  66 |             fillcolor="rgba(245, 158, 11, 0.22)",
+  67 |             line=dict(color="#F59E0B", width=2.2),
+  68 |             name="Áp lực đất e(z) [kPa]",
+  69 |             hovertemplate="Độ sâu z=%{y:.2f} m<br>e(z)=%{x:.1f} kPa<extra></extra>",
+  70 |         )
+  71 |     )
+  72 | 
+  73 |     # Áp lực nước thủy tĩnh p_w(z)
+  74 |     if max(pw_vals) > 0.05:
+  75 |         fig.add_trace(
+  76 |             go.Scatter(
+  77 |                 x=[0.0] + pw_vals + [0.0],
+  78 |                 y=[y_vals[0]] + y_vals + [y_vals[-1]],
+  79 |                 fill="toself",
+  80 |                 fillcolor="rgba(56, 189, 248, 0.22)",
+  81 |                 line=dict(color="#38BDF8", width=2.0, dash="dash"),
+  82 |                 name="Áp lực nước p_w(z) [kPa]",
+  83 |                 hovertemplate="Độ sâu z=%{y:.2f} m<br>p_w(z)=%{x:.1f} kPa<extra></extra>",
+  84 |             )
+  85 |         )
+  86 | 
+  87 |     # Tổng áp lực ngang e(z) + p_w(z)
+  88 |     fig.add_trace(
+  89 |         go.Scatter(
+  90 |             x=tot_vals,
+  91 |             y=y_vals,
+  92 |             mode="lines+markers+text",
+  93 |             line=dict(color="#EF4444", width=2.8),
+  94 |             marker=dict(size=7, color="#EF4444"),
+  95 |             text=[f"{v:.1f} kPa" for v in tot_vals],
+  96 |             textposition="middle right",
+  97 |             textfont=dict(size=11, color="#FCA5A5"),
+  98 |             name="Tổng áp lực ngang [kPa]",
+  99 |             hovertemplate="Độ sâu z=%{y:.2f} m<br>Tổng=%{x:.1f} kPa<extra></extra>",
+ 100 |         )
+ 101 |     )
+ 102 | 
+ 103 |     # Đường mực nước ngầm (nếu nằm trong chiều sâu chôn hầm)
+ 104 |     max_p = max(max(tot_vals), 15.0)
+ 105 |     if wt_m <= h_buried + 0.05:
+ 106 |         fig.add_hline(
+ 107 |             y=-wt_m,
+ 108 |             line_dash="dot",
+ 109 |             line_color="#38BDF8",
+ 110 |             annotation_text=f"MNN (-{wt_m:.2f} m)",
+ 111 |             annotation_position="top right",
+ 112 |             annotation_font_color="#38BDF8",
+ 113 |         )
+ 114 | 
+ 115 |     fig.update_layout(
+ 116 |         title=dict(
+ 117 |             text=f"Biểu đồ Áp lực ngang Đất – Nước lên Vách hầm (H_chôn = {h_buried:.2f} m)",
+ 118 |             font=dict(size=13, color="#E2E8F0"),
+ 119 |         ),
+ 120 |         xaxis=dict(
+ 121 |             title="Áp lực ngang tiêu chuẩn (kPa)",
+ 122 |             range=[0.0, max_p * 1.28],
+ 123 |             gridcolor="rgba(148,163,184,0.18)",
+ 124 |             zerolinecolor="rgba(148,163,184,0.45)",
+ 125 |         ),
+ 126 |         yaxis=dict(
+ 127 |             title="Độ sâu từ mặt đất tự nhiên z (m)",
+ 128 |             range=[-(h_buried + 0.35), 0.25],
+ 129 |             gridcolor="rgba(148,163,184,0.18)",
+ 130 |             zerolinecolor="rgba(148,163,184,0.55)",
+ 131 |         ),
+ 132 |         height=390,
+ 133 |         margin=dict(l=55, r=30, t=48, b=45),
+ 134 |         paper_bgcolor="#0f172a",
+ 135 |         plot_bgcolor="#0f172a",
+ 136 |         font=dict(color="#E2E8F0"),
+ 137 |         legend=dict(orientation="h", yanchor="bottom", y=-0.24, x=0.0),
+ 138 |     )
+ 139 |     return fig
+ 140 | 
+ 141 | 
+ 142 | @_fragment
+ 143 | def _render_basement_loads_fragment(info: ProjectInfo, ver: int, layers: List[Any]) -> None:
+ 144 |     """Giao diện Sub-tab 5 (Bước 2): Tải trọng & Áp lực Đất–Nước, Chống đẩy nổi Tầng hầm."""
+ 145 |     render_zone_header(
+ 146 |         "5. Tải trọng Tầng hầm — Áp lực Đất, Nước ngầm & Chống đẩy nổi (TCVN 9362 & 5574)",
+ 147 |         "mixed",
+ 148 |         "Đồng bộ hình học & Địa chất từ Bước 1 • Tính áp lực ngang vách hầm & hệ số an toàn chống đẩy nổi bản đáy",
+ 149 |     )
+ 150 | 
+ 151 |     bm = getattr(info, "basement", None)
+ 152 |     soil = getattr(info, "soil", None)
+ 153 |     if bm is None or not bool(getattr(bm, "enabled", False)):
+ 154 |         st.info(
+ 155 |             "🏢 **Công trình hiện chưa bật Tầng hầm / Bán hầm.** "
+ 156 |             "Không phát sinh áp lực đất–nước ngang vách hầm hay lực đẩy nổi đáy hầm. "
+ 157 |             "Nếu muốn bổ sung Tầng hầm, bật tại **Bước 1 → Tab 1. Thông tin dự án**; "
+ 158 |             "ngược lại, nhấn **Xác nhận Tải trọng Hầm** bên dưới để sang **Sơ đồ Truyền tải**."
+ 159 |         )
+ 160 |         return
+======================================================================================
+FILE: utils/layered_plan_primitives.py | LINES: 1..60 / 885
+======================================================================================
+   1 | """Primitives, bảng màu CAD nền tối và hàm vẽ lưới trục/cầu thang cho bản vẽ 2D tách lớp (Bước 1)."""
+   2 | 
+   3 | from __future__ import annotations
+   4 | 
+   5 | import math
+   6 | from typing import Any, Dict, List, Optional, Sequence, Tuple
+   7 | import plotly.graph_objects as go
+   8 | 
+   9 | from models.substructure_model import (
+  10 |     ResolvedSubstructure,
+  11 |     default_x_labels,
+  12 |     default_y_labels,
+  13 | )
+  14 | 
+  15 | # Bảng màu CAD nền tối (tương thích chủ đề Nguyễn Gia Dark)
+  16 | CAD_BG = "#0B0F14"
+  17 | CAD_GRID = "rgba(180, 195, 215, 0.35)"
+  18 | CAD_GRID_FAINT = "rgba(140, 155, 175, 0.22)"
+  19 | CAD_DIM = "#8FA3BF"
+  20 | CAD_TEXT = "#E9ECEF"
+  21 | CAD_AXIS_BUBBLE_BG = "#141B24"
+  22 | CAD_AXIS_BUBBLE_LINE = "#74C0FC"
+  23 | 
+  24 | CAD_COL_FILL = "rgba(77, 171, 247, 0.85)"
+  25 | CAD_COL_LINE = "#D0EBFF"
+  26 | CAD_BEAM_LINE = "#FFD43B"
+  27 | CAD_BEAM_FILL = "rgba(255, 212, 59, 0.14)"
+  28 | CAD_SLAB_LINE = "#63E6BE"
+  29 | CAD_SLAB_FILL = "rgba(56, 217, 169, 0.14)"
+  30 | CAD_STAIR_LINE = "#FF8787"
+  31 | CAD_STAIR_FILL = "rgba(255, 107, 107, 0.18)"
+  32 | 
+  33 | # Màu Phần ngầm chuẩn CAD phân biệt rõ 3 đối tượng
+  34 | CAD_FOOTING_LINE = "#F8F9FA"
+  35 | CAD_FOOTING_FILL = "rgba(248, 249, 250, 0.08)"
+  36 | CAD_PILE_LINE = "#74C0FC"
+  37 | CAD_TIE_LINE = "#38D9A9"         # Giằng móng: nét liền cyan/xanh ngọc
+  38 | CAD_TIE_FILL = "rgba(56, 217, 169, 0.15)"
+  39 | CAD_PLINTH_LINE = "#FFA94D"      # Đà kiềng: nét đứt cam phân biệt cao độ
+  40 | CAD_PLINTH_FILL = "rgba(255, 169, 77, 0.10)"
+  41 | 
+  42 | 
+  43 | def _cum_coords(spans: Sequence[float]) -> List[float]:
+  44 |     coords = [0.0]
+  45 |     acc = 0.0
+  46 |     for s in spans:
+  47 |         acc += float(s)
+  48 |         coords.append(round(acc, 6))
+  49 |     return coords
+  50 | 
+  51 | 
+  52 | def _fmt_elev(z_m: float) -> str:
+  53 |     if abs(z_m) <= 1e-6:
+  54 |         return "±0.000"
+  55 |     return f"{z_m:+.3f}"
+  56 | 
+  57 | 
+  58 | def _add_rect(
+  59 |     fig: go.Figure,
+  60 |     x0: float,
+======================================================================================
+FILE: utils/layered_plan_primitives.py | LINES: 390..445 / 885
+======================================================================================
+ 390 |                 showlegend=False,
+ 391 |                 meta={"layer": "dim_tick"},
+ 392 |             )
+ 393 |         )
+ 394 | 
+ 395 |     pad_extra = max(0.75, span_ref * 0.085)
+ 396 |     return (
+ 397 |         x_min - bubble_off - pad_extra,
+ 398 |         x_max + ext + pad_extra,
+ 399 |         y_min - bubble_off - pad_extra,
+ 400 |         y_max + ext + pad_extra,
+ 401 |     )
+ 402 | 
+ 403 | 
+ 404 | def _apply_cad_layout(
+ 405 |     fig: go.Figure,
+ 406 |     title: str,
+ 407 |     bounds: Tuple[float, float, float, float],
+ 408 |     height: int = 560,
+ 409 |     show_legend: bool = False,
+ 410 | ) -> go.Figure:
+ 411 |     x0, x1, y0, y1 = bounds
+ 412 |     fig.update_layout(
+ 413 |         title=dict(
+ 414 |             text=title,
+ 415 |             x=0.02,
+ 416 |             y=0.97,
+ 417 |             font=dict(size=14, color="#E9ECEF", family="Consolas, Segoe UI, sans-serif"),
+ 418 |         ),
+ 419 |         paper_bgcolor=CAD_BG,
+ 420 |         plot_bgcolor=CAD_BG,
+ 421 |         height=height,
+ 422 |         margin=dict(l=16, r=16, t=48, b=16),
+ 423 |         hovermode="closest",
+ 424 |         hoverdistance=36,
+ 425 |         hoverlabel=dict(
+ 426 |             bgcolor="#141B24",
+ 427 |             bordercolor="#74C0FC",
+ 428 |             font=dict(color="#F8F9FA", size=12, family="Consolas, Segoe UI, sans-serif"),
+ 429 |             align="left",
+ 430 |         ),
+ 431 |         showlegend=show_legend,
+ 432 |         legend=dict(
+ 433 |             orientation="h",
+ 434 |             yanchor="bottom",
+ 435 |             y=-0.06,
+ 436 |             xanchor="center",
+ 437 |             x=0.5,
+ 438 |             bgcolor="rgba(11,15,20,0.85)",
+ 439 |             font=dict(color="#DEE2E6", size=11),
+ 440 |         ),
+ 441 |         xaxis=dict(
+ 442 |             range=[x0, x1],
+ 443 |             showgrid=False,
+ 444 |             zeroline=False,
+ 445 |             showticklabels=False,
+
+======================================================================================
+FILES USING _apply_cad_layout / layered_plan
+======================================================================================
+--- ui/components/p1_ground_slab.py ---
+    16 | from utils.layered_plan_2d import plot_layered_story_plan
+   253 | return plot_layered_story_plan(
+--- ui/components/p1_input_workspace.py ---
+   437 | plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
+   747 | value=bool(st.session_state.get("plan_dark_bg", True)),
+   751 | fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d, only_drawn=True)
+   779 | value=bool(st.session_state.get("plan_dark_bg", True)),
+   783 | fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el, only_drawn=True)
+  1179 | dark_bg=plan_dark_bg,
+--- ui/components/p1_layered_adapter.py ---
+    20 | from utils.layered_plan_2d import plot_layered_story_plan
+   358 | return plot_layered_story_plan(
+--- ui/components/p1_substructure_tab.py ---
+
+--- utils/layered_plan_2d.py ---
+    23 | CAD_BG,
+    46 | _apply_cad_layout,
+    59 | def plot_layered_story_plan(
+   168 | return _apply_cad_layout(
+   282 | return _apply_cad_layout(
+   371 | return _apply_cad_layout(
+   408 | return _apply_cad_layout(
+--- utils/layered_plan_primitives.py ---
+    16 | CAD_BG = "#0B0F14"
+   404 | def _apply_cad_layout(
+   419 | paper_bgcolor=CAD_BG,
+   420 | plot_bgcolor=CAD_BG,
+   589 | add_uv_poly([(cu + r_in * math.cos(a), cv + r_in * math.sin(a)) for a in angs], CAD_BG, line_col, 1.4)
+--- utils/layered_plan_substructure.py ---
+    19 | CAD_BG,
+    42 | _apply_cad_layout,
+   436 | return _apply_cad_layout(fig, title, bounds, height=height, show_legend=True)
+  1038 | return _apply_cad_layout(fig, title_elev, bounds, height=height, show_legend=True)
+--- utils/overview_cad_2d.py ---
+    57 | _apply_cad_layout,
+    70 | dark_bg: bool = True,
+    98 | return _apply_print_theme_if_light(plot_substructure_cad_tcvn(
+   113 | ), dark_bg=dark_bg)
+   208 | return _apply_print_theme_if_light(_apply_cad_layout(fig, "MẶT BẰNG TẦNG 1 (±0.000) — CỘT • ĐÀ KIỀNG • SÀN NỀN", bounds, height=height), dark_bg=dark_bg)
+   417 | return _apply_print_theme_if_light(
+   418 | _apply_cad_layout(
+   424 | dark_bg=dark_bg,
+   433 | dark_bg: bool = True,
+   698 | return _apply_print_theme_if_light(
+   699 | _apply_cad_layout(
+   705 | dark_bg=dark_bg,
+   709 | def _apply_print_theme_if_light(fig: go.Figure, dark_bg: bool) -> go.Figure:
+   711 | if dark_bg:
+--- utils/perf_cache.py ---
+    92 | dark_bg: bool,
+   114 | dark_bg=dark_bg,
+   124 | dark_bg=dark_bg,
+   135 | dark_bg: bool = True,
+   144 | "dark_bg": bool(dark_bg),
+   156 | bool(dark_bg),
+======================================================================================
+FILE: ui/components/p1_input_workspace.py | LINES: 735..795 / 1194
+======================================================================================
+ 735 |                         (f"story_{i}", f"📐 Mặt bằng {get_story_slab_level_name(info.stories, i)} (Đợt cột {info.stories[i].name})")
+ 736 |                         for i in range(len(info.stories))
+ 737 |                     ]
+ 738 |                     sel_fl_key = st.selectbox(
+ 739 |                         "✍️ Chọn tầng hiển thị Mặt bằng 2D chuẩn AutoCAD:",
+ 740 |                         [k for k, _ in fl_opts],
+ 741 |                         format_func=lambda k: dict(fl_opts)[k],
+ 742 |                         key=f"p1_ov_2d_plan_fl_{ver}",
+ 743 |                         help="Chọn tầng cần đối chiếu vị trí chính xác của Cột lệch biên, Dầm biên/Dầm giữa, Ô sàn, Ban công, Cầu thang và Móng.",
+ 744 |                     )
+ 745 |                     _ov_dark_2d = st.checkbox(
+ 746 |                         "⬛ Nền đen chuẩn AutoCAD (bỏ tích để xem nền trắng in ấn)",
+ 747 |                         value=bool(st.session_state.get("plan_dark_bg", True)),
+ 748 |                         key=f"p1_ov_2d_plan_dark_{ver}",
+ 749 |                         help="Chuyển nhanh giữa nền đen Model Space AutoCAD (tương phản cao) và nền trắng phục vụ in hồ sơ.",
+ 750 |                     )
+ 751 |                     fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d, only_drawn=True)
+ 752 |                     st.plotly_chart(
+ 753 |                         fig_ov_plan,
+ 754 |                         width="stretch",
+ 755 |                         key=f"p1_ov_2d_plan_chart_{ver}_{sel_fl_key}",
+ 756 |                         config=_PLOTLY_CFG,
+ 757 |                     )
+ 758 |                 else:
+ 759 |                     ec1, ec2 = st.columns(2, gap="small")
+ 760 |                     with ec1:
+ 761 |                         ov_el_dir = st.selectbox(
+ 762 |                             "✍️ Phương mặt đứng:",
+ 763 |                             ["X", "Y"],
+ 764 |                             format_func=lambda d: "Phương X — Mặt tiền (theo trục A, B...)" if d == "X" else "Phương Y — Chiều sâu (theo trục 1, 2...)",
+ 765 |                             key=f"p1_ov_2d_elev_dir_{ver}",
+ 766 |                             help="Chọn phương nhìn mặt đứng 2D chuẩn AutoCAD để kiểm tra vị trí lệch biên cột, chiều cao tầng, dầm, ban công và móng.",
+ 767 |                         )
+ 768 |                     with ec2:
+ 769 |                         ax_opts = list(info.grid.y_labels) if ov_el_dir == "X" else list(info.grid.x_labels)
+ 770 |                         ov_el_ax = st.selectbox(
+ 771 |                             "✍️ Chọn trục hiển thị Mặt đứng:",
+ 772 |                             ax_opts,
+ 773 |                             format_func=lambda a: f"Trục {a}",
+ 774 |                             key=f"p1_ov_2d_elev_ax_{ver}_{ov_el_dir}",
+ 775 |                             help="Chọn trục lưới cụ thể để trích bản vẽ Mặt đứng kết cấu 2D chuẩn AutoCAD.",
+ 776 |                         )
+ 777 |                     _ov_dark_el = st.checkbox(
+ 778 |                         "⬛ Nền đen chuẩn AutoCAD (bỏ tích để xem nền trắng in ấn)",
+ 779 |                         value=bool(st.session_state.get("plan_dark_bg", True)),
+ 780 |                         key=f"p1_ov_2d_elev_dark_{ver}",
+ 781 |                         help="Chuyển nhanh giữa nền đen Model Space AutoCAD và nền trắng in ấn cho Mặt đứng 2D.",
+ 782 |                     )
+ 783 |                     fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el, only_drawn=True)
+ 784 |                     st.plotly_chart(
+ 785 |                         fig_ov_elev,
+ 786 |                         width="stretch",
+ 787 |                         key=f"p1_ov_2d_elev_chart_{ver}_{ov_el_dir}_{ov_el_ax}",
+ 788 |                         config=_PLOTLY_CFG,
+ 789 |                     )
+ 790 |             else:
+ 791 |                 _plan_titles = {
+ 792 |                     "col": f"Bản vẽ Định vị Cột — Đợt cột {col_story_lbl} (Chỉ lưới trục & kích thước cột)",
+ 793 |                     "beam": f"Bản vẽ Hệ Dầm — {slab_lvl_lbl} (Chỉ nét dầm, tên & kích thước dầm)",
+ 794 |                     "slab": f"Bản vẽ Ô Sàn — {slab_lvl_lbl} (Chỉ ô sàn, tên & bề dày sàn)",
+ 795 |                     "stair": f"Bản vẽ Định vị Cầu thang — {slab_lvl_lbl} (Khung dầm/sàn nền mờ, chỉ thông số thang)",
+======================================================================================
+FILE: ui/components/p3_results_2d_view.py | LINES: 1..80 / 894
+======================================================================================
+   1 | """Giao diện hiển thị kết quả phân tích nội lực khung phẳng 2D (Bước 3)."""
+   2 | 
+   3 | from core.design.section_upsizer import (
+   4 |     apply_section_upsize_plan,
+   5 |     apply_urban_wind_preset,
+   6 |     suggest_drift_upsize_plan,
+   7 | )
+   8 | import pandas as pd
+   9 | import streamlit as st
+  10 | from core.analysis.building_analysis import FullBuildingAnalysis
+  11 | from core.analysis.verification import (
+  12 |     pick_wind_audit_combo,
+  13 |     verify_beam_statics,
+  14 |     verify_global_equilibrium_all_combos,
+  15 |     verify_joint_equilibrium,
+  16 |     verify_story_axial_equilibrium,
+  17 |     verify_story_shear_equilibrium,
+  18 | )
+  19 | from models.project_model import ProjectInfo
+  20 | from ui.ui_helpers import render_action_button_marker, render_lazy_tab_bar, render_zone_header
+  21 | from utils.calc_notes import build_frame_calc_memo
+  22 | from core.analysis.fem_audit_report import (
+  23 |     build_joint_hand_check,
+  24 |     build_members_audit_rows,
+  25 |     build_nodes_audit_rows,
+  26 | )
+  27 | from exporters.word_report_exporter import export_analysis_audit_word_bytes
+  28 | from utils.plotting import (
+  29 |     plot_beam_envelope_chart,
+  30 |     plot_column_envelope_chart,
+  31 |     plot_frame_diagram,
+  32 |     plot_frame_envelope_diagram,
+  33 | )
+  34 | 
+  35 | from ui.components.p3_preview_and_helpers import (
+  36 |     _fragment,
+  37 |     _PLOTLY_CFG,
+  38 |     _format_combo_option,
+  39 |     _get_cached_benchmarks,
+  40 |     _build_stiffness_summary_df,
+  41 | )
+  42 | 
+  43 | 
+  44 | @_fragment
+  45 | def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysis, ver: int) -> None:
+  46 |     """Fragment kết quả phân tích & kiểm chứng FEM 6 lớp: chuyển tab & lọc dữ liệu mượt tức thì."""
+  47 |     frame_keys = list(full_res.frame_bundles.keys())
+  48 |     sel_frame_key = st.selectbox(
+  49 |         "✍️ Chọn khung phẳng cần xem Biểu đồ Nội lực, Kiểm chứng 6 lớp & Thuyết minh chi tiết:",
+  50 |         frame_keys,
+  51 |         key=f"p3_active_frame_key_{ver}", help="Chọn khung phẳng X hoặc Y bất kỳ đã giải để xem biểu đồ M-Q-N, kiểm chứng FEM 6 lớp và thuyết minh thay số chi tiết."
+  52 |     )
+  53 |     bundle = full_res.frame_bundles[sel_frame_key]
+  54 |     st.session_state.frame_bundle = bundle
+  55 | 
+  56 |     bench_checks = _get_cached_benchmarks()
+  57 |     bench_all_ok = all(c.ok for c in bench_checks)
+  58 | 
+  59 |     cache_id = id(full_res)
+  60 |     if st.session_state.get("_p3_eq_cache_id") != cache_id:
+  61 |         st.session_state["_p3_eq_cache_id"] = cache_id
+  62 |         all_eq = all(
+  63 |             all(c.ok for c in verify_global_equilibrium_all_combos(fb))
+  64 |             for fb in full_res.frame_bundles.values()
+  65 |         )
+  66 |         all_jt = all(
+  67 |             all(j.ok for j in verify_joint_equilibrium(fb, "ULS-1"))
+  68 |             for fb in full_res.frame_bundles.values()
+  69 |             if "ULS-1" in fb.combo_solutions
+  70 |         )
+  71 |         all_sh = all(
+  72 |             all(s.ok for s in verify_story_shear_equilibrium(fb))
+  73 |             for fb in full_res.frame_bundles.values()
+  74 |             if fb.combo_solutions
+  75 |         )
+  76 |         st.session_state["_p3_all_eq_ok"] = all_eq
+  77 |         st.session_state["_p3_all_jt_ok"] = all_jt
+  78 |         st.session_state["_p3_all_sh_ok"] = all_sh
+  79 | 
+  80 |     all_eq_ok = bool(st.session_state["_p3_all_eq_ok"])
+======================================================================================
+FILE: ui/components/p3_results_2d_view.py | LINES: 240..320 / 894
+======================================================================================
+ 240 |                                     "🤖 Δuᵢ tầng (mm)": d.delta_ux_mm,
+ 241 |                                     "🤖 Tỷ số hᵢ/Δuᵢ": f"h/{int(d.drift_ratio_inv)}" if d.drift_ratio_inv < 90000 else "≈ 0",
+ 242 |                                     "🤖 [hᵢ/300] (mm)": d.limit_mm,
+ 243 |                                     "🤖 Kết luận": "✅ Đạt" if d.ok else "❌ Vượt",
+ 244 |                                 }
+ 245 |                                 for d in _d_list
+ 246 |                             ]
+ 247 |                         )
+ 248 |                         st.dataframe(df_dr, width="stretch", hide_index=True)
+ 249 | 
+ 250 |             if _dx_list and _dy_list:
+ 251 |                 import plotly.graph_objects as _go_dr
+ 252 |                 _x_max_dr = max(
+ 253 |                     full_res.drift_limit_mm * 1.25,
+ 254 |                     max((d.ux_top_mm for d in _dx_list), default=0.0) * 1.12,
+ 255 |                     max((d.ux_top_mm for d in _dy_list), default=0.0) * 1.12,
+ 256 |                 )
+ 257 |                 fig_dr = _go_dr.Figure()
+ 258 |                 fig_dr.add_vrect(
+ 259 |                     x0=0.0,
+ 260 |                     x1=full_res.drift_limit_mm,
+ 261 |                     fillcolor="rgba(34, 197, 94, 0.08)",
+ 262 |                     line_width=0,
+ 263 |                     annotation_text="Vùng ĐẠT (u ≤ H/500)",
+ 264 |                     annotation_position="bottom left",
+ 265 |                     annotation_font=dict(size=10, color="#22C55E"),
+ 266 |                 )
+ 267 |                 fig_dr.add_vrect(
+ 268 |                     x0=full_res.drift_limit_mm,
+ 269 |                     x1=_x_max_dr,
+ 270 |                     fillcolor="rgba(239, 68, 68, 0.08)",
+ 271 |                     line_width=0,
+ 272 |                     annotation_text="Vùng VƯỢT GIỚI HẠN",
+ 273 |                     annotation_position="bottom right",
+ 274 |                     annotation_font=dict(size=10, color="#EF4444"),
+ 275 |                 )
+ 276 |                 fig_dr.add_trace(
+ 277 |                     _go_dr.Scatter(
+ 278 |                         x=[0.0] + [d.ux_top_mm for d in _dx_list],
+ 279 |                         y=[0.0] + [d.elevation_m for d in _dx_list],
+ 280 |                         mode="lines+markers+text",
+ 281 |                         name="Phương X — Gió thổi hông nhà (Khung ngang)",
+ 282 |                         line=dict(color="#38BDF8", width=2.8),
+ 283 |                         marker=dict(size=8),
+ 284 |                         text=[""] + [f"{d.ux_top_mm:.1f}" for d in _dx_list],
+ 285 |                         textposition="top right",
+ 286 |                         textfont=dict(size=10, color="#38BDF8"),
+ 287 |                     )
+ 288 |                 )
+ 289 |                 fig_dr.add_trace(
+ 290 |                     _go_dr.Scatter(
+ 291 |                         x=[0.0] + [d.ux_top_mm for d in _dy_list],
+ 292 |                         y=[0.0] + [d.elevation_m for d in _dy_list],
+ 293 |                         mode="lines+markers+text",
+ 294 |                         name="Phương Y — Gió thổi mặt tiền (Khung dọc)",
+ 295 |                         line=dict(color="#F59E0B", width=2.8),
+ 296 |                         marker=dict(size=8),
+ 297 |                         text=[""] + [f"{d.ux_top_mm:.1f}" for d in _dy_list],
+ 298 |                         textposition="middle left",
+ 299 |                         textfont=dict(size=10, color="#F59E0B"),
+ 300 |                     )
+ 301 |                 )
+ 302 |                 fig_dr.add_vline(
+ 303 |                     x=full_res.drift_limit_mm,
+ 304 |                     line_dash="dash",
+ 305 |                     line_color="#EF4444",
+ 306 |                     line_width=2.0,
+ 307 |                     annotation_text=f"Giới hạn [u] = H/500 = {full_res.drift_limit_mm:.1f} mm",
+ 308 |                     annotation_position="top left",
+ 309 |                 )
+ 310 |                 fig_dr.update_layout(
+ 311 |                     title="Biểu đồ Kiểm tra Độ võng / Chuyển vị ngang đỉnh nhà theo chiều cao (Tổ hợp Gió tiêu chuẩn SLS-WIND)",
+ 312 |                     xaxis_title="Chuyển vị ngang tích lũy uₓ (mm) — Càng nhỏ càng cứng",
+ 313 |                     yaxis_title="Cao độ tầng z (m)",
+ 314 |                     xaxis=dict(range=[0.0, _x_max_dr]),
+ 315 |                     height=340,
+ 316 |                     margin=dict(l=50, r=25, t=48, b=40),
+ 317 |                     legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
+ 318 |                 )
+ 319 |                 st.plotly_chart(fig_dr, width="stretch", key=f"p3_drift_curve_{ver}", config=_PLOTLY_CFG)
+ 320 | 

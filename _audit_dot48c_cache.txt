@@ -1,0 +1,211 @@
+======================================================================================
+FILE: utils/overview_cad_2d.py | LINES: 705..723 / 723
+======================================================================================
+ 705 |         dark_bg=dark_bg,
+ 706 |     )
+ 707 | 
+ 708 | 
+ 709 | def _apply_print_theme_if_light(fig: go.Figure, dark_bg: bool) -> go.Figure:
+ 710 |     """Chuyển bản vẽ CAD 2D sang nền trắng in ấn khi người dùng tắt chế độ nền đen AutoCAD."""
+ 711 |     if dark_bg:
+ 712 |         return fig
+ 713 |     fig.update_layout(
+ 714 |         paper_bgcolor="#FFFFFF",
+ 715 |         plot_bgcolor="#FFFFFF",
+ 716 |         title_font_color="#0F172A",
+ 717 |     )
+ 718 |     for ann in fig.layout.annotations or []:
+ 719 |         if ann.font and str(ann.font.color or "").upper() in ("#D0EBFF", "#C3FAE8", "#A5D8FF", "#E9ECEF", "#FFE066", "#FFF3BF", "#B2F2BB", "#FFD8A8"):
+ 720 |             ann.font.color = "#0F172A"
+ 721 |         if ann.bgcolor and "11,15,20" in str(ann.bgcolor):
+ 722 |             ann.bgcolor = "rgba(255,255,255,0.88)"
+ 723 |     return fig
+======================================================================================
+FILE: ui/components/p1_layered_adapter.py | LINES: 320..390 / 569
+======================================================================================
+ 320 |                 sx0, sx1 = bx0, bx0 + w_m
+ 321 |                 sy0, sy1 = by0, by0 + l_m
+ 322 | 
+ 323 |         st0_i = max(0, min(int(sw.start_story_index), len(info.stories) - 1))
+ 324 |         st1_i = max(0, min(int(sw.end_story_index), len(info.stories) - 1))
+ 325 |         ev_cfg = getattr(info, "elevator", None)
+ 326 |         ev_rect_m = None
+ 327 |         ev_lbl = ""
+ 328 |         if ev_cfg is not None and bool(getattr(ev_cfg, "enabled", False)):
+ 329 |             ev_r = info.get_elevator_rect_in_bay(story_index)
+ 330 |             if ev_r is not None:
+ 331 |                 ev_rect_m = list(ev_r)
+ 332 |                 ev_lbl = f"THANG MÁY {int(getattr(ev_cfg, 'capacity_kg', 450) or 450)}kg"
+ 333 | 
+ 334 |         stair_dict = {
+ 335 |             "name": f"CẦU THANG ({getattr(sw, 'stair_type_code', '2_ve_chu_U')})",
+ 336 |             "stair_type_code": str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U"),
+ 337 |             "span_direction": str(getattr(sw, "span_direction", "Y") or "Y"),
+ 338 |             "bay_label": f"({grid.x_labels[bix]}–{grid.x_labels[bix + 1]}) × ({grid.y_labels[biy]}–{grid.y_labels[biy + 1]})",
+ 339 |             "story_range": f"{info.stories[st0_i].name} → {info.stories[st1_i].name}",
+ 340 |             "x0_m": sx0,
+ 341 |             "y0_m": sy0,
+ 342 |             "x1_m": sx1,
+ 343 |             "y1_m": sy1,
+ 344 |             "thickness_mm": int(getattr(sw, "waist_mm", 130) or 130),
+ 345 |             "num_steps": int(getattr(sw, "num_steps", 21) or 21),
+ 346 |             "tread_mm": float(getattr(sw, "tread_mm", 260.0) or 260.0),
+ 347 |             "flight_width_m": float(getattr(sw, "flight_width_m", 1.1) or 1.1),
+ 348 |             "flight_width_mm": int(round(float(getattr(sw, "flight_width_m", 1.1) or 1.1) * 1000)),
+ 349 |             "landing_width_m": float(getattr(sw, "landing_width_m", 1.1) or 1.1),
+ 350 |             "landing_beam_h_mm": int(getattr(sw, "landing_beam_h_mm", 300) or 300),
+ 351 |             "flight1_steps": int(getattr(sw, "flight1_steps", 12) or 12),
+ 352 |             "middle_flight_steps": int(getattr(sw, "middle_flight_steps", 3) or 3),
+ 353 |             "elevator_rect_m": ev_rect_m,
+ 354 |             "elevator_label": ev_lbl,
+ 355 |             "highlight": False,
+ 356 |         }
+ 357 | 
+ 358 |     return plot_layered_story_plan(
+ 359 |         view_mode=view_mode,
+ 360 |         x_spans=list(grid.x_spans_m),
+ 361 |         y_spans=list(grid.y_spans_m),
+ 362 |         columns=columns,
+ 363 |         beams=beams,
+ 364 |         slabs=slabs,
+ 365 |         stair=stair_dict,
+ 366 |         floor_label=floor_label,
+ 367 |         x_labels=list(grid.x_labels),
+ 368 |         y_labels=list(grid.y_labels),
+ 369 |         height=height,
+ 370 |         preview_highlight=preview_highlight,
+ 371 |     )
+ 372 | 
+ 373 | 
+ 374 | def _norm_dim_pair(val: Any) -> Optional[Tuple[int, int]]:
+ 375 |     if isinstance(val, (tuple, list)) and len(val) >= 2:
+ 376 |         return (int(val[0]), int(val[1]))
+ 377 |     return None
+ 378 | 
+ 379 | 
+ 380 | def _build_draft_by_category(
+ 381 |     draft: Dict[str, Tuple[int, int]],
+ 382 |     all_detailed: List[Any],
+ 383 |     category: str,
+ 384 | ) -> Dict[str, Tuple[int, int]]:
+ 385 |     out: Dict[str, Tuple[int, int]] = {}
+ 386 |     for el in all_detailed:
+ 387 |         if getattr(el, "category", "") != category:
+ 388 |             continue
+ 389 |         pair = _norm_dim_pair(draft.get(el.uid))
+ 390 |         if pair is None:
+======================================================================================
+FILE: ui/components/p1_ground_slab.py | LINES: 225..262 / 262
+======================================================================================
+ 225 |             md = cfg["bay_modes"].get(kb, "Sàn chính")
+ 226 |             if md == "Trống":
+ 227 |                 continue
+ 228 |             m_c += 1
+ 229 |             sname = make_slab_panel_id(md, m_c)
+ 230 |             hs_val = int(cfg["bay_thickness_mm"].get(kb, 100) or 100)
+ 231 |             lx_m = float(grid.x_spans_m[ix])
+ 232 |             ly_m = float(grid.y_spans_m[iy])
+ 233 |             ax_rng = f"({grid.x_labels[ix]}–{grid.x_labels[ix + 1]}) × ({grid.y_labels[iy]}–{grid.y_labels[iy + 1]})"
+ 234 |             slabs.append(
+ 235 |                 {
+ 236 |                     "name": sname,
+ 237 |                     "bay_key": kb,
+ 238 |                     "axis_range": ax_rng,
+ 239 |                     "mode": md,
+ 240 |                     "system": str(cfg.get("system", "")),
+ 241 |                     "lx_m": lx_m,
+ 242 |                     "ly_m": ly_m,
+ 243 |                     "area_m2": round(lx_m * ly_m, 2),
+ 244 |                     "x0_m": xs[ix],
+ 245 |                     "y0_m": ys[iy],
+ 246 |                     "x1_m": xs[ix + 1],
+ 247 |                     "y1_m": ys[iy + 1],
+ 248 |                     "thickness_mm": hs_val,
+ 249 |                     "is_balcony": (md == "Sân / Khu ẩm"),
+ 250 |                 }
+ 251 |             )
+ 252 | 
+ 253 |     return plot_layered_story_plan(
+ 254 |         view_mode="slab_only",
+ 255 |         x_spans=list(grid.x_spans_m),
+ 256 |         y_spans=list(grid.y_spans_m),
+ 257 |         slabs=slabs,
+ 258 |         floor_label="Sàn Tầng 1 (±0.000)",
+ 259 |         x_labels=list(grid.x_labels),
+ 260 |         y_labels=list(grid.y_labels),
+ 261 |         height=height,
+ 262 |     )
+======================================================================================
+FILE: ui/components/p3_space_frame_tab.py | LINES: 385..455 / 763
+======================================================================================
+ 385 |                             hide_index=True,
+ 386 |                         )
+ 387 | 
+ 388 |             if dx_list and dy_list:
+ 389 |                 x_max = max(
+ 390 |                     res3d.drift_limit_mm * 1.25,
+ 391 |                     max((d.ux_top_mm for d in dx_list), default=0.0) * 1.15,
+ 392 |                     max((d.ux_top_mm for d in dy_list), default=0.0) * 1.15,
+ 393 |                 )
+ 394 |                 fig3d = go.Figure()
+ 395 |                 fig3d.add_vrect(x0=0.0, x1=res3d.drift_limit_mm, fillcolor="rgba(34, 197, 94, 0.08)", line_width=0)
+ 396 |                 fig3d.add_vrect(x0=res3d.drift_limit_mm, x1=x_max, fillcolor="rgba(239, 68, 68, 0.08)", line_width=0)
+ 397 |                 fig3d.add_trace(
+ 398 |                     go.Scatter(
+ 399 |                         x=[0.0] + [d.ux_top_mm for d in dx_list],
+ 400 |                         y=[0.0] + [d.elevation_m for d in dx_list],
+ 401 |                         mode="lines+markers+text",
+ 402 |                         name="3D Phương X (Gió hông)",
+ 403 |                         line=dict(color="#0EA5E9", width=2.8),
+ 404 |                         marker=dict(size=8),
+ 405 |                         text=[""] + [f"{d.ux_top_mm:.1f}" for d in dx_list],
+ 406 |                         textposition="top right",
+ 407 |                     )
+ 408 |                 )
+ 409 |                 fig3d.add_trace(
+ 410 |                     go.Scatter(
+ 411 |                         x=[0.0] + [d.ux_top_mm for d in dy_list],
+ 412 |                         y=[0.0] + [d.elevation_m for d in dy_list],
+ 413 |                         mode="lines+markers+text",
+ 414 |                         name="3D Phương Y (Gió mặt tiền)",
+ 415 |                         line=dict(color="#F97316", width=2.8),
+ 416 |                         marker=dict(size=8),
+ 417 |                         text=[""] + [f"{d.ux_top_mm:.1f}" for d in dy_list],
+ 418 |                         textposition="middle left",
+ 419 |                     )
+ 420 |                 )
+ 421 |                 fig3d.add_vline(
+ 422 |                     x=res3d.drift_limit_mm,
+ 423 |                     line_dash="dash",
+ 424 |                     line_color="#EF4444",
+ 425 |                     line_width=2.0,
+ 426 |                     annotation_text=f"H/500 = {res3d.drift_limit_mm:.1f} mm",
+ 427 |                     annotation_position="top left",
+ 428 |                 )
+ 429 |                 fig3d.update_layout(
+ 430 |                     title="Đường cong Chuyển vị ngang 3D theo chiều cao (SLS-WIND 3D)",
+ 431 |                     xaxis_title="Chuyển vị ngang 3D (mm)",
+ 432 |                     yaxis_title="Cao độ tầng z (m)",
+ 433 |                     xaxis=dict(range=[0.0, x_max]),
+ 434 |                     height=320,
+ 435 |                     margin=dict(l=50, r=25, t=45, b=40),
+ 436 |                     legend=dict(orientation="h", yanchor="bottom", y=1.01, x=0),
+ 437 |                 )
+ 438 |                 st.plotly_chart(fig3d, width="stretch", key=f"p3_3d_drift_fig_{ver}", config=_PLOTLY_CFG)
+ 439 | 
+ 440 |     # ==========================================================================
+ 441 |     # KHỐI 2: 5 SUB-TAB KẾT QUẢ 3D (BIỂU ĐỒ M-Q-N-T 3D + CÁC BẢNG BAO)
+ 442 |     # ==========================================================================
+ 443 |     sub_tabs = [
+ 444 |         "📈 Biểu đồ Nội lực 3D (M-Q-N-T)",
+ 445 |         "📊 Bao Dầm 3D (+ Xoắn T)",
+ 446 |         "📊 Bao Cột 3D (N, Mx, My)",
+ 447 |         "⬇️ Phản lực Móng 3D",
+ 448 |         f"🧱 {(info.get_sub_column_role_labels()['plinth_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Đà kiềng')} & {(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')} 3D",
+ 449 |         "📑 Thuyết minh Tính toán 3D (Thẩm tra)",
+ 450 |     ]
+ 451 |     render_seismic_and_modal_panel(info, res3d, ver, mode="3D")
+ 452 |     from ui.components.p3_advanced_panel import render_advanced_mechanics_results_panel
+ 453 |     render_advanced_mechanics_results_panel(info, res3d, ver, mode="3D")
+ 454 |     active_sub = render_lazy_tab_bar(sub_tabs, key=f"nhapho_p3_3d_sub_{ver}")
+ 455 |     t_map = res3d.beam_torsion_kNm or {}

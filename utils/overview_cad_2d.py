@@ -707,17 +707,9 @@ def plot_overview_elevation_cad_2d(
 
 
 def _apply_print_theme_if_light(fig: go.Figure, dark_bg: bool) -> go.Figure:
-    """Chuyển bản vẽ CAD 2D sang nền trắng in ấn khi người dùng tắt chế độ nền đen AutoCAD."""
+    """Chuyển bản vẽ CAD 2D sang nền trắng kỹ thuật độ tương phản cao khi ở chế độ Sáng / in ấn."""
     if dark_bg:
         return fig
-    fig.update_layout(
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
-        title_font_color="#0F172A",
-    )
-    for ann in fig.layout.annotations or []:
-        if ann.font and str(ann.font.color or "").upper() in ("#D0EBFF", "#C3FAE8", "#A5D8FF", "#E9ECEF", "#FFE066", "#FFF3BF", "#B2F2BB", "#FFD8A8"):
-            ann.font.color = "#0F172A"
-        if ann.bgcolor and "11,15,20" in str(ann.bgcolor):
-            ann.bgcolor = "rgba(255,255,255,0.88)"
-    return fig
+    from utils.layered_plan_primitives import apply_cad_light_theme
+
+    return apply_cad_light_theme(fig)

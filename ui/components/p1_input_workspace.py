@@ -748,6 +748,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         key=f"p1_ov_2d_plan_dark_{ver}",
                         help="Chuyển nhanh giữa nền đen Model Space AutoCAD (tương phản cao) và nền trắng phục vụ in hồ sơ.",
                     )
+                    st.session_state.plan_dark_bg = bool(_ov_dark_2d)
                     fig_ov_plan = plot_overview_plan_cad_2d(info, floor_key=sel_fl_key, height=600, dark_bg=_ov_dark_2d, only_drawn=True)
                     st.plotly_chart(
                         fig_ov_plan,
@@ -780,6 +781,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                         key=f"p1_ov_2d_elev_dark_{ver}",
                         help="Chuyển nhanh giữa nền đen Model Space AutoCAD và nền trắng in ấn cho Mặt đứng 2D.",
                     )
+                    st.session_state.plan_dark_bg = bool(_ov_dark_el)
                     fig_ov_elev = plot_overview_elevation_cad_2d(info, cut_direction=ov_el_dir, axis_label=ov_el_ax, height=600, dark_bg=_ov_dark_el, only_drawn=True)
                     st.plotly_chart(
                         fig_ov_elev,

@@ -220,6 +220,39 @@ def get_active_theme_palette(theme_key: str | None = None) -> Dict[str, str]:
 def is_light_theme(theme_key: str | None = None) -> bool:
     """Trả về True nếu bảng màu hiện tại thuộc nhóm Sáng (Light Mode)."""
     return get_active_theme_palette(theme_key).get("mode") == "light"
+
+
+_DRAWING_BG_WIDGET_PREFIXES = (
+    "plan_bg_t3_",
+    "fnd_bg_sel_",
+    "p2_w_bg_",
+    "lt_bg_",
+    "p1_ov_2d_plan_dark_",
+    "p1_ov_2d_elev_dark_",
+    "p3_3d_dark_bg_",
+)
+
+
+def sync_drawing_bg_with_theme(theme_key: str | None = None, *, force: bool = False) -> bool:
+    """
+    Tự động đồng bộ nền mặc định của toàn bộ bản vẽ 2D/3D (`plan_dark_bg`) mỗi khi chuyển giữa
+    nhóm giao diện Sáng (Light -> nền trắng) và Tối (Dark -> nền đen CAD).
+    Người dùng vẫn có thể tự đổi riêng nền 1 bản vẽ sau đó mà không bị ghi đè ngược.
+    """
+    cur_mode = get_active_theme_palette(theme_key).get("mode", "dark")
+    want_dark = cur_mode != "light"
+    try:
+        prev_mode = st.session_state.get("_theme_synced_drawing_mode")
+        if force or prev_mode != cur_mode or "plan_dark_bg" not in st.session_state:
+            st.session_state["plan_dark_bg"] = want_dark
+            st.session_state["_theme_synced_drawing_mode"] = cur_mode
+            for k in list(st.session_state.keys()):
+                ks = str(k)
+                if ks.startswith(_DRAWING_BG_WIDGET_PREFIXES) or ks.startswith(("_fig_cache", "_perf_fig_cache")):
+                    st.session_state.pop(k, None)
+    except Exception:
+        pass
+    return want_dark
 FONT_SCALE_PRESETS: Dict[str, str] = {
     "Nhỏ gọn (14px)": "14px",
     "Tiêu chuẩn (15px)": "15px",
@@ -396,6 +429,7 @@ def _build_theme_css_base(
     font_size: str = "15px",
     compact: bool = False,
     custom_accent: str | None = None,
+    st_base_dark: bool = True,
 ) -> str:
     """
     Sinh chuỗi CSS tự chủ hoàn toàn cho cả 8 bảng màu (4 Tối + 4 Sáng),
@@ -623,6 +657,40 @@ def _build_theme_css_base(
         f"color:{t['text_muted']} !important;}}"
         f"[data-testid='stHeader'] button,[data-testid='stHeader'] svg{{"
         f"color:{t['text_main']} !important;fill:{t['text_main']} !important;}}"
+        # 7. Đồng bộ Bảng tính & Bảng thông số (st.table, st.dataframe, st.data_editor, #portal, toolbar)
+        f"[data-testid='stTable'] table{{width:100%;border-collapse:collapse;background:{t['surface_bg']} !important;"
+        f"border:1px solid {t['border']} !important;border-radius:8px;overflow:hidden;box-shadow:{card_shadow};}}"
+        f"[data-testid='stTable'] th{{background:{surface_elev} !important;color:{t['text_main']} !important;"
+        f"font-weight:700 !important;border-color:{t['border']} !important;}}"
+        f"[data-testid='stTable'] td{{background:{t['surface_bg']} !important;color:{t['text_main']} !important;"
+        f"border-color:{t['border']} !important;font-variant-numeric:tabular-nums;}}"
+        f"[data-testid='stDataFrame'],[data-testid='stDataEditor']{{"
+        f"background-color:{t['surface_bg']} !important;border:1px solid {t['border']} !important;"
+        f"border-radius:9px !important;box-shadow:{card_shadow};overflow:hidden;}}"
+        f"[data-testid='stDataFrame'] .gdg-style,[data-testid='stDataEditor'] .gdg-style,"
+        f"[data-testid='stDataFrame'] .dvn-scroller,[data-testid='stDataEditor'] .dvn-scroller,"
+        f"[data-testid='stDataFrameResizable']{{background-color:{t['surface_bg']} !important;}}"
+        f"[data-testid='stElementToolbar']{{background-color:{t['surface_bg']} !important;"
+        f"border:1px solid {t['border']} !important;box-shadow:{card_shadow};}}"
+        f"[data-testid='stElementToolbar'] button,[data-testid='stElementToolbar'] svg{{"
+        f"color:{t['text_main']} !important;fill:{t['text_main']} !important;}}"
+        f"[data-testid='stPlotlyChart']{{border-radius:9px;overflow:hidden;}}"
+        + (
+            # Khi config.toml base='dark' nhưng người dùng chọn Light Mode:
+            # Đảo riêng <canvas> Glide Data Grid kèm hue-rotate(180deg) để nền trắng, chữ đậm, giữ nguyên màu xanh/đỏ/vàng
+            f"[data-testid='stDataFrame'] canvas,[data-testid='stDataEditor'] canvas{{"
+            f"filter:invert(1) hue-rotate(180deg) brightness(1.05) contrast(0.98) !important;}}"
+            f"#portal .gdg-overlay,#portal .gdg-input,#portal textarea,#portal input,.gdg-portal .gdg-overlay,"
+            f".gdg-search-bar,.gdg-search-bar input{{"
+            f"background-color:{t['input_bg']} !important;color:{t['text_main']} !important;"
+            f"-webkit-text-fill-color:{t['text_main']} !important;border-color:{t['accent']} !important;}}"
+            f".gdg-search-bar svg{{fill:{t['text_main']} !important;color:{t['text_main']} !important;}}"
+            f"[data-testid='stJson'],[data-testid='stCode'],[data-testid='stCode'] pre{{"
+            f"background-color:{t['surface_bg']} !important;color:{t['text_main']} !important;"
+            f"border:1px solid {t['border']} !important;border-radius:8px;}}"
+            if (is_light and st_base_dark)
+            else ""
+        )
     )
 
     anti_flicker_css = (
@@ -865,17 +933,23 @@ def build_theme_css(*args, **kwargs) -> str:
 def inject_ux_styles() -> None:
     """Nạp CSS toàn ứng dụng theo giao diện người dùng đang chọn (mặc định Nguyễn Gia Dark)."""
     theme_key = st.session_state.get("ui_theme_mode", DEFAULT_THEME_KEY)
+    sync_drawing_bg_with_theme(theme_key)
     font_lbl = st.session_state.get("ui_font_scale", "Tiêu chuẩn (15px)")
     compact = bool(st.session_state.get("ui_compact_mode", False))
     use_custom_accent = bool(st.session_state.get("ui_use_custom_accent", False))
     custom_accent = st.session_state.get("ui_custom_accent_color") if use_custom_accent else None
     font_size = FONT_SCALE_PRESETS.get(font_lbl, "15px")
+    try:
+        st_base_dark = str(st.get_option("theme.base") or "dark").strip().lower() != "light"
+    except Exception:
+        st_base_dark = True
     st.markdown(
         build_theme_css(
             theme_key=theme_key,
             font_size=font_size,
             compact=compact,
             custom_accent=custom_accent,
+            st_base_dark=st_base_dark,
         ),
         unsafe_allow_html=True,
     )
@@ -916,6 +990,7 @@ def render_brand_and_theme_sidebar() -> None:
             )
             if chosen_theme != cur_theme:
                 st.session_state.ui_theme_mode = chosen_theme
+                sync_drawing_bg_with_theme(chosen_theme, force=True)
                 st.rerun()
 
             st.session_state.ui_use_custom_accent = st.toggle(
@@ -968,6 +1043,7 @@ def render_brand_and_theme_sidebar() -> None:
                 st.session_state.ui_compact_mode = False
                 st.session_state.ui_use_custom_accent = False
                 st.session_state.ui_custom_accent_color = THEME_PRESETS[DEFAULT_THEME_KEY]["accent"]
+                sync_drawing_bg_with_theme(DEFAULT_THEME_KEY, force=True)
                 st.rerun()
 
     st.session_state["_brand_sidebar_active"] = True

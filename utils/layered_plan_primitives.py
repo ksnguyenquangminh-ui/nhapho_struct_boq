@@ -401,7 +401,141 @@ def _add_cad_grid_and_dims(
     )
 
 
+_CAD_LIGHT_COLOR_MAP: Dict[str, str] = {
+    "#0B0F14": "#FFFFFF",
+    "#0B1120": "#FFFFFF",
+    "#141B24": "#F1F5F9",
+    "#E9ECEF": "#0F172A",
+    "#F8F9FA": "#0F172A",
+    "#DEE2E6": "#1E293B",
+    "#FFFFFF": "#0F172A",
+    "#8FA3BF": "#475569",
+    "#74C0FC": "#1D4ED8",
+    "#D0EBFF": "#1E40AF",
+    "#A5D8FF": "#1D4ED8",
+    "#38BDF8": "#0369A1",
+    "#FFD43B": "#B45309",
+    "#FFE066": "#92400E",
+    "#FFF3BF": "#92400E",
+    "#FACC15": "#B45309",
+    "#FDE047": "#92400E",
+    "#63E6BE": "#0F766E",
+    "#38D9A9": "#0F766E",
+    "#C3FAE8": "#115E59",
+    "#B2F2BB": "#166534",
+    "#FFA94D": "#C2410C",
+    "#FFD8A8": "#9A3412",
+    "#FF8787": "#DC2626",
+    "#FCA5A5": "#B91C1C",
+    "#C084FC": "#7E22CE",
+    "#E9D5FF": "#6B21A8",
+}
+
+
+def _map_cad_color_to_light(col: Any, *, is_fill: bool = False) -> Any:
+    if not isinstance(col, str):
+        return col
+    raw = col.strip()
+    up = raw.upper()
+    if up in _CAD_LIGHT_COLOR_MAP:
+        if is_fill and up in ("#0B0F14", "#0B1120", "#141B24"):
+            return "#FFFFFF" if up != "#141B24" else "#F1F5F9"
+        return _CAD_LIGHT_COLOR_MAP[up]
+    low = raw.lower().replace(" ", "")
+    if "11,15,20" in low or "15,23,42" in low or "11,17,32" in low:
+        return "rgba(255,255,255,0.92)"
+    if "180,195,215" in low:
+        return "rgba(100,116,139,0.42)"
+    if "140,155,175" in low:
+        return "rgba(100,116,139,0.26)"
+    if "248,249,250" in low:
+        return "rgba(15,23,42,0.06)"
+    if "255,212,59" in low:
+        return "rgba(217,119,6,0.14)"
+    if "56,217,169" in low:
+        return "rgba(15,118,110,0.12)"
+    if "255,169,77" in low:
+        return "rgba(194,65,12,0.12)"
+    return col
+
+
+def apply_cad_light_theme(fig: go.Figure) -> go.Figure:
+    """Chuyển bản vẽ CAD 2D nền tối sang nền trắng kỹ thuật độ tương phản cao cho Light Mode / In ấn."""
+    fig.update_layout(
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        title_font_color="#0F172A",
+        hoverlabel=dict(
+            bgcolor="#FFFFFF",
+            bordercolor="#2563EB",
+            font=dict(color="#0F172A", size=12, family="Consolas, Segoe UI, sans-serif"),
+            align="left",
+        ),
+        legend=dict(
+            bgcolor="rgba(255,255,255,0.92)",
+            bordercolor="#CBD5E1",
+            borderwidth=1,
+            font=dict(color="#0F172A", size=11),
+        ),
+    )
+    for tr in fig.data or []:
+        if hasattr(tr, "fillcolor") and getattr(tr, "fillcolor", None):
+            tr.fillcolor = _map_cad_color_to_light(tr.fillcolor, is_fill=True)
+        if hasattr(tr, "line") and tr.line is not None and getattr(tr.line, "color", None):
+            tr.line.color = _map_cad_color_to_light(tr.line.color)
+        if hasattr(tr, "marker") and tr.marker is not None:
+            if getattr(tr.marker, "color", None):
+                tr.marker.color = _map_cad_color_to_light(tr.marker.color, is_fill=True)
+            if getattr(tr.marker, "line", None) is not None and getattr(tr.marker.line, "color", None):
+                tr.marker.line.color = _map_cad_color_to_light(tr.marker.line.color)
+        if hasattr(tr, "textfont") and tr.textfont is not None and getattr(tr.textfont, "color", None):
+            tr.textfont.color = _map_cad_color_to_light(tr.textfont.color)
+
+    for sh in fig.layout.shapes or []:
+        if getattr(sh, "fillcolor", None):
+            sh.fillcolor = _map_cad_color_to_light(sh.fillcolor, is_fill=True)
+        if getattr(sh, "line", None) is not None and getattr(sh.line, "color", None):
+            sh.line.color = _map_cad_color_to_light(sh.line.color)
+
+    for ann in fig.layout.annotations or []:
+        if getattr(ann, "font", None) is not None and getattr(ann.font, "color", None):
+            ann.font.color = _map_cad_color_to_light(ann.font.color)
+        if getattr(ann, "bgcolor", None):
+            ann.bgcolor = _map_cad_color_to_light(ann.bgcolor, is_fill=True)
+        if getattr(ann, "bordercolor", None):
+            ann.bordercolor = _map_cad_color_to_light(ann.bordercolor)
+
+    return fig
+
+
+def _resolve_cad_dark_bg() -> bool:
+    """Đọc trạng thái nền bản vẽ hiện hành (an toàn cả ngoài phiên Streamlit)."""
+    try:
+        import streamlit as _st
+        if "plan_dark_bg" in _st.session_state:
+            return bool(_st.session_state["plan_dark_bg"])
+        from ui.ui_theme_css import is_light_theme
+        return not is_light_theme()
+    except Exception:
+        return True
+
+
 def _apply_cad_layout(
+    fig: go.Figure,
+    title: str,
+    bounds: Tuple[float, float, float, float],
+    height: int = 560,
+    show_legend: bool = False,
+    dark_bg: Optional[bool] = None,
+) -> go.Figure:
+    fig = _apply_cad_layout_dark(fig, title, bounds, height=height, show_legend=show_legend)
+    use_dark = _resolve_cad_dark_bg() if dark_bg is None else bool(dark_bg)
+    if not use_dark:
+        apply_cad_light_theme(fig)
+    return fig
+
+
+def _apply_cad_layout_dark(
     fig: go.Figure,
     title: str,
     bounds: Tuple[float, float, float, float],
