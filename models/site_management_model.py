@@ -98,6 +98,7 @@ class QuoteLineItem:
     item_name: str = ""
     spec_note: str = ""
     unit: str = "m³"
+    qty_formula: str = ""  # Diễn giải công thức khối lượng (VD: 2*(4.5+12)*3.4 - 3*1.2*2.2)
     base_qty: float = 0.0
     multiplier: float = 1.0
     unit_price_vnd: float = 0.0
@@ -182,6 +183,7 @@ class QuoteLineItem:
             item_name=str(d.get("item_name", "") or ""),
             spec_note=str(d.get("spec_note", "") or ""),
             unit=str(d.get("unit", "m³") or "m³"),
+            qty_formula=str(d.get("qty_formula", "") or ""),
             base_qty=max(0.0, float(d.get("base_qty", 0.0) or 0.0)),
             multiplier=max(0.0, float(d.get("multiplier", 1.0) if d.get("multiplier") is not None else 1.0)),
             unit_price_vnd=max(0.0, float(d.get("unit_price_vnd", 0.0) or 0.0)),
