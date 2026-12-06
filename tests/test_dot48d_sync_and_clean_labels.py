@@ -109,3 +109,54 @@ def test_dot48d_element_labels_have_no_box_frame_and_offset_clear() -> None:
     assert len(slab_anns) == 1
     assert not getattr(slab_anns[0], "bgcolor", None)
     assert not getattr(slab_anns[0], "bordercolor", None)
+
+
+def test_dot48d_light_mode_beam_labels_no_box_and_hover_dots_stay_transparent() -> None:
+    """Chế độ Sáng tuyệt đối không tự đóng khung nhãn Dầm/Cột và không làm lộ chấm hover rgba(0,0,0,0)."""
+    prev_bg = st.session_state.get("plan_dark_bg")
+    try:
+        st.session_state["plan_dark_bg"] = False
+        fig_beam = plot_layered_story_plan(
+            "beam_only",
+            [4.5],
+            [4.0],
+            beams=[
+                {
+                    "name": "DD-1(C-D)",
+                    "beam_type": "Dầm dọc",
+                    "b_mm": 200,
+                    "h_mm": 400,
+                    "x1_m": 0.0,
+                    "y1_m": 0.0,
+                    "x2_m": 0.0,
+                    "y2_m": 4.0,
+                },
+                {
+                    "name": "DC-C(1-2)",
+                    "beam_type": "Dầm chính",
+                    "b_mm": 200,
+                    "h_mm": 450,
+                    "x1_m": 0.0,
+                    "y1_m": 0.0,
+                    "x2_m": 4.5,
+                    "y2_m": 0.0,
+                },
+            ],
+        )
+        bm_anns = [a for a in (fig_beam.layout.annotations or []) if "DD-1" in str(a.text or "") or "DC-C" in str(a.text or "")]
+        assert len(bm_anns) == 2
+        for ann in bm_anns:
+            assert not getattr(ann, "bgcolor", None), f"Nhãn '{ann.text}' bị gắn nền: {ann.bgcolor}"
+            assert not getattr(ann, "bordercolor", None), f"Nhãn '{ann.text}' bị đóng khung: {ann.bordercolor}"
+            assert not int(getattr(ann, "borderwidth", 0) or 0), f"Nhãn '{ann.text}' còn viền: {ann.borderwidth}"
+
+        # Các trace marker hover vô hình phải giữ nguyên rgba(0,0,0,0), không đổi thành chấm trắng
+        for tr in fig_beam.data or []:
+            mk = getattr(tr, "marker", None)
+            if mk is not None and getattr(tr, "mode", "") == "markers" and getattr(tr, "hoverinfo", "") == "text":
+                assert str(getattr(mk, "color", "")).replace(" ", "") == "rgba(0,0,0,0)"
+    finally:
+        if prev_bg is None:
+            st.session_state.pop("plan_dark_bg", None)
+        else:
+            st.session_state["plan_dark_bg"] = prev_bg

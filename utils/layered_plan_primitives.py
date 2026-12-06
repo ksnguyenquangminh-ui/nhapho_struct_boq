@@ -514,6 +514,9 @@ def _map_cad_color_to_light(col: Any, *, is_fill: bool = False, is_box: bool = F
 
     up = raw.upper()
     parsed = _parse_css_color(raw)
+    # Giữ nguyên tuyệt đối mọi màu trong suốt hoàn toàn (vd: rgba(0,0,0,0) của nhãn không khung & điểm hover)
+    if parsed is not None and parsed[3] is not None and parsed[3] <= 0.01:
+        return col
 
     # 1. Nền hộp chú thích / nhãn (annotation bgcolor) hoặc fill đặc nền tối -> đổi sang nền sáng sạch
     if is_box:
@@ -605,17 +608,35 @@ def apply_cad_light_theme(fig: go.Figure) -> go.Figure:
             sh.line.color = _map_cad_color_to_light(sh.line.color)
 
     for ann in fig.layout.annotations or []:
-        if getattr(ann, "bgcolor", None):
-            orig_bg = str(ann.bgcolor)
-            ann.bgcolor = _map_cad_color_to_light(orig_bg, is_box=True)
-            parsed_bg = _parse_css_color(orig_bg)
-            if parsed_bg is not None and _rel_luminance(*parsed_bg[:3]) < 0.32:
-                if not getattr(ann, "bordercolor", None):
+        orig_bg = getattr(ann, "bgcolor", None)
+        parsed_bg = _parse_css_color(str(orig_bg)) if orig_bg else None
+        has_visible_bg = bool(
+            orig_bg
+            and str(orig_bg).strip().lower() not in ("transparent", "none")
+            and not (parsed_bg is not None and parsed_bg[3] is not None and parsed_bg[3] <= 0.01)
+        )
+        is_paper_note = str(getattr(ann, "xref", "") or "") == "paper"
+
+        if has_visible_bg:
+            if is_paper_note:
+                # Chỉ giữ hộp sáng gọn cho khung ghi chú tổng (góc trên phải xref='paper')
+                ann.bgcolor = _map_cad_color_to_light(str(orig_bg), is_box=True)
+                if parsed_bg is not None and _rel_luminance(*parsed_bg[:3]) < 0.32 and not getattr(ann, "bordercolor", None):
                     ann.bordercolor = "#94A3B8"
                     ann.borderwidth = max(1, int(getattr(ann, "borderwidth", 1) or 1))
+            else:
+                # Nhãn cấu kiện trên bản vẽ: KHÔNG đóng khung, KHÔNG nền đặc
+                ann.bgcolor = None
+                ann.bordercolor = None
+                ann.borderwidth = 0
+        elif not is_paper_note:
+            ann.bgcolor = None
+            ann.bordercolor = None
+            ann.borderwidth = 0
+
         if getattr(ann, "font", None) is not None and getattr(ann.font, "color", None):
             ann.font.color = _map_cad_color_to_light(ann.font.color)
-        elif getattr(ann, "bgcolor", None):
+        elif has_visible_bg and is_paper_note:
             ann.font = dict(color="#0F172A")
         if getattr(ann, "bordercolor", None):
             ann.bordercolor = _map_cad_color_to_light(ann.bordercolor)

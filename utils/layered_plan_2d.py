@@ -159,7 +159,6 @@ def plot_layered_story_plan(
                 yanchor="bottom",
                 showarrow=False,
                 font=dict(size=10, color="#D0EBFF", family="Consolas, monospace"),
-                bgcolor="rgba(0,0,0,0)",
             )
 
         _add_batched_polys(fig, col_px, col_py, "#FFD43B" if preview_highlight else CAD_COL_LINE, "rgba(255, 212, 59, 0.38)" if preview_highlight else CAD_COL_FILL, 2.5 if preview_highlight else 1.8, dash="dash" if preview_highlight else "solid", layer_tag="column")
@@ -245,7 +244,6 @@ def plot_layered_story_plan(
                     textangle=-90,
                     showarrow=False,
                     font=dict(size=10, color=txt_col, family="Consolas, monospace"),
-                    bgcolor="rgba(0,0,0,0)",
                 )
             else:
                 fig.add_annotation(
@@ -258,7 +256,6 @@ def plot_layered_story_plan(
                     textangle=0,
                     showarrow=False,
                     font=dict(size=10, color=txt_col, family="Consolas, monospace"),
-                    bgcolor="rgba(0,0,0,0)",
                 )
 
         for (lcol, fcol, lw), (gx_b, gy_b) in beam_groups.items():
