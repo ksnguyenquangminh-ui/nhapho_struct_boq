@@ -1,0 +1,204 @@
+"""Giao diện Bước 5 (Liên kết Chân cột, Nách khung, Đỉnh kèo & BOQ Thép) và Bước 6 (Xuất Hồ sơ Khung Zamil)."""
+
+from __future__ import annotations
+
+import re
+
+import pandas as pd
+import streamlit as st
+
+from core.steel.zamil_connections_boq import (
+    ANCHOR_BOLT_GRADES,
+    HS_BOLT_GRADES,
+    build_zamil_connections_and_boq,
+)
+from core.steel.zamil_design import run_zamil_design_checks
+from core.steel.zamil_fem import run_zamil_fem_analysis
+from exporters.steel_zamil_exporters import export_zamil_zip_bundle
+from models.project_model import ProjectInfo
+from ui.ui_helpers import render_zone_header
+
+
+def _safe_slug(name: str) -> str:
+    s = re.sub(r"[^A-Za-z0-9]+", "_", str(name or "KhungZamil")).strip("_")
+    return s[:40] or "KhungZamil"
+
+
+def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
+    """Bước 5: Thiết kế 3 liên kết điển hình (TCVN 5575:2024) & Bóc tách khối lượng Thép – Bu-lông – Tôn."""
+    render_zone_header(
+        "5.1. Cấu hình Cấp bền Bu-lông & Tính toán 3 Liên kết Điển hình (TCVN 5575:2024)",
+        "mixed",
+        "Tính toán đồng bộ liên kết Chân cột (theo bao phản lực ULS), Nách khung và Đỉnh kèo (mặt bích đầu + bu-lông cường độ cao).",
+    )
+    with st.container(border=True):
+        c1, c2 = st.columns(2, gap="medium")
+        ab_opts = list(ANCHOR_BOLT_GRADES.keys())
+        hs_opts = list(HS_BOLT_GRADES.keys())
+        anchor_grade = str(
+            c1.selectbox(
+                "Cấp bền Bu-lông neo chân cột:",
+                ab_opts,
+                index=0,
+                key=f"zm_s5_anchor_grade_{ver}",
+                help="Chọn cấp bền bu-lông neo chân cột (5.6 tiêu chuẩn cho nhà xưởng thông dụng, 8.8 cho chân cột ngàm/cầu trục nặng).",
+            )
+        )
+        hs_grade = str(
+            c2.selectbox(
+                "Cấp bền Bu-lông cường độ cao (Nách khung & Đỉnh kèo):",
+                hs_opts,
+                index=0,
+                key=f"zm_s5_hs_grade_{ver}",
+                help="Bu-lông cường độ cao cấp 8.8 hoặc 10.9 cho liên kết mặt bích đầu chịu mô-men.",
+            )
+        )
+
+    fem = run_zamil_fem_analysis(info, info.steel_zamil)
+    des = run_zamil_design_checks(info, fem_result=fem, cfg=info.steel_zamil)
+    cb = build_zamil_connections_and_boq(info, fem_result=fem, design_result=des, anchor_grade=anchor_grade, hs_grade=hs_grade)
+    st.session_state[f"_zamil_cb_cache_{ver}"] = cb
+
+    bc, ec, rc = cb["base_conn"], cb["eave_conn"], cb["ridge_conn"]
+    k1, k2, k3 = st.columns(3, gap="medium")
+    k1.metric("Chân cột (" + bc["support_mode"] + ")", f"{bc['status']} (D/C={bc['max_dc']:.2f})", f"{bc['plate_label']} • {bc['bolt_label']}")
+    k2.metric("Nút Nách khung (R1)", f"{ec['status']} (D/C={ec['max_dc']:.2f})", f"{ec['plate_label']} • {ec['bolt_label']}")
+    k3.metric("Nút Đỉnh kèo (R2)", f"{rc['status']} (D/C={rc['max_dc']:.2f})", f"{rc['plate_label']} • {rc['bolt_label']}")
+
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Liên kết": bc["name"],
+                    "Nội lực thiết kế": f"N={bc['N_comp_kN']} / Nhổ={bc['N_uplift_kN']} kN • V={bc['Vx_kN']} kN • M={bc['Mz_kNm']} kN·m",
+                    "Bản đế / Mặt bích": bc["plate_label"],
+                    "Bu-lông": bc["bolt_label"],
+                    "Đường hàn": f"hf={bc['weld_hf_mm']} mm",
+                    "Max D/C": bc["max_dc"],
+                    "KL": bc["status"],
+                },
+                {
+                    "Liên kết": ec["name"],
+                    "Nội lực thiết kế": f"M={ec['M_des_kNm']} kN·m • V={ec['V_des_kN']} kN • N={ec['N_des_kN']} kN",
+                    "Bản đế / Mặt bích": ec["plate_label"],
+                    "Bu-lông": ec["bolt_label"],
+                    "Đường hàn": f"hf={ec['weld_hf_mm']} mm",
+                    "Max D/C": ec["max_dc"],
+                    "KL": ec["status"],
+                },
+                {
+                    "Liên kết": rc["name"],
+                    "Nội lực thiết kế": f"M={rc['M_des_kNm']} kN·m • V={rc['V_des_kN']} kN • N={rc['N_des_kN']} kN",
+                    "Bản đế / Mặt bích": rc["plate_label"],
+                    "Bu-lông": rc["bolt_label"],
+                    "Đường hàn": f"hf={rc['weld_hf_mm']} mm",
+                    "Max D/C": rc["max_dc"],
+                    "KL": rc["status"],
+                },
+            ]
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+
+    if bc["shear_key_needed"]:
+        st.info("ℹ️ Lực cắt ngang chân cột lớn: khuyến nghị hàn thêm **khóa chống cắt (Shear Key)** bằng thép hình I150/U150 dưới đáy bản đế.")
+
+    # ==========================================================================
+    # 5.2. BÓC TÁCH KHỐI LƯỢNG THÉP – BU-LÔNG – TÔN LỢP (BOQ)
+    # ==========================================================================
+    kpi = cb["kpi"]
+    render_zone_header(
+        "5.2. Tổng hợp Bóc tách Khối lượng Thép, Bu-lông & Tôn bao che (BOQ)",
+        "auto",
+        "Đồng bộ 100% từ tiết diện vát Bước 1, xà gồ Bước 4 và bản đế/mặt bích/bu-lông Bước 5.",
+    )
+    b1, b2, b3, b4 = st.columns(4, gap="small")
+    b1.metric("Tổng Kết cấu Thép", f"{kpi['total_steel_ton']:.2f} tấn", f"{kpi['total_steel_kg']:,.0f} kg")
+    b2.metric("Định mức Thép / m² sàn", f"{kpi['total_kg_per_m2']:.1f} kg/m²", f"Chính {kpi['main_kg_per_m2']} + Phụ {kpi['secondary_kg_per_m2']} kg/m²")
+    b3.metric("Tổng Bu-lông Neo / CĐC", f"{kpi['qty_anchor_bolts']} / {kpi['qty_hs_bolts']} bộ")
+    b4.metric("Tôn mái / Tôn vách", f"{kpi['roof_sheet_m2']:,.0f} / {kpi['wall_sheet_m2']:,.0f} m²")
+
+    st.dataframe(pd.DataFrame(cb["boq_rows"]), width="stretch", hide_index=True)
+
+
+def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
+    """Bước 6: Kiểm tra đồng bộ & Xuất trọn bộ Hồ sơ Kỹ thuật Khung Zamil (Word 12pt, Excel, AutoCAD .dxf & ZIP)."""
+    fem = run_zamil_fem_analysis(info, info.steel_zamil)
+    des = run_zamil_design_checks(info, fem_result=fem, cfg=info.steel_zamil)
+    anchor_grade = str(st.session_state.get(f"zm_s5_anchor_grade_{ver}", next(iter(ANCHOR_BOLT_GRADES.keys()))))
+    hs_grade = str(st.session_state.get(f"zm_s5_hs_grade_{ver}", next(iter(HS_BOLT_GRADES.keys()))))
+    cb = build_zamil_connections_and_boq(info, fem_result=fem, design_result=des, anchor_grade=anchor_grade, hs_grade=hs_grade)
+
+    render_zone_header(
+        "6.1. Kiểm tra Trạng thái Đồng bộ Hồ sơ Khung Zamil",
+        "auto",
+        "Toàn bộ 3 định dạng hồ sơ (Word 12pt, Excel BOQ công thức động, AutoCAD .dxf 3 tờ A3) được sinh từ cùng 1 bộ kết quả mới nhất.",
+    )
+    srv = fem["serviceability"]
+    kpi = cb["kpi"]
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {"Hạng mục": "1. Hình học & Tiết diện vát", "Trạng thái": "✅ Sẵn sàng", "Chi tiết": f"{fem['mesh']['geom']['total_width_m']:.1f}×{fem['mesh']['geom']['total_length_m']:.1f} m • {info.steel_zamil.steel_grade}"},
+                {"Hạng mục": "2. Tải trọng TCVN 2737:2023", "Trạng thái": "✅ Sẵn sàng", "Chi tiết": f"Vùng gió {info.wind_zone} • {len(fem['loads']['combinations'])} tổ hợp ULS/SLS"},
+                {"Hạng mục": "3. Giải FEM 2D & Chuyển vị SLS", "Trạng thái": "✅ ĐẠT" if (fem["equilibrium_ok"] and srv["drift_ok"] and srv["defl_ok"]) else "⚠️ Cần soát", "Chi tiết": f"Δ_vai={srv['drift_max_mm']}/{srv['drift_limit_mm']} mm • f_đỉnh={srv['defl_max_mm']}/{srv['defl_limit_mm']} mm"},
+                {"Hạng mục": "4. Kiểm tra Thép TCVN 5575:2024", "Trạng thái": "✅ ĐẠT" if des["overall_ok"] else "⚠️ Cần điều chỉnh", "Chi tiết": f"Max D/C={des['max_dc_ratio']:.3f} • Xà gồ {des['purlin']['profile']} ({des['purlin']['status']})"},
+                {"Hạng mục": "5. Liên kết & BOQ Thép", "Trạng thái": "✅ ĐẠT" if cb["all_connections_ok"] else "⚠️ Cần soát", "Chi tiết": f"Tổng thép {kpi['total_steel_ton']:.2f} tấn ({kpi['total_kg_per_m2']:.1f} kg/m²)"},
+            ]
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+
+    render_zone_header(
+        "6.2. Tải xuống Bộ Hồ sơ Kỹ thuật Khung Zamil",
+        "mixed",
+        "Bấm tải từng hồ sơ lẻ hoặc tải trọn bộ 1 tệp nén .zip.",
+    )
+    bundle = export_zamil_zip_bundle(info, fem=fem, design=des, conn_boq=cb)
+    slug = _safe_slug(info.project_name)
+    stamp = bundle["stamp"]
+
+    d1, d2, d3 = st.columns(3, gap="medium")
+    with d1:
+        st.download_button(
+            "📄 Tải Thuyết minh Word (.docx)",
+            data=bundle["word_bytes"],
+            file_name=f"ThuyetMinh_Zamil_{slug}_{stamp}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            width="stretch",
+            key=f"zm_dl_word_{ver}",
+            help="Tải thuyết minh tính toán Khung Zamil chuẩn cỡ chữ 12pt Times New Roman.",
+        )
+    with d2:
+        st.download_button(
+            "📊 Tải BOQ & Kiểm tra Excel (.xlsx)",
+            data=bundle["excel_bytes"],
+            file_name=f"BOQ_Zamil_{slug}_{stamp}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            key=f"zm_dl_excel_{ver}",
+            help="Tải bảng khối lượng thép/tôn/bu-lông và bảng kiểm tra ứng suất D/C định dạng Excel 4 sheet.",
+        )
+    with d3:
+        st.download_button(
+            "📐 Tải Bản vẽ AutoCAD (.dxf)",
+            data=bundle["dxf_bytes"],
+            file_name=f"BanVe_Zamil_{slug}_{stamp}.dxf",
+            mime="application/dxf",
+            width="stretch",
+            key=f"zm_dl_dxf_{ver}",
+            help="Tải bộ 3 tờ bản vẽ A3 (KT-01 Mặt đứng khung vát, KT-02 Mặt bằng lưới khung & giằng, KT-03 Chi tiết 3 liên kết).",
+        )
+
+    st.download_button(
+        "📦 TẢI TRỌN BỘ HỒ SƠ KHUNG ZAMIL (Word 12pt + Excel BOQ + AutoCAD DXF .zip)",
+        data=bundle["zip_bytes"],
+        file_name=f"HoSo_KhungZamil_{slug}_{stamp}.zip",
+        mime="application/zip",
+        type="primary",
+        width="stretch",
+        key=f"zm_dl_zip_{ver}",
+        help="Tải 1 tệp nén .zip chứa đầy đủ Thuyết minh Word, Bảng BOQ Excel và Bản vẽ AutoCAD .dxf.",
+    )

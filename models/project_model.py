@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from models.steel_zamil_model import SteelZamilConfig
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
@@ -166,6 +167,8 @@ class ProjectInfo:
     enable_ssi_foundation_springs: bool = False  # Bật/tắt Gối lò xo nền đàn hồi SSI 6 DOF (TCVN 9362 & TCVN 10304)
 
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
+
+    steel_zamil: SteelZamilConfig = field(default_factory=SteelZamilConfig)
 
     stories: List[StoryConfig] = field(
         default_factory=lambda: [

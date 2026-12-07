@@ -117,10 +117,19 @@ def _set_workspace_branch(target_branch: str) -> None:
 
 
 def _set_steel_module(mod_label: str) -> None:
-    """Callback chọn phân mục hiển thị trong nhánh Thiết kế Nhà Thép từ Sidebar."""
+    """Callback chọn phân mục hiển thị trong nhánh Thiết kế Khung Zamil từ Sidebar."""
     ver = int(st.session_state.get("project_version", 0))
     st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+    st.session_state[f"steel_submode_{ver}"] = "zamil"
     st.session_state[f"steel_active_mod_{ver}"] = mod_label
+    request_scroll_to_top()
+
+
+def _set_steel_submode_sb(submode: str) -> None:
+    """Callback chuyển giữa Cổng chọn Nhà Thép, Khung Zamil và Nhà phố Khung thép từ Sidebar."""
+    ver = int(st.session_state.get("project_version", 0))
+    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+    st.session_state[f"steel_submode_{ver}"] = submode
     request_scroll_to_top()
 
 
@@ -400,6 +409,38 @@ def render_sidebar() -> str:
         elif branch == WORKSPACE_BRANCH_STEEL:
             st.markdown('<div class="nhapho-sb-sec">🏗️ Thiết kế Nhà Thép</div>', unsafe_allow_html=True)
             ver_sb = int(st.session_state.get("project_version", 0))
+            cur_sub = str(st.session_state.get(f"steel_submode_{ver_sb}", "select"))
+            st.button(
+                "🔀 Chọn Loại hình Nhà Thép",
+                key="sb_steel_portal",
+                type="primary" if cur_sub == "select" else "secondary",
+                width="stretch",
+                help="Mở cổng chọn giữa Khung Zamil (Nhà xưởng tiền chế) và Nhà phố Khung thép nhiều tầng.",
+                on_click=_set_steel_submode_sb,
+                args=("select",),
+            )
+            sc1, sc2 = st.columns(2, gap="small")
+            with sc1:
+                st.button(
+                    "🏭 Zamil",
+                    key="sb_steel_sub_zamil",
+                    type="primary" if cur_sub == "zamil" else "secondary",
+                    width="stretch",
+                    help="Vào nhánh Thiết kế Khung Zamil nhà xưởng thép tiền chế.",
+                    on_click=_set_steel_submode_sb,
+                    args=("zamil",),
+                )
+            with sc2:
+                st.button(
+                    "🏢 Phố Thép",
+                    key="sb_steel_sub_multi",
+                    type="primary" if cur_sub == "townhouse_steel" else "secondary",
+                    width="stretch",
+                    help="Vào nhánh Thiết kế Nhà phố Khung thép nhiều tầng + Sàn Deck.",
+                    on_click=_set_steel_submode_sb,
+                    args=("townhouse_steel",),
+                )
+            st.markdown('<div class="nhapho-sb-sec">🏭 Quy trình Khung Zamil</div>', unsafe_allow_html=True)
             cur_steel_mod = str(st.session_state.get(f"steel_active_mod_{ver_sb}", STEEL_WORKFLOW_MODULES[0]))
             if cur_steel_mod not in STEEL_WORKFLOW_MODULES:
                 cur_steel_mod = STEEL_WORKFLOW_MODULES[0]
@@ -407,9 +448,9 @@ def render_sidebar() -> str:
                 st.button(
                     s_lbl,
                     key=f"sb_steel_mod_{s_idx}",
-                    type="primary" if s_lbl == cur_steel_mod else "secondary",
+                    type="primary" if (cur_sub == "zamil" and s_lbl == cur_steel_mod) else "secondary",
                     width="stretch",
-                    help=f"Xem lộ trình phân mục {s_lbl} trong nhánh Thiết kế Nhà Thép.",
+                    help=f"Mở {s_lbl} trong phân hệ Khung Zamil.",
                     on_click=_set_steel_module,
                     args=(s_lbl,),
                 )
