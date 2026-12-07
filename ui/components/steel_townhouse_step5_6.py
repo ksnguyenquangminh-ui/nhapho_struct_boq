@@ -83,6 +83,24 @@ def render_steel_townhouse_step5_connections_boq(info: ProjectInfo, ver: int) ->
         hide_index=True,
     )
 
+    with st.expander("🔬 Kiểm tra Nâng cao Liên kết (Component Method: Prying Action, Panel Zone Shear, Ép mặt lỗ & Hình nón bê tông)", expanded=False):
+        bc_t = cb["base_conn"]
+        j2_t = cb["beam_col_conn"]
+        cb_cone = bc_t.get("concrete_breakout") or {}
+        j2_pr = j2_t.get("prying") or {}
+        j2_pz = j2_t.get("panel_zone") or {}
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"Liên kết / Thành phần": "Chân cột 2P — Phá hoại hình nón bê tông (EN 1992-4)", "Thông số / Chế độ": f"hef={cb_cone.get('hef_mm', 500):.0f} mm • N_Rd,c={cb_cone.get('N_Rd_c_kN', 0):.1f} kN", "Tỷ số D/C": cb_cone.get("eta_breakout", 0.0), "Ghi chú cấu tạo": "ĐẠT" if cb_cone.get("ok", True) else "Tăng chiều sâu chôn neo / kích thước cổ móng"},
+                    {"Liên kết / Thành phần": "Nút khung Dầm–Cột — T-stub Prying Action (EN 1993-1-8)", "Thông số / Chế độ": f"{j2_pr.get('prying_mode', '-')} (Q_pry={j2_pr.get('Q_prying_kN', 0):.1f} kN)", "Tỷ số D/C": j2_pr.get("eta_tstub", 0.0), "Ghi chú cấu tạo": f"Ép mặt lỗ bu-lông D/C={j2_pr.get('eta_bearing', 0):.3f}"},
+                    {"Liên kết / Thành phần": "Nút khung Dầm–Cột — Cắt vùng bụng cột (Panel Zone Shear)", "Thông số / Chế độ": f"V_wp={j2_pz.get('V_wp_Ed_kN', 0):.1f} / V_Rd={j2_pz.get('V_wp_Rd_kN', 0):.1f} kN", "Tỷ số D/C": j2_pz.get("eta_panel_zone", 0.0), "Ghi chú cấu tạo": j2_pz.get("note", "-")},
+                ]
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+
     with st.expander("📝 Thuyết minh tính toán chi tiết 4 Liên kết Điển hình (TCVN 5575:2024)", expanded=False):
         st.markdown(build_steel_townhouse_connections_memo(info, cb))
 
@@ -100,6 +118,15 @@ def render_steel_townhouse_step5_connections_boq(info: ProjectInfo, ver: int) ->
     b4.metric("Đinh Stud / Bu-lông CĐC", f"{kpi['qty_studs']} / {kpi['qty_hs_bolts']}", f"BL neo: {kpi['qty_anchor_bolts']} bộ")
 
     st.dataframe(pd.DataFrame(cb["boq_rows"]), width="stretch", hide_index=True)
+    sf = cb.get("surface_fire") or {}
+    if sf:
+        with st.expander(f"🔥 Bóc tách Chi tiết Sơn chống gỉ ({sf['total_rust_paint_m2']:,.1f} m²) & Sơn chống cháy PCCC ({sf['total_fire_paint_m2']:,.1f} m² — Ap/V max={sf['max_Ap_V']:.0f} m⁻¹)", expanded=False):
+            f1, f2, f3, f4 = st.columns(4, gap="small")
+            f1.metric("DT Sơn chống gỉ", f"{sf['total_rust_paint_m2']:,.1f} m²", f"TB {sf['m2_per_ton']:.1f} m²/tấn thép")
+            f2.metric("DT Sơn chống cháy PCCC", f"{sf['total_fire_paint_m2']:,.1f} m²", "Cột 4 mặt / Dầm Deck 3 mặt")
+            f3.metric("Hệ số Ap/V (max / TB)", f"{sf['max_Ap_V']:.0f} / {sf['avg_Ap_V']:.0f} m⁻¹", "QCVN 06:2022/BXD")
+            f4.metric("DFT tham khảo R60 / R90", f"{sf['dft_r60_mm']:.2f} / {sf['dft_r90_mm']:.2f} mm", "Sơn phồng Intumescent")
+            st.dataframe(pd.DataFrame(sf["member_rows"]), width="stretch", hide_index=True)
 
 
 def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:

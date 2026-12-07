@@ -5,9 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
+from core.steel.steel_cache import get_cached_zamil_analysis
 from core.steel.zamil_design import PURLIN_CATALOG, design_zamil_purlin, run_zamil_design_checks
-from core.steel.zamil_fem import run_zamil_fem_analysis
 from models.project_model import ProjectInfo
 from ui.components.steel_3d_threejs import render_zamil_3d_viewer
 from ui.components.steel_space_frame_3d_plot import (
@@ -25,8 +24,7 @@ from utils.steel_calc_notes import build_zamil_design_memo, build_zamil_fem_memo
 def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
     """Bước 3 Khung Zamil: 3 Tab (1. Khung phẳng 2D | 2. Khung Không gian 3D | 3. So sánh 2D vs 3D & Chọn nguồn Thiết kế)."""
     cfg = info.steel_zamil
-    fem = run_zamil_fem_analysis(info, cfg)
-    fem_3d = run_zamil_space_frame_3d(info, cfg, fem_2d=fem)
+    fem, fem_3d = get_cached_zamil_analysis(info)
     st.session_state[f"_zamil_fem_cache_{ver}"] = fem
     st.session_state[f"_zamil_fem3d_cache_{ver}"] = fem_3d
 
@@ -128,7 +126,12 @@ def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
         s1, s2, s3, s4 = st.columns(4, gap="small")
         s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
         s2.metric("Cân bằng 3D (ΣFxyz=0)", "ĐẠT" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
-        s3.metric("Lực giằng X (Gió dọc hồi)", f"{fem_3d['brace_max_axial_kN']:.1f} kN", f"Δ_dọc Y = {fem_3d['drift_y_3d_mm']:.2f} mm")
+        to_m = fem_3d.get("tension_only_meta") or {}
+        s3.metric(
+            "Giằng X Tension-Only (Gió hồi)",
+            f"{fem_3d['brace_max_axial_kN']:.1f} kN (D/C={fem_3d.get('brace_dc_ratio', 0):.2f})",
+            f"{to_m.get('active_tension_braces', 0)} kéo / tắt {to_m.get('deactivated_comp_braces', 0)} nén • ΔY={fem_3d['drift_y_3d_mm']:.1f}mm",
+        )
         s4.metric("Mô-men xoắn T max", f"{fem_3d['max_torsion_kNm']:.2f} kN·m", f"Δ_ngang X = {fem_3d['drift_x_3d_mm']:.2f} mm")
 
         c3a, c3b = st.columns([2.0, 2.2], gap="medium")
@@ -284,8 +287,8 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
             cfg.analysis_force_source = new_src
             st.rerun()
 
-    fem = run_zamil_fem_analysis(info, cfg)
-    fem_3d = run_zamil_space_frame_3d(info, cfg, fem_2d=fem) if cur_src == "3D" else None
+    fem, fem_3d_all = get_cached_zamil_analysis(info)
+    fem_3d = fem_3d_all if cur_src == "3D" else None
     des = run_zamil_design_checks(info, fem_result=fem, cfg=cfg, force_source=cur_src, fem_3d=fem_3d)
     st.session_state[f"_zamil_fem_cache_{ver}"] = fem
     st.session_state[f"_zamil_design_cache_{ver}"] = des
@@ -293,7 +296,8 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
     k1, k2, k3, k4 = st.columns(4, gap="small")
     k1.metric("Kết luận tổng thể", des["overall_status"], f"Nguồn: {des['force_source']}")
     k2.metric("Tỷ số ứng suất max (D/C)", f"{des['max_dc_ratio']:.3f}", "Yêu cầu ≤ 1.000")
-    k3.metric("Đoạn khung đạt chuẩn", f"{des['n_segments_total'] - des['n_segments_fail']}/{des['n_segments_total']} đoạn")
+    pd_z = des.get("p_delta") or {}
+    k3.metric("Ổn định P-Δ & Hệ số μ", f"θ={pd_z.get('theta', 0):.3f} | B2={pd_z.get('B2', 1.0):.2f}", f"μ_cột (PL.E) = {des.get('mu_x_auto', 1.0):.2f} • Đạt {des['n_segments_total'] - des['n_segments_fail']}/{des['n_segments_total']}")
     k4.metric("Xà gồ mái " + des["purlin"]["profile"], des["purlin"]["status"], f"Bền D/C={des['purlin']['eta_strength']:.2f} • Võng {des['purlin']['deflection_mm']} mm")
 
     if des["advice"]:
@@ -316,10 +320,11 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
                     "Trạng thái chi phối": g["gov_mode"],
                     "Bền": g["eta_strength"],
                     "Cắt": g["eta_shear"],
+                    "φ_e / φ_exy": f"{g.get('phi_e', 0):.2f} / {g.get('phi_exy', 0):.2f}",
                     "ÔĐ trong MP": g["eta_stab_in"],
                     "ÔĐ ngoài MP": g["eta_stab_out"],
                     "Max D/C": g["dc_ratio"],
-                    "Ổn định cục bộ": g["local_note"],
+                    "Sườn bụng (Mục 8.5)": g.get("web_stiffener", g["local_note"]),
                     "KL": g["status"],
                 }
                 for g in des["group_summary"]

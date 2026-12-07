@@ -6,6 +6,11 @@ import math
 from typing import Any, Dict, List
 
 from core.steel.townhouse_fem import run_steel_townhouse_fem
+from core.steel.steel_advanced_mechanics import (
+    calc_mu_multistory_sway_tcvn5575,
+    calc_p_delta_stability,
+    calc_phi_exy_tcvn5575,
+)
 from core.steel.zamil_design import _calc_phi_b_ltb, _calc_phi_buckling_tcvn5575
 from core.steel.zamil_geometry import ISectionProps, get_steel_material_params
 from models.project_model import ProjectInfo
@@ -194,10 +199,44 @@ def _check_steel_beam(
     }
 
 
+def _calc_townhouse_p_delta_2way(fem: Dict[str, Any]) -> Dict[str, Any]:
+    """Tính chỉ số ổn định bậc 2 P-Δ (θ_X, θ_Y) & hệ số khuếch đại B2 cho khung thép nhiều tầng 2 phương."""
+    geom = fem["geom"]
+    uls_x = [c for c in fem["frame_X"]["combo_solutions"].values() if c.state == "ULS"]
+    uls_y = [c for c in fem["frame_Y"]["combo_solutions"].values() if c.state == "ULS"]
+    wx_c = next((c for c in uls_x if c.combo_code == "ULS-2"), uls_x[0])
+    wy_c = next((c for c in uls_y if c.combo_code == "ULS-4"), uls_y[0])
+
+    P_x = sum(max(0.0, wx_c.reactions[nid][1]) for nid in wx_c.reactions)
+    V_x = sum(abs(wx_c.reactions[nid][0]) for nid in wx_c.reactions)
+    pd_x = calc_p_delta_stability(P_x, max(V_x, 1.0), wx_c.top_drift_mm, geom["total_height_m"], label="Khung X (Gió hông)")
+
+    n_fr_x = geom["num_bays_y"] + 1
+    n_fr_y = geom["num_bays_x"] + 1
+    P_tot_bldg = P_x * max(1.0, n_fr_x - 0.5)
+    P_y = P_tot_bldg / max(n_fr_y, 1)
+    V_y = sum(abs(wy_c.reactions[nid][0]) for nid in wy_c.reactions)
+    pd_y = calc_p_delta_stability(P_y, max(V_y, 1.0), wy_c.top_drift_mm, geom["total_height_m"], label="Khung Y (Gió mặt tiền)")
+
+    B2_gov = max(pd_x["B2"], pd_y["B2"])
+    theta_gov = max(pd_x["theta"], pd_y["theta"])
+    return {
+        "X": pd_x,
+        "Y": pd_y,
+        "theta_max": round(theta_gov, 4),
+        "B2_max": round(B2_gov, 3),
+        "amplified": bool(pd_x["amplified"] or pd_y["amplified"]),
+        "ok": bool(pd_x["ok"] and pd_y["ok"]),
+        "status": pd_x["status"] if pd_x["theta"] >= pd_y["theta"] else pd_y["status"],
+    }
+
+
 def _check_biaxial_columns_by_story(
     cfg: SteelTownhouseConfig,
     fem: Dict[str, Any],
     mat: Dict[str, float],
+    B2_x: float = 1.0,
+    B2_y: float = 1.0,
 ) -> List[Dict[str, Any]]:
     """Kiểm tra Cột thép từng tầng chịu nén uốn đồng thời 2 phương X & Y theo TCVN 5575:2024."""
     geom = fem["geom"]
@@ -220,17 +259,35 @@ def _check_biaxial_columns_by_story(
     lim_web = round(3.2 * math.sqrt(E / f), 1)
     local_ok = (sec.slenderness_flange <= lim_flange) and (sec.slenderness_web <= lim_web)
 
+    is_box_col = str(cfg.col_profile).startswith("SHS")
+    sec_mb, sec_tb = geom["sec_mb"], geom["sec_tb"]
+    n_st = geom["num_stories"]
     rows: List[Dict[str, Any]] = []
     for st_obj in geom["stories"]:
         s_idx = st_obj["index"]
-        h_mm = st_obj["height_m"] * 1000.0
-        # Hệ số chiều dài tính toán khung không giằng cứng (TCVN 5575)
-        mu = (1.35 if cfg.base_support == "Ngàm" else 1.75) if s_idx == 1 else 1.25
-        lam_x = (mu * h_mm) / max(ix_mm, 1.0)
-        lam_y = (mu * h_mm) / max(iy_mm, 1.0)
+        h_m = float(st_obj["height_m"])
+        h_mm = h_m * 1000.0
+        k_cx = sec.Ix_cm4 / h_m
+        k_cy = sec.Iy_cm4 / h_m
+        k_bx = sec_mb.Ix_cm4 / max(float(geom["span_x_m"]), 1.0)
+        k_by = sec_tb.Ix_cm4 / max(float(geom["bay_y_m"]), 1.0)
+        c_mult_top = 1.0 if s_idx == n_st else 2.0
+        G_top_x = (c_mult_top * k_cx) / max(k_bx, 1.0)
+        G_top_y = (c_mult_top * k_cy) / max(k_by, 1.0)
+        if s_idx == 1:
+            G_bot_x = 0.15 if cfg.base_support == "Ngàm" else 10.0
+            G_bot_y = 0.15 if cfg.base_support == "Ngàm" else 10.0
+        else:
+            G_bot_x = (2.0 * k_cx) / max(k_bx, 1.0)
+            G_bot_y = (2.0 * k_cy) / max(k_by, 1.0)
+
+        mu_x = calc_mu_multistory_sway_tcvn5575(G_bot_x, G_top_x)
+        mu_y = calc_mu_multistory_sway_tcvn5575(G_bot_y, G_top_y)
+        lam_x = (mu_x * h_mm) / max(ix_mm, 1.0)
+        lam_y = (mu_y * h_mm) / max(iy_mm, 1.0)
         phi_x = _calc_phi_buckling_tcvn5575(lam_x * math.sqrt(f / E), curve="b")
         phi_y = _calc_phi_buckling_tcvn5575(lam_y * math.sqrt(f / E), curve="b")
-        phi_min = min(phi_x, phi_y)
+        phi_b = _calc_phi_b_ltb(sec.h_mm, sec.bf_mm, sec.tw_mm, sec.tf_mm, h_m, E, f)
 
         # Lấy bao nội lực bất lợi nhất trong tầng từ khung X và khung Y
         col_x_mems = [m.mem_id for m in fem["frame_X"]["mesh"]["members"] if m.role == "column" and m.story_index == s_idx]
@@ -259,14 +316,17 @@ def _check_biaxial_columns_by_story(
                 My_max = max(My_max, mf.M_max_abs_kNm)
                 Vy_max = max(Vy_max, mf.V_max_abs_kN)
 
-        # Tổ hợp đồng thời 2 phương: 100% phương chính + 60% phương vuông góc (hoặc ngược lại)
-        eta_str = (N_max * 1e3) / (A_mm2 * f) + (Mx_max * 1e6) / (Wx_mm3 * f) + 0.6 * (My_max * 1e6) / (Wy_mm3 * f)
-        eta_str_alt = (N_max * 1e3) / (A_mm2 * f) + 0.6 * (Mx_max * 1e6) / (Wx_mm3 * f) + (My_max * 1e6) / (Wy_mm3 * f)
+        Mx_amp = Mx_max * B2_x
+        My_amp = My_max * B2_y
+        eta_str = (N_max * 1e3) / (A_mm2 * f) + (Mx_amp * 1e6) / (Wx_mm3 * f) + 0.6 * (My_amp * 1e6) / (Wy_mm3 * f)
+        eta_str_alt = (N_max * 1e3) / (A_mm2 * f) + 0.6 * (Mx_amp * 1e6) / (Wx_mm3 * f) + (My_amp * 1e6) / (Wy_mm3 * f)
         eta_strength = max(eta_str, eta_str_alt)
 
-        eta_stab_1 = (N_max * 1e3) / (phi_min * A_mm2 * f) + (Mx_max * 1e6) / (Wx_mm3 * f) + 0.6 * (My_max * 1e6) / (Wy_mm3 * f)
-        eta_stab_2 = (N_max * 1e3) / (phi_min * A_mm2 * f) + 0.6 * (Mx_max * 1e6) / (Wx_mm3 * f) + (My_max * 1e6) / (Wy_mm3 * f)
-        eta_stab = max(eta_stab_1, eta_stab_2)
+        exy_1 = calc_phi_exy_tcvn5575(N_max, Mx_amp, 0.6 * My_amp, sec, lam_x, lam_y, phi_y, phi_b, E, f, is_box=is_box_col)
+        exy_2 = calc_phi_exy_tcvn5575(N_max, 0.6 * Mx_amp, My_amp, sec, lam_x, lam_y, phi_y, phi_b, E, f, is_box=is_box_col)
+        eta_stab = max(exy_1["eta_stab_in_tcvn"], exy_1["eta_stab_out_tcvn"], exy_2["eta_stab_in_tcvn"], exy_2["eta_stab_out_tcvn"])
+        phi_exy_gov = min(exy_1["phi_exy"], exy_2["phi_exy"])
+        phi_e_gov = min(exy_1["phi_e_x"], exy_2["phi_e_x"])
         eta_shear = (max(Vx_max, Vy_max) * 1e3) / max(Aw_mm2 * fv, 1.0)
 
         dc = max(eta_strength, eta_stab, eta_shear)
@@ -278,10 +338,17 @@ def _check_biaxial_columns_by_story(
                 "profile": cfg.col_profile,
                 "gov_combo": gov_cx or "ULS-1",
                 "N_kN": round(N_max, 1),
-                "Mx_kNm": round(Mx_max, 1),
-                "My_kNm": round(My_max, 1),
+                "Mx_kNm": round(Mx_amp, 1),
+                "My_kNm": round(My_amp, 1),
+                "mu_x": mu_x,
+                "mu_y": mu_y,
+                "lam_x": round(lam_x, 1),
+                "lam_y": round(lam_y, 1),
                 "phi_x": phi_x,
                 "phi_y": phi_y,
+                "phi_b": phi_b,
+                "phi_e": round(phi_e_gov, 3),
+                "phi_exy": round(phi_exy_gov, 3),
                 "eta_strength": round(eta_strength, 3),
                 "eta_stability": round(eta_stab, 3),
                 "eta_shear": round(eta_shear, 3),
@@ -394,32 +461,37 @@ def run_steel_townhouse_design(
 
     beam_checks = [main_beam_chk, tie_beam_chk, sec_beam_chk]
 
-    # 5. Cột thép 2 phương từng tầng (2D hoặc lấy trực tiếp tổ hợp Không gian 3D)
-    col_checks = _check_biaxial_columns_by_story(scfg, fem, mat)
+    # 5. Phân tích P-Δ 2 phương & Kiểm tra Cột thép 2 phương từng tầng theo TCVN 5575:2024 Mục 9.2 (φ_e, φ_exy)
+    p_delta_2w = _calc_townhouse_p_delta_2way(fem)
+    B2_x, B2_y = float(p_delta_2w["X"]["B2"]), float(p_delta_2w["Y"]["B2"])
+    col_checks = _check_biaxial_columns_by_story(scfg, fem, mat, B2_x=B2_x, B2_y=B2_y)
     if f3d is not None:
         sec_c = geom["sec_col"]
+        is_box_c = str(scfg.col_profile).startswith("SHS")
         A_mm2, Wx_mm3, Wy_mm3, Aw_mm2 = sec_c.area_cm2 * 100.0, sec_c.Wx_cm3 * 1000.0, sec_c.Wy_cm3 * 1000.0, sec_c.hw_mm * sec_c.tw_mm
-        f_m, fv_m = float(mat["f_MPa"]), float(mat["fv_MPa"])
+        f_m, fv_m, E_m = float(mat["f_MPa"]), float(mat["fv_MPa"]), float(mat["E_MPa"])
         for c_row in col_checks:
             c3 = f3d["col_env_by_story"].get(c_row["story_index"])
             if not c3:
                 continue
-            N_3, Mx_3, My_3, V_3 = c3["N_kN"], c3["Mx_kNm"], c3["My_kNm"], c3["V_kN"]
-            phi_min = min(c_row["phi_x"], c_row["phi_y"])
+            N_3 = c3["N_kN"]
+            Mx_3 = round(c3["Mx_kNm"] * B2_x, 1)
+            My_3 = round(c3["My_kNm"] * B2_y, 1)
+            V_3 = c3["V_kN"]
             e_str = max(
                 (N_3 * 1e3) / (A_mm2 * f_m) + (Mx_3 * 1e6) / (Wx_mm3 * f_m) + 0.6 * (My_3 * 1e6) / (Wy_mm3 * f_m),
                 (N_3 * 1e3) / (A_mm2 * f_m) + 0.6 * (Mx_3 * 1e6) / (Wx_mm3 * f_m) + (My_3 * 1e6) / (Wy_mm3 * f_m),
             )
-            e_stb = max(
-                (N_3 * 1e3) / (phi_min * A_mm2 * f_m) + (Mx_3 * 1e6) / (Wx_mm3 * f_m) + 0.6 * (My_3 * 1e6) / (Wy_mm3 * f_m),
-                (N_3 * 1e3) / (phi_min * A_mm2 * f_m) + 0.6 * (Mx_3 * 1e6) / (Wx_mm3 * f_m) + (My_3 * 1e6) / (Wy_mm3 * f_m),
-            )
+            exy_3 = calc_phi_exy_tcvn5575(N_3, Mx_3, My_3, sec_c, c_row["lam_x"], c_row["lam_y"], c_row["phi_y"], c_row["phi_b"], E_m, f_m, is_box=is_box_c)
+            e_stb = max(exy_3["eta_stab_in_tcvn"], exy_3["eta_stab_out_tcvn"])
             e_shr = (V_3 * 1e3) / max(Aw_mm2 * fv_m, 1.0)
             dc_3 = max(e_str, e_stb, e_shr)
             c_row["gov_combo"] = f"{c3['gov_combo']} (3D)"
             c_row["N_kN"] = N_3
             c_row["Mx_kNm"] = Mx_3
             c_row["My_kNm"] = My_3
+            c_row["phi_e"] = round(exy_3["phi_e_x"], 3)
+            c_row["phi_exy"] = round(exy_3["phi_exy"], 3)
             c_row["eta_strength"] = round(e_str, 3)
             c_row["eta_stability"] = round(e_stb, 3)
             c_row["eta_shear"] = round(e_shr, 3)
@@ -454,8 +526,11 @@ def run_steel_townhouse_design(
         if not c["ok"]:
             advice.append(f"Cột {c['story_name']} ({c['profile']}) chưa đạt nén uốn 2 phương (D/C={c['dc_ratio']:.2f}) — tăng tiết diện cột H/SHS.")
 
+    if not p_delta_2w["ok"]:
+        advice.append(f"Chỉ số ổn định bậc 2 P-Δ vượt 0.25 (θ_max={p_delta_2w['theta_max']:.3f}) — bắt buộc tăng kích thước cột H hoặc bố trí hệ giằng cứng!")
     return {
         "force_source": src,
+        "p_delta": p_delta_2w,
         "material": mat,
         "deck": deck,
         "beam_checks": beam_checks,

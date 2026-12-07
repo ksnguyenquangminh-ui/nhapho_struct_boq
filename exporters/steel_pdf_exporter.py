@@ -249,6 +249,20 @@ class _A4PdfCanvasBuilder:
             _draw_row(r_wrapped, r_h, self.f_td, bg, COL_TEXT, center_all=False)
         self.y += 10
 
+    def add_png_image(self, png_bytes: bytes, caption: str = "", max_h: int = 460) -> None:
+        im = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+        scale = min(USABLE_W / max(im.width, 1), max_h / max(im.height, 1))
+        nw = max(100, int(round(im.width * scale)))
+        nh = max(80, int(round(im.height * scale)))
+        im_r = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        self._ensure_space(nh + (38 if caption else 14))
+        px = int(MARGIN_X + (USABLE_W - nw) * 0.5)
+        py = int(self.y)
+        self.pages[-1].paste(im_r, (px, py))
+        self.y += nh + 6
+        if caption:
+            self.add_centered(caption, self.f_sub, COL_MUTED, line_h=24, gap_after=8)
+
     def add_signature(self, info: ProjectInfo) -> None:
         self._ensure_space(165)
         self.y += 18
@@ -362,6 +376,9 @@ def export_zamil_pdf_bytes(
         [0.30, 0.11, 0.11, 0.13, 0.35],
     )
 
+    from exporters.steel_report_figures import render_zamil_2d_3d_compare_png, render_zamil_dc_and_envelope_png
+    pdf.add_png_image(render_zamil_2d_3d_compare_png(f3d), "Hình 3.1. Biểu đồ so sánh Nội lực & Chuyển vị 2D vs Không gian 3D (Khung Zamil).")
+
     # CHƯƠNG 4
     pdf.add_chapter("CHƯƠNG 4. KIỂM TRA BỀN – ỔN ĐỊNH (TCVN 5575:2024) & XÀ GỒ")
     pdf.add_memo(build_zamil_design_memo(info, des_r))
@@ -370,6 +387,8 @@ def export_zamil_pdf_bytes(
         [[g["group_label"], g["section_label"], g["gov_combo"], g["gov_mode"], f"{g['dc_ratio']:.3f}", g["status"]] for g in des_r["group_summary"]],
         [0.24, 0.22, 0.14, 0.20, 0.10, 0.10],
     )
+
+    pdf.add_png_image(render_zamil_dc_and_envelope_png(cfg, fem_r, des_r), "Hình 4.1. Sơ đồ Mặt đứng Khung Zamil tô màu D/C & Biểu đồ tỷ số ứng suất các nhóm cấu kiện.")
 
     # CHƯƠNG 5
     pdf.add_chapter("CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & TỔNG HỢP KHỐI LƯỢNG THÉP (BOQ)")
@@ -465,6 +484,9 @@ def export_steel_townhouse_pdf_bytes(
         [0.30, 0.11, 0.11, 0.13, 0.35],
     )
 
+    from exporters.steel_report_figures import render_townhouse_2d_3d_compare_png, render_townhouse_frame_dc_png
+    pdf.add_png_image(render_townhouse_2d_3d_compare_png(f3d), "Hình 3.1. Biểu đồ so sánh Nội lực & Chuyển vị 2D X–Y vs Không gian 3D (Nhà phố Khung thép).")
+
     # CHƯƠNG 4
     pdf.add_chapter("CHƯƠNG 4. THIẾT KẾ SÀN DECK, DẦM LIÊN HỢP & CỘT 2 PHƯƠNG (TCVN 5575:2024)")
     pdf.add_memo(build_steel_townhouse_design_memo(info, des_r))
@@ -478,6 +500,8 @@ def export_steel_townhouse_pdf_bytes(
         [[c["story_name"], c["profile"], c["gov_combo"], c["N_kN"], f"{c['Mx_kNm']}/{c['My_kNm']}", f"{c['phi_x']:.2f}/{c['phi_y']:.2f}", f"{c['dc_ratio']:.3f}", c["status"]] for c in des_r["column_checks"]],
         [0.16, 0.17, 0.14, 0.10, 0.16, 0.11, 0.08, 0.08],
     )
+
+    pdf.add_png_image(render_townhouse_frame_dc_png(cfg, fem_r, des_r), "Hình 4.1. Sơ đồ Mặt đứng tô màu D/C từng tầng & Đường cong chuyển vị ngang X–Y vs [H/300].")
 
     # CHƯƠNG 5
     pdf.add_chapter("CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & BÓC TÁCH KHỐI LƯỢNG (BOQ)")

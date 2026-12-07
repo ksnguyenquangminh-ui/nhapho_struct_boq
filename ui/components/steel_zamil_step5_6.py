@@ -104,6 +104,24 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
         hide_index=True,
     )
 
+    with st.expander("🔬 Kiểm tra Nâng cao Liên kết (Component Method: Prying Action, Panel Zone Shear, Ép mặt lỗ & Hình nón bê tông)", expanded=False):
+        cb_cone = bc.get("concrete_breakout") or {}
+        ec_pr = ec.get("prying") or {}
+        ec_pz = ec.get("panel_zone") or {}
+        rc_pr = rc.get("prying") or {}
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"Liên kết / Thành phần": "Chân cột — Phá hoại hình nón bê tông (EN 1992-4)", "Thông số / Chế độ": f"hef={cb_cone.get('hef_mm', 500):.0f} mm • N_Rd,c={cb_cone.get('N_Rd_c_kN', 0):.1f} kN", "Tỷ số D/C": cb_cone.get("eta_breakout", 0.0), "Ghi chú cấu tạo": "ĐẠT" if cb_cone.get("ok", True) else "Tăng chiều sâu chôn neo / kích thước cổ móng"},
+                    {"Liên kết / Thành phần": "Nách khung — T-stub Prying Action (EN 1993-1-8)", "Thông số / Chế độ": f"{ec_pr.get('prying_mode', '-')} (Q_pry={ec_pr.get('Q_prying_kN', 0):.1f} kN)", "Tỷ số D/C": ec_pr.get("eta_tstub", 0.0), "Ghi chú cấu tạo": f"Ép mặt lỗ bu-lông D/C={ec_pr.get('eta_bearing', 0):.3f}"},
+                    {"Liên kết / Thành phần": "Nách khung — Cắt vùng bụng cột (Panel Zone Shear)", "Thông số / Chế độ": f"V_wp={ec_pz.get('V_wp_Ed_kN', 0):.1f} / V_Rd={ec_pz.get('V_wp_Rd_kN', 0):.1f} kN", "Tỷ số D/C": ec_pz.get("eta_panel_zone", 0.0), "Ghi chú cấu tạo": ec_pz.get("note", "-")},
+                    {"Liên kết / Thành phần": "Đỉnh kèo — T-stub Prying Action & Ép mặt lỗ", "Thông số / Chế độ": f"{rc_pr.get('prying_mode', '-')} (Q_pry={rc_pr.get('Q_prying_kN', 0):.1f} kN)", "Tỷ số D/C": rc_pr.get("eta_tstub", 0.0), "Ghi chú cấu tạo": f"Ép mặt lỗ bu-lông D/C={rc_pr.get('eta_bearing', 0):.3f}"},
+                ]
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+
     with st.expander("📝 Thuyết minh tính toán chi tiết Liên kết Chân cột, Nách khung & Đỉnh kèo (TCVN 5575:2024)", expanded=False):
         st.markdown(build_zamil_connections_memo(info, cb))
 
@@ -126,6 +144,15 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
     b4.metric("Tôn mái / Tôn vách", f"{kpi['roof_sheet_m2']:,.0f} / {kpi['wall_sheet_m2']:,.0f} m²")
 
     st.dataframe(pd.DataFrame(cb["boq_rows"]), width="stretch", hide_index=True)
+    sf = cb.get("surface_fire") or {}
+    if sf:
+        with st.expander(f"🔥 Bóc tách Chi tiết Sơn chống gỉ ({sf['total_rust_paint_m2']:,.1f} m²) & Sơn chống cháy PCCC — Hệ số Ap/V max = {sf['max_Ap_V']:.0f} m⁻¹", expanded=False):
+            f1, f2, f3, f4 = st.columns(4, gap="small")
+            f1.metric("DT Sơn chống gỉ", f"{sf['total_rust_paint_m2']:,.1f} m²", f"TB {sf['m2_per_ton']:.1f} m²/tấn thép")
+            f2.metric("DT Sơn chống cháy", f"{sf['total_fire_paint_m2']:,.1f} m²", "Khung chính lộ lửa 4 mặt")
+            f3.metric("Hệ số Ap/V (max / TB)", f"{sf['max_Ap_V']:.0f} / {sf['avg_Ap_V']:.0f} m⁻¹", "QCVN 06:2022/BXD")
+            f4.metric("DFT tham khảo R60 / R90", f"{sf['dft_r60_mm']:.2f} / {sf['dft_r90_mm']:.2f} mm", "Sơn phồng Intumescent")
+            st.dataframe(pd.DataFrame(sf["member_rows"]), width="stretch", hide_index=True)
 
 
 def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:

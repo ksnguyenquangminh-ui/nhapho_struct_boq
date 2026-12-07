@@ -97,7 +97,11 @@ def design_baseplate_connection(
     shear_key_needed = Vx_max > (0.35 * max(N_comp * 0.4, 1.0) + n_bolts * 25.0)
     weld_hf_mm = max(6, min(12, int(round(0.75 * max(cfg.col_tw_mm, cfg.col_tf_mm)))))
 
-    ok = (eta_bearing <= 1.0) and (eta_plate <= 1.0) and (eta_bolt <= 1.0)
+    from core.steel.steel_connections_fire_boq import check_anchor_concrete_breakout
+    cb_cone = check_anchor_concrete_breakout(
+        T_per_bolt_kN * max(n_tens_bolts, 1), n_tens_bolts, anchor_len_mm, L_bp, B_bp, fck_MPa=20.0
+    )
+    ok = (eta_bearing <= 1.0) and (eta_plate <= 1.0) and (eta_bolt <= 1.0) and cb_cone["ok"]
     return {
         "name": "Liên kết Chân cột (Bản đế & Bu-lông neo)",
         "support_mode": cfg.base_support,
@@ -124,7 +128,8 @@ def design_baseplate_connection(
         "weld_hf_mm": weld_hf_mm,
         "shear_key_needed": shear_key_needed,
         "stiffener_note": "Gân tăng cứng dày 10mm hai bên cánh & bụng" if is_fixed else "Gân tăng cứng dày 8–10mm tại 2 cánh",
-        "max_dc": round(max(eta_bearing, eta_plate, eta_bolt), 3),
+        "concrete_breakout": cb_cone,
+        "max_dc": round(max(eta_bearing, eta_plate, eta_bolt, cb_cone["eta_breakout"]), 3),
         "status": "ĐẠT" if ok else "KHÔNG ĐẠT",
         "ok": ok,
     }
@@ -206,7 +211,20 @@ def _design_endplate_moment_joint(
     weld_hf = max(6, min(14, int(math.ceil(max(hf_req, 0.7 * tf_mm)))))
     eta_weld = (N_flange_kN * 1e3) / max(0.7 * weld_hf * f_wf * lw_flange_mm, 1.0)
 
-    ok = (eta_bolt <= 1.0) and (eta_ep <= 1.0) and (eta_weld <= 1.0)
+    from core.steel.steel_connections_fire_boq import check_endplate_prying_and_bearing
+    Abn_ch = BOLT_NET_AREA_MM2[chosen_d]
+    prying_res = check_endplate_prying_and_bearing(
+        T_max_bolt_kN, V_per_bolt_kN, chosen_d, t_ep, f_steel, hb["ftb_MPa"], Abn_ch, B_ep
+    )
+    # Nếu T-stub Prying vượt 1.0 -> tự tăng chiều dày mặt bích t_ep đến tối đa 36 mm
+    while not prying_res["ok"] and t_ep < 36:
+        t_ep += 2
+        eta_ep = (6.0 * M_ep_Nmm) / (b_eff_mm * f_steel * (t_ep ** 2))
+        prying_res = check_endplate_prying_and_bearing(
+            T_max_bolt_kN, V_per_bolt_kN, chosen_d, t_ep, f_steel, hb["ftb_MPa"], Abn_ch, B_ep
+        )
+
+    ok = (eta_bolt <= 1.0) and (eta_ep <= 1.0) and (eta_weld <= 1.0) and prying_res["ok"]
     return {
         "name": name,
         "M_des_kNm": round(abs(M_kNm), 1),
@@ -227,7 +245,8 @@ def _design_endplate_moment_joint(
         "eta_plate": round(eta_ep, 3),
         "weld_hf_mm": weld_hf,
         "eta_weld": round(eta_weld, 3),
-        "max_dc": round(max(eta_bolt, eta_ep, eta_weld), 3),
+        "prying": prying_res,
+        "max_dc": round(max(eta_bolt, eta_ep, eta_weld, prying_res["eta_tstub"], prying_res["eta_bearing"]), 3),
         "status": "ĐẠT" if ok else "KHÔNG ĐẠT",
         "ok": ok,
     }
@@ -378,7 +397,23 @@ def build_zamil_connections_and_boq(
     ]
 
     all_conn_ok = all(c["ok"] for c in connections)
-    return {
+    # Đợt 62: Panel Zone Shear nút nách khung & BOQ Sơn chống gỉ / Sơn chống cháy PCCC (Ap/V)
+    from core.steel.steel_connections_fire_boq import (
+        calc_zamil_surface_and_fire_boq,
+        check_panel_zone_shear,
+    )
+    mat_pz = get_steel_material_params(cfg.steel_grade)
+    eave_conn["panel_zone"] = check_panel_zone_shear(
+        m_eave, cfg.rafter_h_eave_mm, cfg.rafter_tf_mm, v_eave,
+        cfg.col_h_top_mm, cfg.col_tw_mm, cfg.col_bf_mm, cfg.col_tf_mm,
+        float(mat_pz["fv_MPa"]), float(mat_pz["f_MPa"]),
+    )
+    surface_fire = calc_zamil_surface_and_fire_boq(cfg, geom, plates_and_stiff_kg=plates_and_stiff_kg)
+    next_stt = len(boq_rows) + 1
+    boq_rows.append({"STT": next_stt, "Hạng mục": "Sơn chống gỉ", "Mô tả cấu kiện": "Sơn chống gỉ Alkyd/Epoxy khung thép chính (2 lớp lót + 2 lớp phủ)", "ĐVT": "m²", "Khối lượng": surface_fire["total_rust_paint_m2"], "Ghi chú": f"Chu vi thực 4 mặt • TB {surface_fire['m2_per_ton']:.1f} m²/tấn"})
+    boq_rows.append({"STT": next_stt + 1, "Hạng mục": "Sơn chống cháy", "Mô tả cấu kiện": f"Sơn chống cháy PCCC khung chính (QCVN 06:2022, Ap/V max={surface_fire['max_Ap_V']:.0f} m⁻¹)", "ĐVT": "m²", "Khối lượng": surface_fire["total_fire_paint_m2"], "Ghi chú": f"DFT tham khảo R60: {surface_fire['dft_r60_mm']:.2f}mm • R90: {surface_fire['dft_r90_mm']:.2f}mm"})
+
+    _ret_payload = {
         "base_conn": base_conn,
         "eave_conn": eave_conn,
         "ridge_conn": ridge_conn,
@@ -401,3 +436,8 @@ def build_zamil_connections_and_boq(
         "fem": fem,
         "design": des,
     }
+    _ret_payload["surface_fire"] = surface_fire
+    _ret_payload["kpi"]["rust_paint_m2"] = surface_fire["total_rust_paint_m2"]
+    _ret_payload["kpi"]["fire_paint_m2"] = surface_fire["total_fire_paint_m2"]
+    _ret_payload["kpi"]["max_Ap_V"] = surface_fire["max_Ap_V"]
+    return _ret_payload

@@ -5,9 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
+from core.steel.steel_cache import get_cached_townhouse_analysis
 from core.steel.townhouse_design import run_steel_townhouse_design
-from core.steel.townhouse_fem import run_steel_townhouse_fem
 from models.project_model import ProjectInfo
 from ui.components.steel_3d_threejs import render_steel_townhouse_3d_viewer
 from ui.components.steel_space_frame_3d_plot import (
@@ -26,8 +25,7 @@ from utils.steel_calc_notes import build_steel_townhouse_design_memo, build_stee
 def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
     """Bước 3 Nhà phố Khung thép: 3 Tab (1. Khung phẳng 2D | 2. Khung Không gian 3D | 3. So sánh 2D vs 3D & Chọn nguồn)."""
     cfg = info.steel_townhouse
-    fem = run_steel_townhouse_fem(info, cfg)
-    fem_3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem)
+    fem, fem_3d = get_cached_townhouse_analysis(info)
     st.session_state[f"_st_fem_cache_{ver}"] = fem
     st.session_state[f"_st_fem3d_cache_{ver}"] = fem_3d
 
@@ -250,8 +248,8 @@ def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
             cfg.analysis_force_source = new_src
             st.rerun()
 
-    fem = run_steel_townhouse_fem(info, cfg)
-    fem_3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem) if cur_src == "3D" else None
+    fem, fem_3d_all = get_cached_townhouse_analysis(info)
+    fem_3d = fem_3d_all if cur_src == "3D" else None
     des = run_steel_townhouse_design(info, fem_result=fem, cfg=cfg, force_source=cur_src, fem_3d=fem_3d)
     st.session_state[f"_st_fem_cache_{ver}"] = fem
     st.session_state[f"_st_design_cache_{ver}"] = des
@@ -261,8 +259,9 @@ def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
     k1.metric("Kết luận tổng thể", des["overall_status"], f"Nguồn: {des['force_source']}")
     k2.metric("Tỷ số ứng suất max (D/C)", f"{des['max_dc_ratio']:.3f}", "Yêu cầu ≤ 1.000")
     k3.metric("Sàn Deck 2 giai đoạn", dk["status"], f"D/C={dk['max_dc']:.2f} • Ld={dk['deck_span_m']} m")
+    pd_t = des.get("p_delta") or {}
     col_max = max((c["dc_ratio"] for c in des["column_checks"]), default=0.0)
-    k4.metric("Cột thép 2 phương max", f"D/C = {col_max:.3f}", f"{cfg.col_profile}")
+    k4.metric("Cột 2P & Ổn định P-Δ", f"D/C={col_max:.3f} | B2={pd_t.get('B2_max', 1.0):.2f}", f"θ_max = {pd_t.get('theta_max', 0):.3f} ({cfg.col_profile})")
 
     if des["advice"]:
         st.warning("**Khuyến nghị hiệu chỉnh kỹ thuật:**\n" + "\n".join(f"- {a}" for a in des["advice"]))
@@ -304,7 +303,7 @@ def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
     st.dataframe(
         pd.DataFrame(
             [
-                {"Tầng": c["story_name"], "Tiết diện": c["profile"], "TH bất lợi": c["gov_combo"], "N (kN)": c["N_kN"], "Mx / My (kN·m)": f"{c['Mx_kNm']} / {c['My_kNm']}", "φx / φy": f"{c['phi_x']:.2f} / {c['phi_y']:.2f}", "Bền": c["eta_strength"], "Ổn định 2P": c["eta_stability"], "Cắt": c["eta_shear"], "Max D/C": c["dc_ratio"], "KL": c["status"]}
+                {"Tầng": c["story_name"], "Tiết diện": c["profile"], "TH bất lợi": c["gov_combo"], "N (kN)": c["N_kN"], "Mx / My (kN·m)": f"{c['Mx_kNm']} / {c['My_kNm']}", "μx / μy (PL.E)": f"{c.get('mu_x', 1.2):.2f} / {c.get('mu_y', 1.2):.2f}", "φ_e / φ_exy": f"{c.get('phi_e', c['phi_x']):.2f} / {c.get('phi_exy', c['phi_y']):.2f}", "Bền": c["eta_strength"], "Ổn định 2P": c["eta_stability"], "Max D/C": c["dc_ratio"], "KL": c["status"]}
                 for c in des["column_checks"]
             ]
         ),

@@ -351,6 +351,91 @@ def run_zamil_design_checks(
             chk["ok"] = (dc_new <= 1.0) and chk["flange_ok"] and chk["web_ok"]
             chk["status"] = "ĐẠT" if chk["ok"] else "KHÔNG ĐẠT"
 
+    # NÂNG CẤP ĐỢT 61 — Cơ học TCVN 5575:2024: Hệ số μ Phụ lục E, P-Δ (θ, B2), φ_e / φ_exy Bảng D.3 & Sườn bụng mảnh
+    from core.steel.steel_advanced_mechanics import (
+        calc_mu_single_story_sway_tcvn5575,
+        calc_p_delta_stability,
+        calc_phi_exy_tcvn5575,
+        check_web_stiffener_tcvn5575,
+    )
+    from core.steel.zamil_geometry import calc_i_section_props
+
+    sec_col_avg = calc_i_section_props("C1_avg", 0.5 * (zcfg.col_h_bot_mm + zcfg.col_h_top_mm), zcfg.col_bf_mm, zcfg.col_tw_mm, zcfg.col_tf_mm)
+    sec_raf_avg = calc_i_section_props("R_avg", 0.5 * (zcfg.rafter_h_eave_mm + zcfg.rafter_h_ridge_mm), zcfg.rafter_bf_mm, zcfg.rafter_tw_mm, zcfg.rafter_tf_mm)
+    mu_x_auto = calc_mu_single_story_sway_tcvn5575(
+        sec_col_avg.Ix_cm4, float(geom["eave_height_m"]), sec_raf_avg.Ix_cm4, float(geom["span_m"]),
+        is_base_fixed=(str(zcfg.base_support) == "Ngàm"),
+    )
+
+    uls_wind_list = [r for r in uls_combos if "W_" in r.combo_code]
+    gov_w_uls = max(uls_wind_list, key=lambda r: r.max_eave_drift_mm) if uls_wind_list else uls_combos[0]
+    P_tot_uls = sum(max(0.0, gov_w_uls.reactions[nid][1]) for nid in gov_w_uls.reactions)
+    V_lat_uls = sum(abs(gov_w_uls.reactions[nid][0]) for nid in gov_w_uls.reactions)
+    p_delta_info = calc_p_delta_stability(
+        P_tot_uls, max(V_lat_uls, 1.0), gov_w_uls.max_eave_drift_mm, float(geom["eave_height_m"]),
+        label=f"Khung Zamil ({gov_w_uls.combo_code})",
+    )
+    B2_amp = float(p_delta_info["B2"])
+
+    seg_by_id_adv = {s.seg_id: s for s in mesh["segments"]}
+    f_M, fv_M, E_M = float(mat["f_MPa"]), float(mat["fv_MPa"]), float(mat["E_MPa"])
+    g3_adv_map = (fem_3d["group_envelope_3d"] if (src == "3D" and fem_3d is not None) else {})
+    web_stiff_notes: List[str] = []
+
+    for chk in segment_checks:
+        seg_obj = seg_by_id_adv[chk["seg_id"]]
+        sec = seg_obj.section
+        is_col_grp = str(chk["group_code"]).startswith("C")
+        if is_col_grp:
+            lam_x_new = round((mu_x_auto * float(geom["eave_height_m"]) * 1000.0) / max(sec.ix_cm * 10.0, 1.0), 1)
+            phi_x_new = _calc_phi_buckling_tcvn5575(lam_x_new * math.sqrt(f_M / E_M), curve="b")
+            chk["lam_x"] = lam_x_new
+            chk["phi_x"] = phi_x_new
+            chk["mu_x"] = mu_x_auto
+        else:
+            chk["mu_x"] = 1.0
+
+        M_eff = round(abs(float(chk["M_kNm"])) * B2_amp, 2)
+        Mz_out = float(g3_adv_map.get(chk["group_code"], {}).get("Mz_out_max_kNm", 0.0)) if src == "3D" else 0.0
+        N_val = max(0.0, float(chk["N_kN"]))
+        chk["M_kNm"] = M_eff
+
+        exy = calc_phi_exy_tcvn5575(
+            N_val, M_eff, Mz_out, sec,
+            float(chk["lam_x"]), float(chk["lam_y"]), float(chk["phi_y"]), float(chk["phi_b"]),
+            E_M, f_M, is_box=False,
+        )
+        ws = check_web_stiffener_tcvn5575(sec, E_M, f_M, float(chk["V_kN"]), fv_M)
+        if ws["a_max_mm"] > 0 and ws["stiffener_req"] not in web_stiff_notes:
+            web_stiff_notes.append(f"{chk['group_code']}: {ws['stiffener_req']}")
+
+        A_mm2 = sec.area_cm2 * 100.0
+        Wx_mm3 = sec.Wx_cm3 * 1000.0
+        Wy_mm3 = sec.Wy_cm3 * 1000.0
+        Aw_mm2 = sec.hw_mm * sec.tw_mm
+        eta_str = (abs(float(chk["N_kN"])) * 1e3) / (A_mm2 * f_M) + (M_eff * 1e6) / (Wx_mm3 * f_M) + (Mz_out * 1e6) / max(Wy_mm3 * f_M, 1.0)
+        eta_shr = max((abs(float(chk["V_kN"])) * 1e3) / max(Aw_mm2 * fv_M, 1.0), ws["eta_web_shear_buck"])
+
+        chk["phi_e"] = exy["phi_e_x"]
+        chk["phi_exy"] = exy["phi_exy"]
+        chk["eta_strength"] = round(eta_str, 3)
+        chk["eta_shear"] = round(eta_shr, 3)
+        chk["eta_stab_in"] = exy["eta_stab_in_tcvn"]
+        chk["eta_stab_out"] = exy["eta_stab_out_tcvn"]
+        chk["web_stiffener"] = ws["stiffener_req"]
+
+        modes = [
+            ("Bền", chk["eta_strength"]),
+            ("Cắt/ÔĐ bụng", chk["eta_shear"]),
+            ("ÔĐ trong MP (φ_e)", chk["eta_stab_in"]),
+            ("ÔĐ ngoài MP (φ_exy)", chk["eta_stab_out"]),
+        ]
+        g_mode, g_dc = max(modes, key=lambda kv: kv[1])
+        chk["gov_mode"] = g_mode
+        chk["dc_ratio"] = round(g_dc, 3)
+        chk["ok"] = (g_dc <= 1.0) and chk["flange_ok"] and chk["web_ok"] and ws["ok"]
+        chk["status"] = "ĐẠT" if chk["ok"] else "KHÔNG ĐẠT"
+
     # Gom tóm tắt theo từng nhóm cấu kiện chính (lấy đoạn có D/C lớn nhất trong nhóm)
     group_summary: Dict[str, Dict[str, Any]] = {}
     for chk in segment_checks:
@@ -379,6 +464,9 @@ def run_zamil_design_checks(
 
     return {
         "force_source": src,
+        "mu_x_auto": mu_x_auto,
+        "p_delta": p_delta_info,
+        "web_stiffener_notes": web_stiff_notes,
         "material": mat,
         "segment_checks": segment_checks,
         "group_summary": list(group_summary.values()),

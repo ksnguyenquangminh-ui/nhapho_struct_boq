@@ -101,10 +101,20 @@ def _pct_diff(v2d: float, v3d: float) -> float:
     return round(((float(v3d) - float(v2d)) / denom) * 100.0, 1)
 
 
+def _truss_pin_ended_stiffness_3d(E: float, A: float, L: float) -> np.ndarray:
+    """Ma trận độ cứng 12x12 giải phóng khớp 2 đầu (chỉ chịu dọc trục EA/L) cho thanh giằng chữ X."""
+    k = np.zeros((12, 12), dtype=float)
+    ea = E * A / L
+    k[0, 0] = k[6, 6] = ea
+    k[0, 6] = k[6, 0] = -ea
+    return k
+
+
 def solve_steel_space_frame_3d_batch(
     nodes: List[FrameNode3D],
     members: List[SteelMember3D],
     cases_loads: Dict[str, Tuple[Dict[str, Tuple[float, float, float]], Dict[int, Tuple[float, float, float, float, float, float]]]],
+    inactive_member_ids: Optional[set[str]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """Giải đồng thời nhiều trường hợp tải cơ bản cho khung không gian 3D (6 DOF/nút, 1 lần phân tích K_ff)."""
     n_nodes = len(nodes)
@@ -116,12 +126,18 @@ def solve_steel_space_frame_3d_batch(
     F_mat = np.zeros((n_dof, n_cases), dtype=float)
     applied_totals = {cn: [0.0, 0.0, 0.0] for cn in case_names}
 
+    inactive = inactive_member_ids or set()
     elem_cache = []
     for m in members:
         ni, nj = nodes[m.node_i], nodes[m.node_j]
         L, R = _local_axes_3d(ni, nj)
         T = _transformation_3d(R)
-        k_loc = _local_stiffness_3d_rhr(m.E_kN_m2, m.G_kN_m2, m.A_m2, m.Iy_m4, m.Iz_m4, m.J_m4, L)
+        if m.id in inactive:
+            k_loc = _truss_pin_ended_stiffness_3d(m.E_kN_m2 * 1e-7, m.A_m2, L)
+        elif m.group == "brace":
+            k_loc = _truss_pin_ended_stiffness_3d(m.E_kN_m2, m.A_m2, L)
+        else:
+            k_loc = _local_stiffness_3d_rhr(m.E_kN_m2, m.G_kN_m2, m.A_m2, m.Iy_m4, m.Iz_m4, m.J_m4, L)
         k_glob = T.T @ k_loc @ T
         dofs = [6 * m.node_i + d for d in range(6)] + [6 * m.node_j + d for d in range(6)]
         K[np.ix_(dofs, dofs)] += k_glob
@@ -202,6 +218,50 @@ def solve_steel_space_frame_3d_batch(
             "applied": tuple(applied_totals[cn]),
         }
     return out
+
+
+def solve_tension_only_3d_combo(
+    nodes: List[FrameNode3D],
+    members: List[SteelMember3D],
+    m_loads: Dict[str, Tuple[float, float, float]],
+    n_loads: Dict[int, Tuple[float, float, float, float, float, float]],
+    combo_code: str,
+    state: str,
+    desc: str,
+    max_iter: int = 6,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Giải lặp phi tuyến Tension-Only cho thanh giằng chữ X (loại bỏ giằng mảnh chịu nén, dồn 100% sang giằng kéo)."""
+    brace_ids = {m.id for m in members if m.group == "brace"}
+    inactive: set[str] = set()
+    sol_raw: Dict[str, Any] = {}
+    iters_used = 1
+    for it in range(1, max_iter + 1):
+        iters_used = it
+        sol_raw = solve_steel_space_frame_3d_batch(nodes, members, {combo_code: (m_loads, n_loads)}, inactive_member_ids=inactive)[combo_code]
+        # Quy ước nội lực: N_i > 0 là NÉN, N_i < 0 là KÉO -> loại thanh giằng có N_i > +1e-2 kN
+        new_inactive = set(inactive)
+        for bid in brace_ids:
+            ni_val = sol_raw["member_forces"][bid]["N_i"]
+            if ni_val > 1e-2:
+                new_inactive.add(bid)
+        if new_inactive == inactive:
+            break
+        inactive = new_inactive
+
+    c_res = _combine_3d_cases(
+        nodes,
+        members,
+        {combo_code: sol_raw},
+        [{"code": combo_code, "state": state, "desc": desc, "factors": {combo_code: 1.0}}],
+    )[combo_code]
+    meta = {
+        "iterations": iters_used,
+        "total_braces": len(brace_ids),
+        "active_tension_braces": len(brace_ids) - len(inactive),
+        "deactivated_comp_braces": len(inactive),
+        "inactive_ids": sorted(inactive),
+    }
+    return c_res, meta
 
 
 def _combine_3d_cases(
@@ -513,6 +573,38 @@ def run_zamil_space_frame_3d(
         {"code": "SLS-LONG", "state": "SLS", "desc": "1.0·DL_k + 1.0·W_LONG_k (Chuyển vị dọc nhà Y 3D)", "factors": {"DL_k": 1.0, "W_LONG_Y+_k": 1.0}},
     ]
     combo_results = _combine_3d_cases(nodes, members, solved_all, combos_3d)
+
+    # Giải lại chính xác bằng bộ giải phi tuyến Tension-Only cho các tổ hợp có gió dọc đầu hồi (ULS-LONG, SLS-LONG, ULS-3D-COMB)
+    def _merge_loads_for_factors(factors: Dict[str, float]) -> Tuple[Dict[str, Tuple[float, float, float]], Dict[int, Tuple[float, float, float, float, float, float]]]:
+        pool_raw = {**basic_cases_uls, **basic_cases_sls}
+        ml_out: Dict[str, List[float]] = {}
+        nl_out: Dict[int, List[float]] = {}
+        for fk, cf in factors.items():
+            if fk not in pool_raw:
+                continue
+            m_l, n_l = pool_raw[fk]
+            for mid, vec in m_l.items():
+                acc = ml_out.setdefault(mid, [0.0, 0.0, 0.0])
+                for j in range(3):
+                    acc[j] += cf * vec[j]
+            for nid, vec6 in n_l.items():
+                acc6 = nl_out.setdefault(nid, [0.0] * 6)
+                for j in range(6):
+                    acc6[j] += cf * vec6[j]
+        return (
+            {k: (v[0], v[1], v[2]) for k, v in ml_out.items()},
+            {k: tuple(v) for k, v in nl_out.items()},  # type: ignore
+        )
+
+    tension_only_meta: Dict[str, Any] = {"iterations": 1, "total_braces": 0, "active_tension_braces": 0, "deactivated_comp_braces": 0}
+    for c_def in combos_3d:
+        if c_def["code"] in ("ULS-LONG", "SLS-LONG", "ULS-3D-COMB"):
+            ml_c, nl_c = _merge_loads_for_factors(c_def["factors"])
+            c_nl, meta_nl = solve_tension_only_3d_combo(nodes, members, ml_c, nl_c, c_def["code"], c_def["state"], c_def["desc"])
+            combo_results[c_def["code"]] = c_nl
+            if c_def["code"] == "ULS-LONG":
+                tension_only_meta = meta_nl
+
     uls_list = [v for v in combo_results.values() if v["state"] == "ULS"]
 
     # Bao nội lực 3D theo nhóm cấu kiện của khung giữa điển hình (phục vụ Bước 4 & so sánh 2D vs 3D)
@@ -543,7 +635,10 @@ def run_zamil_space_frame_3d(
     m3d_max = max((r["M_max_abs_kNm"] for r in group_env_3d.values()), default=0.0)
     t3d_max = max((r["T_max_kNm"] for r in group_env_3d.values()), default=0.0)
     brace_mems = [m for m in members if m.group == "brace"]
-    brace_n_max = max((combo_results["ULS-LONG"]["member_forces"][m.id]["N_abs_max"] for m in brace_mems), default=0.0)
+    brace_n_max = max((abs(min(0.0, combo_results["ULS-LONG"]["member_forces"][m.id]["N_i"])) for m in brace_mems), default=0.0)
+    # Kiểm tra ứng suất kéo thanh giằng Ø20 (A=3.14 cm2, f=210 MPa thép tròn CT3/CB240)
+    brace_cap_kN = round((314.0 * 210.0) / 1e3, 1)
+    brace_dc = round(brace_n_max / max(brace_cap_kN, 1.0), 3)
     drift_x_3d = combo_results["SLS-2"]["max_ux_mm"]
     drift_y_3d = combo_results["SLS-LONG"]["max_uy_mm"]
     defl_z_3d = combo_results["SLS-1"]["max_uz_mm"]
@@ -597,6 +692,9 @@ def run_zamil_space_frame_3d(
         "equilibrium_ok": bool(max_eq_err < 1e-2),
         "max_equilibrium_err_kN": float(round(max_eq_err, 5)),
         "brace_max_axial_kN": round(brace_n_max, 2),
+        "brace_tension_cap_kN": brace_cap_kN,
+        "brace_dc_ratio": brace_dc,
+        "tension_only_meta": tension_only_meta,
         "max_torsion_kNm": round(t3d_max, 2),
         "drift_x_3d_mm": drift_x_3d,
         "drift_y_3d_mm": drift_y_3d,

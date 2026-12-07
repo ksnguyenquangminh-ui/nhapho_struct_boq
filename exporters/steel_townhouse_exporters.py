@@ -31,6 +31,10 @@ from exporters.cad_standards import (
 )
 from exporters.steel_zamil_exporters import _w_heading, _w_para, _w_table
 from models.project_model import ProjectInfo, resolve_effective_building_grade
+from exporters.steel_report_figures import (
+    render_townhouse_2d_3d_compare_png,
+    render_townhouse_frame_dc_png,
+)
 from models.steel_townhouse_model import SteelTownhouseConfig
 from utils.steel_calc_notes import (
     build_steel_townhouse_connections_memo,
@@ -138,6 +142,9 @@ def export_steel_townhouse_word_bytes(
         [[r["Chỉ tiêu so sánh"], r["2D"], r["3D"], f"{r['Chênh lệch (%)']:+.1f}%", r["Nhận xét kỹ thuật"]] for r in fem_3d["detailed_compare_2d_3d"]],
     )
 
+    doc.add_picture(io.BytesIO(render_townhouse_2d_3d_compare_png(fem_3d)), width=Cm(15.8))
+    _w_para(doc, "Hình 3.1. Biểu đồ đối chiếu Nội lực & Chuyển vị giữa Khung 2D X–Y và Không gian 3D (6 DOF).", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
+
     # CHƯƠNG 4
     _w_heading(doc, "CHƯƠNG 4. THIẾT KẾ SÀN DECK, DẦM LIÊN HỢP & CỘT 2 PHƯƠNG (TCVN 5575:2024)")
     _w_para(
@@ -160,6 +167,9 @@ def export_steel_townhouse_word_bytes(
 
     for ln in steel_memo_to_word_lines(build_steel_townhouse_design_memo(info, des_r)):
         _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+
+    doc.add_picture(io.BytesIO(render_townhouse_frame_dc_png(cfg, fem_r, des_r)), width=Cm(15.8))
+    _w_para(doc, "Hình 4.1. Sơ đồ Mặt đứng tô màu D/C từng tầng & Đường cong chuyển vị ngang X–Y so với [H/300].", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
 
     # CHƯƠNG 5
     _w_heading(doc, "CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & BÓC TÁCH KHỐI LƯỢNG (BOQ)")

@@ -130,7 +130,7 @@ def build_zamil_fem_memo(info: ProjectInfo, fem_2d: Dict[str, Any], fem_3d: Opti
             [
                 "#### 4. Kết quả Phân tích Khung Không gian 3D (6 DOF/nút — Gió dọc hồi & Hệ giằng chữ X)",
                 f"- **Mô hình không gian toàn nhà xưởng:** {fem_3d['n_nodes']} nút, {fem_3d['n_members']} phần tử thanh không gian ({fem_3d['n_dofs']} bậc tự do), sai số cân bằng 3 phương $\\Sigma F_{{xyz}} = {fem_3d['max_equilibrium_err_kN']:.5f}\\text{{ kN}}$ (**ĐẠT**).",
-                f"- **Làm việc dọc nhà dưới gió thổi đầu hồi (`ULS-LONG` / `SLS-LONG`):** Lực dọc lớn nhất trong thanh giằng mái/cột chữ X đạt $N_{{\\text{{giằng}}}} = {fem_3d['brace_max_axial_kN']:.1f}\\text{{ kN}}$; chuyển vị dọc nhà $\\Delta_Y = {fem_3d['drift_y_3d_mm']:.2f}\\text{{ mm}}$; mô-men xoắn cực đại $T_{{\\max}} = {fem_3d['max_torsion_kNm']:.2f}\\text{{ kN\\cdot m}}$.",
+                f"- **Thanh giằng chữ X giải phóng khớp 2 đầu + phi tuyến Tension-Only (`ULS-LONG`):** Tự động loại bỏ {(fem_3d.get('tension_only_meta') or {}).get('deactivated_comp_braces', 0)} thanh giằng chéo chịu nén (chỉ giữ {(fem_3d.get('tension_only_meta') or {}).get('active_tension_braces', 0)} thanh chịu kéo) sau {(fem_3d.get('tension_only_meta') or {}).get('iterations', 1)} vòng lặp; lực kéo cực đại $N_{{\\text{{giằng}}}} = {fem_3d['brace_max_axial_kN']:.1f}\\text{{ kN}}$ (sức kháng Ø20 = {fem_3d.get('brace_tension_cap_kN', 65.9):.1f} kN, $D/C = {fem_3d.get('brace_dc_ratio', 0):.3f}$); chuyển vị dọc nhà $\\Delta_Y = {fem_3d['drift_y_3d_mm']:.2f}\\text{{ mm}}$; mô-men xoắn cực đại $T_{{\\max}} = {fem_3d['max_torsion_kNm']:.2f}\\text{{ kN\\cdot m}}$.",
             ]
         )
     return "\n\n".join(parts)
@@ -149,13 +149,14 @@ def build_zamil_design_memo(info: ProjectInfo, des: Dict[str, Any]) -> str:
         f"- Cường độ tính toán: $f = {f:.0f}\\text{{ MPa}}$, $f_v = {fv:.0f}\\text{{ MPa}}$, mô-đun đàn hồi $E = {E:,.0f}\\text{{ MPa}}$, hệ số điều kiện làm việc $\\gamma_c = 1.0$.",
         "- Công thức kiểm tra đồng thời 4 điều kiện tại từng mặt cắt vát:",
         r"$$\text{Bền: }\dfrac{|N|}{A f \gamma_c} + \dfrac{|M|}{W_x f \gamma_c} \le 1.0 \quad|\quad \text{Cắt: }\dfrac{|V|}{h_w t_w f_v \gamma_c} \le 1.0$$",
-        r"$$\text{Ổn định trong MP: }\dfrac{N}{\varphi_x A f \gamma_c} + \dfrac{|M|}{W_x f \gamma_c} \le 1.0 \quad|\quad \text{Ổn định ngoài MP / LTB: }\dfrac{N}{\varphi_y A f \gamma_c} + \dfrac{|M|}{\varphi_b W_x f \gamma_c} \le 1.0$$",
+        r"$$\text{Ổn định trong MP (Mục 9.2.2): }\dfrac{N}{\varphi_e A f \gamma_c} \le 1.0 \quad|\quad \text{Ổn định ngoài MP (Mục 9.2.4): }\dfrac{N}{\varphi_{exy} A f \gamma_c} \le 1.0$$",
+        f"- **Hệ số chiều dài tính toán tự động (Phụ lục E — TCVN 5575:2024):** $\\mu_x = {des.get('mu_x_auto', 1.2):.3f}$. **Kiểm tra hiệu ứng bậc 2 P-Δ:** $\\theta = {(des.get('p_delta') or {}).get('theta', 0):.4f} \\Rightarrow B_2 = {(des.get('p_delta') or {}).get('B2', 1.0):.3f}$ ({(des.get('p_delta') or {}).get('status', 'ỔN ĐỊNH')}).",
         "#### 2. Thay số Kiểm tra các Nhóm Cấu kiện Chính (Đoạn bất lợi nhất mỗi nhóm)",
     ]
     for g in des["group_summary"]:
         parts.append(
             f"- **{g['group_label']} — `{g['section_label']}`** (TH bất lợi `{g['gov_combo']}`, $N = {g['N_kN']:.1f}\\text{{ kN}}$, $M = {g['M_kNm']:.1f}\\text{{ kN\\cdot m}}$, $V = {g['V_kN']:.1f}\\text{{ kN}}$): "
-            f"$\\lambda_x = {g['lam_x']:.1f} \\Rightarrow \\varphi_x = {g['phi_x']:.3f}$; $\\lambda_y = {g['lam_y']:.1f} \\Rightarrow \\varphi_y = {g['phi_y']:.3f}$; $\\varphi_b = {g['phi_b']:.3f}$. "
+            f"$\\lambda_x = {g['lam_x']:.1f} \\Rightarrow \\varphi_x = {g['phi_x']:.3f},\\;\\varphi_e = {g.get('phi_e', g['phi_x']):.3f}$; $\\varphi_y = {g['phi_y']:.3f},\\;\\varphi_b = {g['phi_b']:.3f},\\;\\varphi_{{exy}} = {g.get('phi_exy', g['phi_y']):.3f}$. "
             f"Tỷ số ứng suất: Bền = **{g['eta_strength']:.3f}**, Cắt = **{g['eta_shear']:.3f}**, ÔĐ trong MP = **{g['eta_stab_in']:.3f}**, ÔĐ ngoài MP/LTB = **{g['eta_stab_out']:.3f}** "
             f"$\\Rightarrow \\max(D/C) = {g['dc_ratio']:.3f}$ (**{g['status']}**; cục bộ: {g['local_note']})."
         )
@@ -172,21 +173,32 @@ def build_zamil_design_memo(info: ProjectInfo, des: Dict[str, Any]) -> str:
 
 
 def build_zamil_connections_memo(info: ProjectInfo, cb: Dict[str, Any]) -> str:
-    """Thuyết minh chi tiết Thiết kế 3 Liên kết Khung Zamil (Chân cột, Nách khung, Đỉnh kèo — TCVN 5575:2024)."""
+    """Thuyết minh chi tiết 3 Liên kết Khung Zamil (Component Method: Prying, Panel Zone, Concrete Breakout) & PCCC Ap/V."""
     bc, ec, rc = cb["base_conn"], cb["eave_conn"], cb["ridge_conn"]
-    return "\n\n".join(
-        [
-            f"#### 1. Liên kết Chân cột ({bc['support_mode']} — Bản đế `{bc['plate_label']}` & Bu-lông neo `{bc['bolt_label']}`)",
-            f"- **Bao nội lực ULS:** $N_{{\\text{{nén}}}} = {bc['N_comp_kN']:.1f}\\text{{ kN}}$, $N_{{\\text{{nhổ}}}} = {bc['N_uplift_kN']:.1f}\\text{{ kN}}$, $V_x = {bc['Vx_kN']:.1f}\\text{{ kN}}$, $M_z = {bc['Mz_kNm']:.1f}\\text{{ kN\\cdot m}}$.",
-            f"- **Ép cục bộ bê tông cổ móng:** $\\sigma_c = \\dfrac{{N}}{{A_{{bp}}}} + \\dfrac{{M_z}}{{W_{{bp}}}} = {bc['sigma_c_MPa']:.2f}\\text{{ MPa}} \\le R_{{b,\\text{{loc}}}} = {bc['Rb_loc_MPa']:.2f}\\text{{ MPa}}$ ($\\eta = {bc['eta_bearing']:.3f}$).",
-            f"- **Bền uốn bản đế ($t = {bc['plate_t_mm']}\\text{{ mm}}$):** $\\eta_{{bp}} = {bc['eta_plate']:.3f}$; **Bu-lông neo kéo–cắt:** $T_1 = {bc['T_per_bolt_kN']:.1f}\\text{{ kN}}$, $V_1 = {bc['V_per_bolt_kN']:.1f}\\text{{ kN}} \\Rightarrow \\eta_{{bl}} = {bc['eta_bolt']:.3f}$; đường hàn góc $h_f = {bc['weld_hf_mm']}\\text{{ mm}} \\Rightarrow$ **{bc['status']}**.",
-            f"#### 2. Liên kết Mặt bích đầu Nách khung (`{ec['plate_label']}` & `{ec['bolt_label']}`)",
-            f"- **Nội lực thiết kế:** $M = {ec['M_des_kNm']:.1f}\\text{{ kN\\cdot m}}$, $V = {ec['V_des_kN']:.1f}\\text{{ kN}}$, $N = {ec['N_des_kN']:.1f}\\text{{ kN}}$.",
-            f"- **Phân phối lực kéo hàng bu-lông biên ngoài cánh:** $T_{{\\max}} = {ec['T_max_bolt_kN']:.1f}\\text{{ kN}}$, $V_1 = {ec['V_per_bolt_kN']:.1f}\\text{{ kN}} \\Rightarrow \\eta_{{bl}} = {ec['eta_bolt']:.3f}$; uốn cục bộ mặt bích $\\eta_{{ep}} = {ec['eta_plate']:.3f}$; đường hàn cánh $h_f = {ec['weld_hf_mm']}\\text{{ mm}}$ ($\\eta_w = {ec['eta_weld']:.3f}$) $\\Rightarrow$ **{ec['status']}**.",
-            f"#### 3. Liên kết Mặt bích đầu Đỉnh kèo (`{rc['plate_label']}` & `{rc['bolt_label']}`)",
-            f"- **Nội lực thiết kế:** $M = {rc['M_des_kNm']:.1f}\\text{{ kN\\cdot m}}$, $V = {rc['V_des_kN']:.1f}\\text{{ kN}} \\Rightarrow$ Bu-lông $\\eta_{{bl}} = {rc['eta_bolt']:.3f}$, mặt bích $\\eta_{{ep}} = {rc['eta_plate']:.3f}$, đường hàn $h_f = {rc['weld_hf_mm']}\\text{{ mm}}$ ($\\eta_w = {rc['eta_weld']:.3f}$) $\\Rightarrow$ **{rc['status']}**.",
-        ]
-    )
+    cb_c = bc.get("concrete_breakout") or {}
+    ec_pr = ec.get("prying") or {}
+    ec_pz = ec.get("panel_zone") or {}
+    rc_pr = rc.get("prying") or {}
+    sf = cb.get("surface_fire") or {}
+    parts = [
+        f"#### 1. Liên kết Chân cột ({bc['support_mode']} — Bản đế `{bc['plate_label']}` & Bu-lông neo `{bc['bolt_label']}`)",
+        f"- **Bao nội lực ULS:** $N_{{\\text{{nén}}}} = {bc['N_comp_kN']:.1f}\\text{{ kN}}$, $N_{{\\text{{nhổ}}}} = {bc['N_uplift_kN']:.1f}\\text{{ kN}}$, $V_x = {bc['Vx_kN']:.1f}\\text{{ kN}}$, $M_z = {bc['Mz_kNm']:.1f}\\text{{ kN\\cdot m}}$.",
+        f"- **Ép cục bộ bê tông cổ móng:** $\\sigma_c = \\dfrac{{N}}{{A_{{bp}}}} + \\dfrac{{M_z}}{{W_{{bp}}}} = {bc['sigma_c_MPa']:.2f}\\text{{ MPa}} \\le R_{{b,\\text{{loc}}}} = {bc['Rb_loc_MPa']:.2f}\\text{{ MPa}}$ ($\\eta = {bc['eta_bearing']:.3f}$).",
+        f"- **Bền bản đế & Bu-lông neo:** $\\eta_{{bp}} = {bc['eta_plate']:.3f}$, $\\eta_{{bl}} = {bc['eta_bolt']:.3f}$; **Phá hoại hình nón bê tông (EN 1992-4):** $h_{{ef}} = {cb_c.get('hef_mm', 500):.0f}\\text{{ mm}},\\;N_{{Rd,c}} = {cb_c.get('N_Rd_c_kN', 0):.1f}\\text{{ kN}}$ ($\\eta_{{cb}} = {cb_c.get('eta_breakout', 0):.3f}$) $\\Rightarrow$ **{bc['status']}**.",
+        f"#### 2. Liên kết Mặt bích đầu Nách khung (`{ec['plate_label']}` & `{ec['bolt_label']}`)",
+        f"- **Nội lực thiết kế:** $M = {ec['M_des_kNm']:.1f}\\text{{ kN\\cdot m}}$, $V = {ec['V_des_kN']:.1f}\\text{{ kN}}$, $N = {ec['N_des_kN']:.1f}\\text{{ kN}}$.",
+        f"- **Bu-lông & Đường hàn:** $\\eta_{{bl}} = {ec['eta_bolt']:.3f}$, mặt bích $\\eta_{{ep}} = {ec['eta_plate']:.3f}$, đường hàn cánh $h_f = {ec['weld_hf_mm']}\\text{{ mm}}$ ($\\eta_w = {ec['eta_weld']:.3f}$).",
+        f"- **Component Method (EN 1993-1-8):** T-stub Prying ({ec_pr.get('prying_mode', '-')}, $Q_{{\\text{{pry}}}} = {ec_pr.get('Q_prying_kN', 0):.1f}\\text{{ kN}}$, $\\eta_{{tstub}} = {ec_pr.get('eta_tstub', 0):.3f}$); ép mặt lỗ $\\eta_{{brg}} = {ec_pr.get('eta_bearing', 0):.3f}$; **Panel Zone bụng cột:** $V_{{wp}} = {ec_pz.get('V_wp_Ed_kN', 0):.1f}/{ec_pz.get('V_wp_Rd_kN', 0):.1f}\\text{{ kN}}$ ($\\eta_{{pz}} = {ec_pz.get('eta_panel_zone', 0):.3f}$ — {ec_pz.get('note', '-')}) $\\Rightarrow$ **{ec['status']}**.",
+        f"#### 3. Liên kết Mặt bích đầu Đỉnh kèo (`{rc['plate_label']}` & `{rc['bolt_label']}`)",
+        f"- **Nội lực thiết kế:** $M = {rc['M_des_kNm']:.1f}\\text{{ kN\\cdot m}}$, $V = {rc['V_des_kN']:.1f}\\text{{ kN}} \\Rightarrow$ $\\eta_{{bl}} = {rc['eta_bolt']:.3f}$, T-stub Prying $\\eta_{{tstub}} = {rc_pr.get('eta_tstub', 0):.3f}$, ép mặt $\\eta_{{brg}} = {rc_pr.get('eta_bearing', 0):.3f}$, hàn $h_f = {rc['weld_hf_mm']}\\text{{ mm}}$ $\\Rightarrow$ **{rc['status']}**.",
+    ]
+    if sf:
+        parts.append("#### 4. Bóc tách Sơn chống gỉ & Sơn chống cháy PCCC (QCVN 06:2022/BXD)")
+        parts.append(
+            f"- **Diện tích sơn chống gỉ khung chính:** ${sf['total_rust_paint_m2']:,.1f}\\text{{ m}}^2$ (định mức ${sf['m2_per_ton']:.1f}\\text{{ m}}^2/\\text{{tấn}}$); "
+            f"**Diện tích sơn chống cháy (lộ lửa 4 mặt):** ${sf['total_fire_paint_m2']:,.1f}\\text{{ m}}^2$, hệ số tiết diện $A_p/V_{{\\max}} = {sf['max_Ap_V']:.0f}\\text{{ m}}^{{-1}}$ (DFT tham khảo R60: ${sf['dft_r60_mm']:.2f}\\text{{ mm}}$, R90: ${sf['dft_r90_mm']:.2f}\\text{{ mm}}$)."
+        )
+    return "\n\n".join(parts)
 
 
 # ==============================================================================
@@ -257,9 +269,14 @@ def build_steel_townhouse_design_memo(info: ProjectInfo, des: Dict[str, Any]) ->
             f"- **{b['label']} (`{b['profile']}`, $L = {b['span_m']}\\text{{ m}}$):** $M^+ = {b['M_pos_kNm']}\\text{{ kN\\cdot m}}$, $M^- = {b['M_neg_kNm']}\\text{{ kN\\cdot m}}$, $V = {b['V_max_kN']}\\text{{ kN}} \\Rightarrow$ "
             f"Bền $\\eta_M = {b['eta_bending']:.3f}$, Cắt $\\eta_V = {b['eta_shear']:.3f}$, Võng $f = {b['defl_mm']}/{b['defl_lim_mm']}\\text{{ mm}}$; {b['stud_note']} $\\Rightarrow$ **{b['status']}**."
         )
-    parts.append("#### 3. Kiểm tra Cột thép từng tầng chịu Nén uốn đồng thời 2 phương (TCVN 5575:2024)")
+    pd_t = des.get("p_delta") or {}
+    parts.append("#### 3. Kiểm tra Cột thép từng tầng chịu Nén uốn 2 phương & Hiệu ứng bậc 2 P-Δ (TCVN 5575:2024 Mục 9.2 & Phụ lục E)")
     parts.append(
-        r"$$\dfrac{N}{\varphi_{\min} A f} + \dfrac{M_x}{W_x f} + 0.6\dfrac{M_y}{W_y f} \le 1.0 \quad\text{và}\quad \dfrac{N}{\varphi_{\min} A f} + 0.6\dfrac{M_x}{W_x f} + \dfrac{M_y}{W_y f} \le 1.0$$"
+        f"- **Phân tích ổn định bậc 2 P-Δ:** $\\theta_X = {(pd_t.get('X') or {}).get('theta', 0):.4f}$ ($B_{{2X}} = {(pd_t.get('X') or {}).get('B2', 1.0):.3f}$), "
+        f"$\\theta_Y = {(pd_t.get('Y') or {}).get('theta', 0):.4f}$ ($B_{{2Y}} = {(pd_t.get('Y') or {}).get('B2', 1.0):.3f}$) $\\Rightarrow$ {pd_t.get('status', 'ỔN ĐỊNH')}."
+    )
+    parts.append(
+        r"$$\text{Trong MP: }\dfrac{N}{\varphi_e A f \gamma_c} \le 1.0 \quad|\quad \text{Nén uốn 2 phương: }\dfrac{N}{\varphi_{exy} A f \gamma_c} \le 1.0 \quad (\varphi_{exy} = \varphi_{ey}\cdot c)$$"
     )
     for c in des["column_checks"]:
         parts.append(
@@ -270,11 +287,26 @@ def build_steel_townhouse_design_memo(info: ProjectInfo, des: Dict[str, Any]) ->
 
 
 def build_steel_townhouse_connections_memo(info: ProjectInfo, cb: Dict[str, Any]) -> str:
-    """Thuyết minh chi tiết Tính 4 Liên kết Điển hình Nhà phố Khung thép (TCVN 5575:2024)."""
-    lines = ["#### Thuyết minh Kiểm tra 4 Liên kết Điển hình (TCVN 5575:2024 Mục 11)"]
+    """Thuyết minh chi tiết 4 Liên kết Nhà phố Khung thép (Component Method: Prying, Panel Zone, Concrete Breakout) & PCCC Ap/V."""
+    lines = ["#### 1. Thuyết minh Kiểm tra 4 Liên kết Điển hình (TCVN 5575:2024 & Component Method)"]
     for c in cb["connections"]:
         hf_txt = f", đường hàn góc $h_f = {c['weld_hf_mm']}\\text{{ mm}}$" if c.get("weld_hf_mm", 0) > 0 else ""
+        extra = ""
+        if "concrete_breakout" in c:
+            cb_c = c["concrete_breakout"]
+            extra = f"; hình nón BT $N_{{Rd,c}} = {cb_c['N_Rd_c_kN']:.1f}\\text{{ kN}}$ ($\\eta_{{cb}} = {cb_c['eta_breakout']:.3f}$)"
+        if "prying" in c:
+            pr = c["prying"]
+            pz = c.get("panel_zone") or {}
+            extra += f"; Prying $\\eta_{{tstub}} = {pr['eta_tstub']:.3f}$, ép mặt $\\eta_{{brg}} = {pr['eta_bearing']:.3f}$, Panel Zone $\\eta_{{pz}} = {pz.get('eta_panel_zone', 0):.3f}$ ({pz.get('note', '-')})"
         lines.append(
-            f"- **{c['name']}:** Nội lực thiết kế ({c['forces_desc']}); chọn **{c['plate_label']}** và **{c['bolt_label']}**{hf_txt} $\\Rightarrow \\max(D/C) = {c['max_dc']:.3f}$ (**{c['status']}**)."
+            f"- **{c['name']}:** Nội lực thiết kế ({c['forces_desc']}); chọn **{c['plate_label']}** và **{c['bolt_label']}**{hf_txt}{extra} $\\Rightarrow \\max(D/C) = {c['max_dc']:.3f}$ (**{c['status']}**)."
+        )
+    sf = cb.get("surface_fire") or {}
+    if sf:
+        lines.append("#### 2. Bóc tách Sơn chống gỉ & Sơn chống cháy PCCC (QCVN 06:2022/BXD)")
+        lines.append(
+            f"- **Diện tích sơn chống gỉ toàn khung (4 mặt):** ${sf['total_rust_paint_m2']:,.1f}\\text{{ m}}^2$ (${sf['m2_per_ton']:.1f}\\text{{ m}}^2/\\text{{tấn}}$); "
+            f"**Sơn chống cháy PCCC (Cột 4 mặt / Dầm đỡ Deck 3 mặt):** ${sf['total_fire_paint_m2']:,.1f}\\text{{ m}}^2$, $A_p/V_{{\\max}} = {sf['max_Ap_V']:.0f}\\text{{ m}}^{{-1}}$ (DFT tham khảo R60: ${sf['dft_r60_mm']:.2f}\\text{{ mm}}$, R90: ${sf['dft_r90_mm']:.2f}\\text{{ mm}}$)."
         )
     return "\n\n".join(lines)

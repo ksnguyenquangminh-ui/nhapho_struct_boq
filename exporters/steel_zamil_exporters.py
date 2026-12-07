@@ -34,6 +34,10 @@ from exporters.cad_standards import (
     insert_title_block_a3,
 )
 from models.project_model import ProjectInfo, resolve_effective_building_grade
+from exporters.steel_report_figures import (
+    render_zamil_2d_3d_compare_png,
+    render_zamil_dc_and_envelope_png,
+)
 from models.steel_zamil_model import SteelZamilConfig
 from utils.steel_calc_notes import (
     build_zamil_connections_memo,
@@ -202,6 +206,9 @@ def export_zamil_word_bytes(
         [[r["Chỉ tiêu so sánh"], r["2D"], r["3D"], f"{r['Chênh lệch (%)']:+.1f}%", r["Nhận xét kỹ thuật"]] for r in fem_3d["detailed_compare_2d_3d"]],
     )
 
+    doc.add_picture(io.BytesIO(render_zamil_2d_3d_compare_png(fem_3d)), width=Cm(15.8))
+    _w_para(doc, "Hình 3.1. Biểu đồ đối chiếu Nội lực & Chuyển vị giữa Khung phẳng 2D và Không gian 3D (6 DOF).", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
+
     # CHƯƠNG 4
     _w_heading(doc, "CHƯƠNG 4. KIỂM TRA BỀN – ỔN ĐỊNH (TCVN 5575:2024) & XÀ GỒ")
     _w_table(
@@ -221,6 +228,9 @@ def export_zamil_word_bytes(
 
     for ln in steel_memo_to_word_lines(build_zamil_design_memo(info, des_r)):
         _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+
+    doc.add_picture(io.BytesIO(render_zamil_dc_and_envelope_png(cfg, fem_r, des_r)), width=Cm(15.8))
+    _w_para(doc, "Hình 4.1. Sơ đồ Mặt đứng Khung Zamil tô màu D/C & Biểu đồ tỷ số ứng suất các nhóm cấu kiện.", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
 
     # CHƯƠNG 5
     _w_heading(doc, "CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & TỔNG HỢP KHỐI LƯỢNG THÉP (BOQ)")

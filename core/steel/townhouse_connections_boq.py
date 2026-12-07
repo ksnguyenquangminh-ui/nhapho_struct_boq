@@ -78,7 +78,11 @@ def design_townhouse_baseplate_2way(
 
     anchor_len = max(600, int(math.ceil((28 * chosen_d) / 50.0) * 50))
     weld_hf = max(6, min(14, int(round(0.75 * max(sec_col.tw_mm, sec_col.tf_mm)))))
-    ok = (eta_bearing <= 1.0) and (eta_plate <= 1.0) and (eta_bolt <= 1.0)
+    from core.steel.steel_connections_fire_boq import check_anchor_concrete_breakout
+    cb_cone = check_anchor_concrete_breakout(
+        T_bolt * max(n_bolts // 2, 1), max(n_bolts // 2, 1), anchor_len, L_bp, B_bp, fck_MPa=20.0
+    )
+    ok = (eta_bearing <= 1.0) and (eta_plate <= 1.0) and (eta_bolt <= 1.0) and cb_cone["ok"]
 
     return {
         "name": "1. Liên kết Chân cột 2 phương (Bản đế & Bu-lông neo)",
@@ -95,7 +99,8 @@ def design_townhouse_baseplate_2way(
         "eta_bearing": round(eta_bearing, 3),
         "eta_plate": round(eta_plate, 3),
         "eta_bolt": round(eta_bolt, 3),
-        "max_dc": round(max(eta_bearing, eta_plate, eta_bolt), 3),
+        "concrete_breakout": cb_cone,
+        "max_dc": round(max(eta_bearing, eta_plate, eta_bolt, cb_cone["eta_breakout"]), 3),
         "status": "ĐẠT" if ok else "KHÔNG ĐẠT",
         "ok": ok,
     }
@@ -222,8 +227,21 @@ def build_steel_townhouse_connections_and_boq(
         hs_grade,
         is_eave=False,
     )
+    from core.steel.steel_connections_fire_boq import (
+        calc_townhouse_surface_and_fire_boq,
+        check_panel_zone_shear,
+    )
+    mat_th = get_steel_material_params(cfg.steel_grade)
+    sec_col_th = geom["sec_col"]
+    pz_th = check_panel_zone_shear(
+        max(mb_chk["M_neg_kNm"], mb_chk["M_pos_kNm"]),
+        sec_mb.h_mm, sec_mb.tf_mm, mb_chk["V_max_kN"],
+        sec_col_th.h_mm, sec_col_th.tw_mm, sec_col_th.bf_mm, sec_col_th.tf_mm,
+        float(mat_th["fv_MPa"]), float(mat_th["f_MPa"]),
+    )
     beam_col_conn = {
         **bc_raw,
+        "panel_zone": pz_th,
         "forces_desc": f"M={bc_raw['M_des_kNm']} kN·m • V={bc_raw['V_des_kN']} kN (Nút cứng)",
     }
     fin_conn = _design_fin_plate_shear_joint(sb_chk["V_max_kN"], geom["sec_sb"].h_mm, cfg.steel_grade, hs_grade)
@@ -292,8 +310,12 @@ def build_steel_townhouse_connections_and_boq(
         {"STT": 10, "Hạng mục": "Bu-lông", "Mô tả cấu kiện": f"Bu-lông neo chân cột {base_conn['bolt_label']}", "ĐVT": "bộ", "Khối lượng": qty_anchor_bolts, "Ghi chú": f"{n_cols} vị trí chân cột"},
         {"STT": 11, "Hạng mục": "Bu-lông", "Mô tả cấu kiện": f"Bu-lông cường độ cao nút khung, dầm phụ & nối cột ({hs_grade.split(' ')[1]})", "ĐVT": "bộ", "Khối lượng": qty_hs_bolts, "Ghi chú": f"Nút cứng M{beam_col_conn['bolt_diam_mm']}, khớp M{fin_conn['bolt_diam_mm']}"},
     ]
+    surface_fire = calc_townhouse_surface_and_fire_boq(cfg, geom, plates_stiff_kg=plates_stiff_kg, frame_steel_kg=frame_steel_kg)
+    boq_rows.append({"STT": 12, "Hạng mục": "Sơn chống gỉ", "Mô tả cấu kiện": "Sơn chống gỉ Epoxy/Alkyd toàn bộ khung thép (2 lớp lót + 2 lớp phủ)", "ĐVT": "m²", "Khối lượng": surface_fire["total_rust_paint_m2"], "Ghi chú": f"Chu vi 4 mặt • TB {surface_fire['m2_per_ton']:.1f} m²/tấn"})
+    boq_rows.append({"STT": 13, "Hạng mục": "Sơn chống cháy", "Mô tả cấu kiện": f"Sơn chống cháy PCCC (QCVN 06:2022, Cột 4 mặt / Dầm Deck 3 mặt, Ap/V max={surface_fire['max_Ap_V']:.0f} m⁻¹)", "ĐVT": "m²", "Khối lượng": surface_fire["total_fire_paint_m2"], "Ghi chú": f"DFT tham khảo R60: {surface_fire['dft_r60_mm']:.2f}mm • R90: {surface_fire['dft_r90_mm']:.2f}mm"})
 
     return {
+        "surface_fire": surface_fire,
         "base_conn": base_conn,
         "beam_col_conn": beam_col_conn,
         "fin_conn": fin_conn,
@@ -312,6 +334,9 @@ def build_steel_townhouse_connections_and_boq(
             "qty_studs": qty_studs,
             "qty_anchor_bolts": qty_anchor_bolts,
             "qty_hs_bolts": qty_hs_bolts,
+            "rust_paint_m2": surface_fire["total_rust_paint_m2"],
+            "fire_paint_m2": surface_fire["total_fire_paint_m2"],
+            "max_Ap_V": surface_fire["max_Ap_V"],
         },
         "fem": fem,
         "design": des,
