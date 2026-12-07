@@ -246,17 +246,40 @@ def build_zamil_connections_and_boq(
     des = design_result or run_zamil_design_checks(info, fem_result=fem, cfg=cfg)
     geom = fem["mesh"]["geom"]
 
-    # 1. Lấy nội lực bao tại nách khung (R1) và đỉnh kèo (R2)
-    grp_map = {g["group_code"]: g for g in fem["group_envelope"]}
-    m_eave = max(grp_map.get("R1_L", {}).get("M_max_abs_kNm", 0.0), grp_map.get("R1_R", {}).get("M_max_abs_kNm", 0.0))
-    v_eave = max(grp_map.get("R1_L", {}).get("V_max_abs_kN", 0.0), grp_map.get("R1_R", {}).get("V_max_abs_kN", 0.0))
-    n_eave = max(grp_map.get("R1_L", {}).get("N_comp_max_kN", 0.0), grp_map.get("R1_R", {}).get("N_comp_max_kN", 0.0))
-
-    m_ridge = max(grp_map.get("R2_L", {}).get("M_max_abs_kNm", 0.0), grp_map.get("R2_R", {}).get("M_max_abs_kNm", 0.0))
-    v_ridge = max(grp_map.get("R2_L", {}).get("V_max_abs_kN", 0.0), grp_map.get("R2_R", {}).get("V_max_abs_kN", 0.0))
-    n_ridge = max(grp_map.get("R2_L", {}).get("N_comp_max_kN", 0.0), grp_map.get("R2_R", {}).get("N_comp_max_kN", 0.0))
-
-    base_conn = design_baseplate_connection(cfg, fem, anchor_grade=anchor_grade)
+    # 1. Lấy nội lực bao tại chân cột, nách khung (R1) và đỉnh kèo (R2) theo nguồn 2D hoặc 3D
+    src = str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper()
+    if src == "3D":
+        from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
+        f3d = run_zamil_space_frame_3d(info, cfg, fem_2d=fem)
+        g3 = f3d["group_envelope_3d"]
+        m_eave = max(g3.get("R1_L", {}).get("M_max_abs_kNm", 0.0), g3.get("R1_R", {}).get("M_max_abs_kNm", 0.0))
+        v_eave = max(g3.get("R1_L", {}).get("V_max_abs_kN", 0.0), g3.get("R1_R", {}).get("V_max_abs_kN", 0.0))
+        n_eave = max(g3.get("R1_L", {}).get("N_comp_max_kN", 0.0), g3.get("R1_R", {}).get("N_comp_max_kN", 0.0))
+        m_ridge = max(g3.get("R2_L", {}).get("M_max_abs_kNm", 0.0), g3.get("R2_R", {}).get("M_max_abs_kNm", 0.0))
+        v_ridge = max(g3.get("R2_L", {}).get("V_max_abs_kN", 0.0), g3.get("R2_R", {}).get("V_max_abs_kN", 0.0))
+        n_ridge = max(g3.get("R2_L", {}).get("N_comp_max_kN", 0.0), g3.get("R2_R", {}).get("N_comp_max_kN", 0.0))
+        fem_for_base = {
+            **fem,
+            "base_envelope": [
+                {
+                    "N_comp_max_kN": r["Rz_comp_kN"],
+                    "N_uplift_kN": r["Rz_uplift_kN"],
+                    "Vx_max_kN": math.hypot(r["Rx_max_kN"], r["Ry_max_kN"]),
+                    "Mz_max_kNm": math.hypot(r["My_max_kNm"], r["Mx_max_kNm"]),
+                }
+                for r in f3d["mid_base_reactions_3d"]
+            ],
+        }
+        base_conn = design_baseplate_connection(cfg, fem_for_base, anchor_grade=anchor_grade)
+    else:
+        grp_map = {g["group_code"]: g for g in fem["group_envelope"]}
+        m_eave = max(grp_map.get("R1_L", {}).get("M_max_abs_kNm", 0.0), grp_map.get("R1_R", {}).get("M_max_abs_kNm", 0.0))
+        v_eave = max(grp_map.get("R1_L", {}).get("V_max_abs_kN", 0.0), grp_map.get("R1_R", {}).get("V_max_abs_kN", 0.0))
+        n_eave = max(grp_map.get("R1_L", {}).get("N_comp_max_kN", 0.0), grp_map.get("R1_R", {}).get("N_comp_max_kN", 0.0))
+        m_ridge = max(grp_map.get("R2_L", {}).get("M_max_abs_kNm", 0.0), grp_map.get("R2_R", {}).get("M_max_abs_kNm", 0.0))
+        v_ridge = max(grp_map.get("R2_L", {}).get("V_max_abs_kN", 0.0), grp_map.get("R2_R", {}).get("V_max_abs_kN", 0.0))
+        n_ridge = max(grp_map.get("R2_L", {}).get("N_comp_max_kN", 0.0), grp_map.get("R2_R", {}).get("N_comp_max_kN", 0.0))
+        base_conn = design_baseplate_connection(cfg, fem, anchor_grade=anchor_grade)
     eave_conn = _design_endplate_moment_joint(
         "Liên kết Nách khung (Cột biên – Kèo vát R1)",
         m_eave, v_eave, n_eave,

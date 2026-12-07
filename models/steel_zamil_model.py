@@ -85,6 +85,7 @@ class SteelZamilConfig:
     crane_wheel_pmax_k_kN: float = 42.0
     crane_wheel_pmin_k_kN: float = 14.0
     crane_wheel_base_m: float = 2.8
+    analysis_force_source: str = "2D"      # Nguồn nội lực thiết kế Bước 4-6: "2D" | "3D"
 
     @property
     def total_width_m(self) -> float:

@@ -285,9 +285,18 @@ def design_zamil_purlin(info: ProjectInfo, loads: Dict[str, Any], cfg: SteelZami
     }
 
 
-def run_zamil_design_checks(info: ProjectInfo, fem_result: Dict[str, Any] | None = None, cfg: SteelZamilConfig | None = None) -> Dict[str, Any]:
-    """Chạy đồng bộ kiểm tra bền – ổn định TCVN 5575:2024 toàn bộ đoạn khung vát & thiết kế Xà gồ Z/C."""
+def run_zamil_design_checks(
+    info: ProjectInfo,
+    fem_result: Dict[str, Any] | None = None,
+    cfg: SteelZamilConfig | None = None,
+    force_source: str | None = None,
+    fem_3d: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Chạy đồng bộ kiểm tra bền – ổn định TCVN 5575:2024 theo nguồn nội lực 2D hoặc Khung Không gian 3D."""
     zcfg = cfg or getattr(info, "steel_zamil", None) or SteelZamilConfig()
+    src = str(force_source or getattr(zcfg, "analysis_force_source", "2D") or "2D").upper()
+    if src not in ("2D", "3D"):
+        src = "2D"
     fem = fem_result or run_zamil_fem_analysis(info, zcfg)
     mesh = fem["mesh"]
     geom = mesh["geom"]
@@ -298,6 +307,49 @@ def run_zamil_design_checks(info: ProjectInfo, fem_result: Dict[str, Any] | None
         _check_single_segment_tcvn5575(seg, uls_combos, zcfg, geom, mat)
         for seg in mesh["segments"]
     ]
+
+    # Khi người dùng chọn nguồn nội lực 3D -> cập nhật nội lực & mô-men ngoài mặt phẳng Mz từ bộ giải Không gian 3D
+    if src == "3D":
+        from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
+        f3d = fem_3d or run_zamil_space_frame_3d(info, zcfg, fem_2d=fem)
+        g3_map = f3d["group_envelope_3d"]
+        seg_by_id = {s.seg_id: s for s in mesh["segments"]}
+        f_MPa, fv_MPa = float(mat["f_MPa"]), float(mat["fv_MPa"])
+        for chk in segment_checks:
+            g3 = g3_map.get(chk["group_code"])
+            if not g3:
+                continue
+            sec = seg_by_id[chk["seg_id"]].section
+            A_mm2 = sec.area_cm2 * 100.0
+            Wx_mm3 = sec.Wx_cm3 * 1000.0
+            Wy_mm3 = sec.Wy_cm3 * 1000.0
+            Aw_mm2 = sec.hw_mm * sec.tw_mm
+            # Hiệu chỉnh nội lực tại đoạn theo tỷ số 3D/2D của nhóm (giữ phân bố vát) + cộng uốn ngoài MP Mz 3D
+            g2_rec = next((x for x in fem["group_envelope"] if x["group_code"] == chk["group_code"]), None)
+            m_scale = (g3["M_max_abs_kNm"] / max(g2_rec["M_max_abs_kNm"], 1.0)) if (g2_rec and g2_rec["M_max_abs_kNm"] > 1.0) else 1.0
+            v_scale = (g3["V_max_abs_kN"] / max(g2_rec["V_max_abs_kN"], 1.0)) if (g2_rec and g2_rec["V_max_abs_kN"] > 1.0) else 1.0
+            M_3d = round(chk["M_kNm"] * m_scale, 2)
+            V_3d = round(chk["V_kN"] * v_scale, 2)
+            N_3d = round(max(abs(chk["N_kN"]), g3["N_comp_max_kN"]), 2)
+            Mz_out = round(float(g3["Mz_out_max_kNm"]), 2)
+
+            eta_mz = (Mz_out * 1e6) / max(Wy_mm3 * f_MPa, 1.0)
+            eta_str = (N_3d * 1e3) / (A_mm2 * f_MPa) + (M_3d * 1e6) / (Wx_mm3 * f_MPa) + eta_mz
+            eta_shr = (V_3d * 1e3) / max(Aw_mm2 * fv_MPa, 1.0)
+            eta_in = (N_3d * 1e3) / (chk["phi_x"] * A_mm2 * f_MPa) + (M_3d * 1e6) / (Wx_mm3 * f_MPa) + eta_mz
+            eta_out = (N_3d * 1e3) / (chk["phi_y"] * A_mm2 * f_MPa) + (M_3d * 1e6) / (chk["phi_b"] * Wx_mm3 * f_MPa) + eta_mz
+            dc_new = max(eta_str, eta_shr, eta_in, eta_out)
+            chk["gov_combo"] = f"{g3['gov_combo']} (3D)"
+            chk["N_kN"] = N_3d
+            chk["M_kNm"] = M_3d
+            chk["V_kN"] = V_3d
+            chk["eta_strength"] = round(eta_str, 3)
+            chk["eta_shear"] = round(eta_shr, 3)
+            chk["eta_stab_in"] = round(eta_in, 3)
+            chk["eta_stab_out"] = round(eta_out, 3)
+            chk["dc_ratio"] = round(dc_new, 3)
+            chk["ok"] = (dc_new <= 1.0) and chk["flange_ok"] and chk["web_ok"]
+            chk["status"] = "ĐẠT" if chk["ok"] else "KHÔNG ĐẠT"
 
     # Gom tóm tắt theo từng nhóm cấu kiện chính (lấy đoạn có D/C lớn nhất trong nhóm)
     group_summary: Dict[str, Dict[str, Any]] = {}
@@ -326,6 +378,7 @@ def run_zamil_design_checks(info: ProjectInfo, fem_result: Dict[str, Any] | None
         advice.append(f"Xà gồ {purlin['profile']} chưa đạt (bền D/C={purlin['eta_strength']:.2f}, võng {purlin['deflection_mm']}/{purlin['deflection_limit_mm']} mm) — tăng tiết diện xà gồ hoặc giảm bước xà gồ.")
 
     return {
+        "force_source": src,
         "material": mat,
         "segment_checks": segment_checks,
         "group_summary": list(group_summary.values()),

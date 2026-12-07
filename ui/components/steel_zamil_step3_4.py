@@ -1,16 +1,19 @@
-"""Giao diện Bước 3 (Phân tích Nội lực FEM 2D khung vát) và Bước 4 (Kiểm tra Thép TCVN 5575:2024 & Xà gồ Z/C)."""
+"""Giao diện Bước 3 (3 Tab: Khung 2D | Khung Không gian 3D 6-DOF | So sánh 2D–3D & Chọn nguồn) và Bước 4 Khung Zamil."""
 
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
-from core.steel.zamil_design import PURLIN_CATALOG, design_zamil_purlin, run_zamil_design_checks
 from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
+from core.steel.zamil_design import PURLIN_CATALOG, design_zamil_purlin, run_zamil_design_checks
 from core.steel.zamil_fem import run_zamil_fem_analysis
 from models.project_model import ProjectInfo
 from ui.components.steel_3d_threejs import render_zamil_3d_viewer
-from ui.components.steel_space_frame_3d_plot import plot_steel_space_frame_3d
+from ui.components.steel_space_frame_3d_plot import (
+    plot_2d_vs_3d_comparison_bar,
+    plot_steel_space_frame_3d,
+)
 from ui.components.steel_zamil_plots import (
     plot_zamil_dc_ratio_map,
     plot_zamil_internal_force_diagram,
@@ -20,182 +23,275 @@ from utils.steel_calc_notes import build_zamil_design_memo, build_zamil_fem_memo
 
 
 def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
-    """Bước 3: Giải FEM 2D khung Zamil vát, biểu đồ nội lực M/V/N, biến dạng SLS & bao phản lực chân cột."""
-    fem = run_zamil_fem_analysis(info, info.steel_zamil)
+    """Bước 3 Khung Zamil: 3 Tab (1. Khung phẳng 2D | 2. Khung Không gian 3D | 3. So sánh 2D vs 3D & Chọn nguồn Thiết kế)."""
+    cfg = info.steel_zamil
+    fem = run_zamil_fem_analysis(info, cfg)
+    fem_3d = run_zamil_space_frame_3d(info, cfg, fem_2d=fem)
     st.session_state[f"_zamil_fem_cache_{ver}"] = fem
-    srv = fem["serviceability"]
-    mesh = fem["mesh"]
-
-    render_zone_header(
-        "3.1. Tổng hợp Phân tích FEM 2D Khung vát & Kiểm soát Chuyển vị (TCVN 5575:2024)",
-        "auto",
-        f"Mô hình gồm {len(mesh['nodes'])} nút và {len(mesh['segments'])} đoạn phần tử chữ I vát; giải đủ {len(fem['combo_results'])} tổ hợp ULS & SLS.",
-    )
-
-    m1, m2, m3, m4 = st.columns(4, gap="small")
-    m1.metric(
-        "Chuyển vị ngang vai cột (SLS)",
-        f"{srv['drift_max_mm']:.2f} mm",
-        f"Giới hạn [{srv['drift_ratio_str']}] = {srv['drift_limit_mm']:.1f} mm ({'ĐẠT' if srv['drift_ok'] else 'KHÔNG ĐẠT'})",
-    )
-    m2.metric(
-        "Độ võng đứng đỉnh kèo (SLS)",
-        f"{srv['defl_max_mm']:.2f} mm",
-        f"Giới hạn [{srv['defl_ratio_str']}] = {srv['defl_limit_mm']:.1f} mm ({'ĐẠT' if srv['defl_ok'] else 'KHÔNG ĐẠT'})",
-    )
-    max_m_all = max((g["M_max_abs_kNm"] for g in fem["group_envelope"]), default=0.0)
-    m3.metric("Mô-men uốn bao lớn nhất (ULS)", f"{max_m_all:,.1f} kN·m")
-    m4.metric(
-        "Kiểm chứng cân bằng tĩnh học",
-        "ĐẠT (ΣF=0)" if fem["equilibrium_ok"] else "CẦN KIỂM TRA",
-        f"Sai số max = {fem['max_equilibrium_err_kN']:.4f} kN",
-    )
-
-    if not srv["drift_ok"] or not srv["defl_ok"]:
-        st.warning(
-            "⚠️ **Chuyển vị/độ võng vượt giới hạn SLS!** Anh nên tăng chiều cao vai cột, tăng chiều dày bản cánh hoặc chuyển chân cột sang **Ngàm** tại Bước 1."
-        )
-
-    # Biểu đồ tương tác M / V / N / Biến dạng
-    render_zone_header(
-        "3.2. Biểu đồ Nội lực (M, V, N) & Hình dạng Biến dạng theo Tổ hợp",
-        "mixed",
-        "Chọn tổ hợp tải trọng ULS/SLS và loại biểu đồ cần soi chi tiết trên từng đoạn vát của khung Zamil.",
-    )
-    combo_codes = list(fem["combo_results"].keys())
-    c_sel1, c_sel2 = st.columns([2.0, 1.8], gap="medium")
-    with c_sel1:
-        sel_combo = str(
-            st.selectbox(
-                "Chọn Tổ hợp Tải trọng hiển thị:",
-                combo_codes,
-                index=0,
-                format_func=lambda k: f"{k} — {fem['combo_results'][k].desc}",
-                key=f"zm_s3_combo_{ver}",
-                help="Chọn 1 tổ hợp ULS (xem M, V, N) hoặc SLS (xem hình dạng biến dạng phóng đại).",
-            )
-        )
-    with c_sel2:
-        diag_opts = ["M", "V", "N", "DEFORM"]
-        diag_lbls = {"M": "Biểu đồ Mô-men M", "V": "Biểu đồ Lực cắt V", "N": "Biểu đồ Lực dọc N", "DEFORM": "Hình Biến dạng"}
-        sel_diag = str(
-            st.radio(
-                "Loại biểu đồ:",
-                diag_opts,
-                format_func=lambda k: diag_lbls[k],
-                horizontal=True,
-                key=f"zm_s3_diag_{ver}",
-                help="Chuyển nhanh giữa biểu đồ Mô-men uốn, Lực cắt, Lực dọc và Hình dạng biến dạng.",
-            )
-        )
-
-    st.plotly_chart(plot_zamil_internal_force_diagram(fem, sel_combo, sel_diag), width="stretch")
-
-    # Bảng Bao nội lực theo nhóm cấu kiện & Bao phản lực chân cột
-    t1, t2 = st.columns(2, gap="medium")
-    with t1:
-        st.markdown("**Bảng 3.1. Bao Nội lực ULS theo Nhóm cấu kiện chính:**")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "Nhóm cấu kiện": g["group_label"],
-                        "|M|_max (kN·m)": g["M_max_abs_kNm"],
-                        "TH M": g["M_combo"],
-                        "|V|_max (kN)": g["V_max_abs_kN"],
-                        "N nén max (kN)": g["N_comp_max_kN"],
-                        "N kéo/nhổ (kN)": g["N_tens_min_kN"],
-                    }
-                    for g in fem["group_envelope"]
-                ]
-            ),
-            width="stretch",
-            hide_index=True,
-        )
-    with t2:
-        st.markdown("**Bảng 3.2. Bao Phản lực Chân cột ULS (Tính Bu-lông neo & Móng):**")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "Chân cột": b["label"],
-                        "N nén max (kN)": f"{b['N_comp_max_kN']:.1f} ({b['N_comp_combo']})",
-                        "N nhổ gió (kN)": f"{b['N_uplift_kN']:.1f} ({b['N_uplift_combo']})",
-                        "Lực ngang Vx (kN)": f"{b['Vx_max_kN']:+.1f} ({b['Vx_combo']})",
-                        "Mô-men Mz (kN·m)": f"{b['Mz_max_kNm']:+.1f} ({b['Mz_combo']})",
-                    }
-                    for b in fem["base_envelope"]
-                ]
-            ),
-            width="stretch",
-            hide_index=True,
-        )
-
-
-    # ==========================================================================
-    # 3.3. PHÂN TÍCH KHUNG THÉP KHÔNG GIAN 3D (6 DOF/NÚT) & ĐỐI CHIẾU 2D–3D
-    # ==========================================================================
-    render_zone_header(
-        "3.3. Giải Khung thép Không gian 3D (6 DOF/nút — Gió dọc hồi & Hệ giằng chữ X) & Đối chiếu 2D–3D",
-        "auto",
-        "Giải đồng thời toàn bộ các khung vát, thanh chống dọc vai/đỉnh và hệ giằng chữ X trong không gian 3D.",
-    )
-    fem_3d = run_zamil_space_frame_3d(info, info.steel_zamil, fem_2d=fem)
     st.session_state[f"_zamil_fem3d_cache_{ver}"] = fem_3d
 
-    s1, s2, s3, s4 = st.columns(4, gap="small")
-    s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
-    s2.metric("Cân bằng không gian 3D", "ĐẠT (ΣFxyz=0)" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
-    s3.metric("Lực giằng chữ X (Gió hồi)", f"{fem_3d['brace_max_axial_kN']:.1f} kN", f"Δ_dọc Y = {fem_3d['drift_y_3d_mm']:.2f} mm")
-    s4.metric("Mô-men xoắn 3D max", f"{fem_3d['max_torsion_kNm']:.2f} kN·m", f"Δ_ngang X = {fem_3d['drift_x_3d_mm']:.2f} mm")
+    srv = fem["serviceability"]
+    mesh = fem["mesh"]
+    cur_src = str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper()
+    src_badge = "🧊 Khung Không gian 3D (6 DOF)" if cur_src == "3D" else "📐 Khung phẳng 2D"
+    st.info(f"**Nguồn nội lực đang chọn cho Thiết kế Bước 4–6:** {src_badge} *(chuyển đổi tại Tab «⚖️ So sánh 2D vs 3D & Chọn nguồn»)*.")
 
-    st.dataframe(pd.DataFrame(fem_3d["compare_2d_3d"]), width="stretch", hide_index=True)
+    tab_2d, tab_3d, tab_cmp = st.tabs(
+        [
+            "📐 1. Phân tích Khung phẳng 2D",
+            "🧊 2. Phân tích Khung Không gian 3D (6 DOF)",
+            "⚖️ 3. So sánh 2D vs 3D & Chọn nguồn Thiết kế",
+        ]
+    )
 
-    c3a, c3b = st.columns([2.2, 1.6], gap="medium")
-    c3_codes = list(fem_3d["combo_results"].keys())
-    with c3a:
-        sel_3d_c = str(
+    # ==========================================================================
+    # TAB 1: KHUNG PHẲNG 2D
+    # ==========================================================================
+    with tab_2d:
+        render_zone_header(
+            "3.1. Phân tích FEM 2D Khung vát & Kiểm soát Chuyển vị SLS (TCVN 5575:2024)",
+            "auto",
+            f"Mô hình gồm {len(mesh['nodes'])} nút và {len(mesh['segments'])} đoạn phần tử chữ I vát; giải đủ {len(fem['combo_results'])} tổ hợp ULS & SLS.",
+        )
+        m1, m2, m3, m4 = st.columns(4, gap="small")
+        m1.metric("Chuyển vị vai cột (SLS)", f"{srv['drift_max_mm']:.2f} mm", f"[{srv['drift_ratio_str']}]={srv['drift_limit_mm']:.1f} mm ({'ĐẠT' if srv['drift_ok'] else 'KHÔNG ĐẠT'})")
+        m2.metric("Độ võng đỉnh kèo (SLS)", f"{srv['defl_max_mm']:.2f} mm", f"[{srv['defl_ratio_str']}]={srv['defl_limit_mm']:.1f} mm ({'ĐẠT' if srv['defl_ok'] else 'KHÔNG ĐẠT'})")
+        max_m_all = max((g["M_max_abs_kNm"] for g in fem["group_envelope"]), default=0.0)
+        m3.metric("Mô-men uốn bao 2D (ULS)", f"{max_m_all:,.1f} kN·m")
+        m4.metric("Cân bằng tĩnh học 2D", "ĐẠT (ΣF=0)" if fem["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem['max_equilibrium_err_kN']:.4f} kN")
+
+        if not srv["drift_ok"] or not srv["defl_ok"]:
+            st.warning("⚠️ **Chuyển vị/độ võng vượt giới hạn SLS!** Nên tăng chiều cao vai cột, bề dày bản cánh hoặc chuyển chân cột sang **Ngàm** ở Bước 1.")
+
+        combo_codes = list(fem["combo_results"].keys())
+        c_sel1, c_sel2 = st.columns([2.0, 1.8], gap="medium")
+        with c_sel1:
+            sel_combo = str(
+                st.selectbox(
+                    "Chọn Tổ hợp Tải trọng 2D:",
+                    combo_codes,
+                    index=0,
+                    format_func=lambda k: f"{k} — {fem['combo_results'][k].desc}",
+                    key=f"zm_s3_combo_{ver}",
+                    help="Chọn 1 tổ hợp ULS (xem M, V, N) hoặc SLS (xem biến dạng phóng đại).",
+                )
+            )
+        with c_sel2:
+            diag_lbls = {"M": "Mô-men M", "V": "Lực cắt V", "N": "Lực dọc N", "DEFORM": "Biến dạng"}
+            sel_diag = str(
+                st.radio(
+                    "Loại biểu đồ 2D:",
+                    ["M", "V", "N", "DEFORM"],
+                    format_func=lambda k: diag_lbls[k],
+                    horizontal=True,
+                    key=f"zm_s3_diag_{ver}",
+                    help="Chuyển nhanh giữa biểu đồ Mô-men uốn, Lực cắt, Lực dọc và Hình dạng biến dạng 2D.",
+                )
+            )
+        st.plotly_chart(plot_zamil_internal_force_diagram(fem, sel_combo, sel_diag), width="stretch")
+
+        t1, t2 = st.columns(2, gap="medium")
+        with t1:
+            st.markdown("**Bảng 3.1. Bao Nội lực 2D ULS theo Nhóm cấu kiện chính:**")
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {"Nhóm cấu kiện": g["group_label"], "|M|_max (kN·m)": g["M_max_abs_kNm"], "TH M": g["M_combo"], "|V|_max (kN)": g["V_max_abs_kN"], "N nén (kN)": g["N_comp_max_kN"], "N nhổ (kN)": g["N_tens_min_kN"]}
+                        for g in fem["group_envelope"]
+                    ]
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+        with t2:
+            st.markdown("**Bảng 3.2. Bao Phản lực Chân cột 2D ULS:**")
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {"Chân cột": b["label"], "N nén max (kN)": f"{b['N_comp_max_kN']:.1f} ({b['N_comp_combo']})", "N nhổ gió (kN)": f"{b['N_uplift_kN']:.1f} ({b['N_uplift_combo']})", "Lực ngang Vx": f"{b['Vx_max_kN']:+.1f}", "Mô-men Mz": f"{b['Mz_max_kNm']:+.1f}"}
+                        for b in fem["base_envelope"]
+                    ]
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+
+    # ==========================================================================
+    # TAB 2: KHUNG KHÔNG GIAN 3D (6 DOF/NÚT) — BIỂU ĐỒ NỘI LỰC 3D THẬT + BẢNG CHI TIẾT
+    # ==========================================================================
+    with tab_3d:
+        render_zone_header(
+            "3.2. Giải Khung thép Không gian 3D (6 DOF/nút — Gió dọc hồi & Hệ giằng chữ X)",
+            "auto",
+            "Giải đồng thời toàn bộ các khung vát, thanh chống dọc vai/đỉnh và hệ giằng mái/cột chữ X; vẽ tung độ biểu đồ nội lực 3D thực bám dọc từng thanh.",
+        )
+        s1, s2, s3, s4 = st.columns(4, gap="small")
+        s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
+        s2.metric("Cân bằng 3D (ΣFxyz=0)", "ĐẠT" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
+        s3.metric("Lực giằng X (Gió dọc hồi)", f"{fem_3d['brace_max_axial_kN']:.1f} kN", f"Δ_dọc Y = {fem_3d['drift_y_3d_mm']:.2f} mm")
+        s4.metric("Mô-men xoắn T max", f"{fem_3d['max_torsion_kNm']:.2f} kN·m", f"Δ_ngang X = {fem_3d['drift_x_3d_mm']:.2f} mm")
+
+        c3a, c3b = st.columns([2.0, 2.2], gap="medium")
+        c3_codes = list(fem_3d["combo_results"].keys())
+        with c3a:
+            sel_3d_c = str(
+                st.selectbox(
+                    "Chọn Tổ hợp Không gian 3D:",
+                    c3_codes,
+                    index=c3_codes.index("ULS-1") if "ULS-1" in c3_codes else 0,
+                    format_func=lambda k: f"{k} — {fem_3d['combo_results'][k]['desc']}",
+                    key=f"zm_s3_3d_combo_{ver}",
+                    help="Chọn tổ hợp không gian 3D (ULS-1, ULS-3, ULS-5, ULS-LONG gió dọc hồi, ULS-3D-COMB 2 phương, hoặc SLS).",
+                )
+            )
+        with c3b:
+            m3_lbls = {"MY": "Mô-men My", "MZ": "Mô-men Mz", "V": "Lực cắt V", "N": "Lực dọc N", "T": "Xoắn T", "DEFORM": "Biến dạng"}
+            sel_3d_m = str(
+                st.radio(
+                    "Biểu đồ Nội lực 3D:",
+                    ["MY", "MZ", "V", "N", "T", "DEFORM"],
+                    format_func=lambda k: m3_lbls[k],
+                    horizontal=True,
+                    key=f"zm_s3_3d_mode_{ver}",
+                    help="Vẽ trực tiếp tung độ biểu đồ Mô-men My/Mz, Lực cắt V, Lực dọc N, Mô-men xoắn T hoặc Hình biến dạng phóng đại lên khung 3D.",
+                )
+            )
+        st.plotly_chart(plot_steel_space_frame_3d(fem_3d, sel_3d_c, sel_3d_m), width="stretch")
+
+        # Bảng Nội lực chi tiết từng phần tử 3D theo tổ hợp đang chọn
+        grp_opts = ["Tất cả cấu kiện", "Cột & Kèo khung giữa", "Hệ giằng chữ X & Chống dọc"]
+        sel_grp = str(
             st.selectbox(
-                "Chọn Tổ hợp Không gian 3D:",
-                c3_codes,
-                index=c3_codes.index("ULS-LONG") if "ULS-LONG" in c3_codes else 0,
-                format_func=lambda k: f"{k} — {fem_3d['combo_results'][k]['desc']}",
-                key=f"zm_s3_3d_combo_{ver}",
-                help="Chọn tổ hợp không gian 3D (như ULS-LONG để xem gió dọc đầu hồi tác động lên hệ giằng X).",
+                f"Lọc bảng nội lực phần tử 3D ({sel_3d_c}):",
+                grp_opts,
+                index=1,
+                key=f"zm_s3_3d_filter_{ver}",
+                help="Lọc danh sách thanh 3D để soi chi tiết nội lực (N, My, Mz, V, T) của từng phần tử.",
             )
         )
-    with c3b:
-        m3_lbls = {"DEFORM": "Biến dạng 3D", "M": "Cường độ |My|", "N": "Lực dọc |N|"}
-        sel_3d_m = str(
-            st.radio(
-                "Chế độ hiển thị 3D:",
-                ["DEFORM", "M", "N"],
-                format_func=lambda k: m3_lbls[k],
-                horizontal=True,
-                key=f"zm_s3_3d_mode_{ver}",
-                help="Xem hình biến dạng không gian phóng đại hoặc phân bố mô-men/lực dọc trên toàn nhà xưởng.",
+        cr3 = fem_3d["combo_results"][sel_3d_c]
+        mf3 = cr3["member_forces"]
+        mid_fi = fem_3d["mid_frame_idx"]
+        rows_3d_mems = []
+        for m in fem_3d["members"]:
+            if sel_grp == "Cột & Kèo khung giữa" and not (m.frame_idx == mid_fi and m.group in ("column", "rafter")):
+                continue
+            if sel_grp == "Hệ giằng chữ X & Chống dọc" and m.group not in ("brace", "strut"):
+                continue
+            f = mf3[m.id]
+            rows_3d_mems.append(
+                {
+                    "Mã thanh 3D": m.id,
+                    "Cấu kiện": m.label,
+                    "N_i / N_j (kN)": f"{f['N_i']:+.1f} / {f['N_j']:+.1f}",
+                    "My_i / giữa / j (kN·m)": f"{f['My_i']:+.1f} / {f['My_mid']:+.1f} / {f['My_j']:+.1f}",
+                    "|Mz| ngoài MP (kN·m)": f["Mz_max_abs"],
+                    "|V| max (kN)": f["V_max_abs"],
+                    "|T| xoắn (kN·m)": f["T_max_abs"],
+                }
             )
+        st.dataframe(pd.DataFrame(rows_3d_mems), width="stretch", hide_index=True)
+
+        with st.expander("🔩 Bảng Bao Phản lực Chân cột Không gian 3D (6 thành phần Rx, Ry, Rz, Mx, My, Mz)", expanded=False):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "Chân cột 3D": r["label"],
+                            "Tọa độ (X,Y)": r["coords_m"],
+                            "N nén Rz (kN)": r["Rz_comp_kN"],
+                            "N nhổ gió (kN)": r["Rz_uplift_kN"],
+                            "Rx (kN)": r["Rx_max_kN"],
+                            "Ry (kN)": r["Ry_max_kN"],
+                            "Mx / My (kN·m)": f"{r['Mx_max_kNm']} / {r['My_max_kNm']}",
+                            "Mz xoắn (kN·m)": r["Mz_max_kNm"],
+                        }
+                        for r in fem_3d["base_reactions_3d"]
+                    ]
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+
+        with st.expander("📝 Thuyết minh Phân tích Nội lực FEM 2D vát & Không gian 3D (6 DOF/nút)", expanded=False):
+            st.markdown(build_zamil_fem_memo(info, fem, fem_3d))
+
+    # ==========================================================================
+    # TAB 3: SO SÁNH NỘI LỰC 2D VS 3D & CHỌN NGUỒN THIẾT KẾ BƯỚC 4–6
+    # ==========================================================================
+    with tab_cmp:
+        render_zone_header(
+            "3.3. So sánh Chi tiết Nội lực 2D vs Không gian 3D & Chọn Nguồn Thiết kế",
+            "mixed",
+            "Đối chiếu trực tiếp độ chênh lệch (%) giữa mô hình phẳng 2D và mô hình không gian 3D để chốt nguồn nội lực tính toán Bước 4–6.",
         )
-    st.plotly_chart(plot_steel_space_frame_3d(fem_3d, sel_3d_c, sel_3d_m), width="stretch")
-    with st.expander("📝 Thuyết minh Phân tích Nội lực FEM 2D vát & Không gian 3D (6 DOF/nút)", expanded=False):
-        st.markdown(build_zamil_fem_memo(info, fem, fem_3d))
+        with st.container(border=True):
+            st.markdown(f"**💡 Khuyến nghị kỹ sư:** {fem_3d['recommend_reason']}")
+            src_opts = ["2D", "3D"]
+            src_lbls = {
+                "2D": "📐 Dùng Nội lực Khung phẳng 2D (nhanh, thiên an toàn truyền thống cho khung điển hình)",
+                "3D": "🧊 Dùng Nội lực Khung Không gian 3D (xét giằng X, gió dọc hồi & mô-men ngoài mặt phẳng Mz)",
+            }
+            chosen = str(
+                st.radio(
+                    "Chọn nguồn nội lực chính thức truyền sang Bước 4 (Kiểm tra Thép), Bước 5 (Liên kết) & Bước 6 (Word):",
+                    src_opts,
+                    index=0 if cur_src == "2D" else 1,
+                    format_func=lambda k: src_lbls[k],
+                    key=f"zm_s3_force_source_{ver}",
+                    help="Thay đổi tùy chọn này sẽ cập nhật ngay nội lực tính toán kiểm tra D/C ở Bước 4 và liên kết ở Bước 5.",
+                )
+            )
+            if chosen != cur_src:
+                cfg.analysis_force_source = chosen
+                st.rerun()
+
+        st.markdown("**Bảng 3.3. Đối chiếu Nội lực & Chuyển vị giữa Khung phẳng 2D và Không gian 3D:**")
+        st.dataframe(pd.DataFrame(fem_3d["detailed_compare_2d_3d"]), width="stretch", hide_index=True)
+        st.plotly_chart(
+            plot_2d_vs_3d_comparison_bar(fem_3d["detailed_compare_2d_3d"], "Biểu đồ So sánh Nội lực & Chuyển vị: Khung 2D vs Không gian 3D (Zamil)"),
+            width="stretch",
+        )
 
 
 def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
-    """Bước 4: Kiểm tra Bền – Ổn định tổng thể/cục bộ Cột–Kèo vát (TCVN 5575:2024) & Thiết kế Xà gồ Z/C."""
-    fem = run_zamil_fem_analysis(info, info.steel_zamil)
-    des = run_zamil_design_checks(info, fem_result=fem, cfg=info.steel_zamil)
+    """Bước 4: Kiểm tra Bền – Ổn định Cột/Kèo vát (TCVN 5575:2024) theo nguồn 2D hoặc 3D & Thiết kế Xà gồ Z/C."""
+    cfg = info.steel_zamil
+    cur_src = str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper()
+    if cur_src not in ("2D", "3D"):
+        cur_src = "2D"
+
+    c_src1, c_src2 = st.columns([2.2, 1.8], gap="medium")
+    with c_src1:
+        render_zone_header(
+            f"4.1. Kiểm tra Cột & Kèo vát theo TCVN 5575:2024 (Nguồn: {'Không gian 3D' if cur_src == '3D' else 'Khung phẳng 2D'})",
+            "auto",
+            f"Vật liệu {cfg.steel_grade} — có thể chuyển nhanh nguồn nội lực 2D / 3D bên phải để đối chiếu tỷ số D/C tức thì.",
+        )
+    with c_src2:
+        new_src = str(
+            st.radio(
+                "Nguồn nội lực kiểm tra Bước 4:",
+                ["2D", "3D"],
+                index=0 if cur_src == "2D" else 1,
+                format_func=lambda k: "📐 Nội lực 2D" if k == "2D" else "🧊 Nội lực 3D (6 DOF)",
+                horizontal=True,
+                key=f"zm_s4_force_source_{ver}",
+                help="Chuyển đổi qua lại giữa nội lực khung phẳng 2D và khung không gian 3D ngay tại Bước 4.",
+            )
+        )
+        if new_src != cur_src:
+            cfg.analysis_force_source = new_src
+            st.rerun()
+
+    fem = run_zamil_fem_analysis(info, cfg)
+    fem_3d = run_zamil_space_frame_3d(info, cfg, fem_2d=fem) if cur_src == "3D" else None
+    des = run_zamil_design_checks(info, fem_result=fem, cfg=cfg, force_source=cur_src, fem_3d=fem_3d)
     st.session_state[f"_zamil_fem_cache_{ver}"] = fem
     st.session_state[f"_zamil_design_cache_{ver}"] = des
 
-    render_zone_header(
-        "4.1. Tổng hợp Kiểm tra Cột & Kèo vát theo TCVN 5575:2024",
-        "auto",
-        f"Vật liệu {info.steel_zamil.steel_grade} (f = {des['material']['f_MPa']:.0f} MPa, fv = {des['material']['fv_MPa']:.0f} MPa, E = {des['material']['E_MPa']:,.0f} MPa).",
-    )
-
     k1, k2, k3, k4 = st.columns(4, gap="small")
-    k1.metric("Kết luận tổng thể", des["overall_status"])
+    k1.metric("Kết luận tổng thể", des["overall_status"], f"Nguồn: {des['force_source']}")
     k2.metric("Tỷ số ứng suất max (D/C)", f"{des['max_dc_ratio']:.3f}", "Yêu cầu ≤ 1.000")
     k3.metric("Đoạn khung đạt chuẩn", f"{des['n_segments_total'] - des['n_segments_fail']}/{des['n_segments_total']} đoạn")
     k4.metric("Xà gồ mái " + des["purlin"]["profile"], des["purlin"]["status"], f"Bền D/C={des['purlin']['eta_strength']:.2f} • Võng {des['purlin']['deflection_mm']} mm")
@@ -203,7 +299,7 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
     if des["advice"]:
         st.warning("**Khuyến nghị hiệu chỉnh kỹ thuật:**\n" + "\n".join(f"- {a}" for a in des["advice"]))
     else:
-        st.success("✅ Toàn bộ các đoạn Cột biên, Kèo vát nách/giữa, Chuyển vị SLS và Xà gồ mái đều **ĐẠT** theo TCVN 5575:2024!")
+        st.success(f"✅ Toàn bộ các đoạn Cột biên, Kèo vát nách/giữa (theo nội lực **{des['force_source']}**), Chuyển vị SLS và Xà gồ mái đều **ĐẠT** theo TCVN 5575:2024!")
 
     st.plotly_chart(plot_zamil_dc_ratio_map(fem, des), width="stretch")
     with st.expander("🧊 Xem Mô hình 3D Three.js Khung Zamil (Bấm nút «🎨 Màu D/C» trên thanh công cụ để soi tỷ số ứng suất)", expanded=False):
@@ -240,17 +336,7 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
         st.dataframe(
             pd.DataFrame(
                 [
-                    {
-                        "Đoạn": s["seg_id"],
-                        "Tiết diện": s["section_label"],
-                        "TH": s["gov_combo"],
-                        "N (kN)": s["N_kN"],
-                        "M (kN·m)": s["M_kNm"],
-                        "V (kN)": s["V_kN"],
-                        "φx / φy / φb": f"{s['phi_x']:.2f} / {s['phi_y']:.2f} / {s['phi_b']:.2f}",
-                        "D/C": s["dc_ratio"],
-                        "KL": s["status"],
-                    }
+                    {"Đoạn": s["seg_id"], "Tiết diện": s["section_label"], "TH": s["gov_combo"], "N (kN)": s["N_kN"], "M (kN·m)": s["M_kNm"], "V (kN)": s["V_kN"], "φx / φy / φb": f"{s['phi_x']:.2f} / {s['phi_y']:.2f} / {s['phi_b']:.2f}", "D/C": s["dc_ratio"], "KL": s["status"]}
                     for s in des["segment_checks"]
                 ]
             ),
@@ -258,9 +344,6 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
             hide_index=True,
         )
 
-    # ==========================================================================
-    # 4.2. THIẾT KẾ & KIỂM TRA XÀ GỒ MÁI Z/C (UỐN XIÊN + GIÓ BỐC + VÕNG)
-    # ==========================================================================
     render_zone_header(
         "4.2. Thiết kế & Kiểm tra Xà gồ Mái Z/C (Uốn xiên 2 phương & Gió bốc mái)",
         "mixed",
@@ -269,28 +352,11 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
     with st.container(border=True):
         pc1, pc2, pc3 = st.columns(3, gap="medium")
         p_opts = list(PURLIN_CATALOG.keys())
-        cur_p = info.steel_zamil.purlin_profile if info.steel_zamil.purlin_profile in p_opts else "Z200x72x20x2.0"
-        info.steel_zamil.purlin_profile = str(
-            pc1.selectbox(
-                "Chọn tiết diện xà gồ kiểm tra:",
-                p_opts,
-                index=p_opts.index(cur_p),
-                key=f"zm_s4_purlin_prof_{ver}",
-                help="Chọn nhanh tiết diện xà gồ Z hoặc C mạ kẽm để kiểm tra tức thời độ bền uốn xiên và độ võng B/150.",
-            )
-        )
-        n_sag = int(
-            pc2.selectbox(
-                "Số hàng ty giằng xà gồ (Sag rod) mỗi gian:",
-                [0, 1, 2],
-                index=1 if info.steel_zamil.bay_spacing_m <= 6.5 else 2,
-                key=f"zm_s4_sag_rods_{ver}",
-                help="Ty giằng tròn Ø10–Ø12 giúp giảm mạnh mô-men uốn phụ My theo phương dốc mái.",
-            )
-        )
-        p_chk = design_zamil_purlin(info, fem["loads"], info.steel_zamil, n_sag_rods=n_sag)
+        cur_p = cfg.purlin_profile if cfg.purlin_profile in p_opts else "Z200x72x20x2.0"
+        cfg.purlin_profile = str(pc1.selectbox("Chọn tiết diện xà gồ kiểm tra:", p_opts, index=p_opts.index(cur_p), key=f"zm_s4_purlin_prof_{ver}", help="Chọn nhanh tiết diện xà gồ Z hoặc C mạ kẽm để kiểm tra tức thời độ bền uốn xiên và độ võng B/150."))
+        n_sag = int(pc2.selectbox("Số hàng ty giằng xà gồ (Sag rod) mỗi gian:", [0, 1, 2], index=1 if cfg.bay_spacing_m <= 6.5 else 2, key=f"zm_s4_sag_rods_{ver}", help="Ty giằng tròn Ø10–Ø12 giúp giảm mạnh mô-men uốn phụ My theo phương dốc mái."))
+        p_chk = design_zamil_purlin(info, fem["loads"], cfg, n_sag_rods=n_sag)
         pc3.metric("Kết luận Xà gồ", p_chk["status"], f"KL: {p_chk['weight_kg_m']} kg/m")
-
         st.dataframe(
             pd.DataFrame(
                 [

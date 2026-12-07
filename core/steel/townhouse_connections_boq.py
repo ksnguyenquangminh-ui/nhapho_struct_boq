@@ -186,8 +186,25 @@ def build_steel_townhouse_connections_and_boq(
     des = design_result or run_steel_townhouse_design(info, fem_result=fem, cfg=cfg)
     geom = fem["geom"]
 
-    # 1. 4 Liên kết điển hình
-    base_conn = design_townhouse_baseplate_2way(cfg, fem, anchor_grade=anchor_grade)
+    # 1. 4 Liên kết điển hình (lấy phản lực chân cột 3D nếu đang chọn nguồn 3D)
+    if str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper() == "3D":
+        from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
+        f3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem)
+        br3 = f3d["base_reactions_3d"]
+        fem_for_base = {
+            **fem,
+            "base_envelope_2way": {
+                "N_comp_max_kN": max((r["Rz_comp_kN"] for r in br3), default=50.0),
+                "N_uplift_kN": min((r["Rz_uplift_kN"] for r in br3), default=0.0),
+                "Vx_max_kN": max((abs(r["Rx_max_kN"]) for r in br3), default=0.0),
+                "Vy_max_kN": max((abs(r["Ry_max_kN"]) for r in br3), default=0.0),
+                "Mx_max_kNm": max((abs(r["My_max_kNm"]) for r in br3), default=0.0),
+                "My_max_kNm": max((abs(r["Mx_max_kNm"]) for r in br3), default=0.0),
+            },
+        }
+        base_conn = design_townhouse_baseplate_2way(cfg, fem_for_base, anchor_grade=anchor_grade)
+    else:
+        base_conn = design_townhouse_baseplate_2way(cfg, fem, anchor_grade=anchor_grade)
 
     mb_chk = des["beam_checks"][0]
     sb_chk = des["beam_checks"][2]

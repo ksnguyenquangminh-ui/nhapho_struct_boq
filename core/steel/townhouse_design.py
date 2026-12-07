@@ -294,10 +294,23 @@ def _check_biaxial_columns_by_story(
     return rows
 
 
-def run_steel_townhouse_design(info: ProjectInfo, fem_result: Dict[str, Any] | None = None, cfg: SteelTownhouseConfig | None = None) -> Dict[str, Any]:
-    """Chạy trọn bộ Thiết kế Bước 4: Sàn Deck 2 giai đoạn, Dầm phụ/Dầm chính/Dầm dọc liên hợp & Cột 2 phương."""
+def run_steel_townhouse_design(
+    info: ProjectInfo,
+    fem_result: Dict[str, Any] | None = None,
+    cfg: SteelTownhouseConfig | None = None,
+    force_source: str | None = None,
+    fem_3d: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Chạy trọn bộ Thiết kế Bước 4 theo nguồn nội lực 2D hoặc Khung Không gian 3D (6 DOF)."""
     scfg = cfg or getattr(info, "steel_townhouse", None) or SteelTownhouseConfig()
+    src = str(force_source or getattr(scfg, "analysis_force_source", "2D") or "2D").upper()
+    if src not in ("2D", "3D"):
+        src = "2D"
     fem = fem_result or run_steel_townhouse_fem(info, scfg)
+    f3d = None
+    if src == "3D":
+        from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
+        f3d = fem_3d or run_steel_townhouse_space_frame_3d(info, scfg, fem_2d=fem)
     geom = fem["geom"]
     loads = fem["loads"]
     mat = get_steel_material_params(scfg.steel_grade)
@@ -327,12 +340,17 @@ def run_steel_townhouse_design(info: ProjectInfo, fem_result: Dict[str, Any] | N
         allow_composite=True,
     )
 
-    # 3. Dầm chính khung ngang X (lấy bao từ FEM ULS/SLS)
-    uls_x = [c for c in fem["frame_X"]["combo_solutions"].values() if c.state == "ULS"]
-    mb_mems = [m.mem_id for m in fem["frame_X"]["mesh"]["members"] if m.role == "beam"]
-    mb_m_pos = max((max(0.0, cr.member_forces[mid].M_mid_kNm) for cr in uls_x for mid in mb_mems), default=0.0)
-    mb_m_neg = max((max(abs(min(0.0, cr.member_forces[mid].M_i_kNm)), abs(min(0.0, cr.member_forces[mid].M_j_kNm))) for cr in uls_x for mid in mb_mems), default=0.0)
-    mb_v_max = max((cr.member_forces[mid].V_max_abs_kN for cr in uls_x for mid in mb_mems), default=0.0)
+    # 3. Dầm chính khung ngang X (lấy bao từ FEM 2D hoặc Không gian 3D)
+    if f3d is not None:
+        mb_m_pos = f3d["mb_env_3d"]["M_pos_kNm"]
+        mb_m_neg = f3d["mb_env_3d"]["M_neg_kNm"]
+        mb_v_max = f3d["mb_env_3d"]["V_max_kN"]
+    else:
+        uls_x = [c for c in fem["frame_X"]["combo_solutions"].values() if c.state == "ULS"]
+        mb_mems = [m.mem_id for m in fem["frame_X"]["mesh"]["members"] if m.role == "beam"]
+        mb_m_pos = max((max(0.0, cr.member_forces[mid].M_mid_kNm) for cr in uls_x for mid in mb_mems), default=0.0)
+        mb_m_neg = max((max(abs(min(0.0, cr.member_forces[mid].M_i_kNm)), abs(min(0.0, cr.member_forces[mid].M_j_kNm))) for cr in uls_x for mid in mb_mems), default=0.0)
+        mb_v_max = max((cr.member_forces[mid].V_max_abs_kN for cr in uls_x for mid in mb_mems), default=0.0)
     main_beam_chk = _check_steel_beam(
         "Dầm chính khung ngang X",
         scfg.main_beam_profile,
@@ -347,14 +365,19 @@ def run_steel_townhouse_design(info: ProjectInfo, fem_result: Dict[str, Any] | N
         allow_composite=True,
     )
 
-    # 4. Dầm dọc biên Y (từ FEM Y)
-    uls_y = [c for c in fem["frame_Y"]["combo_solutions"].values() if c.state == "ULS"]
+    # 4. Dầm dọc biên Y (từ FEM 2D Y hoặc Không gian 3D)
     sls_y = [c for c in fem["frame_Y"]["combo_solutions"].values() if c.state == "SLS"]
-    tb_mems = [m.mem_id for m in fem["frame_Y"]["mesh"]["members"] if m.role == "beam"]
-    tb_m_pos = max((max(0.0, cr.member_forces[mid].M_mid_kNm) for cr in uls_y for mid in tb_mems), default=0.0)
-    tb_m_neg = max((max(abs(min(0.0, cr.member_forces[mid].M_i_kNm)), abs(min(0.0, cr.member_forces[mid].M_j_kNm))) for cr in uls_y for mid in tb_mems), default=0.0)
-    tb_v_max = max((cr.member_forces[mid].V_max_abs_kN for cr in uls_y for mid in tb_mems), default=0.0)
     tb_defl = max((cr.max_beam_deflection_mm for cr in sls_y), default=0.0)
+    if f3d is not None:
+        tb_m_pos = f3d["tb_env_3d"]["M_pos_kNm"]
+        tb_m_neg = f3d["tb_env_3d"]["M_neg_kNm"]
+        tb_v_max = f3d["tb_env_3d"]["V_max_kN"]
+    else:
+        uls_y = [c for c in fem["frame_Y"]["combo_solutions"].values() if c.state == "ULS"]
+        tb_mems = [m.mem_id for m in fem["frame_Y"]["mesh"]["members"] if m.role == "beam"]
+        tb_m_pos = max((max(0.0, cr.member_forces[mid].M_mid_kNm) for cr in uls_y for mid in tb_mems), default=0.0)
+        tb_m_neg = max((max(abs(min(0.0, cr.member_forces[mid].M_i_kNm)), abs(min(0.0, cr.member_forces[mid].M_j_kNm))) for cr in uls_y for mid in tb_mems), default=0.0)
+        tb_v_max = max((cr.member_forces[mid].V_max_abs_kN for cr in uls_y for mid in tb_mems), default=0.0)
     tie_beam_chk = _check_steel_beam(
         "Dầm dọc khung biên Y",
         scfg.tie_beam_profile,
@@ -371,8 +394,38 @@ def run_steel_townhouse_design(info: ProjectInfo, fem_result: Dict[str, Any] | N
 
     beam_checks = [main_beam_chk, tie_beam_chk, sec_beam_chk]
 
-    # 5. Cột thép 2 phương từng tầng
+    # 5. Cột thép 2 phương từng tầng (2D hoặc lấy trực tiếp tổ hợp Không gian 3D)
     col_checks = _check_biaxial_columns_by_story(scfg, fem, mat)
+    if f3d is not None:
+        sec_c = geom["sec_col"]
+        A_mm2, Wx_mm3, Wy_mm3, Aw_mm2 = sec_c.area_cm2 * 100.0, sec_c.Wx_cm3 * 1000.0, sec_c.Wy_cm3 * 1000.0, sec_c.hw_mm * sec_c.tw_mm
+        f_m, fv_m = float(mat["f_MPa"]), float(mat["fv_MPa"])
+        for c_row in col_checks:
+            c3 = f3d["col_env_by_story"].get(c_row["story_index"])
+            if not c3:
+                continue
+            N_3, Mx_3, My_3, V_3 = c3["N_kN"], c3["Mx_kNm"], c3["My_kNm"], c3["V_kN"]
+            phi_min = min(c_row["phi_x"], c_row["phi_y"])
+            e_str = max(
+                (N_3 * 1e3) / (A_mm2 * f_m) + (Mx_3 * 1e6) / (Wx_mm3 * f_m) + 0.6 * (My_3 * 1e6) / (Wy_mm3 * f_m),
+                (N_3 * 1e3) / (A_mm2 * f_m) + 0.6 * (Mx_3 * 1e6) / (Wx_mm3 * f_m) + (My_3 * 1e6) / (Wy_mm3 * f_m),
+            )
+            e_stb = max(
+                (N_3 * 1e3) / (phi_min * A_mm2 * f_m) + (Mx_3 * 1e6) / (Wx_mm3 * f_m) + 0.6 * (My_3 * 1e6) / (Wy_mm3 * f_m),
+                (N_3 * 1e3) / (phi_min * A_mm2 * f_m) + 0.6 * (Mx_3 * 1e6) / (Wx_mm3 * f_m) + (My_3 * 1e6) / (Wy_mm3 * f_m),
+            )
+            e_shr = (V_3 * 1e3) / max(Aw_mm2 * fv_m, 1.0)
+            dc_3 = max(e_str, e_stb, e_shr)
+            c_row["gov_combo"] = f"{c3['gov_combo']} (3D)"
+            c_row["N_kN"] = N_3
+            c_row["Mx_kNm"] = Mx_3
+            c_row["My_kNm"] = My_3
+            c_row["eta_strength"] = round(e_str, 3)
+            c_row["eta_stability"] = round(e_stb, 3)
+            c_row["eta_shear"] = round(e_shr, 3)
+            c_row["dc_ratio"] = round(dc_3, 3)
+            c_row["ok"] = (dc_3 <= 1.0) and c_row["local_ok"]
+            c_row["status"] = "ĐẠT" if c_row["ok"] else "KHÔNG ĐẠT"
 
     srv = fem["serviceability"]
     max_dc = max(
@@ -402,6 +455,7 @@ def run_steel_townhouse_design(info: ProjectInfo, fem_result: Dict[str, Any] | N
             advice.append(f"Cột {c['story_name']} ({c['profile']}) chưa đạt nén uốn 2 phương (D/C={c['dc_ratio']:.2f}) — tăng tiết diện cột H/SHS.")
 
     return {
+        "force_source": src,
         "material": mat,
         "deck": deck,
         "beam_checks": beam_checks,

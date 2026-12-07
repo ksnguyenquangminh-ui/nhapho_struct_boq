@@ -109,6 +109,7 @@ class SteelTownhouseConfig:
     live_floor_kN_m2: float = 2.00               # Hoạt tải sử dụng tầng ở/văn phòng (TCVN 2737 Bảng 4)
     live_roof_kN_m2: float = 0.75                # Hoạt tải sàn mái/sân thượng (TCVN 2737 Bảng 4)
     wind_gust_Gf: float = 0.85                   # Hệ số hiệu ứng giật gió Gf (TCVN 2737:2023 §10.2.7)
+    analysis_force_source: str = "2D"            # Nguồn nội lực thiết kế Bước 4-6: "2D" | "3D"
 
     @property
     def total_length_y_m(self) -> float:
