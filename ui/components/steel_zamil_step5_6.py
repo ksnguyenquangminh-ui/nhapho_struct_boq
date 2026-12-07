@@ -129,17 +129,26 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
 
 
 def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
-    """Bước 6: Kiểm tra đồng bộ & Xuất trọn bộ Hồ sơ Kỹ thuật Khung Zamil (Word 12pt, Excel, AutoCAD .dxf & ZIP)."""
+    """Bước 6: Kiểm tra đồng bộ, xem trước Thuyết minh 5 chương & Xuất trọn bộ Word 12pt, PDF A4, Excel, DXF & ZIP."""
+    from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
+    from utils.steel_calc_notes import (
+        build_zamil_design_memo,
+        build_zamil_fem_memo,
+        build_zamil_load_memo,
+    )
+
     fem = run_zamil_fem_analysis(info, info.steel_zamil)
-    des = run_zamil_design_checks(info, fem_result=fem, cfg=info.steel_zamil)
+    fem_3d = run_zamil_space_frame_3d(info, info.steel_zamil, fem_2d=fem)
+    des = run_zamil_design_checks(info, fem_result=fem, cfg=info.steel_zamil, fem_3d=fem_3d)
     anchor_grade = str(st.session_state.get(f"zm_s5_anchor_grade_{ver}", next(iter(ANCHOR_BOLT_GRADES.keys()))))
     hs_grade = str(st.session_state.get(f"zm_s5_hs_grade_{ver}", next(iter(HS_BOLT_GRADES.keys()))))
     cb = build_zamil_connections_and_boq(info, fem_result=fem, design_result=des, anchor_grade=anchor_grade, hs_grade=hs_grade)
 
+    src_lbl = "Không gian 3D (6 DOF)" if des.get("force_source") == "3D" else "Khung phẳng 2D"
     render_zone_header(
         "6.1. Kiểm tra Trạng thái Đồng bộ Hồ sơ Khung Zamil",
         "auto",
-        "Toàn bộ 3 định dạng hồ sơ (Word 12pt, Excel BOQ công thức động, AutoCAD .dxf 3 tờ A3) được sinh từ cùng 1 bộ kết quả mới nhất.",
+        f"Toàn bộ 4 định dạng hồ sơ (Word 12pt, PDF A4 Tiếng Việt, Excel BOQ, AutoCAD .dxf 3 tờ A3) được xuất đồng bộ theo nguồn nội lực: {src_lbl}.",
     )
     srv = fem["serviceability"]
     kpi = cb["kpi"]
@@ -148,7 +157,7 @@ def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
             [
                 {"Hạng mục": "1. Hình học & Tiết diện vát", "Trạng thái": "✅ Sẵn sàng", "Chi tiết": f"{fem['mesh']['geom']['total_width_m']:.1f}×{fem['mesh']['geom']['total_length_m']:.1f} m • {info.steel_zamil.steel_grade}"},
                 {"Hạng mục": "2. Tải trọng TCVN 2737:2023", "Trạng thái": "✅ Sẵn sàng", "Chi tiết": f"Vùng gió {info.wind_zone} • {len(fem['loads']['combinations'])} tổ hợp ULS/SLS"},
-                {"Hạng mục": "3. Giải FEM 2D & Chuyển vị SLS", "Trạng thái": "✅ ĐẠT" if (fem["equilibrium_ok"] and srv["drift_ok"] and srv["defl_ok"]) else "⚠️ Cần soát", "Chi tiết": f"Δ_vai={srv['drift_max_mm']}/{srv['drift_limit_mm']} mm • f_đỉnh={srv['defl_max_mm']}/{srv['defl_limit_mm']} mm"},
+                {"Hạng mục": "3. Giải FEM 2D & Không gian 3D", "Trạng thái": "✅ ĐẠT" if (fem["equilibrium_ok"] and fem_3d["equilibrium_ok"] and srv["drift_ok"] and srv["defl_ok"]) else "⚠️ Cần soát", "Chi tiết": f"Nguồn thiết kế: {src_lbl} • Δ_vai={srv['drift_max_mm']}/{srv['drift_limit_mm']} mm • Giằng X={fem_3d['brace_max_axial_kN']:.1f} kN"},
                 {"Hạng mục": "4. Kiểm tra Thép TCVN 5575:2024", "Trạng thái": "✅ ĐẠT" if des["overall_ok"] else "⚠️ Cần điều chỉnh", "Chi tiết": f"Max D/C={des['max_dc_ratio']:.3f} • Xà gồ {des['purlin']['profile']} ({des['purlin']['status']})"},
                 {"Hạng mục": "5. Liên kết & BOQ Thép", "Trạng thái": "✅ ĐẠT" if cb["all_connections_ok"] else "⚠️ Cần soát", "Chi tiết": f"Tổng thép {kpi['total_steel_ton']:.2f} tấn ({kpi['total_kg_per_m2']:.1f} kg/m²)"},
             ]
@@ -157,29 +166,49 @@ def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
         hide_index=True,
     )
 
+    with st.expander("📖 Xem trước Thuyết minh Tính toán Chi tiết Khung Zamil (Đầy đủ 5 Chương trước khi xuất)", expanded=False):
+        st.markdown("### CHƯƠNG 2. TẢI TRỌNG &amp; GIÓ NHÀ XƯỞNG (TCVN 2737:2023)")
+        st.markdown(build_zamil_load_memo(info, fem["loads"]))
+        st.markdown("### CHƯƠNG 3. PHÂN TÍCH NỘI LỰC FEM 2D &amp; KHÔNG GIAN 3D")
+        st.markdown(build_zamil_fem_memo(info, fem, fem_3d))
+        st.markdown("### CHƯƠNG 4. KIỂM TRA BỀN – ỔN ĐỊNH CỘT, KÈO VÁT &amp; XÀ GỒ")
+        st.markdown(build_zamil_design_memo(info, des))
+        st.markdown("### CHƯƠNG 5. THIẾT KẾ 3 LIÊN KẾT ĐIỂN HÌNH")
+        st.markdown(build_zamil_connections_memo(info, cb))
+
     render_zone_header(
-        "6.2. Tải xuống Bộ Hồ sơ Kỹ thuật Khung Zamil",
+        "6.2. Tải xuống Bộ Hồ sơ Kỹ thuật & Thuyết minh Khung Zamil",
         "mixed",
-        "Bấm tải từng hồ sơ lẻ hoặc tải trọn bộ 1 tệp nén .zip.",
+        "Bấm tải từng hồ sơ lẻ (Word 12pt, PDF A4, Excel BOQ, AutoCAD .dxf) hoặc tải trọn bộ 1 tệp nén .zip.",
     )
     bundle = export_zamil_zip_bundle(info, fem=fem, design=des, conn_boq=cb)
     slug = _safe_slug(info.project_name)
     stamp = bundle["stamp"]
 
-    d1, d2, d3 = st.columns(3, gap="medium")
+    d1, d2, d3, d4 = st.columns(4, gap="small")
     with d1:
         st.download_button(
-            "📄 Tải Thuyết minh Word (.docx)",
+            "📄 Thuyết minh Word (.docx)",
             data=bundle["word_bytes"],
             file_name=f"ThuyetMinh_Zamil_{slug}_{stamp}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             width="stretch",
             key=f"zm_dl_word_{ver}",
-            help="Tải thuyết minh tính toán Khung Zamil chuẩn cỡ chữ 12pt Times New Roman.",
+            help="Tải thuyết minh tính toán Khung Zamil chuẩn cỡ chữ 12pt Times New Roman (đủ 2D/3D, tính thép & liên kết).",
         )
     with d2:
         st.download_button(
-            "📊 Tải BOQ & Kiểm tra Excel (.xlsx)",
+            "📕 Thuyết minh PDF (.pdf)",
+            data=bundle["pdf_bytes"],
+            file_name=f"ThuyetMinh_Zamil_{slug}_{stamp}.pdf",
+            mime="application/pdf",
+            width="stretch",
+            key=f"zm_dl_pdf_{ver}",
+            help="Tải thuyết minh tính toán Khung Zamil định dạng PDF khổ A4 Tiếng Việt, đánh số trang & khung ký duyệt sẵn sàng in ấn.",
+        )
+    with d3:
+        st.download_button(
+            "📊 BOQ & Kiểm tra (.xlsx)",
             data=bundle["excel_bytes"],
             file_name=f"BOQ_Zamil_{slug}_{stamp}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -187,9 +216,9 @@ def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
             key=f"zm_dl_excel_{ver}",
             help="Tải bảng khối lượng thép/tôn/bu-lông và bảng kiểm tra ứng suất D/C định dạng Excel 4 sheet.",
         )
-    with d3:
+    with d4:
         st.download_button(
-            "📐 Tải Bản vẽ AutoCAD (.dxf)",
+            "📐 Bản vẽ AutoCAD (.dxf)",
             data=bundle["dxf_bytes"],
             file_name=f"BanVe_Zamil_{slug}_{stamp}.dxf",
             mime="application/dxf",
@@ -199,12 +228,12 @@ def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
         )
 
     st.download_button(
-        "📦 TẢI TRỌN BỘ HỒ SƠ KHUNG ZAMIL (Word 12pt + Excel BOQ + AutoCAD DXF .zip)",
+        "📦 TẢI TRỌN BỘ HỒ SƠ KHUNG ZAMIL (Word 12pt + PDF A4 + Excel BOQ + AutoCAD DXF .zip)",
         data=bundle["zip_bytes"],
         file_name=f"HoSo_KhungZamil_{slug}_{stamp}.zip",
         mime="application/zip",
         type="primary",
         width="stretch",
         key=f"zm_dl_zip_{ver}",
-        help="Tải 1 tệp nén .zip chứa đầy đủ Thuyết minh Word, Bảng BOQ Excel và Bản vẽ AutoCAD .dxf.",
+        help="Tải 1 tệp nén .zip chứa đầy đủ 4 định dạng: Thuyết minh Word 12pt, Thuyết minh PDF A4, Excel BOQ và AutoCAD .dxf.",
     )

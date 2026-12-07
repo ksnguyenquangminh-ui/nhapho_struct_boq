@@ -54,7 +54,7 @@ def export_steel_townhouse_word_bytes(
     cfg: SteelTownhouseConfig = info.steel_townhouse
     fem_r = fem or run_steel_townhouse_fem(info, cfg)
     fem_3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem_r)
-    des_r = design or run_steel_townhouse_design(info, fem_result=fem_r, cfg=cfg)
+    des_r = design or run_steel_townhouse_design(info, fem_result=fem_r, cfg=cfg, fem_3d=fem_3d)
     cb = conn_boq or build_steel_townhouse_connections_and_boq(info, fem_result=fem_r, design_result=des_r)
     geom = fem_r["geom"]
     loads = fem_r["loads"]
@@ -130,10 +130,12 @@ def export_steel_townhouse_word_bytes(
 
     for ln in steel_memo_to_word_lines(build_steel_townhouse_fem_memo(info, fem_r, fem_3d)):
         _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+    src_txt = "Khung Không gian 3D (6 DOF/nút)" if des_r.get("force_source") == "3D" else "Khung phẳng 2D"
+    _w_para(doc, f"Nguồn nội lực áp dụng cho Thiết kế Bước 4–5: {src_txt}.", size_pt=12.0, bold=True)
     _w_table(
         doc,
-        ["Chỉ tiêu đối chiếu 2D vs 3D", "Khung 2D", "Không gian 3D", "Ghi chú 3D"],
-        [[r["Chỉ tiêu đối chiếu"], r["Khung 2D"], r["Không gian 3D"], r["Ghi chú 3D"]] for r in fem_3d["compare_2d_3d"]],
+        ["Chỉ tiêu so sánh", "Khung 2D", "Không gian 3D", "Chênh lệch (%)", "Nhận xét kỹ thuật"],
+        [[r["Chỉ tiêu so sánh"], r["2D"], r["3D"], f"{r['Chênh lệch (%)']:+.1f}%", r["Nhận xét kỹ thuật"]] for r in fem_3d["detailed_compare_2d_3d"]],
     )
 
     # CHƯƠNG 4
@@ -465,13 +467,17 @@ def export_steel_townhouse_zip_bundle(
     design: Dict[str, Any] | None = None,
     conn_boq: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    """Sinh đồng bộ Word 12pt + Excel BOQ + AutoCAD DXF và nén gói ZIP trọn bộ Nhà phố Khung thép."""
+    """Sinh đồng bộ Word 12pt + PDF A4 + Excel BOQ + AutoCAD DXF và nén gói ZIP trọn bộ Nhà phố Khung thép."""
+    from exporters.steel_pdf_exporter import export_steel_townhouse_pdf_bytes
+
     cfg: SteelTownhouseConfig = info.steel_townhouse
     fem_r = fem or run_steel_townhouse_fem(info, cfg)
-    des_r = design or run_steel_townhouse_design(info, fem_result=fem_r, cfg=cfg)
+    fem_3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem_r)
+    des_r = design or run_steel_townhouse_design(info, fem_result=fem_r, cfg=cfg, fem_3d=fem_3d)
     cb = conn_boq or build_steel_townhouse_connections_and_boq(info, fem_result=fem_r, design_result=des_r)
 
     word_bytes = export_steel_townhouse_word_bytes(info, fem=fem_r, design=des_r, conn_boq=cb)
+    pdf_bytes = export_steel_townhouse_pdf_bytes(info, fem=fem_r, fem_3d=fem_3d, design=des_r, conn_boq=cb)
     excel_bytes = export_steel_townhouse_excel_bytes(info, fem=fem_r, design=des_r, conn_boq=cb)
     dxf_bytes = export_steel_townhouse_dxf_bytes(info, fem=fem_r, design=des_r, conn_boq=cb)
 
@@ -479,11 +485,13 @@ def export_steel_townhouse_zip_bundle(
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(f"01_ThuyetMinh_NhaPhoKhungThep_{stamp}.docx", word_bytes)
+        zf.writestr(f"01b_ThuyetMinh_NhaPhoKhungThep_{stamp}.pdf", pdf_bytes)
         zf.writestr(f"02_BOQ_KiemTra_NhaPhoKhungThep_{stamp}.xlsx", excel_bytes)
         zf.writestr(f"03_BanVe_NhaPhoKhungThep_A3_{stamp}.dxf", dxf_bytes)
 
     return {
         "word_bytes": word_bytes,
+        "pdf_bytes": pdf_bytes,
         "excel_bytes": excel_bytes,
         "dxf_bytes": dxf_bytes,
         "zip_bytes": zbuf.getvalue(),
