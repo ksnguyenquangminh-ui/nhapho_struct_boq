@@ -587,18 +587,6 @@ def render() -> None:
     )
 
 
-    if st.button(
-        "📋 Chuyển sang Quản Lý & Nghiệm Thu (Nhật ký, Chấm công, Vật tư, Nghiệm thu & Hợp đồng)",
-        width="stretch",
-        key=f"p6_goto_site_mgmt_{ver}",
-        help="Chuyển ngay sang phân hệ Quản Lý & Nghiệm Thu đồng bộ dữ liệu thiết kế & BOQ vừa chốt.",
-    ):
-        from ui.components.sidebar import STEPS, request_scroll_to_top
-        info.site_management.mode = "linked"
-        st.session_state["nav_step"] = STEPS[6]
-        request_scroll_to_top()
-        st.rerun()
-
     from core.technical_scope import TECHNICAL_SCOPE_DISCLAIMER_MD
     with st.expander("⚖️ Phạm vi áp dụng, Giả định mô hình & Miễn trừ trách nhiệm kỹ thuật (Đọc trước khi phát hành hồ sơ)", expanded=False):
         st.markdown(TECHNICAL_SCOPE_DISCLAIMER_MD)

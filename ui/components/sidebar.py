@@ -45,13 +45,13 @@ from ui.components.viewport_scroll import (  # noqa: F401
     request_scroll_to_top,
 )
 from core.project_profile import (
-    SITE_STANDALONE_TABS,
+    STEEL_WORKFLOW_MODULES,
     WORKSPACE_BRANCH_DESIGN,
     WORKSPACE_BRANCH_HOME,
-    WORKSPACE_BRANCH_SITE,
+    WORKSPACE_BRANCH_STEEL,
+    WORKSPACE_BRANCH_TOWNHOUSE,
     get_effective_display_area_m2,
     hydrate_shared_profile_from_legacy,
-    sync_shared_profile_to_site_management,
 )
 from ui.components.workflow_status import (  # noqa: F401
     STEPS,
@@ -67,7 +67,6 @@ STEP_SHORT_LABELS = [
     "4. Cốt thép",
     "5. BOQ",
     "6. Xuất HS",
-    "7. Quản Lý & NT",
 ]
 
 STEP_GUIDES: Dict[str, Dict[str, str]] = {
@@ -97,53 +96,39 @@ STEP_GUIDES: Dict[str, Dict[str, str]] = {
         "next_hint": "Kiểm tra định mức m³ bê tông / kg thép trên m² sàn hợp lý rồi sang Bước 6 tải trọn bộ hồ sơ.",
     },
     STEPS[5]: {
-        "goal": "Kiểm tra trạng thái đồng bộ cuối cùng và tải trọn bộ hồ sơ kỹ thuật (Excel BOQ, BBS 11.7m, Word .docx, AutoCAD .dxf).",
+        "goal": "Kiểm tra trạng thái đồng bộ cuối cùng và tải trọn bộ hồ sơ kỹ thuật (Excel BOQ, BBS 11.7m, Word .docx, PDF, AutoCAD .dxf).",
         "subflow": "Soát bảng hoàn tất dữ liệu → Tải từng file lẻ hoặc bấm [📦 TẢI TRỌN BỘ HỒ SƠ (.zip)]",
-        "next_hint": "Hoàn tất quy trình thiết kế! Có thể chuyển sang [Quản Lý & Nghiệm Thu] để theo dõi thi công, chấm công, nghiệm thu & hợp đồng.",
-    },
-    STEPS[6]: {
-        "goal": "Quản lý thi công thực tế: Sổ Nhật ký (Chấm nhân công + Vật tư nhập ngày), Bộ Hồ sơ Nghiệm thu nhà dân dụng (NĐ 06/2021) & Quản lý Hợp đồng (TT 02/2023).",
-        "subflow": "Chọn Quản lý trực tiếp công trình mới hoặc Sau 6 bước → Nhật ký/Chấm công/Vật tư → Nghiệm thu → Hợp đồng → Xuất Word/Excel",
-        "next_hint": "Mục này luôn mở khóa độc lập; có thể dùng ngay cho công trình mới hoặc đồng bộ tự động BOQ sau Bước 6.",
+        "next_hint": "Hoàn tất quy trình thiết kế & xuất trọn bộ hồ sơ kết cấu nhà phố!",
     },
 }
 
 
 def _set_workspace_branch(target_branch: str) -> None:
-    """Callback chuyển đổi an toàn giữa Hồ sơ Dự án Chung và 2 nhánh làm việc."""
-    info: ProjectInfo = st.session_state.project_info
-    sync_shared_profile_to_site_management(info, sync_scale=True)
-    if target_branch == WORKSPACE_BRANCH_DESIGN:
-        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
-        info.site_management.mode = "linked"
+    """Callback chuyển đổi an toàn giữa Hồ sơ Dự án Chung và 2 nhánh Thiết kế Nhà Phố / Nhà Thép."""
+    if target_branch == WORKSPACE_BRANCH_TOWNHOUSE:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
         if st.session_state.get("nav_step") not in STEPS:
             st.session_state["nav_step"] = STEPS[0]
-    elif target_branch == WORKSPACE_BRANCH_SITE:
-        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
-        info.site_management.mode = "standalone"
-        st.session_state["nav_step"] = STEPS[6]
+    elif target_branch == WORKSPACE_BRANCH_STEEL:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
     else:
         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
     request_scroll_to_top()
 
 
-def _set_site_standalone_tab(tab_label: str) -> None:
-    """Callback nhảy thẳng tới 1 phân mục trong nhánh Quản lý Công trình Đơn lẻ từ Sidebar."""
+def _set_steel_module(mod_label: str) -> None:
+    """Callback chọn phân mục hiển thị trong nhánh Thiết kế Nhà Thép từ Sidebar."""
     ver = int(st.session_state.get("project_version", 0))
-    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
-    st.session_state.project_info.site_management.mode = "standalone"
-    st.session_state["nav_step"] = STEPS[6]
-    st.session_state[f"p7_active_tab_{ver}"] = tab_label
+    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+    st.session_state[f"steel_active_mod_{ver}"] = mod_label
     request_scroll_to_top()
 
 
 def _set_nav_step(target_step: str) -> None:
     """Callback đổi bước an toàn trước lượt render tiếp theo để đồng bộ tuyệt đối với sidebar & workflow."""
     if target_step in STEPS:
-        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
         st.session_state["nav_step"] = target_step
-        if target_step == STEPS[6]:
-            st.session_state.project_info.site_management.mode = "linked"
         try:
             get_workflow_state()["active_step"] = f"step{STEPS.index(target_step) + 1}"
         except Exception as exc:
@@ -162,19 +147,19 @@ def render_project_context_bar() -> None:
     eff_area = get_effective_display_area_m2(info, branch=branch)
     ptype = str(getattr(info, "project_type", "Xây mới nhà phố") or "Xây mới nhà phố")
     branch_badge = (
-        "📐 Thiết kế Khép kín (7 Bước)"
-        if branch == WORKSPACE_BRANCH_DESIGN
-        else "🏗️ Quản lý Công trình Đơn lẻ"
+        "📐 Thiết kế Nhà Phố (6 Bước)"
+        if branch == WORKSPACE_BRANCH_TOWNHOUSE
+        else "🏗️ Thiết kế Nhà Thép"
     )
     switch_lbl = (
-        "🏗️ Sang QL Đơn lẻ"
-        if branch == WORKSPACE_BRANCH_DESIGN
-        else "📐 Sang TK 7 Bước"
+        "🏗️ Sang Nhà Thép"
+        if branch == WORKSPACE_BRANCH_TOWNHOUSE
+        else "📐 Sang Nhà Phố"
     )
     switch_target = (
-        WORKSPACE_BRANCH_SITE
-        if branch == WORKSPACE_BRANCH_DESIGN
-        else WORKSPACE_BRANCH_DESIGN
+        WORKSPACE_BRANCH_STEEL
+        if branch == WORKSPACE_BRANCH_TOWNHOUSE
+        else WORKSPACE_BRANCH_TOWNHOUSE
     )
 
     c_info, c_home, c_sw = st.columns([3.8, 0.95, 1.15], gap="small")
@@ -229,13 +214,13 @@ def _responsive_box(key: str):
 
 
 def render_step_nav_top(selected_step: str) -> None:
-    """Thanh ngữ cảnh dự án + Thanh tiến trình 7 bước (chỉ hiển thị trong nhánh Thiết kế Khép kín)."""
+    """Thanh ngữ cảnh dự án + Thanh tiến trình 6 bước (hiển thị trong nhánh Thiết kế Nhà Phố)."""
     branch = str(st.session_state.get("workspace_branch", WORKSPACE_BRANCH_HOME))
     if branch == WORKSPACE_BRANCH_HOME:
         return
 
     render_project_context_bar()
-    if branch != WORKSPACE_BRANCH_DESIGN:
+    if branch != WORKSPACE_BRANCH_TOWNHOUSE:
         flash_msg = st.session_state.pop("_workflow_flash_msg", None)
         if flash_msg:
             st.success(flash_msg)
@@ -246,24 +231,19 @@ def render_step_nav_top(selected_step: str) -> None:
     st.session_state["_visited_steps"] = visited
 
     statuses = get_workflow_step_statuses(st.session_state)
-    done_steps = sum(1 for _s in STEPS[:6] if statuses[_s]["code"] == "done")
+    done_steps = sum(1 for _s in STEPS if statuses[_s]["code"] == "done")
     cur_idx = STEPS.index(selected_step) if selected_step in STEPS else 0
 
     inject_workflow_css()
-    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
-    unlocked_map[STEPS[6]] = True  # Quản Lý & Nghiệm Thu luôn mở khóa để vào trực tiếp công trình mới
+    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
 
-    # 1. Thanh 6 bước thiết kế + Quản Lý & Nghiệm Thu
+    # 1. Thanh 6 bước thiết kế kết cấu Nhà Phố
     cols = _responsive_box("nhapho_topnav").columns(len(STEPS), gap="small")
     for idx, (step_full, step_short) in enumerate(zip(STEPS, STEP_SHORT_LABELS)):
         is_active = step_full == selected_step
-        is_unlocked = True if idx == 6 else unlocked_map.get(step_full, idx == 0)
+        is_unlocked = unlocked_map.get(step_full, idx == 0)
         st_info = statuses[step_full]
-        is_step_done = (
-            (st_info["code"] == "done")
-            if idx == 6
-            else (is_step1_all_applied() if idx == 0 else is_node_confirmed(f"step{idx + 1}"))
-        )
+        is_step_done = is_step1_all_applied() if idx == 0 else is_node_confirmed(f"step{idx + 1}")
         with cols[idx]:
             if is_active:
                 _tab_cls = "ng-tab-active"
@@ -344,8 +324,8 @@ def render_sidebar() -> str:
 
     if st.session_state.get("workspace_branch") not in (
         WORKSPACE_BRANCH_HOME,
-        WORKSPACE_BRANCH_DESIGN,
-        WORKSPACE_BRANCH_SITE,
+        WORKSPACE_BRANCH_TOWNHOUSE,
+        WORKSPACE_BRANCH_STEEL,
     ):
         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
     branch = str(st.session_state["workspace_branch"])
@@ -355,10 +335,9 @@ def render_sidebar() -> str:
 
     statuses = get_workflow_step_statuses(st.session_state)
 
-    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS[:6])
-    unlocked_map[STEPS[6]] = True  # Bước 7 luôn mở khóa để rà soát / đối chiếu đồng bộ
+    unlocked_map = sync_step2_to_6_gates_from_statuses(statuses, STEPS)
     # Bảo vệ: nếu bước hiện tại vừa bị khóa lại do sửa thông số ở bước trước -> đưa về Bước 1
-    if branch == WORKSPACE_BRANCH_DESIGN and not unlocked_map.get(str(st.session_state["nav_step"]), False):
+    if branch == WORKSPACE_BRANCH_TOWNHOUSE and not unlocked_map.get(str(st.session_state["nav_step"]), False):
         st.session_state["nav_step"] = STEPS[0]
 
     with st.sidebar:
@@ -376,28 +355,28 @@ def render_sidebar() -> str:
         b_col1, b_col2 = st.columns(2, gap="small")
         with b_col1:
             st.button(
-                "📐 TK 7 Bước",
+                "📐 Nhà Phố",
                 key="sb_branch_design",
-                type="primary" if branch == WORKSPACE_BRANCH_DESIGN else "secondary",
+                type="primary" if branch == WORKSPACE_BRANCH_TOWNHOUSE else "secondary",
                 width="stretch",
-                help="Nhánh Thiết kế Kết cấu – BOQ – Hồ sơ – Quản lý & Nghiệm thu khép kín (7 bước).",
+                help="Nhánh Thiết kế Kết cấu Nhà Phố BTCT khép kín 6 bước (Thông số → Xuất hồ sơ).",
                 on_click=_set_workspace_branch,
-                args=(WORKSPACE_BRANCH_DESIGN,),
+                args=(WORKSPACE_BRANCH_TOWNHOUSE,),
             )
         with b_col2:
             st.button(
-                "🏗️ QL Đơn lẻ",
-                key="sb_branch_site",
-                type="primary" if branch == WORKSPACE_BRANCH_SITE else "secondary",
+                "🏗️ Nhà Thép",
+                key="sb_branch_steel",
+                type="primary" if branch == WORKSPACE_BRANCH_STEEL else "secondary",
                 width="stretch",
-                help="Nhánh Quản lý Công trình Đơn lẻ (Báo giá G8/m², Nhật ký, Nghiệm thu, Hợp đồng, Phân tích).",
+                help="Nhánh Thiết kế Kết cấu Nhà Thép (chuẩn bị triển khai các bước tính toán kết cấu thép).",
                 on_click=_set_workspace_branch,
-                args=(WORKSPACE_BRANCH_SITE,),
+                args=(WORKSPACE_BRANCH_STEEL,),
             )
 
         selected_step = str(st.session_state["nav_step"])
-        if branch == WORKSPACE_BRANCH_DESIGN:
-            st.markdown('<div class="nhapho-sb-sec">📐 Thiết kế Khép kín (7 Bước)</div>', unsafe_allow_html=True)
+        if branch == WORKSPACE_BRANCH_TOWNHOUSE:
+            st.markdown('<div class="nhapho-sb-sec">📐 Thiết kế Nhà Phố (6 Bước)</div>', unsafe_allow_html=True)
             for sb_idx, step_full in enumerate(STEPS):
                 st_item = statuses[step_full]
                 is_cur = step_full == selected_step
@@ -408,9 +387,8 @@ def render_sidebar() -> str:
                 else:
                     sb_icon = "🔵" if is_cur and st_item["code"] != "stale" else st_item["icon"]
                     sb_help = st_item["detail"]
-                disp_lbl = "7. Quản Lý & Nghiệm Thu" if sb_idx == 6 else step_full
                 st.button(
-                    f"{sb_icon} {disp_lbl}",
+                    f"{sb_icon} {step_full}",
                     key=f"sb_nav_step_{sb_idx}",
                     type="primary" if is_cur else "secondary",
                     disabled=not is_unlocked,
@@ -419,24 +397,24 @@ def render_sidebar() -> str:
                     on_click=_set_nav_step,
                     args=(step_full,),
                 )
-        elif branch == WORKSPACE_BRANCH_SITE:
-            st.markdown('<div class="nhapho-sb-sec">🏗️ Quản lý Công trình Đơn lẻ</div>', unsafe_allow_html=True)
+        elif branch == WORKSPACE_BRANCH_STEEL:
+            st.markdown('<div class="nhapho-sb-sec">🏗️ Thiết kế Nhà Thép</div>', unsafe_allow_html=True)
             ver_sb = int(st.session_state.get("project_version", 0))
-            cur_p7_tab = str(st.session_state.get(f"p7_active_tab_{ver_sb}", SITE_STANDALONE_TABS[0]))
-            if cur_p7_tab not in SITE_STANDALONE_TABS:
-                cur_p7_tab = SITE_STANDALONE_TABS[0]
-            for t_idx, t_lbl in enumerate(SITE_STANDALONE_TABS):
+            cur_steel_mod = str(st.session_state.get(f"steel_active_mod_{ver_sb}", STEEL_WORKFLOW_MODULES[0]))
+            if cur_steel_mod not in STEEL_WORKFLOW_MODULES:
+                cur_steel_mod = STEEL_WORKFLOW_MODULES[0]
+            for s_idx, s_lbl in enumerate(STEEL_WORKFLOW_MODULES):
                 st.button(
-                    t_lbl,
-                    key=f"sb_site_tab_{t_idx}",
-                    type="primary" if t_lbl == cur_p7_tab else "secondary",
+                    s_lbl,
+                    key=f"sb_steel_mod_{s_idx}",
+                    type="primary" if s_lbl == cur_steel_mod else "secondary",
                     width="stretch",
-                    help=f"Mở nhanh mục {t_lbl} trong nhánh Quản lý Công trình Đơn lẻ.",
-                    on_click=_set_site_standalone_tab,
-                    args=(t_lbl,),
+                    help=f"Xem lộ trình phân mục {s_lbl} trong nhánh Thiết kế Nhà Thép.",
+                    on_click=_set_steel_module,
+                    args=(s_lbl,),
                 )
         else:
-            st.caption("Nhập Hồ sơ Dự án Chung rồi chọn **📐 TK 7 Bước** hoặc **🏗️ QL Đơn lẻ** để bắt đầu.")
+            st.caption("Nhập Hồ sơ Dự án Chung rồi chọn **📐 Nhà Phố** hoặc **🏗️ Nhà Thép** để bắt đầu.")
 
         st.markdown('<div class="nhapho-sb-sep-lg"></div>', unsafe_allow_html=True)
         st.markdown('<div class="nhapho-sb-sec">💾 Quản lý Dự án</div>', unsafe_allow_html=True)
@@ -505,9 +483,6 @@ def render_sidebar() -> str:
             if label == "Dự án mới mặc định":
                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
                 st.session_state["nav_step"] = STEPS[0]
-            elif getattr(getattr(loaded_info, "site_management", None), "mode", "") == "standalone" and not _has_res:
-                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
-                st.session_state["nav_step"] = STEPS[6]
             elif _has_res:
                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
             st.session_state.pop("_workflow_flash_msg", None)

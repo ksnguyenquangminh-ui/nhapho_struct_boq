@@ -6,10 +6,9 @@ import streamlit as st
 
 from core.project_profile import (
     PROJECT_TYPE_OPTIONS,
-    WORKSPACE_BRANCH_DESIGN,
-    WORKSPACE_BRANCH_SITE,
+    WORKSPACE_BRANCH_STEEL,
+    WORKSPACE_BRANCH_TOWNHOUSE,
     hydrate_shared_profile_from_legacy,
-    sync_shared_profile_to_site_management,
 )
 from models.project_model import (
     BUILDING_GRADE_OPTIONS,
@@ -39,7 +38,7 @@ def render() -> None:
     st.title("🏠 Hồ sơ Dự án Chung")
     st.caption(
         "Nhập thông tin hành chính, các bên tham gia và quy mô sơ bộ **1 lần duy nhất** tại đây. "
-        "Toàn bộ 7 bước Thiết kế Khép kín và phân hệ Quản lý Công trình Đơn lẻ phía sau đều tự động dùng chung nguồn dữ liệu này."
+        "Cả hai nhánh **Thiết kế Nhà Phố** và **Thiết kế Nhà Thép** phía sau đều tự động dùng chung nguồn dữ liệu này."
     )
 
     # ==========================================================================
@@ -48,7 +47,7 @@ def render() -> None:
     render_zone_header(
         "1. Thông tin Hành chính & Các bên tham gia (Nguồn dữ liệu gốc duy nhất)",
         "input",
-        "Tự động điền đồng bộ vào khung tên bản vẽ AutoCAD (.dxf), thuyết minh Word, BOQ/Dự toán G8, Sổ Nhật ký, Biên bản Nghiệm thu & Hợp đồng.",
+        "Tự động điền đồng bộ vào khung tên bản vẽ AutoCAD (.dxf), thuyết minh tính toán Word (.docx), báo cáo PDF và bảng khối lượng BOQ/BBS Excel.",
     )
 
     with st.container(border=True):
@@ -174,7 +173,6 @@ def render() -> None:
             )
             if new_n != cur_n_stories:
                 _resize_stories_quick(info, new_n)
-                sync_shared_profile_to_site_management(info, sync_scale=True)
                 st.rerun()
 
         with s2:
@@ -189,7 +187,7 @@ def render() -> None:
                     value=round(cur_area_val, 1),
                     step=10.0,
                     key=f"home_prelim_area_{ver}",
-                    help="Diện tích sàn xây dựng sơ bộ dùng cho Báo giá & Quản lý Đơn lẻ (ở nhánh Thiết kế 7 Bước, hệ thống tự tính chính xác theo lưới trục Bước 1).",
+                    help="Diện tích sàn xây dựng sơ bộ của công trình (ở nhánh Thiết kế Nhà Phố, hệ thống tự tính chính xác theo lưới trục Bước 1).",
                 )
             )
 
@@ -255,67 +253,59 @@ def render() -> None:
                 help="Bật nếu công trình có hố thang máy gia đình để mở cấu hình giếng thang và dầm treo phòng máy.",
             )
 
-    # Đồng bộ ngay 100% xuống SiteManagementData để hai nhánh luôn dùng đúng 1 nguồn
-    sync_shared_profile_to_site_management(info, sync_scale=True)
-
     # ==========================================================================
-    # KHU VỰC 3: CHỌN 1 TRONG 2 NHÁNH LÀM VIỆC TRÊN NỀN DỰ ÁN CHUNG
+    # KHU VỰC 3: CHỌN 1 TRONG 2 NHÁNH THIẾT KẾ TRÊN NỀN DỰ ÁN CHUNG
     # ==========================================================================
     render_zone_header(
-        "3. Chọn Nhánh làm việc cho Dự án này",
+        "3. Chọn Nhánh Thiết kế cho Dự án này",
         "auto",
         "Bạn có thể chuyển qua lại giữa 2 nhánh bất kỳ lúc nào trên thanh ngữ cảnh đầu trang hoặc thanh bên — toàn bộ dữ liệu dự án luôn được giữ nguyên.",
     )
 
     eff_grade = resolve_effective_building_grade(info)
-    col_design, col_site = st.columns(2, gap="large")
+    col_townhouse, col_steel = st.columns(2, gap="large")
 
-    with col_design:
+    with col_townhouse:
         with st.container(border=True):
-            st.subheader("📐 Nhánh 1 — Thiết kế Khép kín (7 Bước)")
+            st.subheader("📐 Nhánh 1 — Thiết kế Nhà Phố")
             st.caption(
                 f"Dự án: **{info.project_name}** • {info.num_stories} tầng ({eff_grade}) • {info.project_type}"
             )
             st.markdown(
-                "- **Bước 1 → 4:** Lưới trục, mô hình 3D, tải trọng gió/động đất, giải FEM 2D/3D và thiết kế cốt thép TCVN 5574:2018.\n"
-                "- **Bước 5 → 6:** Bóc tách BOQ, bảng số hiệu thép BBS 11.7m và xuất trọn bộ hồ sơ Word, Excel, AutoCAD `.dxf`.\n"
-                "- **Bước 7 (Khép kín):** Quản lý & Nghiệm thu công trình **tự động khóa đồng bộ khối lượng từ BOQ Bước 5**."
+                "- **Bước 1 → 3:** Lưới trục, mô hình 3D Three.js, tải trọng gió/động đất (TCVN 2737:2023) và giải nội lực FEM 2D/3D.\n"
+                "- **Bước 4:** Thiết kế cốt thép Sàn, Dầm, Cột 2 phương, Móng lệch tâm & Dầm giằng, Cầu thang, Hầm, Thang máy (TCVN 5574:2018).\n"
+                "- **Bước 5 → 6:** Bóc tách BOQ, bảng số hiệu thép BBS 11.7m và xuất trọn bộ hồ sơ Word 12pt, PDF, Excel, AutoCAD `.dxf` (TCVN 6084:2012)."
             )
             if st.button(
-                "📐 Vào Nhánh Thiết kế Khép kín (7 Bước)",
+                "📐 Vào Thiết kế Nhà Phố",
                 type="primary",
                 width="stretch",
                 key=f"home_enter_design_btn_{ver}",
-                help="Mở quy trình Thiết kế Kết cấu → BOQ/Hồ sơ → Quản lý & Nghiệm thu khép kín 7 bước.",
+                help="Mở quy trình Thiết kế Kết cấu Nhà Phố BTCT khép kín 6 bước (Thông số → Tải trọng → Nội lực → Cốt thép → BOQ → Xuất hồ sơ).",
             ):
-                sync_shared_profile_to_site_management(info, sync_scale=True)
-                info.site_management.mode = "linked"
-                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
                 st.session_state["nav_step"] = STEPS[0]
                 request_scroll_to_top()
                 st.rerun()
 
-    with col_site:
+    with col_steel:
         with st.container(border=True):
-            st.subheader("🏗️ Nhánh 2 — Quản lý Công trình Đơn lẻ")
+            st.subheader("🏗️ Nhánh 2 — Thiết kế Nhà Thép")
             st.caption(
                 f"Dự án: **{info.project_name}** • {info.num_stories} tầng • ~{info.prelim_area_m2:,.1f} m² • {info.project_type}"
             )
             st.markdown(
-                "- **Vào thẳng không gian Quản lý thi công & Dự toán** mà không cần chạy mô hình kết cấu Bước 1–6.\n"
-                "- **Trọn bộ 6 phân hệ:** Báo giá G8 / m² & Hợp đồng • Vật tư – Nhân công & Nhật ký • Hồ sơ Nghiệm thu NĐ 06/2021 • Phát sinh & Thanh quyết toán • Phân tích Trượt giá & Lãi/Lỗ • Xuất Word/Excel/ZIP.\n"
-                "- **Không nhập lại thông tin dự án:** Tự động lấy 100% từ Hồ sơ Dự án Chung ở trên."
+                "- **Không gian chuyên biệt cho Kết cấu Thép:** Khung thép tiền chế, nhà phố khung thép tổ hợp và nhà xưởng nhịp lớn.\n"
+                "- **Quy trình dự kiến (TCVN 5575:2024 & TCVN 2737:2023):** Hình học khung thép • Tải trọng gió/cầu trục • Phân tích nội lực & ổn định • Kiểm tra tiết diện • Tính liên kết bu-lông/đường hàn • Thống kê thép hình & xuất bản vẽ `.dxf`.\n"
+                "- **Kế thừa 100% Hồ sơ Dự án Chung:** Tự động đồng bộ thông tin công trình và địa bàn phân vùng gió ở trên."
             )
             if st.button(
-                "🏗️ Vào Nhánh Quản lý Công trình Đơn lẻ",
+                "🏗️ Vào Thiết kế Nhà Thép",
                 type="primary",
                 width="stretch",
-                key=f"home_enter_site_btn_{ver}",
-                help="Vào trực tiếp nhánh Quản lý Công trình Đơn lẻ (Báo giá G8, Nhật ký, Nghiệm thu, Hợp đồng, Phân tích).",
+                key=f"home_enter_steel_btn_{ver}",
+                help="Mở phân hệ Thiết kế Nhà Thép (sẵn sàng khung điều hướng, sẽ phát triển chi tiết ở bước tiếp theo).",
             ):
-                sync_shared_profile_to_site_management(info, sync_scale=True)
-                info.site_management.mode = "standalone"
-                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_SITE
-                st.session_state["nav_step"] = STEPS[6]
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
                 request_scroll_to_top()
                 st.rerun()

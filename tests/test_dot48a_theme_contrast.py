@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pathlib
-import plotly.graph_objects as go
-import streamlit as st
 
 from ui.ui_theme_css import (
     THEME_PRESETS,
@@ -13,7 +11,6 @@ from ui.ui_theme_css import (
     get_active_theme_palette,
     is_light_theme,
 )
-from ui.components.p7_analytics_tab import _apply_dark_chart_style
 
 
 def test_dot48a_light_themes_have_layered_surface_depth() -> None:
@@ -67,22 +64,3 @@ def test_dot48a_no_hardcoded_light_mode_contrast_bugs() -> None:
     m3d_src = (root / "ui/components/model_3d_html.py").read_text(encoding="utf-8")
     assert "__HUD_TTL__" in m3d_src and "__HINT_BG__" in m3d_src and "__ST_PASS_FG__" in m3d_src
 
-
-def test_dot48a_p7_analytics_chart_adapts_light_and_dark() -> None:
-    """Biểu đồ Phân tích Bước 7 tự đổi màu chữ/nền theo chế độ Sáng và Tối."""
-    prev = st.session_state.get("ui_theme_mode")
-    try:
-        st.session_state["ui_theme_mode"] = "light"
-        fig_l = _apply_dark_chart_style(go.Figure(), "So sánh Light", "VNĐ")
-        assert fig_l.layout.font.color == "#0F172A"
-        assert "241,245,249" in str(fig_l.layout.plot_bgcolor)
-
-        st.session_state["ui_theme_mode"] = "nguyengia_dark"
-        fig_d = _apply_dark_chart_style(go.Figure(), "So sánh Dark", "VNĐ")
-        assert fig_d.layout.font.color == "#E2E8F0"
-        assert "15,23,42" in str(fig_d.layout.plot_bgcolor)
-    finally:
-        if prev is None:
-            st.session_state.pop("ui_theme_mode", None)
-        else:
-            st.session_state["ui_theme_mode"] = prev

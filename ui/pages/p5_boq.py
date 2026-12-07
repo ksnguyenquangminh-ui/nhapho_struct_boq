@@ -339,13 +339,12 @@ def render() -> None:
             st.session_state.boq_report = bundle["boq_report"]
             st.session_state.boq_sync_sig = cur_sig
             st.session_state.pop("_p6_export_cache_sig", None)
-            st.session_state.pop("_p7_export_cache_sig", None)
             extra_sync_msg = (
                 f" • Phương án: {GROUPING_MODE_LABELS[grouping_mode]} • {sync_res['n_marks']} SH, mua cây 11.7m = {sync_res['new_bbs_purchase_kg']:,.1f} kg (Mã đồng bộ: {bundle['final_sync_signature']})."
                 if (sync_bbs_rebar and isinstance(sync_res, dict) and sync_res.get("synced"))
                 else f" • Phương án: {GROUPING_MODE_LABELS[grouping_mode]} (Mã đồng bộ: {bundle['final_sync_signature']})."
             )
-            st.session_state["_p5_flash_msg"] = f"Đã hoàn tất bóc tách và đồng bộ 1 nguồn khối lượng cho BOQ ↔ Xuất HS ↔ Quản Lý!{extra_sync_msg}"
+            st.session_state["_p5_flash_msg"] = f"Đã hoàn tất bóc tách và đồng bộ 1 nguồn khối lượng cho BOQ ↔ BBS 11.7m ↔ Xuất Hồ sơ!{extra_sync_msg}"
             st.rerun()
         _p5_msg = st.session_state.pop("_p5_flash_msg", None)
         if _p5_msg:
@@ -468,7 +467,6 @@ def render() -> None:
                 st.session_state.boq_report = _b5["boq_report"]
                 st.session_state.boq_sync_sig = cur_sig
                 st.session_state.pop("_p6_export_cache_sig", None)
-                st.session_state.pop("_p7_export_cache_sig", None)
                 st.session_state.pop("_p6_dl_done", None)
                 commit_node("step5", _p5_wf_payload, invalidate_downstream=True)
                 st.session_state["_p5_flash_msg"] = (

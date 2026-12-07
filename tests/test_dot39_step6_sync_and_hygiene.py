@@ -173,7 +173,6 @@ def test_dot39_step6_cleaned_files_have_no_unused_top_imports():
         "exporters/dxf_sketch_exporter.py",
         "exporters/pdf_report_exporter.py",
         "exporters/report_figures.py",
-        "exporters/site_docs_exporter.py",
         "exporters/word_report_ch1245.py",
         "exporters/word_report_ch3.py",
         "core/cad/plan_detailing_specs.py",

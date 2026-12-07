@@ -18,11 +18,6 @@ from core.design.structural_optimization_suite import (
     design_boundary_strap_beam,
     design_slab_opening_trimmer_rebar,
 )
-from core.site_management import (
-    generate_rough_quote_items,
-    resolve_effective_site_profile,
-    summarize_site_management,
-)
 from models.project_model import ProjectInfo
 from models.result_model import ProjectResults
 
@@ -79,21 +74,9 @@ def test_dot17_single_source_of_truth_sync_across_3_tabs():
     assert reloaded_res.boq_summary.grouping_mode == "pa2_by_story"
     assert reloaded_res.boq_summary.final_sync_signature == sig
 
-    # 2. Quản Lý & Nghiệm Thu (chế độ linked) đọc chính xác khối lượng Bê tông & Cốt thép đã chốt
-    info.site_management.mode = "linked"
-    pf = resolve_effective_site_profile(info, boq_report=boq_rep)
-    assert pf["boq_concrete_m3"] == boq_rep.kpi["total_concrete_gross_m3"]
-    assert pf["boq_rebar_kg"] == boq_rep.kpi["total_rebar_gross_kg"]
-    assert sum(pf["boq_rebar_by_diam"].values()) > 0.0
-
-    # Báo giá Phần Thô tự lấy đúng khối lượng cốt thép đã chốt × hệ số nhân
-    q_rough = generate_rough_quote_items(info, boq_rep, pf, default_multiplier=1.05)
-    reb_q = next(q for q in q_rough if q.boq_link_key == "rebar")
-    assert abs(reb_q.base_qty - round(boq_rep.kpi["total_rebar_gross_kg"], 1)) < 0.2
-    assert reb_q.multiplier == 1.05
-
-    summ = summarize_site_management(info, boq_report=boq_rep)
-    assert summ["profile"]["boq_rebar_kg"] == boq_rep.kpi["total_rebar_gross_kg"]
+    # 2. Tổng hợp khối lượng bê tông & cốt thép đồng bộ 1 nguồn giữa Bước 5 & Bước 6
+    assert boq_rep.kpi["total_concrete_gross_m3"] > 0.0
+    assert boq_rep.kpi["total_rebar_gross_kg"] > 0.0
 
 
 def test_dot17_structural_optimization_suite_and_ui_wiring():
@@ -129,4 +112,3 @@ def test_dot17_structural_optimization_suite_and_ui_wiring():
     assert "render_step4_optimization_and_special_checks" in (root / "ui/pages/p4_rebar_design.py").read_text(encoding="utf-8")
     assert "render_grouping_compare_panel" in (root / "ui/pages/p5_boq.py").read_text(encoding="utf-8")
     assert "build_synchronized_boq_bundle" in (root / "ui/pages/p6_export.py").read_text(encoding="utf-8")
-    assert "build_synchronized_boq_bundle" in (root / "ui/pages/p7_site_management.py").read_text(encoding="utf-8")

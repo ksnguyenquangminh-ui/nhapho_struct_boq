@@ -393,10 +393,6 @@ def evict_heavy_export_caches(
             "_p6_export_cache_bundle",
             "_p6_export_cache_sig",
             "_p6_dl_done",
-            "_p7_export_cache_bundle",
-            "_p7_export_cache_sig",
-            "_p7_ct_word_quick_bytes",
-            "_p7_ct_word_quick_sig",
             "_p5_grp_cmp_data",
             "_p5_grp_cmp_sig",
             "boq_final_bundle",
@@ -419,11 +415,6 @@ def evict_heavy_export_caches(
     step_str = str(keep_step or "")
     if "6." not in step_str:
         for k in ("_p6_export_cache_bundle", "_p6_export_cache_sig"):
-            if k in session_state:
-                session_state.pop(k, None)
-                removed += 1
-    if "Quản Lý" not in step_str:
-        for k in ("_p7_export_cache_bundle", "_p7_export_cache_sig", "_p7_ct_word_quick_bytes", "_p7_ct_word_quick_sig"):
             if k in session_state:
                 session_state.pop(k, None)
                 removed += 1

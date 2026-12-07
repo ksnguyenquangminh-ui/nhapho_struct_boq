@@ -6,8 +6,7 @@ from ui.components.sidebar import STEPS, STEP_SHORT_LABELS, _compute_sigs_light,
 
 
 def test_workflow_step_statuses_progression_and_stale_detection():
-    assert len(STEPS) == 7 and len(STEP_SHORT_LABELS) == 7
-    assert STEPS[6] == "Quản Lý & Nghiệm Thu"
+    assert len(STEPS) == 6 and len(STEP_SHORT_LABELS) == 6
     info = ProjectInfo()
     info.ensure_story_layouts()
     results = ProjectResults()

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
-from models.site_management_model import SiteManagementData
 
 from models.project_submodels import (
     BAY_MODES,
@@ -799,7 +798,6 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
         use_live_load_reduction=bool(data.get("use_live_load_reduction", False)),
         special_loads=special_loads,
         stories=stories,
-        site_management=SiteManagementData.from_dict(data.get("site_management")),
     )
 
 

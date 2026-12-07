@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
-from models.site_management_model import SiteManagementData
 
 BAY_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"]
 

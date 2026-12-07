@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
-from models.site_management_model import SiteManagementData
 
 from models.project_submodels import (  # noqa: F401
     BAY_MODES,
@@ -167,8 +166,6 @@ class ProjectInfo:
     enable_ssi_foundation_springs: bool = False  # Bật/tắt Gối lò xo nền đàn hồi SSI 6 DOF (TCVN 9362 & TCVN 10304)
 
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
-
-    site_management: SiteManagementData = field(default_factory=SiteManagementData)
 
     stories: List[StoryConfig] = field(
         default_factory=lambda: [

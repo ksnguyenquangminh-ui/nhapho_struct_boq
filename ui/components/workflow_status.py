@@ -1,4 +1,4 @@
-"""Động cơ tính chữ ký thay đổi kết cấu & trạng thái đồng bộ quy trình 6 bước + Quản Lý Thi Công."""
+"""Động cơ tính chữ ký thay đổi kết cấu & trạng thái đồng bộ quy trình 6 bước Thiết kế Kết cấu."""
 
 import hashlib
 import json
@@ -22,7 +22,6 @@ STEPS = [
     "4. Thiết kế Cốt thép",
     "5. Bóc tách Khối lượng (BOQ)",
     "6. Xuất Hồ sơ Kỹ thuật",
-    "Quản Lý & Nghiệm Thu",
 ]
 
 
@@ -203,16 +202,6 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
     else:
         s6 = {"code": "pending", "icon": "⚪", "detail": "Chờ hoàn tất Bước 3–5"}
 
-    _sm_sb = getattr(info, "site_management", None)
-    if _sm_sb is not None and (getattr(_sm_sb, "diary_entries", None) or getattr(_sm_sb, "acceptance_records", None)):
-        _n_dk_sb = len(getattr(_sm_sb, "diary_entries", None) or [])
-        _n_nt_sb = sum(1 for _a in (getattr(_sm_sb, "acceptance_records", None) or []) if getattr(_a, "status", "") == "Đạt")
-        s7 = {"code": "done", "icon": "✅", "detail": f"{_n_dk_sb} ngày nhật ký • {_n_nt_sb} BB đạt"}
-    elif _sm_sb is not None and getattr(_sm_sb, "mode", ""):
-        s7 = {"code": "partial", "icon": "🟡", "detail": "Đang quản lý công trường"}
-    else:
-        s7 = {"code": "pending", "icon": "📋", "detail": "Luôn mở — Chọn quản lý mới hoặc sau 6 bước"}
-
     _res = {
         STEPS[0]: s1,
         STEPS[1]: s2,
@@ -220,7 +209,6 @@ def get_workflow_step_statuses(state: Mapping[str, Any]) -> Dict[str, Dict[str, 
         STEPS[3]: s4,
         STEPS[4]: s5,
         STEPS[5]: s6,
-        STEPS[6]: s7,
     }
     if _rid is not None:
         st.session_state["_wf_status_cache_rid"] = _rid

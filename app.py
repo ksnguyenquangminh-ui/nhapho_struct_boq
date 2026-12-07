@@ -28,7 +28,6 @@ STEP_MODULE_MAP: Dict[str, str] = {
     STEPS[3]: "ui.pages.p4_rebar_design",
     STEPS[4]: "ui.pages.p5_boq",
     STEPS[5]: "ui.pages.p6_export",
-    STEPS[6]: "ui.pages.p7_site_management",
 }
 
 _DERIVED_CACHE_KEYS = (
@@ -71,11 +70,9 @@ def load_step_module(step_label: str) -> ModuleType:
 
 
 def clear_derived_caches(state: Dict) -> None:
-    """Dọn sạch toàn bộ bộ đệm tính toán cũ (Tab 1.6 -> Quản Lý & Nghiệm Thu) khi nạp/tạo mới dự án."""
+    """Dọn sạch toàn bộ bộ đệm tính toán cũ (Bước 1 -> Bước 6) khi nạp/tạo mới dự án."""
     for key in _DERIVED_CACHE_KEYS:
         state.pop(key, None)
-    for k in [str(k) for k in list(state.keys()) if str(k).startswith(("_p7_", "p7_selected_diary_date_", "p7_active_tab_"))]:
-        state.pop(k, None)
 
 
 def init_session_state() -> None:
@@ -141,9 +138,9 @@ def main() -> None:
     _branch = str(st.session_state.get("workspace_branch", "home"))
     if _branch == "home":
         importlib.import_module("ui.pages.p0_project_profile").render()
-    elif _branch == "site_standalone":
-        render_step_nav_top(STEPS[6])
-        load_step_module(STEPS[6]).render()
+    elif _branch == "design_steel":
+        render_step_nav_top(STEPS[0])
+        importlib.import_module("ui.pages.p_steel_design").render()
     else:
         render_step_nav_top(selected_step)
         page_mod = load_step_module(selected_step)
