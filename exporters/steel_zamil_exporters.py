@@ -20,6 +20,7 @@ from openpyxl.utils import get_column_letter
 
 from core.steel.zamil_connections_boq import build_zamil_connections_and_boq
 from core.steel.zamil_design import run_zamil_design_checks
+from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
 from core.steel.zamil_fem import run_zamil_fem_analysis
 from exporters.cad_standards import (
     add_filled_dot,
@@ -34,6 +35,13 @@ from exporters.cad_standards import (
 )
 from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.steel_zamil_model import SteelZamilConfig
+from utils.steel_calc_notes import (
+    build_zamil_connections_memo,
+    build_zamil_design_memo,
+    build_zamil_fem_memo,
+    build_zamil_load_memo,
+    steel_memo_to_word_lines,
+)
 
 
 # ==============================================================================
@@ -107,6 +115,7 @@ def export_zamil_word_bytes(
     """Xuất Thuyết minh Tính toán Kết cấu Khung Zamil sang Word (.docx) chuẩn cỡ chữ 12pt."""
     cfg: SteelZamilConfig = info.steel_zamil
     fem_r = fem or run_zamil_fem_analysis(info, cfg)
+    fem_3d = run_zamil_space_frame_3d(info, cfg, fem_2d=fem_r)
     des_r = design or run_zamil_design_checks(info, fem_result=fem_r, cfg=cfg)
     cb = conn_boq or build_zamil_connections_and_boq(info, fem_result=fem_r, design_result=des_r)
     geom = fem_r["mesh"]["geom"]
@@ -163,8 +172,11 @@ def export_zamil_word_bytes(
         ],
     )
 
+    for ln in steel_memo_to_word_lines(build_zamil_load_memo(info, loads)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+
     # CHƯƠNG 3
-    _w_heading(doc, "CHƯƠNG 3. PHÂN TÍCH NỘI LỰC FEM 2D & KIỂM SOÁT CHUYỂN VỊ")
+    _w_heading(doc, "CHƯƠNG 3. PHÂN TÍCH NỘI LỰC FEM 2D & KHÔNG GIAN 3D (6 DOF/NÚT)")
     _w_para(
         doc,
         f"Kiểm chứng cân bằng tĩnh học toàn khung: {'ĐẠT' if fem_r['equilibrium_ok'] else 'LỆCH'} (sai số cực đại {fem_r['max_equilibrium_err_kN']:.4f} kN). "
@@ -178,6 +190,14 @@ def export_zamil_word_bytes(
             [g["group_label"], g["M_max_abs_kNm"], g["M_combo"], g["V_max_abs_kN"], g["N_comp_max_kN"], g["N_tens_min_kN"]]
             for g in fem_r["group_envelope"]
         ],
+    )
+
+    for ln in steel_memo_to_word_lines(build_zamil_fem_memo(info, fem_r, fem_3d)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.", "4.")))
+    _w_table(
+        doc,
+        ["Chỉ tiêu đối chiếu 2D vs 3D", "Khung 2D", "Không gian 3D", "Ghi chú 3D"],
+        [[r["Chỉ tiêu đối chiếu"], r["Khung 2D"], r["Không gian 3D"], r["Ghi chú 3D"]] for r in fem_3d["compare_2d_3d"]],
     )
 
     # CHƯƠNG 4
@@ -197,6 +217,9 @@ def export_zamil_word_bytes(
         f"Bền D/C = {pr['eta_strength']:.3f}, Võng f = {pr['deflection_mm']}/{pr['deflection_limit_mm']} mm → {pr['status']}.",
     )
 
+    for ln in steel_memo_to_word_lines(build_zamil_design_memo(info, des_r)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+
     # CHƯƠNG 5
     _w_heading(doc, "CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & TỔNG HỢP KHỐI LƯỢNG THÉP (BOQ)")
     _w_table(
@@ -207,6 +230,8 @@ def export_zamil_word_bytes(
             for c in cb["connections"]
         ],
     )
+    for ln in steel_memo_to_word_lines(build_zamil_connections_memo(info, cb)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
     kpi = cb["kpi"]
     _w_para(
         doc,

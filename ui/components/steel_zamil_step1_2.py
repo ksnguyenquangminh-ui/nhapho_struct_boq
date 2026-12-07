@@ -16,12 +16,15 @@ from models.steel_zamil_model import (
     STEEL_GRADE_PRESETS,
     SteelZamilConfig,
 )
+from ui.components.steel_3d_threejs import render_zamil_3d_viewer
+from ui.components.steel_tcvn_guides import render_zamil_tcvn_guide
 from ui.components.steel_zamil_plots import (
     plot_zamil_frame_elevation,
     plot_zamil_plan_grid,
     plot_zamil_wind_load_diagram,
 )
 from ui.ui_helpers import render_zone_header
+from utils.steel_calc_notes import build_zamil_load_memo
 
 
 def render_zamil_step1_geometry(info: ProjectInfo, ver: int) -> None:
@@ -33,6 +36,7 @@ def render_zamil_step1_geometry(info: ProjectInfo, ver: int) -> None:
         "input",
         "Khai báo khẩu độ nhịp, chiều cao vai cột, độ dốc mái, bước khung dọc nhà, liên kết chân cột và mác thép tổ hợp.",
     )
+    render_zamil_tcvn_guide("geometry")
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns(4, gap="medium")
         with c1:
@@ -251,8 +255,13 @@ def render_zamil_step1_geometry(info: ProjectInfo, ver: int) -> None:
     k4.metric("Khối lượng 1 khung chính", f"{geom['frame_main_steel_kg']:,.0f} kg")
     k5.metric("Định mức khung chính", f"~{geom['est_main_steel_kg_m2']:.1f} kg/m²")
 
-    st.plotly_chart(plot_zamil_frame_elevation(cfg, geom), width="stretch")
-    st.plotly_chart(plot_zamil_plan_grid(cfg, geom), width="stretch")
+    t_3d, t_2d, t_plan = st.tabs(["🧊 Mô hình 3D Three.js", "📐 Mặt đứng Khung 2D", "🗺️ Mặt bằng Lưới khung"])
+    with t_3d:
+        render_zamil_3d_viewer(info, height=480)
+    with t_2d:
+        st.plotly_chart(plot_zamil_frame_elevation(cfg, geom), width="stretch")
+    with t_plan:
+        st.plotly_chart(plot_zamil_plan_grid(cfg, geom), width="stretch")
 
     sec_rows = [
         {
@@ -282,6 +291,7 @@ def render_zamil_step2_loads(info: ProjectInfo, ver: int) -> None:
         "input",
         f"Tự động kế thừa địa bàn «{info.location}» (Vùng gió {info.wind_zone}, Địa hình {info.terrain_category}) từ Hồ sơ Dự án Chung.",
     )
+    render_zamil_tcvn_guide("loads")
     with st.container(border=True):
         l1, l2, l3, l4 = st.columns(4, gap="medium")
         cfg.roof_dead_kN_m2 = float(
@@ -406,6 +416,9 @@ def render_zamil_step2_loads(info: ProjectInfo, ver: int) -> None:
         )
 
     # Bảng tổ hợp tải trọng ULS & SLS sẵn sàng cho Bước 3
+    with st.expander("📝 Thuyết minh tính toán chi tiết Tải trọng & Gió Khung Zamil (TCVN 2737:2023)", expanded=False):
+        st.markdown(build_zamil_load_memo(info, loads))
+
     with st.expander(f"📋 Danh mục {len(loads['combinations'])} Tổ hợp Tải trọng ULS & SLS chuẩn bị cho Bước 3 (TCVN 2737:2023)", expanded=False):
         st.dataframe(
             pd.DataFrame(

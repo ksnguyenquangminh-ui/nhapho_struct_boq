@@ -6,14 +6,18 @@ import pandas as pd
 import streamlit as st
 
 from core.steel.townhouse_design import run_steel_townhouse_design
+from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
 from core.steel.townhouse_fem import run_steel_townhouse_fem
 from models.project_model import ProjectInfo
+from ui.components.steel_3d_threejs import render_steel_townhouse_3d_viewer
+from ui.components.steel_space_frame_3d_plot import plot_steel_space_frame_3d
 from ui.components.steel_townhouse_plots import (
     plot_steel_townhouse_dc_map,
     plot_steel_townhouse_drift_chart,
     plot_steel_townhouse_fem_diagram,
 )
 from ui.ui_helpers import render_zone_header
+from utils.steel_calc_notes import build_steel_townhouse_design_memo, build_steel_townhouse_fem_memo
 
 
 def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
@@ -102,6 +106,55 @@ def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
     )
 
 
+    # ==========================================================================
+    # 3.3. PHÂN TÍCH KHUNG THÉP KHÔNG GIAN 3D (6 DOF/NÚT) & ĐỐI CHIẾU 2D–3D
+    # ==========================================================================
+    render_zone_header(
+        "3.3. Giải Khung thép Không gian 3D (6 DOF/nút — Đồng thời 2 phương & Xoắn) & Đối chiếu 2D–3D",
+        "auto",
+        "Giải đồng thời toàn bộ cột, dầm chính X và dầm dọc Y trong không gian 3D cho cả tổ hợp đồng thời 2 phương (ULS-3D-BIAX).",
+    )
+    fem_3d = run_steel_townhouse_space_frame_3d(info, info.steel_townhouse, fem_2d=fem)
+    st.session_state[f"_st_fem3d_cache_{ver}"] = fem_3d
+
+    s1, s2, s3, s4 = st.columns(4, gap="small")
+    s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
+    s2.metric("Cân bằng không gian 3D", "ĐẠT (ΣFxyz=0)" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
+    s3.metric("Chuyển vị đỉnh 3D X / Y", f"{fem_3d['drift_x_3d_mm']} / {fem_3d['drift_y_3d_mm']} mm", f"[H/300] = {srv['top_limit_mm']} mm")
+    s4.metric("Cột 3D: N max & Xoắn T", f"{fem_3d['col_N_max_3d_kN']:.1f} kN", f"T max = {fem_3d['max_torsion_kNm']:.2f} kN·m")
+
+    st.dataframe(pd.DataFrame(fem_3d["compare_2d_3d"]), width="stretch", hide_index=True)
+
+    c3a, c3b = st.columns([2.2, 1.6], gap="medium")
+    c3_codes = list(fem_3d["combo_results"].keys())
+    with c3a:
+        sel_3d_c = str(
+            st.selectbox(
+                "Chọn Tổ hợp Không gian 3D:",
+                c3_codes,
+                index=c3_codes.index("ULS-3D-BIAX") if "ULS-3D-BIAX" in c3_codes else 0,
+                format_func=lambda k: f"{k} — {fem_3d['combo_results'][k]['desc']}",
+                key=f"st_s3_3d_combo_{ver}",
+                help="Chọn tổ hợp không gian 3D (như ULS-3D-BIAX để xem tác dụng đồng thời 2 phương X–Y và xoắn).",
+            )
+        )
+    with c3b:
+        m3_lbls = {"DEFORM": "Biến dạng 3D", "M": "Cường độ |My|", "N": "Lực dọc |N|"}
+        sel_3d_m = str(
+            st.radio(
+                "Chế độ hiển thị 3D:",
+                ["DEFORM", "M", "N"],
+                format_func=lambda k: m3_lbls[k],
+                horizontal=True,
+                key=f"st_s3_3d_mode_{ver}",
+                help="Xem biến dạng 3D phóng đại hoặc cường độ mô-men/lực dọc trên toàn hệ khung thép.",
+            )
+        )
+    st.plotly_chart(plot_steel_space_frame_3d(fem_3d, sel_3d_c, sel_3d_m), width="stretch")
+    with st.expander("📝 Thuyết minh Phân tích Nội lực FEM 2 phương & Khung Không gian 3D (6 DOF/nút)", expanded=False):
+        st.markdown(build_steel_townhouse_fem_memo(info, fem, fem_3d))
+
+
 def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
     """Bước 4: Thiết kế Sàn Deck 2 giai đoạn, Dầm liên hợp Stud & Cột thép 2 phương (TCVN 5575:2024)."""
     fem = run_steel_townhouse_fem(info, info.steel_townhouse)
@@ -128,8 +181,13 @@ def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
         st.success("✅ Toàn bộ Sàn Deck 2 giai đoạn, Dầm thép liên hợp Đinh Stud, Cột nén uốn 2 phương và Chuyển vị SLS đều **ĐẠT** chuẩn TCVN 5575:2024!")
 
     st.plotly_chart(plot_steel_townhouse_dc_map(fem, des), width="stretch")
+    with st.expander("🧊 Xem Mô hình 3D Three.js Nhà phố Khung thép (Bấm nút «🎨 Màu D/C» trên thanh công cụ để soi tỷ số ứng suất)", expanded=False):
+        render_steel_townhouse_3d_viewer(info, design_result=des, height=440)
 
     # 1. Bảng Sàn Deck 2 giai đoạn
+    with st.expander("📝 Thuyết minh tính toán chi tiết Sàn Deck 2 giai đoạn, Dầm liên hợp Stud & Cột 2 phương (TCVN 5575:2024)", expanded=False):
+        st.markdown(build_steel_townhouse_design_memo(info, des))
+
     st.markdown("**Bảng 4.1. Kiểm tra Sàn Deck Liên hợp (2 Giai đoạn — Thi công BT ướt & Sử dụng):**")
     st.dataframe(
         pd.DataFrame(

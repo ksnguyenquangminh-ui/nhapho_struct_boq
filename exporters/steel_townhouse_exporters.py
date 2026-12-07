@@ -16,6 +16,7 @@ from openpyxl.utils import get_column_letter
 
 from core.steel.townhouse_connections_boq import build_steel_townhouse_connections_and_boq
 from core.steel.townhouse_design import run_steel_townhouse_design
+from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
 from core.steel.townhouse_fem import run_steel_townhouse_fem
 from exporters.cad_standards import (
     add_filled_dot,
@@ -31,6 +32,13 @@ from exporters.cad_standards import (
 from exporters.steel_zamil_exporters import _w_heading, _w_para, _w_table
 from models.project_model import ProjectInfo, resolve_effective_building_grade
 from models.steel_townhouse_model import SteelTownhouseConfig
+from utils.steel_calc_notes import (
+    build_steel_townhouse_connections_memo,
+    build_steel_townhouse_design_memo,
+    build_steel_townhouse_fem_memo,
+    build_steel_townhouse_load_memo,
+    steel_memo_to_word_lines,
+)
 
 
 # ==============================================================================
@@ -45,6 +53,7 @@ def export_steel_townhouse_word_bytes(
     """Xuất Thuyết minh Tính toán Kết cấu Nhà phố Khung thép + Sàn Deck sang Word (.docx) chuẩn 12pt."""
     cfg: SteelTownhouseConfig = info.steel_townhouse
     fem_r = fem or run_steel_townhouse_fem(info, cfg)
+    fem_3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem_r)
     des_r = design or run_steel_townhouse_design(info, fem_result=fem_r, cfg=cfg)
     cb = conn_boq or build_steel_townhouse_connections_and_boq(info, fem_result=fem_r, design_result=des_r)
     geom = fem_r["geom"]
@@ -99,8 +108,11 @@ def export_steel_townhouse_word_bytes(
         [[r["story_name"], r["z_top_m"], r["Fx_total_d_kN"], r["Fx_frame_d_kN"], r["Fy_total_d_kN"], r["Fy_frame_d_kN"]] for r in loads["story_wind_rows"]],
     )
 
+    for ln in steel_memo_to_word_lines(build_steel_townhouse_load_memo(info, loads)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+
     # CHƯƠNG 3
-    _w_heading(doc, "CHƯƠNG 3. PHÂN TÍCH FEM 2 PHƯƠNG X–Y & KIỂM SOÁT CHUYỂN VỊ")
+    _w_heading(doc, "CHƯƠNG 3. PHÂN TÍCH FEM 2 PHƯƠNG X–Y & KHÔNG GIAN 3D (6 DOF/NÚT)")
     _w_para(
         doc,
         f"Kiểm chứng cân bằng tĩnh học FEM 2 phương: {'ĐẠT' if fem_r['equilibrium_ok'] else 'LỆCH'} (sai số max {fem_r['max_equilibrium_err_kN']:.4f} kN). "
@@ -114,6 +126,14 @@ def export_steel_townhouse_word_bytes(
             [sx["story_name"], sx["disp_mm"], sx["drift_mm"], sy["disp_mm"], sy["drift_mm"], sx["drift_limit_mm"]]
             for sx, sy in zip(srv["story_drifts_x"], srv["story_drifts_y"])
         ],
+    )
+
+    for ln in steel_memo_to_word_lines(build_steel_townhouse_fem_memo(info, fem_r, fem_3d)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+    _w_table(
+        doc,
+        ["Chỉ tiêu đối chiếu 2D vs 3D", "Khung 2D", "Không gian 3D", "Ghi chú 3D"],
+        [[r["Chỉ tiêu đối chiếu"], r["Khung 2D"], r["Không gian 3D"], r["Ghi chú 3D"]] for r in fem_3d["compare_2d_3d"]],
     )
 
     # CHƯƠNG 4
@@ -136,6 +156,9 @@ def export_steel_townhouse_word_bytes(
         [[c["story_name"], c["profile"], c["N_kN"], f"{c['Mx_kNm']} / {c['My_kNm']}", f"{c['phi_x']:.2f} / {c['phi_y']:.2f}", f"{c['dc_ratio']:.3f}", c["status"]] for c in des_r["column_checks"]],
     )
 
+    for ln in steel_memo_to_word_lines(build_steel_townhouse_design_memo(info, des_r)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+
     # CHƯƠNG 5
     _w_heading(doc, "CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & BÓC TÁCH KHỐI LƯỢNG (BOQ)")
     _w_table(
@@ -143,6 +166,8 @@ def export_steel_townhouse_word_bytes(
         ["Liên kết điển hình", "Bản đế / Mặt bích / Bản mã", "Bu-lông", "Max D/C", "KL"],
         [[c["name"], c["plate_label"], c["bolt_label"], f"{c['max_dc']:.3f}", c["status"]] for c in cb["connections"]],
     )
+    for ln in steel_memo_to_word_lines(build_steel_townhouse_connections_memo(info, cb)):
+        _w_para(doc, ln, size_pt=12.0, bold=ln.startswith("Thuyết minh"))
     _w_para(
         doc,
         f"Tổng khối lượng khung thép hình + bản mã: {kpi['frame_steel_kg']:,.1f} kg ({kpi['frame_steel_ton']:.2f} tấn — định mức {kpi['frame_kg_per_m2']:.1f} kg/m² sàn). "

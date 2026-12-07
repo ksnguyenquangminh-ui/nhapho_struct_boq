@@ -16,7 +16,9 @@ from core.steel.zamil_design import run_zamil_design_checks
 from core.steel.zamil_fem import run_zamil_fem_analysis
 from exporters.steel_zamil_exporters import export_zamil_zip_bundle
 from models.project_model import ProjectInfo
+from ui.components.steel_tcvn_guides import render_zamil_tcvn_guide
 from ui.ui_helpers import render_zone_header
+from utils.steel_calc_notes import build_zamil_connections_memo
 
 
 def _safe_slug(name: str) -> str:
@@ -31,6 +33,7 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
         "mixed",
         "Tính toán đồng bộ liên kết Chân cột (theo bao phản lực ULS), Nách khung và Đỉnh kèo (mặt bích đầu + bu-lông cường độ cao).",
     )
+    render_zamil_tcvn_guide("connections")
     with st.container(border=True):
         c1, c2 = st.columns(2, gap="medium")
         ab_opts = list(ANCHOR_BOLT_GRADES.keys())
@@ -100,6 +103,9 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
         width="stretch",
         hide_index=True,
     )
+
+    with st.expander("📝 Thuyết minh tính toán chi tiết Liên kết Chân cột, Nách khung & Đỉnh kèo (TCVN 5575:2024)", expanded=False):
+        st.markdown(build_zamil_connections_memo(info, cb))
 
     if bc["shear_key_needed"]:
         st.info("ℹ️ Lực cắt ngang chân cột lớn: khuyến nghị hàn thêm **khóa chống cắt (Shear Key)** bằng thép hình I150/U150 dưới đáy bản đế.")

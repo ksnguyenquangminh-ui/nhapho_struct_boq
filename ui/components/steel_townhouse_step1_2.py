@@ -18,12 +18,15 @@ from models.steel_townhouse_model import (
     SteelTownhouseConfig,
 )
 from models.steel_zamil_model import STEEL_GRADE_PRESETS
+from ui.components.steel_3d_threejs import render_steel_townhouse_3d_viewer
+from ui.components.steel_tcvn_guides import render_steel_townhouse_tcvn_guide
 from ui.components.steel_townhouse_plots import (
     plot_steel_townhouse_elevation,
     plot_steel_townhouse_plan,
     plot_steel_townhouse_wind_profile,
 )
 from ui.ui_helpers import render_zone_header
+from utils.steel_calc_notes import build_steel_townhouse_load_memo
 
 
 def render_steel_townhouse_step1_geometry(info: ProjectInfo, ver: int) -> None:
@@ -35,6 +38,7 @@ def render_steel_townhouse_step1_geometry(info: ProjectInfo, ver: int) -> None:
         "input",
         "Khai báo số tầng nổi (2–7 tầng), mặt tiền X, bước cột dọc Y, độ vươn ban công, liên kết chân cột và mác thép hình.",
     )
+    render_steel_townhouse_tcvn_guide("geometry")
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns(4, gap="medium")
         cfg.num_stories = int(c1.number_input("Số tầng nổi (2–7)", 2, 7, int(cfg.num_stories), 1, key=f"st_nst_{ver}", help="Số tầng nổi của nhà phố khung thép (gồm cả tầng mái/sân thượng)."))
@@ -124,8 +128,13 @@ def render_steel_townhouse_step1_geometry(info: ProjectInfo, ver: int) -> None:
     k4.metric("Khối lượng thép sơ bộ", f"{geom['est_steel_ton']:.2f} tấn", f"{geom['est_steel_total_kg']:,.0f} kg")
     k5.metric("Định mức thép khung", f"~{geom['est_steel_kg_m2']:.1f} kg/m²", f"{geom['n_cols_plan']} cột {cfg.col_profile}")
 
-    st.plotly_chart(plot_steel_townhouse_elevation(cfg, geom), width="stretch")
-    st.plotly_chart(plot_steel_townhouse_plan(cfg, geom), width="stretch")
+    t_3d, t_2d, t_plan = st.tabs(["🧊 Mô hình 3D Three.js", "📐 Mặt đứng Khung 2D", "🗺️ Mặt bằng Sàn Deck"])
+    with t_3d:
+        render_steel_townhouse_3d_viewer(info, height=480)
+    with t_2d:
+        st.plotly_chart(plot_steel_townhouse_elevation(cfg, geom), width="stretch")
+    with t_plan:
+        st.plotly_chart(plot_steel_townhouse_plan(cfg, geom), width="stretch")
 
     st.dataframe(
         pd.DataFrame(
@@ -158,6 +167,7 @@ def render_steel_townhouse_step2_loads(info: ProjectInfo, ver: int) -> None:
         "input",
         f"Đồng bộ địa bàn «{info.location}» (Vùng gió {info.wind_zone}, Địa hình {info.terrain_category}) từ Hồ sơ Dự án Chung.",
     )
+    render_steel_townhouse_tcvn_guide("loads")
     with st.container(border=True):
         c1, c2, c3, c4 = st.columns(4, gap="medium")
         cfg.finish_dead_kN_m2 = float(c1.number_input("Hoàn thiện + trần MEP (kN/m²)", 0.4, 3.0, float(cfg.finish_dead_kN_m2), 0.1, key=f"st_fin_{ver}", help="Tĩnh tải tiêu chuẩn lớp vữa lót, gạch lát, trần thạch cao và hệ thống MEP."))
@@ -213,6 +223,9 @@ def render_steel_townhouse_step2_loads(info: ProjectInfo, ver: int) -> None:
         width="stretch",
         hide_index=True,
     )
+
+    with st.expander("📝 Thuyết minh tính toán chi tiết Tải trọng Sàn Deck & Gió 2 phương (TCVN 2737:2023)", expanded=False):
+        st.markdown(build_steel_townhouse_load_memo(info, loads))
 
     with st.expander(f"📋 Danh mục {len(loads['combinations'])} Tổ hợp Tải trọng ULS & SLS cho Bước 3", expanded=False):
         st.dataframe(

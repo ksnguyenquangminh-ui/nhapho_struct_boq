@@ -13,7 +13,9 @@ from core.steel.townhouse_fem import run_steel_townhouse_fem
 from core.steel.zamil_connections_boq import ANCHOR_BOLT_GRADES, HS_BOLT_GRADES
 from exporters.steel_townhouse_exporters import export_steel_townhouse_zip_bundle
 from models.project_model import ProjectInfo
+from ui.components.steel_tcvn_guides import render_steel_townhouse_tcvn_guide
 from ui.ui_helpers import render_zone_header
+from utils.steel_calc_notes import build_steel_townhouse_connections_memo
 
 
 def _safe_slug(name: str) -> str:
@@ -28,6 +30,7 @@ def render_steel_townhouse_step5_connections_boq(info: ProjectInfo, ver: int) ->
         "mixed",
         "Tính toán đồng bộ liên kết Chân cột 2 phương, Nút khung cứng Dầm chính–Cột, Khớp Dầm phụ–Dầm chính và Mối nối cột tầng.",
     )
+    render_steel_townhouse_tcvn_guide("connections")
     with st.container(border=True):
         c1, c2 = st.columns(2, gap="medium")
         ab_opts = list(ANCHOR_BOLT_GRADES.keys())
@@ -79,6 +82,9 @@ def render_steel_townhouse_step5_connections_boq(info: ProjectInfo, ver: int) ->
         width="stretch",
         hide_index=True,
     )
+
+    with st.expander("📝 Thuyết minh tính toán chi tiết 4 Liên kết Điển hình (TCVN 5575:2024)", expanded=False):
+        st.markdown(build_steel_townhouse_connections_memo(info, cb))
 
     # 5.2. BOQ Thép – Sàn Deck – Bê tông – Stud
     kpi = cb["kpi"]

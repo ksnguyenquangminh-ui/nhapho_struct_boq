@@ -6,13 +6,17 @@ import pandas as pd
 import streamlit as st
 
 from core.steel.zamil_design import PURLIN_CATALOG, design_zamil_purlin, run_zamil_design_checks
+from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
 from core.steel.zamil_fem import run_zamil_fem_analysis
 from models.project_model import ProjectInfo
+from ui.components.steel_3d_threejs import render_zamil_3d_viewer
+from ui.components.steel_space_frame_3d_plot import plot_steel_space_frame_3d
 from ui.components.steel_zamil_plots import (
     plot_zamil_dc_ratio_map,
     plot_zamil_internal_force_diagram,
 )
 from ui.ui_helpers import render_zone_header
+from utils.steel_calc_notes import build_zamil_design_memo, build_zamil_fem_memo
 
 
 def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
@@ -128,6 +132,55 @@ def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
         )
 
 
+    # ==========================================================================
+    # 3.3. PHÂN TÍCH KHUNG THÉP KHÔNG GIAN 3D (6 DOF/NÚT) & ĐỐI CHIẾU 2D–3D
+    # ==========================================================================
+    render_zone_header(
+        "3.3. Giải Khung thép Không gian 3D (6 DOF/nút — Gió dọc hồi & Hệ giằng chữ X) & Đối chiếu 2D–3D",
+        "auto",
+        "Giải đồng thời toàn bộ các khung vát, thanh chống dọc vai/đỉnh và hệ giằng chữ X trong không gian 3D.",
+    )
+    fem_3d = run_zamil_space_frame_3d(info, info.steel_zamil, fem_2d=fem)
+    st.session_state[f"_zamil_fem3d_cache_{ver}"] = fem_3d
+
+    s1, s2, s3, s4 = st.columns(4, gap="small")
+    s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
+    s2.metric("Cân bằng không gian 3D", "ĐẠT (ΣFxyz=0)" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
+    s3.metric("Lực giằng chữ X (Gió hồi)", f"{fem_3d['brace_max_axial_kN']:.1f} kN", f"Δ_dọc Y = {fem_3d['drift_y_3d_mm']:.2f} mm")
+    s4.metric("Mô-men xoắn 3D max", f"{fem_3d['max_torsion_kNm']:.2f} kN·m", f"Δ_ngang X = {fem_3d['drift_x_3d_mm']:.2f} mm")
+
+    st.dataframe(pd.DataFrame(fem_3d["compare_2d_3d"]), width="stretch", hide_index=True)
+
+    c3a, c3b = st.columns([2.2, 1.6], gap="medium")
+    c3_codes = list(fem_3d["combo_results"].keys())
+    with c3a:
+        sel_3d_c = str(
+            st.selectbox(
+                "Chọn Tổ hợp Không gian 3D:",
+                c3_codes,
+                index=c3_codes.index("ULS-LONG") if "ULS-LONG" in c3_codes else 0,
+                format_func=lambda k: f"{k} — {fem_3d['combo_results'][k]['desc']}",
+                key=f"zm_s3_3d_combo_{ver}",
+                help="Chọn tổ hợp không gian 3D (như ULS-LONG để xem gió dọc đầu hồi tác động lên hệ giằng X).",
+            )
+        )
+    with c3b:
+        m3_lbls = {"DEFORM": "Biến dạng 3D", "M": "Cường độ |My|", "N": "Lực dọc |N|"}
+        sel_3d_m = str(
+            st.radio(
+                "Chế độ hiển thị 3D:",
+                ["DEFORM", "M", "N"],
+                format_func=lambda k: m3_lbls[k],
+                horizontal=True,
+                key=f"zm_s3_3d_mode_{ver}",
+                help="Xem hình biến dạng không gian phóng đại hoặc phân bố mô-men/lực dọc trên toàn nhà xưởng.",
+            )
+        )
+    st.plotly_chart(plot_steel_space_frame_3d(fem_3d, sel_3d_c, sel_3d_m), width="stretch")
+    with st.expander("📝 Thuyết minh Phân tích Nội lực FEM 2D vát & Không gian 3D (6 DOF/nút)", expanded=False):
+        st.markdown(build_zamil_fem_memo(info, fem, fem_3d))
+
+
 def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
     """Bước 4: Kiểm tra Bền – Ổn định tổng thể/cục bộ Cột–Kèo vát (TCVN 5575:2024) & Thiết kế Xà gồ Z/C."""
     fem = run_zamil_fem_analysis(info, info.steel_zamil)
@@ -153,6 +206,8 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
         st.success("✅ Toàn bộ các đoạn Cột biên, Kèo vát nách/giữa, Chuyển vị SLS và Xà gồ mái đều **ĐẠT** theo TCVN 5575:2024!")
 
     st.plotly_chart(plot_zamil_dc_ratio_map(fem, des), width="stretch")
+    with st.expander("🧊 Xem Mô hình 3D Three.js Khung Zamil (Bấm nút «🎨 Màu D/C» trên thanh công cụ để soi tỷ số ứng suất)", expanded=False):
+        render_zamil_3d_viewer(info, design_result=des, height=440)
 
     st.markdown("**Bảng 4.1. Kết quả Kiểm tra Bền & Ổn định theo Nhóm cấu kiện (Đoạn bất lợi nhất mỗi nhóm):**")
     st.dataframe(
@@ -177,6 +232,9 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
         width="stretch",
         hide_index=True,
     )
+
+    with st.expander("📝 Thuyết minh tính toán chi tiết Bền – Ổn định Thép & Xà gồ Z/C (TCVN 5575:2024)", expanded=False):
+        st.markdown(build_zamil_design_memo(info, des))
 
     with st.expander(f"🔎 Xem bảng kiểm tra chi tiết toàn bộ {des['n_segments_total']} đoạn phần tử vát", expanded=False):
         st.dataframe(
