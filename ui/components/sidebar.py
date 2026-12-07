@@ -323,14 +323,12 @@ def render_step_nav_top(selected_step: str) -> None:
     if flash_msg:
         st.success(flash_msg)
 
-    # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước (kèm Động đất/Modal) & Phạm vi áp dụng / Miễn trừ trách nhiệm
+    # 3. Sổ tay Hướng dẫn sử dụng đầy đủ 6 bước (đã gộp Phạm vi áp dụng & Miễn trừ trách nhiệm)
     if cur_idx == 0:
-        from core.technical_scope import GUIDE_6_STEPS_MD, TECHNICAL_SCOPE_DISCLAIMER_MD
+        from core.technical_scope import GUIDE_6_STEPS_MD
 
-        with st.expander("📖 Hướng dẫn sử dụng chi tiết (Quy trình 6 bước 2D/3D, Động đất/Modal, Tầng hầm & QA/QC)", expanded=False):
+        with st.expander("📖 Hướng dẫn sử dụng Quy trình 6 bước, Phạm vi áp dụng & Miễn trừ trách nhiệm (BTCT & Nhà Thép)", expanded=False):
             st.markdown(GUIDE_6_STEPS_MD)
-        with st.expander("⚖️ Phạm vi áp dụng, Giả định mô hình & Miễn trừ trách nhiệm kỹ thuật", expanded=False):
-            st.markdown(TECHNICAL_SCOPE_DISCLAIMER_MD)
 
 
 def render_step_nav_bottom(selected_step: str) -> None:
@@ -809,11 +807,6 @@ def render_sidebar() -> str:
                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
                 request_scroll_to_top()
                 st.rerun()
-
-        from core.technical_scope import TECHNICAL_SCOPE_DISCLAIMER_MD as _SB_DISC_MD
-
-        with st.expander("⚖️ Phạm vi áp dụng & Miễn trừ", expanded=False):
-            st.markdown(_SB_DISC_MD)
 
         _eff_g = resolve_effective_building_grade(info)
         st.caption(

@@ -433,7 +433,11 @@ def build_steel_threejs_html(payload: Dict[str, Any], dark_bg: bool = True, heig
       <div class="hud-h"><span id="hudTitle">Cấu kiện</span><button class="btn" onclick="clearSel()">✕</button></div>
       <table class="hud-tbl" id="hudBody"></table>
     </div>
-    <div class="hint">Kéo trái: Xoay • Cuộn: Zoom • Kéo phải: Di chuyển • Click cấu kiện: Soi thông số</div>
+    <div id="steel-3d-shield" title="Click chuột trái để kích hoạt xoay / phóng to mô hình 3D" style="position:absolute;inset:0;z-index:40;cursor:pointer;display:flex;align-items:flex-start;justify-content:flex-end;padding:10px;background:transparent;">
+      <span style="font-family:system-ui,sans-serif;font-size:12px;font-weight:600;color:#0f172a;background:rgba(255,255,255,0.92);border:1px solid rgba(148,163,184,0.7);border-radius:999px;padding:4px 12px;box-shadow:0 2px 8px rgba(0,0,0,0.16);">🖱️ Click chuột trái để xem / xoay 3D</span>
+    </div>
+    <button id="steel-3d-exit" type="button" style="display:none;position:absolute;top:10px;right:10px;z-index:45;font-family:system-ui,sans-serif;font-size:11.5px;font-weight:600;color:#ffffff;background:rgba(37,99,235,0.92);border:none;border-radius:999px;padding:4px 11px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.22);">🔒 Khóa 3D (Esc)</button>
+    <div class="hint">Click vào khung để mở khóa 3D • Kéo trái: Xoay • Cuộn: Zoom • Kéo phải: Di chuyển • Esc: Khóa lại</div>
   </div>
 </div>
 <script>
@@ -646,7 +650,39 @@ function initThree() {
     }
     updateCamera();
   });
+  let viewerActive3d = false;
+  const shield3d = document.getElementById("steel-3d-shield");
+  const exit3d = document.getElementById("steel-3d-exit");
+  function setViewer3dActive(on) {
+    viewerActive3d = !!on;
+    if (shield3d) shield3d.style.display = viewerActive3d ? "none" : "flex";
+    if (exit3d) exit3d.style.display = viewerActive3d ? "inline-flex" : "none";
+    stage.style.outline = viewerActive3d ? "2px solid rgba(37,99,235,0.7)" : "none";
+  }
+  if (shield3d) {
+    shield3d.addEventListener("click", e => { if (e.button !== 0) return; e.stopPropagation(); setViewer3dActive(true); });
+    shield3d.addEventListener("dblclick", e => { e.stopPropagation(); setViewer3dActive(true); });
+    shield3d.addEventListener("wheel", e => {
+      if (viewerActive3d) return;
+      try {
+        const pdoc = window.parent && window.parent.document;
+        if (!pdoc) return;
+        const scroller = pdoc.querySelector("section.stMain, [data-testid='stMain'], section.main, [data-testid='stAppViewContainer']");
+        if (scroller && typeof scroller.scrollBy === "function") {
+          scroller.scrollBy({ top: e.deltaY, left: e.deltaX, behavior: "auto" });
+          e.preventDefault();
+        }
+      } catch (_err) {}
+    }, { passive: false });
+  }
+  if (exit3d) {
+    exit3d.addEventListener("click", e => { e.stopPropagation(); setViewer3dActive(false); });
+  }
+  window.addEventListener("keydown", e => { if (e.key === "Escape" && viewerActive3d) setViewer3dActive(false); });
+  window.addEventListener("blur", () => { if (viewerActive3d) setViewer3dActive(false); });
+
   renderer.domElement.addEventListener("wheel", e => {
+    if (!viewerActive3d) return;
     e.preventDefault();
     radius = Math.max(3.0, Math.min(spanDiag * 5.0, radius * (e.deltaY > 0 ? 1.1 : 0.91)));
     updateCamera();

@@ -103,18 +103,23 @@ def suggest_preliminary_zamil_sections(cfg: SteelZamilConfig) -> Dict[str, Any]:
         return max(lo, min(hi, int(round(v / 50.0) * 50)))
 
     # Kinh nghiệm thiết kế Zamil: h_nách ~ L/35..L/32, h_giữa ~ L/58..L/55
+    mat = get_steel_material_params(cfg.steel_grade)
+    lim_web = 3.2 * math.sqrt(float(mat["E_MPa"]) / max(float(mat["f_MPa"]), 100.0))
+
     h_eave = _round50(L * 1000.0 / (32.0 if has_crane else 36.0) + (50.0 if q_cr >= 10.0 else 0.0), 400, 1200)
-    h_bot = _round50(max(0.50 * h_eave, He * 1000.0 / 22.0), 250, 750)
-    h_mid = _round50(L * 1000.0 / 60.0, 250, 700)
-    h_ridge = _round50(max(h_mid, h_mid + 50.0), 300, 750)
+    h_bot = _round50(min(h_eave, max(0.50 * h_eave, He * 1000.0 / 22.0)), 250, 750)
+    h_mid = _round50(min(h_eave, L * 1000.0 / 60.0), 250, 700)
+    h_ridge = h_mid  # Giữ h_nách >= h_giữa >= h_đỉnh để không vát ngược và đạt Sanity Guard
 
     col_bf = 250 if h_eave >= 750 else (220 if h_eave >= 550 else 180)
-    col_tw = 8 if (h_eave >= 750 or q_cr >= 10.0) else 6
     col_tf = 12 if (h_eave >= 750 or q_cr >= 10.0) else (10 if h_eave >= 550 else 8)
+    tw_need_c = (h_eave - 2 * col_tf) / max(lim_web, 60.0)
+    col_tw = 12 if tw_need_c > 10.0 else (10 if tw_need_c > 8.0 else (8 if (tw_need_c > 6.0 or q_cr >= 10.0) else 6))
 
     raf_bf = 220 if h_eave >= 750 else (200 if h_eave >= 550 else 180)
-    raf_tw = 8 if h_eave >= 850 else 6
     raf_tf = 12 if h_eave >= 750 else (10 if h_eave >= 550 else 8)
+    tw_need_r = (h_eave - 2 * raf_tf) / max(lim_web, 60.0)
+    raf_tw = 12 if tw_need_r > 10.0 else (10 if tw_need_r > 8.0 else (8 if tw_need_r > 6.0 else 6))
 
     haunch_len = round(max(2.0, min(0.22 * L, 0.18 * L)), 1)
     return {
