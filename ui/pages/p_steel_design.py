@@ -35,7 +35,36 @@ from ui.components.steel_zamil_step5_6 import (
     render_zamil_step5_connections_boq,
     render_zamil_step6_export,
 )
+from core.steel.steel_modal_and_optimizer import (
+    check_townhouse_sanity_guard,
+    check_zamil_sanity_guard,
+)
 from ui.ui_helpers import render_zone_header
+
+
+def _render_sanity_guard_panel(items: list[dict[str, str]], header_title: str) -> None:
+    """Hiển thị bảng cảnh báo thông số bất hợp lý tức thời (Sanity Guard) ngay tại Bước 1."""
+    n_err = sum(1 for it in items if it["severity"] == "error")
+    n_warn = sum(1 for it in items if it["severity"] == "warning")
+    if n_err > 0:
+        badge = f"🛑 {header_title}: Phát hiện {n_err} lỗi hình học & {n_warn} lưu ý cần soát ngay"
+        expanded_def = True
+    elif n_warn > 0:
+        badge = f"⚠️ {header_title}: Có {n_warn} lưu ý tối ưu thông số TCVN trước khi giải FEM"
+        expanded_def = False
+    else:
+        badge = f"✅ {header_title}: Thông số đầu vào hợp lý chuẩn TCVN 5575:2024"
+        expanded_def = False
+
+    with st.expander(badge, expanded=expanded_def):
+        for it in items:
+            line = f"**[{it['code']}] {it['title']}:** {it['detail']} *→ Gợi ý: {it['fix']}*"
+            if it["severity"] == "error":
+                st.error(line)
+            elif it["severity"] == "warning":
+                st.warning(line)
+            else:
+                st.success(line)
 
 STEEL_SUBMODE_SELECT = "select"
 STEEL_SUBMODE_ZAMIL = "zamil"
@@ -171,6 +200,7 @@ def _render_zamil_workspace(info: ProjectInfo, ver: int) -> None:
 
     if cur_idx == 0:
         render_zamil_step1_geometry(info, ver)
+        _render_sanity_guard_panel(check_zamil_sanity_guard(info.steel_zamil), "Kiểm soát Thông số Khung Zamil (Sanity Guard)")
         n1, n2 = st.columns([3.0, 1.2], gap="small")
         with n2:
             st.button(
@@ -330,6 +360,7 @@ def _render_townhouse_steel_workspace(info: ProjectInfo, ver: int) -> None:
 
     if cur_idx == 0:
         render_steel_townhouse_step1_geometry(info, ver)
+        _render_sanity_guard_panel(check_townhouse_sanity_guard(info.steel_townhouse), "Kiểm soát Thông số Nhà phố Khung thép (Sanity Guard)")
         _, n2 = st.columns([3.0, 1.3], gap="small")
         with n2:
             st.button(

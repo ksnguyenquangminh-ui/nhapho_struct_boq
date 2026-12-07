@@ -357,16 +357,20 @@ def plot_zamil_wind_load_diagram(loads: Dict[str, Any], case_index: int = 0) -> 
     return fig
 
 
-def plot_zamil_internal_force_diagram(fem_result: Dict[str, Any], combo_code: str, diagram_type: str = "M") -> go.Figure:
-    """Vẽ biểu đồ Nội lực M (kN·m), V (kN), N (kN) hoặc Biến dạng SLS phóng đại trên Khung Zamil."""
+def plot_zamil_internal_force_diagram(
+    fem_result: Dict[str, Any],
+    combo_code: str,
+    diagram_type: str = "M",
+    show_values: bool = True,
+) -> go.Figure:
+    """Vẽ biểu đồ Nội lực M (kN·m), V (kN), N (kN) có gắn trị số trực tiếp (chống chồng chữ) hoặc Biến dạng SLS."""
     c = _theme_colors()
     mesh = fem_result["mesh"]
-    nodes = mesh["nodes"]
     segments = mesh["segments"]
     cr = fem_result["combo_results"][combo_code]
     geom = mesh["geom"]
-    W = geom["total_width_m"]
-    Hr = geom["ridge_height_m"]
+    W = float(geom["total_width_m"])
+    Hr = float(geom["ridge_height_m"])
 
     fig = go.Figure()
 
@@ -418,23 +422,26 @@ def plot_zamil_internal_force_diagram(fem_result: Dict[str, Any], combo_code: st
         color_line = c["wind"] if diagram_type == "M" else (c["crane"] if diagram_type == "V" else c["dead"])
         color_fill = "rgba(239,68,68,0.22)" if diagram_type == "M" else ("rgba(245,158,11,0.22)" if diagram_type == "V" else "rgba(59,130,246,0.22)")
 
+        # Gom ứng viên nhãn trị số theo từng nhóm cấu kiện để ghi đúng các vị trí kỹ thuật quan trọng (chân cột, nách, giữa nhịp, đỉnh)
+        by_grp: Dict[str, List[Tuple[Any, float, float, float, float, float]]] = {}
         for seg in segments:
             sf = cr.segment_forces[seg.seg_id]
             dx, dy = seg.x_j - seg.x_i, seg.y_j - seg.y_i
             L = max(math.hypot(dx, dy), 1e-6)
-            nx, ny = -dy / L, dx / L  # hướng sang trái vector i->j
+            nx, ny = -dy / L, dx / L
             if diagram_type == "M":
                 v0, vm, v1 = sf.M_i_kNm, sf.M_mid_kNm, sf.M_j_kNm
                 xm, ym = 0.5 * (seg.x_i + seg.x_j), 0.5 * (seg.y_i + seg.y_j)
-                # Vẽ theo thớ căng: M < 0 căng trên (+n), M > 0 căng dưới (-n)
                 px = [seg.x_i, seg.x_i - nx * v0 * scale, xm - nx * vm * scale, seg.x_j - nx * v1 * scale, seg.x_j]
                 py = [seg.y_i, seg.y_i - ny * v0 * scale, ym - ny * vm * scale, seg.y_j - ny * v1 * scale, seg.y_j]
                 hover = f"{seg.seg_id}: M_i={v0:+.1f}, M_mid={vm:+.1f}, M_j={v1:+.1f} {unit}"
+                by_grp.setdefault(seg.group_code, []).append((seg, nx, ny, v0, vm, v1))
             else:
                 v0, v1 = (sf.V_i_kN, sf.V_j_kN) if diagram_type == "V" else (sf.N_i_kN, sf.N_j_kN)
                 px = [seg.x_i, seg.x_i + nx * v0 * scale, seg.x_j + nx * v1 * scale, seg.x_j]
                 py = [seg.y_i, seg.y_i + ny * v0 * scale, seg.y_j + ny * v1 * scale, seg.y_j]
                 hover = f"{seg.seg_id}: {diagram_type}_i={v0:+.1f}, {diagram_type}_j={v1:+.1f} {unit}"
+                by_grp.setdefault(seg.group_code, []).append((seg, nx, ny, v0, 0.5 * (v0 + v1), v1))
 
             fig.add_trace(
                 go.Scatter(
@@ -449,6 +456,66 @@ def plot_zamil_internal_force_diagram(fem_result: Dict[str, Any], combo_code: st
                     hoverinfo="text",
                 )
             )
+
+        if show_values and max_val > 1e-4:
+            # Danh sách ứng viên: (priority, abs_val, x_lbl, y_lbl, val)
+            candidates: List[Tuple[int, float, float, float, float]] = []
+            dir_sgn = -1.0 if diagram_type == "M" else 1.0
+            pad_n = max(0.42, 0.024 * W)
+
+            def _pt_offset(bx: float, by: float, nx_v: float, ny_v: float, val: float) -> Tuple[float, float]:
+                sgn = (1.0 if val >= 0.0 else -1.0) * dir_sgn
+                return (
+                    bx + dir_sgn * nx_v * val * scale + sgn * nx_v * pad_n,
+                    by + dir_sgn * ny_v * val * scale + sgn * ny_v * pad_n,
+                )
+
+            for g_code, seg_items in by_grp.items():
+                if not seg_items:
+                    continue
+                # 1. Đầu bắt đầu nhóm (chân cột / đầu nách) & đầu kết thúc nhóm (đỉnh cột / đỉnh mái)
+                s_first, nxf, nyf, v0f, _, _ = seg_items[0]
+                s_last, nxl, nyl, _, _, v1l = seg_items[-1]
+                if abs(v0f) >= 0.04 * max_val:
+                    lx, ly = _pt_offset(s_first.x_i, s_first.y_i, nxf, nyf, v0f)
+                    candidates.append((2, abs(v0f), lx, ly, v0f))
+                if abs(v1l) >= 0.04 * max_val:
+                    lx, ly = _pt_offset(s_last.x_j, s_last.y_j, nxl, nyl, v1l)
+                    candidates.append((2, abs(v1l), lx, ly, v1l))
+
+                # 2. Cực trị dương & cực trị âm lớn nhất trong nhóm (bắt trọn mô-men nhịp kèo, nách, đỉnh)
+                best_pos = max(seg_items, key=lambda it: max(it[3], it[4], it[5]))
+                best_neg = min(seg_items, key=lambda it: min(it[3], it[4], it[5]))
+                for item, pick_pos in ((best_pos, True), (best_neg, False)):
+                    sg, nx_i, ny_i, vi, vm_i, vj = item
+                    pts_v = [
+                        (sg.x_i, sg.y_i, vi),
+                        (0.5 * (sg.x_i + sg.x_j), 0.5 * (sg.y_i + sg.y_j), vm_i),
+                        (sg.x_j, sg.y_j, vj),
+                    ]
+                    bx, by, bv = max(pts_v, key=lambda t: t[2]) if pick_pos else min(pts_v, key=lambda t: t[2])
+                    if abs(bv) >= 0.06 * max_val:
+                        lx, ly = _pt_offset(bx, by, nx_i, ny_i, bv)
+                        candidates.append((3, abs(bv), lx, ly, bv))
+
+            # Sắp ưu tiên cực trị cao nhất trước + lọc chống chồng chữ (nhãn chữ đậm sạch không khung bao)
+            candidates.sort(key=lambda t: (t[0], t[1]), reverse=True)
+            placed: List[Tuple[float, float]] = []
+            min_dist = max(1.35, 0.072 * W)
+            for _, _, lx, ly, val in candidates:
+                if any(math.hypot(lx - px0, ly - py0) < min_dist for px0, py0 in placed):
+                    continue
+                placed.append((lx, ly))
+                fig.add_annotation(
+                    x=lx,
+                    y=ly,
+                    text=f"<b>{val:+.1f}</b>",
+                    showarrow=False,
+                    font=dict(size=10.5, color=color_line),
+                )
+                if len(placed) >= 18:
+                    break
+
         lbl_map = {"M": "Mô-men uốn M (kN·m)", "V": "Lực cắt V (kN)", "N": "Lực dọc N (kN, +Nén / -Kéo)"}
         title_txt = f"Biểu đồ {lbl_map[diagram_type]} — Tổ hợp {combo_code} (Cực đại = {max_val:.1f} {unit})"
 
@@ -457,10 +524,10 @@ def plot_zamil_internal_force_diagram(fem_result: Dict[str, Any], combo_code: st
         paper_bgcolor=c["paper_bg"],
         plot_bgcolor=c["plot_bg"],
         font=dict(color=c["text"]),
-        height=430,
+        height=440,
         margin=dict(l=35, r=30, t=48, b=35),
-        xaxis=dict(title="Phương ngang X (m)", gridcolor=c["grid"], range=[-3.5, W + 3.5], zeroline=False),
-        yaxis=dict(title="Cao độ Z (m)", gridcolor=c["grid"], range=[-1.5, Hr + 3.5], scaleanchor="x", scaleratio=1.0, zeroline=False),
+        xaxis=dict(title="Phương ngang X (m)", gridcolor=c["grid"], range=[-4.2, W + 4.2], zeroline=False),
+        yaxis=dict(title="Cao độ Z (m)", gridcolor=c["grid"], range=[-1.8, Hr + 4.2], scaleanchor="x", scaleratio=1.0, zeroline=False),
     )
     return fig
 

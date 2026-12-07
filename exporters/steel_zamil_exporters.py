@@ -37,6 +37,7 @@ from models.project_model import ProjectInfo, resolve_effective_building_grade
 from exporters.steel_report_figures import (
     render_zamil_2d_3d_compare_png,
     render_zamil_dc_and_envelope_png,
+    render_zamil_moment_diagram_png,
 )
 from models.steel_zamil_model import SteelZamilConfig
 from utils.steel_calc_notes import (
@@ -206,8 +207,10 @@ def export_zamil_word_bytes(
         [[r["Chỉ tiêu so sánh"], r["2D"], r["3D"], f"{r['Chênh lệch (%)']:+.1f}%", r["Nhận xét kỹ thuật"]] for r in fem_3d["detailed_compare_2d_3d"]],
     )
 
+    doc.add_picture(io.BytesIO(render_zamil_moment_diagram_png(fem_r)), width=Cm(15.8))
+    _w_para(doc, "Hình 3.1. Biểu đồ Mô-men uốn M (kN·m) tổ hợp ULS nguy hiểm nhất (hiển thị trị số trực tiếp).", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
     doc.add_picture(io.BytesIO(render_zamil_2d_3d_compare_png(fem_3d)), width=Cm(15.8))
-    _w_para(doc, "Hình 3.1. Biểu đồ đối chiếu Nội lực & Chuyển vị giữa Khung phẳng 2D và Không gian 3D (6 DOF).", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
+    _w_para(doc, "Hình 3.2. Biểu đồ đối chiếu Nội lực & Chuyển vị giữa Khung phẳng 2D và Không gian 3D (6 DOF).", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
 
     # CHƯƠNG 4
     _w_heading(doc, "CHƯƠNG 4. KIỂM TRA BỀN – ỔN ĐỊNH (TCVN 5575:2024) & XÀ GỒ")
@@ -602,8 +605,9 @@ def export_zamil_zip_bundle(
     design: Dict[str, Any] | None = None,
     conn_boq: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    """Sinh đồng bộ Word 12pt + PDF A4 + Excel BOQ + AutoCAD DXF và nén gói ZIP trọn bộ Khung Zamil."""
+    """Sinh đồng bộ Word 12pt + PDF A4 + Excel BOQ + DXF Thiết kế + Shop Drawing CNC và nén ZIP trọn bộ Khung Zamil."""
     from exporters.steel_pdf_exporter import export_zamil_pdf_bytes
+    from exporters.steel_shop_drawing_dxf import export_zamil_shop_drawing_dxf_bytes
 
     cfg: SteelZamilConfig = info.steel_zamil
     fem_r = fem or run_zamil_fem_analysis(info, cfg)
@@ -615,6 +619,7 @@ def export_zamil_zip_bundle(
     pdf_bytes = export_zamil_pdf_bytes(info, fem=fem_r, fem_3d=fem_3d, design=des_r, conn_boq=cb)
     excel_bytes = export_zamil_excel_bytes(info, fem=fem_r, design=des_r, conn_boq=cb)
     dxf_bytes = export_zamil_dxf_bytes(info, fem=fem_r, design=des_r, conn_boq=cb)
+    shop_dxf_bytes = export_zamil_shop_drawing_dxf_bytes(info, fem=fem_r, design=des_r, conn_boq=cb)
 
     stamp = datetime.now().strftime("%Y%m%d")
     zbuf = io.BytesIO()
@@ -622,13 +627,15 @@ def export_zamil_zip_bundle(
         zf.writestr(f"01_ThuyetMinh_KhungZamil_{stamp}.docx", word_bytes)
         zf.writestr(f"01b_ThuyetMinh_KhungZamil_{stamp}.pdf", pdf_bytes)
         zf.writestr(f"02_BOQ_KiemTra_KhungZamil_{stamp}.xlsx", excel_bytes)
-        zf.writestr(f"03_BanVe_KhungZamil_A3_{stamp}.dxf", dxf_bytes)
+        zf.writestr(f"03_BanVe_ThietKe_KhungZamil_A3_{stamp}.dxf", dxf_bytes)
+        zf.writestr(f"04_ShopDrawing_CheTao_CNC_KhungZamil_{stamp}.dxf", shop_dxf_bytes)
 
     return {
         "word_bytes": word_bytes,
         "pdf_bytes": pdf_bytes,
         "excel_bytes": excel_bytes,
         "dxf_bytes": dxf_bytes,
+        "shop_dxf_bytes": shop_dxf_bytes,
         "zip_bytes": zbuf.getvalue(),
         "stamp": stamp,
     }

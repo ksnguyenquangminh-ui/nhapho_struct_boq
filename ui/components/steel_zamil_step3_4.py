@@ -17,6 +17,7 @@ from ui.components.steel_zamil_plots import (
     plot_zamil_dc_ratio_map,
     plot_zamil_internal_force_diagram,
 )
+from ui.components.steel_tcvn_guides import render_zamil_tcvn_guide
 from ui.ui_helpers import render_zone_header
 from utils.steel_calc_notes import build_zamil_design_memo, build_zamil_fem_memo
 
@@ -33,6 +34,7 @@ def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
     cur_src = str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper()
     src_badge = "🧊 Khung Không gian 3D (6 DOF)" if cur_src == "3D" else "📐 Khung phẳng 2D"
     st.info(f"**Nguồn nội lực đang chọn cho Thiết kế Bước 4–6:** {src_badge} *(chuyển đổi tại Tab «⚖️ So sánh 2D vs 3D & Chọn nguồn»)*.")
+    render_zamil_tcvn_guide("analysis")
 
     tab_2d, tab_3d, tab_cmp = st.tabs(
         [
@@ -86,7 +88,13 @@ def render_zamil_step3_fem(info: ProjectInfo, ver: int) -> None:
                     help="Chuyển nhanh giữa biểu đồ Mô-men uốn, Lực cắt, Lực dọc và Hình dạng biến dạng 2D.",
                 )
             )
-        st.plotly_chart(plot_zamil_internal_force_diagram(fem, sel_combo, sel_diag), width="stretch")
+        show_vals_z = st.checkbox(
+            "Hiện trị số trực tiếp trên biểu đồ M / V / N (chống chồng chữ)",
+            value=True,
+            key=f"zm_s3_show_vals_{ver}",
+            help="Bật để in rõ trị số mô-men, lực cắt, lực dọc ngay trên đường biểu đồ tại chân cột, nách khung, giữa nhịp và đỉnh mái.",
+        )
+        st.plotly_chart(plot_zamil_internal_force_diagram(fem, sel_combo, sel_diag, show_values=show_vals_z), width="stretch")
 
         t1, t2 = st.columns(2, gap="medium")
         with t1:
@@ -304,6 +312,39 @@ def render_zamil_step4_design(info: ProjectInfo, ver: int) -> None:
         st.warning("**Khuyến nghị hiệu chỉnh kỹ thuật:**\n" + "\n".join(f"- {a}" for a in des["advice"]))
     else:
         st.success(f"✅ Toàn bộ các đoạn Cột biên, Kèo vát nách/giữa (theo nội lực **{des['force_source']}**), Chuyển vị SLS và Xà gồ mái đều **ĐẠT** theo TCVN 5575:2024!")
+
+    render_zamil_tcvn_guide("design")
+    from core.steel.steel_modal_and_optimizer import optimize_zamil_sections
+
+    opt_zm = optimize_zamil_sections(info, fem=fem, design=des)
+    with st.expander(
+        "⚡ Gợi ý & Áp dụng Tiết diện Vát Tối ưu 1 chạm (Đưa D/C về vùng kinh tế 0.70–0.90 & Đạt SLS)",
+        expanded=(not des["overall_ok"]),
+    ):
+        if opt_zm["already_optimal"]:
+            st.success(f"✅ Tiết diện vát hiện tại đã nằm trong vùng kinh tế tối ưu (D/C = {opt_zm['cur_dc']:.3f}, tổng thép khung chính {opt_zm['cur_kg']:,.0f} kg).")
+        else:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {"Phương án": "Hiện tại", "Cột biên C1": opt_zm["cur_col"], "Kèo vát R1–R2": opt_zm["cur_raf"], "Max D/C": opt_zm["cur_dc"], "KL khung chính (kg)": opt_zm["cur_kg"]},
+                        {"Phương án": "Đề xuất Tối ưu", "Cột biên C1": opt_zm["opt_col"], "Kèo vát R1–R2": opt_zm["opt_raf"], "Max D/C": opt_zm["opt_dc"], "KL khung chính (kg)": f"{opt_zm['opt_kg']:,.1f} ({opt_zm['delta_pct']:+.1f}%)"},
+                    ]
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+            if st.button(
+                "⚡ Áp dụng ngay Tiết diện Vát Tối ưu cho Khung Zamil",
+                type="primary",
+                key=f"zm_s4_apply_opt_{ver}",
+                help="Tự động cập nhật kích thước vát Cột & Kèo theo phương án tối ưu rồi tính lại toàn bộ FEM 2D/3D và Bước 4–6.",
+            ):
+                for attr, val in opt_zm["opt_params"].items():
+                    setattr(cfg, attr, val)
+                for k_ss in [k for k in list(st.session_state.keys()) if k.startswith("zm_s1_")]:
+                    del st.session_state[k_ss]
+                st.rerun()
 
     st.plotly_chart(plot_zamil_dc_ratio_map(fem, des), width="stretch")
     with st.expander("🧊 Xem Mô hình 3D Three.js Khung Zamil (Bấm nút «🎨 Màu D/C» trên thanh công cụ để soi tỷ số ứng suất)", expanded=False):

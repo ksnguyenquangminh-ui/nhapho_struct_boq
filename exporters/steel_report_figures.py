@@ -279,3 +279,188 @@ def render_townhouse_frame_dc_png(cfg: SteelTownhouseConfig, fem_r: Dict[str, An
     drw.text((px0 + 8, py1 + 10), f"Xanh: Phương X ({srv['top_drift_x_mm']:.1f} mm)  |  Cam: Phương Y ({srv['top_drift_y_mm']:.1f} mm)", font=f_txt, fill=COL_TEXT)
 
     return _to_png_bytes(img)
+
+
+def render_zamil_moment_diagram_png(fem_r: Dict[str, Any], combo_code: str | None = None) -> bytes:
+    """Vẽ ảnh PNG 150 DPI Biểu đồ Mô-men uốn M (kN·m) Khung Zamil CÓ IN TRỊ SỐ TRỰC TIẾP để nhúng Word & PDF."""
+    import math as _m
+
+    W_px, H_px = 1120, 480
+    img = Image.new("RGB", (W_px, H_px), "white")
+    drw = ImageDraw.Draw(img)
+    f_ttl = _load_font("bold", 20)
+    f_val = _load_font("bold", 14)
+    f_sub = _load_font("reg", 14)
+
+    mesh = fem_r["mesh"]
+    segments = mesh["segments"]
+    geom = mesh["geom"]
+    W_m = float(geom["total_width_m"])
+    Hr = float(geom["ridge_height_m"])
+
+    # Chọn tổ hợp ULS có |M| lớn nhất nếu không chỉ định
+    if combo_code and combo_code in fem_r["combo_results"]:
+        c_code = combo_code
+    else:
+        uls_items = [r for r in fem_r["combo_results"].values() if r.state == "ULS"]
+        best_r = max(uls_items, key=lambda r: max((sf.M_max_abs_kNm for sf in r.segment_forces.values()), default=0.0))
+        c_code = best_r.combo_code
+    cr = fem_r["combo_results"][c_code]
+
+    all_m = [max(abs(sf.M_i_kNm), abs(sf.M_j_kNm), abs(sf.M_mid_kNm)) for sf in cr.segment_forces.values()]
+    max_m = max(all_m) if all_m else 1.0
+    m_scale = (0.14 * W_m) / max(max_m, 1e-6)
+
+    drw.rectangle((0, 0, W_px - 1, H_px - 1), outline=COL_BORDER, width=2)
+    drw.text((22, 12), f"BIỂU ĐỒ MÔ-MEN UỐN M (kN·m) KHUNG ZAMIL — {c_code} (MAX = {max_m:.1f} kN·m)", font=f_ttl, fill=COL_NAVY)
+
+    pad_x, pad_top, pad_bot = 120, 74, 62
+    sc = min((W_px - 2 * pad_x) / max(W_m + 0.35 * W_m, 1.0), (H_px - pad_top - pad_bot) / max(Hr + 0.25 * W_m, 1.0))
+    ox = W_px * 0.5 - (W_m * 0.5) * sc
+    oy = H_px - pad_bot
+
+    def pt(xm: float, zm: float) -> tuple[float, float]:
+        return (ox + xm * sc, oy - zm * sc)
+
+    drw.line((40, oy, W_px - 40, oy), fill=COL_GRID, width=2)
+
+    by_grp: Dict[str, list] = {}
+    for seg in segments:
+        sf = cr.segment_forces[seg.seg_id]
+        dx, dy = seg.x_j - seg.x_i, seg.y_j - seg.y_i
+        L = max(_m.hypot(dx, dy), 1e-6)
+        nx, ny = -dy / L, dx / L
+        v0, vm, v1 = sf.M_i_kNm, sf.M_mid_kNm, sf.M_j_kNm
+        xm, ym = 0.5 * (seg.x_i + seg.x_j), 0.5 * (seg.y_i + seg.y_j)
+        poly = [
+            pt(seg.x_i, seg.y_i),
+            pt(seg.x_i - nx * v0 * m_scale, seg.y_i - ny * v0 * m_scale),
+            pt(xm - nx * vm * m_scale, ym - ny * vm * m_scale),
+            pt(seg.x_j - nx * v1 * m_scale, seg.y_j - ny * v1 * m_scale),
+            pt(seg.x_j, seg.y_j),
+        ]
+        drw.polygon(poly, fill="#FEE2E2", outline="#DC2626")
+        drw.line([pt(seg.x_i, seg.y_i), pt(seg.x_j, seg.y_j)], fill=COL_NAVY, width=3)
+        by_grp.setdefault(seg.group_code, []).append((seg, nx, ny, v0, vm, v1))
+
+    # Gắn trị số M tại các điểm đặc trưng chống chồng chữ
+    cands = []
+    pad_n = 0.032 * W_m
+    for g_items in by_grp.values():
+        s0, nx0, ny0, v0, _, _ = g_items[0]
+        s1, nx1, ny1, _, _, v1 = g_items[-1]
+        best_p = max(g_items, key=lambda it: max(it[3], it[4], it[5]))
+        best_n = min(g_items, key=lambda it: min(it[3], it[4], it[5]))
+        for prio, bx, by, nx_v, ny_v, val in [
+            (2, s0.x_i, s0.y_i, nx0, ny0, v0),
+            (2, s1.x_j, s1.y_j, nx1, ny1, v1),
+            (3, 0.5 * (best_p[0].x_i + best_p[0].x_j), 0.5 * (best_p[0].y_i + best_p[0].y_j), best_p[1], best_p[2], best_p[4]),
+            (3, 0.5 * (best_n[0].x_i + best_n[0].x_j), 0.5 * (best_n[0].y_i + best_n[0].y_j), best_n[1], best_n[2], best_n[4]),
+        ]:
+            if abs(val) < 0.06 * max_m:
+                continue
+            sgn = -1.0 if val >= 0.0 else 1.0
+            px_l, py_l = pt(bx - nx_v * val * m_scale + sgn * nx_v * pad_n, by - ny_v * val * m_scale + sgn * ny_v * pad_n)
+            cands.append((prio, abs(val), px_l, py_l, val))
+
+    cands.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    placed = []
+    for _, _, lx, ly, val in cands:
+        if any(_m.hypot(lx - x0, ly - y0) < 62.0 for x0, y0 in placed):
+            continue
+        placed.append((lx, ly))
+        drw.text((lx - 20, ly - 8), f"{val:+.1f}", font=f_val, fill="#B91C1C")
+        if len(placed) >= 14:
+            break
+
+    drw.text((22, H_px - 30), f"Quy ước: Vẽ về thớ căng (M < 0 căng trên/ngoài • M > 0 căng dưới/trong) • Đơn vị: kN·m", font=f_sub, fill=COL_MUTED)
+    return _to_png_bytes(img)
+
+
+def render_townhouse_moment_diagram_png(fem_r: Dict[str, Any], combo_code: str | None = None) -> bytes:
+    """Vẽ ảnh PNG 150 DPI Biểu đồ Mô-men uốn M (kN·m) Khung X Nhà phố Thép CÓ IN TRỊ SỐ TRỰC TIẾP cho Word & PDF."""
+    import math as _m
+
+    W_px, H_px = 1120, 480
+    img = Image.new("RGB", (W_px, H_px), "white")
+    drw = ImageDraw.Draw(img)
+    f_ttl = _load_font("bold", 20)
+    f_val = _load_font("bold", 13)
+    f_sub = _load_font("reg", 14)
+
+    sol_x = fem_r["frame_X"]
+    mesh = sol_x["mesh"]
+    members = mesh["members"]
+    nodes = mesh["nodes"]
+    W_m = max((n.x_m for n in nodes), default=5.0)
+    H_m = max((n.y_m for n in nodes), default=12.0)
+
+    if combo_code and combo_code in sol_x["combo_solutions"]:
+        c_code = combo_code
+    else:
+        uls_items = [r for r in sol_x["combo_solutions"].values() if r.state == "ULS"]
+        best_r = max(uls_items, key=lambda r: max((mf.M_max_abs_kNm for mf in r.member_forces.values()), default=0.0))
+        c_code = best_r.combo_code
+    cr = sol_x["combo_solutions"][c_code]
+
+    all_m = [max(abs(mf.M_i_kNm), abs(mf.M_j_kNm), abs(mf.M_mid_kNm)) for mf in cr.member_forces.values()]
+    max_m = max(all_m) if all_m else 1.0
+    m_scale = max(0.55, 0.14 * W_m) / max(max_m, 1e-6)
+
+    drw.rectangle((0, 0, W_px - 1, H_px - 1), outline=COL_BORDER, width=2)
+    drw.text((22, 12), f"BIỂU ĐỒ MÔ-MEN UỐN M (kN·m) KHUNG X NHÀ PHỐ THÉP — {c_code} (MAX = {max_m:.1f} kN·m)", font=f_ttl, fill=COL_NAVY)
+
+    pad_top, pad_bot = 68, 52
+    sc = min((W_px - 260) / max(W_m + 0.5 * W_m, 1.0), (H_px - pad_top - pad_bot) / max(H_m + 1.2, 1.0))
+    ox = W_px * 0.5 - (W_m * 0.5) * sc
+    oy = H_px - pad_bot
+
+    def pt(xm: float, zm: float) -> tuple[float, float]:
+        return (ox + xm * sc, oy - zm * sc)
+
+    drw.line((80, oy, W_px - 80, oy), fill=COL_GRID, width=2)
+
+    cands = []
+    pad_n = max(0.22, 0.035 * max(W_m, H_m * 0.4))
+    for m in members:
+        mf = cr.member_forces[m.mem_id]
+        dx, dy = m.x_j - m.x_i, m.y_j - m.y_i
+        L = max(_m.hypot(dx, dy), 1e-6)
+        ux, uy = dx / L, dy / L
+        nx, ny = -dy / L, dx / L
+        v0, vm, v1 = mf.M_i_kNm, mf.M_mid_kNm, mf.M_j_kNm
+        xm, ym = 0.5 * (m.x_i + m.x_j), 0.5 * (m.y_i + m.y_j)
+        poly = [
+            pt(m.x_i, m.y_i),
+            pt(m.x_i - nx * v0 * m_scale, m.y_i - ny * v0 * m_scale),
+            pt(xm - nx * vm * m_scale, ym - ny * vm * m_scale),
+            pt(m.x_j - nx * v1 * m_scale, m.y_j - ny * v1 * m_scale),
+            pt(m.x_j, m.y_j),
+        ]
+        drw.polygon(poly, fill="#FEE2E2", outline="#DC2626")
+        drw.line([pt(m.x_i, m.y_i), pt(m.x_j, m.y_j)], fill=COL_NAVY, width=3)
+
+        sh = 0.14 * L
+        for prio, bx, by, val in [
+            (2, m.x_i + ux * sh, m.y_i + uy * sh, v0),
+            (3 if m.role == "beam" else 1, xm, ym, vm),
+            (2, m.x_j - ux * sh, m.y_j - uy * sh, v1),
+        ]:
+            if abs(val) < 0.07 * max_m:
+                continue
+            sgn = -1.0 if val >= 0.0 else 1.0
+            lx, ly = pt(bx - nx * val * m_scale + sgn * nx * pad_n, by - ny * val * m_scale + sgn * ny * pad_n)
+            cands.append((prio, abs(val), lx, ly, val))
+
+    cands.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    placed = []
+    for _, _, lx, ly, val in cands:
+        if any(_m.hypot(lx - x0, ly - y0) < 46.0 for x0, y0 in placed):
+            continue
+        placed.append((lx, ly))
+        drw.text((lx - 18, ly - 7), f"{val:+.1f}", font=f_val, fill="#B91C1C")
+        if len(placed) >= 20:
+            break
+
+    drw.text((22, H_px - 28), f"Quy ước: Biểu đồ Mô-men vẽ về thớ căng (kN·m) — Trị số hiển thị tại gối, giữa nhịp dầm & đầu cột", font=f_sub, fill=COL_MUTED)
+    return _to_png_bytes(img)

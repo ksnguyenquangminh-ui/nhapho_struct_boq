@@ -18,6 +18,7 @@ from ui.components.steel_townhouse_plots import (
     plot_steel_townhouse_drift_chart,
     plot_steel_townhouse_fem_diagram,
 )
+from ui.components.steel_tcvn_guides import render_steel_townhouse_tcvn_guide
 from ui.ui_helpers import render_zone_header
 from utils.steel_calc_notes import build_steel_townhouse_design_memo, build_steel_townhouse_fem_memo
 
@@ -33,6 +34,7 @@ def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
     cur_src = str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper()
     src_badge = "🧊 Khung Không gian 3D (6 DOF)" if cur_src == "3D" else "📐 Khung phẳng 2D"
     st.info(f"**Nguồn nội lực đang chọn cho Thiết kế Bước 4–6:** {src_badge} *(chuyển đổi tại Tab «⚖️ So sánh 2D vs 3D & Chọn nguồn»)*.")
+    render_steel_townhouse_tcvn_guide("analysis")
 
     tab_2d, tab_3d, tab_cmp = st.tabs(
         [
@@ -72,7 +74,13 @@ def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
         with c3:
             diag_lbls = {"M": "Mô-men M", "V": "Lực cắt V", "N": "Lực dọc N", "DEFORM": "Biến dạng"}
             sel_diag = str(st.radio("Loại biểu đồ 2D:", ["M", "V", "N", "DEFORM"], format_func=lambda k: diag_lbls[k], horizontal=True, key=f"st_s3_diag_{ver}", help="Chuyển nhanh giữa biểu đồ Mô-men, Lực cắt, Lực dọc và Hình biến dạng."))
-        st.plotly_chart(plot_steel_townhouse_fem_diagram(fem, sel_dir, sel_combo, sel_diag), width="stretch")
+        show_vals_t = st.checkbox(
+            "Hiện trị số trực tiếp trên biểu đồ M / V / N (chống chồng chữ)",
+            value=True,
+            key=f"st_s3_show_vals_{ver}",
+            help="Bật để in rõ trị số mô-men, lực cắt, lực dọc tại gối dầm, giữa nhịp và 2 đầu cột ngay trên biểu đồ.",
+        )
+        st.plotly_chart(plot_steel_townhouse_fem_diagram(fem, sel_dir, sel_combo, sel_diag, show_values=show_vals_t), width="stretch")
 
         be = fem["base_envelope_2way"]
         st.markdown("**Bảng 3.1. Bao Phản lực Chân cột 2D 2 phương ULS:**")
@@ -217,6 +225,46 @@ def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
             width="stretch",
         )
 
+    # ==========================================================================
+    # 3.4. PHÂN TÍCH DAO ĐỘNG RIÊNG (MODAL ANALYSIS T1, T2, T3 — TCVN 2737:2023)
+    # ==========================================================================
+    from core.steel.steel_modal_and_optimizer import run_townhouse_modal_analysis
+    from ui.components.steel_townhouse_plots import plot_townhouse_modal_shapes
+
+    modal_res = run_townhouse_modal_analysis(info, fem=fem)
+    render_zone_header(
+        "3.4. Phân tích Dao động riêng (Modal Analysis T1, T2, T3 & Dạng dao động Mode 1–3)",
+        "auto",
+        "Giải trực tiếp bài toán trị riêng [K]Φ = ω²[M]Φ từ độ cứng FEM thực tế 2 phương X–Y và kiểm tra ngưỡng gió động TCVN 2737:2023.",
+    )
+    m1, m2, m3, m4 = st.columns(4, gap="small")
+    m1.metric("Chu kỳ cơ bản T1 (Phương X)", f"{modal_res['T1_X_s']:.3f} s", f"f1,X = {modal_res['f1_X_Hz']:.2f} Hz")
+    m2.metric("Chu kỳ cơ bản T1 (Phương Y)", f"{modal_res['T1_Y_s']:.3f} s", f"f1,Y = {modal_res['f1_Y_Hz']:.2f} Hz")
+    m3.metric("Kinh nghiệm TCVN 9386", f"{modal_res['T1_emp_tcvn9386_s']:.3f} s", f"T = 0.085·H^0.75 • M={modal_res['total_mass_ton']:.0f} T")
+    m4.metric("Phân loại Gió động (TCVN 2737)", "CỨNG (Gf=0.85)" if modal_res["is_rigid_wind"] else "MỀM (Xét R)", f"f1_min = {modal_res['f1_min_Hz']:.2f} Hz vs 1.0 Hz")
+
+    if modal_res["is_rigid_wind"]:
+        st.success(f"✅ {modal_res['wind_dyn_note']}")
+    else:
+        st.warning(f"⚠️ {modal_res['wind_dyn_note']}")
+
+    with st.expander("📈 Xem Bảng Chu kỳ Mode 1–3 & Biểu đồ Dạng dao động riêng (Phương X & Y)", expanded=False):
+        mode_rows = []
+        for dir_k, dir_lbl in (("X", "Phương X (Mặt hông)"), ("Y", "Phương Y (Mặt tiền)")):
+            for mo in modal_res[dir_k]["modes"][:3]:
+                mode_rows.append(
+                    {
+                        "Phương": dir_lbl,
+                        "Mode": f"Mode {mo['mode']}",
+                        "Chu kỳ T (s)": mo["period_s"],
+                        "Tần số f (Hz)": mo["freq_Hz"],
+                        "KL tham gia (%)": mo["mass_pct"],
+                        "Tích lũy (%)": mo["cum_mass_pct"],
+                    }
+                )
+        st.dataframe(pd.DataFrame(mode_rows), width="stretch", hide_index=True)
+        st.plotly_chart(plot_townhouse_modal_shapes(modal_res), width="stretch")
+
 
 def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
     """Bước 4: Thiết kế Sàn Deck 2 giai đoạn, Dầm liên hợp Stud & Cột 2 phương theo nguồn nội lực 2D hoặc 3D."""
@@ -267,6 +315,39 @@ def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
         st.warning("**Khuyến nghị hiệu chỉnh kỹ thuật:**\n" + "\n".join(f"- {a}" for a in des["advice"]))
     else:
         st.success(f"✅ Toàn bộ Sàn Deck 2 giai đoạn, Dầm liên hợp Đinh Stud, Cột 2 phương (theo nội lực **{des['force_source']}**) và Chuyển vị SLS đều **ĐẠT** chuẩn TCVN 5575:2024!")
+
+    render_steel_townhouse_tcvn_guide("design")
+    from core.steel.steel_modal_and_optimizer import optimize_townhouse_sections
+
+    opt_th = optimize_townhouse_sections(info, fem=fem, design=des)
+    with st.expander(
+        "⚡ Gợi ý & Áp dụng Tiết diện Thép hình Tối ưu 1 chạm (Cột H & Dầm I — Đạt ULS + SLS + P-Δ)",
+        expanded=(not des["overall_ok"]),
+    ):
+        if opt_th["already_optimal"]:
+            st.success(f"✅ Tiết diện hiện tại ({opt_th['cur_col']} / {opt_th['cur_mb']}) đã nằm trong vùng kinh tế tối ưu (D/C = {opt_th['cur_dc']:.3f}, khung thép {opt_th['cur_kg']:,.0f} kg).")
+        else:
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {"Phương án": "Hiện tại", "Cột chính": opt_th["cur_col"], "Dầm chính X": opt_th["cur_mb"], "Dầm dọc Y": opt_th["cur_tb"], "Dầm phụ Deck": opt_th.get("cur_sb", cfg.sec_beam_profile), "Max D/C": opt_th["cur_dc"], "KL khung (kg)": opt_th["cur_kg"]},
+                        {"Phương án": "Đề xuất Tối ưu", "Cột chính": opt_th["opt_col"], "Dầm chính X": opt_th["opt_mb"], "Dầm dọc Y": opt_th["opt_tb"], "Dầm phụ Deck": opt_th.get("opt_sb", cfg.sec_beam_profile), "Max D/C": opt_th["opt_dc"], "KL khung (kg)": f"{opt_th['opt_kg']:,.1f} ({opt_th['delta_pct']:+.1f}%)"},
+                    ]
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+            if st.button(
+                "⚡ Áp dụng ngay Tiết diện Tối ưu cho Nhà phố Khung thép",
+                type="primary",
+                key=f"st_s4_apply_opt_{ver}",
+                help="Tự động cập nhật Cột H, Dầm chính X và Dầm dọc Y theo phương án tối ưu rồi tính lại toàn bộ FEM 2D/3D và Bước 4–6.",
+            ):
+                for attr, val in opt_th["opt_params"].items():
+                    setattr(cfg, attr, val)
+                for k_ss in [k for k in list(st.session_state.keys()) if k.startswith("st_s1_")]:
+                    del st.session_state[k_ss]
+                st.rerun()
 
     st.plotly_chart(plot_steel_townhouse_dc_map(fem, des), width="stretch")
     with st.expander("🧊 Xem Mô hình 3D Three.js Nhà phố Khung thép (Bấm nút «🎨 Màu D/C» trên thanh công cụ để soi tỷ số ứng suất)", expanded=False):

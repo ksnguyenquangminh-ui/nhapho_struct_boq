@@ -229,8 +229,14 @@ def plot_steel_townhouse_wind_profile(loads: Dict[str, Any]) -> go.Figure:
     return fig
 
 
-def plot_steel_townhouse_fem_diagram(fem: Dict[str, Any], direction: str, combo_code: str, diagram_type: str = "M") -> go.Figure:
-    """Vẽ biểu đồ Nội lực M/V/N hoặc Biến dạng phóng đại cho khung thép phương X hoặc phương Y."""
+def plot_steel_townhouse_fem_diagram(
+    fem: Dict[str, Any],
+    direction: str,
+    combo_code: str,
+    diagram_type: str = "M",
+    show_values: bool = True,
+) -> go.Figure:
+    """Vẽ biểu đồ Nội lực M/V/N có gắn trị số trực tiếp (chống chồng chữ) hoặc Biến dạng phóng đại cho khung X / Y."""
     import math as _m
 
     c = _theme_colors()
@@ -284,10 +290,15 @@ def plot_steel_townhouse_fem_diagram(fem: Dict[str, Any], direction: str, combo_
         col_l = c["wind"] if diagram_type == "M" else (c["crane"] if diagram_type == "V" else c["dead"])
         col_f = "rgba(239,68,68,0.22)" if diagram_type == "M" else ("rgba(245,158,11,0.22)" if diagram_type == "V" else "rgba(59,130,246,0.22)")
 
+        candidates = []
+        dir_sgn = -1.0 if diagram_type == "M" else 1.0
+        pad_n = max(0.24, 0.032 * max(W, H * 0.45))
+
         for m in members:
             mf = cr.member_forces[m.mem_id]
             dx, dy = m.x_j - m.x_i, m.y_j - m.y_i
             L = max(_m.hypot(dx, dy), 1e-6)
+            ux, uy = dx / L, dy / L
             nx, ny = -dy / L, dx / L
             if diagram_type == "M":
                 v0, vm, v1 = mf.M_i_kNm, mf.M_mid_kNm, mf.M_j_kNm
@@ -295,20 +306,68 @@ def plot_steel_townhouse_fem_diagram(fem: Dict[str, Any], direction: str, combo_
                 px = [m.x_i, m.x_i - nx * v0 * scale, xm - nx * vm * scale, m.x_j - nx * v1 * scale, m.x_j]
                 py = [m.y_i, m.y_i - ny * v0 * scale, ym - ny * vm * scale, m.y_j - ny * v1 * scale, m.y_j]
                 hover = f"{m.mem_id}: Mi={v0:+.1f}, Mmid={vm:+.1f}, Mj={v1:+.1f} {unit}"
+                if show_values:
+                    sh = 0.12 * L
+                    pts_cand = [
+                        (2, m.x_i + ux * sh, m.y_i + uy * sh, v0),
+                        (3 if m.role == "beam" else 1, xm, ym, vm),
+                        (2, m.x_j - ux * sh, m.y_j - uy * sh, v1),
+                    ]
+                    for prio, bx, by, bv in pts_cand:
+                        if abs(bv) >= 0.06 * max_v:
+                            sgn = (1.0 if bv >= 0.0 else -1.0) * dir_sgn
+                            lx = bx + dir_sgn * nx * bv * scale + sgn * nx * pad_n
+                            ly = by + dir_sgn * ny * bv * scale + sgn * ny * pad_n
+                            candidates.append((prio, abs(bv), lx, ly, bv))
             else:
                 v0, v1 = (mf.V_i_kN, mf.V_j_kN) if diagram_type == "V" else (mf.N_i_kN, mf.N_j_kN)
                 px = [m.x_i, m.x_i + nx * v0 * scale, m.x_j + nx * v1 * scale, m.x_j]
                 py = [m.y_i, m.y_i + ny * v0 * scale, m.y_j + ny * v1 * scale, m.y_j]
                 hover = f"{m.mem_id}: {diagram_type}i={v0:+.1f}, {diagram_type}j={v1:+.1f} {unit}"
+                if show_values:
+                    if diagram_type == "N" or abs(v0 - v1) < 0.08 * max_v:
+                        vm = 0.5 * (v0 + v1)
+                        if abs(vm) >= 0.05 * max_v:
+                            sgn = 1.0 if vm >= 0.0 else -1.0
+                            lx = 0.5 * (m.x_i + m.x_j) + nx * vm * scale + sgn * nx * pad_n
+                            ly = 0.5 * (m.y_i + m.y_j) + ny * vm * scale + sgn * ny * pad_n
+                            candidates.append((3, abs(vm), lx, ly, vm))
+                    else:
+                        sh = 0.14 * L
+                        for bx, by, bv in ((m.x_i + ux * sh, m.y_i + uy * sh, v0), (m.x_j - ux * sh, m.y_j - uy * sh, v1)):
+                            if abs(bv) >= 0.08 * max_v:
+                                sgn = 1.0 if bv >= 0.0 else -1.0
+                                lx = bx + nx * bv * scale + sgn * nx * pad_n
+                                ly = by + ny * bv * scale + sgn * ny * pad_n
+                                candidates.append((2, abs(bv), lx, ly, bv))
             fig.add_trace(go.Scatter(x=px, y=py, fill="toself", fillcolor=col_f, line=dict(color=col_l, width=1.8), mode="lines", showlegend=False, hovertext=hover, hoverinfo="text"))
-        title_txt = f"Biểu đồ {diagram_type} Khung phương {direction} — {combo_code} (Max = {max_v:.1f} {unit})"
+
+        if show_values and candidates:
+            candidates.sort(key=lambda t: (t[0], t[1]), reverse=True)
+            placed = []
+            min_dist = max(0.55, 0.068 * max(W, H * 0.55))
+            for _, _, lx, ly, bv in candidates:
+                if any(_m.hypot(lx - px0, ly - py0) < min_dist for px0, py0 in placed):
+                    continue
+                placed.append((lx, ly))
+                fig.add_annotation(
+                    x=lx, y=ly,
+                    text=f"<b>{bv:+.1f}</b>",
+                    showarrow=False,
+                    font=dict(size=10, color=col_l),
+                )
+                if len(placed) >= 26:
+                    break
+
+        lbl_m = {"M": "Mô-men uốn M", "V": "Lực cắt V", "N": "Lực dọc N"}
+        title_txt = f"Biểu đồ {lbl_m.get(diagram_type, diagram_type)} Khung phương {direction} — {combo_code} (Max = {max_v:.1f} {unit})"
 
     fig.update_layout(
         title=dict(text=title_txt, font=dict(size=13.5, color=c["text"])),
         paper_bgcolor=c["paper_bg"], plot_bgcolor=c["plot_bg"], font=dict(color=c["text"]),
-        height=440, margin=dict(l=35, r=30, t=48, b=35),
-        xaxis=dict(title=f"Phương {direction} (m)", gridcolor=c["grid"], range=[-1.8, W + 1.8], zeroline=False),
-        yaxis=dict(title="Cao độ Z (m)", gridcolor=c["grid"], range=[-1.0, H + 1.5], scaleanchor="x", scaleratio=1.0, zeroline=False),
+        height=460, margin=dict(l=35, r=30, t=48, b=35),
+        xaxis=dict(title=f"Phương {direction} (m)", gridcolor=c["grid"], range=[-2.2, W + 2.2], zeroline=False),
+        yaxis=dict(title="Cao độ Z (m)", gridcolor=c["grid"], range=[-1.2, H + 1.8], scaleanchor="x", scaleratio=1.0, zeroline=False),
     )
     return fig
 
@@ -371,4 +430,59 @@ def plot_steel_townhouse_dc_map(fem: Dict[str, Any], design: Dict[str, Any]) -> 
         xaxis=dict(title="Mặt tiền X (m)", gridcolor=c["grid"], range=[-1.2, W + 1.2], zeroline=False),
         yaxis=dict(title="Cao độ Z (m)", gridcolor=c["grid"], range=[-0.8, H + 1.2], scaleanchor="x", scaleratio=1.0, zeroline=False),
     )
+    return fig
+
+
+def plot_townhouse_modal_shapes(modal_res: Dict[str, Any]) -> go.Figure:
+    """Vẽ dạng dao động riêng Mode 1–3 cho khung thép phương X & phương Y (Modal Analysis)."""
+    from plotly.subplots import make_subplots
+
+    c = _theme_colors()
+    stories = modal_res["stories"]
+    zs = [0.0] + [float(s["z_top_m"]) for s in stories]
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        shared_yaxes=True,
+        subplot_titles=(
+            f"Phương X (Mặt hông) — T1 = {modal_res['T1_X_s']:.3f} s",
+            f"Phương Y (Mặt tiền) — T1 = {modal_res['T1_Y_s']:.3f} s",
+        ),
+        horizontal_spacing=0.08,
+    )
+    palette = [c["wind"], c["dead"], c["brace"]]
+    dashes = ["solid", "dash", "dot"]
+
+    for col_i, dir_k in enumerate(("X", "Y"), 1):
+        modes = modal_res[dir_k]["modes"][:3]
+        for idx, m in enumerate(modes):
+            xs = [0.0] + list(m["shape"])
+            fig.add_trace(
+                go.Scatter(
+                    x=xs,
+                    y=zs,
+                    mode="lines+markers",
+                    name=f"Mode {m['mode']} ({dir_k}): T={m['period_s']:.3f}s ({m['mass_pct']:.0f}%)",
+                    line=dict(color=palette[idx % 3], width=3.0 if idx == 0 else 2.2, dash=dashes[idx % 3]),
+                    marker=dict(size=7),
+                ),
+                row=1,
+                col=col_i,
+            )
+        fig.add_vline(x=0.0, line_dash="dot", line_color=c["axis"], line_width=1.2, row=1, col=col_i)
+
+    fig.update_layout(
+        title=dict(
+            text=f"Dạng Dao động riêng (Mode 1–3) — f1_min = {modal_res['f1_min_Hz']:.2f} Hz | Tổng khối lượng M = {modal_res['total_mass_ton']:.1f} tấn",
+            font=dict(size=13.5, color=c["text"]),
+        ),
+        paper_bgcolor=c["paper_bg"],
+        plot_bgcolor=c["plot_bg"],
+        font=dict(color=c["text"]),
+        height=390,
+        margin=dict(l=45, r=25, t=64, b=36),
+        legend=dict(orientation="h", yanchor="top", y=-0.16, xanchor="center", x=0.5, font=dict(size=10.5)),
+    )
+    fig.update_xaxes(title_text="Biên độ chuẩn hóa Φ", gridcolor=c["grid"], range=[-1.18, 1.18])
+    fig.update_yaxes(title_text="Cao độ Z (m)", gridcolor=c["grid"], row=1, col=1)
     return fig

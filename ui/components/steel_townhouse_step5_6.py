@@ -128,28 +128,86 @@ def render_steel_townhouse_step5_connections_boq(info: ProjectInfo, ver: int) ->
             f4.metric("DFT tham khảo R60 / R90", f"{sf['dft_r60_mm']:.2f} / {sf['dft_r90_mm']:.2f} mm", "Sơn phồng Intumescent")
             st.dataframe(pd.DataFrame(sf["member_rows"]), width="stretch", hide_index=True)
 
+    # ==========================================================================
+    # 5.3. KHÁI TOÁN & BÁO GIÁ ĐƠN GIÁ NHANH NHÀ PHỐ KHUNG THÉP + SÀN DECK
+    # ==========================================================================
+    from core.steel.steel_cost_estimate import build_steel_cost_estimate, export_steel_quotation_excel_bytes
+
+    render_zone_header(
+        "5.3. Khái toán & Báo giá nhanh Nhà phố Khung thép + Sàn Deck (Chỉnh đơn giá & Xuất Excel)",
+        "mixed",
+        "Liên thông 100% từ bảng BOQ Bước 5 (thép hình H/I, tôn Deck, bê tông, đinh Stud, bu-lông, sơn chống cháy PCCC); chỉnh đơn giá trực tiếp để cập nhật thành tiền.",
+    )
+    th_geom = fem["geom"]
+    th_area = float(th_geom.get("total_floor_area_m2", float(th_geom["width_x_m"]) * float(th_geom["total_length_y_m"]) * int(th_geom["num_stories"])))
+    vc1, vc2 = st.columns([1.4, 2.6], gap="medium")
+    vat_t = float(
+        vc1.selectbox(
+            "Thuế suất VAT áp dụng (%):",
+            [0.0, 8.0, 10.0],
+            index=1,
+            key=f"st_s5_vat_{ver}",
+            help="Chọn mức thuế GTGT áp dụng cho báo giá kết cấu thép & sàn Deck nhà phố (8% hoặc 10%).",
+        )
+    )
+    base_est_t = build_steel_cost_estimate(cb, floor_area_m2=th_area, vat_pct=vat_t, kind="townhouse_steel")
+    ed_df_t = st.data_editor(
+        pd.DataFrame(base_est_t["rows"]),
+        width="stretch",
+        hide_index=True,
+        num_rows="fixed",
+        disabled=["STT", "Hạng mục", "Mô tả cấu kiện", "ĐVT", "Khối lượng", "Thành tiền (VNĐ)"],
+        column_config={
+            "Khối lượng": st.column_config.NumberColumn("Khối lượng", format="%.1f"),
+            "Đơn giá (VNĐ)": st.column_config.NumberColumn("Đơn giá (VNĐ)", min_value=0, step=1000, format="%d"),
+            "Thành tiền (VNĐ)": st.column_config.NumberColumn("Thành tiền (VNĐ)", format="%d"),
+        },
+        key=f"st_s5_price_editor_{ver}",
+    )
+    custom_pt = {int(r["STT"]): float(r["Đơn giá (VNĐ)"]) for _, r in ed_df_t.iterrows()}
+    est_t = build_steel_cost_estimate(cb, floor_area_m2=th_area, custom_prices=custom_pt, vat_pct=vat_t, kind="townhouse_steel")
+
+    q1, q2, q3, q4 = st.columns(4, gap="small")
+    q1.metric("Giá trị trước VAT", f"{est_t['subtotal_vnd']/1e6:,.1f} triệu", f"{est_t['subtotal_vnd']:,.0f} đ")
+    q2.metric(f"Thuế VAT ({est_t['vat_pct']:.0f}%)", f"{est_t['vat_vnd']/1e6:,.1f} triệu", f"{est_t['vat_vnd']:,.0f} đ")
+    q3.metric("Tổng cộng sau VAT", f"{est_t['grand_total_vnd']/1e6:,.1f} triệu", f"{est_t['grand_total_vnd']:,.0f} đ")
+    q4.metric("Suất đầu tư / m² sàn", f"{est_t['unit_cost_per_m2_vnd']/1e6:.2f} tr/m²", f"Tổng DT {est_t['floor_area_m2']:,.0f} m²")
+
+    with vc2:
+        st.markdown("<div style='height: 26px;'></div>", unsafe_allow_html=True)
+        st.download_button(
+            "💰 Tải Bảng Báo giá Nhà phố Khung thép (.xlsx có công thức SUM)",
+            data=export_steel_quotation_excel_bytes(info, est_t, kind_label="NHÀ PHỐ KHUNG THÉP NHIỀU TẦNG + SÀN DECK"),
+            file_name=f"BaoGia_NhaPhoKhungThep_{_safe_slug(info.project_name)}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            key=f"st_s5_dl_quote_{ver}",
+            help="Xuất bảng khái toán & báo giá Nhà phố Khung thép + Sàn Deck định dạng Excel (.xlsx) có công thức tự tính Thành tiền, VAT và Suất đầu tư/m².",
+        )
+
 
 def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
-    """Bước 6: Kiểm tra đồng bộ, xem trước Thuyết minh 5 chương & Xuất trọn bộ Word 12pt, PDF A4, Excel, DXF & ZIP."""
-    from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
+    """Bước 6: Kiểm tra đồng bộ, xem trước Thuyết minh/CNC & Xuất trọn bộ Word, PDF, Excel, DXF & Shop Drawing CNC."""
+    from core.steel.steel_cache import get_cached_townhouse_analysis
+    from exporters.steel_shop_drawing_dxf import build_townhouse_shop_drawing_data
     from utils.steel_calc_notes import (
         build_steel_townhouse_design_memo,
         build_steel_townhouse_fem_memo,
         build_steel_townhouse_load_memo,
     )
 
-    fem = run_steel_townhouse_fem(info, info.steel_townhouse)
-    fem_3d = run_steel_townhouse_space_frame_3d(info, info.steel_townhouse, fem_2d=fem)
+    fem, fem_3d = get_cached_townhouse_analysis(info)
     des = run_steel_townhouse_design(info, fem_result=fem, cfg=info.steel_townhouse, fem_3d=fem_3d)
     anchor_grade = str(st.session_state.get(f"st_s5_anchor_grade_{ver}", list(ANCHOR_BOLT_GRADES.keys())[1]))
     hs_grade = str(st.session_state.get(f"st_s5_hs_grade_{ver}", list(HS_BOLT_GRADES.keys())[0]))
     cb = build_steel_townhouse_connections_and_boq(info, fem_result=fem, design_result=des, anchor_grade=anchor_grade, hs_grade=hs_grade)
+    shop_data = build_townhouse_shop_drawing_data(info, fem=fem, design=des, conn_boq=cb)
 
     src_lbl = "Không gian 3D (6 DOF)" if des.get("force_source") == "3D" else "Khung phẳng 2D"
     render_zone_header(
-        "6.1. Kiểm tra Trạng thái Đồng bộ Hồ sơ Nhà phố Khung thép + Sàn Deck",
+        "6.1. Kiểm tra Trạng thái Đồng bộ Hồ sơ & Shop Drawing Nhà phố Khung thép",
         "auto",
-        f"Toàn bộ 4 định dạng hồ sơ (Word 12pt, PDF A4 Tiếng Việt, Excel BOQ & AutoCAD .dxf 3 tờ A3) được xuất đồng bộ theo nguồn nội lực: {src_lbl}.",
+        f"Toàn bộ 5 tệp hồ sơ (Word 12pt, PDF A4, Excel BOQ, DXF Thiết kế & Shop Drawing chế tạo CNC) được xuất đồng bộ theo nguồn nội lực: {src_lbl}.",
     )
     srv = fem["serviceability"]
     kpi = cb["kpi"]
@@ -159,8 +217,8 @@ def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
                 {"Hạng mục": "1. Hình học, Thép hình & Sàn Deck", "Trạng thái": "✅ Sẵn sàng", "Chi tiết": f"{fem['geom']['num_stories']} tầng ({fem['geom']['width_x_m']:.1f}×{fem['geom']['total_length_y_m']:.1f}m) • {info.steel_townhouse.col_profile}"},
                 {"Hạng mục": "2. Tải trọng Sàn & Gió TCVN 2737", "Trạng thái": "✅ Sẵn sàng", "Chi tiết": f"Vùng gió {info.wind_zone} • ΣVx={fem['loads']['wind_meta']['base_shear_x_d_kN']:.1f} / ΣVy={fem['loads']['wind_meta']['base_shear_y_d_kN']:.1f} kN"},
                 {"Hạng mục": "3. Giải FEM 2 phương & Không gian 3D", "Trạng thái": "✅ ĐẠT" if (fem["equilibrium_ok"] and fem_3d["equilibrium_ok"] and srv["drift_x_ok"] and srv["drift_y_ok"]) else "⚠️ Cần soát", "Chi tiết": f"Nguồn thiết kế: {src_lbl} • Đỉnh X={srv['top_drift_x_mm']} / Y={srv['top_drift_y_mm']} mm"},
-                {"Hạng mục": "4. Thiết kế Deck, Dầm & Cột 2P", "Trạng thái": "✅ ĐẠT" if des["overall_ok"] else "⚠️ Cần điều chỉnh", "Chi tiết": f"Max D/C={des['max_dc_ratio']:.3f} • Sàn Deck ({des['deck']['status']})"},
-                {"Hạng mục": "5. Liên kết & BOQ Thép/Deck", "Trạng thái": "✅ ĐẠT" if cb["all_connections_ok"] else "⚠️ Cần soát", "Chi tiết": f"Khung thép {kpi['frame_steel_ton']:.2f} tấn ({kpi['frame_kg_per_m2']:.1f} kg/m²) • BT {kpi['deck_conc_m3']:.1f} m³"},
+                {"Hạng mục": "4. Thiết kế Deck, Dầm & Cột 2P", "Trạng thái": "✅ ĐẠT" if des["overall_ok"] else "⚠️ Cần điều chỉnh", "Chi tiết": f"Max D/C={des['max_dc_ratio']:.3f} • P-Δ B2={(des.get('p_delta') or {}).get('B2_max', 1.0):.2f} • Deck ({des['deck']['status']})"},
+                {"Hạng mục": "5. Liên kết Component Method & BOQ", "Trạng thái": "✅ ĐẠT" if cb["all_connections_ok"] else "⚠️ Cần soát", "Chi tiết": f"Khung thép {kpi['frame_steel_ton']:.2f} tấn • Sơn PCCC {kpi.get('fire_paint_m2', 0):,.1f} m² • 3 tờ Shop CNC"},
             ]
         ),
         width="stretch",
@@ -168,26 +226,88 @@ def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
     )
 
     with st.expander("📖 Xem trước Thuyết minh Tính toán Chi tiết Nhà phố Khung thép (Đầy đủ 5 Chương trước khi xuất)", expanded=False):
-        st.markdown("### CHƯƠNG 2. TẢI TRỌNG SÀN DECK &amp; GIÓ 2 PHƯƠNG (TCVN 2737:2023)")
+        st.markdown("### CHƯƠNG 2. TẢI TRỌNG SÀN DECK & GIÓ 2 PHƯƠNG (TCVN 2737:2023)")
         st.markdown(build_steel_townhouse_load_memo(info, fem["loads"]))
-        st.markdown("### CHƯƠNG 3. PHÂN TÍCH NỘI LỰC FEM 2 PHƯƠNG &amp; KHÔNG GIAN 3D")
+        st.markdown("### CHƯƠNG 3. PHÂN TÍCH NỘI LỰC FEM 2 PHƯƠNG & KHÔNG GIAN 3D")
         st.markdown(build_steel_townhouse_fem_memo(info, fem, fem_3d))
-        st.markdown("### CHƯƠNG 4. THIẾT KẾ SÀN DECK 2 GIAI ĐOẠN, DẦM STUD &amp; CỘT 2 PHƯƠNG")
+        st.markdown("### CHƯƠNG 4. THIẾT KẾ SÀN DECK 2 GIAI ĐOẠN, DẦM STUD & CỘT 2 PHƯƠNG")
         st.markdown(build_steel_townhouse_design_memo(info, des))
-        st.markdown("### CHƯƠNG 5. THIẾT KẾ 4 LIÊN KẾT ĐIỂN HÌNH")
+        st.markdown("### CHƯƠNG 5. THIẾT KẾ 4 LIÊN KẾT ĐIỂN HÌNH & PCCC")
         st.markdown(build_steel_townhouse_connections_memo(info, cb))
 
+    with st.expander("🏭 Xem trước Bảng Tọa độ Khoan lỗ CNC & Phôi Chế tạo Shop Drawing (SH-01..SH-03)", expanded=False):
+        st.markdown("**Bảng tọa độ lỗ CNC 4 bản mã chính (gốc `(0,0)` tại góc dưới-trái bản mã):**")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Mã bản": p["plate_code"],
+                        "Tên bản mã": p["name"],
+                        "Quy cách (mm)": f"PL {p['L_mm']}×{p['B_mm']}×{p['t_mm']}",
+                        "Khoan lỗ": f"{p['n_holes']} lỗ Ø{p['d0_mm']} (M{p['d_bolt_mm']})",
+                        "e / p (mm)": f"{p['e_actual_mm']} / {p['p_actual_mm']}",
+                        "TCVN Bảng 38": "ĐẠT" if p["spacing_ok"] else "SOÁT",
+                        "SL tấm": p["qty_plates"],
+                        "Tổng KL (kg)": p["total_wt_kg"],
+                    }
+                    for p in shop_data["plates"]
+                ]
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+        st.markdown("**Bảng kê phôi cắt cấu kiện chính (BOM nhà máy):**")
+        st.dataframe(pd.DataFrame(shop_data["bom_rows"]), width="stretch", hide_index=True)
+
+    from core.steel.steel_accuracy_benchmark import run_full_accuracy_verification_suite
+    from core.steel.steel_cost_estimate import export_verification_certificate_docx_bytes
+
+    ver_rep = run_full_accuracy_verification_suite()
+    with st.expander(
+        f"🛡️ Chứng chỉ Kiểm chuẩn Độ chính xác Lõi tính toán (QA/QC — ĐẠT {ver_rep['passed_checks']}/{ver_rep['total_checks']} tiêu chí • Sai số max {ver_rep['max_rel_err_pct']:.4f}%)",
+        expanded=False,
+    ):
+        st.success(f"✅ Lõi tính toán đã vượt qua **{ver_rep['passed_checks']}/{ver_rep['total_checks']}** bài toán đối chuẩn độc lập (Giải tích SBVL, SAP2000/ETABS, TCVN 2737:2023, TCVN 5575:2024, EN 1993-1-8 & CNC) với sai số lớn nhất chỉ **{ver_rep['max_rel_err_pct']:.4f}%**.")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Mã": r["id"],
+                        "Hạng mục": r["category"],
+                        "Chỉ tiêu đối chiếu": r["title"],
+                        "Giải tích": r["exact_val"],
+                        "Phần mềm tính": r["app_val"],
+                        "ĐVT": r["unit"],
+                        "Sai số (%)": r["rel_err_pct"],
+                        "KL": "ĐẠT" if r["passed"] else "LỆCH",
+                    }
+                    for r in ver_rep["rows"]
+                ]
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+        st.download_button(
+            "📜 Tải Phụ lục Chứng chỉ Kiểm chuẩn Độ chính xác (.docx 12pt — Kẹp hồ sơ thẩm tra)",
+            data=export_verification_certificate_docx_bytes(info, ver_rep),
+            file_name=f"ChungChi_KiemChuan_DoChinhXac_{_safe_slug(info.project_name)}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            width="stretch",
+            key=f"st_s6_dl_cert_{ver}",
+            help="Xuất Phụ lục Chứng chỉ Kiểm chuẩn 19 tiêu chí đối chiếu SAP2000/ETABS & giải tích định dạng Word 12pt Times New Roman để nộp thẩm tra.",
+        )
+
     render_zone_header(
-        "6.2. Tải xuống Bộ Hồ sơ Kỹ thuật & Thuyết minh Nhà phố Khung thép + Sàn Deck",
+        "6.2. Tải xuống Bộ Hồ sơ Kỹ thuật & Bản vẽ Shop Drawing Chế tạo Nhà phố Khung thép",
         "mixed",
-        "Bấm tải từng hồ sơ lẻ (Word 12pt, PDF A4, Excel BOQ, AutoCAD .dxf) hoặc tải trọn bộ 1 tệp nén .zip.",
+        "Bấm tải từng hồ sơ lẻ hoặc tải trọn bộ 1 tệp nén .zip gồm đủ 5 định dạng (Word, PDF, Excel, DXF Thiết kế & Shop Drawing CNC).",
     )
     bundle = export_steel_townhouse_zip_bundle(info, fem=fem, design=des, conn_boq=cb)
     slug = _safe_slug(info.project_name)
     stamp = bundle["stamp"]
 
-    d1, d2, d3, d4 = st.columns(4, gap="small")
-    with d1:
+    r1c1, r1c2, r1c3 = st.columns(3, gap="small")
+    with r1c1:
         st.download_button(
             "📄 Thuyết minh Word (.docx)",
             data=bundle["word_bytes"],
@@ -195,9 +315,9 @@ def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             width="stretch",
             key=f"st_dl_word_{ver}",
-            help="Tải thuyết minh tính toán Nhà phố Khung thép + Sàn Deck cỡ chữ 12pt Times New Roman.",
+            help="Tải thuyết minh tính toán Nhà phố Khung thép cỡ chữ 12pt Times New Roman có nhúng sẵn hình vẽ 2D/3D & bản đồ D/C.",
         )
-    with d2:
+    with r1c2:
         st.download_button(
             "📕 Thuyết minh PDF (.pdf)",
             data=bundle["pdf_bytes"],
@@ -205,9 +325,9 @@ def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
             mime="application/pdf",
             width="stretch",
             key=f"st_dl_pdf_{ver}",
-            help="Tải thuyết minh tính toán Nhà phố Khung thép + Sàn Deck định dạng PDF khổ A4 Tiếng Việt, đánh số trang & khung ký duyệt sẵn sàng in ấn.",
+            help="Tải thuyết minh tính toán Nhà phố Khung thép định dạng PDF khổ A4 Tiếng Việt, có sẵn hình vẽ & khung ký duyệt.",
         )
-    with d3:
+    with r1c3:
         st.download_button(
             "📊 BOQ & Kiểm tra (.xlsx)",
             data=bundle["excel_bytes"],
@@ -215,26 +335,38 @@ def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             width="stretch",
             key=f"st_dl_excel_{ver}",
-            help="Tải bảng khối lượng thép hình/Deck/bê tông/đinh Stud và kết quả kiểm tra Excel 4 sheet.",
+            help="Tải bảng khối lượng thép hình/Deck/bê tông/đinh Stud/sơn PCCC và kết quả kiểm tra Excel.",
         )
-    with d4:
+
+    r2c1, r2c2 = st.columns(2, gap="small")
+    with r2c1:
         st.download_button(
-            "📐 Bản vẽ AutoCAD (.dxf)",
+            "📐 Bản vẽ Thiết kế Kỹ thuật (.dxf)",
             data=bundle["dxf_bytes"],
-            file_name=f"BanVe_NhaPhoThep_{slug}_{stamp}.dxf",
+            file_name=f"BanVe_ThietKe_NhaPhoThep_{slug}_{stamp}.dxf",
             mime="application/dxf",
             width="stretch",
             key=f"st_dl_dxf_{ver}",
-            help="Tải bộ 3 tờ bản vẽ A3 (KT-01 Mặt đứng khung thép, KT-02 Mặt bằng dầm Deck & BOQ, KT-03 Chi tiết liên kết & Stud).",
+            help="Tải 3 tờ A3 Thiết kế Kỹ thuật (KT-01 Mặt đứng khung thép, KT-02 Mặt bằng dầm Deck, KT-03 Chi tiết liên kết & Stud).",
+        )
+    with r2c2:
+        st.download_button(
+            "🏭 Shop Drawing Chế tạo CNC (.dxf)",
+            data=bundle["shop_dxf_bytes"],
+            file_name=f"ShopDrawing_CNC_NhaPhoThep_{slug}_{stamp}.dxf",
+            mime="application/dxf",
+            width="stretch",
+            key=f"st_dl_shop_dxf_{ver}",
+            help="Tải 3 tờ A3 Shop Drawing chế tạo nhà máy (SH-01 Cột H & Dầm Stud, SH-02 4 bản mã & tọa độ lỗ CNC, SH-03 Lịch Stud & sơn PCCC).",
         )
 
     st.download_button(
-        "📦 TẢI TRỌN BỘ HỒ SƠ NHÀ PHỐ KHUNG THÉP (Word 12pt + PDF A4 + Excel BOQ + AutoCAD DXF .zip)",
+        "📦 TẢI TRỌN BỘ HỒ SƠ NHÀ PHỐ KHUNG THÉP (Word + PDF + Excel + DXF Thiết kế + Shop Drawing CNC .zip)",
         data=bundle["zip_bytes"],
         file_name=f"HoSo_NhaPhoKhungThep_{slug}_{stamp}.zip",
         mime="application/zip",
         type="primary",
         width="stretch",
         key=f"st_dl_zip_{ver}",
-        help="Tải 1 tệp nén .zip chứa đầy đủ 4 định dạng: Thuyết minh Word 12pt, Thuyết minh PDF A4, Excel BOQ và AutoCAD .dxf.",
+        help="Tải 1 tệp nén .zip chứa trọn bộ 5 tệp hồ sơ thiết kế & chế tạo Nhà phố Khung thép + Sàn Deck.",
     )

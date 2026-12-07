@@ -376,8 +376,13 @@ def export_zamil_pdf_bytes(
         [0.30, 0.11, 0.11, 0.13, 0.35],
     )
 
-    from exporters.steel_report_figures import render_zamil_2d_3d_compare_png, render_zamil_dc_and_envelope_png
-    pdf.add_png_image(render_zamil_2d_3d_compare_png(f3d), "Hình 3.1. Biểu đồ so sánh Nội lực & Chuyển vị 2D vs Không gian 3D (Khung Zamil).")
+    from exporters.steel_report_figures import (
+        render_zamil_2d_3d_compare_png,
+        render_zamil_dc_and_envelope_png,
+        render_zamil_moment_diagram_png,
+    )
+    pdf.add_png_image(render_zamil_moment_diagram_png(fem_r), "Hình 3.1. Biểu đồ Mô-men uốn M (kN·m) Khung Zamil tổ hợp ULS bất lợi nhất (kèm trị số).")
+    pdf.add_png_image(render_zamil_2d_3d_compare_png(f3d), "Hình 3.2. Biểu đồ so sánh Nội lực & Chuyển vị 2D vs Không gian 3D (Khung Zamil).")
 
     # CHƯƠNG 4
     pdf.add_chapter("CHƯƠNG 4. KIỂM TRA BỀN – ỔN ĐỊNH (TCVN 5575:2024) & XÀ GỒ")
@@ -484,8 +489,13 @@ def export_steel_townhouse_pdf_bytes(
         [0.30, 0.11, 0.11, 0.13, 0.35],
     )
 
-    from exporters.steel_report_figures import render_townhouse_2d_3d_compare_png, render_townhouse_frame_dc_png
-    pdf.add_png_image(render_townhouse_2d_3d_compare_png(f3d), "Hình 3.1. Biểu đồ so sánh Nội lực & Chuyển vị 2D X–Y vs Không gian 3D (Nhà phố Khung thép).")
+    from exporters.steel_report_figures import (
+        render_townhouse_2d_3d_compare_png,
+        render_townhouse_frame_dc_png,
+        render_townhouse_moment_diagram_png,
+    )
+    pdf.add_png_image(render_townhouse_moment_diagram_png(fem_r), "Hình 3.1. Biểu đồ Mô-men uốn M (kN·m) Khung X Nhà phố Thép tổ hợp ULS bất lợi nhất (kèm trị số).")
+    pdf.add_png_image(render_townhouse_2d_3d_compare_png(f3d), "Hình 3.2. Biểu đồ so sánh Nội lực & Chuyển vị 2D X–Y vs Không gian 3D (Nhà phố Khung thép).")
 
     # CHƯƠNG 4
     pdf.add_chapter("CHƯƠNG 4. THIẾT KẾ SÀN DECK, DẦM LIÊN HỢP & CỘT 2 PHƯƠNG (TCVN 5575:2024)")
