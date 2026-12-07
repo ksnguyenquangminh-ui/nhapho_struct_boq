@@ -45,6 +45,7 @@ from ui.components.viewport_scroll import (  # noqa: F401
     request_scroll_to_top,
 )
 from core.project_profile import (
+    STEEL_MULTI_WORKFLOW_MODULES,
     STEEL_WORKFLOW_MODULES,
     WORKSPACE_BRANCH_DESIGN,
     WORKSPACE_BRANCH_HOME,
@@ -122,6 +123,15 @@ def _set_steel_module(mod_label: str) -> None:
     st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
     st.session_state[f"steel_submode_{ver}"] = "zamil"
     st.session_state[f"steel_active_mod_{ver}"] = mod_label
+    request_scroll_to_top()
+
+
+def _set_steel_multi_module(mod_label: str) -> None:
+    """Callback chọn phân mục hiển thị trong nhánh Nhà phố Khung thép từ Sidebar."""
+    ver = int(st.session_state.get("project_version", 0))
+    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+    st.session_state[f"steel_submode_{ver}"] = "townhouse_steel"
+    st.session_state[f"steel_multi_mod_{ver}"] = mod_label
     request_scroll_to_top()
 
 
@@ -440,20 +450,36 @@ def render_sidebar() -> str:
                     on_click=_set_steel_submode_sb,
                     args=("townhouse_steel",),
                 )
-            st.markdown('<div class="nhapho-sb-sec">🏭 Quy trình Khung Zamil</div>', unsafe_allow_html=True)
-            cur_steel_mod = str(st.session_state.get(f"steel_active_mod_{ver_sb}", STEEL_WORKFLOW_MODULES[0]))
-            if cur_steel_mod not in STEEL_WORKFLOW_MODULES:
-                cur_steel_mod = STEEL_WORKFLOW_MODULES[0]
-            for s_idx, s_lbl in enumerate(STEEL_WORKFLOW_MODULES):
-                st.button(
-                    s_lbl,
-                    key=f"sb_steel_mod_{s_idx}",
-                    type="primary" if (cur_sub == "zamil" and s_lbl == cur_steel_mod) else "secondary",
-                    width="stretch",
-                    help=f"Mở {s_lbl} trong phân hệ Khung Zamil.",
-                    on_click=_set_steel_module,
-                    args=(s_lbl,),
-                )
+            if cur_sub == "townhouse_steel":
+                st.markdown('<div class="nhapho-sb-sec">🏢 Quy trình Nhà phố Thép</div>', unsafe_allow_html=True)
+                cur_multi_mod = str(st.session_state.get(f"steel_multi_mod_{ver_sb}", STEEL_MULTI_WORKFLOW_MODULES[0]))
+                if cur_multi_mod not in STEEL_MULTI_WORKFLOW_MODULES:
+                    cur_multi_mod = STEEL_MULTI_WORKFLOW_MODULES[0]
+                for m_idx, m_lbl in enumerate(STEEL_MULTI_WORKFLOW_MODULES):
+                    st.button(
+                        m_lbl,
+                        key=f"sb_multi_mod_{m_idx}",
+                        type="primary" if m_lbl == cur_multi_mod else "secondary",
+                        width="stretch",
+                        help=f"Mở {m_lbl} trong phân hệ Nhà phố Khung thép nhiều tầng.",
+                        on_click=_set_steel_multi_module,
+                        args=(m_lbl,),
+                    )
+            else:
+                st.markdown('<div class="nhapho-sb-sec">🏭 Quy trình Khung Zamil</div>', unsafe_allow_html=True)
+                cur_steel_mod = str(st.session_state.get(f"steel_active_mod_{ver_sb}", STEEL_WORKFLOW_MODULES[0]))
+                if cur_steel_mod not in STEEL_WORKFLOW_MODULES:
+                    cur_steel_mod = STEEL_WORKFLOW_MODULES[0]
+                for s_idx, s_lbl in enumerate(STEEL_WORKFLOW_MODULES):
+                    st.button(
+                        s_lbl,
+                        key=f"sb_steel_mod_{s_idx}",
+                        type="primary" if (cur_sub == "zamil" and s_lbl == cur_steel_mod) else "secondary",
+                        width="stretch",
+                        help=f"Mở {s_lbl} trong phân hệ Khung Zamil.",
+                        on_click=_set_steel_module,
+                        args=(s_lbl,),
+                    )
         else:
             st.caption("Nhập Hồ sơ Dự án Chung rồi chọn **📐 Nhà Phố** hoặc **🏗️ Nhà Thép** để bắt đầu.")
 

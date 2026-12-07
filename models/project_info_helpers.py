@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from models.steel_townhouse_model import SteelTownhouseConfig
 from models.steel_zamil_model import SteelZamilConfig
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
@@ -800,6 +801,7 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
         special_loads=special_loads,
         stories=stories,
         steel_zamil=SteelZamilConfig.from_dict(data.get("steel_zamil")),
+        steel_townhouse=SteelTownhouseConfig.from_dict(data.get("steel_townhouse")),
     )
 
 

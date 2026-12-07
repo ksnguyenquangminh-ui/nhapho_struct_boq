@@ -5,13 +5,24 @@ from __future__ import annotations
 import streamlit as st
 
 from core.project_profile import (
+    STEEL_MULTI_WORKFLOW_MODULES,
     STEEL_WORKFLOW_MODULES,
-    WORKSPACE_BRANCH_HOME,
-    WORKSPACE_BRANCH_TOWNHOUSE,
 )
 from core.steel.zamil_geometry import build_zamil_geometry_summary
 from models.project_model import ProjectInfo, resolve_effective_building_grade
-from ui.components.sidebar import STEPS, request_scroll_to_top
+from ui.components.sidebar import request_scroll_to_top
+from ui.components.steel_townhouse_step1_2 import (
+    render_steel_townhouse_step1_geometry,
+    render_steel_townhouse_step2_loads,
+)
+from ui.components.steel_townhouse_step3_4 import (
+    render_steel_townhouse_step3_fem,
+    render_steel_townhouse_step4_design,
+)
+from ui.components.steel_townhouse_step5_6 import (
+    render_steel_townhouse_step5_connections_boq,
+    render_steel_townhouse_step6_export,
+)
 from ui.components.steel_zamil_step1_2 import (
     render_zamil_step1_geometry,
     render_zamil_step2_loads,
@@ -39,11 +50,23 @@ _ZAMIL_SHORT_STEPS = [
     "6. Xuất HS",
 ]
 
+_MULTI_SHORT_STEPS = [
+    "1. Hình học & Deck",
+    "2. Tải & Gió",
+    "3. FEM 2 phương",
+    "4. TK Deck & Cột",
+    "5. Liên kết & BOQ",
+    "6. Xuất HS",
+]
+
 
 def _set_steel_submode(ver: int, submode: str, mod_idx: int | None = None) -> None:
     st.session_state[f"steel_submode_{ver}"] = submode
-    if mod_idx is not None and 0 <= mod_idx < len(STEEL_WORKFLOW_MODULES):
-        st.session_state[f"steel_active_mod_{ver}"] = STEEL_WORKFLOW_MODULES[mod_idx]
+    if mod_idx is not None:
+        if submode == STEEL_SUBMODE_MULTI and 0 <= mod_idx < len(STEEL_MULTI_WORKFLOW_MODULES):
+            st.session_state[f"steel_multi_mod_{ver}"] = STEEL_MULTI_WORKFLOW_MODULES[mod_idx]
+        elif 0 <= mod_idx < len(STEEL_WORKFLOW_MODULES):
+            st.session_state[f"steel_active_mod_{ver}"] = STEEL_WORKFLOW_MODULES[mod_idx]
     request_scroll_to_top()
 
 
@@ -95,18 +118,18 @@ def _render_steel_portal(info: ProjectInfo, ver: int) -> None:
             st.subheader("🏢 2. Nhà phố Khung thép nhiều tầng (Sàn Deck)")
             st.caption("Nhà phố / Văn phòng 2–7 tầng • Dầm–Cột thép hình H/I tổ hợp • Sàn Deck liên hợp")
             st.markdown(
-                "- **Mô hình nhiều tầng:** Lưới trục nhà phố, cột thép H/I/hộp, dầm chính–dầm phụ liên hợp sàn Deck tôn sóng đổ bê tông.\n"
-                "- **Tính toán đồng bộ (Đợt 57):** Chuyển vị ngang gió/động đất, độ võng sàn Deck giai đoạn thi công & sử dụng, kiểm tra bền–ổn định cột thép nhiều tầng.\n"
-                "- **Liên kết & Hồ sơ:** Liên kết dầm–cột (bích đầu/bản bụng), nối cột tầng, chân cột bu-lông neo & xuất bản vẽ `.dxf`."
+                "- **Bước 1 → 2 (Đang hoạt động):** Lưới trục 2–7 tầng, chọn thép hình H/I/SHS, cấu tạo Sàn Deck liên hợp, tải trọng sàn/tường & tải gió tầng 2 phương X–Y (TCVN 2737:2023).\n"
+                "- **Bước 3 → 4 (Đang hoạt động):** Giải FEM 2 phương & lệch tầng, thiết kế sàn Deck 2 giai đoạn, dầm liên hợp đinh Stud & cột thép nén uốn 2 phương (TCVN 5575:2024).\n"
+                "- **Bước 5 → 6 (Đang hoạt động):** Liên kết nút khung dầm–cột, nối cột tầng, chân cột, BOQ thép/Deck/Stud & xuất trọn bộ Word 12pt, Excel, AutoCAD `.dxf` (.zip)."
             )
             st.button(
-                "🏢 Xem phân hệ Nhà phố Khung thép",
-                type="secondary",
+                "🏢 Vào Thiết kế Nhà phố Khung thép",
+                type="primary",
                 width="stretch",
                 key=f"steel_enter_multi_{ver}",
-                help="Xem khung phân hệ Nhà phố Khung thép nhiều tầng + Sàn Deck (sẽ triển khai chi tiết ngay sau khi hoàn tất Khung Zamil).",
+                help="Mở quy trình Thiết kế Nhà phố Khung thép nhiều tầng + Sàn Deck (Bước 1 Hình học & Bước 2 Tải trọng đã sẵn sàng).",
                 on_click=_set_steel_submode,
-                args=(ver, STEEL_SUBMODE_MULTI, None),
+                args=(ver, STEEL_SUBMODE_MULTI, 0),
             )
 
 
@@ -270,59 +293,163 @@ def _render_zamil_workspace(info: ProjectInfo, ver: int) -> None:
             )
 
 
-def _render_townhouse_steel_placeholder(info: ProjectInfo, ver: int) -> None:
-    """Trang khung chờ của Bài toán 2: Nhà phố Khung thép nhiều tầng + Sàn Deck (triển khai Đợt 57)."""
-    eff_grade = resolve_effective_building_grade(info)
-    st.title("🏢 Thiết kế Nhà phố Khung thép nhiều tầng (Sàn Deck)")
-    st.caption("Kế thừa quy mô tầng & lưới trục từ Hồ sơ Dự án Chung — dự kiến triển khai chi tiết ngay sau khi hoàn tất Khung Zamil (Đợt 57).")
+def _render_townhouse_steel_workspace(info: ProjectInfo, ver: int) -> None:
+    """Không gian làm việc 6 bước cho Nhà phố Khung thép nhiều tầng + Sàn Deck."""
+    active_mod = str(st.session_state.get(f"steel_multi_mod_{ver}", STEEL_MULTI_WORKFLOW_MODULES[0]))
+    if active_mod not in STEEL_MULTI_WORKFLOW_MODULES:
+        active_mod = STEEL_MULTI_WORKFLOW_MODULES[0]
+    cur_idx = STEEL_MULTI_WORKFLOW_MODULES.index(active_mod)
 
-    with st.container(border=True):
-        c1, c2, c3 = st.columns(3, gap="medium")
-        c1.metric("Công trình", str(info.project_name or "Chưa đặt tên"))
-        c2.metric("Quy mô tầng", f"{info.num_stories} tầng ({eff_grade})")
-        c3.metric("Địa bàn / Vùng gió", f"{info.location} (Vùng {info.wind_zone})")
-
-    st.info(
-        "🚧 **Phân hệ Nhà phố Khung thép nhiều tầng + Sàn Deck (Đợt 57)** sẽ bao gồm: "
-        "(1) Hệ lưới khung thép I/H/hộp nhiều tầng & sàn Deck tôn sóng, "
-        "(2) Tải trọng tầng, tường gạch nhẹ/vách kính & gió TCVN 2737:2023, "
-        "(3) Giải khung 2D/3D & kiểm soát độ lệch tầng, "
-        "(4) Kiểm tra dầm liên hợp sàn Deck & cột chịu nén uốn 2 phương TCVN 5575:2024, "
-        "(5) Thiết kế liên kết nút khung & chân cột, "
-        "(6) Thống kê thép hình/bu-lông/tôn Deck & xuất bản vẽ `.dxf`."
-    )
-
-    b1, b2, b3 = st.columns(3, gap="small")
-    with b1:
+    h1, h2 = st.columns([3.2, 1.1], gap="small")
+    with h1:
+        st.title("🏢 Thiết kế Nhà phố Khung thép nhiều tầng (Sàn Deck)")
+    with h2:
+        st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
         st.button(
-            "🏭 Sang Thiết kế Khung Zamil",
-            type="primary",
-            width="stretch",
-            key=f"multi_goto_zamil_{ver}",
-            help="Chuyển sang phân hệ Khung Zamil (đã sẵn sàng Bước 1 & Bước 2).",
-            on_click=_set_steel_submode,
-            args=(ver, STEEL_SUBMODE_ZAMIL, 0),
-        )
-    with b2:
-        st.button(
-            "🔀 Cổng chọn Loại hình Nhà Thép",
+            "🔀 Đổi loại hình Thép",
             width="stretch",
             key=f"multi_back_portal_{ver}",
-            help="Quay lại trang lựa chọn 2 bài toán Nhà Thép.",
+            help="Quay lại cổng chọn giữa Khung Zamil và Nhà phố Khung thép nhiều tầng.",
             on_click=_set_steel_submode,
             args=(ver, STEEL_SUBMODE_SELECT, None),
         )
-    with b3:
-        if st.button(
-            "📐 Sang Thiết kế Nhà Phố BTCT",
-            width="stretch",
-            key=f"multi_goto_btct_{ver}",
-            help="Chuyển sang nhánh Thiết kế Nhà Phố BTCT khép kín 6 bước.",
-        ):
-            st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
-            st.session_state["nav_step"] = STEPS[0]
-            request_scroll_to_top()
-            st.rerun()
+
+    step_cols = st.columns(len(STEEL_MULTI_WORKFLOW_MODULES), gap="small")
+    for idx, (full_lbl, short_lbl) in enumerate(zip(STEEL_MULTI_WORKFLOW_MODULES, _MULTI_SHORT_STEPS)):
+        with step_cols[idx]:
+            icon = "🔵" if idx == cur_idx else "✅"
+            st.button(
+                f"{icon} {short_lbl}",
+                key=f"multi_top_step_{idx}_{ver}",
+                type="primary" if idx == cur_idx else "secondary",
+                width="stretch",
+                help=f"Chuyển tới {full_lbl} của phân hệ Nhà phố Khung thép.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, idx),
+            )
+
+    if cur_idx == 0:
+        render_steel_townhouse_step1_geometry(info, ver)
+        _, n2 = st.columns([3.0, 1.3], gap="small")
+        with n2:
+            st.button(
+                "▶ Tiếp tục: Bước 2 — Tải & Gió",
+                type="primary",
+                width="stretch",
+                key=f"multi_next_to_step2_{ver}",
+                help="Chuyển sang Bước 2 để tính tải trọng sàn Deck, tường và gió tầng 2 phương X–Y.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 1),
+            )
+    elif cur_idx == 1:
+        render_steel_townhouse_step2_loads(info, ver)
+        b1, _, b3 = st.columns([1.3, 1.7, 1.4], gap="small")
+        with b1:
+            st.button(
+                "◀ Quay lại: Bước 1 — Hình học",
+                width="stretch",
+                key=f"multi_back_to_step1_{ver}",
+                help="Quay lại Bước 1 để chỉnh quy mô tầng, thép hình hoặc cấu tạo sàn Deck.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 0),
+            )
+        with b3:
+            st.button(
+                "▶ Tiếp tục: Bước 3 — FEM 2 phương",
+                type="primary",
+                width="stretch",
+                key=f"multi_next_to_step3_{ver}",
+                help="Chuyển sang Bước 3 để chạy giải FEM 2 phương X–Y và kiểm tra chuyển vị/lệch tầng.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 2),
+            )
+    elif cur_idx == 2:
+        render_steel_townhouse_step3_fem(info, ver)
+        b1, _, b3 = st.columns([1.3, 1.7, 1.4], gap="small")
+        with b1:
+            st.button(
+                "◀ Quay lại: Bước 2 — Tải & Gió",
+                width="stretch",
+                key=f"multi_back_to_step2_{ver}",
+                help="Quay lại Bước 2 để điều chỉnh tải trọng sàn Deck hoặc thông số gió.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 1),
+            )
+        with b3:
+            st.button(
+                "▶ Tiếp tục: Bước 4 — TK Deck & Cột",
+                type="primary",
+                width="stretch",
+                key=f"multi_next_to_step4_{ver}",
+                help="Chuyển sang Bước 4 để kiểm tra sàn Deck 2 giai đoạn, dầm liên hợp Stud và cột thép 2 phương.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 3),
+            )
+    elif cur_idx == 3:
+        render_steel_townhouse_step4_design(info, ver)
+        b1, _, b3 = st.columns([1.3, 1.7, 1.4], gap="small")
+        with b1:
+            st.button(
+                "◀ Quay lại: Bước 3 — FEM 2 phương",
+                width="stretch",
+                key=f"multi_back_to_step3_{ver}",
+                help="Quay lại Bước 3 để xem lại biểu đồ nội lực và độ lệch tầng.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 2),
+            )
+        with b3:
+            st.button(
+                "▶ Tiếp tục: Bước 5 — Liên kết & BOQ",
+                type="primary",
+                width="stretch",
+                key=f"multi_next_to_step5_{ver}",
+                help="Chuyển sang Bước 5 để tính liên kết Chân cột, Nút khung Dầm–Cột, Nối cột tầng và BOQ Thép/Deck.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 4),
+            )
+    elif cur_idx == 4:
+        render_steel_townhouse_step5_connections_boq(info, ver)
+        b1, _, b3 = st.columns([1.3, 1.7, 1.4], gap="small")
+        with b1:
+            st.button(
+                "◀ Quay lại: Bước 4 — TK Deck & Cột",
+                width="stretch",
+                key=f"multi_back_to_step4_{ver}",
+                help="Quay lại Bước 4 để rà soát kết quả thiết kế sàn Deck, dầm liên hợp và cột 2 phương.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 3),
+            )
+        with b3:
+            st.button(
+                "▶ Tiếp tục: Bước 6 — Xuất Hồ sơ",
+                type="primary",
+                width="stretch",
+                key=f"multi_next_to_step6_{ver}",
+                help="Chuyển sang Bước 6 để xuất trọn bộ Word 12pt, Excel BOQ và AutoCAD .dxf cho Nhà phố Khung thép.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 5),
+            )
+    else:
+        render_steel_townhouse_step6_export(info, ver)
+        b1, _, b3 = st.columns([1.3, 1.7, 1.4], gap="small")
+        with b1:
+            st.button(
+                "◀ Quay lại: Bước 5 — Liên kết & BOQ",
+                width="stretch",
+                key=f"multi_back_to_step5_{ver}",
+                help="Quay lại Bước 5 để điều chỉnh cấp bền bu-lông hoặc xem bảng BOQ Thép/Deck.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 4),
+            )
+        with b3:
+            st.button(
+                "🔄 Về Bước 1 — Hình học & Deck",
+                width="stretch",
+                key=f"multi_back_to_step1_from6_{ver}",
+                help="Quay về Bước 1 để lập phương án khung thép nhà phố khác.",
+                on_click=_set_steel_submode,
+                args=(ver, STEEL_SUBMODE_MULTI, 0),
+            )
 
 
 def render() -> None:
@@ -333,6 +460,6 @@ def render() -> None:
     if submode == STEEL_SUBMODE_ZAMIL:
         _render_zamil_workspace(info, ver)
     elif submode == STEEL_SUBMODE_MULTI:
-        _render_townhouse_steel_placeholder(info, ver)
+        _render_townhouse_steel_workspace(info, ver)
     else:
         _render_steel_portal(info, ver)

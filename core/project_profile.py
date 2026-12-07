@@ -26,6 +26,15 @@ STEEL_WORKFLOW_MODULES: List[str] = [
     "6. Thống kê Thép hình & Xuất Hồ sơ",
 ]
 
+STEEL_MULTI_WORKFLOW_MODULES: List[str] = [
+    "1. Hình học, Thép hình & Sàn Deck",
+    "2. Tải trọng Tầng & Gió (TCVN 2737:2023)",
+    "3. Phân tích Khung 2 phương & Lệch tầng",
+    "4. Thiết kế Sàn Deck, Dầm & Cột Thép",
+    "5. Liên kết Nút khung, Chân cột & BOQ",
+    "6. Xuất Hồ sơ Kỹ thuật Nhà phố Thép",
+]
+
 
 def hydrate_shared_profile_from_legacy(info: ProjectInfo) -> None:
     """Chuẩn hóa an toàn các trường Hồ sơ Dự án Chung khi nạp tệp .boq / .json phiên bản cũ."""

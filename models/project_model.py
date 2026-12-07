@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from models.steel_townhouse_model import SteelTownhouseConfig
 from models.steel_zamil_model import SteelZamilConfig
 from datetime import datetime
 from typing import Any, Dict, List, Tuple
@@ -169,6 +170,7 @@ class ProjectInfo:
     seismic: SeismicConfig = field(default_factory=SeismicConfig)
 
     steel_zamil: SteelZamilConfig = field(default_factory=SteelZamilConfig)
+    steel_townhouse: SteelTownhouseConfig = field(default_factory=SteelTownhouseConfig)
 
     stories: List[StoryConfig] = field(
         default_factory=lambda: [

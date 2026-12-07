@@ -54,6 +54,7 @@ def _compute_sigs_light(info: ProjectInfo, layers: List[Any] | None) -> Tuple[st
         "prelim_area_m2",
         "created_at",
         "steel_zamil",
+        "steel_townhouse",
     ):
         struct_dict.pop(meta_k, None)
     raw_struct = json.dumps(
