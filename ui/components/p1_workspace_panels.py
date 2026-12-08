@@ -25,9 +25,6 @@ from ui.components.p1_guides_materials import _render_k_factor_guide_body
 from ui.components.p1_prelim_helpers import _invalidate_prelim_cache
 
 
-@_fragment
-
-
 def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
     """Thanh công cụ chọn tầng / đợt cột, sao chép tầng & hệ số lệch tâm k cho Bước 1."""
     _bm_lbl_p1 = ctx["_bm_lbl_p1"]

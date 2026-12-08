@@ -111,8 +111,35 @@ def calc_ground_slab_stats(info: ProjectInfo) -> Dict[str, float]:
     }
 
 
+def apply_ground_slab_to_all_stories(info: ProjectInfo, draft: Dict[str, Any] | None = None) -> int:
+    """Đồng bộ bố trí ô sàn & bề dày từ Sàn Tầng 1 lên toàn bộ Tầng 2 → Tầng Mái và xác nhận vẽ."""
+    cfg = get_or_sync_ground_slab(info)
+    if not isinstance(getattr(info, "slab_draw_confirmed", None), dict):
+        info.slab_draw_confirmed = {}
+    info.slab_draw_confirmed["-1"] = True
+    def_h = int(cfg.get("default_h_mm", 100) or 100)
+    info.preliminary.slab_h_mm = def_h
+    for si, st_obj in enumerate(info.stories):
+        for kb, md in cfg["bay_modes"].items():
+            if md == "Trống":
+                st_obj.bay_modes[kb] = "Trống"
+            else:
+                st_obj.bay_modes[kb] = "Sân thượng" if st_obj.is_roof else "Sàn chính"
+        for kb, hv in cfg["bay_thickness_mm"].items():
+            st_obj.bay_thickness_mm[kb] = int(hv or def_h)
+        info.slab_draw_confirmed[str(si)] = True
+    info.ensure_story_layouts()
+    if isinstance(draft, dict) and draft:
+        for uid_k, val in list(draft.items()):
+            if isinstance(val, (tuple, list)) and len(val) == 2 and int(val[0]) == 0:
+                draft[uid_k] = (0, def_h)
+    return len(info.stories)
+
+
 def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
     """Hiển thị bảng thiết lập kết cấu & chiều dày từng ô sàn cho Sàn Tầng 1."""
+    from ui.components.p1_prelim_helpers import _invalidate_prelim_cache
+
     cfg = get_or_sync_ground_slab(info)
     grid = info.grid
     rev_key = f"gslab_ed_rev_{ver}"
@@ -154,10 +181,12 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             )
         with q2:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", width="stretch", help='Thực hiện thao tác: Gán toàn bộ Sàn Tầng 1.'):
+            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", width="stretch", help="Gán đồng loạt bề dày h (mm) vừa chọn cho toàn bộ các ô sàn của Sàn Tầng 1."):
                 cfg["default_h_mm"] = q_h
                 for kb in list(cfg["bay_thickness_mm"].keys()):
                     cfg["bay_thickness_mm"][kb] = q_h
+                info.slab_draw_confirmed["-1"] = True
+                _invalidate_prelim_cache()
                 st.session_state[rev_key] = g_rev + 1
                 st.rerun()
 
@@ -195,18 +224,54 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
         height=min(340, 44 + 35 * max(1, len(rows))),
         column_config={
             "Ô sàn": st.column_config.TextColumn("Ký hiệu", disabled=True, width="small"),
-            "Lưới trục": st.column_config.TextColumn("Lưới trục", disabled=True, width="medium"),
+            "Lưới trục": st.column_config.TextColumn("Trục", disabled=True, width="small"),
             "Kích thước (m)": st.column_config.TextColumn("L1×L2 (m)", disabled=True, width="small"),
-            "Trạng thái": st.column_config.SelectboxColumn("Trạng thái", options=GROUND_BAY_MODE_OPTIONS, width="medium"),
-            "Dày h (mm)": st.column_config.NumberColumn("Dày h (mm)", min_value=60, max_value=300, step=10, width="small"),
+            "Trạng thái": st.column_config.SelectboxColumn("Trạng thái", options=GROUND_BAY_MODE_OPTIONS, width="small"),
+            "Dày h (mm)": st.column_config.NumberColumn("h (mm)", min_value=60, max_value=300, step=10, width="small"),
         },
     )
 
+    changed_g = False
     for idx, row in edited_df.iterrows():
         if idx < len(bay_keys):
             kb = bay_keys[idx]
-            cfg["bay_modes"][kb] = str(row["Trạng thái"] or "Sàn chính")
-            cfg["bay_thickness_mm"][kb] = int(row["Dày h (mm)"] or 100)
+            new_md = str(row["Trạng thái"] or "Sàn chính")
+            new_h = int(row["Dày h (mm)"] or 100)
+            if cfg["bay_modes"].get(kb) != new_md or int(cfg["bay_thickness_mm"].get(kb, 100)) != new_h:
+                changed_g = True
+            cfg["bay_modes"][kb] = new_md
+            cfg["bay_thickness_mm"][kb] = new_h
+
+    if changed_g:
+        info.slab_draw_confirmed["-1"] = True
+        _invalidate_prelim_cache()
+
+    gb1, gb2 = st.columns([1.25, 1.35], gap="small")
+    with gb1:
+        if st.button(
+            "✅ Xác nhận vẽ Sàn Tầng 1",
+            type="primary",
+            width="stretch",
+            key=f"btn_confirm_gslab_only_{ver}",
+            help="Xác nhận bố trí & bề dày Sàn Tầng 1 (cốt ±0.000) và cập nhật bản vẽ 2D.",
+        ):
+            info.slab_draw_confirmed["-1"] = True
+            _invalidate_prelim_cache()
+            st.session_state.tab4_flash = "Đã xác nhận vẽ Sàn Tầng 1 (Cốt ±0.000). Chọn Sàn Tầng 2 → Mái ở thanh trên hoặc nhấn nút bên cạnh để áp đồng loạt mọi tầng."
+            st.rerun()
+    with gb2:
+        if st.button(
+            "📋 Áp bố trí & h cho mọi tầng (T1→Mái)",
+            width="stretch",
+            key=f"btn_confirm_gslab_all_{ver}",
+            help="Sao chép bố trí ô sàn và bề dày từ Sàn Tầng 1 lên tất cả Tầng 2 → Tầng Mái và xác nhận vẽ toàn bộ tầng để sang Tab Sơ bộ.",
+        ):
+            n_st_ap = apply_ground_slab_to_all_stories(info, st.session_state.get("prelim_draft_selections"))
+            _invalidate_prelim_cache()
+            st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
+            st.session_state.prelim_reset_rev = int(st.session_state.get("prelim_reset_rev", 0)) + 1
+            st.session_state.tab4_flash = f"Đã xác nhận vẽ Sàn Tầng 1 và áp bố trí + bề dày cho đủ {n_st_ap}/{n_st_ap} tầng trên (Tầng 2 → Tầng Mái)."
+            st.rerun()
 
 
 

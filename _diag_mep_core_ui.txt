@@ -1,0 +1,1594 @@
+
+================ ui/pages/p_mep_design.py (647 lines) ================
+   1: """Trang phân hệ Nhánh 3 — Thiết kế MEP (Điện & Cấp thoát nước) quy trình 6 bước chuẩn QCVN/TCVN."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: import pandas as pd
+   6: import streamlit as st
+   7: 
+   8: from core.mep import (
+   9:     MEPProjectInput,
+  10:     build_mep_input_from_project,
+  11:     build_mep_input_standalone,
+  12:     run_full_mep_design,
+  13:     summarize_mep_kpi,
+  14: )
+  15: from core.mep.mep_plumbing_models import MEPFullDesignResult
+  16: from core.project_profile import MEP_WORKFLOW_MODULES
+  17: from models.project_model import ProjectInfo
+  18: from ui.components.mep_3d_viewer import plot_mep_3d_overlay
+  19: from ui.components.mep_diagrams_elec import (
+  20:     plot_electrical_riser_and_grounding,
+  21:     plot_electrical_sld,
+  22:     plot_lighting_floor_plan,
+  23:     plot_power_sockets_floor_plan,
+  24: )
+  25: from ui.components.mep_diagrams_plumb import (
+  26:     plot_drainage_floor_plan,
+  27:     plot_plumbing_riser_diagram,
+  28:     plot_septic_tank_detail,
+  29:     plot_water_supply_floor_plan,
+  30: )
+  31: from ui.components.sidebar import request_scroll_to_top
+  32: from ui.ui_helpers import render_zone_header
+  33: 
+  34: _MEP_SHORT_STEPS = [
+  35:     "1. Công năng",
+  36:     "2. Hệ thống Điện",
+  37:     "3. Cấp nước",
+  38:     "4. Thoát nước",
+  39:     "5. Sơ đồ 2D/3D",
+  40:     "6. BOQ & Hồ sơ",
+  41: ]
+  42: 
+  43: 
+  44: def _get_or_init_mep_input(info: ProjectInfo, ver: int) -> MEPProjectInput:
+  45:     key = f"_mep_input_{ver}"
+  46:     cur = st.session_state.get(key)
+  47:     if isinstance(cur, MEPProjectInput):
+  48:         return cur
+  49:     mep_in = build_mep_input_from_project(info)
+  50:     st.session_state[key] = mep_in
+  51:     return mep_in
+  52: 
+  53: 
+  54: def _get_or_run_mep_result(mep_in: MEPProjectInput, ver: int) -> MEPFullDesignResult:
+  55:     res_key = f"_mep_result_{ver}"
+  56:     sig_key = f"_mep_result_sig_{ver}"
+  57:     cur_sig = repr(mep_in.to_dict())
+  58:     cached = st.session_state.get(res_key)
+  59:     if isinstance(cached, MEPFullDesignResult) and st.session_state.get(sig_key) == cur_sig:
+  60:         return cached
+  61:     full_res = run_full_mep_design(mep_in)
+  62:     st.session_state[res_key] = full_res
+  63:     st.session_state[sig_key] = cur_sig
+  64:     return full_res
+  65: 
+  66: 
+  67: def _set_mep_step(ver: int, idx: int) -> None:
+  68:     if 0 <= idx < len(MEP_WORKFLOW_MODULES):
+  69:         st.session_state[f"mep_active_mod_{ver}"] = MEP_WORKFLOW_MODULES[idx]
+  70:         request_scroll_to_top()
+  71: 
+  72: 
+  73: def _render_step1_setup(info: ProjectInfo, mep_in: MEPProjectInput, ver: int) -> MEPProjectInput:
+  74:     render_zone_header(
+  75:         "Bước 1 — Mặt bằng Công năng, Quy mô & Hộp kỹ thuật MEP",
+  76:         "input",
+  77:         "Kế thừa 1 chạm từ Dự án Kết cấu hiện tại (lưới trục, cầu thang, hầm, thang máy) hoặc khai báo độc lập.",
+  78:     )
+  79:     src_c1, src_c2 = st.columns([1.2, 1.8], gap="medium")
+  80:     with src_c1:
+  81:         if st.button(
+  82:             "🔄 Kế thừa 1 chạm từ Dự án Kết cấu hiện tại",
+  83:             type="primary",
+  84:             width="stretch",
+  85:             key=f"mep_inherit_struct_{ver}",
+  86:             help="Đọc lưới trục X–Y, chiều cao tầng, ô cầu thang, tầng hầm và thang máy từ Hồ sơ Kết cấu hiện tại (không làm ảnh hưởng chữ ký FEM).",
+  87:         ):
+  88:             new_in = build_mep_input_from_project(info)
+  89:             st.session_state[f"_mep_input_{ver}"] = new_in
+  90:             st.session_state.pop(f"_mep_result_sig_{ver}", None)
+  91:             st.rerun()
+  92:     with src_c2:
+  93:         st.info(
+  94:             f"Nguồn dữ liệu hiện tại: **{'Kế thừa từ Kết cấu' if mep_in.source_mode == 'from_structure' else 'Nhập độc lập MEP'}** • "
+  95:             f"{mep_in.width_m:.1f}×{mep_in.length_m:.1f}m • {mep_in.num_stories} tầng nổi ({mep_in.total_floor_area_m2:,.1f} m²)"
+  96:         )
+  97: 
+  98:     with st.container(border=True):
+  99:         c1, c2, c3, c4 = st.columns(4, gap="medium")
+ 100:         with c1:
+ 101:             w_m = float(
+ 102:                 st.number_input(
+ 103:                     "Bề rộng mặt tiền B (m)",
+ 104:                     min_value=3.0,
+ 105:                     max_value=20.0,
+ 106:                     value=float(mep_in.width_m),
+ 107:                     step=0.5,
+ 108:                     key=f"mep_w_{ver}",
+ 109:                     help="Chiều rộng mặt tiền lô đất xây dựng (m).",
+ 110:                 )
+ 111:             )
+ 112:         with c2:
+ 113:             l_m = float(
+ 114:                 st.number_input(
+ 115:                     "Chiều sâu nhà L (m)",
+ 116:                     min_value=6.0,
+ 117:                     max_value=40.0,
+ 118:                     value=float(mep_in.length_m),
+ 119:                     step=0.5,
+ 120:                     key=f"mep_l_{ver}",
+ 121:                     help="Chiều dài sâu của mặt bằng xây dựng (m).",
+ 122:                 )
+ 123:             )
+ 124:         with c3:
+ 125:             n_st = int(
+ 126:                 st.number_input(
+ 127:                     "Số tầng nổi (1–7)",
+ 128:                     min_value=1,
+ 129:                     max_value=7,
+ 130:                     value=int(mep_in.num_stories),
+ 131:                     step=1,
+ 132:                     key=f"mep_nst_{ver}",
+ 133:                     help="Số tầng nổi của nhà phố / biệt thự.",
+ 134:                 )
+ 135:             )
+ 136:         with c4:
+ 137:             occ = int(
+ 138:                 st.number_input(
+ 139:                     "Số người sử dụng",
+ 140:                     min_value=2,
+ 141:                     max_value=25,
+ 142:                     value=int(mep_in.occupants),
+ 143:                     step=1,
+ 144:                     key=f"mep_occ_{ver}",
+ 145:                     help="Căn cứ tính nhu cầu dùng nước ngày (200 L/người·ngày), bồn mái, NLMT và bể tự hoại 3 ngăn.",
+ 146:                 )
+ 147:             )
+ 148: 
+ 149:         r2c1, r2c2, r2c3, r2c4 = st.columns(4, gap="medium")
+ 150:         with r2c1:
+ 151:             v_opts = ["auto", "1P", "3P"]
+ 152:             v_lbl = {"auto": "Tự động (1P ≤12kW / 3P)", "1P": "Cố định 1 pha 220V", "3P": "Cố định 3 pha 380V"}
+ 153:             v_mode = st.selectbox(
+ 154:                 "Chế độ nguồn điện",
+ 155:                 v_opts,
+ 156:                 index=v_opts.index(mep_in.voltage_mode) if mep_in.voltage_mode in v_opts else 0,
+ 157:                 format_func=lambda k: v_lbl[k],
+ 158:                 key=f"mep_vmode_{ver}",
+ 159:                 help="Tự động chuyển sang 3 pha 380V và cân pha L1-L2-L3 khi phụ tải tính toán > 12 kW hoặc có thang máy.",
+ 160:             )
+ 161:         with r2c2:
+ 162:             rho_soil = float(
+ 163:                 st.number_input(
+ 164:                     "Điện trở suất đất ρ (Ω·m)",
+ 165:                     min_value=20.0,
+ 166:                     max_value=500.0,
+ 167:                     value=float(mep_in.soil_resistivity_ohm_m),
+ 168:                     step=10.0,
+ 169:                     key=f"mep_rho_{ver}",
+ 170:                     help="Đất sét ẩm ~40–80 Ω·m; đất pha cát ~100–150 Ω·m; đất cát sỏi khô ~200–350 Ω·m (tự kích hoạt GEM nếu cao).",
+ 171:                 )
+ 172:             )
+ 173:         with r2c3:
+ 174:             has_bm = st.checkbox(
+ 175:                 "Có Tầng hầm / Bán hầm",
+ 176:                 value=bool(mep_in.has_basement),
+ 177:                 key=f"mep_bm_{ver}",
+ 178:                 help="Bổ sung chiếu sáng/ổ cắm hầm chống ẩm IP65, tủ DB-Hầm và điều chỉnh cao độ cột áp bơm.",
+ 179:             )
+ 180:             has_ev = st.checkbox(
+ 181:                 "Có Thang máy gia đình",
+ 182:                 value=bool(mep_in.has_elevator),
+ 183:                 key=f"mep_ev_{ver}",
+ 184:                 help="Tự bổ sung lộ cấp nguồn riêng 5.5 kW tại MSB và chuyển nguồn 3 pha 380V.",
+ 185:             )
+ 186:         with r2c4:
+ 187:             has_solar = st.checkbox(
+ 188:                 "Dùng Máy nước nóng NLMT",
+ 189:                 value=bool(mep_in.has_solar_water_heater),
+ 190:                 key=f"mep_solar_{ver}",
+ 191:                 help="Thiết kế đồng bộ đường ống nước nóng PPR PN20 trục đứng từ máy năng lượng mặt trời mái.",
+ 192:             )
+ 193:             has_boost = st.checkbox(
+ 194:                 "Lắp Bơm tăng áp mái",
+ 195:                 value=bool(mep_in.has_booster_pump),
+ 196:                 key=f"mep_boost_{ver}",
+ 197:                 help="Đảm bảo áp lực tự do tầng áp mái ≥ 7.0 m cột nước cho vòi sen và máy giặt.",
+ 198:             )
+ 199: 
+ 200:         if st.button(
+ 201:             "✅ Áp dụng & Tính đồng bộ toàn bộ hệ thống MEP",
+ 202:             type="primary",
+ 203:             key=f"mep_apply_cfg_{ver}",
+ 204:             help="Cập nhật cấu hình mặt bằng phòng, hộp kỹ thuật và chạy lại toàn bộ 14 cổng kiểm tra Điện – Cấp thoát nước – BOQ.",
+ 205:         ):
+ 206:             updated = build_mep_input_standalone(
+ 207:                 project_name=str(info.project_name or mep_in.project_name),
+ 208:                 width_m=w_m,
+ 209:                 length_m=l_m,
+ 210:                 num_stories=n_st,
+ 211:                 has_basement=has_bm,
+ 212:                 has_elevator=has_ev,
+ 213:                 occupants=occ,
+ 214:                 voltage_mode=v_mode,
+ 215:                 soil_resistivity_ohm_m=rho_soil,
+ 216:                 has_solar_water_heater=has_solar,
+ 217:             )
+ 218:             updated.has_booster_pump = has_boost
+ 219:             st.session_state[f"_mep_input_{ver}"] = updated
+ 220:             st.session_state.pop(f"_mep_result_sig_{ver}", None)
+ 221:             st.rerun()
+ 222: 
+ 223:     room_df = pd.DataFrame(
+ 224:         [
+ 225:             {
+ 226:                 "Tầng": r.story_name,
+ 227:                 "Mã phòng": r.room_id,
+ 228:                 "Công năng": r.label,
+ 229:                 "Diện tích (m²)": r.area_m2,
+ 230:                 "Khu ẩm ướt (RCBO)": "Có" if r.is_wet_zone else "Không",
+ 231:                 "Điều hòa (BTU)": f"{r.ac_btu:,}" if r.has_ac else "—",
+ 232:                 "Thiết bị đặc biệt": ", ".join(
+ 233:                     t
+ 234:                     for t, flag in (
+ 235:                         ("Bếp từ", r.has_induction_cooker),
+ 236:                         ("Nóng lạnh", r.has_water_heater),
+ 237:                         ("Máy giặt", r.has_washing_machine),
+ 238:                     )
+ 239:                     if flag
+ 240:                 )
+ 241:                 or "—",
+ 242:             }
+ 243:             for r in mep_in.rooms
+ 244:         ]
+ 245:     )
+ 246:     st.dataframe(room_df, width="stretch", hide_index=True)
+ 247:     return mep_in
+ 248: 
+ 249: 
+ 250: def _render_step2_electrical(full_res: MEPFullDesignResult) -> None:
+ 251:     elec = full_res.electrical
+ 252:     render_zone_header(
+ 253:         "Bước 2 — Tính toán Hệ thống Điện (QCVN 12:2014 / TCVN 9206 / 9207 / 7114 / 9385)",
+ 254:         "auto",
+ 255:         "Chiếu sáng Lumen Method, phân lộ RCBO 30mA, chọn cáp & ống PVC, cân pha L1–L2–L3 và Tiếp địa.",
+ 256:     )
+ 257:     k1, k2, k3, k4, k5 = st.columns(5, gap="small")
+ 258:     k1.metric("Nguồn & MSB", f"{elec.phase_mode} • {elec.msb_panel.main_in_a}A")
+ 259:     k2.metric("Công suất tính toán", f"{elec.total_p_calc_kw:.2f} kW")
+ 260:     k3.metric("Lệch pha L1–L3", f"{elec.phase_imbalance_pct:.1f}%")
+ 261:     k4.metric("Max sụt áp ΔU", f"{max(elec.max_total_vdrop_lighting_pct, elec.max_total_vdrop_power_pct):.2f}%")
+ 262:     k5.metric("Điện trở nối đất", f"{elec.grounding.r_ground_ohm:.2f} Ω")
+ 263: 
+ 264:     t1, t2, t3 = st.tabs(["💡 Bảng Chiếu sáng (TCVN 7114)", "⚡ Bảng Lộ dây & Tủ điện (MSB/DB)", "🛡️ Tiếp địa & Chống sét SPD"])
+ 265:     with t1:
+ 266:         df_l = pd.DataFrame(
+ 267:             [
+ 268:                 {
+ 269:                     "Tầng": r.story_name,
+ 270:                     "Phòng": r.label,
+ 271:                     "S (m²)": r.area_m2,
+ 272:                     "E_tc (lx)": r.target_lux,
+ 273:                     "E_tt (lx)": r.achieved_lux,
+ 274:                     "Loại đèn": r.luminaire_name,
+ 275:                     "Lưới": f"{r.n_cols}×{r.n_rows}",
+ 276:                     "Số bộ": r.num_fixtures,
+ 277:                     "P (W)": r.total_power_w,
+ 278:                     "Đạt": "✅" if r.compliant else "❌",
+ 279:                 }
+ 280:                 for r in elec.lighting_results
+ 281:             ]
+ 282:         )
+ 283:         st.dataframe(df_l, width="stretch", hide_index=True)
+ 284: 
+ 285:     with t2:
+ 286:         all_c = [c for p in elec.db_panels for c in p.circuits] + elec.msb_panel.circuits
+ 287:         df_c = pd.DataFrame(
+ 288:             [
+ 289:                 {
+ 290:                     "Tủ": c.panel_id,
+ 291:                     "Mã lộ": c.circuit_id,
+ 292:                     "Mô tả phụ tải": c.description,
+ 293:                     "Pha": c.phase,
+ 294:                     "P_tt (kW)": c.p_calc_kw,
+ 295:                     "Ib (A)": c.ib_a,
+ 296:                     "CB / RCBO": f"{c.breaker_type} {c.poles} {c.in_a}A" + (f" ({c.rcd_ma}mA)" if c.rcd_ma else ""),
+ 297:                     "Cáp đồng": c.cable_spec,
+ 298:                     "Ống PVC": f"D{c.conduit_mm}",
+ 299:                     "ΔU tổng (%)": c.total_delta_u_pct,
+ 300:                     "Trạng thái": "✅ ĐẠT" if c.overall_ok else "❌ LỖI",
+ 301:                 }
+ 302:                 for c in all_c
+ 303:             ]
+ 304:         )
+ 305:         st.dataframe(df_c, width="stretch", hide_index=True)
+ 306: 
+ 307:     with t3:
+ 308:         gr = elec.grounding
+ 309:         st.success(
+ 310:             f"**Kết quả Tiếp địa:** {gr.num_rods} cọc đồng D{int(gr.rod_diam_mm)} dài {gr.rod_length_m:.1f}m "
+ 311:             f"(cách nhau {gr.rod_spacing_m:.1f}m, {'có hóa chất GEM' if gr.use_gem_backfill else 'đất tự nhiên'}) → "
+ 312:             f"**R_nd = {gr.r_ground_ohm:.2f} Ω ≤ {gr.r_limit_ohm:.1f} Ω** • Dây PE chính: **Cu/PVC {gr.earth_cable_mm2:g} mm²** • {elec.msb_panel.spd_spec}"
+ 313:         )
+ 314:         for n in gr.notes:
+ 315:             st.markdown(f"- {n}")
+ 316: 
+ 317: 
+ 318: def _render_step3_water(full_res: MEPFullDesignResult) -> None:
+ 319:     ws = full_res.water_supply
+ 320:     render_zone_header(
+ 321:         "Bước 3 — Tính toán Hệ thống Cấp nước Lạnh, Nóng NLMT, Bể & Bơm (TCVN 4513:1988)",
+ 322:         "auto",
+ 323:         "Đương lượng thiết bị N, thủy lực ống PPR Hazen-Williams, định cỡ bể/bồn/NLMT và kiểm tra cột áp tầng áp mái.",
+ 324:     )
+ 325:     k1, k2, k3, k4, k5 = st.columns(5, gap="small")
+ 326:     k1.metric("Nhu cầu ngày Q_ngđ", f"{ws.daily_demand_m3:.2f} m³/ng")
+ 327:     k2.metric("Bể nước ngầm", f"{ws.underground_tank.volume_m3:.1f} m³")
+ 328:     k3.metric("Bồn mái Inox", f"{ws.roof_tank.volume_l:,} L")
+ 329:     k4.metric("Máy NLMT", f"{ws.solar_heater.volume_l} L" if ws.solar_heater.volume_l else "Không dùng")
+ 330:     k5.metric("Áp lực tầng trên", f"{ws.top_floor_free_head_m:.1f} m")
+ 331: 
+ 332:     df_w = pd.DataFrame(
+ 333:         [
+ 334:             {
+ 335:                 "Mã tuyến": p.segment_id,
+ 336:                 "Hệ": "Nước nóng" if p.system == "hot" else ("Bơm đẩy" if p.system == "pump_rising" else "Nước lạnh"),
+ 337:                 "Mô tả tuyến ống": p.label,
+ 338:                 "Đương lượng N": p.fixture_units_n,
+ 339:                 "Q (L/s)": p.flow_l_s,
+ 340:                 "Ống PPR": f"DN{p.dn_mm} ({p.ppr_pn})",
+ 341:                 "v (m/s)": p.velocity_m_s,
+ 342:                 "Dài (m)": p.length_m,
+ 343:                 "Tổn thất h (m)": p.head_loss_m,
+ 344:                 "Đạt": "✅" if p.velocity_ok else "❌",
+ 345:             }
+ 346:             for p in ws.pipes
+ 347:         ]
+ 348:     )
+ 349:     st.dataframe(df_w, width="stretch", hide_index=True)
+ 350: 
+ 351:     c_p1, c_p2 = st.columns(2, gap="medium")
+ 352:     with c_p1:
+ 353:         st.info(f"**Bơm đẩy lên mái:** {ws.transfer_pump.model_spec}\n\n{ws.transfer_pump.note}")
+ 354:     with c_p2:
+ 355:         if ws.pressure_ok:
+ 356:             st.success(f"**Bơm tăng áp:** {ws.booster_pump.model_spec}\n\n{ws.booster_pump.note}")
+ 357:         else:
+ 358:             st.error(f"**Cảnh báo áp lực yếu:** {ws.booster_pump.model_spec} — {ws.booster_pump.note}")
+ 359: 
+ 360: 
+ 361: def _render_step4_drainage(full_res: MEPFullDesignResult) -> None:
+ 362:     dr = full_res.drainage
+ 363:     sp = dr.septic_tank
+ 364:     render_zone_header(
+ 365:         "Bước 4 — Tính toán Thoát nước Đen, Xám, Nước mưa, Thông hơi & Bể tự hoại 3 ngăn (TCVN 4474:1987)",
+ 366:         "auto",
+ 367:         "Giải Manning dòng chảy không đầy (h/D ≤ 0.60, v ≥ 0.70 m/s) và kiểm tra va chạm vị trí bể với đài móng Kết cấu.",
+ 368:     )
+ 369:     k1, k2, k3, k4 = st.columns(4, gap="small")
+ 370:     k1.metric("Thoát phân / xám", f"{dr.total_black_flow_l_s:.2f} / {dr.total_grey_flow_l_s:.2f} L/s")
+ 371:     k2.metric("Nước mưa mái", f"{dr.storm_flow_l_s:.2f} L/s ({dr.num_storm_risers}×D{dr.storm_riser_dn_mm})")
+ 372:     k3.metric("Thông hơi / Bẫy mỡ", f"D{dr.vent_riser_dn_mm} / {dr.grease_trap_l} L")
+ 373:     k4.metric("Bể tự hoại 3 ngăn", f"{sp.volume_useful_m3:.2f} m³ ({sp.length_m}×{sp.width_m}m)")
+ 374: 
+ 375:     df_d = pd.DataFrame(
+ 376:         [
+ 377:             {
+ 378:                 "Mã tuyến": p.pipe_id,
+ 379:                 "Hệ": {"black": "Nước đen", "grey": "Nước xám", "vent": "Thông hơi", "storm": "Nước mưa"}.get(p.system, p.system),
+ 380:                 "Phương": "Đứng" if p.orientation == "vertical" else "Ngang",
+ 381:                 "Mô tả": p.label,
+ 382:                 "Q (L/s)": p.flow_l_s,
+ 383:                 "uPVC": f"D{p.dn_mm}",
+ 384:                 "Độ dốc (%)": f"{p.slope_pct:.1f}%" if p.orientation == "horizontal" else "Đứng",
+ 385:                 "Độ đầy h/D": p.fill_ratio_hd,
+ 386:                 "v (m/s)": p.velocity_m_s,
+ 387:                 "Trạng thái": "✅ ĐẠT" if p.overall_ok else "❌ LỖI",
+ 388:             }
+ 389:             for p in dr.pipes
+ 390:         ]
+ 391:     )
+ 392:     st.dataframe(df_d, width="stretch", hide_index=True)
+ 393: 
+ 394:     if sp.clash_detected:
+ 395:         st.warning(f"⚠️ **Cảnh báo giao cắt móng/lưới trục:** {sp.foundation_clash_warning}")
+ 396:     else:
+ 397:         st.success(f"✅ **Bể tự hoại 3 ngăn (50%–25%–25% = {sp.chamber_lengths_m} m):** {sp.foundation_clash_warning}")
+ 398: 
+ 399: 
+ 400: def _render_step5_diagrams(full_res: MEPFullDesignResult, ver: int) -> None:
+ 401:     mep_in = full_res.mep_input
+ 402:     render_zone_header(
+ 403:         "Bước 5 — Trọn bộ 8 Sơ đồ Nguyên lý, Bản vẽ Mặt bằng 2D & Mô hình 3D MEP",
+ 404:         "auto",
+ 405:         "Đầy đủ SLD đơn tuyến, Mặt bằng Chiếu sáng/Ổ cắm/Cấp/Thoát từng tầng, Trục đứng, Bể tự hoại 3 ngăn & 3D chồng khung Kết cấu.",
+ 406:     )
+ 407:     story_opts = sorted({r.story_index for r in mep_in.rooms})
+ 408:     story_lbls = {
+ 409:         s: next((r.story_name for r in mep_in.rooms if r.story_index == s), f"Tầng {s + 1}")
+ 410:         for s in story_opts
+ 411:     }
+ 412:     sel_story = st.selectbox(
+ 413:         "Chọn tầng xem bản vẽ mặt bằng MEP:",
+ 414:         story_opts,
+ 415:         index=0,
+ 416:         format_func=lambda s: story_lbls[s],
+ 417:         key=f"mep_diag_story_{ver}",
+ 418:         help="Chuyển tầng hiển thị cho các bản vẽ mặt bằng Chiếu sáng, Ổ cắm, Cấp nước và Thoát nước.",
+ 419:     )
+ 420: 
+ 421:     tab_sld, tab_el_plan, tab_el_riser, tab_w_plan, tab_p_riser, tab_3d = st.tabs(
+ 422:         [
+ 423:             "⚡ 1. Sơ đồ Đơn tuyến SLD",
+ 424:             "💡 2–3. MB Chiếu sáng & Ổ cắm",
+ 425:             "🔌 4. Trục Điện & Tiếp địa",
+ 426:             "💧 5–6. MB Cấp & Thoát nước",
+ 427:             "🏗️ 7–8. Trục Nước & Bể phốt",
+ 428:             "🧊 3D MEP + Kết cấu",
+ 429:         ]
+ 430:     )
+ 431:     with tab_sld:
+ 432:         st.plotly_chart(plot_electrical_sld(full_res.electrical), width="stretch")
+ 433:     with tab_el_plan:
+ 434:         c_l, c_p = st.columns(2, gap="medium")
+ 435:         with c_l:
+ 436:             st.plotly_chart(plot_lighting_floor_plan(mep_in, full_res.electrical, sel_story), width="stretch")
+ 437:         with c_p:
+ 438:             st.plotly_chart(plot_power_sockets_floor_plan(mep_in, full_res.electrical, sel_story), width="stretch")
+ 439:     with tab_el_riser:
+ 440:         st.plotly_chart(plot_electrical_riser_and_grounding(mep_in, full_res.electrical), width="stretch")
+ 441:     with tab_w_plan:
+ 442:         c_w, c_d = st.columns(2, gap="medium")
+ 443:         with c_w:
+ 444:             st.plotly_chart(plot_water_supply_floor_plan(mep_in, full_res.water_supply, sel_story), width="stretch")
+ 445:         with c_d:
+ 446:             st.plotly_chart(plot_drainage_floor_plan(mep_in, full_res.drainage, sel_story), width="stretch")
+ 447:     with tab_p_riser:
+ 448:         c_r, c_s = st.columns([1.15, 1.0], gap="medium")
+ 449:         with c_r:
+ 450:             st.plotly_chart(plot_plumbing_riser_diagram(mep_in, full_res.water_supply, full_res.drainage), width="stretch")
+ 451:         with c_s:
+ 452:             st.plotly_chart(plot_septic_tank_detail(full_res.drainage.septic_tank), width="stretch")
+ 453:     with tab_3d:
+ 454:         o1, o2, o3, o4 = st.columns(4)
+ 455:         sh_st = o1.checkbox("Khung Kết cấu mờ", value=True, key=f"mep_3d_st_{ver}", help="Hiển thị khung cột, dầm, sàn Kết cấu để kiểm tra giao cắt không gian.")
+ 456:         sh_el = o2.checkbox("Hệ thống Điện", value=True, key=f"mep_3d_el_{ver}", help="Hiển thị tủ MSB/DB, trục cáp điện đứng và đèn LED trần.")
+ 457:         sh_wa = o3.checkbox("Hệ thống Cấp nước", value=True, key=f"mep_3d_wa_{ver}", help="Hiển thị bể ngầm, bồn mái, NLMT và trục đứng nước lạnh/nóng.")
+ 458:         sh_dr = o4.checkbox("Hệ thống Thoát nước", value=True, key=f"mep_3d_dr_{ver}", help="Hiển thị trục thoát đen/xám/mưa và bể tự hoại 3 ngăn.")
+ 459:         st.plotly_chart(
+ 460:             plot_mep_3d_overlay(full_res, show_structure=sh_st, show_electrical=sh_el, show_water=sh_wa, show_drainage=sh_dr),
+ 461:             width="stretch",
+ 462:         )
+ 463: 
+ 464: 
+ 465: def _render_step6_boq_qa(info: ProjectInfo, full_res: MEPFullDesignResult, ver: int) -> None:
+ 466:     boq = full_res.boq
+ 467:     kpi = summarize_mep_kpi(full_res)
+ 468:     render_zone_header(
+ 469:         "Bước 6 — Cổng QA/QC 14 Tiêu chí, Bóc tách Khối lượng (MEP BOQ) & Khái toán",
+ 470:         "auto",
+ 471:         "Tổng hợp chi tiết vật tư Điện, Tiếp địa, Cấp nước, Thoát nước & Bể tự hoại theo đơn giá thị trường Việt Nam.",
+ 472:     )
+ 473:     m1, m2, m3, m4 = st.columns(4, gap="small")
+ 474:     m1.metric("Cổng QA/QC MEP", f"{full_res.pass_count}/{full_res.total_count} PASS")
+ 475:     m2.metric("Tổng dự toán MEP", f"{boq.total_mep_vnd:,.0f} đ")
+ 476:     m3.metric("Suất đầu tư MEP", f"{boq.cost_per_m2_vnd:,.0f} đ/m²")
+ 477:     m4.metric("Tổng dây điện / Ống nước", f"{boq.summary_metrics.get('total_wire_m', 0):.0f}m / {boq.summary_metrics.get('total_ppr_m', 0) + boq.summary_metrics.get('total_upvc_m', 0):.0f}m")
+ 478: 
+ 479:     with st.expander(f"🛡️ Bảng kiểm tra QA/QC MEP ({full_res.pass_count}/{full_res.total_count} PASS)", expanded=not full_res.can_release):
+ 480:         qa_df = pd.DataFrame(full_res.qa_checks)
+ 481:         st.dataframe(qa_df, width="stretch", hide_index=True)
+ 482: 
+ 483:     c_sub1, c_sub2, c_sub3, c_sub4 = st.columns(4, gap="small")
+ 484:     c_sub1.metric("1. Hệ thống Điện", f"{boq.subtotal_electrical_vnd:,.0f} đ")
+ 485:     c_sub2.metric("2. Tiếp địa & SPD", f"{boq.subtotal_grounding_vnd:,.0f} đ")
+ 486:     c_sub3.metric("3. Cấp nước & Bồn/Bơm", f"{boq.subtotal_water_supply_vnd:,.0f} đ")
+ 487:     c_sub4.metric("4. Thoát nước & Bể phốt", f"{boq.subtotal_drainage_vnd:,.0f} đ")
+ 488: 
+ 489:     boq_df = pd.DataFrame(
+ 490:         [
+ 491:             {
+ 492:                 "STT": it.stt,
+ 493:                 "Nhóm": it.group,
+ 494:                 "Hạng mục vật tư / công việc": it.item,
+ 495:                 "Quy cách kỹ thuật": it.spec,
+ 496:                 "ĐVT": it.unit,
+ 497:                 "Khối lượng": it.quantity,
+ 498:                 "Đơn giá (VNĐ)": it.unit_price_vnd,
+ 499:                 "Thành tiền (VNĐ)": it.total_vnd,
+ 500:             }
+ 501:             for it in boq.items
+ 502:         ]
+ 503:     )
+ 504:     st.dataframe(boq_df, width="stretch", hide_index=True)
+ 505:     st.markdown("---")
+ 506:     render_zone_header(
+ 507:         "Xuất trọn bộ Hồ sơ Kỹ thuật MEP (Word 12pt • PDF 12pt • Excel BOQ • AutoCAD DXF • ZIP)",
+ 508:         "auto",
+ 509:         "Đệm bộ tệp theo chữ ký cấu hình hiện hành — sẵn sàng tải lẻ hoặc tải trọn bộ 1 chạm (.zip).",
+ 510:     )
+ 511:     exp_sig = f"{repr(full_res.mep_input.to_dict())}|{getattr(info, 'project_name', '')}|{getattr(info, 'client_name', '')}"
+ 512:     cache_key = f"_mep_export_cache_{ver}"
+ 513:     cached_exp = st.session_state.get(cache_key)
+ 514:     if not isinstance(cached_exp, dict) or cached_exp.get("sig") != exp_sig:
+ 515:         from exporters.mep_word_pdf_exporter import export_mep_full_zip_bytes
+ 516: 
+ 517:         _, bundle = export_mep_full_zip_bytes(full_res, info=info)
+ 518:         bundle["sig"] = exp_sig
+ 519:         st.session_state[cache_key] = bundle
+ 520:         cached_exp = bundle
+ 521: 
+ 522:     slug = cached_exp["slug"]
+ 523:     stamp = cached_exp["stamp"]
+ 524:     d1, d2, d3, d4 = st.columns(4, gap="small")
+ 525:     with d1:
+ 526:         st.download_button(
+ 527:             "📘 Thuyết minh Word (.docx)",
+ 528:             data=cached_exp["word_bytes"],
+ 529:             file_name=f"ThuyetMinh_MEP_{slug}_{stamp}.docx",
+ 530:             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+ 531:             width="stretch",
+ 532:             key=f"mep_dl_word_{ver}",
+ 533:             help="Tải Thuyết minh Thiết kế MEP định dạng Word (.docx) đồng nhất 100% cỡ chữ 12.0pt.",
+ 534:         )
+ 535:     with d2:
+ 536:         st.download_button(
+ 537:             "📕 Thuyết minh PDF (.pdf)",
+ 538:             data=cached_exp["pdf_bytes"],
+ 539:             file_name=f"ThuyetMinh_MEP_{slug}_{stamp}.pdf",
+ 540:             mime="application/pdf",
+ 541:             width="stretch",
+ 542:             key=f"mep_dl_pdf_{ver}",
+ 543:             help="Tải Thuyết minh Thiết kế MEP định dạng PDF khổ A4 đồng nhất cỡ chữ 12.0pt.",
+ 544:         )
+ 545:     with d3:
+ 546:         st.download_button(
+ 547:             "📗 Bảng tính & BOQ Excel (.xlsx)",
+ 548:             data=cached_exp["excel_bytes"],
+ 549:             file_name=f"BOQ_MEP_{slug}_{stamp}.xlsx",
+ 550:             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+ 551:             width="stretch",
+ 552:             key=f"mep_dl_excel_{ver}",
+ 553:             help="Tải bảng tính Điện, Cấp thoát nước và Dự toán BOQ MEP có công thức Excel (.xlsx).",
+ 554:         )
+ 555:     with d4:
+ 556:         st.download_button(
+ 557:             "📐 Bản vẽ AutoCAD (.dxf)",
+ 558:             data=cached_exp["dxf_bytes"],
+ 559:             file_name=f"BanVe_MEP_{slug}_{stamp}.dxf",
+ 560:             mime="application/dxf",
+ 561:             width="stretch",
+ 562:             key=f"mep_dl_dxf_{ver}",
+ 563:             help="Tải 4 bản vẽ MEP AutoCAD (.dxf) phân lớp Layer chuẩn: SLD, Chiếu sáng/Ổ cắm, Cấp–Thoát nước, Trục đứng & Bể phốt 3 ngăn.",
+ 564:         )
+ 565:     st.download_button(
+ 566:         "📦 TẢI TRỌN BỘ HỒ SƠ MEP (Word 12pt + PDF 12pt + Excel BOQ + AutoCAD DXF .zip)",
+ 567:         data=cached_exp["zip_bytes"],
+ 568:         file_name=f"HoSo_MEP_{slug}_{stamp}.zip",
+ 569:         mime="application/zip",
+ 570:         type="primary",
+ 571:         width="stretch",
+ 572:         key=f"mep_dl_zip_{ver}",
+ 573:         help="Tải toàn bộ 4 tệp hồ sơ thiết kế MEP nén gọn trong 1 gói .zip duy nhất.",
+ 574:     )
+ 575: 
+ 576: 
+ 577: def render() -> None:
+ 578:     """Điểm vào chính của Nhánh 3 — Thiết kế MEP (Điện & Cấp thoát nước)."""
+ 579:     info: ProjectInfo = st.session_state.project_info
+ 580:     ver: int = int(st.session_state.get("project_version", 0))
+ 581: 
+ 582:     mep_in = _get_or_init_mep_input(info, ver)
+ 583:     full_res = _get_or_run_mep_result(mep_in, ver)
+ 584: 
+ 585:     st.title("⚡💧 Thiết kế MEP — Điện & Cấp thoát nước")
+ 586:     st.caption(
+ 587:         f"Công trình: **{mep_in.project_name}** • {mep_in.width_m:.1f}×{mep_in.length_m:.1f}m • {mep_in.num_stories} tầng "
+ 588:         f"({mep_in.total_floor_area_m2:,.1f} m²) • QA/QC: **{full_res.pass_count}/{full_res.total_count} PASS**"
+ 589:     )
+ 590: 
+ 591:     mod_key = f"mep_active_mod_{ver}"
+ 592:     cur_mod = st.session_state.get(mod_key, MEP_WORKFLOW_MODULES[0])
+ 593:     if cur_mod not in MEP_WORKFLOW_MODULES:
+ 594:         cur_mod = MEP_WORKFLOW_MODULES[0]
+ 595:         st.session_state[mod_key] = cur_mod
+ 596:     cur_idx = MEP_WORKFLOW_MODULES.index(cur_mod)
+ 597: 
+ 598:     # Thanh bước nhanh 6 bước trên cùng
+ 599:     nav_cols = st.columns(6, gap="small")
+ 600:     for idx, short_lbl in enumerate(_MEP_SHORT_STEPS):
+ 601:         with nav_cols[idx]:
+ 602:             st.button(
+ 603:                 short_lbl,
+ 604:                 type="primary" if idx == cur_idx else "secondary",
+ 605:                 width="stretch",
+ 606:                 key=f"mep_top_step_{ver}_{idx}",
+ 607:                 on_click=_set_mep_step,
+ 608:                 args=(ver, idx),
+ 609:                 help=f"Chuyển đến {MEP_WORKFLOW_MODULES[idx]}.",
+ 610:             )
+ 611: 
+ 612:     if cur_idx == 0:
+ 613:         _render_step1_setup(info, mep_in, ver)
+ 614:     elif cur_idx == 1:
+ 615:         _render_step2_electrical(full_res)
+ 616:     elif cur_idx == 2:
+ 617:         _render_step3_water(full_res)
+ 618:     elif cur_idx == 3:
+ 619:         _render_step4_drainage(full_res)
+ 620:     elif cur_idx == 4:
+ 621:         _render_step5_diagrams(full_res, ver)
+ 622:     else:
+ 623:         _render_step6_boq_qa(info, full_res, ver)
+ 624: 
+ 625:     st.markdown("---")
+ 626:     b_prev, _, b_next = st.columns([1.0, 1.5, 1.0])
+ 627:     with b_prev:
+ 628:         if cur_idx > 0:
+ 629:             st.button(
+ 630:                 f"◀ {_MEP_SHORT_STEPS[cur_idx - 1]}",
+ 631:                 width="stretch",
+ 632:                 key=f"mep_prev_{ver}_{cur_idx}",
+ 633:                 on_click=_set_mep_step,
+ 634:                 args=(ver, cur_idx - 1),
+ 635:                 help="Quay lại bước MEP trước đó.",
+ 636:             )
+ 637:     with b_next:
+ 638:         if cur_idx < len(MEP_WORKFLOW_MODULES) - 1:
+ 639:             st.button(
+ 640:                 f"{_MEP_SHORT_STEPS[cur_idx + 1]} ▶",
+ 641:                 type="primary",
+ 642:                 width="stretch",
+ 643:                 key=f"mep_next_{ver}_{cur_idx}",
+ 644:                 on_click=_set_mep_step,
+ 645:                 args=(ver, cur_idx + 1),
+ 646:                 help="Chuyển sang bước MEP kế tiếp.",
+ 647:             )
+
+================ core/mep/mep_models.py (370 lines) ================
+   1: """Mô hình dữ liệu thuần Python (SSOT) cho mô-đun Thiết kế MEP (Điện & Cấp thoát nước).
+   2: 
+   3: Tách biệt hoàn toàn khỏi chữ ký Kết cấu (struct_sig) và không phụ thuộc Streamlit.
+   4: """
+   5: 
+   6: from __future__ import annotations
+   7: 
+   8: from dataclasses import asdict, dataclass, field
+   9: from typing import Any, Dict, List
+  10: 
+  11: 
+  12: @dataclass
+  13: class MEPRoomSpec:
+  14:     """Thông số công năng một phòng/khu vực trên mặt bằng tầng."""
+  15: 
+  16:     room_id: str
+  17:     story_index: int
+  18:     story_name: str
+  19:     room_type: str  # living | kitchen | bedroom | wc | stair_hall | balcony | rooftop | basement_garage | study
+  20:     label: str
+  21:     x0_m: float
+  22:     y0_m: float
+  23:     x1_m: float
+  24:     y1_m: float
+  25:     ceiling_h_m: float = 3.0
+  26:     has_ac: bool = False
+  27:     ac_btu: int = 0
+  28:     has_water_heater: bool = False
+  29:     has_induction_cooker: bool = False
+  30:     has_washing_machine: bool = False
+  31:     is_wet_zone: bool = False
+  32:     fixtures: Dict[str, int] = field(default_factory=dict)
+  33: 
+  34:     @property
+  35:     def width_m(self) -> float:
+  36:         return round(max(0.5, self.x1_m - self.x0_m), 3)
+  37: 
+  38:     @property
+  39:     def length_m(self) -> float:
+  40:         return round(max(0.5, self.y1_m - self.y0_m), 3)
+  41: 
+  42:     @property
+  43:     def area_m2(self) -> float:
+  44:         return round(self.width_m * self.length_m, 2)
+  45: 
+  46:     def to_dict(self) -> Dict[str, Any]:
+  47:         d = asdict(self)
+  48:         d["width_m"] = self.width_m
+  49:         d["length_m"] = self.length_m
+  50:         d["area_m2"] = self.area_m2
+  51:         return d
+  52: 
+  53: 
+  54: @dataclass
+  55: class MEPRiserNode:
+  56:     """Nút kỹ thuật xương sống MEP (MSB, DB, Hộp gen nước, Bể ngầm, Bể tự hoại, Bồn mái, NLMT)."""
+  57: 
+  58:     node_type: str
+  59:     story_index: int
+  60:     x_m: float
+  61:     y_m: float
+  62:     z_m: float
+  63:     label: str
+  64: 
+  65:     def to_dict(self) -> Dict[str, Any]:
+  66:         return asdict(self)
+  67: 
+  68: 
+  69: @dataclass
+  70: class MEPProjectInput:
+  71:     """Đầu vào chuẩn hóa duy nhất cho toàn bộ lõi tính toán MEP."""
+  72: 
+  73:     project_name: str = "Nhà phố dân dụng"
+  74:     building_profile: str = "townhouse"  # townhouse (Đợt 73-76) | zamil (Đợt 77)
+  75:     source_mode: str = "standalone"  # standalone | from_structure
+  76:     width_m: float = 5.0
+  77:     length_m: float = 16.0
+  78:     num_stories: int = 4
+  79:     story_heights_m: List[float] = field(default_factory=lambda: [3.6, 3.3, 3.3, 3.0])
+  80:     has_basement: bool = False
+  81:     basement_depth_m: float = 2.6
+  82:     has_elevator: bool = False
+  83:     elevator_kw: float = 5.5
+  84:     occupants: int = 6
+  85:     voltage_mode: str = "auto"  # auto | 1P | 3P
+  86:     soil_resistivity_ohm_m: float = 80.0
+  87:     ambient_temp_c: float = 35.0
+  88:     has_lightning_protection: bool = False
+  89:     has_solar_water_heater: bool = True
+  90:     has_booster_pump: bool = True
+  91:     structural_beam_h_m: float = 0.40
+  92:     foundation_depth_m: float = 1.50
+  93:     grid_x_m: List[float] = field(default_factory=lambda: [0.0, 5.0])
+  94:     grid_y_m: List[float] = field(default_factory=lambda: [0.0, 4.0, 8.0, 12.0, 16.0])
+  95:     rooms: List[MEPRoomSpec] = field(default_factory=list)
+  96:     riser_nodes: List[MEPRiserNode] = field(default_factory=list)
+  97: 
+  98:     @property
+  99:     def total_floor_area_m2(self) -> float:
+ 100:         if self.rooms:
+ 101:             return round(sum(r.area_m2 for r in self.rooms), 2)
+ 102:         base = round(self.width_m * self.length_m * self.num_stories, 2)
+ 103:         if self.has_basement:
+ 104:             base += round(self.width_m * self.length_m, 2)
+ 105:         return round(base, 2)
+ 106: 
+ 107:     @property
+ 108:     def total_height_m(self) -> float:
+ 109:         return round(sum(float(h) for h in self.story_heights_m), 2)
+ 110: 
+ 111:     def to_dict(self) -> Dict[str, Any]:
+ 112:         return {
+ 113:             "project_name": self.project_name,
+ 114:             "building_profile": self.building_profile,
+ 115:             "source_mode": self.source_mode,
+ 116:             "width_m": self.width_m,
+ 117:             "length_m": self.length_m,
+ 118:             "num_stories": self.num_stories,
+ 119:             "story_heights_m": list(self.story_heights_m),
+ 120:             "has_basement": self.has_basement,
+ 121:             "basement_depth_m": self.basement_depth_m,
+ 122:             "has_elevator": self.has_elevator,
+ 123:             "elevator_kw": self.elevator_kw,
+ 124:             "occupants": self.occupants,
+ 125:             "voltage_mode": self.voltage_mode,
+ 126:             "soil_resistivity_ohm_m": self.soil_resistivity_ohm_m,
+ 127:             "ambient_temp_c": self.ambient_temp_c,
+ 128:             "has_lightning_protection": self.has_lightning_protection,
+ 129:             "has_solar_water_heater": self.has_solar_water_heater,
+ 130:             "has_booster_pump": self.has_booster_pump,
+ 131:             "structural_beam_h_m": self.structural_beam_h_m,
+ 132:             "foundation_depth_m": self.foundation_depth_m,
+ 133:             "grid_x_m": list(self.grid_x_m),
+ 134:             "grid_y_m": list(self.grid_y_m),
+ 135:             "total_floor_area_m2": self.total_floor_area_m2,
+ 136:             "total_height_m": self.total_height_m,
+ 137:             "rooms": [r.to_dict() for r in self.rooms],
+ 138:             "riser_nodes": [n.to_dict() for n in self.riser_nodes],
+ 139:         }
+ 140: 
+ 141: 
+ 142: @dataclass
+ 143: class LightFixturePoint:
+ 144:     fixture_id: str
+ 145:     room_id: str
+ 146:     story_index: int
+ 147:     x_m: float
+ 148:     y_m: float
+ 149:     fixture_type: str
+ 150:     power_w: float
+ 151:     lumen_lm: float
+ 152:     circuit_id: str = ""
+ 153: 
+ 154:     def to_dict(self) -> Dict[str, Any]:
+ 155:         return asdict(self)
+ 156: 
+ 157: 
+ 158: @dataclass
+ 159: class SwitchPoint:
+ 160:     switch_id: str
+ 161:     room_id: str
+ 162:     story_index: int
+ 163:     x_m: float
+ 164:     y_m: float
+ 165:     switch_type: str  # 1_chieu | dao_chieu | 2_gang
+ 166:     mount_h_m: float = 1.20
+ 167:     controls_circuit_id: str = ""
+ 168: 
+ 169:     def to_dict(self) -> Dict[str, Any]:
+ 170:         return asdict(self)
+ 171: 
+ 172: 
+ 173: @dataclass
+ 174: class SocketPoint:
+ 175:     socket_id: str
+ 176:     room_id: str
+ 177:     story_index: int
+ 178:     x_m: float
+ 179:     y_m: float
+ 180:     mount_h_m: float
+ 181:     socket_type: str  # doi_thuong | chong_am | ac_20A | bep_tu | binh_nong_lanh | may_giat
+ 182:     circuit_id: str = ""
+ 183: 
+ 184:     def to_dict(self) -> Dict[str, Any]:
+ 185:         return asdict(self)
+ 186: 
+ 187: 
+ 188: @dataclass
+ 189: class RoomLightingResult:
+ 190:     room_id: str
+ 191:     story_index: int
+ 192:     story_name: str
+ 193:     room_type: str
+ 194:     label: str
+ 195:     area_m2: float
+ 196:     target_lux: float
+ 197:     achieved_lux: float
+ 198:     luminaire_name: str
+ 199:     power_per_unit_w: float
+ 200:     lumen_per_unit: float
+ 201:     n_rows: int
+ 202:     n_cols: int
+ 203:     num_fixtures: int
+ 204:     total_power_w: float
+ 205:     power_density_w_m2: float
+ 206:     room_index_ri: float
+ 207:     uf: float
+ 208:     mf: float
+ 209:     compliant: bool
+ 210:     fixtures: List[LightFixturePoint] = field(default_factory=list)
+ 211:     switches: List[SwitchPoint] = field(default_factory=list)
+ 212: 
+ 213:     def to_dict(self) -> Dict[str, Any]:
+ 214:         d = asdict(self)
+ 215:         d["fixtures"] = [f.to_dict() for f in self.fixtures]
+ 216:         d["switches"] = [s.to_dict() for s in self.switches]
+ 217:         return d
+ 218: 
+ 219: 
+ 220: @dataclass
+ 221: class ElectricalCircuit:
+ 222:     circuit_id: str
+ 223:     panel_id: str
+ 224:     story_index: int
+ 225:     story_name: str
+ 226:     category: str  # lighting | socket_general | socket_wet | ac | kitchen_cooker | water_heater | laundry | pump | elevator | spare
+ 227:     description: str
+ 228:     phase: str  # L1 | L2 | L3 | 3P
+ 229:     p_installed_kw: float
+ 230:     demand_factor_ks: float
+ 231:     p_calc_kw: float
+ 232:     cos_phi: float
+ 233:     voltage_v: float
+ 234:     ib_a: float
+ 235:     breaker_type: str  # MCB | RCBO | MCCB
+ 236:     poles: str  # 1P+N | 2P | 3P | 4P
+ 237:     in_a: int
+ 238:     rcd_ma: int
+ 239:     cable_spec: str
+ 240:     cable_phase_mm2: float
+ 241:     cable_pe_mm2: float
+ 242:     iz_a: float
+ 243:     conduit_mm: int
+ 244:     length_m: float
+ 245:     delta_u_pct: float
+ 246:     delta_u_limit_pct: float
+ 247:     total_delta_u_pct: float
+ 248:     total_delta_u_limit_pct: float
+ 249:     coord_ok: bool
+ 250:     vdrop_ok: bool
+ 251:     qcvn12_ok: bool
+ 252:     rcbo_required: bool
+ 253:     rcbo_ok: bool
+ 254:     overall_ok: bool
+ 255:     sockets: List[SocketPoint] = field(default_factory=list)
+ 256: 
+ 257:     def to_dict(self) -> Dict[str, Any]:
+ 258:         d = asdict(self)
+ 259:         d["sockets"] = [s.to_dict() for s in self.sockets]
+ 260:         return d
+ 261: 
+ 262: 
+ 263: @dataclass
+ 264: class PanelBoardResult:
+ 265:     panel_id: str
+ 266:     story_index: int
+ 267:     story_name: str
+ 268:     is_msb: bool
+ 269:     x_m: float
+ 270:     y_m: float
+ 271:     phase_mode: str  # 1P | 3P
+ 272:     p_installed_kw: float
+ 273:     ks_panel: float
+ 274:     p_calc_kw: float
+ 275:     cos_phi: float
+ 276:     ib_a: float
+ 277:     main_breaker_type: str
+ 278:     main_poles: str
+ 279:     main_in_a: int
+ 280:     main_rcd_ma: int
+ 281:     has_spd: bool
+ 282:     spd_spec: str
+ 283:     feeder_cable_spec: str
+ 284:     feeder_phase_mm2: float
+ 285:     feeder_pe_mm2: float
+ 286:     feeder_iz_a: float
+ 287:     feeder_conduit_mm: int
+ 288:     feeder_length_m: float
+ 289:     feeder_delta_u_pct: float
+ 290:     phase_loads_kw: Dict[str, float] = field(default_factory=dict)
+ 291:     phase_imbalance_pct: float = 0.0
+ 292:     phase_balance_ok: bool = True
+ 293:     circuits: List[ElectricalCircuit] = field(default_factory=list)
+ 294:     overall_ok: bool = True
+ 295: 
+ 296:     def to_dict(self) -> Dict[str, Any]:
+ 297:         d = asdict(self)
+ 298:         d["circuits"] = [c.to_dict() for c in self.circuits]
+ 299:         return d
+ 300: 
+ 301: 
+ 302: @dataclass
+ 303: class GroundingResult:
+ 304:     soil_resistivity_ohm_m: float
+ 305:     rod_length_m: float
+ 306:     rod_diam_mm: float
+ 307:     rod_spacing_m: float
+ 308:     burial_depth_m: float
+ 309:     r_single_rod_ohm: float
+ 310:     num_rods: int
+ 311:     utilization_factor_eta: float
+ 312:     r_ground_ohm: float
+ 313:     r_limit_ohm: float
+ 314:     grounding_ok: bool
+ 315:     earth_cable_mm2: float
+ 316:     copper_strip_spec: str
+ 317:     lightning_required: bool
+ 318:     lightning_r_limit_ohm: float
+ 319:     spd_type: str
+ 320:     spd_imax_ka: int
+ 321:     use_gem_backfill: bool = False
+ 322:     r_strip_ohm: float = 0.0
+ 323:     notes: List[str] = field(default_factory=list)
+ 324: 
+ 325:     def to_dict(self) -> Dict[str, Any]:
+ 326:         return asdict(self)
+ 327: 
+ 328: 
+ 329: @dataclass
+ 330: class MEPElectricalSummary:
+ 331:     phase_mode: str
+ 332:     total_p_installed_kw: float
+ 333:     total_p_calc_kw: float
+ 334:     global_ks: float
+ 335:     total_ib_a: float
+ 336:     msb_panel: PanelBoardResult
+ 337:     db_panels: List[PanelBoardResult]
+ 338:     lighting_results: List[RoomLightingResult]
+ 339:     grounding: GroundingResult
+ 340:     phase_loads_kw: Dict[str, float]
+ 341:     phase_imbalance_pct: float
+ 342:     max_total_vdrop_lighting_pct: float
+ 343:     max_total_vdrop_power_pct: float
+ 344:     total_fixtures: int
+ 345:     total_sockets: int
+ 346:     total_switches: int
+ 347:     qa_checks: List[Dict[str, Any]]
+ 348:     overall_ok: bool
+ 349: 
+ 350:     def to_dict(self) -> Dict[str, Any]:
+ 351:         return {
+ 352:             "phase_mode": self.phase_mode,
+ 353:             "total_p_installed_kw": self.total_p_installed_kw,
+ 354:             "total_p_calc_kw": self.total_p_calc_kw,
+ 355:             "global_ks": self.global_ks,
+ 356:             "total_ib_a": self.total_ib_a,
+ 357:             "msb_panel": self.msb_panel.to_dict(),
+ 358:             "db_panels": [p.to_dict() for p in self.db_panels],
+ 359:             "lighting_results": [r.to_dict() for r in self.lighting_results],
+ 360:             "grounding": self.grounding.to_dict(),
+ 361:             "phase_loads_kw": dict(self.phase_loads_kw),
+ 362:             "phase_imbalance_pct": self.phase_imbalance_pct,
+ 363:             "max_total_vdrop_lighting_pct": self.max_total_vdrop_lighting_pct,
+ 364:             "max_total_vdrop_power_pct": self.max_total_vdrop_power_pct,
+ 365:             "total_fixtures": self.total_fixtures,
+ 366:             "total_sockets": self.total_sockets,
+ 367:             "total_switches": self.total_switches,
+ 368:             "qa_checks": list(self.qa_checks),
+ 369:             "overall_ok": self.overall_ok,
+ 370:         }
+
+================ core/mep/space_layout.py (499 lines) ================
+   1: """Tự động dựng mặt bằng công năng phòng & vị trí trục kỹ thuật MEP (chạy độc lập hoặc kế thừa từ Kết cấu).
+   2: 
+   3: Cam kết chỉ đọc (read-only) đối với ProjectInfo — tuyệt đối không làm thay đổi struct_sig/model_sig Kết cấu.
+   4: """
+   5: 
+   6: from __future__ import annotations
+   7: 
+   8: from typing import Any, List, Optional, Tuple
+   9: 
+  10: from core.mep.mep_models import MEPProjectInput, MEPRiserNode, MEPRoomSpec
+  11: 
+  12: 
+  13: def _recommend_ac_btu(area_m2: float) -> int:
+  14:     """Tính sơ bộ công suất điều hòa cục bộ theo diện tích phòng (650 BTU/m²)."""
+  15:     need = area_m2 * 650.0
+  16:     if need <= 9_500.0:
+  17:         return 9_000
+  18:     if need <= 13_000.0:
+  19:         return 12_000
+  20:     if need <= 19_000.0:
+  21:         return 18_000
+  22:     return 24_000
+  23: 
+  24: 
+  25: def _default_story_name(story_index: int, num_stories: int) -> str:
+  26:     if story_index == -1:
+  27:         return "Tầng hầm"
+  28:     if story_index == 0:
+  29:         return "Tầng 1 (Trệt)"
+  30:     if story_index == num_stories - 1 and num_stories >= 3:
+  31:         return f"Tầng {story_index + 1} (Tum / Sân thượng)"
+  32:     return f"Tầng {story_index + 1}"
+  33: 
+  34: 
+  35: def _build_townhouse_rooms(
+  36:     width_m: float,
+  37:     length_m: float,
+  38:     story_heights_m: List[float],
+  39:     has_basement: bool = False,
+  40:     basement_depth_m: float = 2.6,
+  41:     stair_y_range: Optional[Tuple[float, float]] = None,
+  42:     beam_h_m: float = 0.40,
+  43: ) -> List[MEPRoomSpec]:
+  44:     """Sinh bố cục phòng điển hình chuẩn Nhà phố Việt Nam theo kích thước B x L và số tầng."""
+  45:     rooms: List[MEPRoomSpec] = []
+  46:     num_stories = len(story_heights_m)
+  47: 
+  48:     # Phân vùng dọc theo trục Y: [0 .. y_front] (Phòng trước) | [y_front .. y_mid] (Cầu thang + WC) | [y_mid .. L] (Phòng sau)
+  49:     if stair_y_range is not None and 1.5 < stair_y_range[0] < stair_y_range[1] < length_m - 1.5:
+  50:         y_front = round(float(stair_y_range[0]), 2)
+  51:         y_mid = round(float(stair_y_range[1]), 2)
+  52:     else:
+  53:         y_front = round(length_m * 0.40, 2)
+  54:         y_mid = round(min(length_m - 2.5, y_front + max(2.8, min(4.2, length_m * 0.22))), 2)
+  55: 
+  56:     wc_w = round(max(1.4, min(2.2, width_m * 0.36)), 2)
+  57:     x_wc0 = round(width_m - wc_w, 2)
+  58: 
+  59:     if has_basement:
+  60:         rooms.append(
+  61:             MEPRoomSpec(
+  62:                 room_id="BM-GARA",
+  63:                 story_index=-1,
+  64:                 story_name="Tầng hầm",
+  65:                 room_type="basement_garage",
+  66:                 label="Gara & Kỹ thuật Tầng hầm",
+  67:                 x0_m=0.0,
+  68:                 y0_m=0.0,
+  69:                 x1_m=width_m,
+  70:                 y1_m=length_m,
+  71:                 ceiling_h_m=round(max(2.2, basement_depth_m - beam_h_m), 2),
+  72:                 is_wet_zone=True,
+  73:                 fixtures={"floor_drain": 2, "bibcock": 1},
+  74:             )
+  75:         )
+  76: 
+  77:     for s_idx, h_story in enumerate(story_heights_m):
+  78:         s_name = _default_story_name(s_idx, num_stories)
+  79:         ceil_h = round(max(2.4, float(h_story) - beam_h_m), 2)
+  80:         tag = f"T{s_idx + 1}"
+  81: 
+  82:         if s_idx == 0:
+  83:             # Tầng 1: Phòng khách (trước) + Cầu thang/WC chung (giữa) + Bếp & Ăn (sau)
+  84:             living_area = width_m * y_front
+  85:             rooms.append(
+  86:                 MEPRoomSpec(
+  87:                     room_id=f"{tag}-PK",
+  88:                     story_index=s_idx,
+  89:                     story_name=s_name,
+  90:                     room_type="living",
+  91:                     label="Phòng khách",
+  92:                     x0_m=0.0,
+  93:                     y0_m=0.0,
+  94:                     x1_m=width_m,
+  95:                     y1_m=y_front,
+  96:                     ceiling_h_m=ceil_h,
+  97:                     has_ac=True,
+  98:                     ac_btu=_recommend_ac_btu(living_area),
+  99:                 )
+ 100:             )
+ 101:             rooms.append(
+ 102:                 MEPRoomSpec(
+ 103:                     room_id=f"{tag}-THANG",
+ 104:                     story_index=s_idx,
+ 105:                     story_name=s_name,
+ 106:                     room_type="stair_hall",
+ 107:                     label="Sảnh thang T1",
+ 108:                     x0_m=0.0,
+ 109:                     y0_m=y_front,
+ 110:                     x1_m=x_wc0,
+ 111:                     y1_m=y_mid,
+ 112:                     ceiling_h_m=ceil_h,
+ 113:                 )
+ 114:             )
+ 115:             rooms.append(
+ 116:                 MEPRoomSpec(
+ 117:                     room_id=f"{tag}-WC",
+ 118:                     story_index=s_idx,
+ 119:                     story_name=s_name,
+ 120:                     room_type="wc",
+ 121:                     label="WC Tầng 1",
+ 122:                     x0_m=x_wc0,
+ 123:                     y0_m=y_front,
+ 124:                     x1_m=width_m,
+ 125:                     y1_m=y_mid,
+ 126:                     ceiling_h_m=min(2.6, ceil_h),
+ 127:                     has_water_heater=False,
+ 128:                     is_wet_zone=True,
+ 129:                     fixtures={"wc": 1, "lavabo": 1, "floor_drain": 1, "bibcock": 1},
+ 130:                 )
+ 131:             )
+ 132:             rooms.append(
+ 133:                 MEPRoomSpec(
+ 134:                     room_id=f"{tag}-BEP",
+ 135:                     story_index=s_idx,
+ 136:                     story_name=s_name,
+ 137:                     room_type="kitchen",
+ 138:                     label="Phòng Bếp & Ăn",
+ 139:                     x0_m=0.0,
+ 140:                     y0_m=y_mid,
+ 141:                     x1_m=width_m,
+ 142:                     y1_m=length_m,
+ 143:                     ceiling_h_m=ceil_h,
+ 144:                     has_induction_cooker=True,
+ 145:                     is_wet_zone=True,
+ 146:                     fixtures={"kitchen_sink": 1, "floor_drain": 1},
+ 147:                 )
+ 148:             )
+ 149:         elif s_idx == num_stories - 1 and num_stories >= 3:
+ 150:             # Tầng tum / sân thượng: Sân thượng trước + Sảnh thang + Khu giặt/WC + Phòng thờ/Làm việc sau
+ 151:             rooms.append(
+ 152:                 MEPRoomSpec(
+ 153:                     room_id=f"{tag}-ST",
+ 154:                     story_index=s_idx,
+ 155:                     story_name=s_name,
+ 156:                     room_type="rooftop",
+ 157:                     label="Sân thượng trước",
+ 158:                     x0_m=0.0,
+ 159:                     y0_m=0.0,
+ 160:                     x1_m=width_m,
+ 161:                     y1_m=y_front,
+ 162:                     ceiling_h_m=ceil_h,
+ 163:                     is_wet_zone=True,
+ 164:                     fixtures={"floor_drain": 2, "bibcock": 1},
+ 165:                 )
+ 166:             )
+ 167:             rooms.append(
+ 168:                 MEPRoomSpec(
+ 169:                     room_id=f"{tag}-THANG",
+ 170:                     story_index=s_idx,
+ 171:                     story_name=s_name,
+ 172:                     room_type="stair_hall",
+ 173:                     label=f"Sảnh thang {tag}",
+ 174:                     x0_m=0.0,
+ 175:                     y0_m=y_front,
+ 176:                     x1_m=x_wc0,
+ 177:                     y1_m=y_mid,
+ 178:                     ceiling_h_m=ceil_h,
+ 179:                 )
+ 180:             )
+ 181:             rooms.append(
+ 182:                 MEPRoomSpec(
+ 183:                     room_id=f"{tag}-GIAT",
+ 184:                     story_index=s_idx,
+ 185:                     story_name=s_name,
+ 186:                     room_type="wc",
+ 187:                     label="WC & Khu giặt phơi",
+ 188:                     x0_m=x_wc0,
+ 189:                     y0_m=y_front,
+ 190:                     x1_m=width_m,
+ 191:                     y1_m=y_mid,
+ 192:                     ceiling_h_m=min(2.6, ceil_h),
+ 193:                     has_water_heater=True,
+ 194:                     has_washing_machine=True,
+ 195:                     is_wet_zone=True,
+ 196:                     fixtures={"wc": 1, "lavabo": 1, "washing_machine": 1, "floor_drain": 1},
+ 197:                 )
+ 198:             )
+ 199:             study_area = width_m * (length_m - y_mid)
+ 200:             rooms.append(
+ 201:                 MEPRoomSpec(
+ 202:                     room_id=f"{tag}-PT",
+ 203:                     story_index=s_idx,
+ 204:                     story_name=s_name,
+ 205:                     room_type="study",
+ 206:                     label="Phòng thờ / Làm việc",
+ 207:                     x0_m=0.0,
+ 208:                     y0_m=y_mid,
+ 209:                     x1_m=width_m,
+ 210:                     y1_m=length_m,
+ 211:                     ceiling_h_m=ceil_h,
+ 212:                     has_ac=True,
+ 213:                     ac_btu=_recommend_ac_btu(study_area),
+ 214:                 )
+ 215:             )
+ 216:         else:
+ 217:             # Tầng điển hình: Ban công trước (1.2m) + PN trước + Sảnh thang + WC (nóng lạnh) + PN sau
+ 218:             bc_d = 1.2 if y_front >= 4.2 else 0.0
+ 219:             if bc_d > 0.0:
+ 220:                 rooms.append(
+ 221:                     MEPRoomSpec(
+ 222:                         room_id=f"{tag}-BC",
+ 223:                         story_index=s_idx,
+ 224:                         story_name=s_name,
+ 225:                         room_type="balcony",
+ 226:                         label=f"Ban công {tag}",
+ 227:                         x0_m=0.0,
+ 228:                         y0_m=0.0,
+ 229:                         x1_m=width_m,
+ 230:                         y1_m=bc_d,
+ 231:                         ceiling_h_m=ceil_h,
+ 232:                         is_wet_zone=True,
+ 233:                         fixtures={"floor_drain": 1},
+ 234:                     )
+ 235:                 )
+ 236:             pn1_area = width_m * (y_front - bc_d)
+ 237:             rooms.append(
+ 238:                 MEPRoomSpec(
+ 239:                     room_id=f"{tag}-PN1",
+ 240:                     story_index=s_idx,
+ 241:                     story_name=s_name,
+ 242:                     room_type="bedroom",
+ 243:                     label=f"Phòng ngủ trước {tag}",
+ 244:                     x0_m=0.0,
+ 245:                     y0_m=bc_d,
+ 246:                     x1_m=width_m,
+ 247:                     y1_m=y_front,
+ 248:                     ceiling_h_m=ceil_h,
+ 249:                     has_ac=True,
+ 250:                     ac_btu=_recommend_ac_btu(pn1_area),
+ 251:                 )
+ 252:             )
+ 253:             rooms.append(
+ 254:                 MEPRoomSpec(
+ 255:                     room_id=f"{tag}-THANG",
+ 256:                     story_index=s_idx,
+ 257:                     story_name=s_name,
+ 258:                     room_type="stair_hall",
+ 259:                     label=f"Sảnh thang {tag}",
+ 260:                     x0_m=0.0,
+ 261:                     y0_m=y_front,
+ 262:                     x1_m=x_wc0,
+ 263:                     y1_m=y_mid,
+ 264:                     ceiling_h_m=ceil_h,
+ 265:                 )
+ 266:             )
+ 267:             rooms.append(
+ 268:                 MEPRoomSpec(
+ 269:                     room_id=f"{tag}-WC",
+ 270:                     story_index=s_idx,
+ 271:                     story_name=s_name,
+ 272:                     room_type="wc",
+ 273:                     label=f"WC {tag}",
+ 274:                     x0_m=x_wc0,
+ 275:                     y0_m=y_front,
+ 276:                     x1_m=width_m,
+ 277:                     y1_m=y_mid,
+ 278:                     ceiling_h_m=min(2.6, ceil_h),
+ 279:                     has_water_heater=True,
+ 280:                     is_wet_zone=True,
+ 281:                     fixtures={"wc": 1, "lavabo": 1, "shower": 1, "floor_drain": 1},
+ 282:                 )
+ 283:             )
+ 284:             pn2_area = width_m * (length_m - y_mid)
+ 285:             rooms.append(
+ 286:                 MEPRoomSpec(
+ 287:                     room_id=f"{tag}-PN2",
+ 288:                     story_index=s_idx,
+ 289:                     story_name=s_name,
+ 290:                     room_type="bedroom",
+ 291:                     label=f"Phòng ngủ sau {tag}",
+ 292:                     x0_m=0.0,
+ 293:                     y0_m=y_mid,
+ 294:                     x1_m=width_m,
+ 295:                     y1_m=length_m,
+ 296:                     ceiling_h_m=ceil_h,
+ 297:                     has_ac=True,
+ 298:                     ac_btu=_recommend_ac_btu(pn2_area),
+ 299:                 )
+ 300:             )
+ 301:     return rooms
+ 302: 
+ 303: 
+ 304: def _build_default_riser_nodes(
+ 305:     width_m: float,
+ 306:     length_m: float,
+ 307:     story_heights_m: List[float],
+ 308:     rooms: List[MEPRoomSpec],
+ 309:     has_basement: bool = False,
+ 310:     basement_depth_m: float = 2.6,
+ 311: ) -> List[MEPRiserNode]:
+ 312:     """Định vị 7 nhóm nút kỹ thuật xương sống đồng bộ theo WC/thang."""
+ 313:     wc_rooms = [r for r in rooms if r.room_type == "wc"]
+ 314:     if wc_rooms:
+ 315:         shaft_x = round(wc_rooms[0].x1_m - 0.30, 2)
+ 316:         shaft_y = round(0.5 * (wc_rooms[0].y0_m + wc_rooms[0].y1_m), 2)
+ 317:     else:
+ 318:         shaft_x = round(width_m - 0.35, 2)
+ 319:         shaft_y = round(length_m * 0.50, 2)
+ 320: 
+ 321:     db_x = round(max(0.4, min(width_m - 0.4, 0.35)), 2)
+ 322:     db_y = round(shaft_y, 2)
+ 323:     roof_z = round(sum(story_heights_m), 2)
+ 324:     base_z = round(-basement_depth_m if has_basement else -1.4, 2)
+ 325: 
+ 326:     nodes: List[MEPRiserNode] = [
+ 327:         MEPRiserNode("MSB", 0, 0.35, 1.0, 1.5, "Tủ điện tổng MSB"),
+ 328:         MEPRiserNode("WATER_SHAFT", 0, shaft_x, shaft_y, 0.0, "Hộp kỹ thuật cấp thoát nước"),
+ 329:         MEPRiserNode("UNDERGROUND_TANK", -1 if has_basement else 0, round(width_m * 0.35, 2), 2.2, base_z, "Bể nước ngầm"),
+ 330:         MEPRiserNode("SEPTIC_TANK", -1 if has_basement else 0, round(width_m * 0.50, 2), round(shaft_y + 1.2, 2), base_z, "Bể tự hoại 3 ngăn"),
+ 331:         MEPRiserNode("ROOF_TANK", len(story_heights_m), shaft_x, shaft_y, round(roof_z + 1.0, 2), "Bồn nước mái Inox"),
+ 332:         MEPRiserNode("SOLAR_HEATER", len(story_heights_m), round(max(0.8, shaft_x - 1.2), 2), shaft_y, round(roof_z + 0.8, 2), "Máy nước nóng NLMT"),
+ 333:     ]
+ 334:     cum_z = 0.0
+ 335:     if has_basement:
+ 336:         nodes.append(MEPRiserNode("DB", -1, db_x, db_y, round(-basement_depth_m + 1.5, 2), "Tủ điện DB-Hầm"))
+ 337:     for s_idx, h_st in enumerate(story_heights_m):
+ 338:         nodes.append(MEPRiserNode("DB", s_idx, db_x, db_y, round(cum_z + 1.5, 2), f"Tủ điện DB-T{s_idx + 1}"))
+ 339:         cum_z += float(h_st)
+ 340:     return nodes
+ 341: 
+ 342: 
+ 343: def build_mep_input_standalone(
+ 344:     project_name: str = "Nhà phố dân dụng 4 tầng",
+ 345:     width_m: float = 5.0,
+ 346:     length_m: float = 16.0,
+ 347:     num_stories: int = 4,
+ 348:     typical_story_h_m: float = 3.3,
+ 349:     ground_story_h_m: float = 3.6,
+ 350:     has_basement: bool = False,
+ 351:     basement_depth_m: float = 2.6,
+ 352:     has_elevator: bool = False,
+ 353:     elevator_kw: float = 5.5,
+ 354:     occupants: Optional[int] = None,
+ 355:     voltage_mode: str = "auto",
+ 356:     soil_resistivity_ohm_m: float = 80.0,
+ 357:     has_lightning_protection: bool = False,
+ 358:     has_solar_water_heater: bool = True,
+ 359: ) -> MEPProjectInput:
+ 360:     """Khởi tạo MEPProjectInput chạy độc lập không cần mô hình Kết cấu."""
+ 361:     n_st = max(1, min(7, int(num_stories)))
+ 362:     w_m = max(3.0, float(width_m))
+ 363:     l_m = max(6.0, float(length_m))
+ 364:     heights = [float(ground_story_h_m)] + [float(typical_story_h_m)] * (n_st - 1)
+ 365:     if n_st >= 3:
+ 366:         heights[-1] = min(float(typical_story_h_m), 3.0)
+ 367: 
+ 368:     n_bays_y = max(2, min(6, int(round(l_m / 4.0))))
+ 369:     step_y = round(l_m / n_bays_y, 2)
+ 370:     grid_y = [round(i * step_y, 2) for i in range(n_bays_y)] + [round(l_m, 2)]
+ 371:     grid_x = [0.0, round(w_m, 2)]
+ 372: 
+ 373:     rooms = _build_townhouse_rooms(
+ 374:         width_m=w_m,
+ 375:         length_m=l_m,
+ 376:         story_heights_m=heights,
+ 377:         has_basement=bool(has_basement),
+ 378:         basement_depth_m=float(basement_depth_m),
+ 379:     )
+ 380:     risers = _build_default_riser_nodes(
+ 381:         width_m=w_m,
+ 382:         length_m=l_m,
+ 383:         story_heights_m=heights,
+ 384:         rooms=rooms,
+ 385:         has_basement=bool(has_basement),
+ 386:         basement_depth_m=float(basement_depth_m),
+ 387:     )
+ 388:     n_bedrooms = sum(1 for r in rooms if r.room_type == "bedroom")
+ 389:     eff_occ = int(occupants) if occupants is not None else max(3, min(14, n_bedrooms * 2 + 2))
+ 390: 
+ 391:     return MEPProjectInput(
+ 392:         project_name=project_name,
+ 393:         building_profile="townhouse",
+ 394:         source_mode="standalone",
+ 395:         width_m=w_m,
+ 396:         length_m=l_m,
+ 397:         num_stories=n_st,
+ 398:         story_heights_m=heights,
+ 399:         has_basement=bool(has_basement),
+ 400:         basement_depth_m=float(basement_depth_m),
+ 401:         has_elevator=bool(has_elevator),
+ 402:         elevator_kw=float(elevator_kw) if has_elevator else 0.0,
+ 403:         occupants=eff_occ,
+ 404:         voltage_mode=voltage_mode,
+ 405:         soil_resistivity_ohm_m=float(soil_resistivity_ohm_m),
+ 406:         has_lightning_protection=bool(has_lightning_protection or sum(heights) >= 15.0),
+ 407:         has_solar_water_heater=bool(has_solar_water_heater),
+ 408:         grid_x_m=grid_x,
+ 409:         grid_y_m=grid_y,
+ 410:         rooms=rooms,
+ 411:         riser_nodes=risers,
+ 412:     )
+ 413: 
+ 414: 
+ 415: def build_mep_input_from_project(
+ 416:     info: Any,
+ 417:     voltage_mode: str = "auto",
+ 418:     soil_resistivity_ohm_m: float = 80.0,
+ 419:     occupants: Optional[int] = None,
+ 420: ) -> MEPProjectInput:
+ 421:     """Kế thừa 1 chạm lưới trục, chiều cao tầng, cầu thang, hầm, thang máy từ ProjectInfo (chỉ đọc)."""
+ 422:     grid = getattr(info, "grid", None)
+ 423:     xs = [float(v) for v in (getattr(grid, "x_coords_m", None) or [0.0, 5.0])]
+ 424:     ys = [float(v) for v in (getattr(grid, "y_coords_m", None) or [0.0, 4.0, 8.0, 12.0, 16.0])]
+ 425:     width_m = round(max(3.0, xs[-1] - xs[0]), 2)
+ 426:     length_m = round(max(6.0, ys[-1] - ys[0]), 2)
+ 427: 
+ 428:     stories = list(getattr(info, "stories", None) or [])
+ 429:     if stories:
+ 430:         heights = [round(max(2.6, float(getattr(st_cfg, "height_m", 3.3) or 3.3)), 2) for st_cfg in stories]
+ 431:     else:
+ 432:         n_st = max(1, int(getattr(info, "num_stories", 4) or 4))
+ 433:         heights = [3.6] + [3.3] * (n_st - 1)
+ 434: 
+ 435:     bm = getattr(info, "basement", None)
+ 436:     has_basement = bool(bm is not None and getattr(bm, "enabled", False))
+ 437:     bm_depth = float(getattr(bm, "depth_m", 2.6) or 2.6) if has_basement else 2.6
+ 438: 
+ 439:     ev = getattr(info, "elevator", None)
+ 440:     has_elevator = bool(ev is not None and getattr(ev, "enabled", False))
+ 441:     ev_kw = 5.5 if has_elevator else 0.0
+ 442: 
+ 443:     pre = getattr(info, "preliminary", None)
+ 444:     beam_h_m = round(float(getattr(pre, "main_beam_h_mm", 400) or 400) / 1000.0, 2)
+ 445:     soil = getattr(info, "soil", None)
+ 446:     fnd_depth_m = round(float(getattr(soil, "foundation_depth_m", 1.5) or 1.5), 2)
+ 447: 
+ 448:     stair_y_range: Optional[Tuple[float, float]] = None
+ 449:     sw = getattr(info, "stairwell", None)
+ 450:     if sw is not None and bool(getattr(sw, "enabled", False)):
+ 451:         bay_iy = int(getattr(sw, "bay_iy", 1) or 0)
+ 452:         if 0 <= bay_iy < len(ys) - 1:
+ 453:             stair_y_range = (ys[bay_iy], ys[bay_iy + 1])
+ 454: 
+ 455:     rooms = _build_townhouse_rooms(
+ 456:         width_m=width_m,
+ 457:         length_m=length_m,
+ 458:         story_heights_m=heights,
+ 459:         has_basement=has_basement,
+ 460:         basement_depth_m=bm_depth,
+ 461:         stair_y_range=stair_y_range,
+ 462:         beam_h_m=beam_h_m,
+ 463:     )
+ 464:     risers = _build_default_riser_nodes(
+ 465:         width_m=width_m,
+ 466:         length_m=length_m,
+ 467:         story_heights_m=heights,
+ 468:         rooms=rooms,
+ 469:         has_basement=has_basement,
+ 470:         basement_depth_m=bm_depth,
+ 471:     )
+ 472:     n_bedrooms = sum(1 for r in rooms if r.room_type == "bedroom")
+ 473:     eff_occ = int(occupants) if occupants is not None else max(3, min(14, n_bedrooms * 2 + 2))
+ 474:     proj_name = str(getattr(info, "project_name", "Nhà phố dân dụng") or "Nhà phố dân dụng")
+ 475: 
+ 476:     return MEPProjectInput(
+ 477:         project_name=proj_name,
+ 478:         building_profile="townhouse",
+ 479:         source_mode="from_structure",
+ 480:         width_m=width_m,
+ 481:         length_m=length_m,
+ 482:         num_stories=len(heights),
+ 483:         story_heights_m=heights,
+ 484:         has_basement=has_basement,
+ 485:         basement_depth_m=bm_depth,
+ 486:         has_elevator=has_elevator,
+ 487:         elevator_kw=ev_kw,
+ 488:         occupants=eff_occ,
+ 489:         voltage_mode=voltage_mode,
+ 490:         soil_resistivity_ohm_m=float(soil_resistivity_ohm_m),
+ 491:         has_lightning_protection=bool(sum(heights) >= 15.0),
+ 492:         has_solar_water_heater=True,
+ 493:         structural_beam_h_m=beam_h_m,
+ 494:         foundation_depth_m=fnd_depth_m,
+ 495:         grid_x_m=xs,
+ 496:         grid_y_m=ys,
+ 497:         rooms=rooms,
+ 498:         riser_nodes=risers,
+ 499:     )
+
+================ core/mep/mep_qaqc.py (70 lines) ================
+   1: """Điều phối trọn gói Thiết kế MEP (Điện + Cấp nước + Thoát nước + BOQ) & Tổng hợp 14 cổng QA/QC."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: from typing import Any, Dict, Optional
+   6: 
+   7: from core.mep.drainage_storm import design_drainage_and_septic_system
+   8: from core.mep.electrical_load_panel import design_electrical_system
+   9: from core.mep.mep_boq import build_mep_boq
+  10: from core.mep.mep_models import MEPProjectInput
+  11: from core.mep.mep_plumbing_models import MEPFullDesignResult
+  12: from core.mep.water_supply import design_water_supply_system
+  13: 
+  14: 
+  15: def run_full_mep_design(
+  16:     mep_input: MEPProjectInput,
+  17:     unit_price_overrides: Optional[Dict[str, float]] = None,
+  18: ) -> MEPFullDesignResult:
+  19:     """Chạy đồng bộ 1 chạm: Điện -> Cấp nước -> Thoát nước & Bể phốt -> BOQ -> 14 cổng QA/QC."""
+  20:     electrical = design_electrical_system(mep_input)
+  21:     water = design_water_supply_system(mep_input)
+  22:     drainage = design_drainage_and_septic_system(mep_input, water_peak_flow_l_s=water.peak_flow_l_s)
+  23:     boq = build_mep_boq(
+  24:         mep_input=mep_input,
+  25:         electrical=electrical,
+  26:         water_supply=water,
+  27:         drainage=drainage,
+  28:         unit_price_overrides=unit_price_overrides,
+  29:     )
+  30: 
+  31:     all_qa = list(electrical.qa_checks) + list(water.qa_checks) + list(drainage.qa_checks)
+  32:     pass_cnt = sum(1 for c in all_qa if str(c.get("status", "")).upper() == "PASS")
+  33:     tot_cnt = len(all_qa)
+  34:     all_ok = bool(pass_cnt == tot_cnt and tot_cnt > 0)
+  35: 
+  36:     return MEPFullDesignResult(
+  37:         mep_input=mep_input,
+  38:         electrical=electrical,
+  39:         water_supply=water,
+  40:         drainage=drainage,
+  41:         boq=boq,
+  42:         qa_checks=all_qa,
+  43:         pass_count=pass_cnt,
+  44:         total_count=tot_cnt,
+  45:         can_release=all_ok,
+  46:         overall_ok=all_ok,
+  47:     )
+  48: 
+  49: 
+  50: def summarize_mep_kpi(full_res: MEPFullDesignResult) -> Dict[str, Any]:
+  51:     """Chuẩn hóa bảng chỉ số KPI MEP phục vụ giao diện, báo cáo Word/PDF và so sánh chi phí tổng."""
+  52:     return {
+  53:         "branch": "mep",
+  54:         "branch_label": "Hệ thống MEP (Điện & Cấp thoát nước)",
+  55:         "project_name": full_res.mep_input.project_name,
+  56:         "floor_area_m2": full_res.mep_input.total_floor_area_m2,
+  57:         "phase_mode": full_res.electrical.phase_mode,
+  58:         "p_calc_kw": full_res.electrical.total_p_calc_kw,
+  59:         "msb_in_a": full_res.electrical.msb_panel.main_in_a,
+  60:         "phase_imbalance_pct": full_res.electrical.phase_imbalance_pct,
+  61:         "r_ground_ohm": full_res.electrical.grounding.r_ground_ohm,
+  62:         "daily_water_m3": full_res.water_supply.daily_demand_m3,
+  63:         "roof_tank_l": full_res.water_supply.roof_tank.volume_l,
+  64:         "septic_tank_m3": full_res.drainage.septic_tank.volume_useful_m3,
+  65:         "total_mep_vnd": full_res.boq.total_mep_vnd,
+  66:         "cost_per_m2_vnd": full_res.boq.cost_per_m2_vnd,
+  67:         "qa_pass_count": full_res.pass_count,
+  68:         "qa_total_count": full_res.total_count,
+  69:         "can_release": full_res.can_release,
+  70:     }

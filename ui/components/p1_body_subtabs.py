@@ -439,10 +439,12 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     _live_sl_modes[_kb_s] = _rm_s
         st.session_state["_p1_live_preview_slab"] = {
             "story_idx": sel_s_idx,
-            "enabled": bool((not _sl_is_conf) and (_sl_pv_on or _sl_has_inter)),
+            "enabled": bool(_sl_has_inter or ((not _sl_is_conf) and _sl_pv_on)),
             "bay_modes": _live_sl_modes,
             "cantilevers": _live_sl_cants,
         }
+        if _sl_has_inter:
+            st.caption("⚡ Bản vẽ 2D bên phải đang hiển thị ngay thay đổi chọn ô sàn của bạn — bấm **✅ Xác nhận vẽ sàn** để lưu chính thức.")
 
         _sc_b1, _sc_b2 = st.columns([1.35, 1.0], gap="small")
         with _sc_b1:
@@ -491,6 +493,11 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     _st_s.left_cantilever_m = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
                     _st_s.right_cantilever_m = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
                     info.slab_draw_confirmed[str(_si_s)] = True
+                info.slab_draw_confirmed["-1"] = True
+                st.session_state.tab4_flash = f"Đã xác nhận vẽ & áp bố trí ô sàn cho toàn bộ {len(info.stories)} tầng (Tầng 2 → Tầng Mái)."
+            else:
+                st.session_state.tab4_flash = f"Đã xác nhận vẽ sàn cho {slab_lvl_lbl}."
+            st.session_state.pop("_p1_live_preview_slab", None)
             _invalidate_prelim_cache()
             st.session_state.layout_rev = lrev + 1
             st.session_state.prelim_reset_rev += 1
@@ -547,18 +554,44 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 [80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250],
                 [el.rec_h_mm for el in story_slab_els] + [draft[el.uid][1] for el in story_slab_els],
             )
-            with st.expander("⚡ Gán nhanh chiều dày cho tất cả ô sàn & ban công tầng này", expanded=False):
-                qs1, qs2, qs3 = st.columns([1.0, 1.3, 1.3], gap="small")
+            with st.expander("⚡ Gán nhanh chiều dày cho tất cả ô sàn & ban công", expanded=False):
+                qs1, qs2, qs3, qs4 = st.columns([0.9, 1.15, 1.25, 1.1], gap="small")
                 def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
                 qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}", help="Chiều dày bản sàn BTCT (mm); sơ bộ chọn h ≈ (1/35 ÷ 1/40)·L_ngắn và không nhỏ hơn 100 mm với sàn nhà ở.")
                 qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if qs2.button("⚡ Gán sàn tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Gán sàn tầng này.'):
+                if qs2.button("⚡ Gán tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}", help="Gán chiều dày h (mm) cho tất cả ô sàn và ban công thuộc tầng đang chọn."):
                     for el in story_slab_els:
                         draft[el.uid] = (0, int(qs_h))
+                    for _kb_t in list(story.bay_thickness_mm.keys()):
+                        story.bay_thickness_mm[_kb_t] = int(qs_h)
                     st.session_state.prelim_reset_rev += 1
                     st.rerun()
                 qs3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if qs3.button("🔄 Về đề xuất tầng", width="stretch", key=f"qs_rs_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Về đề xuất tầng.'):
+                if qs3.button("📋 Áp h mọi tầng", width="stretch", key=f"qs_ap_all_{ver}_{sel_s_idx}", help="Áp đồng loạt bề dày h (mm) này cho tất cả ô sàn mọi tầng (Tầng 1 → Tầng Mái) và đồng bộ xác nhận vẽ sàn."):
+                    _all_sl_els = ctx.get("slab_els", story_slab_els)
+                    for el in _all_sl_els:
+                        draft[el.uid] = (0, int(qs_h))
+                    info.preliminary.slab_h_mm = int(qs_h)
+                    for _si_a, _st_a in enumerate(info.stories):
+                        for _kb_a in list(_st_a.bay_thickness_mm.keys()):
+                            _st_a.bay_thickness_mm[_kb_a] = int(qs_h)
+                        _st_a.front_cantilever_h_mm = int(qs_h)
+                        _st_a.rear_cantilever_h_mm = int(qs_h)
+                        _st_a.left_cantilever_h_mm = int(qs_h)
+                        _st_a.right_cantilever_h_mm = int(qs_h)
+                        info.slab_draw_confirmed[str(_si_a)] = True
+                    from ui.components.p1_ground_slab import get_or_sync_ground_slab as _sync_gs_all
+                    _g_all = _sync_gs_all(info)
+                    _g_all["default_h_mm"] = int(qs_h)
+                    for _kb_g in list(_g_all["bay_thickness_mm"].keys()):
+                        _g_all["bay_thickness_mm"][_kb_g] = int(qs_h)
+                    info.slab_draw_confirmed["-1"] = True
+                    _invalidate_prelim_cache()
+                    st.session_state.prelim_reset_rev += 1
+                    st.session_state.tab4_flash = f"Đã áp bề dày h = {int(qs_h)} mm và xác nhận vẽ sàn cho toàn bộ {len(info.stories)} tầng."
+                    st.rerun()
+                qs4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                if qs4.button("🔄 Về đề xuất", width="stretch", key=f"qs_rs_{ver}_{sel_s_idx}", help="Khôi phục chiều dày sơ bộ theo đề xuất TCVN 5574:2018 cho tầng đang chọn."):
                     for el in story_slab_els:
                         draft[el.uid] = (0, int(el.rec_h_mm))
                     st.session_state.prelim_reset_rev += 1

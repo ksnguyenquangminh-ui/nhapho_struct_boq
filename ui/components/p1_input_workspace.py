@@ -326,7 +326,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                     "story": story,
                     "story_beam_els": story_beam_els,
                     "story_col_els": story_col_els,
-                    "story_slab_els": story_slab_els,
+                    "slab_els": slab_els, "story_slab_els": story_slab_els,
                     "sub_opts": sub_opts,
                     "sug": sug,
                     "ver": ver,
