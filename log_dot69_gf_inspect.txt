@@ -1,0 +1,274 @@
+﻿=== 1. QUET HAM / KHOA Gf & GUST TRONG core/, ui/, tests/ ===
+core\analysis\advanced_fem_mechanics.py:725: w_rows = calc_wind_loads_by_story(info, direction=d_u, gust_factor_Gf=gf, parapet_height_m=parapet_h)
+core\analysis\advanced_fem_mechanics.py:727: w_bm = calc_semi_basement_wind_load(info, direction=d_u, gust_factor_Gf=gf, parapet_height_m=parapet_h)
+core\analysis\frame_envelopes_helper.py:65: gust_factor_Gf=float(info.wind_gf),
+core\analysis\frame_envelopes_helper.py:97: gust_factor_Gf=float(info.wind_gf),
+core\analysis\space_frame_setup.py:614: calc_wind_loads_by_story(info, direction="X", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+core\analysis\space_frame_setup.py:619: calc_wind_loads_by_story(info, direction="Y", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+core\analysis\space_frame_setup.py:689: w_bm_x = calc_semi_basement_wind_load(info, direction="X", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+core\analysis\space_frame_setup.py:705: w_bm_y = calc_semi_basement_wind_load(info, direction="Y", gust_factor_Gf=float(info.wind_gf), parapet_height_m=parapet_h)
+core\loads\wind_load.py:219: gust_factor_Gf: float = 0.85,
+core\loads\wind_load.py:276: wk_windward = round(w3s_10 * k_ze * c_d * gust_factor_Gf, 4)
+core\loads\wind_load.py:277: wk_leeward = round(w3s_10 * k_h * abs(c_e) * gust_factor_Gf, 4)
+core\loads\wind_load.py:321: gust_factor_Gf: float = 0.85,
+core\loads\wind_load.py:360: wk_windward = round(w3s_10 * k_ze * c_d * gust_factor_Gf, 4)
+core\loads\wind_load.py:361: wk_leeward = round(w3s_10 * k_h * abs(c_e) * gust_factor_Gf, 4)
+core\steel\steel_modal_and_optimizer.py:179: def calc_dynamic_gust_factor_tcvn2737(
+core\steel\steel_modal_and_optimizer.py:186: """Tính hệ số hiệu ứng giật gió động G_f theo TCVN 2737:2023 Mục 10.2.7 (f1 >= 1 Hz -> 0.85; f1 < 1 Hz -> tính động)."""
+core\steel\steel_modal_and_optimizer.py:193: "recommended_Gf": 0.85,
+core\steel\steel_modal_and_optimizer.py:195: "note": f"f1 = {f1:.2f} Hz ≥ 1.0 Hz → Kết cấu cứng (TCVN 2737:2023 §10.2.7), dùng G_f = 0.85.",
+core\steel\steel_modal_and_optimizer.py:214: "recommended_Gf": g_rec,
+core\steel\steel_modal_and_optimizer.py:217: f"f1 = {f1:.2f} Hz < 1.0 Hz → Kết cấu mềm nhạy cảm gió động (TCVN 2737:2023 §10.2.7). "
+core\steel\steel_modal_and_optimizer.py:275: is_rigid_wind = f1_min >= 1.0  # TCVN 2737:2023 Mục 10.2.7: f1 >= 1 Hz -> kết cấu cứng (Gf = 0.85)
+core\steel\steel_modal_and_optimizer.py:277: f"Kết cấu CỨNG (f1_min = {f1_min:.2f} Hz ≥ 1.0 Hz) — Áp dụng Gf = 0.85 theo TCVN 2737:2023 Mục 10.2.7."
+core\steel\steel_qa_qc.py:160: "title": "Dao động riêng Modal & Gió động G_f (TCVN 2737 §10.2.7)",
+core\steel\steel_qa_qc.py:162: "detail": f"T1_X={modal['T1_X_s']}s (f1={modal.get('f1_min_Hz', 1.0)} Hz) • G_f áp dụng={modal.get('gf_applied', 0.85):.2f} / YC={modal.get('recommended_Gf', 0.85):.2f}",
+core\steel\townhouse_loads.py:106: gf = max(0.85, min(1.50, float(scfg.wind_gust_Gf or 0.85)))
+core\steel\zamil_loads.py:174: gf = max(0.85, min(1.20, float(zcfg.wind_gust_Gf or 0.85)))
+ui\components\p2_ground_loads.py:912: "wind_gust_factor": float(getattr(info, "wind_gf", 0.85) or 0.85),
+ui\components\p2_pro_widgets.py:540: info, direction=d, gust_factor_Gf=info.wind_gf, parapet_height_m=info.parapet_height_m
+ui\components\p2_pro_widgets.py:543: info, direction=d, gust_factor_Gf=info.wind_gf, parapet_height_m=info.parapet_height_m
+ui\components\p2_transfer_wind_tabs.py:645: key=f"p2_wind_gf_{ver}", help="Hệ số hiệu ứng giật gió Gf theo Mục 10.2.7 TCVN 2737:2023: lấy 0.85 đối với kết cấu cứng (nhà phố < 7 tầng có chu kỳ dao động riêng T1 < 1 s)."
+ui\components\p2_transfer_wind_tabs.py:832: gust_factor_Gf=info.wind_gf,
+ui\components\p2_transfer_wind_tabs.py:838: gust_factor_Gf=info.wind_gf,
+ui\components\steel_tcvn_guides.py:35: | **Hệ số giật $G_f$ & Áp lực trong $C_{pi}$** | $G_f$: hiệu ứng dao động giật; $C_{pi}$: áp suất đẩy từ trong ra ($+$) hoặc hút vào ($-$) khi cửa mở. | **TCVN 2737:2023 — Mục 10.2.7 & Phụ lục F.14:** Kết cấu cứng ($f_1 \ge 1\text{ Hz}$) lấy **$G_f = 0.85$**. Nhà có lỗ mở xét đồng thời 2 trường hợp bất lợi: **$C_{pi} = +0.20$** (tăng bốc mái) và **$C_{pi} = -0.30$** (tăng áp lực đẩy tường). Tổ hợp bốc mái dùng $0.9\,\text{DL} + 1.0\,W$. | Giữ nguyên chế độ tự động xét đồng thời cả 2 dấu $C_{pi}$ để bao trùm lực nhổ móng và đảo dấu mô-men kèo. | Tổ hợp `0.9·DL + W_UPLIFT` quyết định lực nhổ bu-lông neo & mất ổn định cánh dưới kèo nén. |
+ui\components\steel_tcvn_guides.py:101: | **Vùng gió & Địa hình đô thị** | Áp lực gió ngang thổi vuông góc mặt hông (X) và mặt tiền (Y) phân bố theo độ cao tầng. | **TCVN 2737:2023 — Mục 10.2 & Phụ lục F.4:** Tường đón gió $C_{pe}=+0.8$, tường khuất gió $C_{pe}=-0.5\text{ đến }-0.7$; hệ số vượt tải gió **$\gamma_f = 2.1$**; kiểm tra tần số cơ bản **$f_1 \ge 1.0\text{ Hz}$** (Mục 10.2.7) để áp dụng kết cấu cứng $G_f = 0.85$. | Khu dân cư đông đúc chọn **Địa hình C**; lô góc đường lớn / ven sông thoáng chọn **Địa hình B**. | Gió mặt hông (X) thường chi phối độ lệch tầng nhà phố hẹp ngang ($W_x = 4\text{–}5\text{ m}$). |
+ui\components\steel_tcvn_guides.py:111: | **Phân tích Dao động riêng (Modal $T_1, T_2, T_3$)** | Giải bài toán trị riêng $[K]\Phi = \omega^2[M]\Phi$ tìm chu kỳ $T_1$ và tần số cơ bản $f_1 = 1/T_1$ của chính khung thép. | **TCVN 2737:2023 — Mục 10.2.7:** Nếu **$f_1 \ge 1.0\text{ Hz}$** ($T_1 \le 1.0\text{ s}$) nhà thuộc loại kết cấu cứng ($G_f = 0.85$). **TCVN 9386:2012 — Mục 4.3.3.2:** Chu kỳ kinh nghiệm khung thép chịu mô-men $T_{1,\text{emp}} = 0.085\,H^{3/4}$. | Xem trực tiếp mục **3.4** ở Bước 3 để đối chiếu $T_1$ giải từ FEM với $T_{1,\text{emp}}$ và kiểm tra điều kiện kết cấu cứng/mềm. | Nếu $f_{1,\min} < 1.0\text{ Hz}$, tăng kích thước cột H/SHS hoặc bố trí thêm hệ giằng thép. |
+ui\components\steel_townhouse_step1_2.py:186: cfg.wind_gust_Gf = float(w4.number_input("Hệ số giật gió Gf", 0.85, 1.15, float(cfg.wind_gust_Gf), 0.05, key=f"st_gf_{ver}", help="Hệ số hiệu ứng giật gió Gf theo TCVN 2737:2023 §10.2.7."))
+ui\components\steel_townhouse_step3_4.py:269: _rec_gf = float(modal_res.get("recommended_Gf", 1.0))
+ui\components\steel_townhouse_step3_4.py:273: f"⚠️ **Hồi tiếp Gió động TCVN 2737:2023 §10.2.7:** Kết cấu mềm ($f_1 = {_f1_min:.2f}$ Hz < 1.0 Hz) "
+ui\components\steel_townhouse_step3_4.py:280: help="Áp dụng hệ số hiệu ứng giật gió động G_f theo TCVN 2737:2023 Mục 10.2.7 dựa trên tần số dao động riêng f1 vừa giải từ Modal Analysis.",
+ui\components\steel_townhouse_step3_4.py:282: info.steel_townhouse.wind_gust_Gf = _rec_gf
+ui\components\steel_zamil_step1_2.py:337: cfg.wind_gust_Gf = float(w3.number_input("Hệ số giật gió Gf", 0.85, 1.10, float(cfg.wind_gust_Gf), 0.05, key=f"zm_gf_{ver}", help="Hệ số hiệu ứng giật gió Gf theo TCVN 2737:2023 §10.2.7 (nhà thấp tầng cứng lấy 0.85)."))
+ui\pages\p2_loads.py:155: "wind_gust_factor": full_p2["wind_gust_factor"],
+tests\test_dot35_step3_fem_sync_and_pro.py:38: expected_wy_d = sum(r.force_k_kN * 2.1 for r in calc_wind_loads_by_story(info, direction="Y", gust_factor_Gf=info.wind_gf, parapet_height_m=info.parapet_height_m))
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:3: - Hồi tiếp hệ số giật gió động G_f (TCVN 2737:2023 §10.2.7) khi Modal báo f1 < 1.0 Hz.
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:14: calc_dynamic_gust_factor_tcvn2737,
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:50: assert mod_ext["recommended_Gf"] > 0.85
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:53: g_rigid = calc_dynamic_gust_factor_tcvn2737(1.25, 14.0, 5.0, "C")
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:54: g_flex = calc_dynamic_gust_factor_tcvn2737(0.55, 22.0, 4.0, "B")
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:55: assert g_rigid["recommended_Gf"] == 0.85 and g_rigid["is_rigid"] is True
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:56: assert g_flex["recommended_Gf"] > 0.85 and g_flex["is_rigid"] is False
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:71: p0.steel_townhouse.wind_gust_Gf = 1.08
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:81: assert abs(p1.steel_townhouse.wind_gust_Gf - 1.08) < 1e-6
+tests\test_dot8_seismic_modal_and_fixes.py:120: assert p1["wind_gust_factor"] != p2["wind_gust_factor"]
+
+=== 2. MA NGUON run_townhouse_modal_analysis ===
+def run_townhouse_modal_analysis(info: ProjectInfo, fem: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Chạy Phân tích Dao động riêng 2 phương X & Y cho Nhà phố Khung thép nhiều tầng (TCVN 2737:2023 & TCVN 9386)."""
+    cfg: SteelTownhouseConfig = info.steel_townhouse
+    fem_r = fem or run_steel_townhouse_fem(info, cfg)
+    geom = fem_r["geom"]
+    stories = geom["stories"]
+    n_st = len(stories)
+    W_x = float(geom["width_x_m"])
+    L_y = float(geom["total_length_y_m"])
+    bal = float(geom["balcony_front_m"])
+    area_typ = W_x * (L_y + bal)
+    area_g1 = W_x * L_y
+    h_slab_m = float(geom["slab_total_h_mm"]) / 1000.0
+
+    # Trọng lượng bản thân sàn Deck + hoàn thiện + vách ngăn + thép + 50% hoạt tải (tổ hợp khối lượng động lực học)
+    q_slab_k = h_slab_m * 24.5 + 0.12
+    q_fin_k = float(getattr(cfg, "finish_load_kN_m2", getattr(cfg, "q_finish_kN_m2", 1.20)))
+    q_part_k = float(getattr(cfg, "partition_load_kN_m2", getattr(cfg, "q_partition_kN_m2", 1.00)))
+    q_live_typ = float(getattr(cfg, "live_load_floor_kN_m2", getattr(cfg, "live_load_kN_m2", 2.00)))
+    q_live_roof = float(getattr(cfg, "live_load_roof_kN_m2", 0.75))
+    q_wall_ext = float(getattr(cfg, "wall_ext_load_kN_m", 4.50))
+    perim_m = 2.0 * (W_x + L_y)
+
+    story_masses_bldg: List[float] = []
+    story_weights_kN: List[float] = []
+    for idx, st_o in enumerate(stories, 1):
+        is_roof = idx == n_st
+        area = area_g1 if idx == 1 else area_typ
+        dl_s = area * (q_slab_k + (0.60 if is_roof else q_fin_k) + (0.0 if is_roof else q_part_k) + 0.45)
+        wall_s = (0.35 if is_roof else 1.0) * q_wall_ext * perim_m
+        ll_s = 0.5 * area * (q_live_roof if is_roof else q_live_typ)
+        w_kN = dl_s + wall_s + ll_s
+        story_weights_kN.append(round(w_kN, 1))
+        story_masses_bldg.append(w_kN / 9.81)
+
+    n_fr_x = int(geom["num_bays_y"]) + 1
+    n_fr_y = int(geom["num_bays_x"]) + 1
+    K_lat_x_1f = _extract_condensed_lateral_stiffness(fem_r["frame_X"]["mesh"], stories)
+    K_lat_y_1f = _extract_condensed_lateral_stiffness(fem_r["frame_Y"]["mesh"], stories)
+
+    # Tổng độ cứng ngang cả tòa nhà theo X và Y
+    K_bldg_x = float(n_fr_x) * K_lat_x_1f
+    K_bldg_y = float(n_fr_y) * K_lat_y_1f
+    M_bldg = np.array(story_masses_bldg, dtype=float)
+
+    res_x = solve_shear_modal_eigen(K_bldg_x, M_bldg)
+    res_y = solve_shear_modal_eigen(K_bldg_y, M_bldg)
+
+    H_tot = float(geom["total_height_m"])
+    T1_emp = round(0.085 * (H_tot ** 0.75), 4)  # TCVN 9386 — khung thép chịu mô-men
+    T1_gov = max(res_x["T1_s"], res_y["T1_s"])
+    f1_min = min(res_x["f1_Hz"], res_y["f1_Hz"])
+    is_rigid_wind = f1_min >= 1.0  # TCVN 2737:2023 Mục 10.2.7: f1 >= 1 Hz -> kết cấu cứng (Gf = 0.85)
+    wind_dyn_note = (
+        f"Kết cấu CỨNG (f1_min = {f1_min:.2f} Hz ≥ 1.0 Hz) — Áp dụng Gf = 0.85 theo TCVN 2737:2023 Mục 10.2.7."
+        if is_rigid_wind
+        else f"Kết cấu MỀM (f1_min = {f1_min:.2f} Hz < 1.0 Hz) — Khuyến nghị tăng độ cứng cột/hệ giằng hoặc tính gió động lực học R!"
+    )
+
+    return {
+        "stories": [{"name": s["name"], "z_top_m": s["z_top_m"], "weight_kN": w, "mass_ton": round(m, 2)} for s, w, m in zip(stories, story_weights_kN, story_masses_bldg)],
+        "X": res_x,
+        "Y": res_y,
+        "T1_X_s": res_x["T1_s"],
+        "T1_Y_s": res_y["T1_s"],
+        "f1_X_Hz": res_x["f1_Hz"],
+        "f1_Y_Hz": res_y["f1_Hz"],
+        "T1_gov_s": round(T1_gov, 4),
+        "f1_min_Hz": round(f1_min, 3),
+        "T1_emp_tcvn9386_s": T1_emp,
+        "is_rigid_wind": is_rigid_wind,
+        "wind_dyn_note": wind_dyn_note,
+        "total_mass_ton": res_x["total_mass_ton"],
+    }
+
+=== 3. NOI DUNG tests/test_dot69_p0_sync_qaqc_gf_and_help.py ===
+  1: """Kiểm thử hồi quy Đợt 69 (Gói P0):
+  2: - Mặc định Nhà phố Thép ĐẠT 100% ngay khi mở + Mở rộng H400/SHS300/SHS350/I500 cứu ca 6 tầng 4m.
+  3: - Hồi tiếp hệ số giật gió động G_f (TCVN 2737:2023 §10.2.7) khi Modal báo f1 < 1.0 Hz.
+  4: - Lưu/Mở tệp dự án bảo toàn cả 3 nhánh (BTCT + Zamil + Phố Thép + nguồn 2D/3D).
+  5: - Đồng bộ force_source 2D/3D ở Bước 5 và QA/QC Gatekeeper chặn hồ sơ lỗi ở Bước 6 Nhà Thép.
+  6: - 100% widget toàn thư mục ui/ có chú thích help=."""
+  7: 
+  8: from __future__ import annotations
+  9: 
+ 10: import ast
+ 11: from pathlib import Path
+ 12: 
+ 13: from core.steel.steel_modal_and_optimizer import (
+ 14:     calc_dynamic_gust_factor_tcvn2737,
+ 15:     optimize_townhouse_sections,
+ 16:     run_townhouse_modal_analysis,
+ 17: )
+ 18: from core.steel.steel_qa_qc import evaluate_townhouse_steel_qa_qc, evaluate_zamil_qa_qc
+ 19: from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d, run_zamil_space_frame_3d
+ 20: from core.steel.townhouse_connections_boq import build_steel_townhouse_connections_and_boq
+ 21: from core.steel.townhouse_design import run_steel_townhouse_design
+ 22: from core.steel.townhouse_fem import run_steel_townhouse_fem
+ 23: from core.steel.zamil_connections_boq import build_zamil_connections_and_boq
+ 24: from core.steel.zamil_design import run_zamil_design_checks
+ 25: from core.steel.zamil_fem import run_zamil_fem_analysis
+ 26: from core.steel.zamil_geometry import suggest_preliminary_zamil_sections
+ 27: from exporters.steel_shop_drawing_dxf import build_townhouse_shop_drawing_data, build_zamil_shop_drawing_data
+ 28: from models.geometry_model import BuildingGeometry
+ 29: from models.project_model import ProjectInfo
+ 30: from models.result_model import ProjectResults
+ 31: from models.steel_townhouse_model import SteelTownhouseConfig
+ 32: from models.steel_zamil_model import SteelZamilConfig
+ 33: from utils.project_io import load_project_with_meta, serialize_project_bytes
+ 34: 
+ 35: 
+ 36: def test_dot69_default_townhouse_steel_passes_and_extreme_6story_optimizes():
+ 37:     """Mặc định Nhà phố Thép đạt 100% ngay khi mở; ca khắc nghiệt 6 tầng hẹp 4m Gió III tối ưu tìm được phương án ĐẠT."""
+ 38:     info = ProjectInfo(project_name="Default Pho Thep", wind_zone="II", terrain_category="C")
+ 39:     fem = run_steel_townhouse_fem(info, info.steel_townhouse)
+ 40:     des = run_steel_townhouse_design(info, fem_result=fem, cfg=info.steel_townhouse)
+ 41:     assert des["overall_ok"] is True
+ 42:     assert all(b["ok"] for b in des["beam_checks"])
+ 43: 
+ 44:     p_ext = ProjectInfo(project_name="Pho Thep 6T 4m W-III", wind_zone="III", terrain_category="B")
+ 45:     p_ext.steel_townhouse = SteelTownhouseConfig(
+ 46:         num_stories=6, width_x_m=4.0, col_profile="H200x200x8x12", main_beam_profile="I250x125x6x9"
+ 47:     )
+ 48:     mod_ext = run_townhouse_modal_analysis(p_ext)
+ 49:     assert mod_ext["is_rigid_wind"] is False
+ 50:     assert mod_ext["recommended_Gf"] > 0.85
+ 51:     assert mod_ext["gf_ok"] is False
+ 52: 
+ 53:     g_rigid = calc_dynamic_gust_factor_tcvn2737(1.25, 14.0, 5.0, "C")
+ 54:     g_flex = calc_dynamic_gust_factor_tcvn2737(0.55, 22.0, 4.0, "B")
+ 55:     assert g_rigid["recommended_Gf"] == 0.85 and g_rigid["is_rigid"] is True
+ 56:     assert g_flex["recommended_Gf"] > 0.85 and g_flex["is_rigid"] is False
+ 57: 
+ 58:     opt = optimize_townhouse_sections(p_ext)
+ 59:     assert opt["found_passing"] is True
+ 60:     assert opt["opt_dc"] <= 1.0
+ 61: 
+ 62: 
+ 63: def test_dot69_save_load_roundtrip_all_3_branches_and_step5_source_sync():
+ 64:     """Lưu/Mở tệp dự án bảo toàn cả 3 nhánh; Bước 5 Zamil & Phố Thép đồng bộ chính xác force_source 2D/3D."""
+ 65:     p0 = ProjectInfo(project_name="Roundtrip 3 Nhanh Dot 69")
+ 66:     p0.steel_zamil.span_m = 27.5
+ 67:     p0.steel_zamil.crane_enabled = True
+ 68:     p0.steel_zamil.analysis_force_source = "3D"
+ 69:     p0.steel_townhouse.col_profile = "H400x400x13x21"
+ 70:     p0.steel_townhouse.analysis_force_source = "3D"
+ 71:     p0.steel_townhouse.wind_gust_Gf = 1.08
+ 72: 
+ 73:     raw = serialize_project_bytes(p0, BuildingGeometry(), ProjectResults())
+ 74:     loaded = load_project_with_meta(raw)
+ 75:     p1 = loaded[0] if isinstance(loaded, tuple) else loaded
+ 76:     assert abs(p1.steel_zamil.span_m - 27.5) < 1e-6
+ 77:     assert p1.steel_zamil.crane_enabled is True
+ 78:     assert p1.steel_zamil.analysis_force_source == "3D"
+ 79:     assert p1.steel_townhouse.col_profile == "H400x400x13x21"
+ 80:     assert p1.steel_townhouse.analysis_force_source == "3D"
+ 81:     assert abs(p1.steel_townhouse.wind_gust_Gf - 1.08) < 1e-6
+ 82: 
+ 83:     pz = ProjectInfo(project_name="Sync Zamil 69", wind_zone="II", terrain_category="B")
+ 84:     pz.steel_zamil.analysis_force_source = "2D"
+ 85:     zcb2 = build_zamil_connections_and_boq(pz)
+ 86:     pz.steel_zamil.analysis_force_source = "3D"
+ 87:     zcb3 = build_zamil_connections_and_boq(pz)
+ 88:     assert zcb2["force_source"] == "2D" and zcb3["force_source"] == "3D"
+ 89: 
+ 90:     pt = ProjectInfo(project_name="Sync Pho Thep 69", wind_zone="II", terrain_category="C")
+ 91:     pt.steel_townhouse.analysis_force_source = "2D"
+ 92:     tcb2 = build_steel_townhouse_connections_and_boq(pt)
+ 93:     pt.steel_townhouse.analysis_force_source = "3D"
+ 94:     tcb3 = build_steel_townhouse_connections_and_boq(pt)
+ 95:     assert tcb2["force_source"] == "2D" and tcb3["force_source"] == "3D"
+ 96: 
+ 97: 
+ 98: def test_dot69_steel_qa_qc_gatekeeper_blocks_failures_and_passes_valid():
+ 99:     """QA/QC Gatekeeper cho cả 2 nhánh Nhà Thép: đạt chuẩn với mô hình hợp lệ và chặn phát hành khi mô hình lỗi."""
+100:     pz = ProjectInfo(project_name="QA Zamil", wind_zone="II", terrain_category="B")
+101:     for k, v in suggest_preliminary_zamil_sections(pz.steel_zamil).items():
+102:         setattr(pz.steel_zamil, k, v)
+103:     zf = run_zamil_fem_analysis(pz, pz.steel_zamil)
+104:     zf3 = run_zamil_space_frame_3d(pz, pz.steel_zamil, fem_2d=zf)
+105:     zd = run_zamil_design_checks(pz, fem_result=zf, cfg=pz.steel_zamil, fem_3d=zf3)
+106:     zcb = build_zamil_connections_and_boq(pz, fem_result=zf, design_result=zd)
+107:     zshop = build_zamil_shop_drawing_data(pz, fem=zf, design=zd, conn_boq=zcb)
+108:     qa_z_ok = evaluate_zamil_qa_qc(pz, zf, zf3, zd, zcb, zshop)
+109:     assert qa_z_ok["can_release"] is True and qa_z_ok["fail_count"] == 0
+110: 
+111:     pz_bad = ProjectInfo(project_name="QA Zamil Bad", wind_zone="IV", terrain_category="A")
+112:     pz_bad.steel_zamil = SteelZamilConfig(span_m=30.0, col_h_top_mm=350, rafter_h_eave_mm=350, rafter_h_mid_mm=450)
+113:     zfb = run_zamil_fem_analysis(pz_bad, pz_bad.steel_zamil)
+114:     zfb3 = run_zamil_space_frame_3d(pz_bad, pz_bad.steel_zamil, fem_2d=zfb)
+115:     zdb = run_zamil_design_checks(pz_bad, fem_result=zfb, cfg=pz_bad.steel_zamil, fem_3d=zfb3)
+116:     zcbb = build_zamil_connections_and_boq(pz_bad, fem_result=zfb, design_result=zdb)
+117:     zshopb = build_zamil_shop_drawing_data(pz_bad, fem=zfb, design=zdb, conn_boq=zcbb)
+118:     qa_z_bad = evaluate_zamil_qa_qc(pz_bad, zfb, zfb3, zdb, zcbb, zshopb)
+119:     assert qa_z_bad["can_release"] is False and qa_z_bad["fail_count"] >= 2
+120: 
+121:     pt = ProjectInfo(project_name="QA Pho Thep", wind_zone="II", terrain_category="C")
+122:     tf = run_steel_townhouse_fem(pt, pt.steel_townhouse)
+123:     tf3 = run_steel_townhouse_space_frame_3d(pt, pt.steel_townhouse, fem_2d=tf)
+124:     td = run_steel_townhouse_design(pt, fem_result=tf, cfg=pt.steel_townhouse, fem_3d=tf3)
+125:     tcb = build_steel_townhouse_connections_and_boq(pt, fem_result=tf, design_result=td)
+126:     tmod = run_townhouse_modal_analysis(pt, fem=tf)
+127:     tshop = build_townhouse_shop_drawing_data(pt, fem=tf, design=td, conn_boq=tcb)
+128:     qa_t_ok = evaluate_townhouse_steel_qa_qc(pt, tf, tf3, td, tcb, tmod, tshop)
+129:     assert qa_t_ok["can_release"] is True and qa_t_ok["fail_count"] == 0
+130: 
+131: 
+132: def test_dot69_zero_ui_widgets_missing_help_across_entire_app():
+133:     """100% widget tương tác trong toàn bộ thư mục ui/ phải có tham số help= (0 widget thiếu)."""
+134:     widget_names = {"button", "download_button", "selectbox", "radio", "number_input", "text_input", "checkbox", "multiselect", "slider", "toggle"}
+135:     missing = []
+136:     for p in sorted(Path("ui").rglob("*.py")):
+137:         tr = ast.parse(p.read_text(encoding="utf-8"))
+138:         for node in ast.walk(tr):
+139:             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in widget_names:
+140:                 if "help" not in {kw.arg for kw in node.keywords}:
+141:                     missing.append(f"{p.as_posix()}:L{node.lineno} ({node.func.attr})")
+142:     assert missing == [], f"Còn widget thiếu help=: {missing[:10]}"

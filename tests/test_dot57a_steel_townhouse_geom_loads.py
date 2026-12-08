@@ -60,10 +60,10 @@ def test_dot57a_profiles_deck_geometry_and_prelim_suggestion():
     assert geom["total_height_m"] == 14.0
     assert geom["deck_span_m"] == 2.25
     assert geom["n_cols_plan"] == 8
-    assert 20.0 <= geom["est_steel_kg_m2"] <= 90.0
+    assert 20.0 <= geom["est_steel_kg_m2"] <= 115.0
 
     sug = suggest_preliminary_steel_townhouse_sections(SteelTownhouseConfig(num_stories=6, width_x_m=7.0, bay_y_m=6.0))
-    assert sug["col_profile"] == "H300x300x10x15"
+    assert sug["col_profile"] in ("H350x350x12x19", "H400x400x13x21")
     assert sug["sec_beam_count_per_bay"] == 2
 
 

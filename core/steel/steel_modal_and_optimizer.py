@@ -176,6 +176,50 @@ def _extract_condensed_lateral_stiffness(mesh: Dict[str, Any], stories: List[Dic
     return 0.5 * (K_lat + K_lat.T)
 
 
+def calc_dynamic_gust_factor_tcvn2737(
+    f1_hz: float,
+    height_m: float,
+    width_m: float,
+    terrain: str = "C",
+    damping_ratio: float = 0.02,
+) -> Dict[str, Any]:
+    """Tính hệ số hiệu ứng giật gió động G_f theo TCVN 2737:2023 Mục 10.2.7 (f1 >= 1 Hz -> 0.85; f1 < 1 Hz -> tính động)."""
+    f1 = max(0.15, float(f1_hz or 1.0))
+    H = max(4.0, float(height_m or 12.0))
+    B = max(3.0, float(width_m or 5.0))
+    if f1 >= 1.0:
+        return {
+            "is_rigid": True,
+            "recommended_Gf": 0.85,
+            "resonant_R": 0.0,
+            "note": f"f1 = {f1:.2f} Hz ≥ 1.0 Hz → Kết cấu cứng (TCVN 2737:2023 §10.2.7), dùng G_f = 0.85.",
+        }
+    t_key = str(terrain or "C").strip().upper()
+    c_turb = {"A": 0.15, "B": 0.25, "C": 0.35}.get(t_key, 0.30)
+    z_eq = max(4.5, 0.6 * H)
+    Iz = c_turb * ((10.0 / z_eq) ** (1.0 / 6.0))
+    Lz = 97.5 * ((z_eq / 10.0) ** 0.33)
+    Q_sq = 1.0 / (1.0 + 0.63 * (((B + H) / max(Lz, 10.0)) ** 0.63))
+    g_q = 3.4
+    ln_v = max(2.3, math.log(max(3600.0 * f1, 10.0)))
+    g_r = math.sqrt(2.0 * ln_v) + 0.577 / math.sqrt(2.0 * ln_v)
+    Rn = (7.47 * (1.0 / f1)) / ((1.0 + 10.3 * (1.0 / f1)) ** (5.0 / 3.0))
+    eta_h = max(0.2, 4.6 * f1 * H / 25.0)
+    Rh = (1.0 / eta_h) - (1.0 / (2.0 * eta_h * eta_h)) * (1.0 - math.exp(-2.0 * eta_h))
+    R_sq = max(0.0, (1.0 / max(damping_ratio, 0.01)) * Rn * Rh * 0.45)
+    g_dyn = 0.925 * ((1.0 + 1.7 * Iz * math.sqrt(g_q * g_q * Q_sq + g_r * g_r * R_sq)) / (1.0 + 1.7 * 3.4 * Iz))
+    g_rec = round(max(0.88, min(1.45, g_dyn)), 2)
+    return {
+        "is_rigid": False,
+        "recommended_Gf": g_rec,
+        "resonant_R": round(math.sqrt(R_sq), 3),
+        "note": (
+            f"f1 = {f1:.2f} Hz < 1.0 Hz → Kết cấu mềm nhạy cảm gió động (TCVN 2737:2023 §10.2.7). "
+            f"Khuyến nghị nâng hệ số giật gió G_f ≥ {g_rec:.2f} (hoặc tăng độ cứng cột để kéo f1 ≥ 1.0 Hz)."
+        ),
+    }
+
+
 def run_townhouse_modal_analysis(info: ProjectInfo, fem: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Chạy Phân tích Dao động riêng 2 phương X & Y cho Nhà phố Khung thép nhiều tầng (TCVN 2737:2023 & TCVN 9386)."""
     cfg: SteelTownhouseConfig = info.steel_townhouse
@@ -229,10 +273,15 @@ def run_townhouse_modal_analysis(info: ProjectInfo, fem: Optional[Dict[str, Any]
     T1_gov = max(res_x["T1_s"], res_y["T1_s"])
     f1_min = min(res_x["f1_Hz"], res_y["f1_Hz"])
     is_rigid_wind = f1_min >= 1.0  # TCVN 2737:2023 Mục 10.2.7: f1 >= 1 Hz -> kết cấu cứng (Gf = 0.85)
+    terrain_cat = str(getattr(info, "terrain_category", "C") or "C")
+    gf_dyn = calc_dynamic_gust_factor_tcvn2737(f1_min, H_tot, W_x, terrain_cat)
+    recommended_Gf = float(gf_dyn["recommended_Gf"])
+    gf_applied = round(max(0.85, min(1.50, float(getattr(cfg, "wind_gust_Gf", 0.85) or 0.85))), 3)
+    gf_ok = bool(gf_applied + 1e-6 >= recommended_Gf)
     wind_dyn_note = (
         f"Kết cấu CỨNG (f1_min = {f1_min:.2f} Hz ≥ 1.0 Hz) — Áp dụng Gf = 0.85 theo TCVN 2737:2023 Mục 10.2.7."
         if is_rigid_wind
-        else f"Kết cấu MỀM (f1_min = {f1_min:.2f} Hz < 1.0 Hz) — Khuyến nghị tăng độ cứng cột/hệ giằng hoặc tính gió động lực học R!"
+        else f"Kết cấu MỀM (f1_min = {f1_min:.2f} Hz < 1.0 Hz) — Khuyến nghị tăng độ cứng cột/hệ giằng hoặc nâng Gf ≥ {recommended_Gf:.2f} (TCVN 2737:2023 §10.2.7)!"
     )
 
     return {
@@ -247,6 +296,10 @@ def run_townhouse_modal_analysis(info: ProjectInfo, fem: Optional[Dict[str, Any]
         "f1_min_Hz": round(f1_min, 3),
         "T1_emp_tcvn9386_s": T1_emp,
         "is_rigid_wind": is_rigid_wind,
+        "recommended_Gf": recommended_Gf,
+        "gf_applied": gf_applied,
+        "gf_ok": gf_ok,
+        "gust_dynamic_detail": gf_dyn,
         "wind_dyn_note": wind_dyn_note,
         "total_mass_ton": res_x["total_mass_ton"],
     }
@@ -463,7 +516,7 @@ def _discover_townhouse_profile_lists() -> Tuple[List[str], List[str]]:
     cols = sorted(col_pool.keys(), key=lambda k: _wt(col_pool[k]))
     beams = sorted(beam_pool.keys(), key=lambda k: _wt(beam_pool[k]))
     if not cols:
-        cols = ["H200x200x8x12", "H250x250x9x14", "H300x300x10x15", "H350x350x12x19"]
+        cols = ["H200x200x8x12", "H250x250x9x14", "H300x300x10x15", "H350x350x12x19", "H400x400x13x21", "SHS300x300x12", "SHS350x350x14"]
     if not beams:
         beams = ["I200x100x5.5x8", "I250x125x6x9", "I300x150x6.5x9", "I350x175x7x11", "I400x200x8x13"]
     return cols, beams

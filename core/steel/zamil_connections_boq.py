@@ -414,6 +414,7 @@ def build_zamil_connections_and_boq(
     boq_rows.append({"STT": next_stt + 1, "Hạng mục": "Sơn chống cháy", "Mô tả cấu kiện": f"Sơn chống cháy PCCC khung chính (QCVN 06:2022, Ap/V max={surface_fire['max_Ap_V']:.0f} m⁻¹)", "ĐVT": "m²", "Khối lượng": surface_fire["total_fire_paint_m2"], "Ghi chú": f"DFT tham khảo R60: {surface_fire['dft_r60_mm']:.2f}mm • R90: {surface_fire['dft_r90_mm']:.2f}mm"})
 
     _ret_payload = {
+        "force_source": src,
         "base_conn": base_conn,
         "eave_conn": eave_conn,
         "ridge_conn": ridge_conn,
@@ -436,8 +437,24 @@ def build_zamil_connections_and_boq(
         "fem": fem,
         "design": des,
     }
+    # Đợt 70A: Liên thông Thiết kế Móng, Cổ móng & Đà kiềng + cộng dồn BOQ phần ngầm
+    from core.steel.steel_foundation_bridge import design_zamil_foundation_system
+    _f3d_fnd = locals().get("fem_3d_used") or locals().get("f3d") or locals().get("fem_3d")
+    if src == "3D" and _f3d_fnd is None:
+        from core.steel.steel_space_frame_3d import run_zamil_space_frame_3d
+        _f3d_fnd = run_zamil_space_frame_3d(info, cfg, fem_2d=fem)
+    foundation = design_zamil_foundation_system(info, fem, base_conn, fem_3d=_f3d_fnd)
+    if bool(getattr(cfg, "include_foundation_in_boq", True)):
+        _stt_fnd = len(boq_rows) + 1
+        for _idx_f, _row_f in enumerate(foundation["boq_rows"]):
+            boq_rows.append({"STT": _stt_fnd + _idx_f, **_row_f})
+
     _ret_payload["surface_fire"] = surface_fire
+    _ret_payload["foundation"] = foundation
     _ret_payload["kpi"]["rust_paint_m2"] = surface_fire["total_rust_paint_m2"]
     _ret_payload["kpi"]["fire_paint_m2"] = surface_fire["total_fire_paint_m2"]
     _ret_payload["kpi"]["max_Ap_V"] = surface_fire["max_Ap_V"]
+    _ret_payload["kpi"]["fnd_concrete_m3"] = foundation["quantities"]["concrete_total_m3"]
+    _ret_payload["kpi"]["fnd_rebar_kg"] = foundation["quantities"]["rebar_total_kg"]
+    _ret_payload["kpi"]["fnd_pile_m"] = foundation["quantities"]["pile_total_m"]
     return _ret_payload

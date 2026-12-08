@@ -593,7 +593,7 @@ def render_sidebar() -> str:
                 help="Chọn file dự án .boq (hoặc file .json phiên bản cũ) đã lưu trước đó để tiếp tục thiết kế.",
             )
             if up_file is not None:
-                if st.button("📥 Nạp file vừa chọn", width="stretch", type="primary", key=f"sb_cloud_load_btn_{up_rev}"):
+                if st.button("📥 Nạp file vừa chọn", width="stretch", type="primary", key=f"sb_cloud_load_btn_{up_rev}", help='Thực hiện chức năng: Nạp file vừa chọn.'):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_with_meta(up_file.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1
@@ -608,7 +608,7 @@ def render_sidebar() -> str:
             if saved_files:
                 file_map = {f.name: f for f in saved_files}
                 chosen_name = st.selectbox("📋 Dự án mẫu (chỉ đọc):", list(file_map.keys()), key="sb_tpl_sel", help="Chọn 1 hồ sơ công trình nhà phố mẫu có sẵn để nạp nhanh và trải nghiệm quy trình thiết kế.")
-                if st.button("Mở dự án mẫu", width="stretch", key="sb_tpl_load_btn"):
+                if st.button("Mở dự án mẫu", width="stretch", key="sb_tpl_load_btn", help='Thực hiện chức năng: Mở dự án mẫu.'):
                     try:
                         loaded_info, geom, res = load_project(file_map[chosen_name])
                         _apply_loaded_project(loaded_info, geom, res, chosen_name)
@@ -722,14 +722,14 @@ def render_sidebar() -> str:
                     file_name=dl_fname,
                     mime="application/octet-stream",
                     width="stretch",
-                    key="sb_local_dl_json",
+                    key="sb_local_dl_json", help='Tải xuống tệp hồ sơ / bảng tính: Tải file .boq về máy.',
                 )
                 up_local = st.file_uploader(
                     "📂 Nhập file .boq / .json từ ngoài:",
                     type=["boq", "json"],
                     key=f"sb_local_up_json_{up_rev}",
                 )
-                if up_local is not None and st.button("📥 Nạp file dự án", width="stretch", key=f"sb_local_load_btn_{up_rev}"):
+                if up_local is not None and st.button("📥 Nạp file dự án", width="stretch", key=f"sb_local_load_btn_{up_rev}", help='Thực hiện thao tác: Nạp file dự án.'):
                     try:
                         loaded_info, geom, res, _pmeta = load_project_with_meta(up_local.getvalue())
                         st.session_state["_sb_up_rev"] = up_rev + 1

@@ -262,7 +262,7 @@ def render() -> None:
                 type="primary",
                 disabled=is_2d_synced,
                 width="stretch",
-                key=f"btn_p3_solve_all_{ver}",
+                key=f"btn_p3_solve_all_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 _r2 = _run_solve_2d(activate_if_selected=(active_mode == "2D"))
                 cnt = _r2.summary_counts
@@ -461,14 +461,14 @@ def render() -> None:
                 key="nav_prev_step3_unsolved",
                 width="stretch",
                 on_click=apply_workflow_navigation,
-                args=("step2",),
+                args=("step2",), help='Thực hiện thao tác: Quay lại: 2. Tải trọng.',
             )
         with _c3_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
                 f"● Chạy giải FEM ({_mode_short}) & Xác nhận sang Cốt thép",
                 key="confirm_solve_btn_step3",
-                width="stretch",
+                width="stretch", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 if active_mode == "3D":
                     _solved_res = _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=True)
@@ -491,6 +491,6 @@ def render() -> None:
                 "🔒 Tiếp tục: 4. Cốt thép",
                 key="nav_next_step3_locked",
                 disabled=True,
-                width="stretch",
+                width="stretch", help='Thực hiện thao tác: Tiếp tục: 4. Cốt thép.',
             )
 

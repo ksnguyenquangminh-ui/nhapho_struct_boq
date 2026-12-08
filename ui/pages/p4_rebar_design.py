@@ -630,7 +630,7 @@ def render() -> None:
             type="primary",
             disabled=p4_is_done,
             width="stretch",
-            key=f"p4_run_all_sync_{ver}",
+            key=f"p4_run_all_sync_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
         ):
             with st.spinner("Đang chạy đồng bộ toàn bộ cấu kiện kết cấu công trình..."):
                 stat = _run_all_step4_design(info, geom, results, ver)
@@ -658,7 +658,7 @@ def render() -> None:
                 f"⚠️ Cảnh báo: {len(failed_items)} cấu kiện KHÔNG ĐẠT — Xem & Nâng kích thước",
                 type="primary",
                 width="stretch",
-                key=f"p4_open_fail_adv_btn_{ver}",
+                key=f"p4_open_fail_adv_btn_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 st.session_state[fail_show_key] = not st.session_state.get(fail_show_key, False)
                 st.rerun()
@@ -667,7 +667,7 @@ def render() -> None:
             if st.button(
                 f"🔴 Còn {len(failed_items)} cấu kiện KHÔNG ĐẠT (Đã ẩn) — Mở xem & Tăng tiết diện",
                 width="stretch",
-                key=f"p4_reopen_fail_adv_btn_{ver}",
+                key=f"p4_reopen_fail_adv_btn_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 st.session_state.pop(fail_dismiss_key, None)
                 st.session_state[fail_show_key] = True
@@ -678,7 +678,7 @@ def render() -> None:
                 "✅ 100% Cấu kiện ĐẠT khả năng chịu lực (Đã khóa tăng tiết diện)",
                 disabled=True,
                 width="stretch",
-                key=f"p4_all_ok_locked_btn_{ver}",
+                key=f"p4_all_ok_locked_btn_{ver}", help='Thực hiện thao tác: 100% Cấu kiện ĐẠT khả năng chịu lực (Đã khóa tăng tiết diện).',
             )
         done_cnt = sum(
             [
@@ -773,14 +773,14 @@ def render() -> None:
                 key="nav_prev_step4_incomplete",
                 width="stretch",
                 on_click=apply_workflow_navigation,
-                args=("step3",),
+                args=("step3",), help='Thực hiện thao tác: Quay lại: 3. Nội lực.',
             )
         with _c4_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
                 "● Chạy đồng bộ Cốt thép & Xác nhận sang BOQ",
                 key="confirm_run_btn_step4",
-                width="stretch",
+                width="stretch", help='Áp dụng và đồng bộ kết quả: Chạy đồng bộ Cốt thép & Xác nhận sang BOQ.',
             ):
                 with st.spinner("Đang chạy đồng bộ toàn bộ Thiết kế Bước 4..."):
                     _run_all_step4_design(info, geom, results, ver)
@@ -809,5 +809,5 @@ def render() -> None:
                 "🔒 Tiếp tục: 5. BOQ",
                 key="nav_next_step4_locked",
                 disabled=True,
-                width="stretch",
+                width="stretch", help='Thực hiện thao tác: Tiếp tục: 5. BOQ.',
             )

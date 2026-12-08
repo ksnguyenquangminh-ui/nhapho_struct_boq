@@ -306,7 +306,7 @@ def render() -> None:
             key=f"p1_top_btn_proj_{ver}",
             width="stretch",
             on_click=_cb_set_p1_top_tab,
-            args=("project_info",),
+            args=("project_info",), help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
         )
     with _tc2:
         _is_t1 = _wf_p1["active_p1_top_tab"] == "inputs"
@@ -421,7 +421,7 @@ def render() -> None:
                         width="stretch",
                     ):
                         _render_building_grade_guide(info, chosen_grade, auto_grade, grade_criteria, grade_governing)
-                elif st.button("📖 HD", key=f"btn_grade_hd_{ver}", width="stretch"):
+                elif st.button("📖 HD", key=f"btn_grade_hd_{ver}", width="stretch", help='Thực hiện thao tác: HD.'):
                     st.session_state[f"show_grade_hd_{ver}"] = not st.session_state.get(f"show_grade_hd_{ver}", False)
 
             if getattr(st, "popover", None) is None and st.session_state.get(f"show_grade_hd_{ver}", False):

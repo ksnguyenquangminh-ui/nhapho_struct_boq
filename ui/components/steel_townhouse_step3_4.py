@@ -265,6 +265,23 @@ def render_steel_townhouse_step3_fem(info: ProjectInfo, ver: int) -> None:
         st.dataframe(pd.DataFrame(mode_rows), width="stretch", hide_index=True)
         st.plotly_chart(plot_townhouse_modal_shapes(modal_res), width="stretch")
 
+    if not modal_res.get("gf_ok", True):
+        _rec_gf = float(modal_res.get("recommended_Gf", 1.0))
+        _gf_app = float(modal_res.get("gf_applied", 0.85))
+        _f1_min = float(modal_res.get("f1_min_Hz", 0.5))
+        st.warning(
+            f"⚠️ **Hồi tiếp Gió động TCVN 2737:2023 §10.2.7:** Kết cấu mềm ($f_1 = {_f1_min:.2f}$ Hz < 1.0 Hz) "
+            f"nhưng Bước 2 đang dùng $G_f = {_gf_app:.2f}$ nhỏ hơn mức khuyến nghị $G_f = {_rec_gf:.2f}$."
+        )
+        if st.button(
+            f"⚡ Cập nhật Hệ số giật gió G_f = {_rec_gf:.2f} & Tính lại Nội lực",
+            key=f"st_s3_apply_gf_{ver}",
+            type="primary",
+            help="Áp dụng hệ số hiệu ứng giật gió động G_f theo TCVN 2737:2023 Mục 10.2.7 dựa trên tần số dao động riêng f1 vừa giải từ Modal Analysis.",
+        ):
+            info.steel_townhouse.wind_gust_Gf = _rec_gf
+            st.rerun()
+
 
 def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
     """Bước 4: Thiết kế Sàn Deck 2 giai đoạn, Dầm liên hợp Stud & Cột 2 phương theo nguồn nội lực 2D hoặc 3D."""

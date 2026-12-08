@@ -158,7 +158,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 file_name="Mau_Ho_So_Dia_Chat.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 width="stretch",
-                key=f"dl_geo_xlsx_{ver}",
+                key=f"dl_geo_xlsx_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Mẫu Excel.',
             )
         with up_c3:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -168,7 +168,7 @@ def _render_geotech_section(info: ProjectInfo, ver: int) -> None:
                 file_name="Mau_Ho_So_Dia_Chat.csv",
                 mime="text/csv",
                 width="stretch",
-                key=f"dl_geo_csv_{ver}",
+                key=f"dl_geo_csv_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Mẫu CSV.',
             )
         with up_c4:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
@@ -537,7 +537,7 @@ def _render_foundation_workspace(
                         width="stretch",
                     ):
                         _render_tcvn10304_pile_guide(soil.pile_section_mm, soil.quick_pile_capacity_kN)
-                elif st.button("📖 HD", key=f"btn_pile_hd_{ver}", width="stretch"):
+                elif st.button("📖 HD", key=f"btn_pile_hd_{ver}", width="stretch", help='Thực hiện thao tác: HD.'):
                     st.session_state[f"sh_pile_hd_{ver}"] = not st.session_state.get(f"sh_pile_hd_{ver}", False)
 
             if getattr(st, "popover", None) is None and st.session_state.get(f"sh_pile_hd_{ver}", False):

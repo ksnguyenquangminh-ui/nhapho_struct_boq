@@ -67,11 +67,11 @@ def suggest_preliminary_steel_townhouse_sections(cfg: SteelTownhouseConfig) -> D
     lx = max(3.0, float(cfg.width_x_m)) / nx
     ly = max(3.0, float(cfg.bay_y_m))
 
-    col_p = "H200x200x8x12" if n <= 3 else ("H250x250x9x14" if n <= 5 else "H300x300x10x15")
+    col_p = "H200x200x8x12" if n <= 3 else ("H300x300x10x15" if n <= 5 else "H350x350x12x19")
     mb_p = "I250x125x6x9" if lx <= 4.5 else ("I300x150x6.5x9" if lx <= 6.0 else ("I350x175x7x11" if lx <= 7.5 else "I400x200x8x13"))
     tb_p = "I200x100x5.5x8" if ly <= 4.0 else ("I250x125x6x9" if ly <= 5.5 else "I300x150x6.5x9")
     sb_cnt = 1 if ly <= 5.2 else 2
-    sb_p = "I200x100x5.5x8" if lx <= 5.5 else "I250x125x6x9"
+    sb_p = "I200x100x5.5x8" if lx <= 4.2 else ("I250x125x6x9" if lx <= 6.0 else "I300x150x6.5x9")
     deck_t = 0.95 if (ly / (sb_cnt + 1)) <= 2.6 else 1.15
     slab_h = 120 if (ly / (sb_cnt + 1)) <= 2.6 else 130
 

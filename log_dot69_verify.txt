@@ -1,0 +1,24 @@
+﻿.\venv\Scripts\python.exe : 2026-12-08 11:17:29.623 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using 
+MemoryCacheStorageManager
+At line:85 char:6
++ '@ | .\venv\Scripts\python.exe - *>&1 | Out-File -FilePath "log_dot69 ...
++      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (2026-12-08 11:1...eStorageManager:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+2026-12-08 11:17:29.624 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+Builders: modal=run_townhouse_modal_analysis | shop=None
+
+[2D] col=H350x350x12x19 | mb=I350x175x7x11 | stud=D22a150
+[2D] design_overall_ok=True
+    - 1. Liên kết Chân cột 2 phương (Bản đế & Bu-lông neo): ĐẠT (max_dc=0.965) | 8Ø22 (L=950mm, 8.8)
+    - 2. Liên kết Nút khung cứng Dầm chính X – Cột (Mặt bích đầu): ĐẠT (max_dc=0.962) | 8-M22 (8.8)
+    - 3. Liên kết Khớp Dầm phụ – Dầm chính (Bản mã Fin Plate): ĐẠT (max_dc=0.328) | 3-M16 (8.8)
+    - 4. Mối nối Cột tầng (+1.0 m trên mặt sàn): ĐẠT (max_dc=0.846) | 16-M20 (8.8) / mối nối
+
+[3D] col=H350x350x12x19 | mb=I350x175x7x11 | stud=D22a150
+[3D] design_overall_ok=True
+    - 1. Liên kết Chân cột 2 phương (Bản đế & Bu-lông neo): ĐẠT (max_dc=0.949) | 8Ø24 (L=1100mm, 8.8)
+    - 2. Liên kết Nút khung cứng Dầm chính X – Cột (Mặt bích đầu): ĐẠT (max_dc=0.834) | 8-M24 (8.8)
+    - 3. Liên kết Khớp Dầm phụ – Dầm chính (Bản mã Fin Plate): ĐẠT (max_dc=0.328) | 3-M16 (8.8)
+    - 4. Mối nối Cột tầng (+1.0 m trên mặt sàn): ĐẠT (max_dc=0.754) | 16-M22 (8.8) / mối nối

@@ -433,7 +433,7 @@ def render() -> None:
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "xlsx"),
-            key=f"p6_dl_xlsx_{ver}",
+            key=f"p6_dl_xlsx_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Tải file Excel BOQ (.xlsx).',
         )
 
     with c2:
@@ -453,7 +453,7 @@ def render() -> None:
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "docx"),
-            key=f"p6_dl_docx_{ver}",
+            key=f"p6_dl_docx_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Tải Thuyết minh Word (.docx).',
         )
         render_action_button_marker(_is_dl_done("pdf"))
         st.download_button(
@@ -465,7 +465,7 @@ def render() -> None:
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "pdf"),
-            key=f"p6_dl_pdf_{ver}",
+            key=f"p6_dl_pdf_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Tải Thuyết minh PDF (.pdf).',
         )
         render_action_button_marker(_is_dl_done("qa_pdf"))
         st.download_button(
@@ -477,7 +477,7 @@ def render() -> None:
             disabled=export_disabled,
             on_click=_mark_p6_downloaded,
             args=(export_cache_sig, ver, "qa_pdf"),
-            key=f"p6_dl_qa_pdf_{ver}",
+            key=f"p6_dl_qa_pdf_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Tải Phiếu Thẩm tra 1 trang (.pdf).',
         )
 
     with c3:
@@ -571,7 +571,7 @@ def render() -> None:
         disabled=export_disabled,
         on_click=_mark_p6_downloaded,
         args=(export_cache_sig, ver, "bbs"),
-        key=f"p6_dl_bbs_{ver}",
+        key=f"p6_dl_bbs_{ver}", help='Tải xuống tệp hồ sơ kỹ thuật / bảng tính từ bước hiện tại.',
     )
     render_action_button_marker(_is_dl_done("zip"))
     st.download_button(
@@ -583,7 +583,7 @@ def render() -> None:
         disabled=export_disabled,
         on_click=_mark_p6_downloaded,
         args=(export_cache_sig, ver, "zip"),
-        key=f"p6_dl_zip_{ver}",
+        key=f"p6_dl_zip_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: TẢI TRỌN BỘ HỒ SƠ KỸ THUẬT (BOQ + BBS + Word + PDF + Phiếu QA/QC PDF + AutoCAD DXF .zip).',
     )
 
 

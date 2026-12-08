@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-GUIDE_6_STEPS_MD: str = """
+GUIDE_6_STEPS_MD: str = r"""
 ### 📘 HƯỚNG DẪN SỬ DỤNG QUY TRÌNH 6 BƯỚC (PHIÊN BẢN HOÀN CHỈNH — NHÀ PHỐ BTCT & NHÀ THÉP)
 
 Ứng dụng **nhapho_struct_boq** hoạt động theo kiến trúc **1 Hồ sơ Dự án Chung → 2 Phân hệ Thiết kế khép kín 6 bước** (Nhà Phố BTCT & Nhà Thép: Khung Zamil / Nhà phố Khung thép + Sàn Deck).

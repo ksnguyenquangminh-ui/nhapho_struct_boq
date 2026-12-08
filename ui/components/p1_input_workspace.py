@@ -703,7 +703,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 key=f"btn_confirm_render_3d_{ver}",
                                 type="primary",
                                 width="stretch",
-                                on_click=_enable_ov_3d,
+                                on_click=_enable_ov_3d, help='Áp dụng và đồng bộ kết quả: Xác nhận vẽ mô hình 3D.',
                             )
                     else:
                         _bar3d_l, _bar3d_r = st.columns([2.4, 1.0], gap="small")
@@ -714,7 +714,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                                 "🙈 Ẩn mô hình 3D",
                                 key=f"btn_hide_render_3d_{ver}",
                                 width="stretch",
-                                on_click=_disable_ov_3d,
+                                on_click=_disable_ov_3d, help='Thực hiện thao tác: Ẩn mô hình 3D.',
                             )
                         render_building_3d_inline(
                             info,
@@ -1092,7 +1092,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 "◀ Quay lại: 5. Phần ngầm",
                 key=f"ov_back_sub_{ver}",
                 width="stretch",
-                on_click=_cb_ov_back_sub,
+                on_click=_cb_ov_back_sub, help='Thực hiện thao tác: Quay lại: 5. Phần ngầm.',
             )
         with _ov_c2:
             st.markdown(

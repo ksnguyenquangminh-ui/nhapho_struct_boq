@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Dict, List
 
 from core.steel.townhouse_design import run_steel_townhouse_design
@@ -79,9 +80,16 @@ def design_townhouse_baseplate_2way(
     anchor_len = max(600, int(math.ceil((28 * chosen_d) / 50.0) * 50))
     weld_hf = max(6, min(14, int(round(0.75 * max(sec_col.tw_mm, sec_col.tf_mm)))))
     from core.steel.steel_connections_fire_boq import check_anchor_concrete_breakout
+    n_tens_grp = max(n_bolts // 2, 1)
+    T_group_kN = T_bolt * n_tens_grp
     cb_cone = check_anchor_concrete_breakout(
-        T_bolt * max(n_bolts // 2, 1), max(n_bolts // 2, 1), anchor_len, L_bp, B_bp, fck_MPa=20.0
+        T_group_kN, n_tens_grp, anchor_len, L_bp, B_bp, fck_MPa=20.0
     )
+    while (not cb_cone["ok"]) and anchor_len < 1400:
+        anchor_len += 50
+        cb_cone = check_anchor_concrete_breakout(
+            T_group_kN, n_tens_grp, anchor_len, L_bp, B_bp, fck_MPa=20.0
+        )
     ok = (eta_bearing <= 1.0) and (eta_plate <= 1.0) and (eta_bolt <= 1.0) and cb_cone["ok"]
 
     return {
@@ -149,6 +157,7 @@ def _design_column_splice_joint(
     cfg: SteelTownhouseConfig,
     des: Dict[str, Any],
     hs_grade: str,
+    sec_col: Any = None,
 ) -> Dict[str, Any]:
     """Thiết kế mối nối cột tầng (Bản ốp 2 cánh + Bản ốp bụng + Bu-lông CĐC tại cao độ +1.0 m trên mặt sàn)."""
     col_t2 = des["column_checks"][min(1, len(des["column_checks"]) - 1)]
@@ -156,21 +165,43 @@ def _design_column_splice_joint(
     M_sp = max(float(col_t2["Mx_kNm"]), float(col_t2["My_kNm"])) * 0.65  # Tại +1.0m gần điểm uốn mô-men giảm ~35%
     hb = HS_BOLT_GRADES.get(hs_grade, HS_BOLT_GRADES["Cấp 8.8 (TCVN 5575)"])
 
-    # Bản ốp cánh (2 phía) & bản ốp bụng (2 mặt), tổng 16 bu-lông M20/M22 (8 trên + 8 dưới)
-    d = 20 if M_sp <= 90.0 else 22
-    Abn = BOLT_NET_AREA_MM2[d]
-    Nv_cap = (Abn * hb["fvb_MPa"] * 0.90) / 1e3
-    # Lực cắt trên 4 bu-lông 1 phía cánh do 50% N (phần còn lại truyền tiếp xúc phay phẳng đầu cột) + mô-men M/h
-    F_flange = 0.25 * N_sp + (M_sp / 0.25)
-    eta_bolt = F_flange / max(4.0 * Nv_cap, 1.0)
+    # Cánh tay đòn thực giữa trọng tâm 2 cánh cột z = (h_c - t_f)
+    if sec_col is not None and hasattr(sec_col, "h_mm") and hasattr(sec_col, "tf_mm"):
+        z_flange_m = max(0.20, (float(sec_col.h_mm) - float(sec_col.tf_mm)) / 1000.0)
+    else:
+        nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str(getattr(cfg, "col_profile", "")))]
+        if len(nums) >= 4:
+            z_flange_m = max(0.20, (nums[0] - nums[3]) / 1000.0)
+        elif len(nums) >= 3:
+            z_flange_m = max(0.20, (nums[0] - nums[2]) / 1000.0)
+        else:
+            z_flange_m = 0.25
+
+    # Lực cắt 1 phía cánh do 50% N (phần còn lại truyền tiếp xúc phay phẳng đầu cột) + M / z
+    F_flange = 0.25 * N_sp + (M_sp / z_flange_m)
+    chosen_d, n_per_side, eta_bolt = 20, 4, 9.9
+    for d_try, n_try in ((20, 4), (22, 4), (24, 4), (24, 6)):
+        Abn = BOLT_NET_AREA_MM2[d_try]
+        Nv_cap = (Abn * hb["fvb_MPa"] * 0.90) / 1e3
+        e_try = F_flange / max(float(n_try) * Nv_cap, 1.0)
+        chosen_d, n_per_side, eta_bolt = d_try, n_try, e_try
+        if e_try <= 0.88:
+            break
+
+    total_bolts = 4 * n_per_side
+    plate_label = (
+        "2 ốp cánh 420×180×12 + 2 ốp bụng 360×140×10"
+        if n_per_side == 4 and chosen_d <= 22
+        else "2 ốp cánh 540×220×14 + 2 ốp bụng 420×160×12"
+    )
     ok = eta_bolt <= 1.0
     return {
         "name": "4. Mối nối Cột tầng (+1.0 m trên mặt sàn)",
-        "forces_desc": f"N={N_sp:.1f} kN • M_nối≈{M_sp:.1f} kN·m (đầu cột phay phẳng)",
-        "plate_label": "2 ốp cánh 420×180×12 + 2 ốp bụng 360×140×10",
-        "bolt_qty": 16,
-        "bolt_diam_mm": d,
-        "bolt_label": f"16-M{d} ({hs_grade.split(' ')[1]}) / mối nối",
+        "forces_desc": f"N={N_sp:.1f} kN • M_nối≈{M_sp:.1f} kN·m (z={z_flange_m*1000:.0f}mm, phay phẳng)",
+        "plate_label": plate_label,
+        "bolt_qty": total_bolts,
+        "bolt_diam_mm": chosen_d,
+        "bolt_label": f"{total_bolts}-M{chosen_d} ({hs_grade.split(' ')[1]}) / mối nối",
         "weld_hf_mm": 0,
         "max_dc": round(eta_bolt, 3),
         "status": "ĐẠT" if ok else "KHÔNG ĐẠT",
@@ -187,14 +218,20 @@ def build_steel_townhouse_connections_and_boq(
 ) -> Dict[str, Any]:
     """Chạy thiết kế 4 liên kết điển hình & bóc tách trọn bộ BOQ Thép hình, Sàn Deck, Bê tông, Đinh Stud & Bu-lông."""
     cfg: SteelTownhouseConfig = info.steel_townhouse
+    src = str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper()
     fem = fem_result or run_steel_townhouse_fem(info, cfg)
-    des = design_result or run_steel_townhouse_design(info, fem_result=fem, cfg=cfg)
+    fem_3d_used = None
+    if src == "3D":
+        from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
+        fem_3d_used = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem)
+    des = design_result or run_steel_townhouse_design(info, fem_result=fem, cfg=cfg, force_source=src, fem_3d=fem_3d_used)
+    src = str(des.get("force_source", src) or src).upper()
     geom = fem["geom"]
 
     # 1. 4 Liên kết điển hình (lấy phản lực chân cột 3D nếu đang chọn nguồn 3D)
     if str(getattr(cfg, "analysis_force_source", "2D") or "2D").upper() == "3D":
         from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
-        f3d = run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem)
+        f3d = fem_3d_used or run_steel_townhouse_space_frame_3d(info, cfg, fem_2d=fem)
         br3 = f3d["base_reactions_3d"]
         fem_for_base = {
             **fem,
@@ -245,7 +282,7 @@ def build_steel_townhouse_connections_and_boq(
         "forces_desc": f"M={bc_raw['M_des_kNm']} kN·m • V={bc_raw['V_des_kN']} kN (Nút cứng)",
     }
     fin_conn = _design_fin_plate_shear_joint(sb_chk["V_max_kN"], geom["sec_sb"].h_mm, cfg.steel_grade, hs_grade)
-    splice_conn = _design_column_splice_joint(cfg, des, hs_grade)
+    splice_conn = _design_column_splice_joint(cfg, des, hs_grade, sec_col=geom.get("sec_col"))
     connections = [base_conn, beam_col_conn, fin_conn, splice_conn]
 
     # 2. Bóc tách BOQ chi tiết toàn bộ Nhà phố Khung thép + Sàn Deck
@@ -314,8 +351,18 @@ def build_steel_townhouse_connections_and_boq(
     boq_rows.append({"STT": 12, "Hạng mục": "Sơn chống gỉ", "Mô tả cấu kiện": "Sơn chống gỉ Epoxy/Alkyd toàn bộ khung thép (2 lớp lót + 2 lớp phủ)", "ĐVT": "m²", "Khối lượng": surface_fire["total_rust_paint_m2"], "Ghi chú": f"Chu vi 4 mặt • TB {surface_fire['m2_per_ton']:.1f} m²/tấn"})
     boq_rows.append({"STT": 13, "Hạng mục": "Sơn chống cháy", "Mô tả cấu kiện": f"Sơn chống cháy PCCC (QCVN 06:2022, Cột 4 mặt / Dầm Deck 3 mặt, Ap/V max={surface_fire['max_Ap_V']:.0f} m⁻¹)", "ĐVT": "m²", "Khối lượng": surface_fire["total_fire_paint_m2"], "Ghi chú": f"DFT tham khảo R60: {surface_fire['dft_r60_mm']:.2f}mm • R90: {surface_fire['dft_r90_mm']:.2f}mm"})
 
+    # Đợt 70A: Liên thông Thiết kế Móng, Cổ móng & Đà kiềng + cộng dồn BOQ phần ngầm
+    from core.steel.steel_foundation_bridge import design_townhouse_steel_foundation_system
+    foundation = design_townhouse_steel_foundation_system(info, fem, base_conn, fem_3d=fem_3d_used)
+    if bool(getattr(cfg, "include_foundation_in_boq", True)):
+        _stt_fnd = len(boq_rows) + 1
+        for _idx_f, _row_f in enumerate(foundation["boq_rows"]):
+            boq_rows.append({"STT": _stt_fnd + _idx_f, **_row_f})
+
     return {
+        "force_source": src,
         "surface_fire": surface_fire,
+        "foundation": foundation,
         "base_conn": base_conn,
         "beam_col_conn": beam_col_conn,
         "fin_conn": fin_conn,
@@ -337,6 +384,9 @@ def build_steel_townhouse_connections_and_boq(
             "rust_paint_m2": surface_fire["total_rust_paint_m2"],
             "fire_paint_m2": surface_fire["total_fire_paint_m2"],
             "max_Ap_V": surface_fire["max_Ap_V"],
+            "fnd_concrete_m3": foundation["quantities"]["concrete_total_m3"],
+            "fnd_rebar_kg": foundation["quantities"]["rebar_total_kg"],
+            "fnd_pile_m": foundation["quantities"]["pile_total_m"],
         },
         "fem": fem,
         "design": des,

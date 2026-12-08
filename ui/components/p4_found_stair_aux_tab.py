@@ -508,7 +508,7 @@ def _render_aux_subtab() -> None:
         "🏗️ Tính / Cập nhật Kết cấu & Cốt thép Bán hầm / Tầng hầm BTCT",
         type="primary",
         width="stretch",
-        key=f"p4_run_bsm_{ver}",
+        key=f"p4_run_bsm_{ver}", help='Áp dụng và đồng bộ kết quả: Tính / Cập nhật Kết cấu & Cốt thép Bán hầm / Tầng hầm BTCT.',
     ):
         bm_r = design_basement_system(info, full_res=full_res, lt_report=st.session_state.get("_lt_cache_report"))
         results.aux_results = [bm_r.to_dict()]

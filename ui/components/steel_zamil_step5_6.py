@@ -19,6 +19,7 @@ from models.project_model import ProjectInfo
 from ui.components.steel_tcvn_guides import render_zamil_tcvn_guide
 from ui.ui_helpers import render_zone_header
 from utils.steel_calc_notes import build_zamil_connections_memo
+from ui.components.steel_foundation_ui import render_steel_foundation_controls, render_steel_foundation_results
 
 
 def _safe_slug(name: str) -> str:
@@ -56,6 +57,8 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
                 help="Bu-lông cường độ cao cấp 8.8 hoặc 10.9 cho liên kết mặt bích đầu chịu mô-men.",
             )
         )
+
+    render_steel_foundation_controls(info.steel_zamil, key_prefix="zm_s5", ver=ver)
 
     fem = run_zamil_fem_analysis(info, info.steel_zamil)
     des = run_zamil_design_checks(info, fem_result=fem, cfg=info.steel_zamil)
@@ -129,6 +132,8 @@ def render_zamil_step5_connections_boq(info: ProjectInfo, ver: int) -> None:
         st.info("ℹ️ Lực cắt ngang chân cột lớn: khuyến nghị hàn thêm **khóa chống cắt (Shear Key)** bằng thép hình I150/U150 dưới đáy bản đế.")
 
     # ==========================================================================
+    render_steel_foundation_results(cb.get("foundation"))
+
     # 5.2. BÓC TÁCH KHỐI LƯỢNG THÉP – BU-LÔNG – TÔN LỢP (BOQ)
     # ==========================================================================
     kpi = cb["kpi"]
@@ -322,6 +327,30 @@ def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
             help="Xuất Phụ lục Chứng chỉ Kiểm chuẩn 19 tiêu chí đối chiếu SAP2000/ETABS & giải tích định dạng Word 12pt Times New Roman để nộp thẩm tra.",
         )
 
+    from core.steel.steel_qa_qc import evaluate_zamil_qa_qc
+
+    qa_z = evaluate_zamil_qa_qc(info, fem, fem_3d, des, cb, shop_data)
+    if qa_z["can_release"]:
+        st.success(f"✅ **QA/QC GATEKEEPER KHUNG ZAMIL — {qa_z['overall_status']}** ({qa_z['pass_count']}/{qa_z['total_count']} tiêu chí ĐẠT, {qa_z['warn_count']} lưu ý).")
+        allow_z_dl = True
+    else:
+        st.error(
+            f"⛔ **QA/QC GATEKEEPER KHUNG ZAMIL — {qa_z['overall_status']}:** "
+            f"Có {qa_z['fail_count']} chốt kiểm toán chưa đạt. Khuyến nghị quay lại **Bước 4** bấm **«⚡ Gợi ý & Áp dụng Tiết diện Tối ưu 1 chạm»** trước khi phát hành hồ sơ."
+        )
+        allow_z_dl = st.checkbox(
+            "Tôi là kỹ sư chủ trì, xác nhận vẫn mở khóa tải hồ sơ nháp để soát xét nội bộ",
+            value=False,
+            key=f"zm_s6_override_qa_{ver}",
+            help="Đánh dấu để mở khóa tạm thời các nút tải hồ sơ Khung Zamil khi QA/QC Gatekeeper đang báo còn hạng mục chưa đạt.",
+        )
+    with st.expander(f"📋 Chi tiết Bảng chốt Kiểm toán QA/QC Khung Zamil ({qa_z['pass_count']}/{qa_z['total_count']} PASS)", expanded=not qa_z["can_release"]):
+        st.dataframe(
+            pd.DataFrame([{"Mã": c["code"], "Chốt kiểm toán": c["title"], "Kết luận": c["status"], "Chi tiết": c["detail"]} for c in qa_z["checks"]]),
+            width="stretch",
+            hide_index=True,
+        )
+
     render_zone_header(
         "6.2. Tải xuống Bộ Hồ sơ Kỹ thuật & Bản vẽ Shop Drawing Chế tạo Khung Zamil",
         "mixed",
@@ -392,6 +421,7 @@ def render_zamil_step6_export(info: ProjectInfo, ver: int) -> None:
         mime="application/zip",
         type="primary",
         width="stretch",
+        disabled=not allow_z_dl,
         key=f"zm_dl_zip_{ver}",
         help="Tải 1 tệp nén .zip chứa trọn bộ 5 tệp hồ sơ thiết kế & chế tạo Khung Zamil.",
     )

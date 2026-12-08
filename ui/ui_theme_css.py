@@ -1047,7 +1047,7 @@ def render_brand_and_theme_sidebar() -> None:
                 key="tgl_ui_compact", help="Bật để thu gọn lề hai bên giúp mở rộng không gian hiển thị bảng số liệu và bản vẽ trên màn hình laptop."
             )
 
-            if st.button("🔄 Khôi phục giao diện mặc định", width="stretch", key="btn_reset_ui_theme"):
+            if st.button("🔄 Khôi phục giao diện mặc định", width="stretch", key="btn_reset_ui_theme", help='Thực hiện thao tác: Khôi phục giao diện mặc định (kiểm tra lại thông số sau khi thay đổi).'):
                 st.session_state.ui_theme_mode = DEFAULT_THEME_KEY
                 st.session_state.ui_font_scale = "Tiêu chuẩn (15px)"
                 st.session_state.ui_compact_mode = False

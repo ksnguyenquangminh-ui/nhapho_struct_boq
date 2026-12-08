@@ -103,7 +103,7 @@ def calc_steel_townhouse_loads(info: ProjectInfo, cfg: SteelTownhouseConfig | No
     terrain = str(getattr(info, "terrain_category", "C") or "C")
     w0_dan, w0_kN = _resolve_w0(w_zone)
     w3s_10 = round(w0_kN * float(WIND_CONVERSION_20Y_TO_10Y), 4)
-    gf = max(0.85, min(1.15, float(scfg.wind_gust_Gf or 0.85)))
+    gf = max(0.85, min(1.50, float(scfg.wind_gust_Gf or 0.85)))
     gamma_w = float(WIND_GAMMA_F)
     grade = resolve_effective_building_grade(info)
     gamma_n = 1.0 if "III" in grade else (0.95 if "IV" in grade else 1.10)

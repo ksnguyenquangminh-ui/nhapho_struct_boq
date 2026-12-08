@@ -66,7 +66,7 @@ def _render_load_transfer_fragment(info: ProjectInfo, ver: int, layers: List[Sla
         if _pop_uls is not None:
             with _pop_uls("📖 ULS / SLS", help="Thuyết minh ý nghĩa & hướng dẫn chọn TTGH1 (ULS) và TTGH2 (SLS)", width="stretch"):
                 _render_uls_sls_guide_body()
-        elif st.button("📖 ULS / SLS", key=f"btn_uls_sls_hd_{ver}", width="stretch"):
+        elif st.button("📖 ULS / SLS", key=f"btn_uls_sls_hd_{ver}", width="stretch", help='Thực hiện thao tác: ULS / SLS.'):
             st.session_state[f"show_uls_sls_hd_{ver}"] = not st.session_state.get(f"show_uls_sls_hd_{ver}", False)
     with ctrl2:
         bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
@@ -543,7 +543,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         )
     with _wc_info2:
         if _rec_imp != info.importance_class:
-            if st.button("🔄 Đồng bộ γn theo Cấp CT", width="stretch", key=f"p2_sync_gn_{ver}"):
+            if st.button("🔄 Đồng bộ γn theo Cấp CT", width="stretch", key=f"p2_sync_gn_{ver}", help='Áp dụng và đồng bộ kết quả: Đồng bộ γn theo Cấp CT.'):
                 info.importance_class = _rec_imp
                 _invalidate_load_caches()
                 st.rerun()
@@ -568,7 +568,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             if _pop is not None:
                 with _pop("📖 HD", help="Thuyết minh cách chọn Vùng gió (TCVN 2737:2023 & QCVN 02:2022/BXD)", width="stretch"):
                     _render_wind_zone_guide(info.wind_zone)
-            elif st.button("📖 HD", key=f"p2_btn_wz_{ver}", width="stretch"):
+            elif st.button("📖 HD", key=f"p2_btn_wz_{ver}", width="stretch", help='Thực hiện thao tác: HD.'):
                 st.session_state[f"p2_sh_wz_{ver}"] = not st.session_state.get(f"p2_sh_wz_{ver}", False)
         if getattr(st, "popover", None) is None and st.session_state.get(f"p2_sh_wz_{ver}", False):
             with st.container(border=True):
@@ -593,7 +593,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             if _pop is not None:
                 with _pop("📖 HD", help="Thuyết minh cách chọn Dạng địa hình (TCVN 2737:2023)", width="stretch"):
                     _render_terrain_guide(info.terrain_category)
-            elif st.button("📖 HD", key=f"p2_btn_tr_{ver}", width="stretch"):
+            elif st.button("📖 HD", key=f"p2_btn_tr_{ver}", width="stretch", help='Thực hiện thao tác: HD.'):
                 st.session_state[f"p2_sh_tr_{ver}"] = not st.session_state.get(f"p2_sh_tr_{ver}", False)
         if getattr(st, "popover", None) is None and st.session_state.get(f"p2_sh_tr_{ver}", False):
             with st.container(border=True):
@@ -618,7 +618,7 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
             if _pop is not None:
                 with _pop("📖 HD", help="Thuyết minh Cấp hậu quả & Hệ số γn (TCVN 2737:2023)", width="stretch"):
                     _render_importance_guide(info.importance_class)
-            elif st.button("📖 HD", key=f"p2_btn_imp_{ver}", width="stretch"):
+            elif st.button("📖 HD", key=f"p2_btn_imp_{ver}", width="stretch", help='Thực hiện thao tác: HD.'):
                 st.session_state[f"p2_sh_imp_{ver}"] = not st.session_state.get(f"p2_sh_imp_{ver}", False)
         if getattr(st, "popover", None) is None and st.session_state.get(f"p2_sh_imp_{ver}", False):
             with st.container(border=True):
@@ -668,21 +668,21 @@ def _render_wind_fragment(info: ProjectInfo, ver: int, layers: List[SlabLayer]) 
         st.caption("⚡ **Chọn nhanh bối cảnh đô thị (1-click đồng bộ Tải Gió phương X & chiều cao nhà bên):**")
         wp1, wp2, wp3 = st.columns(3)
         with wp1:
-            if st.button("🏘️ Nhà phố liền kề 2 bên", width="stretch", key=f"p2_wind_pre_t2_{ver}"):
+            if st.button("🏘️ Nhà phố liền kề 2 bên", width="stretch", key=f"p2_wind_pre_t2_{ver}", help='Thực hiện thao tác: Nhà phố liền kề 2 bên.'):
                 msg_p = apply_urban_wind_preset(info, "terraced_2")
                 st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
                 st.session_state[f"_p2_wind_pre_msg_{ver}"] = msg_p
                 _invalidate_load_caches()
                 st.rerun()
         with wp2:
-            if st.button("🏙️ Nhà góc (1 mặt thoáng)", width="stretch", key=f"p2_wind_pre_c1_{ver}"):
+            if st.button("🏙️ Nhà góc (1 mặt thoáng)", width="stretch", key=f"p2_wind_pre_c1_{ver}", help='Thực hiện thao tác: Nhà góc (1 mặt thoáng).'):
                 msg_p = apply_urban_wind_preset(info, "corner_1")
                 st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
                 st.session_state[f"_p2_wind_pre_msg_{ver}"] = msg_p
                 _invalidate_load_caches()
                 st.rerun()
         with wp3:
-            if st.button("🏡 Nhà độc lập (100% gió)", width="stretch", key=f"p2_wind_pre_ind_{ver}"):
+            if st.button("🏡 Nhà độc lập (100% gió)", width="stretch", key=f"p2_wind_pre_ind_{ver}", help='Thực hiện thao tác: Nhà độc lập (100% gió).'):
                 msg_p = apply_urban_wind_preset(info, "independent")
                 st.session_state[w_ctx_rev_key] = w_ctx_rev + 1
                 st.session_state[f"_p2_wind_pre_msg_{ver}"] = msg_p

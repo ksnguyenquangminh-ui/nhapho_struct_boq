@@ -403,6 +403,12 @@ def export_zamil_pdf_bytes(
         [[c["name"], c["plate_label"], c["bolt_label"], f"{c['weld_hf_mm']} mm", f"{c['max_dc']:.3f}", c["status"]] for c in cb["connections"]],
         [0.26, 0.24, 0.22, 0.09, 0.10, 0.09],
     )
+    from core.steel.steel_foundation_bridge import build_steel_foundation_report_rows
+    _fnd_sum_z, _fnd_rows_z = build_steel_foundation_report_rows(cb.get("foundation"))
+    if _fnd_rows_z:
+        pdf.add_subheading("5.2. Liên thông Thiết kế Móng, Cổ móng & Đà kiềng (TCVN 9362 / 10304 / 5574)")
+        pdf.add_paragraph(_fnd_sum_z)
+        pdf.add_table(["Cấu kiện phần ngầm", "Kích thước / Cấu tạo", "Thông số kiểm toán & Bố trí thép", "KL"], _fnd_rows_z, [0.24, 0.24, 0.43, 0.09])
     pdf.add_paragraph(
         f"Tổng khối lượng kết cấu thép toàn nhà xưởng: {kpi['total_steel_kg']:,.1f} kg ({kpi['total_steel_ton']:.2f} tấn — định mức {kpi['total_kg_per_m2']:.1f} kg/m² sàn). "
         f"Tôn mái: {kpi['roof_sheet_m2']:,.1f} m²; Tôn vách: {kpi['wall_sheet_m2']:,.1f} m²; Bu-lông neo/CĐC: {kpi['qty_anchor_bolts']}/{kpi['qty_hs_bolts']} bộ."
@@ -521,6 +527,12 @@ def export_steel_townhouse_pdf_bytes(
         [[c["name"], c["plate_label"], c["bolt_label"], f"{c['max_dc']:.3f}", c["status"]] for c in cb["connections"]],
         [0.28, 0.28, 0.24, 0.10, 0.10],
     )
+    from core.steel.steel_foundation_bridge import build_steel_foundation_report_rows
+    _fnd_sum_t, _fnd_rows_t = build_steel_foundation_report_rows(cb.get("foundation"))
+    if _fnd_rows_t:
+        pdf.add_subheading("5.2. Liên thông Thiết kế Móng, Cổ móng & Đà kiềng (TCVN 9362 / 10304 / 5574)")
+        pdf.add_paragraph(_fnd_sum_t)
+        pdf.add_table(["Cấu kiện phần ngầm", "Kích thước / Cấu tạo", "Thông số kiểm toán & Bố trí thép", "KL"], _fnd_rows_t, [0.24, 0.24, 0.43, 0.09])
     pdf.add_paragraph(
         f"Tổng khối lượng khung thép + bản mã: {kpi['frame_steel_kg']:,.1f} kg ({kpi['frame_steel_ton']:.2f} tấn — định mức {kpi['frame_kg_per_m2']:.1f} kg/m² sàn). "
         f"Tôn sàn Deck: {kpi['deck_sheet_m2']:,.1f} m²; Bê tông Deck: {kpi['deck_conc_m3']:.2f} m³; Đinh Stud: {kpi['qty_studs']} cái."

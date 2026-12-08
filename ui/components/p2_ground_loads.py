@@ -522,7 +522,7 @@ def render_ground_slab_loads_editor(
         bulk_p = st.selectbox("✍️ Áp nhanh Preset cho Sàn Tầng 1:", preset_opts, key=f"p2_gslab_bulkp_{ver}", help="Áp dụng nhanh bộ lớp hoàn thiện sàn tiêu chuẩn (Phòng ở, WC chống thấm, Ban công, Mái lát gạch...) cho toàn bộ ô sàn tầng đang chọn.")
     with c_b2:
         st.write("")
-        if st.button("⚡ Áp cả Sàn T1", width="stretch", key=f"p2_gslab_bulkbtn_{ver}"):
+        if st.button("⚡ Áp cả Sàn T1", width="stretch", key=f"p2_gslab_bulkbtn_{ver}", help='Thực hiện thao tác: Áp cả Sàn T1.'):
             bl = gcfg.setdefault("bay_loads", {})
             for ix in range(len(info.grid.x_spans_m)):
                 for iy in range(len(info.grid.y_spans_m)):
@@ -537,7 +537,7 @@ def render_ground_slab_loads_editor(
             st.rerun()
     with c_b3:
         st.write("")
-        if st.button("🔄 Đặt lại Sàn T1", width="stretch", key=f"p2_gslab_rstbtn_{ver}"):
+        if st.button("🔄 Đặt lại Sàn T1", width="stretch", key=f"p2_gslab_rstbtn_{ver}", help='Thực hiện thao tác: Đặt lại Sàn T1.'):
             gcfg["bay_loads"] = {}
             on_change()
             st.session_state["p2_gslab_rev"] = g_rev + 1
@@ -785,13 +785,13 @@ def render_ground_walls_editor(
 
     b1, b2, _ = st.columns([1.4, 1.1, 1.5])
     with b1:
-        if st.button("⚡ Áp mẫu chuẩn T1 (Biên 200 / Trong 100)", width="stretch", key=f"p2_gw_preset_{ver}"):
+        if st.button("⚡ Áp mẫu chuẩn T1 (Biên 200 / Trong 100)", width="stretch", key=f"p2_gw_preset_{ver}", help='Thực hiện thao tác: Áp mẫu chuẩn T1 (Biên 200 / Trong 100).'):
             apply_default_t1_wall_preset(info, clear_all=False)
             on_change()
             st.session_state["p2_gwall_rev"] = wrev + 1
             st.rerun()
     with b2:
-        if st.button("🧹 Xóa hết tường T1", width="stretch", key=f"p2_gw_clear_{ver}"):
+        if st.button("🧹 Xóa hết tường T1", width="stretch", key=f"p2_gw_clear_{ver}", help='Thực hiện thao tác: Xóa hết tường T1 (kiểm tra lại thông số sau khi thay đổi).'):
             apply_default_t1_wall_preset(info, clear_all=True)
             on_change()
             st.session_state["p2_gwall_rev"] = wrev + 1

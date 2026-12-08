@@ -76,7 +76,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
             if st.button(
                 "🔄 Khôi phục toàn bộ đơn giá gốc",
                 width="stretch",
-                key=f"p5_rst_master_price_{ver}",
+                key=f"p5_rst_master_price_{ver}", help='Thực hiện thao tác: Khôi phục toàn bộ đơn giá gốc (kiểm tra lại thông số sau khi thay đổi).',
             ):
                 new_book, new_ts = reset_saved_unit_price_book()
                 st.session_state[book_state_k] = new_book
@@ -267,7 +267,7 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         width="stretch",
         type="primary",
-        key=f"p5_dl_cost_{ver}",
+        key=f"p5_dl_cost_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Tải Excel Khái toán Chi phí, Bảng Đơn giá Vật liệu & So sánh Phương án (.xlsx).',
     )
 
     # Biểu đồ cơ cấu chi phí (theo Nhóm vật liệu + chi tiết theo từng Đường kính cốt thép)
@@ -330,14 +330,14 @@ def render_cost_and_compare_tab(info: ProjectInfo, report: BOQReport, ver: int) 
         pa_name = st.text_input("✍️ Tên phương án cần lưu:", value=def_pa_name, key=f"p5_pa_name_{ver}_{len(saved_scenarios)}", help="Đặt tên ngắn gọn cho phương án kết cấu hiện tại (ví dụ: PA1 - Móng băng B25) để lưu và so sánh chi phí với phương án khác.")
     with sc2:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        if st.button("📌 Lưu phương án này", type="primary", width="stretch", key=f"p5_save_pa_{ver}"):
+        if st.button("📌 Lưu phương án này", type="primary", width="stretch", key=f"p5_save_pa_{ver}", help='Áp dụng và đồng bộ kết quả: Lưu phương án này.'):
             snap = build_scenario_snapshot(pa_name, info, report, cost_now)
             saved_scenarios.append(snap)
             st.success(f"Đã lưu phương án `{snap['Phương án']}` ({snap['Tổng chi phí (triệu VNĐ)']:,.1f} triệu VNĐ)!")
             st.rerun()
     with sc3:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        if saved_scenarios and st.button("🗑️ Xóa danh sách", width="stretch", key=f"p5_clr_pa_{ver}"):
+        if saved_scenarios and st.button("🗑️ Xóa danh sách", width="stretch", key=f"p5_clr_pa_{ver}", help='Thực hiện thao tác: Xóa danh sách (kiểm tra lại thông số sau khi thay đổi).'):
             saved_scenarios.clear()
             st.rerun()
 

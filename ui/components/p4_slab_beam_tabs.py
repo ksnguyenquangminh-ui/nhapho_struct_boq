@@ -482,7 +482,7 @@ def _render_beam_design_tab() -> None:
                     "🔴 Đồng ý tăng tiết diện Dầm không đạt & Quay về Bước 1 (Thông số đầu vào)",
                     type="primary",
                     width="stretch",
-                    key=f"p4_btn_upsize_beams_{ver}",
+                    key=f"p4_btn_upsize_beams_{ver}", help='Thực hiện thao tác: Đồng ý tăng tiết diện Dầm không đạt & Quay về Bước 1 (Thông số đầu vào).',
                 ):
                     from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
 
@@ -503,7 +503,7 @@ def _render_beam_design_tab() -> None:
                 "✅ Toàn bộ Hệ Dầm đã ĐẠT (Đã khóa đề xuất tăng tiết diện)",
                 disabled=True,
                 width="stretch",
-                key=f"p4_btn_beams_ok_locked_{ver}",
+                key=f"p4_btn_beams_ok_locked_{ver}", help='Thực hiện thao tác: Toàn bộ Hệ Dầm đã ĐẠT (Đã khóa đề xuất tăng tiết diện).',
             )
 
         if not shown_beams:

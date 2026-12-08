@@ -183,7 +183,7 @@ def render_steel_townhouse_step2_loads(info: ProjectInfo, ver: int) -> None:
         tr_opts = ["A", "B", "C"]
         cur_tr = str(info.terrain_category) if str(info.terrain_category) in tr_opts else "C"
         info.terrain_category = str(w3.selectbox("Dạng địa hình gió", tr_opts, index=tr_opts.index(cur_tr), key=f"st_terrain_{ver}", help="C: đô thị nhà phố dày đặc; B: ngoại ô/khu dân cư thưa; A: ven biển trống trải."))
-        cfg.wind_gust_Gf = float(w4.number_input("Hệ số giật gió Gf", 0.85, 1.15, float(cfg.wind_gust_Gf), 0.05, key=f"st_gf_{ver}", help="Hệ số hiệu ứng giật gió Gf theo TCVN 2737:2023 §10.2.7."))
+        cfg.wind_gust_Gf = float(w4.number_input("Hệ số giật gió Gf", 0.85, 1.50, min(1.50, max(0.85, float(cfg.wind_gust_Gf))), 0.05, key=f"st_gf_{ver}", help="Hệ số hiệu ứng giật gió Gf theo TCVN 2737:2023 §10.2.7."))
 
     loads = calc_steel_townhouse_loads(info, cfg)
     dk = loads["deck_loads"]

@@ -51,17 +51,17 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
     # Hàng nút thao tác nhanh
     tb1, tb2, tb3, tb4, tb5 = st.columns([1.25, 1.35, 1.15, 1.15, 1.10], gap="small")
     with tb1:
-        if st.button("🏛️ Căn theo vị trí cột", key=f"fnd_auto_align_{ver}", width="stretch", type="primary"):
+        if st.button("🏛️ Căn theo vị trí cột", key=f"fnd_auto_align_{ver}", width="stretch", type="primary", help='Thực hiện thao tác: Căn theo vị trí cột.'):
             auto_align_foundations_from_columns(info, layout, force_non_concentric=True)
             st.session_state[rev_key] += 1
             st.rerun()
     with tb2:
-        if st.button("🧭 Đảo hướng toàn bộ (X↔Y)", key=f"fnd_flip_all_{ver}", width="stretch"):
+        if st.button("🧭 Đảo hướng toàn bộ (X↔Y)", key=f"fnd_flip_all_{ver}", width="stretch", help='Thực hiện thao tác: Đảo hướng toàn bộ (X↔Y).'):
             flip_all_orientations(info, layout)
             st.session_state[rev_key] += 1
             st.rerun()
     with tb3:
-        if st.button("📐 Đặt đồng tâm (e=0)", key=f"fnd_center_all_{ver}", width="stretch"):
+        if st.button("📐 Đặt đồng tâm (e=0)", key=f"fnd_center_all_{ver}", width="stretch", help='Thực hiện thao tác: Đặt đồng tâm (e=0).'):
             if is_strip:
                 for stp in layout.get("strips", []):
                     stp["concentric"] = True
@@ -74,7 +74,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
             st.session_state[rev_key] += 1
             st.rerun()
     with tb4:
-        if st.button("🔄 Tạo lại mặc định", key=f"fnd_reset_def_{ver}", width="stretch"):
+        if st.button("🔄 Tạo lại mặc định", key=f"fnd_reset_def_{ver}", width="stretch", help='Thực hiện chức năng: Tạo lại mặc định.'):
             info.soil.foundation_layout = build_default_foundation_layout(info, strip_direction=layout.get("strip_direction", "Y"))
             st.session_state[rev_key] += 1
             st.rerun()
@@ -322,7 +322,7 @@ def render_foundation_plan_editor(info: ProjectInfo, ver: int) -> None:
                         add_y = st.number_input("Tọa độ Y (m)", 0.0, float(y_coords[-1]), round(y_coords[-1] / 2.0, 2), 0.1, key=f"fnd_add_y_{ver}", help="Tọa độ tâm Y (m) của móng bổ sung tùy chỉnh trên mặt bằng lưới trục.")
                     with ax3:
                         add_code = st.text_input("Ký hiệu", value=f"{'ĐC' if is_pile else 'M'}_PHU{len(items) + 1}", key=f"fnd_add_code_{ver}", help="Tên ký hiệu nhận diện của cấu kiện móng bổ sung trên bản vẽ CAD và bảng BOQ.")
-                    if st.button("➕ Thêm móng vào mặt bằng", key=f"btn_add_fnd_{ver}", width="stretch"):
+                    if st.button("➕ Thêm móng vào mặt bằng", key=f"btn_add_fnd_{ver}", width="stretch", help='Thực hiện chức năng: Thêm móng vào mặt bằng.'):
                         bx0, ly0 = (
                             calc_auto_pile_cap_dims(2, "Phương X", int(info.soil.pile_section_mm or 250), float(layout.get("pile_spacing_d", 3.0)), float(layout.get("pile_edge_clear_m", 0.25)))
                             if is_pile

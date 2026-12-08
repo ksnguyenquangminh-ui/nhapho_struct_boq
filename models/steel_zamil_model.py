@@ -87,6 +87,22 @@ class SteelZamilConfig:
     crane_wheel_base_m: float = 2.8
     analysis_force_source: str = "2D"      # Nguồn nội lực thiết kế Bước 4-6: "2D" | "3D"
 
+    # Cấu hình liên thông Thiết kế Móng, Cổ móng & Đà kiềng (TCVN 9362 / TCVN 10304 / TCVN 5574)
+    foundation_type: str = "Móng đơn"      # "Móng đơn" | "Móng cọc ép"
+    soil_R0_kPa: float = 180.0             # Cường độ quy ước nền đất R0 (kPa)
+    foundation_Df_m: float = 1.50          # Chiều sâu chôn móng từ mặt đất tự nhiên (m)
+    pedestal_above_gl_m: float = 0.30      # Chiều cao cổ móng nổi trên cốt ±0.000 (m)
+    foundation_concrete_grade: str = "B25" # Mác bê tông móng, cổ móng & đà kiềng
+    foundation_rebar_grade: str = "CB400-V"# Mác thép chủ phần ngầm
+    pile_section_mm: int = 250             # Tiết diện cọc vuông BTCT (mm)
+    pile_capacity_kN: float = 350.0        # Sức chịu tải nén thiết kế 1 cọc P_tk (kN)
+    pile_length_m: float = 12.0            # Chiều dài 1 cọc (m)
+    pile_uplift_capacity_kN: float = 90.0  # Sức chịu nhổ thiết kế 1 cọc (kN)
+    pile_lateral_capacity_kN: float = 40.0 # Sức chịu tải ngang thiết kế 1 cọc (kN)
+    tie_beam_b_mm: int = 250               # Bề rộng đà kiềng (mm)
+    tie_beam_h_mm: int = 400               # Chiều cao đà kiềng (mm)
+    include_foundation_in_boq: bool = True # Cộng dồn khối lượng phần ngầm vào BOQ Bước 5
+
     @property
     def total_width_m(self) -> float:
         return round(max(6.0, float(self.span_m)) * max(1, int(self.num_spans)), 2)

@@ -136,7 +136,7 @@ def _render_column_design_tab() -> None:
         if _pop_psi is not None:
             with _pop_psi("📖 HD chọn ψ", help="Hướng dẫn chọn hệ số chiều dài tính toán cột ψ theo TCVN 5574:2018 §8.1.2.4.4", width="stretch"):
                 _render_column_psi_guide(psi_val)
-        elif st.button("📖 HD chọn ψ", key=f"p4_btn_psi_hd_{ver}", width="stretch"):
+        elif st.button("📖 HD chọn ψ", key=f"p4_btn_psi_hd_{ver}", width="stretch", help='Thực hiện chức năng: HD chọn ψ.'):
             st.session_state[f"p4_sh_psi_hd_{ver}"] = not st.session_state.get(f"p4_sh_psi_hd_{ver}", False)
     if getattr(st, "popover", None) is None and st.session_state.get(f"p4_sh_psi_hd_{ver}", False):
         with st.container(border=True):
@@ -242,7 +242,7 @@ def _render_column_design_tab() -> None:
                     "🔴 Đồng ý tăng tiết diện Cột không đạt & Quay về Bước 1 (Thông số đầu vào)",
                     type="primary",
                     width="stretch",
-                    key=f"p4_btn_upsize_cols_{ver}",
+                    key=f"p4_btn_upsize_cols_{ver}", help='Thực hiện thao tác: Đồng ý tăng tiết diện Cột không đạt & Quay về Bước 1 (Thông số đầu vào).',
                 ):
                     from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
 
@@ -263,7 +263,7 @@ def _render_column_design_tab() -> None:
                 "✅ Toàn bộ Hệ Cột đã ĐẠT (Đã khóa đề xuất tăng tiết diện)",
                 disabled=True,
                 width="stretch",
-                key=f"p4_btn_cols_ok_locked_{ver}",
+                key=f"p4_btn_cols_ok_locked_{ver}", help='Thực hiện thao tác: Toàn bộ Hệ Cột đã ĐẠT (Đã khóa đề xuất tăng tiết diện).',
             )
 
         if not shown_cols:

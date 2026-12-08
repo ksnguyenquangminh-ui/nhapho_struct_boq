@@ -203,7 +203,7 @@ def render_slab_override_panel(info: ProjectInfo, results: ProjectResults, sel_i
 
         b1, b2, b3 = st.columns([1.3, 1.4, 1.0], gap="small")
         with b1:
-            if st.button("✅ Áp dụng & Kiểm tra lại ô sàn này", type="primary", width="stretch", key=f"ov_s_apply_{uid}_{ver}"):
+            if st.button("✅ Áp dụng & Kiểm tra lại ô sàn này", type="primary", width="stretch", key=f"ov_s_apply_{uid}_{ver}", help='Áp dụng và đồng bộ kết quả: Áp dụng & Kiểm tra lại ô sàn này.'):
                 apply_user_slab_override(r, chosen_zones, info.materials.concrete_grade, info.materials.slab_rebar_grade)
                 bucket = _get_override_bucket(results, "slab")
                 bucket[slab_key] = {k: [v[0], v[1]] for k, v in chosen_zones.items()}
@@ -211,7 +211,7 @@ def render_slab_override_panel(info: ProjectInfo, results: ProjectResults, sel_i
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with b2:
-            if st.button(f"📋 Áp dụng cho tất cả ô sàn {r['story_name']}", width="stretch", key=f"ov_s_story_{uid}_{ver}"):
+            if st.button(f"📋 Áp dụng cho tất cả ô sàn {r['story_name']}", width="stretch", key=f"ov_s_story_{uid}_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
                 bucket = _get_override_bucket(results, "slab")
                 for item in results.slab_results:
                     if item.get("story_name") == r.get("story_name"):
@@ -222,7 +222,7 @@ def render_slab_override_panel(info: ProjectInfo, results: ProjectResults, sel_i
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with b3:
-            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_s_reset_{uid}_{ver}"):
+            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_s_reset_{uid}_{ver}", help='Thực hiện thao tác: Khôi phục mặc định (kiểm tra lại thông số sau khi thay đổi).'):
                 restore_auto_default(r)
                 _get_override_bucket(results, "slab").pop(slab_key, None)
                 st.session_state[rev_k] = rev + 1
@@ -322,7 +322,7 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
             bb_line = None
 
         with bb1:
-            if st.button("✅ Áp dụng & Kiểm tra nhịp này", type="primary", width="stretch", key=f"ov_b_apply_{uid}_{ver}"):
+            if st.button("✅ Áp dụng & Kiểm tra nhịp này", type="primary", width="stretch", key=f"ov_b_apply_{uid}_{ver}", help='Áp dụng và đồng bộ kết quả: Áp dụng & Kiểm tra nhịp này.'):
                 apply_user_beam_override(
                     sel_b,
                     chosen_flex["top_left"],
@@ -423,7 +423,7 @@ def render_beam_override_panel(info: ProjectInfo, results: ProjectResults, sel_b
                     st.rerun()
 
         with bb2:
-            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_b_reset_{uid}_{ver}"):
+            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_b_reset_{uid}_{ver}", help='Thực hiện thao tác: Khôi phục mặc định (kiểm tra lại thông số sau khi thay đổi).'):
                 restore_auto_default(sel_b)
                 _get_override_bucket(results, "beam").pop(bid, None)
                 st.session_state[rev_k] = rev + 1
@@ -489,7 +489,7 @@ def render_column_override_panel(info: ProjectInfo, results: ProjectResults, sel
 
         cb1, cb2, cb3 = st.columns([1.3, 1.5, 1.0], gap="small")
         with cb1:
-            if st.button("✅ Áp dụng & Kiểm tra lại cột này", type="primary", width="stretch", key=f"ov_c_apply_{uid}_{ver}"):
+            if st.button("✅ Áp dụng & Kiểm tra lại cột này", type="primary", width="stretch", key=f"ov_c_apply_{uid}_{ver}", help='Áp dụng và đồng bộ kết quả: Áp dụng & Kiểm tra lại cột này.'):
                 apply_user_column_override(
                     sel_c,
                     int(cnt_sel),
@@ -505,7 +505,7 @@ def render_column_override_panel(info: ProjectInfo, results: ProjectResults, sel
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with cb2:
-            if st.button(f"📋 Áp dụng cho cột cùng tầng & tiết diện ({sel_c['b_mm']}×{sel_c['h_mm']})", width="stretch", key=f"ov_c_batch_{uid}_{ver}"):
+            if st.button(f"📋 Áp dụng cho cột cùng tầng & tiết diện ({sel_c['b_mm']}×{sel_c['h_mm']})", width="stretch", key=f"ov_c_batch_{uid}_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
                 bucket = _get_override_bucket(results, "column")
                 for item in results.column_results:
                     if item.get("story_name") == sel_c.get("story_name") and item.get("b_mm") == sel_c.get("b_mm") and item.get("h_mm") == sel_c.get("h_mm"):
@@ -524,7 +524,7 @@ def render_column_override_panel(info: ProjectInfo, results: ProjectResults, sel
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with cb3:
-            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_c_reset_{uid}_{ver}"):
+            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_c_reset_{uid}_{ver}", help='Thực hiện thao tác: Khôi phục mặc định (kiểm tra lại thông số sau khi thay đổi).'):
                 restore_auto_default(sel_c)
                 _get_override_bucket(results, "column").pop(cid, None)
                 st.session_state[rev_k] = rev + 1
@@ -592,7 +592,7 @@ def render_foundation_override_panel(info: ProjectInfo, results: ProjectResults,
 
         fb1, fb2, fb3 = st.columns([1.3, 1.4, 1.0], gap="small")
         with fb1:
-            if st.button("✅ Áp dụng & Kiểm tra lại móng này", type="primary", width="stretch", key=f"ov_f_apply_{uid}_{ver}"):
+            if st.button("✅ Áp dụng & Kiểm tra lại móng này", type="primary", width="stretch", key=f"ov_f_apply_{uid}_{ver}", help='Áp dụng và đồng bộ kết quả: Áp dụng & Kiểm tra lại móng này.'):
                 apply_user_foundation_override(
                     r,
                     int(dx_sel),
@@ -608,7 +608,7 @@ def render_foundation_override_panel(info: ProjectInfo, results: ProjectResults,
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with fb2:
-            if st.button("📋 Áp dụng cho toàn bộ móng cùng loại", width="stretch", key=f"ov_f_all_{uid}_{ver}"):
+            if st.button("📋 Áp dụng cho toàn bộ móng cùng loại", width="stretch", key=f"ov_f_all_{uid}_{ver}", help='Áp dụng và đồng bộ kết quả: Áp dụng cho toàn bộ móng cùng loại.'):
                 bucket = _get_override_bucket(results, "foundation")
                 for item in results.foundation_results:
                     if item.get("foundation_type") == r.get("foundation_type"):
@@ -627,7 +627,7 @@ def render_foundation_override_panel(info: ProjectInfo, results: ProjectResults,
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with fb3:
-            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_f_reset_{uid}_{ver}"):
+            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_f_reset_{uid}_{ver}", help='Thực hiện thao tác: Khôi phục mặc định (kiểm tra lại thông số sau khi thay đổi).'):
                 restore_auto_default(r)
                 _get_override_bucket(results, "foundation").pop(fid, None)
                 st.session_state[rev_k] = rev + 1
@@ -685,7 +685,7 @@ def render_stair_override_panel(info: ProjectInfo, results: ProjectResults, r: D
 
         sb1, sb2 = st.columns([1.6, 1.0], gap="small")
         with sb1:
-            if st.button("✅ Áp dụng & Kiểm tra lại Cầu thang", type="primary", width="stretch", key=f"ov_st_apply_{ver}"):
+            if st.button("✅ Áp dụng & Kiểm tra lại Cầu thang", type="primary", width="stretch", key=f"ov_st_apply_{ver}", help='Áp dụng và đồng bộ kết quả: Áp dụng & Kiểm tra lại Cầu thang.'):
                 apply_user_stair_override(
                     r,
                     int(bd_sel),
@@ -709,7 +709,7 @@ def render_stair_override_panel(info: ProjectInfo, results: ProjectResults, r: D
                 _invalidate_downstream_after_rebar_edit()
                 st.rerun()
         with sb2:
-            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_st_reset_{ver}"):
+            if st.button("🔄 Khôi phục mặc định", width="stretch", disabled=not is_custom, key=f"ov_st_reset_{ver}", help='Thực hiện thao tác: Khôi phục mặc định (kiểm tra lại thông số sau khi thay đổi).'):
                 restore_auto_default(r)
                 _get_override_bucket(results, "stair").pop("THANG-1", None)
                 st.session_state[rev_k] = rev + 1

@@ -95,7 +95,7 @@ def render_subtab_header_with_guide(
                 elif st.button(
                     guide_labels[guide_kind],
                     key=f"btn_tcvn_guide_{guide_kind}_{ver}",
-                    width="stretch",
+                    width="stretch", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
                 ):
                     st.session_state[f"open_tcvn_guide_{guide_kind}_{ver}"] = not st.session_state.get(
                         f"open_tcvn_guide_{guide_kind}_{ver}", False

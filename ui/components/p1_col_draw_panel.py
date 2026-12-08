@@ -265,13 +265,13 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                 qc_b = qc1.selectbox("b cột", cb_opts, index=cb_opts.index(def_cb), key=f"qc_b_{ver}_{col_sel_idx}", help="Cạnh tiết diện cột phương Y (mm); tối thiểu ≥ 200 mm (TCVN 5574:2018).")
                 qc_h = qc2.selectbox("h cột", ch_opts, index=ch_opts.index(def_ch), key=f"qc_h_{ver}_{col_sel_idx}", help="Cạnh tiết diện cột phương X (mm); tăng theo phương chịu uốn/gió lớn để đảm bảo chuyển vị ≤ H/500.")
                 qc3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if qc3.button("⚡ Gán cột tầng này", width="stretch", key=f"qc_ap_{ver}_{col_sel_idx}"):
+                if qc3.button("⚡ Gán cột tầng này", width="stretch", key=f"qc_ap_{ver}_{col_sel_idx}", help='Thực hiện thao tác: Gán cột tầng này.'):
                     for _, el_c in col_el_list:
                         draft[el_c.uid] = (int(qc_b), int(qc_h))
                     st.session_state.prelim_reset_rev += 1
                     st.rerun()
                 qc4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if qc4.button("🔄 Về đề xuất tầng", width="stretch", key=f"qc_rs_{ver}_{col_sel_idx}"):
+                if qc4.button("🔄 Về đề xuất tầng", width="stretch", key=f"qc_rs_{ver}_{col_sel_idx}", help='Thực hiện thao tác: Về đề xuất tầng.'):
                     for _, el_c in col_el_list:
                         draft[el_c.uid] = (int(el_c.rec_b_mm), int(el_c.rec_h_mm))
                     st.session_state.prelim_reset_rev += 1
@@ -332,7 +332,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             with pc_c8:
                 new_trib = float(st.number_input("✍️ S sàn truyền tải/tầng (m²)", 2.0, 40.0, 12.0, 1.0, key=f"pc_new_tr_{ver}", help="Diện truyền tải sàn trung bình mỗi tầng dồn về cột cấy (m²) dùng tính lực tập trung truyền lên dầm chuyển."))
 
-            if st.button("➕ Thêm Cột cấy trên Dầm chuyển", width="stretch", key=f"pc_btn_add_{ver}"):
+            if st.button("➕ Thêm Cột cấy trên Dầm chuyển", width="stretch", key=f"pc_btn_add_{ver}", help='Thực hiện chức năng: Thêm Cột cấy trên Dầm chuyển.'):
                 next_no = len(pcs) + 1
                 pcs.append(
                     PlantedColumnConfig(
@@ -366,7 +366,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                                 f"P_tt ≈ **{pl['total_des_kN']} kN**"
                             )
                     with r_r:
-                        if st.button("🗑️ Xóa", key=f"pc_del_{ver}_{idx_pc}", width="stretch"):
+                        if st.button("🗑️ Xóa", key=f"pc_del_{ver}_{idx_pc}", width="stretch", help='Thực hiện thao tác: Xóa (kiểm tra lại thông số sau khi thay đổi).'):
                             pcs.pop(idx_pc)
                             _invalidate_prelim_cache()
                             invalidate_all_design_runs_for_recalc(st.session_state, clear_p1_widgets=False)

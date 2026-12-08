@@ -306,7 +306,7 @@ def render() -> None:
                     key=f"p2_nav_prev_{active_p2_sub}_{ver}",
                     width="stretch",
                     on_click=apply_workflow_navigation,
-                    args=("step1_overview_3d",),
+                    args=("step1_overview_3d",), help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
                 )
             else:
                 st.button(
@@ -314,7 +314,7 @@ def render() -> None:
                     key=f"p2_nav_prev_{active_p2_sub}_{ver}",
                     width="stretch",
                     on_click=_cb_set_p2_subtab,
-                    args=(_prev_sid,),
+                    args=(_prev_sid,), help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
                 )
         with _c2_conf:
             st.markdown(
@@ -324,7 +324,7 @@ def render() -> None:
             if st.button(
                 f"✓ {_conf_lbl}" if _is_sub_conf else f"● {_conf_lbl}",
                 key=f"p2_conf_btn_{active_p2_sub}_{ver}",
-                width="stretch",
+                width="stretch", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 _inv = commit_p2_subtab(active_p2_sub, _p2_sub_payloads[active_p2_sub])
                 if _inv:
@@ -344,7 +344,7 @@ def render() -> None:
                 disabled=not _is_sub_conf,
                 width="stretch",
                 on_click=_cb_set_p2_subtab,
-                args=(_next_sid,),
+                args=(_next_sid,), help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             )
     else:
         # Tab cuối (4. Sơ đồ Truyền tải): Nút Xác nhận Tải trọng & Mở khóa Bước 3 (3. Nội lực)
@@ -367,7 +367,7 @@ def render() -> None:
                 key=f"p2_nav_prev_transfer_{ver}",
                 width="stretch",
                 on_click=_cb_set_p2_subtab,
-                args=("basement",),
+                args=("basement",), help='Thực hiện thao tác: Quay lại: 5. Tải trọng Hầm.',
             )
         with _c2f_conf:
             st.markdown(
@@ -378,7 +378,7 @@ def render() -> None:
             if st.button(
                 f"✓ {_lbl2}" if _st2_conf else f"● {_lbl2}",
                 key=f"confirm_btn_step2_{ver}",
-                width="stretch",
+                width="stretch", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 def _on_step2_confirmed() -> None:
                     _get_cached_load_transfer_report(info, layers)
@@ -406,5 +406,5 @@ def render() -> None:
                 disabled=not _st2_conf,
                 width="stretch",
                 on_click=apply_workflow_navigation,
-                args=("step3",),
+                args=("step3",), help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             )

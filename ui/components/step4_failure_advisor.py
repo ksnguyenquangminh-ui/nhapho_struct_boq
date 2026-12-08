@@ -981,7 +981,7 @@ def render_step4_failure_advisor_panel(
                 "🔴 Đồng ý tăng tiết diện & Quay về Bước 1 (Thông số đầu vào)",
                 type="primary",
                 width="stretch",
-                key=f"p4_fail_apply_btn_{ver}_{res_sig[:8]}",
+                key=f"p4_fail_apply_btn_{ver}_{res_sig[:8]}", help='Thực hiện thao tác: Đồng ý tăng tiết diện & Quay về Bước 1 (Thông số đầu vào).',
             ):
                 old_ftype = str(info.soil.foundation_type)
                 logs = apply_failed_size_upgrades(info, shown_items, selected_map)
@@ -1022,7 +1022,7 @@ def render_step4_failure_advisor_panel(
             if st.button(
                 "⏭️ Bỏ qua cảnh báo & tiếp tục thiết kế",
                 width="stretch",
-                key=f"p4_fail_skip_btn_{ver}_{res_sig[:8]}",
+                key=f"p4_fail_skip_btn_{ver}_{res_sig[:8]}", help='Thực hiện thao tác: Bỏ qua cảnh báo & tiếp tục thiết kế (kiểm tra lại thông số sau khi thay đổi).',
             ):
                 st.session_state[show_key] = False
                 st.session_state[dismiss_key] = res_sig

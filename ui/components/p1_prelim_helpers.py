@@ -191,7 +191,7 @@ def _render_prelim_category_tab(
                     if st.button(
                         f"⚡ Gán cho {len(filtered)} ô đang lọc",
                         width="stretch",
-                        key=f"btn_batch_apply_{cat_key}_{ver}",
+                        key=f"btn_batch_apply_{cat_key}_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
                     ):
                         for el in filtered:
                             draft[el.uid] = (0, int(batch_h))
@@ -202,7 +202,7 @@ def _render_prelim_category_tab(
                     if st.button(
                         "🔄 Đưa nhóm lọc về Đề xuất",
                         width="stretch",
-                        key=f"btn_batch_rec_{cat_key}_{ver}",
+                        key=f"btn_batch_rec_{cat_key}_{ver}", help='Thực hiện thao tác: Đưa nhóm lọc về Đề xuất.',
                     ):
                         for el in filtered:
                             draft[el.uid] = (0, int(el.rec_h_mm))
@@ -231,7 +231,7 @@ def _render_prelim_category_tab(
                     if st.button(
                         f"⚡ Gán cho {len(filtered)} cấu kiện lọc",
                         width="stretch",
-                        key=f"btn_batch_apply_{cat_key}_{ver}",
+                        key=f"btn_batch_apply_{cat_key}_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
                     ):
                         for el in filtered:
                             draft[el.uid] = (int(batch_b), int(batch_h))
@@ -242,7 +242,7 @@ def _render_prelim_category_tab(
                     if st.button(
                         "🔄 Đưa nhóm lọc về Đề xuất",
                         width="stretch",
-                        key=f"btn_batch_rec_{cat_key}_{ver}",
+                        key=f"btn_batch_rec_{cat_key}_{ver}", help='Thực hiện thao tác: Đưa nhóm lọc về Đề xuất.',
                     ):
                         for el in filtered:
                             draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))

@@ -247,6 +247,12 @@ def export_zamil_word_bytes(
     )
     for ln in steel_memo_to_word_lines(build_zamil_connections_memo(info, cb)):
         _w_para(doc, ln, size_pt=12.0, bold=ln.startswith(("1.", "2.", "3.")))
+    from core.steel.steel_foundation_bridge import build_steel_foundation_report_rows
+    _fnd_sum, _fnd_rows = build_steel_foundation_report_rows(cb.get("foundation"))
+    if _fnd_rows:
+        _w_para(doc, "5.2. Liên thông Thiết kế Móng, Cổ móng & Đà kiềng (TCVN 9362 / TCVN 10304 / TCVN 5574)", size_pt=12.0, bold=True)
+        _w_para(doc, _fnd_sum, size_pt=12.0)
+        _w_table(doc, ["Cấu kiện phần ngầm", "Kích thước / Cấu tạo", "Thông số kiểm toán & Bố trí thép", "KL"], _fnd_rows)
     kpi = cb["kpi"]
     _w_para(
         doc,

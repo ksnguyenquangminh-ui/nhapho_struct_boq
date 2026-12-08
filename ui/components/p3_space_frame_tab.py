@@ -217,7 +217,7 @@ def render_space_frame_3d_tab(
             type="primary",
             disabled=btn_3d_done,
             width="stretch",
-            key=f"btn_p3_solve_3d_{ver}",
+            key=f"btn_p3_solve_3d_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
         ):
             on_solve_3d(bool(rigid_diaphragm))
             return
@@ -312,7 +312,7 @@ def render_space_frame_3d_tab(
                                 "🔴 Đồng ý tăng tiết diện đề xuất (3D) & Quay về Bước 1",
                                 type="primary",
                                 width="stretch",
-                                key=f"p3_3d_btn_auto_upsize_drift_{ver}",
+                                key=f"p3_3d_btn_auto_upsize_drift_{ver}", help='Thực hiện thao tác: Đồng ý tăng tiết diện đề xuất (3D) & Quay về Bước 1.',
                             ):
                                 from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
 
@@ -333,7 +333,7 @@ def render_space_frame_3d_tab(
                             if st.button(
                                 "🏘️ Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2",
                                 width="stretch",
-                                key=f"p3_3d_btn_terraced_wind_{ver}",
+                                key=f"p3_3d_btn_terraced_wind_{ver}", help='Thực hiện thao tác: Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2.',
                             ):
                                 from core.workflow_state import ORDERED_NODES, get_workflow_state
                                 from ui.components.sidebar import STEPS, request_scroll_to_top
@@ -752,7 +752,7 @@ def render_space_frame_3d_tab(
                 mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 width="stretch",
                 type="primary",
-                key=f"p3_3d_dl_audit_docx_{ver}",
+                key=f"p3_3d_dl_audit_docx_{ver}", help='Tải xuống tệp hồ sơ kỹ thuật / bảng tính từ bước hiện tại.',
             )
 
             with st.expander("📐 Bảng 1 — Tóm tắt Đặc trưng Độ cứng 3D (A, Iy, Iz, J xoắn, EA, EIy, EIz, GJ)", expanded=True):

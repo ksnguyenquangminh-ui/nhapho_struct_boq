@@ -15,14 +15,18 @@ STEEL_PROFILE_CATALOG: Dict[str, Dict[str, Any]] = {
     "H250x250x9x14": {"shape": "I", "h_mm": 250, "bf_mm": 250, "tw_mm": 9.0, "tf_mm": 14.0},
     "H300x300x10x15": {"shape": "I", "h_mm": 300, "bf_mm": 300, "tw_mm": 10.0, "tf_mm": 15.0},
     "H350x350x12x19": {"shape": "I", "h_mm": 350, "bf_mm": 350, "tw_mm": 12.0, "tf_mm": 19.0},
+    "H400x400x13x21": {"shape": "I", "h_mm": 400, "bf_mm": 400, "tw_mm": 13.0, "tf_mm": 21.0},
     "I200x100x5.5x8": {"shape": "I", "h_mm": 200, "bf_mm": 100, "tw_mm": 5.5, "tf_mm": 8.0},
     "I250x125x6x9": {"shape": "I", "h_mm": 250, "bf_mm": 125, "tw_mm": 6.0, "tf_mm": 9.0},
     "I300x150x6.5x9": {"shape": "I", "h_mm": 300, "bf_mm": 150, "tw_mm": 6.5, "tf_mm": 9.0},
     "I350x175x7x11": {"shape": "I", "h_mm": 350, "bf_mm": 175, "tw_mm": 7.0, "tf_mm": 11.0},
     "I400x200x8x13": {"shape": "I", "h_mm": 400, "bf_mm": 200, "tw_mm": 8.0, "tf_mm": 13.0},
     "I450x200x9x14": {"shape": "I", "h_mm": 450, "bf_mm": 200, "tw_mm": 9.0, "tf_mm": 14.0},
+    "I500x200x10x16": {"shape": "I", "h_mm": 500, "bf_mm": 200, "tw_mm": 10.0, "tf_mm": 16.0},
     "SHS200x200x8": {"shape": "BOX", "h_mm": 200, "bf_mm": 200, "tw_mm": 8.0, "tf_mm": 8.0},
     "SHS250x250x10": {"shape": "BOX", "h_mm": 250, "bf_mm": 250, "tw_mm": 10.0, "tf_mm": 10.0},
+    "SHS300x300x12": {"shape": "BOX", "h_mm": 300, "bf_mm": 300, "tw_mm": 12.0, "tf_mm": 12.0},
+    "SHS350x350x14": {"shape": "BOX", "h_mm": 350, "bf_mm": 350, "tw_mm": 14.0, "tf_mm": 14.0},
 }
 
 COLUMN_PROFILE_OPTIONS = [
@@ -30,8 +34,11 @@ COLUMN_PROFILE_OPTIONS = [
     "H250x250x9x14",
     "H300x300x10x15",
     "H350x350x12x19",
+    "H400x400x13x21",
     "SHS200x200x8",
     "SHS250x250x10",
+    "SHS300x300x12",
+    "SHS350x350x14",
 ]
 
 BEAM_PROFILE_OPTIONS = [
@@ -41,6 +48,7 @@ BEAM_PROFILE_OPTIONS = [
     "I350x175x7x11",
     "I400x200x8x13",
     "I450x200x9x14",
+    "I500x200x10x16",
     "H200x200x8x12",
     "H250x250x9x14",
 ]
@@ -85,10 +93,10 @@ class SteelTownhouseConfig:
     steel_grade: str = "Q345B / SM490 / A572 Gr.50"
 
     # 2. Tiết diện khung thép (thép hình H/I/hộp)
-    col_profile: str = "H250x250x9x14"           # Cột chính khung thép
-    main_beam_profile: str = "I300x150x6.5x9"    # Dầm chính khung ngang phương X
+    col_profile: str = "H350x350x12x19"          # Cột chính khung thép (đạt 100% mặc định 4 tầng)
+    main_beam_profile: str = "I350x175x7x11"    # Dầm chính khung ngang phương X
     tie_beam_profile: str = "I250x125x6x9"       # Dầm dọc liên kết khung phương Y
-    sec_beam_profile: str = "I200x100x5.5x8"     # Dầm phụ chia nhịp sàn Deck
+    sec_beam_profile: str = "I250x125x6x9"       # Dầm phụ chia nhịp sàn Deck (đạt võng ≤ L/250 mặc định)
     sec_beam_count_per_bay: int = 1              # Số dầm phụ trong mỗi bước gian Y (1 -> nhịp Deck = bay_y/2)
 
     # 3. Cấu tạo Sàn Deck liên hợp thép – bê tông
@@ -98,9 +106,9 @@ class SteelTownhouseConfig:
     concrete_grade: str = "B25"                  # Cấp bền bê tông đổ sàn Deck (B20 / B25 / B30)
     mesh_rebar: str = "Ø8a150"                   # Lưới thép chống nứt mặt trên sàn Deck
     is_composite: bool = True                    # Bật tính làm việc liên hợp bằng đinh chống cắt Stud
-    stud_diam_mm: int = 19                       # Đường kính đinh chống cắt (16 / 19 mm)
+    stud_diam_mm: int = 22                       # Đường kính đinh chống cắt (16 / 19 mm)
     stud_height_mm: int = 100                    # Chiều cao đinh chống cắt (mm)
-    stud_spacing_mm: int = 200                   # Khoảng cách đinh Stud trên dầm chính/phụ (mm)
+    stud_spacing_mm: int = 150                   # Khoảng cách đinh Stud trên dầm chính/phụ (mm)
 
     # 4. Tải trọng tầng (TCVN 2737:2023)
     finish_dead_kN_m2: float = 1.20              # Lớp hoàn thiện sàn + trần thạch cao + MEP (tiêu chuẩn)
@@ -110,6 +118,22 @@ class SteelTownhouseConfig:
     live_roof_kN_m2: float = 0.75                # Hoạt tải sàn mái/sân thượng (TCVN 2737 Bảng 4)
     wind_gust_Gf: float = 0.85                   # Hệ số hiệu ứng giật gió Gf (TCVN 2737:2023 §10.2.7)
     analysis_force_source: str = "2D"            # Nguồn nội lực thiết kế Bước 4-6: "2D" | "3D"
+
+    # Cấu hình liên thông Thiết kế Móng, Cổ móng & Đà kiềng (TCVN 9362 / TCVN 10304 / TCVN 5574)
+    foundation_type: str = "Móng đơn"            # "Móng đơn" | "Móng cọc ép"
+    soil_R0_kPa: float = 180.0                   # Cường độ quy ước nền đất R0 (kPa)
+    foundation_Df_m: float = 1.60                # Chiều sâu chôn móng từ cốt ±0.000 (m)
+    pedestal_above_gl_m: float = 0.15            # Chiều cao cổ móng nhô trên nền trệt (m)
+    foundation_concrete_grade: str = "B25"       # Mác bê tông móng, cổ móng & đà kiềng
+    foundation_rebar_grade: str = "CB400-V"      # Mác thép chủ phần ngầm
+    pile_section_mm: int = 250                   # Tiết diện cọc vuông BTCT (mm)
+    pile_capacity_kN: float = 350.0              # Sức chịu tải nén thiết kế 1 cọc P_tk (kN)
+    pile_length_m: float = 12.0                  # Chiều dài 1 cọc (m)
+    pile_uplift_capacity_kN: float = 120.0       # Sức chịu nhổ thiết kế 1 cọc (kN)
+    pile_lateral_capacity_kN: float = 40.0       # Sức chịu tải ngang thiết kế 1 cọc (kN)
+    tie_beam_b_mm: int = 250                     # Bề rộng đà kiềng (mm)
+    tie_beam_h_mm: int = 450                     # Chiều cao đà kiềng (mm)
+    include_foundation_in_boq: bool = True       # Cộng dồn khối lượng phần ngầm vào BOQ Bước 5
 
     @property
     def total_length_y_m(self) -> float:

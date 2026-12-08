@@ -447,14 +447,14 @@ def render() -> None:
                 key="nav_prev_step5_unrun",
                 width="stretch",
                 on_click=apply_workflow_navigation,
-                args=("step4",),
+                args=("step4",), help='Thực hiện thao tác: Quay lại: 4. Cốt thép.',
             )
         with _c5_conf:
             st.markdown('<span class="ng-btn-red" style="display:none"></span>', unsafe_allow_html=True)
             if st.button(
                 "● Chạy Bóc tách BOQ & Xác nhận sang Xuất HS",
                 key="confirm_run_btn_step5",
-                width="stretch",
+                width="stretch", help='Áp dụng và đồng bộ kết quả: Chạy Bóc tách BOQ & Xác nhận sang Xuất HS.',
             ):
                 st.session_state.boq_settings = cur_cfg
                 _b5 = build_synchronized_boq_bundle(
@@ -482,5 +482,5 @@ def render() -> None:
                 "🔒 Tiếp tục: 6. Xuất HS",
                 key="nav_next_step5_locked",
                 disabled=True,
-                width="stretch",
+                width="stretch", help='Thực hiện thao tác: Tiếp tục: 6. Xuất HS.',
             )

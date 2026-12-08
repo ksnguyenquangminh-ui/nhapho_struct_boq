@@ -248,7 +248,7 @@ def render_custom_preset_creator(
         )
     with c_new2:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-        if st.button("➕ Tạo Preset", width="stretch", key=f"p2_btn_create_preset_{ver}"):
+        if st.button("➕ Tạo Preset", width="stretch", key=f"p2_btn_create_preset_{ver}", help='Thực hiện thao tác: Tạo Preset (kiểm tra lại thông số sau khi thay đổi).'):
             clean_nm = new_pname.strip()
             if not clean_nm:
                 st.warning("Hãy nhập tên Preset mới trước khi bấm Tạo.")
@@ -265,7 +265,7 @@ def render_custom_preset_creator(
     with c_new3:
         st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
         can_del = (sel_preset not in builtin_names) and (sel_preset in (info.finishing_presets or {}))
-        if st.button("🗑️ Xóa Preset", disabled=not can_del, width="stretch", key=f"p2_btn_del_preset_{ver}_{sel_preset}"):
+        if st.button("🗑️ Xóa Preset", disabled=not can_del, width="stretch", key=f"p2_btn_del_preset_{ver}_{sel_preset}", help='Thực hiện thao tác: Xóa Preset (kiểm tra lại thông số sau khi thay đổi).'):
             info.finishing_presets.pop(sel_preset, None)
             # Chuyển các ô đang trỏ về Preset bị xóa về Mặc định
             for st_it in info.stories:
@@ -335,7 +335,7 @@ def render_special_loads_pro_manager(
     t_cols = st.columns(len(SPECIAL_LOAD_TEMPLATES), gap="small")
     for idx_t, (btn_lbl, t_name, t_gk, t_qk, t_gg, t_gq) in enumerate(SPECIAL_LOAD_TEMPLATES):
         with t_cols[idx_t]:
-            if st.button(btn_lbl, width="stretch", key=f"p2_sp_tpl_{ver}_{idx_t}"):
+            if st.button(btn_lbl, width="stretch", key=f"p2_sp_tpl_{ver}_{idx_t}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
                 target_st = 0 if "Gara" in t_name else max(0, len(info.stories) - 1)
                 info.special_loads.append(
                     SpecialLoadItem(
@@ -423,7 +423,7 @@ def render_special_loads_pro_manager(
             on_change()
             st.rerun()
         if del_indices:
-            if st.button(f"🗑️ Xóa {len(del_indices)} dòng tải đặc biệt đã chọn", width="stretch", key=f"p2_sp_del_sel_{ver}_{sp_rev}"):
+            if st.button(f"🗑️ Xóa {len(del_indices)} dòng tải đặc biệt đã chọn", width="stretch", key=f"p2_sp_del_sel_{ver}_{sp_rev}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
                 info.special_loads = [sp for idx_s, sp in enumerate(info.special_loads) if idx_s not in set(del_indices)]
                 on_change()
                 st.session_state["p2_sp_rev"] = sp_rev + 1
@@ -488,7 +488,7 @@ def render_wall_quick_batch_bar(
         ),
     ):
         with col:
-            if st.button(lbl, width="stretch", key=f"p2_wbatch_{act}_{ver}_{story_index}"):
+            if st.button(lbl, width="stretch", key=f"p2_wbatch_{act}_{ver}_{story_index}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
                 apply_wall_batch_preset(info, story_index, act)
                 on_change()
                 st.session_state["p2_wall_rev"] = wrev + 1

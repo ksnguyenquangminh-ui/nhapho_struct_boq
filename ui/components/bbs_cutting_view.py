@@ -171,7 +171,7 @@ def render_unified_rebar_tab(
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             width="stretch",
             type="primary",
-            key=f"uni_dl_xlsx_{ver}",
+            key=f"uni_dl_xlsx_{ver}", help='Tải xuống tệp hồ sơ / bảng tính: Xuất Excel BBS & Cắt thép.',
         )
 
     # --- THANH KPI TỔNG HỢP (5 CHỈ SỐ KHÔNG TRÙNG LẶP) ---

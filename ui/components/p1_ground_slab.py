@@ -154,7 +154,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             )
         with q2:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", width="stretch"):
+            if st.button("⚡ Gán toàn bộ Sàn Tầng 1", key=f"gslab_qbtn_{ver}", width="stretch", help='Thực hiện thao tác: Gán toàn bộ Sàn Tầng 1.'):
                 cfg["default_h_mm"] = q_h
                 for kb in list(cfg["bay_thickness_mm"].keys()):
                     cfg["bay_thickness_mm"][kb] = q_h

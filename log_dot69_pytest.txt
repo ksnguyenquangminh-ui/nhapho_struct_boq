@@ -1,0 +1,49 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.14.5, pytest-9.2.0, pluggy-1.7.0 -- D:\Tai Lieu Cho Gem\nhapho_struct_boq\venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\Tai Lieu Cho Gem\nhapho_struct_boq
+configfile: pytest.ini
+plugins: anyio-4.16.0, xdist-3.8.0
+collecting ... collected 15 items
+
+tests/test_dot66_modal_sanity_and_optimizer.py::test_dot66_modal_eigen_exact_2dof_and_4story_townhouse_physics PASSED [  6%]
+tests/test_dot66_modal_sanity_and_optimizer.py::test_dot66_sanity_guard_and_one_click_optimizers PASSED [ 13%]
+tests/test_dot66_modal_sanity_and_optimizer.py::test_dot66_e2e_sanity_guard_modal_and_optimizer_ui_and_help PASSED [ 20%]
+tests/test_dot67_steel_cost_estimate_and_verification_ui.py::test_dot67_steel_cost_estimate_formulas_and_verification_certificate_docx PASSED [ 26%]
+tests/test_dot67_steel_cost_estimate_and_verification_ui.py::test_dot67_e2e_step5_quotation_and_step6_verification_ui_and_help PASSED [ 33%]
+tests/test_dot68_3d_lock_zamil_suggest_guides.py::test_dot68_steel_3d_threejs_has_click_to_activate_lock_shield PASSED [ 40%]
+tests/test_dot68_3d_lock_zamil_suggest_guides.py::test_dot68_zamil_suggest_preliminary_sections_passes_sanity_guard_zero_errors PASSED [ 46%]
+tests/test_dot68_3d_lock_zamil_suggest_guides.py::test_dot68_unified_6step_guide_merges_disclaimer_and_sidebar_removed_duplicate PASSED [ 53%]
+tests/test_dot68_3d_lock_zamil_suggest_guides.py::test_dot68_steel_tcvn_guides_include_concrete_standard_excerpts PASSED [ 60%]
+tests/test_dot68b_btct_tcvn_excerpts.py::test_dot68b_btct_prelim_guides_contain_concrete_tcvn_excerpts PASSED [ 66%]
+tests/test_dot68b_btct_tcvn_excerpts.py::test_dot68b_btct_materials_and_load_guides_contain_tcvn_excerpts PASSED [ 73%]
+tests/test_dot69_p0_sync_qaqc_gf_and_help.py::test_dot69_default_townhouse_steel_passes_and_extreme_6story_optimizes FAILED [ 80%]
+tests/test_dot69_p0_sync_qaqc_gf_and_help.py::test_dot69_save_load_roundtrip_all_3_branches_and_step5_source_sync PASSED [ 86%]
+tests/test_dot69_p0_sync_qaqc_gf_and_help.py::test_dot69_steel_qa_qc_gatekeeper_blocks_failures_and_passes_valid PASSED [ 93%]
+tests/test_dot69_p0_sync_qaqc_gf_and_help.py::test_dot69_zero_ui_widgets_missing_help_across_entire_app PASSED [100%]
+
+================================== FAILURES ===================================
+___ test_dot69_default_townhouse_steel_passes_and_extreme_6story_optimizes ____
+
+    def test_dot69_default_townhouse_steel_passes_and_extreme_6story_optimizes():
+        """Mặc định Nhà phố Thép đạt 100% ngay khi mở; ca khắc nghiệt 6 tầng hẹp 4m Gió III tối ưu tìm được phương án ĐẠT."""
+        info = ProjectInfo(project_name="Default Pho Thep", wind_zone="II", terrain_category="C")
+        fem = run_steel_townhouse_fem(info, info.steel_townhouse)
+        des = run_steel_townhouse_design(info, fem_result=fem, cfg=info.steel_townhouse)
+        assert des["overall_ok"] is True
+        assert all(b["ok"] for b in des["beam_checks"])
+    
+        p_ext = ProjectInfo(project_name="Pho Thep 6T 4m W-III", wind_zone="III", terrain_category="B")
+        p_ext.steel_townhouse = SteelTownhouseConfig(
+            num_stories=6, width_x_m=4.0, col_profile="H200x200x8x12", main_beam_profile="I250x125x6x9"
+        )
+        mod_ext = run_townhouse_modal_analysis(p_ext)
+        assert mod_ext["is_rigid_wind"] is False
+>       assert mod_ext["recommended_Gf"] > 0.85
+               ^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'recommended_Gf'
+
+tests\test_dot69_p0_sync_qaqc_gf_and_help.py:50: KeyError
+=========================== short test summary info ===========================
+FAILED tests/test_dot69_p0_sync_qaqc_gf_and_help.py::test_dot69_default_townhouse_steel_passes_and_extreme_6story_optimizes
+======================== 1 failed, 14 passed in 12.16s ========================

@@ -159,7 +159,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     with b1:
                         st.caption("Chỉnh trực tiếp trên bảng — hệ thống tự lưu và đồng bộ toàn bộ dự án.")
                     with b2:
-                        if st.button("🔄 Khôi phục mặc định chuẩn", width="stretch", key=f"p2_rst_def_ly_{ver}"):
+                        if st.button("🔄 Khôi phục mặc định chuẩn", width="stretch", key=f"p2_rst_def_ly_{ver}", help='Thực hiện thao tác: Khôi phục mặc định chuẩn (kiểm tra lại thông số sau khi thay đổi).'):
                             st.session_state.slab_layers = get_default_finishing_layers()
                             _invalidate_load_caches()
                             st.session_state["p2_preset_rev"] = p_rev + 1
@@ -167,7 +167,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 else:
                     pb1, pb2 = st.columns(2)
                     with pb1:
-                        if st.button("💾 Lưu Preset & Đồng bộ", type="primary", width="stretch", key=f"p2_save_preset_{ver}_{sel_preset}"):
+                        if st.button("💾 Lưu Preset & Đồng bộ", type="primary", width="stretch", key=f"p2_save_preset_{ver}_{sel_preset}", help='Thực hiện thao tác: Lưu Preset & Đồng bộ (kiểm tra lại thông số sau khi thay đổi).'):
                             if parsed_layers:
                                 info.finishing_presets[sel_preset] = [asdict(x) for x in parsed_layers]
                                 _invalidate_load_caches()
@@ -176,7 +176,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                                 st.rerun()
                     with pb2:
                         if sel_preset in (info.finishing_presets or {}) and st.button(
-                            "🔄 Khôi phục Preset chuẩn", width="stretch", key=f"p2_rst_preset_{ver}_{sel_preset}"
+                            "🔄 Khôi phục Preset chuẩn", width="stretch", key=f"p2_rst_preset_{ver}_{sel_preset}", help='Thực hiện thao tác: Khôi phục Preset chuẩn (kiểm tra lại thông số sau khi thay đổi).'
                         ):
                             info.finishing_presets.pop(sel_preset, None)
                             _invalidate_load_caches()
@@ -235,7 +235,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 )
             with bulk_btn_col:
                 st.write("")
-                if st.button("⚡ Áp cả tầng", width="stretch", key=f"p2_bl_bulk_btn_{ver}_{sel_s_idx}"):
+                if st.button("⚡ Áp cả tầng", width="stretch", key=f"p2_bl_bulk_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Áp cả tầng.'):
                     for ix in range(len(info.grid.x_spans_m)):
                         for iy in range(len(info.grid.y_spans_m)):
                             mode = info.get_bay_mode(story, ix, iy)
@@ -271,7 +271,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 )
             with cp_btn_col:
                 st.write("")
-                if src_cp is not None and st.button("📋 Chép", width="stretch", key=f"p2_bl_cp_btn_{ver}_{sel_s_idx}"):
+                if src_cp is not None and st.button("📋 Chép", width="stretch", key=f"p2_bl_cp_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Chép.'):
                     story.bay_loads = copy.deepcopy(info.stories[src_cp].bay_loads)
                     _invalidate_load_caches()
                     st.session_state["p2_bl_rev"] = bl_rev + 1
@@ -279,7 +279,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
 
         with s_c4:
             st.write("")
-            if st.button("🔄 Đặt lại tầng", width="stretch", key=f"p2_bl_rst_btn_{ver}_{sel_s_idx}"):
+            if st.button("🔄 Đặt lại tầng", width="stretch", key=f"p2_bl_rst_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Đặt lại tầng.'):
                 story.bay_loads = {}
                 _invalidate_load_caches()
                 st.session_state["p2_bl_rev"] = bl_rev + 1
@@ -476,7 +476,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             sp_qk = st.number_input("✍️ Hoạt tải qk (kN)", 0.0, 100.0, 0.0, 1.0, key=f"p2_sp_qk_{ver}", help="Giá trị hoạt tải tiêu chuẩn qk (kN) của vật chứa thay đổi (ví dụ nước trong bồn, hệ số vượt tải γ_f = 1.3 theo TCVN 2737:2023).")
         with sp6:
             st.write("")
-            if st.button("➕ Thêm tải đặc biệt", type="primary", width="stretch", key=f"p2_sp_add_{ver}"):
+            if st.button("➕ Thêm tải đặc biệt", type="primary", width="stretch", key=f"p2_sp_add_{ver}", help='Thực hiện chức năng: Thêm tải đặc biệt.'):
                 info.special_loads.append(
                     SpecialLoadItem(
                         load_id=f"SP-{len(info.special_loads) + 1}-{sp_st_idx}",
@@ -491,7 +491,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 st.rerun()
         with sp7:
             st.write("")
-            if info.special_loads and st.button("🗑️ Xóa mục gần nhất", width="stretch", key=f"p2_sp_del_{ver}"):
+            if info.special_loads and st.button("🗑️ Xóa mục gần nhất", width="stretch", key=f"p2_sp_del_{ver}", help='Thực hiện thao tác: Xóa mục gần nhất (kiểm tra lại thông số sau khi thay đổi).'):
                 info.special_loads.pop()
                 _invalidate_load_caches()
                 st.rerun()
@@ -541,7 +541,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         st.write("")
         bc1, bc2 = st.columns(2)
         with bc1:
-            if src_cp is not None and st.button("📋 Chép tường", width="stretch", key=f"p2_w_cp_btn_{ver}_{sel_s_idx}"):
+            if src_cp is not None and st.button("📋 Chép tường", width="stretch", key=f"p2_w_cp_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Chép tường.'):
                 src_s = info.stories[src_cp]
                 story.walls = copy.deepcopy(src_s.walls)
                 story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
@@ -550,7 +550,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                 st.session_state.p2_wall_rev = wrev + 1
                 st.rerun()
         with bc2:
-            if st.button("🔄 Mẫu chuẩn", width="stretch", key=f"p2_w_rst_btn_{ver}_{sel_s_idx}"):
+            if st.button("🔄 Mẫu chuẩn", width="stretch", key=f"p2_w_rst_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Mẫu chuẩn.'):
                 preset = "roof" if story.is_roof else "typical"
                 story.walls = generate_default_walls(info.grid, preset=preset)
                 story.slab_partition_walls = []
@@ -721,7 +721,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
 
                 pb_add, pb_del = st.columns(2)
                 with pb_add:
-                    if st.button("➕ Thêm tường ngăn lên sàn", type="primary", width="stretch", key=f"p2_pw_add_{ver}_{sel_s_idx}"):
+                    if st.button("➕ Thêm tường ngăn lên sàn", type="primary", width="stretch", key=f"p2_pw_add_{ver}_{sel_s_idx}", help='Thực hiện chức năng: Thêm tường ngăn lên sàn.'):
                         bk = bay_choices[pw_bay_i][0]
                         story.slab_partition_walls.append(
                             SlabPartitionWall(
@@ -739,7 +739,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
                         st.session_state.p2_wall_rev = wrev + 1
                         st.rerun()
                 with pb_del:
-                    if story.slab_partition_walls and st.button("🗑️ Xóa tường ngăn gần nhất", width="stretch", key=f"p2_pw_del_{ver}_{sel_s_idx}"):
+                    if story.slab_partition_walls and st.button("🗑️ Xóa tường ngăn gần nhất", width="stretch", key=f"p2_pw_del_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Xóa tường ngăn gần nhất (kiểm tra lại thông số sau khi thay đổi).'):
                         story.slab_partition_walls.pop()
                         _invalidate_load_caches()
                         st.session_state.p2_wall_rev = wrev + 1
@@ -756,7 +756,7 @@ def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
         hl_w_now = st.session_state[hl_w_key]
         with bg_c2:
             st.write("")
-            if hl_w_now and st.button(f"✖ Bỏ soi ({len(hl_w_now)})", width="stretch", key=f"p2_w_clr_hl_{ver}_{sel_s_idx}"):
+            if hl_w_now and st.button(f"✖ Bỏ soi ({len(hl_w_now)})", width="stretch", key=f"p2_w_clr_hl_{ver}_{sel_s_idx}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
                 st.session_state[hl_w_key] = set()
                 st.session_state.p2_wall_rev = wrev + 1
                 st.rerun()

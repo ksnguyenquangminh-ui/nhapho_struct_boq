@@ -209,7 +209,7 @@ def render_compare_2d_3d_tab(
             "⚡ Giải song song đồng bộ cả 2D & 3D để so sánh ngay",
             type="primary",
             width="stretch",
-            key=f"btn_p3_solve_both_cmp_{ver}",
+            key=f"btn_p3_solve_both_cmp_{ver}", help='Áp dụng và đồng bộ kết quả: Giải song song đồng bộ cả 2D & 3D để so sánh ngay.',
         ):
             on_solve_both()
             return
@@ -329,7 +329,7 @@ def render_compare_2d_3d_tab(
                 type="secondary" if cur_mode != "2D" else "primary",
                 disabled=(cur_mode == "2D"),
                 width="stretch",
-                key=f"btn_p3_pick_2d_{ver}",
+                key=f"btn_p3_pick_2d_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 on_select_mode("2D")
                 return
@@ -339,7 +339,7 @@ def render_compare_2d_3d_tab(
                 type="primary" if (cur_mode == "3D" or comp.recommended_mode == "3D") else "secondary",
                 disabled=(cur_mode == "3D"),
                 width="stretch",
-                key=f"btn_p3_pick_3d_{ver}",
+                key=f"btn_p3_pick_3d_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
             ):
                 on_select_mode("3D")
                 return

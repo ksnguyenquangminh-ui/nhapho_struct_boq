@@ -141,7 +141,7 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 sb_h = sz2.selectbox("h phụ", [250, 300, 350, 400], index=1, key=f"sb_h_{ver}_{sel_s_idx}", help="Chiều cao tiết diện dầm phụ DP (mm), sơ bộ chọn h ≈ (1/12 ÷ 1/16)·L_nhịp phụ và nhỏ hơn chiều cao dầm chính đỡ nó.")
             a_dp1, a_dp2 = st.columns(2, gap="small")
             with a_dp1:
-                if st.button("➕ Thêm Dầm phụ", type="primary", width="stretch", key=f"btn_add_dp_{ver}_{sel_s_idx}"):
+                if st.button("➕ Thêm Dầm phụ", type="primary", width="stretch", key=f"btn_add_dp_{ver}_{sel_s_idx}", help='Thực hiện chức năng: Thêm Dầm phụ.'):
                     xs, ys = info.grid.x_coords_m, info.grid.y_coords_m
                     if sb_dir == "X":
                         x1, y1, x2, y2 = xs[b_ix], round(ys[b_iy] + sb_offset, 3), xs[b_ix + 1], round(ys[b_iy] + sb_offset, 3)
@@ -165,7 +165,7 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     st.rerun()
             sec_list = [b for b in story.beams if b.is_secondary]
             with a_dp2:
-                if sec_list and st.button("🗑️ Xóa dầm phụ gần nhất", width="stretch", key=f"btn_del_dp_{ver}_{sel_s_idx}"):
+                if sec_list and st.button("🗑️ Xóa dầm phụ gần nhất", width="stretch", key=f"btn_del_dp_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Xóa dầm phụ gần nhất (kiểm tra lại thông số sau khi thay đổi).'):
                     last_id = sec_list[-1].beam_id
                     story.beams = [b for b in story.beams if b.beam_id != last_id]
                     info.ensure_story_layouts()
@@ -255,14 +255,14 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     qb_h = st.selectbox("h (mm)", h_opts, index=h_opts.index(def_h), key=f"qb_h_{ver}_{sel_s_idx}", help="Chiều cao tiết diện dầm (mm), sơ bộ theo TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp đối với dầm chính.")
                 with gb3:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if st.button("⚡ Gán dầm tầng này", width="stretch", key=f"qb_ap_{ver}_{sel_s_idx}"):
+                    if st.button("⚡ Gán dầm tầng này", width="stretch", key=f"qb_ap_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Gán dầm tầng này.'):
                         for el in story_beam_els:
                             draft[el.uid] = (int(qb_b), int(qb_h))
                         st.session_state.prelim_reset_rev += 1
                         st.rerun()
                 with gb4:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                    if st.button("🔄 Về đề xuất tầng", width="stretch", key=f"qb_rs_{ver}_{sel_s_idx}"):
+                    if st.button("🔄 Về đề xuất tầng", width="stretch", key=f"qb_rs_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Về đề xuất tầng.'):
                         for el in story_beam_els:
                             draft[el.uid] = (int(el.rec_b_mm), int(el.rec_h_mm))
                         st.session_state.prelim_reset_rev += 1
@@ -514,13 +514,13 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 _op_l = float(st.number_input("✍️ Dài Y (m)", 0.3, 4.0, 1.2, 0.1, key=f"op_l_{ver}_{sel_s_idx}", help="Chiều dài lỗ mở giếng trời theo phương Y (m)."))
             _ob1, _ob2 = st.columns(2, gap="small")
             with _ob1:
-                if st.button("➕ Thêm lỗ mở giếng trời", width="stretch", key=f"btn_add_op_{ver}_{sel_s_idx}"):
+                if st.button("➕ Thêm lỗ mở giếng trời", width="stretch", key=f"btn_add_op_{ver}_{sel_s_idx}", help='Thực hiện chức năng: Thêm lỗ mở giếng trời.'):
                     _bix_o, _biy_o, _ = bay_choices[_op_bay_i]
                     story.slab_openings.append({"bay_key": f"{_bix_o}-{_biy_o}", "width_m": round(_op_w, 2), "length_m": round(_op_l, 2), "name": f"GT-{len(_ops_list)+1}"})
                     _invalidate_prelim_cache()
                     st.rerun()
             with _ob2:
-                if _ops_list and st.button("🗑️ Xóa lỗ mở gần nhất", width="stretch", key=f"btn_del_op_{ver}_{sel_s_idx}"):
+                if _ops_list and st.button("🗑️ Xóa lỗ mở gần nhất", width="stretch", key=f"btn_del_op_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Xóa lỗ mở gần nhất (kiểm tra lại thông số sau khi thay đổi).'):
                     story.slab_openings.pop()
                     _invalidate_prelim_cache()
                     st.rerun()
@@ -552,13 +552,13 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
                 qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}", help="Chiều dày bản sàn BTCT (mm); sơ bộ chọn h ≈ (1/35 ÷ 1/40)·L_ngắn và không nhỏ hơn 100 mm với sàn nhà ở.")
                 qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if qs2.button("⚡ Gán sàn tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}"):
+                if qs2.button("⚡ Gán sàn tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Gán sàn tầng này.'):
                     for el in story_slab_els:
                         draft[el.uid] = (0, int(qs_h))
                     st.session_state.prelim_reset_rev += 1
                     st.rerun()
                 qs3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if qs3.button("🔄 Về đề xuất tầng", width="stretch", key=f"qs_rs_{ver}_{sel_s_idx}"):
+                if qs3.button("🔄 Về đề xuất tầng", width="stretch", key=f"qs_rs_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Về đề xuất tầng.'):
                     for el in story_slab_els:
                         draft[el.uid] = (0, int(el.rec_h_mm))
                     st.session_state.prelim_reset_rev += 1

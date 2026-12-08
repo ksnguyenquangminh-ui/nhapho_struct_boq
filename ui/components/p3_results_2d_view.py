@@ -139,7 +139,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                     "✅ Chuyển vị ngang X–Y đã ĐẠT H/500 (Đã khóa đề xuất tăng tiết diện)",
                     disabled=True,
                     width="stretch",
-                    key=f"p3_btn_drift_ok_locked_{ver}",
+                    key=f"p3_btn_drift_ok_locked_{ver}", help='Thực hiện thao tác: Chuyển vị ngang X–Y đã ĐẠT H/500 (Đã khóa đề xuất tăng tiết diện).',
                 )
             else:
                 _dr_plan = suggest_drift_upsize_plan(info, full_res)
@@ -155,7 +155,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                                 "🔴 Đồng ý tăng tiết diện đề xuất & Quay về Bước 1 (Thông số đầu vào)",
                                 type="primary",
                                 width="stretch",
-                                key=f"p3_btn_auto_upsize_drift_{ver}",
+                                key=f"p3_btn_auto_upsize_drift_{ver}", help='Thực hiện thao tác: Đồng ý tăng tiết diện đề xuất & Quay về Bước 1 (Thông số đầu vào).',
                             ):
                                 from ui.components.step4_failure_advisor import sync_upsize_plan_and_return_to_step1
 
@@ -176,7 +176,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
                             if st.button(
                                 "🏘️ Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2",
                                 width="stretch",
-                                key=f"p3_btn_terraced_wind_{ver}",
+                                key=f"p3_btn_terraced_wind_{ver}", help='Thực hiện thao tác: Đổi Gió hông (Liền kề 2 bên) & Quay về Bước 2.',
                             ):
                                 from core.workflow_state import ORDERED_NODES, get_workflow_state
                                 from ui.components.sidebar import STEPS, request_scroll_to_top
@@ -884,7 +884,7 @@ def _render_p3_results_fragment(info: ProjectInfo, full_res: FullBuildingAnalysi
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             width="stretch",
             type="primary",
-            key=f"p3_dl_audit_docx_{ver}",
+            key=f"p3_dl_audit_docx_{ver}", help='Tải xuống tệp hồ sơ kỹ thuật / bảng tính từ bước hiện tại.',
         )
 
         with st.expander("📐 Bảng 1 — Tóm tắt Đặc trưng Độ cứng tiết diện đưa vào ma trận [K]", expanded=True):

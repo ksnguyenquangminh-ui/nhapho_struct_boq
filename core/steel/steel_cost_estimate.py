@@ -42,6 +42,12 @@ def _default_unit_price_vnd(category: str, desc: str, unit: str) -> int:
         return 215_000
     if "tôn vách" in desc_l or ("tôn" in cat_l and "vách" in desc_l):
         return 195_000
+    if "đào đất" in desc_l or "hố móng" in desc_l:
+        return 185_000
+    if "bê tông lót" in desc_l:
+        return 1_150_000
+    if "cọc btct" in desc_l or "cọc vuông" in desc_l or (u_l == "md" and "móng" in cat_l):
+        return 280_000
     if "bê tông" in cat_l or "bê tông" in desc_l:
         return 1_550_000
     if "lưới thép" in desc_l or "cốt thép" in desc_l:
