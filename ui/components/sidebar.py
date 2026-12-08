@@ -45,10 +45,12 @@ from ui.components.viewport_scroll import (  # noqa: F401
     request_scroll_to_top,
 )
 from core.project_profile import (
+    MEP_WORKFLOW_MODULES,
     STEEL_MULTI_WORKFLOW_MODULES,
     STEEL_WORKFLOW_MODULES,
     WORKSPACE_BRANCH_DESIGN,
     WORKSPACE_BRANCH_HOME,
+    WORKSPACE_BRANCH_MEP,
     WORKSPACE_BRANCH_STEEL,
     WORKSPACE_BRANCH_TOWNHOUSE,
     get_effective_display_area_m2,
@@ -112,6 +114,8 @@ def _set_workspace_branch(target_branch: str) -> None:
             st.session_state["nav_step"] = STEPS[0]
     elif target_branch == WORKSPACE_BRANCH_STEEL:
         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+    elif target_branch == WORKSPACE_BRANCH_MEP:
+        st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
     else:
         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
     request_scroll_to_top()
@@ -132,6 +136,14 @@ def _set_steel_multi_module(mod_label: str) -> None:
     st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
     st.session_state[f"steel_submode_{ver}"] = "townhouse_steel"
     st.session_state[f"steel_multi_mod_{ver}"] = mod_label
+    request_scroll_to_top()
+
+
+def _set_mep_module(mod_label: str) -> None:
+    """Callback chọn bước làm việc trong nhánh Thiết kế MEP từ Sidebar."""
+    ver = int(st.session_state.get("project_version", 0))
+    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
+    st.session_state[f"mep_active_mod_{ver}"] = mod_label
     request_scroll_to_top()
 
 
@@ -168,7 +180,7 @@ def render_project_context_bar() -> None:
     branch_badge = (
         "📐 Thiết kế Nhà Phố (6 Bước)"
         if branch == WORKSPACE_BRANCH_TOWNHOUSE
-        else "🏗️ Thiết kế Nhà Thép"
+        else ("⚡💧 Thiết kế MEP (Điện & Nước)" if branch == WORKSPACE_BRANCH_MEP else "🏗️ Thiết kế Nhà Thép")
     )
     switch_lbl = (
         "🏗️ Sang Nhà Thép"
@@ -343,6 +355,7 @@ def render_sidebar() -> str:
         WORKSPACE_BRANCH_HOME,
         WORKSPACE_BRANCH_TOWNHOUSE,
         WORKSPACE_BRANCH_STEEL,
+        WORKSPACE_BRANCH_MEP,
     ):
         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
     branch = str(st.session_state["workspace_branch"])
@@ -390,6 +403,15 @@ def render_sidebar() -> str:
                 on_click=_set_workspace_branch,
                 args=(WORKSPACE_BRANCH_STEEL,),
             )
+        st.button(
+            "⚡💧 Thiết kế MEP (Điện & Nước)",
+            key="sb_branch_mep",
+            type="primary" if branch == WORKSPACE_BRANCH_MEP else "secondary",
+            width="stretch",
+            help="Nhánh Thiết kế MEP Điện (chiếu sáng, ổ cắm, SLD, cân pha, tiếp địa) & Cấp thoát nước (PPR, uPVC, bể tự hoại 3 ngăn).",
+            on_click=_set_workspace_branch,
+            args=(WORKSPACE_BRANCH_MEP,),
+        )
 
         selected_step = str(st.session_state["nav_step"])
         if branch == WORKSPACE_BRANCH_TOWNHOUSE:
@@ -413,6 +435,21 @@ def render_sidebar() -> str:
                     help=sb_help,
                     on_click=_set_nav_step,
                     args=(step_full,),
+                )
+        elif branch == WORKSPACE_BRANCH_MEP:
+            st.markdown('<div class="nhapho-sb-sec">⚡💧 Thiết kế MEP (6 Bước)</div>', unsafe_allow_html=True)
+            ver_mep = int(st.session_state.get("project_version", 0))
+            cur_mep_mod = str(st.session_state.get(f"mep_active_mod_{ver_mep}", MEP_WORKFLOW_MODULES[0]))
+            for m_idx, m_lbl in enumerate(MEP_WORKFLOW_MODULES):
+                is_cur_m = m_lbl == cur_mep_mod
+                st.button(
+                    f"{"🔵" if is_cur_m else "▶"} {m_lbl}",
+                    key=f"sb_mep_mod_{m_idx}",
+                    type="primary" if is_cur_m else "secondary",
+                    width="stretch",
+                    help=f"Mở {m_lbl} trong phân hệ Thiết kế MEP.",
+                    on_click=_set_mep_module,
+                    args=(m_lbl,),
                 )
         elif branch == WORKSPACE_BRANCH_STEEL:
             st.markdown('<div class="nhapho-sb-sec">🏗️ Thiết kế Nhà Thép</div>', unsafe_allow_html=True)

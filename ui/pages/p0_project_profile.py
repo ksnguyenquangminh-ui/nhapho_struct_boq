@@ -6,6 +6,7 @@ import streamlit as st
 
 from core.project_profile import (
     PROJECT_TYPE_OPTIONS,
+    WORKSPACE_BRANCH_MEP,
     WORKSPACE_BRANCH_STEEL,
     WORKSPACE_BRANCH_TOWNHOUSE,
     hydrate_shared_profile_from_legacy,
@@ -264,7 +265,7 @@ def render() -> None:
     )
 
     eff_grade = resolve_effective_building_grade(info)
-    col_townhouse, col_steel = st.columns(2, gap="large")
+    col_townhouse, col_steel, col_mep = st.columns(3, gap="medium")
 
     with col_townhouse:
         with st.container(border=True):
@@ -308,6 +309,28 @@ def render() -> None:
                 help="Mở phân hệ Thiết kế Nhà Thép (sẵn sàng khung điều hướng, sẽ phát triển chi tiết ở bước tiếp theo).",
             ):
                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+                request_scroll_to_top()
+                st.rerun()
+
+    with col_mep:
+        with st.container(border=True):
+            st.subheader("⚡💧 Nhánh 3 — Thiết kế MEP")
+            st.caption(
+                f"Dự án: **{info.project_name}** • {info.num_stories} tầng • Điện & Cấp thoát nước"
+            )
+            st.markdown(
+                "- **Hệ thống Điện (QCVN 12:2014 & TCVN 9206/9207/7114):** Chiếu sáng Lumen, phân lộ RCBO 30mA, cáp/ống PVC, cân pha L1–L3 & Tiếp địa.\n"
+                "- **Cấp Thoát Nước (TCVN 4513/4474):** Nước lạnh/nóng NLMT, bể ngầm, bồn mái, bơm đẩy/tăng áp, tách ống Đen/Xám/Mưa & Bể tự hoại 3 ngăn.\n"
+                "- **Trọn bộ 8 sơ đồ 2D + 3D chồng khung Kết cấu & BOQ MEP:** Chạy độc lập hoặc kế thừa 1 chạm từ Kết cấu."
+            )
+            if st.button(
+                "⚡💧 Vào Thiết kế MEP",
+                type="primary",
+                width="stretch",
+                key=f"home_enter_mep_btn_{ver}",
+                help="Mở quy trình Thiết kế MEP (Điện & Cấp thoát nước) 6 bước với đầy đủ sơ đồ SLD, mặt bằng, trục đứng, 3D và dự toán BOQ.",
+            ):
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
                 request_scroll_to_top()
                 st.rerun()
 

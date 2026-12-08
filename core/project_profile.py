@@ -10,6 +10,7 @@ WORKSPACE_BRANCH_HOME = "home"
 WORKSPACE_BRANCH_TOWNHOUSE = "design_townhouse"
 WORKSPACE_BRANCH_DESIGN = WORKSPACE_BRANCH_TOWNHOUSE  # Alias tương thích ngược
 WORKSPACE_BRANCH_STEEL = "design_steel"
+WORKSPACE_BRANCH_MEP = "design_mep"
 
 PROJECT_TYPE_OPTIONS: List[str] = [
     "Xây mới nhà phố",
@@ -33,6 +34,15 @@ STEEL_MULTI_WORKFLOW_MODULES: List[str] = [
     "4. Thiết kế Sàn Deck, Dầm & Cột Thép",
     "5. Liên kết Nút khung, Chân cột & BOQ",
     "6. Xuất Hồ sơ Kỹ thuật Nhà phố Thép",
+]
+
+MEP_WORKFLOW_MODULES: List[str] = [
+    "1. Mặt bằng Công năng & Hộp kỹ thuật MEP",
+    "2. Tính toán Điện: Chiếu sáng, Ổ cắm, Tủ & Tiếp địa",
+    "3. Tính toán Cấp nước Lạnh, Nóng NLMT & Bơm",
+    "4. Tính toán Thoát nước Đen/Xám/Mưa & Bể tự hoại",
+    "5. Sơ đồ Nguyên lý, Mặt bằng 2D & Mô hình 3D MEP",
+    "6. Bóc tách BOQ MEP & Xuất Hồ sơ CAD/Word/PDF/Excel",
 ]
 
 

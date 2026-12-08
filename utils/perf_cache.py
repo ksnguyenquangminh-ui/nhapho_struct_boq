@@ -447,6 +447,10 @@ def evict_session_memory_for_public_web(
         "_st_design_cache_",
         "_st_cb_cache_",
         "_home_rc_vs_steel_result_",
+        "_mep_input_",
+        "_mep_result_",
+        "_mep_result_sig_",
+        "_mep_export_cache_",
     )
     for k in list(session_state.keys()):
         ks = str(k)
@@ -489,6 +493,18 @@ def evict_session_memory_for_public_web(
                 if ks.startswith(("_zamil_fem", "_zamil_design", "_zamil_cb", "_st_fem", "_st_design", "_st_cb")):
                     session_state.pop(k, None)
                     removed_keys.append(ks)
+        elif br == "design_mep":
+            for k in (
+                "building_analysis",
+                "building_analysis_2d",
+                "building_analysis_3d",
+                "frame_bundle",
+                "_p3_pv_bundle",
+                "_p6_export_cache_bundle",
+            ):
+                if k in session_state:
+                    session_state.pop(k, None)
+                    removed_keys.append(k)
         elif br == "home":
             for k in ("_p6_export_cache_bundle", "_sb_proj_bytes_val", "_p3_pv_bundle"):
                 if k in session_state:

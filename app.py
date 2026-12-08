@@ -148,6 +148,9 @@ def main() -> None:
     elif _branch == "design_steel":
         render_step_nav_top(STEPS[0])
         importlib.import_module("ui.pages.p_steel_design").render()
+    elif _branch == "design_mep":
+        render_step_nav_top(STEPS[0])
+        importlib.import_module("ui.pages.p_mep_design").render()
     else:
         render_step_nav_top(selected_step)
         page_mod = load_step_module(selected_step)
