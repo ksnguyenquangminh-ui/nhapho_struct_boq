@@ -34,10 +34,10 @@ def render_slab_load_guide_and_live_table(info: ProjectInfo, layers: List[SlabLa
 
         st.markdown(
             rf"""
-#### 1. Giải thích ký hiệu $g_{{tc}}$, $g_{{tt}}$, $q_{{tc}}$, $q_{{tt}}$ (TCVN 2737:2023)
+#### 1. Giải thích ký hiệu & Trích lục Quy định TCVN 2737:2023 (Bảng 1, Bảng 2 & Mục 6.2)
 * **$g_{{tc}}$ — Tĩnh tải tiêu chuẩn ($\text{{kN/m}}^2$, $\gamma_f = 1.0$):** Tổng trọng lượng thực tế của bản sàn BTCT và các lớp hoàn thiện/tường ngăn trên 1 $\text{{m}}^2$ sàn. Dùng ở **TTGH2 (SLS)** để kiểm tra độ võng $f \le [f]$, bề rộng khe nứt $a_{{crc}}$ và kiểm tra lún/nền móng.
-* **$g_{{tt}}$ — Tĩnh tải tính toán ($\text{{kN/m}}^2$):** Bằng $g_{{tc}}$ của từng lớp nhân với **hệ số độ tin cậy vượt tải $\gamma_{{f,i}}$** (bê tông cốt thép $\gamma_f = 1.1$; lớp vữa/gạch/cát tôn nền $\gamma_f = 1.2\text{{–}}1.3$; tường ngăn quy đổi $\gamma_f = 1.1$). Dùng ở **TTGH1 (ULS)** để tính nội lực & cốt thép chịu lực.
-* **$q_{{tc}}$ và $q_{{tt}}$ — Hoạt tải sử dụng tiêu chuẩn & tính toán ($\text{{kN/m}}^2$):** Tải trọng người, đồ đạc, thiết bị theo công năng sử dụng phòng (Bảng 4 — TCVN 2737:2023); $q_{{tt}} = \gamma_{{f,q}} \cdot q_{{tc}}$ (thường $\gamma_{{f,q}} = 1.3$).
+* **$g_{{tt}}$ — Tĩnh tải tính toán ($\text{{kN/m}}^2$):** Trích lục **Bảng 1 — TCVN 2737:2023 (Mục 7.2):** hệ số độ tin cậy $\gamma_f = \mathbf{{1.05}}$ cho kết cấu thép; **$\gamma_f = 1.10$** cho kết cấu bê tông cốt thép, gạch đá xây; **$\gamma_f = 1.20$** cho lớp vữa láng, gạch lát, lớp cách nhiệt thi công tại chỗ; **$\gamma_f = 1.30$** cho lớp đất đắp/cát san lấp; **$\gamma_f = 0.90$** khi tĩnh tải có lợi (chống lật/nhổ).
+* **$q_{{tc}}$ và $q_{{tt}}$ — Hoạt tải sử dụng ($\text{{kN/m}}^2$):** Trích lục **Bảng 2 & Điều 8.2.2 — TCVN 2737:2023:** lấy **$\gamma_{{f,q}} = 1.30$** khi hoạt tải tiêu chuẩn **$q_{{tc}} < 2.0\text{{ kN/m}}^2$** và **$\gamma_{{f,q}} = 1.20$** khi **$q_{{tc}} \ge 2.0\text{{ kN/m}}^2$** (khi tổ hợp nhiều tải tạm thời đồng thời theo **Mục 6.2**, nhân hệ số tổ hợp $\psi_1 = 0.9$ cho tải chính và $\psi_2 = 0.7$ cho tải kèm).
 
 #### 2. Công thức tính tải trọng phân bố đều trên 1 $\text{{m}}^2$ sàn
 $$g_{{tc}} = \underbrace{{h_s \cdot \gamma_{{bt}}}}_{{\text{{Bản thân BTCT}}}} + \underbrace{{\sum \delta_i \cdot \gamma_i}}_{{\text{{Các lớp hoàn thiện}}}} + g_{{\text{{tường ngăn q.đổi}}}} + g_{{\text{{thêm,tc}}}}$$
@@ -93,14 +93,14 @@ def render_special_load_guide() -> None:
         st.markdown(
             r"""
 #### 1. Giải thích các cột thông số trong bảng Tải đặc biệt
-| Cột thông số | Ý nghĩa kỹ thuật | Hướng dẫn chọn theo TCVN 2737:2023 |
+| Cột thông số | Ý nghĩa kỹ thuật | Trích lục Quy định TCVN 2737:2023 & Cách chọn |
 | :--- | :--- | :--- |
 | **Mặt bằng sàn** | Cao trình bản sàn trực tiếp đỡ thiết bị/vật nặng. | Ví dụ: Bồn nước, máy NLMT chọn **Sàn Tầng Mái / Tum**; Ô tô Gara chọn **Sàn Tầng 1** (hoặc sàn gara). |
 | **Mã ô** | Vị trí ô lưới (`ix-iy`) hoặc ban công (`BC-FRONT/REAR/LEFT/RIGHT`) đặt tải. | Nên đặt thiết bị nặng ($\ge 15\text{ kN}$) vào ô có nhịp ngắn, gần gối cột hoặc nơi đã bố trí dầm phụ DP. |
-| **gk (kN)** | **Tĩnh tải tập trung tiêu chuẩn** (phần trọng lượng cố định lâu dài). | Trọng lượng vỏ bồn, khung sắt, máy cố định, đất trồng cây/bồn hoa bê tông, hồ cá xây cố định. *(100 kg ≈ 1.0 kN)*. |
-| **qk (kN)** | **Hoạt tải tập trung tiêu chuẩn** (phần tải thay đổi theo thời gian). | Trọng lượng nước trong bồn (nếu tách riêng), xe ô tô đậu gara, người/thiết bị di động. *(1000 L nước ≈ 10.0 kN)*. |
-| **γf_g** | **Hệ số vượt tải của tĩnh tải** (TCVN 2737:2023 — Bảng 1). | Thiết bị chế tạo nhà máy (bồn inox, máy phát): **1.05–1.10**; kết cấu xây/đất đắp/bồn hoa: **1.20–1.30**. |
-| **γf_q** | **Hệ số vượt tải của hoạt tải** (TCVN 2737:2023 — Điều 8.2). | Nước trong bồn chứa: **1.20**; Hoạt tải xe ô tô, thiết bị bảo trì: **1.30**. |
+| **gk (kN)** | **Tĩnh tải tập trung tiêu chuẩn** (phần trọng lượng cố định lâu dài). | **Mục 7.1 — TCVN 2737:2023:** Trọng lượng vỏ bồn, khung sắt, máy cố định, đất trồng cây/bồn hoa bê tông, hồ cá xây cố định *(100 kg ≈ 1.0 kN)*. |
+| **qk (kN)** | **Hoạt tải tập trung tiêu chuẩn** (phần tải thay đổi theo thời gian). | **Mục 8.3 & Bảng 4 — TCVN 2737:2023:** Trọng lượng nước trong bồn, xe ô tô đậu gara (tải tập trung cục bộ bánh xe hoặc tổng xe 20–25 kN), thiết bị di động *(1000 L nước ≈ 10.0 kN)*. |
+| **γf_g** | **Hệ số vượt tải của tĩnh tải**. | **Bảng 1 — TCVN 2737:2023:** Thiết bị chế tạo tại nhà máy (bồn inox, máy phát): **1.05–1.10**; khối xây/vữa trát tại chỗ: **1.10–1.20**; đất đắp ẩm/bồn cây: **1.20–1.30**. |
+| **γf_q** | **Hệ số vượt tải của hoạt tải**. | **Bảng 2 & Điều 8.2.2 — TCVN 2737:2023:** Chất lỏng trong bể chứa kiểm soát mực nước: **1.20**; hoạt tải thiết bị bảo trì, xe ô tô: **1.30** (hoặc **1.20** khi tải phân bố tương đương $\ge 2.0\text{ kN/m}^2$). |
 
 #### 2. Công thức tính toán & truyền tải trong phần mềm
 * **Lực tập trung tính toán:** $P_{tt} = \gamma_{f,g} \cdot g_k + \gamma_{f,q} \cdot q_k\;\text{(kN)}$.

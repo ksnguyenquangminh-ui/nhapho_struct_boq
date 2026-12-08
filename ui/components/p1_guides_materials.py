@@ -108,6 +108,16 @@ def _render_materials_reference_memo(info: ProjectInfo) -> None:
             "- **$R_{sw}$ (MPa):** Cường độ tính toán của cốt thép đai/ngang khi tính chịu cắt (Mục 6.2.2.3 — TCVN 5574:2018). Giá trị $R_{sw}$ luôn giảm khoảng $20\\%$ so với $R_s$ (và $\\le 300\\text{ MPa}$) nhằm hạn chế bề rộng khe nứt nghiêng.\n"
             "- **$\\xi_R$ & $\\alpha_R$:** Chiều cao vùng nén tương đối giới hạn và hệ số mô-men giới hạn cân bằng. Thiết kế đảm bảo $\\alpha_m \\le \\alpha_R$ giúp cấu kiện làm việc dẻo (cốt thép chịu kéo chảy dẻo báo hiệu trước khi bê tông vùng nén bị vỡ giòn)."
         )
+        st.markdown(
+            r"""
+#### 3. Trích lục Quy định Chính của TCVN 5574:2018 & TCVN 1651:2018 về Vật liệu
+| Điều khoản / Bảng tra | Nội dung trích lục tiêu chuẩn quy định | Ý nghĩa áp dụng trực tiếp khi thiết kế |
+| :--- | :--- | :--- |
+| **Mục 6.1.3 & Bảng 6, 7, 9** | Hệ số độ tin cậy theo vật liệu bê tông ở TTGH1: **$\gamma_b = 1.30$** (chịu nén), **$\gamma_{bt} = 1.50$** (chịu kéo). Khi tải trọng dài hạn nhân **$\gamma_{b1} = 0.90$**; cấu kiện đổ bê tông theo phương đứng (cột cao $> 1.5\text{ m}$) nhân **$\gamma_{b3} = 0.85$**. | Cường độ tính toán $R_b = R_{bn}/\gamma_b$ và $R_{bt} = R_{btn}/\gamma_{bt}$ đã được quy đổi sẵn trong bảng trên; riêng cột nhà phố cần kể thêm $\gamma_{b3}$ khi lớp đổ dày. |
+| **Mục 6.2.2 & Bảng 13, 14** | Hệ số độ tin cậy cốt thép thanh nóng **$\gamma_s = 1.15$** ($R_s = R_{sn}/\gamma_s$). Cường độ nén tính toán khống chế **$R_{sc} \le 400\text{ MPa}$** dưới tải dài hạn (ứng với biến dạng nén cực hạn bê tông $\varepsilon_{b2} = 0.002 \Rightarrow E_s \varepsilon_{b2} = 400\text{ MPa}$). Cốt thép đai chịu cắt lấy **$R_{sw} = 0.8 R_s \le 300\text{ MPa}$**. | Thép `CB500-V` có $R_s = 435\text{ MPa}$ nhưng khi chịu nén dài hạn chỉ lấy $R_{sc} = 400\text{ MPa}$ và thép đai cắt bị giới hạn tối đa $300\text{ MPa}$ để kiểm soát khe nứt nghiêng. |
+| **Mục 8.1.2.3 (Công thức $\xi_R$)** | $\xi_R = \dfrac{0.8}{1 + \varepsilon_{s,el}/\varepsilon_{b2}}$ với $\varepsilon_{s,el} = R_s/E_s$, $\varepsilon_{b2} = 0.0035$ (bê tông nặng $\le \text{B60}$) và $\alpha_R = \xi_R (1 - 0.5\xi_R)$. | Mác thép càng cao (`CB400-V` → `CB500-V`) thì $\xi_R$ càng giảm ($0.533 \to 0.493$), đòi hỏi kiểm tra chặt điều kiện $\alpha_m \le \alpha_R$ tránh đặt quá nhiều thép gây vỡ giòn bê tông. |
+"""
+        )
 
 
 def _render_building_grade_guide(info: ProjectInfo, selected_opt: str, auto_grade: str, criteria, governing) -> None:
