@@ -36,7 +36,7 @@ def test_dot38c_smart_layer_visibility_by_elevation_and_subtab():
 
 def test_dot38c_ui_removes_boundary_and_align_button_and_has_red_green_suggest():
     """Tab 5 bỏ ranh đất, bỏ nút Căn theo cột, đặt tinh chỉnh trên bảng sơ bộ, nút đề xuất có màu đỏ/xanh."""
-    sub_src = (REPO_ROOT / "ui/components/p1_substructure_tab.py").read_text(encoding="utf-8")
+    sub_src = "\n".join((REPO_ROOT / _fp).read_text(encoding="utf-8") for _fp in ("ui/components/p1_substructure_tab.py", "ui/components/p1_substructure_helpers.py", "ui/components/p1_substructure_fnd_panel.py", "ui/components/p1_substructure_beams_panel.py"))
     assert "show_boundary=False" in sub_src
     assert "sub_fnd_align_col_" not in sub_src
     assert "sub_btn_confirm_fnd_item_" in sub_src

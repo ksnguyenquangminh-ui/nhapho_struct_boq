@@ -80,13 +80,20 @@ def test_dot70a_foundation_boq_toggle_cost_estimate_and_roundtrip():
     zcb_on = build_zamil_connections_and_boq(p1)
     fnd_rows = [r for r in zcb_on["boq_rows"] if r["Hạng mục"] == "Móng & Phần ngầm"]
     assert len(fnd_rows) == 5  # Đào đất, BT lót, BT kết cấu, Cốt thép, Cọc BTCT
-    est_z = build_steel_cost_estimate(zcb_on, floor_area_m2=p1.steel_zamil.floor_area_m2, kind="zamil")
+    from core.boq.unit_price_store import get_factory_unit_price_book
+    factory_book = get_factory_unit_price_book()
+    est_z = build_steel_cost_estimate(
+        zcb_on,
+        floor_area_m2=p1.steel_zamil.floor_area_m2,
+        kind="zamil",
+        price_book=factory_book,
+    )
     est_fnd = [r for r in est_z["rows"] if r["Hạng mục"] == "Móng & Phần ngầm"]
     assert len(est_fnd) == 5
     prices_by_desc = {r["Mô tả cấu kiện"]: r["Đơn giá (VNĐ)"] for r in est_fnd}
-    assert any("Đào đất" in k and v == 185_000 for k, v in prices_by_desc.items())
-    assert any("Bê tông lót" in k and v == 1_150_000 for k, v in prices_by_desc.items())
-    assert any("Cọc BTCT" in k and v == 280_000 for k, v in prices_by_desc.items())
+    assert any("Đào đất" in k and v == factory_book["excavation"]["unit_price_vnd"] for k, v in prices_by_desc.items())
+    assert any("Bê tông lót" in k and v == factory_book["lean_concrete_B7.5"]["unit_price_vnd"] for k, v in prices_by_desc.items())
+    assert any("Cọc BTCT" in k and v == factory_book["pile_250"]["unit_price_vnd"] for k, v in prices_by_desc.items())
 
     # Tắt cờ cộng dồn phần ngầm vào BOQ
     p1.steel_zamil.include_foundation_in_boq = False

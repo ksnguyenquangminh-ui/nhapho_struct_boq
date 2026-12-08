@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def test_dot38b_tab5_removes_redundant_boundary_and_has_sticky_subtabs():
     """Tab 5 Phần ngầm bỏ 2 ô ranh đất dư thừa, bỏ input áp lực hầm, có sub-tab ngang & CSS sticky."""
-    src = (REPO_ROOT / "ui/components/p1_substructure_tab.py").read_text(encoding="utf-8")
+    src = "\n".join((REPO_ROOT / _fp).read_text(encoding="utf-8") for _fp in ("ui/components/p1_substructure_tab.py", "ui/components/p1_substructure_helpers.py", "ui/components/p1_substructure_fnd_panel.py", "ui/components/p1_substructure_beams_panel.py"))
     assert "sub_fnd_show_bnd_" not in src
     assert "sub_fnd_bnd_off_" not in src
     assert "position: sticky" in src

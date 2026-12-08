@@ -84,7 +84,7 @@ def test_dot37c_basement_3d_scene_stays_within_grid_bounds():
 
 def test_dot37c_substructure_tab_has_no_duplicate_basement_geometry_widgets():
     """Mục 5. Phần ngầm không được lặp lại 7 widget khai báo hình học chính của Tab 1.1."""
-    src = (REPO_ROOT / "ui/components/p1_substructure_tab.py").read_text(encoding="utf-8")
+    src = "\n".join((REPO_ROOT / _fp).read_text(encoding="utf-8") for _fp in ("ui/components/p1_substructure_tab.py", "ui/components/p1_substructure_helpers.py", "ui/components/p1_substructure_fnd_panel.py", "ui/components/p1_substructure_beams_panel.py"))
     for dup_key in (
         "sub_bm_en_",
         "sub_bm_mode_",

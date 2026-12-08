@@ -15,63 +15,38 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from core.boq.unit_price_store import load_saved_unit_price_book, resolve_steel_boq_price_key
 from models.project_model import ProjectInfo
 
 
-def _default_unit_price_vnd(category: str, desc: str, unit: str) -> int:
-    """Tra đơn giá tham khảo khu vực TP.HCM (vật tư + gia công CNC + lắp dựng, VNĐ) theo hạng mục BOQ."""
-    cat_l = str(category or "").lower()
-    desc_l = str(desc or "").lower()
+def _default_unit_price_vnd(
+    category: str,
+    desc: str,
+    unit: str,
+    price_book: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> int:
+    """Tra đơn giá chuẩn dùng chung 3 nhánh từ core/boq/unit_price_store.py (VNĐ)."""
+    book = price_book
+    if book is None:
+        book, _ = load_saved_unit_price_book()
+
+    key = resolve_steel_boq_price_key(category, desc, unit)
+    if key and key in book:
+        return int(round(float(book[key].get("unit_price_vnd", 0))))
+
     u_l = str(unit or "").strip().lower()
-
-    if "chống cháy" in cat_l or "chống cháy" in desc_l:
-        return 360_000
-    if "chống gỉ" in cat_l or "chống gỉ" in desc_l:
-        return 95_000
-    if "bản đế" in desc_l or "mặt bích" in desc_l or "sườn tăng cứng" in desc_l:
-        return 43_000
-    if "bu-lông neo" in desc_l or "neo chân cột" in desc_l:
-        return 95_000
-    if "bu-lông" in cat_l or "bu-lông" in desc_l:
-        return 32_000
-    if "stud" in cat_l or "stud" in desc_l or "đinh chống cắt" in desc_l:
-        return 18_000
-    if "sàn deck" in cat_l or "tôn deck" in desc_l or "tôn sàn deck" in desc_l:
-        return 265_000
-    if "tôn mái" in desc_l or ("tôn" in cat_l and "mái" in desc_l):
-        return 215_000
-    if "tôn vách" in desc_l or ("tôn" in cat_l and "vách" in desc_l):
-        return 195_000
-    if "đào đất" in desc_l or "hố móng" in desc_l:
-        return 185_000
-    if "bê tông lót" in desc_l:
-        return 1_150_000
-    if "cọc btct" in desc_l or "cọc vuông" in desc_l or (u_l == "md" and "móng" in cat_l):
-        return 280_000
-    if "bê tông" in cat_l or "bê tông" in desc_l:
-        return 1_550_000
-    if "lưới thép" in desc_l or "cốt thép" in desc_l:
-        return 26_500
-    if "xà gồ" in desc_l or "kết cấu phụ" in cat_l:
-        return 36_000
-    if "giằng" in desc_l or "ty giằng" in desc_l:
-        return 35_000
-    if "cột" in desc_l or "kèo" in desc_l or "dầm" in desc_l or "khung chính" in cat_l or "thép" in cat_l:
-        return 41_000
-
-    # Dự phòng theo đơn vị tính
     if u_l == "kg":
-        return 38_000
+        return int(book.get("steel_main_frame", {}).get("unit_price_vnd", 41_000))
     if u_l in ("tấn", "tan"):
-        return 38_000_000
+        return int(book.get("steel_main_frame", {}).get("unit_price_vnd", 41_000)) * 1000
     if u_l in ("m²", "m2"):
         return 220_000
     if u_l in ("m³", "m3"):
-        return 1_550_000
+        return int(book.get("concrete_B25", {}).get("unit_price_vnd", 1_870_000))
     if u_l in ("bộ", "bo"):
-        return 45_000
+        return int(book.get("steel_hs_bolt", {}).get("unit_price_vnd", 32_000))
     if u_l in ("cái", "cai"):
-        return 20_000
+        return int(book.get("steel_stud", {}).get("unit_price_vnd", 18_000))
     return 120_000
 
 
@@ -81,6 +56,8 @@ def build_steel_cost_estimate(
     custom_prices: Optional[Dict[int, float]] = None,
     vat_pct: float = 8.0,
     kind: str = "zamil",
+    price_book: Optional[Dict[str, Dict[str, Any]]] = None,
+    store_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Chuyển đổi trực tiếp BOQ Nhà Thép thành Bảng Khái toán / Báo giá có thuế VAT và đơn giá/m² sàn."""
     boq_rows = cb.get("boq_rows") or []
@@ -94,6 +71,9 @@ def build_steel_cost_estimate(
     area = max(1.0, round(area, 1))
 
     cp = custom_prices or {}
+    active_book = price_book
+    if active_book is None:
+        active_book, _ = load_saved_unit_price_book(store_path=store_path)
     est_rows: List[Dict[str, Any]] = []
     subtotal_vnd = 0.0
 
@@ -103,7 +83,7 @@ def build_steel_cost_estimate(
         desc = str(r.get("Mô tả cấu kiện", ""))
         unit = str(r.get("ĐVT", ""))
         qty = float(r.get("Khối lượng", 0.0) or 0.0)
-        unit_price = float(cp[stt]) if stt in cp else float(_default_unit_price_vnd(cat, desc, unit))
+        unit_price = float(cp[stt]) if stt in cp else float(_default_unit_price_vnd(cat, desc, unit, price_book=active_book))
         unit_price = max(0.0, round(unit_price, 0))
         amount = round(qty * unit_price, 0)
         subtotal_vnd += amount

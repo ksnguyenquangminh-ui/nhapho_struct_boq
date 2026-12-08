@@ -20,6 +20,7 @@ PRICE_GROUP_ORDER: List[str] = [
     "Cọc ép BTCT",
     "Cốt thép (theo đường kính)",
     "Ván khuôn & Hệ chống",
+    "Kết cấu Thép, Sàn Deck & Sơn PCCC",
 ]
 
 # Bộ đơn giá chuẩn gốc tham chiếu thị trường xây dựng dân dụng Việt Nam (VNĐ)
@@ -253,6 +254,103 @@ MASTER_UNIT_PRICE_CATALOG: List[Dict[str, Any]] = [
         "unit_price_vnd": 240_000,
         "note": "Cấu kiện hình học phức tạp, thành bậc & bể ngầm",
     },
+    # --- 6. Kết cấu Thép, Sàn Deck & Sơn PCCC (Khung Zamil & Nhà phố Khung thép) ---
+    {
+        "key": "steel_main_frame",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Khung thép chính (Cột, Kèo, Dầm chính/phụ H-I tổ hợp)",
+        "unit": "kg",
+        "unit_price_vnd": 41_000,
+        "note": "Vật tư thép + gia công CNC + lắp dựng hoàn thiện",
+    },
+    {
+        "key": "steel_plates_stiffeners",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Bản đế, mặt bích nút khung, bản ốp & sườn tăng cứng",
+        "unit": "kg",
+        "unit_price_vnd": 43_000,
+        "note": "Cắt CNC, khoan lỗ & hàn tổ hợp tại xưởng",
+    },
+    {
+        "key": "steel_secondary_purlin",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Xà gồ C/Z mạ kẽm & kết cấu phụ nhà thép",
+        "unit": "kg",
+        "unit_price_vnd": 36_000,
+        "note": "Vật tư + lắp dựng trên mái/vách",
+    },
+    {
+        "key": "steel_bracing",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Hệ giằng chữ X, thanh chống dọc & ty giằng xà gồ",
+        "unit": "kg",
+        "unit_price_vnd": 35_000,
+        "note": "Thép tròn/cáp/ống giằng kèm tăng-đơ",
+    },
+    {
+        "key": "steel_anchor_bolt",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Bu-lông neo chân cột bẻ móc/chữ J (kèm tán & long-đền)",
+        "unit": "bộ",
+        "unit_price_vnd": 95_000,
+        "note": "Cấp bền 5.6 / 8.8 đặt sẵn trong cổ móng",
+    },
+    {
+        "key": "steel_hs_bolt",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Bu-lông cường độ cao nút khung / liên kết xà gồ",
+        "unit": "bộ",
+        "unit_price_vnd": 32_000,
+        "note": "Cấp bền 8.8 / 10.9 siết đủ lực",
+    },
+    {
+        "key": "steel_stud",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Đinh chống cắt liên hợp Stud (hàn hồ quang trên dầm)",
+        "unit": "cái",
+        "unit_price_vnd": 18_000,
+        "note": "Bao gồm vòng gốm & nhân công bắn đinh",
+    },
+    {
+        "key": "steel_deck_sheet",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Tôn sàn Deck mạ kẽm (H50W1000 / H75W900)",
+        "unit": "m²",
+        "unit_price_vnd": 265_000,
+        "note": "Cung cấp & lắp đặt hoàn thiện trên hệ dầm thép",
+    },
+    {
+        "key": "steel_roof_sheet",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Tôn lợp mái 5 sóng / seamlock (vật tư + lắp dựng)",
+        "unit": "m²",
+        "unit_price_vnd": 215_000,
+        "note": "Kèm vít bắn tôn & phụ kiện úp nóc",
+    },
+    {
+        "key": "steel_wall_sheet",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Tôn thưng vách nhà xưởng (vật tư + lắp dựng)",
+        "unit": "m²",
+        "unit_price_vnd": 195_000,
+        "note": "Vách biên & 2 đầu hồi",
+    },
+    {
+        "key": "steel_rust_paint",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Sơn chống gỉ Epoxy/Alkyd kết cấu thép (2 lót + 2 phủ)",
+        "unit": "m²",
+        "unit_price_vnd": 95_000,
+        "note": "Làm sạch bề mặt Sa2.0–2.5 & sơn hoàn thiện",
+    },
+    {
+        "key": "steel_fire_paint",
+        "group": "Kết cấu Thép, Sàn Deck & Sơn PCCC",
+        "item": "Sơn chống cháy PCCC kết cấu thép (QCVN 06:2022)",
+        "unit": "m²",
+        "unit_price_vnd": 360_000,
+        "note": "Định mức tham khảo R60–R90 theo hệ số tiết diện Ap/V",
+    },
 ]
 
 _MASTER_BY_KEY: Dict[str, Dict[str, Any]] = {it["key"]: it for it in MASTER_UNIT_PRICE_CATALOG}
@@ -368,3 +466,53 @@ def get_ordered_price_catalog_rows(price_book: Dict[str, Dict[str, Any]]) -> Lis
             }
         )
     return rows
+def resolve_steel_boq_price_key(category: str, desc: str, unit: str) -> Optional[str]:
+    """Ánh xạ dòng BOQ Khung Zamil / Nhà phố Khung thép về mã đơn giá chuẩn trong MASTER_UNIT_PRICE_CATALOG."""
+    cat_l = str(category or "").lower()
+    desc_l = str(desc or "").lower()
+    u_l = str(unit or "").strip().lower()
+
+    if "chống cháy" in cat_l or "chống cháy" in desc_l:
+        return "steel_fire_paint"
+    if "chống gỉ" in cat_l or "chống gỉ" in desc_l:
+        return "steel_rust_paint"
+    if "đào đất" in desc_l or "hố móng" in desc_l:
+        return "excavation"
+    if "bê tông lót" in desc_l:
+        return "lean_concrete_B10" if "b10" in desc_l else "lean_concrete_B7.5"
+    if "cọc btct" in desc_l or "cọc vuông" in desc_l or (u_l == "md" and "móng" in cat_l):
+        if "200" in desc_l:
+            return "pile_200"
+        if "300" in desc_l or "350" in desc_l:
+            return "pile_300"
+        return "pile_250"
+    if "bê tông" in cat_l or "bê tông" in desc_l:
+        for grade in ("b40", "b35", "b30", "b25", "b20", "b15"):
+            if grade in desc_l:
+                return f"concrete_{grade.upper()}"
+        return "concrete_B25"
+    if "lưới thép" in desc_l:
+        return "rebar_d8"
+    if "cốt thép" in desc_l:
+        return "rebar_d16"
+    if "bản đế" in desc_l or "mặt bích" in desc_l or "sườn tăng cứng" in desc_l or "gân tăng cứng" in desc_l:
+        return "steel_plates_stiffeners"
+    if "bu-lông neo" in desc_l or "neo chân cột" in desc_l:
+        return "steel_anchor_bolt"
+    if "bu-lông" in cat_l or "bu-lông" in desc_l:
+        return "steel_hs_bolt"
+    if "stud" in cat_l or "stud" in desc_l or "đinh chống cắt" in desc_l:
+        return "steel_stud"
+    if "sàn deck" in cat_l or "tôn deck" in desc_l or "tôn sàn deck" in desc_l:
+        return "steel_deck_sheet"
+    if "tôn lợp mái" in desc_l or "tôn mái" in desc_l or ("tôn" in cat_l and "mái" in desc_l):
+        return "steel_roof_sheet"
+    if "tôn thưng vách" in desc_l or "tôn vách" in desc_l or ("tôn" in cat_l and "vách" in desc_l):
+        return "steel_wall_sheet"
+    if "giằng" in desc_l or "ty giằng" in desc_l:
+        return "steel_bracing"
+    if "xà gồ" in desc_l or "kết cấu phụ" in cat_l:
+        return "steel_secondary_purlin"
+    if "cột" in desc_l or "kèo" in desc_l or "dầm" in desc_l or "khung chính" in cat_l or "khung thép" in cat_l or "thép" in cat_l:
+        return "steel_main_frame"
+    return None
