@@ -36,9 +36,16 @@ def _safe_slug(text: str) -> str:
 
 
 def _compute_model_sig(info: ProjectInfo, layers: List[Any]) -> str:
+    info_dict = info.to_dict()
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
     layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
     payload = json.dumps(
-        {"project": info.to_dict(), "layers": layer_payload},
+        {"project": info_dict, "layers": layer_payload},
         sort_keys=True,
         ensure_ascii=False,
         default=str,

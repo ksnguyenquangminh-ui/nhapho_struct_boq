@@ -173,7 +173,7 @@ def build_default_column_layout(info: Any) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def sync_column_layout_with_grid(info: Any) -> Dict[str, Dict[str, Any]]:
+def sync_column_layout_with_grid(info: Any, mutate: bool = True) -> Dict[str, Dict[str, Any]]:
     """Đồng bộ bảng bố trí cột theo lưới trục hiện tại, giữ nguyên lựa chọn active/role của người dùng."""
     fresh = build_default_column_layout(info)
     old_map = getattr(info, "column_layout", None)
@@ -208,7 +208,8 @@ def sync_column_layout_with_grid(info: Any) -> Dict[str, Dict[str, Any]]:
                     if prev.get("custom_edges"):
                         rec["custom_edges"] = True
 
-    info.column_layout = fresh
+    if mutate:
+        info.column_layout = fresh
     return fresh
 
 
@@ -221,9 +222,9 @@ def _get_story_column_layout_container(info: Any, story_index: int) -> Optional[
     return None
 
 
-def sync_story_column_layout(info: Any, story_index: int) -> Dict[str, Dict[str, Any]]:
+def sync_story_column_layout(info: Any, story_index: int, mutate: bool = True) -> Dict[str, Dict[str, Any]]:
     """Đồng bộ bảng bố trí cột RIÊNG cho tầng story_index (-1 = hầm, 0..N-1 = tầng nổi) mà không ảnh hưởng tầng khác."""
-    base_map = sync_column_layout_with_grid(info)
+    base_map = sync_column_layout_with_grid(info, mutate=mutate)
     container = _get_story_column_layout_container(info, story_index)
     if container is None:
         return base_map
@@ -263,7 +264,8 @@ def sync_story_column_layout(info: Any, story_index: int) -> Dict[str, Dict[str,
                 if prev.get("custom_edges"):
                     rec["custom_edges"] = True
 
-    container.column_layout = fresh
+    if mutate:
+        container.column_layout = fresh
     return fresh
 
 
@@ -292,7 +294,7 @@ def _lookup_column_rec(info: Any, axis_id: str, story_index: Optional[int] = Non
 
 def get_active_column_axes(info: Any, story_index: Optional[int] = None) -> List[str]:
     """Trả về danh sách các trục cột đang được chọn vẽ & tính toán (toàn nền hoặc riêng tầng story_index)."""
-    cmap = sync_story_column_layout(info, story_index) if story_index is not None else sync_column_layout_with_grid(info)
+    cmap = sync_story_column_layout(info, story_index, mutate=False) if story_index is not None else sync_column_layout_with_grid(info, mutate=False)
     return [ax for ax in cmap.keys() if is_column_active(info, ax, story_index=story_index)]
 
 
@@ -317,7 +319,7 @@ def resolve_column_placement(
     - Cạnh theo phương X: dim_x_m = h_mm / 1000.0
     - Cạnh theo phương Y: dim_y_m = b_mm / 1000.0
     """
-    cmap = sync_story_column_layout(info, story_index) if story_index is not None else sync_column_layout_with_grid(info)
+    cmap = sync_story_column_layout(info, story_index, mutate=False) if story_index is not None else sync_column_layout_with_grid(info, mutate=False)
     rec = _lookup_column_rec(info, axis_id, story_index=story_index) or cmap.get(axis_id)
     if rec is None:
         return {

@@ -552,19 +552,28 @@ def optimize_townhouse_sections(
 
     cols_cat, beams_cat = _discover_townhouse_profile_lists()
 
-    # 1. Chọn dầm phụ Sàn Deck nhẹ nhất đạt bền + võng + stud (đọc đúng khóa "label")
+    # 1. Chọn dầm phụ Sàn Deck nhẹ nhất đạt bền + võng + stud + dao động bước chân AISC DG11
     chosen_sb = cfg.sec_beam_profile
     sb_cur = next((b for b in des_cur["beam_checks"] if "phụ" in str(b.get("label", "")).lower()), None)
-    if sb_cur is not None and not sb_cur.get("ok", True):
+    vib_cur_ok = bool((des_cur.get("footfall_vibration") or {}).get("ok", True))
+    if (sb_cur is not None and not sb_cur.get("ok", True)) or (not vib_cur_ok):
+        sb_strength_fallback = None
         for sb_try in beams_cat:
             c_sb = copy.deepcopy(cfg)
             c_sb.sec_beam_profile = sb_try
             f_sb = run_steel_townhouse_fem(info, c_sb)
             d_sb = run_steel_townhouse_design(info, fem_result=f_sb, cfg=c_sb, force_source="2D")
             sb_c = next((b for b in d_sb["beam_checks"] if "phụ" in str(b.get("label", "")).lower()), None)
-            if sb_c is None or sb_c.get("ok", True):
+            sb_ok_try = sb_c is None or bool(sb_c.get("ok", True))
+            vib_ok_try = bool((d_sb.get("footfall_vibration") or {}).get("ok", True))
+            if sb_ok_try and sb_strength_fallback is None:
+                sb_strength_fallback = sb_try
+            if sb_ok_try and vib_ok_try:
                 chosen_sb = sb_try
                 break
+        else:
+            if sb_strength_fallback is not None:
+                chosen_sb = sb_strength_fallback
 
     # 2. Quét lưới (Cột H/SHS, Dầm chính I, Dầm dọc I) — nếu chỉ vướng stud_ok thì tự siết bước Stud
     best_econ: Optional[Dict[str, Any]] = None
@@ -596,9 +605,13 @@ def optimize_townhouse_sections(
 
                 srv_t = f_try["serviceability"]
                 pd_ok = bool((d_try.get("p_delta") or {}).get("ok", True))
+                seis_ok = bool((d_try.get("seismic") or {}).get("ok", True))
+                vib_d = d_try.get("footfall_vibration") or {}
+                vib_ok = bool(vib_d.get("ok", True))
                 col_ok = all(r["ok"] for r in d_try["column_checks"])
                 bm_ok = all(r["ok"] for r in d_try["beam_checks"])
-                ok_frame = bool(col_ok and bm_ok and srv_t["drift_x_ok"] and srv_t["drift_y_ok"] and pd_ok)
+                ok_frame = bool(col_ok and bm_ok and srv_t["drift_x_ok"] and srv_t["drift_y_ok"] and pd_ok and seis_ok)
+                ok_all = bool(ok_frame and vib_ok)
                 dc_frame = max(
                     max((r["dc_ratio"] for r in d_try["column_checks"]), default=0.0),
                     max((r["max_dc"] for r in d_try["beam_checks"]), default=0.0),
@@ -606,6 +619,10 @@ def optimize_townhouse_sections(
                 kg_try = _est_frame_kg(f_try["geom"])
                 cand = {
                     "ok": ok_frame,
+                    "ok_all": ok_all,
+                    "seismic_ok": seis_ok,
+                    "vib_ok": vib_ok,
+                    "fn_Hz": float(vib_d.get("fn_Hz", 0.0) or 0.0),
                     "kg": kg_try,
                     "dc": round(dc_frame, 3),
                     "drift_x": srv_t["top_drift_x_mm"],
@@ -619,11 +636,14 @@ def optimize_townhouse_sections(
                     },
                 }
                 if ok_frame:
-                    if best_any_ok is None or cand["kg"] < best_any_ok["kg"]:
+                    if best_any_ok is None or (cand["ok_all"] and not best_any_ok.get("ok_all")) or (
+                        cand["ok_all"] == best_any_ok.get("ok_all") and cand["kg"] < best_any_ok["kg"]
+                    ):
                         best_any_ok = cand
-                    if dc_frame <= 0.95 and (best_econ is None or cand["kg"] < best_econ["kg"]):
+                    if ok_all and dc_frame <= 0.95 and (best_econ is None or cand["kg"] < best_econ["kg"]):
                         best_econ = cand
-                    break
+                    if ok_all:
+                        break
                 if best_fb is None or cand["dc"] < best_fb["dc"]:
                     best_fb = cand
 
@@ -654,5 +674,13 @@ def optimize_townhouse_sections(
         "opt_drift_y": chosen["drift_y"],
         "delta_kg": delta_kg,
         "delta_pct": delta_pct,
+        "opt_seismic_ok": bool(chosen.get("seismic_ok", True)),
+        "opt_vib_ok": bool(chosen.get("vib_ok", True)),
+        "opt_fn_Hz": float(chosen.get("fn_Hz", 0.0) or 0.0),
+        "summary": (
+            f"Cột {chosen['params']['col_profile']}, Dầm chính {chosen['params']['main_beam_profile']}, "
+            f"Dầm dọc {chosen['params']['tie_beam_profile']}, Dầm phụ {chosen['params']['sec_beam_profile']} "
+            f"(D/C={chosen['dc']}, fn={chosen.get('fn_Hz', 0.0):.2f} Hz)"
+        ),
         "opt_params": chosen["params"],
     }

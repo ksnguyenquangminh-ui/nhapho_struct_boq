@@ -136,6 +136,13 @@ def main() -> None:
 
     render_scroll_top_anchor()
     _branch = str(st.session_state.get("workspace_branch", "home"))
+    from core.public_web_guard import is_public_web_mode, validate_public_web_problem_size
+    from utils.perf_cache import evict_session_memory_for_public_web
+    evict_session_memory_for_public_web(st.session_state, active_branch=_branch, active_step=selected_step)
+    if is_public_web_mode():
+        _pw_chk = validate_public_web_problem_size(st.session_state.project_info, branch=_branch)
+        if not _pw_chk["ok"]:
+            st.warning("⚠️ Chế độ Web công khai (PUBLIC_WEB_MODE=1): " + " • ".join(_pw_chk["violations"]))
     if _branch == "home":
         importlib.import_module("ui.pages.p0_project_profile").render()
     elif _branch == "design_steel":

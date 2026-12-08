@@ -421,3 +421,92 @@ def evict_heavy_export_caches(
     if removed:
         gc.collect()
     return removed
+
+
+def evict_session_memory_for_public_web(
+    session_state: Any,
+    active_branch: str,
+    active_step: str = "",
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Dọn bộ nhớ phiên tự động cho chế độ PUBLIC_WEB_MODE=1 (xóa cache phiên bản cũ & nhánh không hoạt động)."""
+    import gc
+    from core.public_web_guard import PUBLIC_WEB_LIMITS, is_public_web_mode
+
+    cur_ver = int(session_state.get("project_version", 0) or 0)
+    removed_keys: List[str] = []
+
+    # Luôn dọn các khóa đệm gắn version cũ (_cache_{old_ver}) kể cả khi chạy máy cục bộ
+    stale_prefixes = (
+        "_zamil_fem_cache_",
+        "_zamil_fem3d_cache_",
+        "_zamil_design_cache_",
+        "_zamil_cb_cache_",
+        "_st_fem_cache_",
+        "_st_fem3d_cache_",
+        "_st_design_cache_",
+        "_st_cb_cache_",
+        "_home_rc_vs_steel_result_",
+    )
+    for k in list(session_state.keys()):
+        ks = str(k)
+        for pref in stale_prefixes:
+            if ks.startswith(pref):
+                suffix = ks[len(pref):]
+                if suffix.isdigit() and int(suffix) != cur_ver:
+                    session_state.pop(k, None)
+                    removed_keys.append(ks)
+                break
+
+    web_on = is_public_web_mode() or bool(force)
+    gc_ran = False
+    if web_on:
+        # 1. Dọn gói xuất hồ sơ nặng khi rời Bước 6
+        n_exp = evict_heavy_export_caches(session_state, keep_step=active_step)
+        if n_exp > 0:
+            removed_keys.append(f"_evicted_exports({n_exp})")
+            gc_ran = True
+
+        br = str(active_branch or "home").lower()
+        # 2. Dọn bộ đệm nhánh không hoạt động để tiết kiệm RAM đa người dùng
+        if br == "design_steel":
+            for k in (
+                "building_analysis",
+                "building_analysis_2d",
+                "building_analysis_3d",
+                "frame_bundle",
+                "_p3_pv_bundle",
+                "_p6_export_cache_bundle",
+                "boq_final_bundle",
+                "_sb_proj_bytes_val",
+            ):
+                if k in session_state:
+                    session_state.pop(k, None)
+                    removed_keys.append(k)
+        elif br in ("design_townhouse", "design"):
+            for k in list(session_state.keys()):
+                ks = str(k)
+                if ks.startswith(("_zamil_fem", "_zamil_design", "_zamil_cb", "_st_fem", "_st_design", "_st_cb")):
+                    session_state.pop(k, None)
+                    removed_keys.append(ks)
+        elif br == "home":
+            for k in ("_p6_export_cache_bundle", "_sb_proj_bytes_val", "_p3_pv_bundle"):
+                if k in session_state:
+                    session_state.pop(k, None)
+                    removed_keys.append(k)
+
+        render_cnt = int(session_state.get("_render_run_id", 0) or 0)
+        gc_every = max(1, int(PUBLIC_WEB_LIMITS["gc_every_n_renders"]))
+        if removed_keys or (render_cnt > 0 and render_cnt % gc_every == 0):
+            gc.collect()
+            gc_ran = True
+    elif removed_keys:
+        gc.collect()
+        gc_ran = True
+
+    return {
+        "public_web_mode": web_on,
+        "removed_keys": removed_keys,
+        "removed_count": len(removed_keys),
+        "gc_ran": gc_ran,
+    }

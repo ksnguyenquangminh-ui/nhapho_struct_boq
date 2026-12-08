@@ -75,7 +75,7 @@ def export_steel_townhouse_word_bytes(
         sec.right_margin = Cm(1.8)
 
     _w_para(doc, str(getattr(info, "design_unit", "") or "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA").upper(), size_pt=12.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=2)
-    _w_para(doc, "THUYẾT MINH TÍNH TOÁN KẾT CẤU NHÀ PHỐ KHUNG THÉP & SÀN DECK", size_pt=15.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=4)
+    _w_para(doc, "THUYẾT MINH TÍNH TOÁN KẾT CẤU NHÀ PHỐ KHUNG THÉP & SÀN DECK", size_pt=12.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=4)
     _w_para(doc, f"Công trình: {info.project_name} — Địa điểm: {info.address or info.location}", size_pt=12.0, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=8)
 
     # CHƯƠNG 1

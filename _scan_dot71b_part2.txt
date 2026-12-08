@@ -1,0 +1,456 @@
+=== PART A (71B-2): DATA SCHEMAS FOR unified_result_summary.py ===
+
+--- core/analysis/building_analysis.py ---
+    38: class FullBuildingAnalysis:
+    39:     frame_bundles: Dict[str, FrameAnalysisBundle]       # Khóa: "Khung ngang X — Trục A", "Khung dọc Y — Trục 1"...
+    40:     all_beam_envelopes: List[BeamEnvelope]              # Toàn bộ Dầm chính + Dầm dọc + Dầm phụ (active=True)
+    41:     all_column_envelopes: List[ColumnEnvelope]          # Toàn bộ Cột duy nhất hợp nhất 2 phương X & Y
+    42:     all_support_envelopes: List[SupportReactionEnvelope]
+    43:     secondary_beam_loads: List[Dict[str, Any]] = field(default_factory=list)
+    44:     max_drift_x_mm: float = 0.0
+    45:     max_drift_y_mm: float = 0.0
+    46:     drift_limit_mm: float = 0.0
+    47:     summary_counts: Dict[str, int] = field(default_factory=dict)
+    48:     # Kiểm chứng chéo đồng bộ tổng tải chân cột giữa Tab 2 (Truyền tải) và Tab 3 (FEM)
+    49:     total_lt_base_N_des_kN: float = 0.0
+    50:     total_fem_base_N_uls1_x_kN: float = 0.0
+    51:     total_fem_base_N_uls1_y_kN: float = 0.0
+    52:     lt_vs_fem_diff_pct: float = 0.0
+    53:     all_neck_column_envelopes: List[ColumnEnvelope] = field(default_factory=list)
+    54:     all_tie_beam_envelopes: List[BeamEnvelope] = field(default_factory=list)
+    55:     foundation_neck_height_m: float = 0.0
+    56:     story_drift_x: List[StoryDriftCheck] = field(default_factory=list)
+    57:     story_drift_y: List[StoryDriftCheck] = field(default_factory=list)
+    58:     drift_x_ok: bool = True
+    59:     drift_y_ok: bool = True
+    60:     analysis_mode: str = "2D"
+    61:     space_frame_summary: Dict[str, Any] = field(default_factory=dict)
+    62:     beam_torsion_kNm: Dict[str, float] = field(default_factory=dict)
+    63:     space_frame_model: Dict[str, Any] = field(default_factory=dict)
+    64:     include_seismic: bool = False
+    65:     seismic_summary: Dict[str, Any] = field(default_factory=dict)
+    66:     modal_analysis: Dict[str, Any] = field(default_factory=dict)
+    67:     advanced_options: Dict[str, Any] = field(default_factory=dict)
+    68:     rsa_analysis: Dict[str, Any] = field(default_factory=dict)
+    69:     stability_summary: Dict[str, Any] = field(default_factory=dict)
+    70: 
+    71: 
+    72: def _find_dp_wall_segment(info: ProjectInfo, story: StoryConfig, beam: StoryBeam) -> WallSegment | None:
+    73:     """Tìm đoạn tường xây đặt trực tiếp trên dầm phụ DP (khớp theo beam_id hoặc label)."""
+    74:     for w in info.get_story_walls(story):
+    75:         w_dir = str(w.direction).upper()
+    76:         if w.beam_id and w.beam_id == beam.beam_id:
+    77:             return w
+    78:         if w_dir == "DP" and (w.axis_label == beam.label or w.axis_label == beam.beam_id):
+    79:             return w
+    80:     return None
+    81: 
+    82: 
+    83: def _analyze_secondary_beam(
+    84:     info: ProjectInfo,
+    85:     story: StoryConfig,
+    86:     s_idx: int,
+    87:     beam: StoryBeam,
+    88:     gamma_n: float,
+    89:     finishing_layers: List[SlabLayer] | None = None,
+    90:     lt_report: BuildingLoadTransferReport | None = None,
+    91:     use_wall_layout: bool = True,
+    92: ) -> tuple[BeamEnvelope, Dict[str, Any]]:
+    93:     """
+    94:     Tính nội lực bao cho 1 Dầm phụ (DP...) đồng bộ 100% với Tab 2 (`build_bay_subpanels` & `classify_and_split_panel`):
+    95:     - Kể đầy đủ tải riêng ô sàn (`SlabLoadConfig`, Preset hoàn thiện), tường ngăn trên sàn, ô cầu thang & tải đặc biệt.
+    96:     - Kể đầy đủ tường xây trực tiếp trên dầm phụ DP (nếu có khai báo ở Bước 2).
+    97:     - Mô-men dùng UDL tương đương; lực cắt bảo toàn tối thiểu theo phản lực hình học từ Tab 2.
+    98:     """
+    99:     xs, ys = info.grid.x_coords_m, info.grid.y_coords_m
+   100:     mx = 0.5 * (beam.x1_m + beam.x2_m)
+   101:     my = 0.5 * (beam.y1_m + beam.y2_m)
+   102:     L = max(beam.length_m, 0.3)
+   103: 
+   104:     bay_ix = max(
+   105:         0,
+   106:         min(
+   107:             len(info.grid.x_spans_m) - 1,
+   108:             next((i for i in range(len(info.grid.x_spans_m)) if xs[i] - 1e-4 <= mx <= xs[i + 1] + 1e-4), 0),
+   109:         ),
+   110:     )
+   111:     bay_iy = max(
+   112:         0,
+
+--- core/steel/steel_cost_estimate.py ---
+    53: def build_steel_cost_estimate(
+    54:     cb: Dict[str, Any],
+    55:     floor_area_m2: float = 0.0,
+    56:     custom_prices: Optional[Dict[int, float]] = None,
+    57:     vat_pct: float = 8.0,
+    58:     kind: str = "zamil",
+    59:     price_book: Optional[Dict[str, Dict[str, Any]]] = None,
+    60:     store_path: Optional[str] = None,
+    61: ) -> Dict[str, Any]:
+    62:     """Chuyển đổi trực tiếp BOQ Nhà Thép thành Bảng Khái toán / Báo giá có thuế VAT và đơn giá/m² sàn."""
+    63:     boq_rows = cb.get("boq_rows") or []
+    64:     kpi = cb.get("kpi") or {}
+    65: 
+    66:     area = float(floor_area_m2 or 0.0)
+    67:     if area <= 1e-3:
+    68:         area = float(kpi.get("floor_area_m2", kpi.get("total_floor_area_m2", 0.0)) or 0.0)
+    69:     if area <= 1e-3 and float(kpi.get("total_kg_per_m2", 0.0) or 0.0) > 1e-3:
+    70:         area = float(kpi.get("total_steel_kg", 0.0)) / float(kpi["total_kg_per_m2"])
+    71:     area = max(1.0, round(area, 1))
+    72: 
+    73:     cp = custom_prices or {}
+    74:     active_book = price_book
+    75:     if active_book is None:
+    76:         active_book, _ = load_saved_unit_price_book(store_path=store_path)
+    77:     est_rows: List[Dict[str, Any]] = []
+    78:     subtotal_vnd = 0.0
+    79: 
+    80:     for idx, r in enumerate(boq_rows, 1):
+    81:         stt = int(r.get("STT", idx))
+    82:         cat = str(r.get("Hạng mục", ""))
+    83:         desc = str(r.get("Mô tả cấu kiện", ""))
+    84:         unit = str(r.get("ĐVT", ""))
+    85:         qty = float(r.get("Khối lượng", 0.0) or 0.0)
+    86:         unit_price = float(cp[stt]) if stt in cp else float(_default_unit_price_vnd(cat, desc, unit, price_book=active_book))
+    87:         unit_price = max(0.0, round(unit_price, 0))
+    88:         amount = round(qty * unit_price, 0)
+    89:         subtotal_vnd += amount
+    90:         est_rows.append(
+    91:             {
+    92:                 "STT": stt,
+    93:                 "Hạng mục": cat,
+    94:                 "Mô tả cấu kiện": desc,
+    95:                 "ĐVT": unit,
+    96:                 "Khối lượng": round(qty, 2),
+    97:                 "Đơn giá (VNĐ)": int(unit_price),
+    98:                 "Thành tiền (VNĐ)": int(amount),
+    99:             }
+   100:         )
+   101: 
+   102:     vat_rate = max(0.0, float(vat_pct))
+   103:     vat_vnd = round(subtotal_vnd * (vat_rate / 100.0), 0)
+   104:     grand_total_vnd = round(subtotal_vnd + vat_vnd, 0)
+   105:     unit_cost_m2 = round(grand_total_vnd / area, 0)
+   106: 
+   107:     return {
+   108:         "kind": kind,
+   109:         "floor_area_m2": area,
+   110:         "vat_pct": vat_rate,
+   111:         "subtotal_vnd": int(subtotal_vnd),
+   112:         "vat_vnd": int(vat_vnd),
+   113:         "grand_total_vnd": int(grand_total_vnd),
+   114:         "unit_cost_per_m2_vnd": int(unit_cost_m2),
+   115:         "rows": est_rows,
+   116:     }
+   117: 
+   118: 
+   119: def export_steel_quotation_excel_bytes(
+   120:     info: ProjectInfo,
+   121:     est: Dict[str, Any],
+   122:     kind_label: str = "KHUNG ZAMIL — NHÀ XƯỞNG THÉP TIỀN CHẾ",
+
+--- core/steel/zamil_fem.py ---
+   671:     max_eq_err = max((max(r.eq_err_Fx_kN, r.eq_err_Fy_kN) for r in combo_results.values()), default=0.0)
+   672: 
+   673:     return {
+   674:         "mesh": mesh,
+   675:         "loads": loads,
+   676:         "combo_results": combo_results,
+   677:         "base_envelope": base_envelope,
+   678:         "group_envelope": list(group_envelope.values()),
+   679:         "serviceability": {
+   680:             "drift_max_mm": gov_drift_combo.max_eave_drift_mm,
+   681:             "drift_limit_mm": drift_limit_mm,
+   682:             "drift_ratio_str": f"H/{int(drift_denom)}",
+   683:             "drift_combo": gov_drift_combo.combo_code,
+   684:             "drift_ok": gov_drift_combo.max_eave_drift_mm <= drift_limit_mm,
+   685:             "defl_max_mm": gov_defl_combo.max_ridge_deflection_mm,
+   686:             "defl_limit_mm": defl_limit_mm,
+   687:             "defl_ratio_str": "L/200",
+   688:             "defl_combo": gov_defl_combo.combo_code,
+   689:             "defl_ok": gov_defl_combo.max_ridge_deflection_mm <= defl_limit_mm,
+   690:         },
+   691:         "equilibrium_ok": max_eq_err < 1e-2,
+   692:         "max_equilibrium_err_kN": round(max_eq_err, 5),
+   693:     }
+
+--- core/steel/townhouse_fem.py ---
+   510:     beam_defl_ok = gov_beam_x.max_beam_deflection_mm <= beam_limit_mm
+   511: 
+   512:     return {
+   513:         "loads": loads,
+   514:         "geom": geom,
+   515:         "frame_X": sol_x,
+   516:         "frame_Y": sol_y,
+   517:         "serviceability": {
+   518:             "top_limit_mm": top_limit_mm,
+   519:             "top_drift_x_mm": gov_drift_x.top_drift_mm,
+   520:             "top_drift_x_combo": gov_drift_x.combo_code,
+   521:             "story_drifts_x": gov_drift_x.story_drifts,
+   522:             "drift_x_ok": drift_x_ok,
+   523:             "top_drift_y_mm": gov_drift_y.top_drift_mm,
+   524:             "top_drift_y_combo": gov_drift_y.combo_code,
+   525:             "story_drifts_y": gov_drift_y.story_drifts,
+   526:             "drift_y_ok": drift_y_ok,
+   527:             "beam_defl_x_mm": gov_beam_x.max_beam_deflection_mm,
+   528:             "beam_limit_mm": beam_limit_mm,
+   529:             "beam_defl_ok": beam_defl_ok,
+   530:         },
+   531:         "base_envelope_2way": {
+   532:             "N_comp_max_kN": round(max_N_comp, 1),
+   533:             "N_uplift_kN": round(min(0.0, min_N_uplift), 1),
+   534:             "Vx_max_kN": round(max_Vx, 1),
+   535:             "Vy_max_kN": round(max_Vy, 1),
+   536:             "Mx_max_kNm": round(max_Mx, 1),
+   537:             "My_max_kNm": round(max_My, 1),
+   538:         },
+   539:         "equilibrium_ok": max_eq_err < 1e-2,
+   540:         "max_equilibrium_err_kN": round(max_eq_err, 5),
+   541:     }
+
+--- core/steel/zamil_design.py ---
+   464:         advice.append(f"Xà gồ {purlin['profile']} chưa đạt (bền D/C={purlin['eta_strength']:.2f}, võng {purlin['deflection_mm']}/{purlin['deflection_limit_mm']} mm) — tăng tiết diện xà gồ hoặc giảm bước xà gồ.")
+   465: 
+   466:     return {
+   467:         "force_source": src,
+   468:         "mu_x_auto": mu_x_auto,
+   469:         "p_delta": p_delta_info,
+   470:         "web_stiffener_notes": web_stiff_notes,
+   471:         "material": mat,
+   472:         "segment_checks": segment_checks,
+   473:         "group_summary": list(group_summary.values()),
+   474:         "purlin": purlin,
+   475:         "max_dc_ratio": round(max_dc, 3),
+   476:         "n_segments_total": len(segment_checks),
+   477:         "n_segments_fail": n_fail,
+   478:         "overall_ok": all_frame_ok and purlin["ok"],
+   479:         "overall_status": "ĐẠT" if (all_frame_ok and purlin["ok"]) else "CẦN ĐIỀU CHỈNH",
+   480:         "advice": advice,
+   481:     }
+
+--- core/steel/townhouse_design.py ---
+   548:         advice.append(f"Kiểm tra Động đất TCVN 9386 chưa đạt lệch tầng/P-Δ ({seismic['note']}) — cần tăng độ cứng khung hoặc thêm hệ giằng.")
+   549: 
+   550:     return {
+   551:         "force_source": src,
+   552:         "p_delta": p_delta_2w,
+   553:         "material": mat,
+   554:         "deck": deck,
+   555:         "beam_checks": beam_checks,
+   556:         "column_checks": col_checks,
+   557:         "footfall_vibration": footfall_vib,
+   558:         "openings": openings,
+   559:         "seismic": seismic,
+   560:         "max_dc_ratio": round(max_dc, 3),
+   561:         "overall_ok": all_ok,
+   562:         "overall_status": "ĐẠT" if all_ok else "CẦN ĐIỀU CHỈNH",
+   563:         "advice": advice,
+   564:     }
+
+--- core/steel/townhouse_connections_boq.py ---
+   382:             boq_rows.append({"STT": _stt_fnd + _idx_f, **_row_f})
+   383: 
+   384:     return {
+   385:         "force_source": src,
+   386:         "surface_fire": surface_fire,
+   387:         "foundation": foundation,
+   388:         "openings": openings,
+   389:         "base_conn": base_conn,
+   390:         "beam_col_conn": beam_col_conn,
+   391:         "fin_conn": fin_conn,
+   392:         "splice_conn": splice_conn,
+   393:         "connections": connections,
+   394:         "all_connections_ok": all(c["ok"] for c in connections),
+   395:         "boq_rows": boq_rows,
+   396:         "kpi": {
+   397:             "frame_steel_kg": frame_steel_kg,
+   398:             "frame_steel_ton": round(frame_steel_kg / 1000.0, 2),
+   399:             "frame_kg_per_m2": round(frame_steel_kg / max(total_area, 1.0), 1),
+   400:             "mesh_rebar_kg": mesh_rebar_kg,
+   401:             "total_steel_kg": total_steel_with_mesh_kg,
+   402:             "deck_sheet_m2": deck_sheet_m2,
+   403:             "deck_conc_m3": deck_conc_m3,
+   404:             "qty_studs": qty_studs,
+   405:             "qty_anchor_bolts": qty_anchor_bolts,
+   406:             "qty_hs_bolts": qty_hs_bolts,
+   407:             "rust_paint_m2": surface_fire["total_rust_paint_m2"],
+   408:             "fire_paint_m2": surface_fire["total_fire_paint_m2"],
+   409:             "max_Ap_V": surface_fire["max_Ap_V"],
+   410:             "fnd_concrete_m3": foundation["quantities"]["concrete_total_m3"],
+   411:             "fnd_rebar_kg": foundation["quantities"]["rebar_total_kg"],
+   412:             "fnd_pile_m": foundation["quantities"]["pile_total_m"],
+   413:         },
+   414:         "fem": fem,
+   415:         "design": des,
+
+=== PART B (71B-3): AST BLOCK MAP OF ui/components/p1_input_workspace.py ===
+Function _render_tab_input_unified_fragment: lines 49-1198, top-level statements: 84
+  stmt[ 3] L  66-L  67 (   2L) With        : with st.expander(mat_hdr, expanded=False):
+  stmt[ 4] L  70-L  77 (   8L) ImportFrom  : from core.workflow_state import (
+  stmt[11] L  86-L 100 (  15L) If          : if _forced_sub is not None:
+  stmt[12] L 103-L 104 (   2L) If          : if not is_p1_subtab_unlocked(_wf_sub.get("active_p1_subtab", "col")):
+  stmt[13] L 106-L 113 (   8L) Assign      : _sub_icons = {
+  stmt[14] L 114-L 117 (   4L) FunctionDef : def _cb_select_p1_subtab(_target_sid: str) -> None:
+  stmt[16] L 120-L 146 (  27L) For         : for _si, (_scol, (_sid, _)) in enumerate(zip(_sub_cols, STEP1_INPUT_SUBTABS), start=1):
+  stmt[21] L 154-L 167 (  14L) If          : if active_sub_id != "overview_3d":
+  stmt[25] L 182-L 185 (   4L) FunctionDef : def _fmt_slab_floor_name(idx_val: int) -> str:
+  stmt[29] L 190-L 195 (   6L) If          : if active_sub_id == "slab":
+  stmt[30] L 196-L 199 (   4L) If          : if _forced_st is not None and int(_forced_st) in _valid_opts:
+  stmt[39] L 210-L 378 ( 169L) If          : if active_sub_id in ("col", "beam", "slab", "stair"):
+      sub[ 1] L 212-L 237 (  26L) With        : with _sel_bar[0]:
+      sub[10] L 258-L 356 (  99L) With        : with _sel_bar[2]:
+      sub[11] L 358-L 374 (  17L) If          : if active_sub_id == "col":
+  stmt[42] L 383-L 384 (   2L) If          : if t4_msg:
+  stmt[46] L 391-L 392 (   2L) If          : if "prelim_reset_rev" not in st.session_state:
+  stmt[47] L 393-L 394 (   2L) If          : if "prelim_draft_selections" not in st.session_state:
+  stmt[48] L 395-L 396 (   2L) If          : if "prelim_applied_snapshot" not in st.session_state:
+  stmt[49] L 397-L 399 (   3L) If          : if st.session_state.get("prelim_snapshot_ver") != ver:
+  stmt[51] L 402-L 409 (   8L) If          : if st.session_state.get("last_prelim_k_ecc") != k_ecc:
+  stmt[69] L 441-L 926 ( 486L) If          : if active_sub == "substructure":
+      sub[ 4] L 458-L 638 ( 181L) With        : with edit_col:
+          sub2[ 3] L 475-L 638 ( 164L) If          : if active_sub in (sub_opts[0], sub_opts[1], sub_opts[2], sub_opts[3]):
+      sub[11] L 655-L 669 (  15L) For         : for ix in range(len(info.grid.x_spans_m)):
+      sub[14] L 676-L 926 ( 251L) With        : with plot_col:
+          sub2[ 0] L 677-L 926 ( 250L) If          : if active_sub_id == "overview_3d":
+  stmt[70] L 928-L 929 (   2L) If          : if any_draft_changed:
+  stmt[76] L 937-L 941 (   5L) If          : if _now_dirty_sub != _prev_dirty_sub:
+  stmt[77] L 943-L 972 (  30L) If          : if active_sub_id != "overview_3d":
+  stmt[78] L 975-L1164 ( 190L) With        : with edit_col:
+      sub[11] L1021-L1039 (  19L) If          : if not ov_can_apply:
+      sub[25] L1097-L1147 (  51L) With        : with _ov_c2:
+      sub[26] L1148-L1164 (  17L) With        : with _ov_c3:
+  stmt[80] L1167-L1188 (  22L) With        : with exp1:
+  stmt[81] L1189-L1195 (   7L) With        : with exp2:
+
+=== PART C (71B-3): AST SPLIT ANALYSIS OF core/analysis/space_frame_solver_runner.py ===
+Function _solve_space_frame_3d_and_envelopes: lines 50-1112, top-level statements: 176
+Candidate split line (Section 8 Envelopes): L561
+Before split: 124 stmts (up to L559); After split: 52 stmts (from L562 to L1112)
+Exact local variables from Part 1 needed by Part 2 (99):
+  - _combine_nodal
+  - _en_tim_3d
+  - _rz_3d
+  - _used_nids_3d
+  - active_panels_ht_full
+  - active_panels_ht_std
+  - ax
+  - base_level
+  - beam_ids
+  - beam_meta_map
+  - bm_kx_tot
+  - bm_ky_tot
+  - bm_r_top_kN_m
+  - code
+  - col_active_3d
+  - col_ids
+  - combo_member_loads
+  - combo_nodal_loads
+  - combo_solutions
+  - combo_table_rows
+  - d
+  - diaph_lvls
+  - drift_limit_mm
+  - elev_core_ix_m4
+  - elev_core_iy_m4
+  - elev_core_modeled
+  - eq_sum_3d
+  - gamma_n
+  - include_seismic
+  - include_wind
+  - info
+  - ix
+  - iy
+  - level_z
+  - live_pattern_cases
+  - lt_report
+  - m
+  - max_drift_x_3d
+  - max_drift_y_3d
+  - members
+  - modal_3d
+  - n
+  - neck_h
+  - neck_ids
+  - nodal_eqx_neg
+  - nodal_eqx_pos
+  - nodal_eqy_neg
+  - nodal_eqy_pos
+  - nodal_ht
+  - nodal_ht_std
+  - nodal_springs_3d
+  - nodal_tt
+  - nodal_tt_std
+  - nodal_wx_neg
+  - nodal_wx_pos
+  - nodal_wx_sls
+  - nodal_wy_neg
+  - nodal_wy_pos
+  - nodal_wy_sls
+  - node_by_id
+  - node_grid
+  - nodes
+  - nx
+  - ny
+  - pt_ht
+  - pt_ht_std
+  - pt_tt
+  - pt_tt_std
+  - r
+  - res2d_ref
+  - rigid_diaphragm
+  - rsa_3d
+  - s
+  - short_col_dcn_ids
+  - short_col_split_map
+  - sls1_n
+  - sls1_p
+  - sls1_u
+  - sls3_sols
+  - sol_eq_grav_3d
+  - sol_sls1
+  - sol_sls_wx
+  - sol_sls_wy
+  - solve_members
+  - solve_nodes
+  - ssi_res_3d
+  - stability_3d
+  - step_ecc_items_3d
+  - story_drift_x_3d
+  - story_drift_y_3d
+  - tie_ids
+  - torsion_ratio_x
+  - torsion_ratio_y
+  - udl_ht
+  - udl_ht_std
+  - udl_tt
+  - udl_tt_std
+  - x_labels
+  - y_labels
+
+--- Lines 550-575 of space_frame_solver_runner.py ---
+   550: 
+   551:     # Giải thêm tổ hợp trọng lực động đất thuần G_k + psi_2*Q_k (khi bật RSA để cộng ±E_RSA vào bao nội lực)
+   552:     sol_eq_grav_3d = None
+   553:     if rsa_3d.get("ok"):
+   554:         _psi2_r = float(getattr(getattr(info, "seismic", None), "psi_2", 0.30) or 0.30)
+   555:         _u_eg, _p_eg = _combine_member_loads(1.0, _psi2_r, std_mode=True)
+   556:         _n_eg = _combine_nodal(1.0, _psi2_r, 0.0, 0.0, std_mode=True)
+   557:         sol_eq_grav_3d = solve_space_frame_3d(
+   558:             solve_nodes, solve_members, _n_eg, _u_eg, "EQ-GRAV", _p_eg, diaph_lvls, nodal_springs=nodal_springs_3d or None
+   559:         )
+   560: 
+   561:     # 8. Tổng hợp Envelopes Dầm, Đà kiềng, Cột, Cổ móng & Phản lực Móng (tương thích 100% FullBuildingAnalysis)
+   562:     beam_torsion_map: Dict[str, float] = {}
+   563: 
+   564:     def _build_beam_env(mid: str) -> BeamEnvelope:
+   565:         meta = beam_meta_map.get(mid, {})
+   566:         m_left_neg = 0.0
+   567:         m_right_neg = 0.0
+   568:         m_left_pos = 0.0
+   569:         m_right_pos = 0.0
+   570:         m_mid_pos = 0.0
+   571:         v_max = 0.0
+   572:         t_max = 0.0
+   573:         gov_combo = "ULS-1"
+   574:         gov_m_abs = -1.0
+   575:         span_m = float(meta.get("span_m", 0.0))

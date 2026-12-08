@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from core.steel.steel_cache import get_cached_zamil_analysis
+from ui.steel_cache import get_cached_zamil_analysis
 from core.steel.zamil_design import PURLIN_CATALOG, design_zamil_purlin, run_zamil_design_checks
 from models.project_model import ProjectInfo
 from ui.components.steel_3d_threejs import render_zamil_3d_viewer

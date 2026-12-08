@@ -94,8 +94,8 @@ class SteelTownhouseConfig:
 
     # 2. Tiết diện khung thép (thép hình H/I/hộp)
     col_profile: str = "H350x350x12x19"          # Cột chính khung thép (đạt 100% mặc định 4 tầng)
-    main_beam_profile: str = "I350x175x7x11"    # Dầm chính khung ngang phương X
-    tie_beam_profile: str = "I250x125x6x9"       # Dầm dọc liên kết khung phương Y
+    main_beam_profile: str = "I300x150x6.5x9"    # Dầm chính khung ngang phương X
+    tie_beam_profile: str = "I300x150x6.5x9"       # Dầm dọc liên kết khung phương Y
     sec_beam_profile: str = "I250x125x6x9"       # Dầm phụ chia nhịp sàn Deck (đạt võng ≤ L/250 mặc định)
     sec_beam_count_per_bay: int = 1              # Số dầm phụ trong mỗi bước gian Y (1 -> nhịp Deck = bay_y/2)
 

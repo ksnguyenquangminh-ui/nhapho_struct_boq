@@ -193,7 +193,7 @@ def render_steel_townhouse_step5_connections_boq(info: ProjectInfo, ver: int) ->
 
 def render_steel_townhouse_step6_export(info: ProjectInfo, ver: int) -> None:
     """Bước 6: Kiểm tra đồng bộ, xem trước Thuyết minh/CNC & Xuất trọn bộ Word, PDF, Excel, DXF & Shop Drawing CNC."""
-    from core.steel.steel_cache import get_cached_townhouse_analysis
+    from ui.steel_cache import get_cached_townhouse_analysis
     from exporters.steel_shop_drawing_dxf import build_townhouse_shop_drawing_data
     from utils.steel_calc_notes import (
         build_steel_townhouse_design_memo,

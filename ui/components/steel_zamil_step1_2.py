@@ -157,7 +157,7 @@ def render_zamil_step1_geometry(info: ProjectInfo, ver: int) -> None:
                 key=f"zm_auto_prelim_{ver}",
                 help="Tự động đề xuất chiều cao tiết diện vát cột/kèo, bề rộng cánh và bề dày bản thép theo kinh nghiệm thiết kế khung tiền chế.",
             ):
-                sug = suggest_preliminary_zamil_sections(cfg)
+                sug = suggest_preliminary_zamil_sections(cfg, info=info)
                 for k, v in sug.items():
                     setattr(cfg, k, v)
                 st.session_state["_zm_prelim_rev"] = int(st.session_state.get("_zm_prelim_rev", 0)) + 1
@@ -184,7 +184,7 @@ def render_zamil_step1_geometry(info: ProjectInfo, ver: int) -> None:
         p1, p2, p3, p4 = st.columns(4, gap="small")
         cfg.rafter_tw_mm = int(p1.number_input("tw bụng kèo (mm)", 5, 18, int(cfg.rafter_tw_mm), 1, key=f"zm_rtw_{ver}_{prev}", help="Chiều dày bản bụng kèo mái (thường 5–8 mm)."))
         cfg.purlin_spacing_m = float(p2.number_input("Bước xà gồ mái (m)", 0.8, 2.2, float(cfg.purlin_spacing_m), 0.1, key=f"zm_pspc_{ver}", help="Khoảng cách tim-tim giữa các thanh xà gồ mái (phổ biến 1.2–1.5 m)."))
-        purlin_opts = ["Z150x62x20x1.8", "Z175x65x20x2.0", "Z200x72x20x2.0", "Z200x72x20x2.5", "Z250x75x20x2.5", "C200x65x20x2.0"]
+        purlin_opts = ["Z150x62x20x1.8", "Z175x65x20x2.0", "Z200x72x20x2.0", "Z200x72x20x2.5", "Z250x75x20x2.5", "Z300x80x20x2.5", "C200x65x20x2.0"]
         cur_p = cfg.purlin_profile if cfg.purlin_profile in purlin_opts else purlin_opts[2]
         cfg.purlin_profile = str(p3.selectbox("Tiết diện xà gồ sơ bộ", purlin_opts, index=purlin_opts.index(cur_p), key=f"zm_pprof_{ver}", help="Tiết diện xà gồ chữ Z/C mạ kẽm sơ bộ (sẽ kiểm tra bền & võng ở Bước 4)."))
         if cfg.num_spans == 2:

@@ -1,0 +1,480 @@
+=== 1A. core/steel/steel_cache.py ===
+   1: """Bộ đệm (@st.cache_data) cho lõi phân tích FEM 2D & Không gian 3D của nhánh Thiết kế Nhà Thép."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: import json
+   6: from typing import Any, Dict, Tuple
+   7: 
+   8: import streamlit as st
+   9: 
+  10: from core.steel.steel_space_frame_3d import (
+  11:     run_steel_townhouse_space_frame_3d,
+  12:     run_zamil_space_frame_3d,
+  13: )
+  14: from core.steel.townhouse_fem import run_steel_townhouse_fem
+  15: from core.steel.zamil_fem import run_zamil_fem_analysis
+  16: from models.project_model import ProjectInfo
+  17: 
+  18: 
+  19: def _steel_cache_key_json(info: ProjectInfo, submode: str) -> str:
+  20:     """Sinh chuỗi JSON khóa chuẩn chỉ chứa các tham số ảnh hưởng tới bài toán FEM 2D/3D Nhà Thép."""
+  21:     d = info.to_dict()
+  22:     payload = {
+  23:         "submode": submode,
+  24:         "location": d.get("location"),
+  25:         "wind_zone": d.get("wind_zone"),
+  26:         "terrain_category": d.get("terrain_category"),
+  27:         "building_grade": d.get("building_grade"),
+  28:         "building_grade_mode": d.get("building_grade_mode"),
+  29:         "steel_cfg": d.get("steel_zamil") if submode == "zamil" else d.get("steel_townhouse"),
+  30:     }
+  31:     return json.dumps(payload, sort_keys=True, ensure_ascii=False)
+  32: 
+  33: 
+  34: @st.cache_data(show_spinner=False, max_entries=16)
+  35: def _cached_solve_zamil(key_json: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  36:     raw = json.loads(key_json)
+  37:     info = ProjectInfo.from_dict(
+  38:         {
+  39:             "location": raw["location"],
+  40:             "wind_zone": raw["wind_zone"],
+  41:             "terrain_category": raw["terrain_category"],
+  42:             "building_grade": raw["building_grade"],
+  43:             "building_grade_mode": raw["building_grade_mode"],
+  44:             "steel_zamil": raw["steel_cfg"],
+  45:         }
+  46:     )
+  47:     fem_2d = run_zamil_fem_analysis(info, info.steel_zamil)
+  48:     fem_3d = run_zamil_space_frame_3d(info, info.steel_zamil, fem_2d=fem_2d)
+  49:     return fem_2d, fem_3d
+  50: 
+  51: 
+  52: @st.cache_data(show_spinner=False, max_entries=16)
+  53: def _cached_solve_townhouse(key_json: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  54:     raw = json.loads(key_json)
+  55:     info = ProjectInfo.from_dict(
+  56:         {
+  57:             "location": raw["location"],
+  58:             "wind_zone": raw["wind_zone"],
+  59:             "terrain_category": raw["terrain_category"],
+  60:             "building_grade": raw["building_grade"],
+  61:             "building_grade_mode": raw["building_grade_mode"],
+  62:             "steel_townhouse": raw["steel_cfg"],
+  63:         }
+  64:     )
+  65:     fem_2d = run_steel_townhouse_fem(info, info.steel_townhouse)
+  66:     fem_3d = run_steel_townhouse_space_frame_3d(info, info.steel_townhouse, fem_2d=fem_2d)
+  67:     return fem_2d, fem_3d
+  68: 
+  69: 
+  70: def get_cached_zamil_analysis(info: ProjectInfo) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  71:     """Trả về (fem_2d, fem_3d) Khung Zamil từ cache (tự tính lại ngay khi có bất kỳ thông số nào thay đổi)."""
+  72:     return _cached_solve_zamil(_steel_cache_key_json(info, "zamil"))
+  73: 
+  74: 
+  75: def get_cached_townhouse_analysis(info: ProjectInfo) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  76:     """Trả về (fem_2d, fem_3d) Nhà phố Khung thép từ cache (tự tính lại ngay khi có bất kỳ thông số nào thay đổi)."""
+  77:     return _cached_solve_townhouse(_steel_cache_key_json(info, "townhouse"))
+
+=== 1B. ALL CALLERS OF steel_cache ===
+  core\steel\steel_cache.py:1: """Bộ đệm (@st.cache_data) cho lõi phân tích FEM 2D & Không gian 3D của nhánh Thiết kế Nhà Thép."""
+  core\steel\steel_cache.py:19: def _steel_cache_key_json(info: ProjectInfo, submode: str) -> str:
+  core\steel\steel_cache.py:34: @st.cache_data(show_spinner=False, max_entries=16)
+  core\steel\steel_cache.py:35: def _cached_solve_zamil(key_json: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  core\steel\steel_cache.py:52: @st.cache_data(show_spinner=False, max_entries=16)
+  core\steel\steel_cache.py:53: def _cached_solve_townhouse(key_json: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  core\steel\steel_cache.py:70: def get_cached_zamil_analysis(info: ProjectInfo) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  core\steel\steel_cache.py:71: """Trả về (fem_2d, fem_3d) Khung Zamil từ cache (tự tính lại ngay khi có bất kỳ thông số nào thay đổi)."""
+  core\steel\steel_cache.py:72: return _cached_solve_zamil(_steel_cache_key_json(info, "zamil"))
+  core\steel\steel_cache.py:75: def get_cached_townhouse_analysis(info: ProjectInfo) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+  core\steel\steel_cache.py:76: """Trả về (fem_2d, fem_3d) Nhà phố Khung thép từ cache (tự tính lại ngay khi có bất kỳ thông số nào thay đổi)."""
+  core\steel\steel_cache.py:77: return _cached_solve_townhouse(_steel_cache_key_json(info, "townhouse"))
+  tests\test_dot63_steel_figures_cache_benchmarks.py:4: 3. Kiểm chứng tốc độ Cache @st.cache_data cho FEM 2D & Không gian 3D Nhà Thép.
+  tests\test_dot63_steel_figures_cache_benchmarks.py:16: from core.steel.steel_cache import get_cached_townhouse_analysis, get_cached_zamil_analysis
+  tests\test_dot63_steel_figures_cache_benchmarks.py:138: def test_dot63_embedded_png_figures_in_word_pdf_and_cache_speed():
+  tests\test_dot63_steel_figures_cache_benchmarks.py:152: _ = get_cached_zamil_analysis(info)
+  tests\test_dot63_steel_figures_cache_benchmarks.py:154: f2_c, f3_c = get_cached_zamil_analysis(info)
+  tests\test_dot63_steel_figures_cache_benchmarks.py:157: _ = get_cached_townhouse_analysis(info)
+  tests\test_dot63_steel_figures_cache_benchmarks.py:159: tf2, tf3 = get_cached_townhouse_analysis(info)
+  ui\components\steel_townhouse_step3_4.py:8: from core.steel.steel_cache import get_cached_townhouse_analysis
+  ui\components\steel_townhouse_step3_4.py:30: fem, fem_3d = get_cached_townhouse_analysis(info)
+  ui\components\steel_townhouse_step3_4.py:31: st.session_state[f"_st_fem_cache_{ver}"] = fem
+  ui\components\steel_townhouse_step3_4.py:32: st.session_state[f"_st_fem3d_cache_{ver}"] = fem_3d
+  ui\components\steel_townhouse_step3_4.py:317: fem, fem_3d_all = get_cached_townhouse_analysis(info)
+  ui\components\steel_townhouse_step3_4.py:320: st.session_state[f"_st_fem_cache_{ver}"] = fem
+  ui\components\steel_townhouse_step3_4.py:321: st.session_state[f"_st_design_cache_{ver}"] = des
+  ui\components\steel_townhouse_step5_6.py:63: st.session_state[f"_st_cb_cache_{ver}"] = cb
+  ui\components\steel_townhouse_step5_6.py:196: from core.steel.steel_cache import get_cached_townhouse_analysis
+  ui\components\steel_townhouse_step5_6.py:204: fem, fem_3d = get_cached_townhouse_analysis(info)
+  ui\components\steel_zamil_step3_4.py:8: from core.steel.steel_cache import get_cached_zamil_analysis
+  ui\components\steel_zamil_step3_4.py:28: fem, fem_3d = get_cached_zamil_analysis(info)
+  ui\components\steel_zamil_step3_4.py:29: st.session_state[f"_zamil_fem_cache_{ver}"] = fem
+  ui\components\steel_zamil_step3_4.py:30: st.session_state[f"_zamil_fem3d_cache_{ver}"] = fem_3d
+  ui\components\steel_zamil_step3_4.py:298: fem, fem_3d_all = get_cached_zamil_analysis(info)
+  ui\components\steel_zamil_step3_4.py:301: st.session_state[f"_zamil_fem_cache_{ver}"] = fem
+  ui\components\steel_zamil_step3_4.py:302: st.session_state[f"_zamil_design_cache_{ver}"] = des
+  ui\components\steel_zamil_step5_6.py:66: st.session_state[f"_zamil_cb_cache_{ver}"] = cb
+  ui\components\steel_zamil_step5_6.py:221: from core.steel.steel_cache import get_cached_zamil_analysis
+  ui\components\steel_zamil_step5_6.py:229: fem, fem_3d = get_cached_zamil_analysis(info)
+
+=== 1C. EXISTING UI CACHE MODULES & test_p03 / test_dot63 ===
+
+--- tests/test_p03_p04_cache_and_migration.py ---
+     1: """Kiểm thử P0.3 (@st.cache_data theo MD5) và P0.4 (schema_version 1.2 & chuỗi migration JSON)."""
+     3: import copy
+     4: import json
+     6: from exporters import report_figures
+     7: from models.geometry_model import BuildingGeometry
+     8: from models.project_model import ProjectInfo
+     9: from models.result_model import ProjectResults
+    10: from utils import perf_cache
+    11: from utils.project_io import (
+    19: def test_p04_migration_pipeline_from_legacy_09_to_current_without_mutating_input():
+    54: def test_p04_migration_from_1_1_and_future_version_handling():
+    90: def test_p03_cache_data_hits_and_invalidates_on_data_change(monkeypatch):
+    91:     perf_cache.clear_all_perf_caches()
+   107:     assert calls["n"] == 1, "Gọi lại cùng ProjectInfo phải trúng @st.cache_data"
+   113:     assert calls["n"] == 2, "Khi ProjectInfo thay đổi, cache phải tự làm mới theo MD5"
+   116: def test_p03_cached_load_transfer_and_3d_html_smoke():
+   117:     perf_cache.clear_all_perf_caches()
+   122:     rep1 = perf_cache.cached_load_transfer_report(info)
+   123:     rep2 = perf_cache.cached_load_transfer_report(info)
+   127:     html1 = perf_cache.cached_building_3d_html(info, results=res, dark_bg=True, chart_height=480)
+   128:     html2 = perf_cache.cached_building_3d_html(info, results=res, dark_bg=True, chart_height=480)
+
+--- tests/test_dot63_steel_figures_cache_benchmarks.py ---
+     4: 3. Kiểm chứng tốc độ Cache @st.cache_data cho FEM 2D & Không gian 3D Nhà Thép.
+     7: from __future__ import annotations
+     9: import io
+    10: import math
+    11: import time
+    13: import docx
+    15: from core.analysis.space_frame_solver_3d import FrameNode3D
+    16: from core.steel.steel_cache import get_cached_townhouse_analysis, get_cached_zamil_analysis
+    17: from core.steel.steel_space_frame_3d import (
+    19:     solve_steel_space_frame_3d_batch,
+    20:     solve_tension_only_3d_combo,
+    22: from exporters.steel_pdf_exporter import export_steel_townhouse_pdf_bytes, export_zamil_pdf_bytes
+    23: from exporters.steel_townhouse_exporters import export_steel_townhouse_word_bytes
+    24: from exporters.steel_zamil_exporters import export_zamil_word_bytes
+    25: from models.project_model import ProjectInfo
+    28: def test_dot63_benchmark_sap2000_2hinged_portal_frame_exact():
+    47:     sol = solve_steel_space_frame_3d_batch(
+    73: def test_dot63_benchmark_etabs_3d_2story_shear_frame_and_tension_only_brace():
+   105:     sol = solve_steel_space_frame_3d_batch(nodes, members, {"FX": ({}, nl)})["FX"]
+   131:     c_res, meta = solve_tension_only_3d_combo(bnodes, bmems, {}, {2: (P_lat, 0.0, 0.0, 0.0, 0.0, 0.0)}, "TO", "ULS", "Tension-Only")
+   138: def test_dot63_embedded_png_figures_in_word_pdf_and_cache_speed():
+   152:     _ = get_cached_zamil_analysis(info)
+   154:     f2_c, f3_c = get_cached_zamil_analysis(info)
+   157:     _ = get_cached_townhouse_analysis(info)
+   159:     tf2, tf3 = get_cached_townhouse_analysis(info)
+
+=== 2. COST & SUMMARY INTERFACES (3 BRANCHES) ===
+
+--- core/steel/steel_cost_estimate.py ---
+    22: def _default_unit_price_vnd(
+    53: def build_steel_cost_estimate(
+    68:         area = float(kpi.get("floor_area_m2", kpi.get("total_floor_area_m2", 0.0)) or 0.0)
+    69:     if area <= 1e-3 and float(kpi.get("total_kg_per_m2", 0.0) or 0.0) > 1e-3:
+    70:         area = float(kpi.get("total_steel_kg", 0.0)) / float(kpi["total_kg_per_m2"])
+   107:     return {
+   113:         "grand_total_vnd": int(grand_total_vnd),
+   119: def export_steel_quotation_excel_bytes(
+   222: def export_verification_certificate_docx_bytes(
+
+--- core/boq/bbs_cost_sync.py ---
+    39: def sync_boq_report_with_bbs(
+    59:         return {
+    66:     old_gross_kg = float(report.kpi.get("total_rebar_gross_kg", 0.0) or 0.0)
+   122:     floor_area = max(float(report.kpi.get("total_floor_area_m2", info.total_floor_area_m2) or 1.0), 1.0)
+   123:     conc_gross = max(float(report.kpi.get("total_concrete_gross_m3", 0.0) or 0.0), 0.1)
+   124:     report.kpi["total_rebar_net_kg"] = round(new_net_kg, 1)
+   125:     report.kpi["total_rebar_gross_kg"] = round(new_gross_kg, 1)
+   154:     return {
+   166: def _extract_rebar_qty_by_diameter(report: BOQReport) -> Tuple[Dict[int, float], Dict[int, str]]:
+   189: def _split_formwork_groups_m2(report: BOQReport) -> Dict[str, float]:
+   212:     tot_kpi = round(float(report.kpi.get("total_formwork_gross_m2", 0.0) or 0.0), 2)
+   224: def _split_rebar_small_large_kg(report: BOQReport) -> tuple[float, float]:
+   236:         tot = float(report.kpi.get("total_rebar_gross_kg", 0.0) or 0.0)
+   241: def get_default_unit_prices(
+   401: def _infer_group_from_key(k: str) -> str:
+   415: def calc_structural_cost_estimate(
+   435:     exc_m3 = round(float(kpi.get("total_excavation_m3", ew.get("total_excavation_m3", 0.0)) or 0.0), 2)
+   436:     backfill_m3 = round(float(ew.get("total_backfill_m3", 0.0) or 0.0), 2)
+   437:     disposal_m3 = round(float(ew.get("total_disposal_m3", 0.0) or 0.0), 2)
+   438:     lean_m3 = round(float(kpi.get("total_lean_concrete_m3", 0.0) or 0.0), 2)
+   439:     pile_m = round(float(kpi.get("total_pile_length_m", 0.0) or 0.0), 1)
+   440:     conc_m3 = round(float(kpi.get("total_concrete_gross_m3", 0.0) or 0.0), 2)
+   441:     fw_tot_m2 = round(float(kpi.get("total_formwork_gross_m2", 0.0) or 0.0), 1)
+   491:     floor_area = max(float(kpi.get("total_floor_area_m2", info.total_floor_area_m2) or 1.0), 1.0)
+   494:     return {
+   497:         "total_vnd": int(round(total_vnd)),
+   498:         "total_million_vnd": round(total_vnd / 1_000_000.0, 2),
+   499:         "cost_per_m2_vnd": int(cost_per_m2),
+   500:         "cost_per_m2_million": round(cost_per_m2 / 1_000_000.0, 2),
+   505: def build_scenario_snapshot(
+   513:     return {
+   517:         "S sàn (m²)": round(float(kpi.get("total_floor_area_m2", info.total_floor_area_m2)), 1),
+   518:         "Bê tông (m³)": round(float(kpi.get("total_concrete_gross_m3", 0.0)), 2),
+   519:         "Cốt thép (kg)": round(float(kpi.get("total_rebar_gross_kg", 0.0)), 1),
+   521:         "Ván khuôn (m²)": round(float(kpi.get("total_formwork_gross_m2", 0.0)), 1),
+   522:         "Cọc ép (md)": round(float(kpi.get("total_pile_length_m", 0.0)), 0),
+   523:         "Tổng chi phí (triệu VNĐ)": cost_res["total_million_vnd"],
+   524:         "Đơn giá KC (triệu/m²)": cost_res["cost_per_m2_million"],
+   525:         "_total_vnd": cost_res["total_vnd"],
+   529: def export_cost_estimate_excel_bytes(
+
+=== 3A. ui/components/p1_input_workspace.py STRUCTURE (sections & tabs) ===
+     1: """Fragment không gian nhập liệu hợp nhất Bước 1 (Thông số, Vật liệu, Lưới trục, Dầm–Sàn, Móng)."""
+     2: 
+     3: import copy
+     4: import hashlib
+     5: import json
+     6: from typing import Any, Dict, List, Tuple
+     7: 
+     8: import pandas as pd
+     9: import streamlit as st
+    10: from ui.components.model_3d_viewer import render_building_3d_inline
+    11: from ui.components.step4_failure_advisor import invalidate_all_design_runs_for_recalc
+    12: 
+    13: from models.project_model import (
+    14:     get_story_slab_level_name,
+    15:     ProjectInfo,
+    16:     generate_default_bay_modes,
+    17:     generate_default_story_beams,
+    18:     generate_default_walls,
+    19:     make_column_axis_id,
+    20:     make_slab_panel_id,
+    21: )
+    22: from ui.ui_helpers import (
+    23:     compute_prelim_sync_state,
+    24:     evaluate_size_status,
+    25:     render_apply_sync_banner,
+    26:     render_lazy_tab_bar,
+    27:     render_zone_header,
+    28: )
+    29: from utils.calc_notes import build_preliminary_glossary_memo
+    30: from utils.plotting import plot_story_framing_plan
+    31: 
+    32: _fragment = getattr(st, "fragment", lambda fn: fn)
+    33: _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "hover", "displaylogo": False}
+    34: 
+    35: from ui.components.p1_geotech_foundation import _render_foundation_workspace
+    36: from ui.components.p1_guides_materials import _render_k_factor_guide_body, _render_materials_section
+    37: from ui.components.p1_prelim_helpers import (
+    38:     _el_matches_story,
+    39:     _get_cached_prelim_report,
+    40:     _invalidate_prelim_cache,
+    41:     _match_bay_prelim_el,
+    42:     _match_beam_prelim_el,
+    43:     _match_cant_prelim_el,
+    44:     _match_col_prelim_el,
+    45: )
+    46: 
+    47: 
+    48: @_fragment
+    49: def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List[Any]) -> None:
+    50:     """
+    51:     Tab gộp '⚙️ Thông số đầu vào':
+    52:     1. Vật liệu & Cấp độ bền (thu gọn mặc định).
+    53:     2. Bố trí Dầm – Sàn – Cột – Cầu thang & Sơ bộ Tiết diện + Mặt bằng 2D AutoCAD (hover xem thông số).
+    54:     3. Phần Móng (Giải pháp, Thông số cọc, Sơ bộ Móng & Bản vẽ Mặt bằng Móng 2D tương tác).
+    55:     4. Xác nhận Áp dụng đồng bộ toàn bộ cấu kiện (Sàn, Dầm, Cột, Móng — Tab 1 → Tab 6).
+    56:     """
+    57:     lrev: int = st.session_state.get("layout_rev", 0)
+    58: 
+    59:     # 1. KHỐI VẬT LIỆU & CẤP ĐỘ BỀN (CÓ CHẾ ĐỘ THU GỌN)
+    60:     mat_hdr = (
+    61:         f"🧱 Vật liệu & Cấp độ bền (TCVN 5574:2018) — "
+    62:         f"BT {info.materials.concrete_grade} • Thép chính {info.materials.main_rebar_grade} • "
+    63:         f"Sàn {info.materials.slab_rebar_grade} • Đai {info.materials.stirrup_rebar_grade} "
+    64:         f"(nhấn để mở / thu gọn)"
+    65:     )
+   114:     def _cb_select_p1_subtab(_target_sid: str) -> None:
+   182:     def _fmt_slab_floor_name(idx_val: int) -> str:
+   440:     # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB PHẦN NGẦM (MÓNG — GIẰNG MÓNG THEO CẶP — ĐÀ KIỀNG CAD TCVN) ---
+   444:     # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
+   474:             # --- SUB 1..4: DẦM / SÀN / CỘT / CẦU THANG (đã tách gọn sang p1_body_subtabs.py) ---
+   502:             # --- SUB 6: SƠ BỘ TOÀN NHÀ (CHỈ TỔNG HỢP CẤU KIỆN ĐÃ VẼ — CHỈ ĐỌC + NÚT QUAY VỀ ĐÚNG TAB ĐỂ SỬA) ---
+   524:                 def _cb_jump_to_edit_tab(_tgt_tab: str) -> None:
+   554:                 def _render_ov_table_header(title_txt: str, btn_lbl: str, target_tab: str, btn_key: str) -> None:
+   690:                     def _enable_ov_3d() -> None:
+   694:                     def _disable_ov_3d() -> None:
+   953:         def _on_subtab_confirmed() -> None:
+   959:         def _on_subtab_invalidated(_inv_list: list) -> None:
+   974:     # --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ): ĐỐI CHIẾU TCVN & NÚT ÁP DỤNG TOÀN BỘ CẤU KIỆN TRONG BẢNG SƠ BỘ TOÀN NHÀ ---
+  1069:         def request_scroll_to_top() -> None:
+  1077:         def _cb_ov_back_sub() -> None:
+  1081:         def _go_to_step2_and_scroll() -> None:
+
+=== 3B. TESTS READING p1_input_workspace.py ===
+
+--- tests/test_dot38b_overview_apply_sync.py ---
+    82:     assert 2 not in slab_stories_in_lt and 3 not in slab_stories_in_lt
+    83: 
+    84: 
+    85: def test_dot38b_workspace_apply_section_bound_to_overview_readiness():
+    86:     """Khối nút Áp dụng ở Tab 6 trong p1_input_workspace.py phải dùng evaluate_overview_apply_readiness & khóa khi thiếu cấu kiện."""
+    87:     src = (REPO_ROOT / "ui/components/p1_input_workspace.py").read_text(encoding="utf-8")
+    88:     apply_part = src.split("# --- CHỈ Ở TAB 6 (SƠ BỘ TOÀN NHÀ):")[1].split('exp1, exp2 = st.columns(2, gap="small")')[0]
+    89:     assert "evaluate_overview_apply_readiness(" in apply_part
+    90:     assert "apply_overview_drawn_elements_to_project(" in apply_part
+    91:     assert "disabled=not ov_can_apply" in apply_part
+    92:     assert "len(all_detailed)" not in apply_part
+
+--- tests/test_dot39b_overview_only_drawn_and_readonly.py ---
+    91:     assert row0["Vị trí"] == "Móng góc"
+    92: 
+    93: 
+    94: def test_dot39b_overview_ui_is_readonly_with_jump_buttons():
+    95:     """Tab 6 trong p1_input_workspace.py không dùng _render_prelim_category_tab để sửa và có đủ 5 nút quay về tab."""
+    96:     src = (REPO_ROOT / "ui/components/p1_input_workspace.py").read_text(encoding="utf-8")
+    97:     ov_part = src.split("# --- SUB 6: SƠ BỘ TOÀN NHÀ")[1].split("# Bản đồ xem trước kích thước")[0]
+    98:     assert "_render_prelim_category_tab(" not in ov_part
+    99:     for btn_key in ("ov_edit_col_", "ov_edit_beam_", "ov_edit_slab_", "ov_edit_stair_", "ov_edit_sub_"):
+   100:         assert btn_key in ov_part, f"Thiếu nút quay về tab {btn_key} ở Tab Sơ bộ toàn nhà"
+   101:     assert "only_drawn=True" in src
+
+--- tests/test_dot41_v1_readiness_fixes.py ---
+   107:     w_rows = calc_wind_loads_by_story(info, direction="X")
+   108:     memo = build_load_calc_memo(info, get_default_finishing_layers(), w_rows, wind_dir="X")
+   109:     assert "9.0" in memo and "5.0" in memo and "Liền kề 2 bên" in memo
+   110: 
+   111:     p1w_src = (REPO_ROOT / "ui/components/p1_input_workspace.py").read_text(encoding="utf-8")
+   112:     assert "evaluate_overview_apply_readiness(" in p1w_src
+   113:     assert "disabled=not ov_can_apply" in p1w_src
+   114:     assert "apply_overview_drawn_elements_to_project(" in p1w_src
+   115: 
+   116: 
+   117: def test_dot41_cleaned_step12_files_have_zero_unused_top_imports():
+   118:     """13 file Bước 1–2 & Hình học vừa dọn không còn top-level import thừa."""
+   119:     checked = [
+   120:         "ui/components/p1_body_subtabs.py",
+   121:         "ui/components/p1_input_workspace.py",
+   122:         "ui/components/p1_geotech_foundation.py",
+   123:         "ui/components/p2_slab_wall_tabs.py",
+   124:         "ui/components/p2_transfer_wind_tabs.py",
+   125:         "ui/components/p2_ground_loads.py",
+   126:         "ui/components/p2_pro_widgets.py",
+   127:         "ui/components/p2_basement_tab.py",
+   128:         "utils/overview_cad_2d.py",
+   129:         "utils/plotting_plans_story.py",
+   130:         "utils/calc_notes.py",
+   131:         "core/geometry/layout_resolver.py",
+   132:         "core/geometry/topology_validator.py",
+   133:     ]
+   134:     for rel in checked:
+   135:         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
+   136:         tree = ast.parse(src, filename=rel)
+   137:         used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
+   138:             n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
+
+=== 3C. core/analysis/space_frame_solver_runner.py STRUCTURE ===
+     1: """Giải toàn bộ tổ hợp ULS/SLS/Động đất/RSA trên Khung không gian 3D & tổng hợp bao nội lực."""
+     2: 
+     3: from __future__ import annotations
+     4: 
+     5: import math
+     6: from typing import Any, Dict, List, Optional, Tuple
+     7: from config.load_standards import IMPORTANCE_FACTORS, WIND_GAMMA_F
+     8: from config.materials import get_concrete
+     9: from core.analysis.beam_analysis import (
+    10:     BeamEnvelope,
+    11:     ColumnEnvelope,
+    12:     StoryDriftCheck,
+    13:     SupportReactionEnvelope,
+    14:     _merge_member_point_loads,
+    15:     _rebalance_non_negative_nodal,
+    16: )
+    17: from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
+    18: from core.analysis.load_transfer import (
+    19:     BuildingLoadTransferReport,
+    20:     build_full_load_transfer_report,
+    21:     ensure_layouts_preserving_walls,
+    22: )
+    23: from core.analysis.space_frame_slab_loads import (
+    24:     assemble_3d_live_pattern,
+    25:     build_3d_slab_live_panels,
+    26: )
+    27: from core.analysis.space_frame_solver_3d import (
+    28:     FrameMember3D,
+    29:     FrameNode3D,
+    30:     FrameSolution3D,
+    31:     solve_space_frame_3d,
+    32: )
+    33: from core.loads.dead_live_load import SlabLayer
+    34: from core.loads.seismic_load import (
+    35:     calc_seismic_loads_by_story,
+    36:     calc_seismic_story_masses,
+    37:     evaluate_seismic_drift_and_pdelta,
+    38:     solve_building_modal_3d,
+    39: )
+    40: from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
+    41: from models.project_model import (
+    42:     ProjectInfo,
+    43:     get_effective_tie_beam_dims,
+    44:     make_column_axis_id,
+    45:     make_column_full_id,
+    46: )
+    47: 
+    48: from core.analysis.space_frame_setup import _scale_pts
+    49: 
+    50: def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnalysis:
+    51:     _en_tim_3d = ctx["_en_tim_3d"]
+    52:     _mass_rows_3d = ctx["_mass_rows_3d"]
+    53:     _rz_3d = ctx["_rz_3d"]
+    54:     _springs_cracked_3d = ctx["_springs_cracked_3d"]
+    55:     _used_nids_3d = ctx["_used_nids_3d"]
+    56:     active_panels_ht_full = ctx["active_panels_ht_full"]
+    57:     active_panels_ht_std = ctx["active_panels_ht_std"]
+    58:     all_beam_ids_3d = ctx["all_beam_ids_3d"]
+    59:     ax = ctx["ax"]
+    60:     base_level = ctx["base_level"]
+    61:     beam_ids = ctx["beam_ids"]
+    62:     beam_meta_map = ctx["beam_meta_map"]
+    63:     bm_kx_tot = ctx["bm_kx_tot"]
+    64:     bm_ky_tot = ctx["bm_ky_tot"]
+    65:     bm_r_top_kN_m = ctx["bm_r_top_kN_m"]
+    66:     col_active_3d = ctx["col_active_3d"]
+    67:     col_ids = ctx["col_ids"]
+    68:     diaph_lvls = ctx["diaph_lvls"]
+    69:     elev_core_ix_m4 = ctx["elev_core_ix_m4"]
+    70:     elev_core_iy_m4 = ctx["elev_core_iy_m4"]
+   132:     # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
+   133:     def _combine_nodal(
+   161:         return out_n
+   163:     def _combine_member_loads(
+   182:         return out_u, out_p
+   184:     # Các hàm lọc hoạt tải chất theo TỪNG Ô SÀN (s_idx, ix, iy) chuẩn không gian 3D
+   199:     # Dựng trước đúng 7 trường hợp hoạt tải mẫu theo Ô SÀN để dùng CHUNG 1-1 cho cả Sơ đồ 3D & Bộ giải FEM 3D
+   232:         # Chuẩn hóa tổ hợp tải trọng theo Điều 7.1 & Điều 5.1 TCVN 2737:2023 (đồng nhất 100% với Khung 2D):
+   323:     # Hàm dựng bảng lệch tầng 3D (chỉ tính trên các nút có phần tử nối vào — loại nút cô lập ở Tầng Tum)
+   326:     def _build_story_drifts(sol_w: Optional[FrameSolution3D], dir_idx: int) -> Tuple[float, List[StoryDriftCheck], float, List[float]]:
+   328:             return 0.0, [], 1.0, []
+   373:         return round(max_top, 2), checks, round(max_torsion_ratio, 3), avg_drifts
+   375:     # Kiểm tra trước chuyển vị lệch tầng động đất & P-Delta để nhân khuếch đại 1/(1-θ) vào EQ-1X..4Y (§4.4.2.2)
+   433:         # Tổ hợp đặc biệt Động đất 3D 2 phương vuông góc (§3.2.4, §4.3.3.5 & khuếch đại P-Δ §4.4.2.2)
+   478:     # Tổ hợp SLS tải đứng (cho phản lực tiêu chuẩn N_std)
+   496:     # SLS-3 (TT_std + Gió tiêu chuẩn) để trích Mx_std, My_std cho móng đơn
+   507:     # 7. Kiểm tra chuyển vị đỉnh & tỷ số xoắn mặt bằng (torsional irregularity delta_max / delta_avg)
+   514:     # 7b. Phân tích Phổ phản ứng đa Mode RSA (CQC / SRSS) & Ổn định Chống lật/Chống trượt tổng thể (khi bật công tắc)
+   551:     # Giải thêm tổ hợp trọng lực động đất thuần G_k + psi_2*Q_k (khi bật RSA để cộng ±E_RSA vào bao nội lực)
+   561:     # 8. Tổng hợp Envelopes Dầm, Đà kiềng, Cột, Cổ móng & Phản lực Móng (tương thích 100% FullBuildingAnalysis)
+   564:     def _build_beam_env(mid: str) -> BeamEnvelope:
+   616:         return BeamEnvelope(
+   637:     # Giữ nguyên Dầm phụ (DP) từ giải đồng bộ 2D (vì DP là dầm phụ nội ô không thay đổi sơ đồ gối đỡ)
+   648:     # Cột & Cổ móng 3D
+   652:     def _build_col_env(cid: str, ref_map: Dict[str, ColumnEnvelope]) -> ColumnEnvelope:
+   704:         # Hợp nhất đáp ứng Phổ phản ứng đa mode RSA (G_k + psi_2*Q_k ± E_RSA) cho cột khi bật RSA-CQC/SRSS
+   741:         return ColumnEnvelope(
+   769:     # Phản lực đáy móng 3D
+   792:                 # Phản lực đứng Rz > 0 hướng lên chống tải nén -> N_nén = Rz
+   830:     # Đối chiếu bảo toàn tổng phản lực đáy 3D vs Truyền tải Tab 2
+   881:     # Tổng hợp kết quả & thuyết minh 3 tính năng Đợt 28B (SSI 6 DOF, Cột ngắn H/2, Giật cấp cột)
+   966:     # Bổ sung các tổ hợp SLS vào bảng tổ hợp 3D & tập nghiệm trực quan
+  1068:     return FullBuildingAnalysis(
+
+=== 3D. CALLERS OF space_frame_solver_runner ===
+  core\analysis\space_frame_analysis.py:13: from core.analysis.space_frame_solver_runner import _solve_space_frame_3d_and_envelopes
+  core\analysis\space_frame_analysis.py:37: return _solve_space_frame_3d_and_envelopes(ctx)

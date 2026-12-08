@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from core.steel.steel_cache import get_cached_townhouse_analysis
+from ui.steel_cache import get_cached_townhouse_analysis
 from core.steel.townhouse_design import run_steel_townhouse_design
 from models.project_model import ProjectInfo
 from ui.components.steel_3d_threejs import render_steel_townhouse_3d_viewer

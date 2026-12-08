@@ -18,6 +18,7 @@ from models.project_model import (
 )
 from ui.components.sidebar import STEPS, request_scroll_to_top
 from ui.ui_helpers import render_zone_header
+from ui.components.p0_quick_compare_panel import render_quick_btct_vs_steel_expander
 
 
 def _resize_stories_quick(info: ProjectInfo, target_n: int) -> None:
@@ -309,3 +310,5 @@ def render() -> None:
                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
                 request_scroll_to_top()
                 st.rerun()
+
+    render_quick_btct_vs_steel_expander(info, ver)

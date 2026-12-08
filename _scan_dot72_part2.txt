@@ -1,0 +1,361 @@
+=== 1. app.py L95-155 ===
+    95: 
+    96: 
+    97: def main() -> None:
+    98:     st.set_page_config(
+    99:         page_title="Kết cấu & BOQ Nhà phố (< 7 tầng)",
+   100:         page_icon="🏗️",
+   101:         layout="wide",
+   102:     )
+   103: 
+   104:     init_session_state()
+   105:     st.session_state["_render_run_id"] = int(st.session_state.get("_render_run_id", 0)) + 1
+   106:     st.markdown(
+   107:         """<style id="nhapho-hide-code-toolbar">
+   108:         [data-testid="stToolbarActions"],
+   109:         .stAppDeployButton,
+   110:         header a[href*="github.com"] {
+   111:             display: none !important;
+   112:         }
+   113:         /* Khử nháy mờ & giật khung khi chuyển bước/tab */
+   114:         [data-stale="true"],
+   115:         .stale-element,
+   116:         div[data-testid="stVerticalBlock"][data-stale="true"] {
+   117:             opacity: 1 !important;
+   118:             transition: none !important;
+   119:             filter: none !important;
+   120:         }
+   121:         section.stMain,
+   122:         [data-testid="stAppViewContainer"] {
+   123:             scroll-behavior: auto !important;
+   124:         }
+   125:         </style>""",
+   126:         unsafe_allow_html=True,
+   127:     )
+   128:     render_brand_and_theme_sidebar()
+   129:     selected_step = render_sidebar()
+   130: 
+   131:     # Nếu thao tác trong Sidebar (nạp JSON / tạo mới) vừa tăng project_version -> làm sạch cache ngay trong lượt này
+   132:     cur_ver = st.session_state.get("project_version", 0)
+   133:     if st.session_state.get("_app_synced_project_ver") != cur_ver:
+   134:         clear_derived_caches(st.session_state)
+   135:         st.session_state._app_synced_project_ver = cur_ver
+   136: 
+   137:     render_scroll_top_anchor()
+   138:     _branch = str(st.session_state.get("workspace_branch", "home"))
+   139:     if _branch == "home":
+   140:         importlib.import_module("ui.pages.p0_project_profile").render()
+   141:     elif _branch == "design_steel":
+   142:         render_step_nav_top(STEPS[0])
+   143:         importlib.import_module("ui.pages.p_steel_design").render()
+   144:     else:
+   145:         render_step_nav_top(selected_step)
+   146:         page_mod = load_step_module(selected_step)
+   147:         page_mod.render()
+   148:         render_step_nav_bottom(selected_step)
+   149:     render_author_footer()
+   150:     inject_click_to_activate_charts()
+   151:     render_scroll_to_top_if_needed(with_anchor=False)
+   152: 
+   153: 
+   154: if __name__ == "__main__":
+   155:     main()
+
+=== 2. ui/pages/ & HOME PAGE ===
+  page: ui\pages\__init__.py (0L)
+  page: ui\pages\p0_project_profile.py (311L)
+  page: ui\pages\p1_project_setup.py (955L)
+  page: ui\pages\p2_loads.py (410L)
+  page: ui\pages\p3_analysis.py (496L)
+  page: ui\pages\p4_rebar_design.py (815L)
+  page: ui\pages\p5_boq.py (486L)
+  page: ui\pages\p6_export.py (613L)
+  page: ui\pages\p_steel_design.py (496L)
+
+-- Home renderer: ui\pages\p0_project_profile.py (311L) --
+     1: """Trang Hồ sơ Dự án Chung (nguồn dữ liệu gốc duy nhất) & Chọn 1 trong 2 nhánh làm việc."""
+     2: 
+     3: from __future__ import annotations
+     4: 
+     5: import streamlit as st
+     6: 
+     7: from core.project_profile import (
+     8:     PROJECT_TYPE_OPTIONS,
+     9:     WORKSPACE_BRANCH_STEEL,
+    10:     WORKSPACE_BRANCH_TOWNHOUSE,
+    11:     hydrate_shared_profile_from_legacy,
+    12: )
+    13: from models.project_model import (
+    14:     BUILDING_GRADE_OPTIONS,
+    15:     ProjectInfo,
+    16:     classify_building_grade_tt34,
+    17:     resolve_effective_building_grade,
+    18: )
+    19: from ui.components.sidebar import STEPS, request_scroll_to_top
+    20: from ui.ui_helpers import render_zone_header
+    21: 
+    22: 
+    23: def _resize_stories_quick(info: ProjectInfo, target_n: int) -> None:
+    24:     """Đồng bộ số tầng sơ bộ vào info.stories mà không mất cấu hình các tầng hiện có."""
+    25:     from ui.pages.p1_project_setup import _resize_stories_count
+    26: 
+    27:     target_n = max(1, min(7, int(target_n)))
+    28:     if len(info.stories) != target_n:
+    29:         _resize_stories_count(info, target_n)
+    30:         info.ensure_story_layouts(force_reset=False)
+    31: 
+    32: 
+    33: def render() -> None:
+    34:     info: ProjectInfo = st.session_state.project_info
+    35:     ver: int = int(st.session_state.get("project_version", 0))
+    36:     hydrate_shared_profile_from_legacy(info)
+    37: 
+    38:     st.title("🏠 Hồ sơ Dự án Chung")
+    39:     st.caption(
+    40:         "Nhập thông tin hành chính, các bên tham gia và quy mô sơ bộ **1 lần duy nhất** tại đây. "
+    41:         "Cả hai nhánh **Thiết kế Nhà Phố** và **Thiết kế Nhà Thép** phía sau đều tự động dùng chung nguồn dữ liệu này."
+    42:     )
+    43: 
+    44:     # ==========================================================================
+    45:     # KHU VỰC 1: THÔNG TIN HÀNH CHÍNH & CÁC BÊN THAM GIA
+    46:     # ==========================================================================
+    47:     render_zone_header(
+    48:         "1. Thông tin Hành chính & Các bên tham gia (Nguồn dữ liệu gốc duy nhất)",
+    49:         "input",
+    50:         "Tự động điền đồng bộ vào khung tên bản vẽ AutoCAD (.dxf), thuyết minh tính toán Word (.docx), báo cáo PDF và bảng khối lượng BOQ/BBS Excel.",
+    51:     )
+    52: 
+    53:     with st.container(border=True):
+    54:         r1c1, r1c2, r1c3 = st.columns([1.5, 1.0, 1.0], gap="medium")
+    55:         with r1c1:
+    56:             info.project_name = st.text_input(
+    57:                 "Tên công trình *",
+    58:                 value=str(info.project_name or ""),
+    59:                 key=f"home_proj_name_{ver}",
+    60:                 help="Tên chính thức của công trình ghi trên toàn bộ hồ sơ thiết kế, báo giá và nghiệm thu.",
+    61:             )
+    62:         with r1c2:
+    63:             cur_ptype = str(getattr(info, "project_type", "Xây mới nhà phố") or "Xây mới nhà phố")
+    64:             if cur_ptype not in PROJECT_TYPE_OPTIONS:
+    65:                 cur_ptype = PROJECT_TYPE_OPTIONS[0]
+    66:             info.project_type = st.selectbox(
+    67:                 "Loại hình công trình *",
+    68:                 PROJECT_TYPE_OPTIONS,
+    69:                 index=PROJECT_TYPE_OPTIONS.index(cur_ptype),
+    70:                 key=f"home_proj_type_{ver}",
+    71:                 help="Chọn Xây mới nhà phố hoặc Sửa chữa – Cải tạo (tự động đồng bộ mẫu báo giá, định mức và hồ sơ thi công).",
+    72:             )
+    73:         with r1c3:
+    74:             info.location = st.text_input(
+    75:                 "Tỉnh / Thành phố *",
+    76:                 value=str(info.location or "TP. Hồ Chí Minh"),
+    77:                 key=f"home_proj_loc_{ver}",
+    78:                 help="Địa bàn xây dựng phục vụ phân vùng gió TCVN 2737:2023 và phần đầu mẫu biên bản / hợp đồng.",
+    79:             )
+    80: 
+    81:         r2c1, r2c2, r2c3 = st.columns([1.5, 1.0, 1.0], gap="medium")
+    82:         with r2c1:
+    83:             info.address = st.text_input(
+    84:                 "Địa điểm xây dựng chi tiết (Số nhà, đường, phường/xã)",
+    85:                 value=str(getattr(info, "address", "") or ""),
+    86:                 placeholder="VD: 128 Đường số 5, P. Phú Thọ Hòa, TP. Hồ Chí Minh",
+    87:                 key=f"home_proj_addr_{ver}",
+    88:                 help="Địa chỉ đầy đủ in trên Hợp đồng, Sổ Nhật ký và Bộ Biên bản Nghiệm thu.",
+    89:             )
+    90:         with r2c2:
+    91:             info.client_name = st.text_input(
+    92:                 "Chủ đầu tư (Ông/Bà hoặc Công ty)",
+    93:                 value=str(info.client_name or ""),
+    94:                 placeholder="VD: Ông Nguyễn Văn A",
+    95:                 key=f"home_proj_client_{ver}",
+    96:                 help="Họ tên hoặc đơn vị Chủ đầu tư in trên bìa hồ sơ và khung ký duyệt.",
+    97:             )
+    98:         with r2c3:
+    99:             info.client_phone = st.text_input(
+   100:                 "SĐT Chủ đầu tư (tùy chọn)",
+   101:                 value=str(getattr(info, "client_phone", "") or ""),
+   102:                 placeholder="VD: 09xx xxx xxx",
+   103:                 key=f"home_proj_cphone_{ver}",
+   104:                 help="Số điện thoại liên hệ Chủ đầu tư phục vụ công trường & hợp đồng.",
+   105:             )
+   106: 
+   107:         r3c1, r3c2, r3c3, r3c4 = st.columns([1.15, 0.95, 1.15, 0.95], gap="medium")
+   108:         with r3c1:
+   109:             info.design_unit = st.text_input(
+   110:                 "Đơn vị thiết kế",
+   139:         gpxd_col, _ = st.columns([1.5, 2.0])
+   161:         s1, s2, s3, s4 = st.columns(4, gap="medium")
+   218:         m1, m2, m3, m4 = st.columns(4, gap="medium")
+   266:     col_townhouse, col_steel = st.columns(2, gap="large")
+   279:             if st.button(
+   286:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
+   302:             if st.button(
+   309:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+
+=== 3. models/project_model.py (GridConfig / SoilConfig / StoryConfig / ProjectInfo fields) ===
+
+=== 4. core/workflow_state.py (ORDERED_NODES & confirm/unlock helpers) ===
+     1: """
+     2: core/workflow_state.py
+     3: Bộ điều phối quy trình thiết kế tuần tự 6 bước (Wizard State Machine)
+     4: cho ứng dụng nhapho_struct_boq.
+     5: """
+     6: 
+     7: from __future__ import annotations
+     8: 
+     9: import hashlib
+    10: import json
+    11: from typing import Any, Callable, Dict, List, Optional, Tuple
+    12: 
+    13: # ---------------------------------------------------------------------------
+    14: # Định nghĩa cấu trúc 6 bước chính và các tab con của Bước 1 (Thông Số)
+    15: # ---------------------------------------------------------------------------
+    16: 
+    17: MAIN_STEPS: List[Tuple[str, str]] = [
+    18:     ("step1", "1. Thông Số"),
+    19:     ("step2", "2. Tải trọng"),
+    20:     ("step3", "3. Nội lực"),
+    21:     ("step4", "4. Cốt thép"),
+    22:     ("step5", "5. BOQ"),
+    23:     ("step6", "6. Xuất HS"),
+    24: ]
+    25: 
+    26: STEP1_TOP_TABS: List[Tuple[str, str]] = [
+    27:     ("project_info", "Thông tin dự án"),
+    28:     ("inputs", "Thông số đầu vào"),
+    29: ]
+    30: 
+    31: STEP1_INPUT_SUBTABS: List[Tuple[str, str]] = [
+    32:     ("col", "Cột"),
+    33:     ("beam", "Dầm"),
+    34:     ("slab", "Sàn"),
+    35:     ("stair", "Cầu thang"),
+    36:     ("substructure", "Phần ngầm"),
+    37:     ("overview_3d", "Sơ bộ toàn nhà"),
+    38: ]
+    39: 
+    40: STEP2_SUBTABS: List[Tuple[str, str]] = [
+    41:     ("slab", "Tải Sàn, Preset & Tải đặc biệt"),
+    42:     ("wall", "Tải Tường (Dầm & Sàn)"),
+    43:     ("wind", "Tải Gió (TCVN 2737:2023)"),
+    44:     ("seismic", "Động đất (TCVN 9386:2012)"),
+    45:     ("basement", "Tải trọng Hầm (Đất – Nước)"),
+    46:     ("transfer", "Sơ đồ Truyền tải (Sàn → Móng)"),
+    47: ]
+    48: 
+    49: STEP2_SUBTAB_NODES: List[str] = [
+    50:     "step2_slab",
+    51:     "step2_wall",
+    52:     "step2_wind",
+    53:     "step2_seismic",
+    54:     "step2_basement",
+    55:     "step2",
+    56: ]
+    57: 
+    58: # Chuỗi node tuần tự bắt buộc từ đầu đến cuối (không cho phép nhảy cóc)
+    59: ORDERED_NODES: List[str] = [
+    60:     "step1_project_info",
+    61:     "step1_col",
+    62:     "step1_beam",
+    63:     "step1_slab",
+    64:     "step1_stair",
+    65:     "step1_substructure",
+    66:     "step1_overview_3d",
+    67:     "step2",
+    68:     "step3",
+    69:     "step4",
+    70:     "step5",
+    71:     "step6",
+    72: ]
+    73: 
+    74: # Ánh xạ bước chính -> node đại diện để xét điều kiện mở khóa
+    75: STEP_ENTRY_NODE: Dict[str, str] = {
+    76:     "step1": "step1_project_info",
+    77:     "step2": "step2",
+    78:     "step3": "step3",
+    79:     "step4": "step4",
+    80:     "step5": "step5",
+    81:     "step6": "step6",
+    82: }
+    83: 
+    84: SESSION_KEY = "ng_workflow_state"
+    85: AUTO_TEST_HASH_SENTINEL = "__AUTO_TEST_CONFIRMED__"
+    88: def compute_payload_hash(payload: Any) -> str:
+    94: def create_default_workflow_state() -> Dict[str, Any]:
+   109: def get_workflow_state(store: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+   125: def evaluate_node_status(
+   157: def commit_node(
+   196: def is_node_confirmed(node_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   205: def is_node_unlocked(node_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   223: def is_step_unlocked(step_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   231: def is_p1_top_tab_unlocked(top_tab_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   240: def is_p1_subtab_unlocked(subtab_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   245: def is_p2_subtab_unlocked(subtab_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   260: def commit_p2_subtab(
+   301: def navigate_to_node(node_id: str, store: Optional[Dict[str, Any]] = None) -> bool:
+   319: def get_prev_next_nodes(node_id: str) -> Tuple[Optional[str], Optional[str]]:
+   329: def push_design_failure_to_step1(
+   359: def clear_design_feedback_alerts(store: Optional[Dict[str, Any]] = None) -> None:
+   369: def is_step1_project_info_confirmed(store: Optional[Dict[str, Any]] = None) -> bool:
+   374: def is_step1_all_applied(store: Optional[Dict[str, Any]] = None) -> bool:
+   382: def sync_step2_to_6_gates_from_statuses(
+   420: def unlock_all_nodes_for_loaded_project(
+   439: def mark_all_nodes_confirmed_for_auto_test(store: Optional[Dict[str, Any]] = None) -> None:
+
+=== 5. LOCATE run_auto_test_6_steps ===
+-- core\auto_test_runner.py:76 (215L) --
+    76: def run_auto_test_6_steps(state: Dict[str, Any], scenario_key: str = "standard_3d") -> Dict[str, Any]:
+    77:     """
+    78:     Chạy tự động trọn vẹn 6 bước bằng bộ giải thật:
+    79:     Bước 1 (Khởi tạo mô hình) -> Bước 2 (Truyền tải 4 cấp) -> Bước 3 (FEM 2D & 3D) ->
+    80:     Bước 4 (Thiết kế thép toàn nhà) -> Bước 5 (BOQ + BBS 11.7m) -> Bước 6 (QA/QC Gatekeeper).
+    81:     """
+    82:     from app import clear_derived_caches
+    83:     from ui.components.p4_design_helpers import _compute_structural_sig_p4, _compute_sync_sig
+    84:     from ui.pages.p4_rebar_design import _run_all_step4_design
+    85:     from ui.pages.p5_boq import compute_boq_sync_sig
+    86: 
+    87:     # 1. Khởi tạo dự án mẫu sạch & tăng version để đồng bộ widget key
+    88:     clear_derived_caches(state)
+    89:     for k in _EXTRA_RESET_KEYS:
+    90:         state.pop(k, None)
+    91: 
+    92:     info = _build_demo_project(scenario_key)
+    93:     geom = BuildingGeometry()
+    94:     results = ProjectResults()
+    95:     layers = get_default_finishing_layers()
+    96:     ver = int(state.get("project_version", 0)) + 1
+    97: 
+    98:     state["project_info"] = info
+    99:     state["geometry"] = geom
+   100:     state["results"] = results
+   101:     state["slab_layers"] = layers
+   102:     state["project_version"] = ver
+   103:     state["_app_synced_project_ver"] = ver
+   104: 
+   105:     # 2. Bước 2 — Chạy Sơ đồ truyền tải 4 cấp thật
+   106:     lt_report = build_full_load_transfer_report(info, layers)
+   107:     state["_lt_cache_report"] = lt_report
+   108: 
+   109:     # 3. Bước 3 — Giải song song cả FEM 2D và FEM 3D thật (để Tab 2D, Tab 3D & Tab So sánh đều có đủ kết quả)
+   110:     struct_sig = _compute_structural_sig_p4(info, layers)
+   111:     _eq_on_at = bool(getattr(getattr(info, "seismic", None), "enabled", False))
+   112:     res2d = analyze_full_building(
+   113:         info=info,
+   114:         finishing_layers=layers,
+   115:         include_wind=True,
+   116:         use_wall_layout=True,
+   117:         include_seismic=_eq_on_at,
+   118:     )
+   119:     res3d = analyze_full_building_3d(
+   120:         info=info,
+   121:         finishing_layers=layers,
+   122:         include_wind=True,
+   123:         use_wall_layout=True,
+   124:         rigid_diaphragm=True,
+   125:         res2d_ref=res2d,
+   126:         include_seismic=_eq_on_at,
+   127:     )
+   128:     state["building_analysis_2d"] = res2d
+   129:     state["building_analysis_3d"] = res3d
+   130:     state["building_analysis"] = res3d

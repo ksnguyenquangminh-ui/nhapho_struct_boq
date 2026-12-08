@@ -215,6 +215,7 @@ def _design_steel_substructure_core(
             Hy_design_kN=Vy,
             pile_uplift_capacity_kN=pile_up,
             pile_lateral_capacity_kN=pile_lat,
+            auto_size_uplift_lateral=True,
         )
     else:
         fnd = design_isolated_footing(

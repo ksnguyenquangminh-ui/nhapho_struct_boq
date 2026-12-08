@@ -1,0 +1,231 @@
+=== 1. MODELS FIELD SCHEMAS ===
+
+-- models\__init__.py (0L) --
+
+-- models\geometry_model.py (54L) --
+
+-- models\project_info_helpers.py (807L) --
+
+-- models\project_model.py (592L) --
+  [class ProjectInfo @ L67]
+      67: class ProjectInfo:
+      68:     project_name: str = "Nhà phố dân dụng 4 tầng"
+      69: 
+      70:     location: str = "TP. Hồ Chí Minh"
+      71: 
+      72:     address: str = ""
+      73: 
+      74:     project_type: str = "Xây mới nhà phố"  # Xây mới nhà phố | Sửa chữa – Cải tạo
+      75: 
+      76:     client_name: str = ""
+      77: 
+      78:     client_phone: str = ""
+      79: 
+      80:     design_unit: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+      81: 
+      82:     engineer_name: str = ""
+      83: 
+      84:     contractor_name: str = "CÔNG TY TNHH THIẾT KẾ VÀ THI CÔNG XÂY DỰNG NGUYỄN GIA"
+      85: 
+      86:     supervisor_name: str = ""
+      87: 
+      88:     permit_number: str = ""
+      89: 
+      90:     prelim_area_m2: float = 0.0
+      91: 
+      92:     wind_zone: str = "II"
+      93: 
+      94:     terrain_category: str = "C"
+      95: 
+      96:     importance_class: str = "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)"
+      97: 
+      98:     building_grade: str = "Tự động theo quy mô"
+      99: 
+     100:     created_at: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M"))
+     101: 
+     102:     materials: MaterialSelection = field(default_factory=MaterialSelection)
+     103: 
+     104:     grid: GridSystem = field(default_factory=GridSystem)
+     105: 
+     106:     soil: SoilConfig = field(default_factory=SoilConfig)
+     107: 
+     108:     walls: List[WallSegment] = field(default_factory=list)
+     109: 
+     110:     preliminary: PreliminarySizingConfig = field(default_factory=PreliminarySizingConfig)
+     111: 
+
+-- models\project_standards_meta.py (257L) --
+
+-- models\project_submodels.py (516L) --
+  [class SoilConfig @ L345]
+     345: class SoilConfig:
+     346:     foundation_type: str = "Móng cọc ép"
+     347:     soil_bearing_R0_kPa: float = 120.0
+     348:     foundation_depth_m: float = 1.5
+     349:     foundation_neck_height_m: float = 1.0
+     350:     pile_section_mm: int = 250
+     351:     pile_capacity_kN: float = 400.0
+     352:     soil_input_mode: str = "quick_tcvn"
+     353:     soil_preset_key: str = "ASET_DEO_MEM"
+     354:     soil_gamma_avg_kN_m3: float = 18.5
+     355:     groundwater_depth_m: float = 3.0
+     356:     assumed_footing_b_m: float = 1.4
+     357:     soil_m1: float = 1.05
+     358:     soil_m2: float = 1.00
+     359:     soil_ktc: float = 1.00
+     360:     pile_length_m: float = 12.0
+     361:     pile_safety_factor: float = 2.5
+     362:     geotech_report_name: str = ""
+     363:     quick_R0_kPa: float = 120.0
+     364:     quick_pile_capacity_kN: float = 400.0
+     365:     soil_layers: List[Dict[str, Any]] = field(default_factory=list)
+     366:     foundation_layout: Dict[str, Any] = field(default_factory=dict)
+     367:     # Thông số Hệ Giằng móng (đỉnh đài/móng) & Đà kiềng (cốt ±0.00) đồng bộ Tab 1 -> Tab 6
+     368:     tie_beam_enabled: bool = True
+     369:     tie_beam_placement: str = "Giằng móng (đỉnh đài/móng)"
+     370:     tie_beam_directions: str = "Cả 2 phương (X & Y)"
+     371:     tie_beam_b_mm: int = 200
+     372:     tie_beam_h_mm: int = 350
+     373:     tie_beam_wall_load_kN_m: float = 0.0
+     374:     tie_beam_rebar_diam_mm: int = 16
+     375:     tie_beam_rebar_count: int = 4
+     376:     tie_beam_stirrup_spacing_mm: int = 150
+     377: 
+     378: 
+     379: def generate_default_bay_modes(grid: GridSystem, is_roof: bool = False) -> Dict[str, str]:
+     380:     default_mode = "Sân thượng" if is_roof else "Sàn chính"
+     381:     return {
+     382:         f"{ix}-{iy}": default_mode
+     383:         for ix in range(len(grid.x_spans_m))
+     384:         for iy in range(len(grid.y_spans_m))
+     385:     }
+     386: 
+     387: 
+     388: def generate_default_story_beams(
+     389:     grid: GridSystem,
+  [class StoryConfig @ L320]
+     320: class StoryConfig:
+     321:     name: str
+     322:     height_m: float
+     323:     usage: str = "A1_PHONG_O"
+     324:     is_roof: bool = False
+     325:     front_cantilever_m: float = 0.0
+     326:     rear_cantilever_m: float = 0.0
+     327:     front_cantilever_h_mm: int = 120
+     328:     rear_cantilever_h_mm: int = 120
+     329:     left_cantilever_m: float = 0.0
+     330:     right_cantilever_m: float = 0.0
+     331:     left_cantilever_h_mm: int = 120
+     332:     right_cantilever_h_mm: int = 120
+     333:     slab_openings: List[Dict[str, Any]] = field(default_factory=list)  # Lỗ mở giếng trời / thông tầng 1 phần ô
+     334:     bay_modes: Dict[str, str] = field(default_factory=dict)
+     335:     bay_thickness_mm: Dict[str, int] = field(default_factory=dict)   # Chiều dày riêng từng ô sàn (mm)
+     336:     column_sections: Dict[str, List[int]] = field(default_factory=dict)  # {"1-A": [b_mm, h_mm]} riêng từng cột từng tầng
+     337:     column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Định vị/bật-tắt cột riêng từng tầng
+     338:     beams: List[StoryBeam] = field(default_factory=list)             # Hệ dầm riêng từng tầng
+     339:     walls: List[WallSegment] = field(default_factory=list)           # Tải tường trên dầm (lưới + dầm phụ)
+     340:     bay_loads: Dict[str, SlabLoadConfig] = field(default_factory=dict)   # Gán tĩnh tải/hoạt tải riêng từng ô sàn & BC
+     341:     slab_partition_walls: List[SlabPartitionWall] = field(default_factory=list)  # Tường ngăn đặt trực tiếp trên sàn
+     342: 
+     343: 
+     344: @dataclass
+     345: class SoilConfig:
+     346:     foundation_type: str = "Móng cọc ép"
+     347:     soil_bearing_R0_kPa: float = 120.0
+     348:     foundation_depth_m: float = 1.5
+     349:     foundation_neck_height_m: float = 1.0
+     350:     pile_section_mm: int = 250
+     351:     pile_capacity_kN: float = 400.0
+     352:     soil_input_mode: str = "quick_tcvn"
+     353:     soil_preset_key: str = "ASET_DEO_MEM"
+     354:     soil_gamma_avg_kN_m3: float = 18.5
+     355:     groundwater_depth_m: float = 3.0
+     356:     assumed_footing_b_m: float = 1.4
+     357:     soil_m1: float = 1.05
+     358:     soil_m2: float = 1.00
+     359:     soil_ktc: float = 1.00
+     360:     pile_length_m: float = 12.0
+     361:     pile_safety_factor: float = 2.5
+     362:     geotech_report_name: str = ""
+     363:     quick_R0_kPa: float = 120.0
+     364:     quick_pile_capacity_kN: float = 400.0
+
+-- models\result_model.py (60L) --
+
+-- models\steel_townhouse_model.py (191L) --
+
+-- models\steel_zamil_model.py (145L) --
+
+-- models\substructure_model.py (599L) --
+
+=== 2. ui/pages/p0_project_profile.py (L250-311) ===
+   250:                 "Có Thang máy",
+   251:                 value=bool(getattr(info.elevator, "enabled", False)),
+   252:                 key=f"home_has_elevator_{ver}",
+   253:                 help="Bật nếu công trình có hố thang máy gia đình để mở cấu hình giếng thang và dầm treo phòng máy.",
+   254:             )
+   255: 
+   256:     # ==========================================================================
+   257:     # KHU VỰC 3: CHỌN 1 TRONG 2 NHÁNH THIẾT KẾ TRÊN NỀN DỰ ÁN CHUNG
+   258:     # ==========================================================================
+   259:     render_zone_header(
+   260:         "3. Chọn Nhánh Thiết kế cho Dự án này",
+   261:         "auto",
+   262:         "Bạn có thể chuyển qua lại giữa 2 nhánh bất kỳ lúc nào trên thanh ngữ cảnh đầu trang hoặc thanh bên — toàn bộ dữ liệu dự án luôn được giữ nguyên.",
+   263:     )
+   264: 
+   265:     eff_grade = resolve_effective_building_grade(info)
+   266:     col_townhouse, col_steel = st.columns(2, gap="large")
+   267: 
+   268:     with col_townhouse:
+   269:         with st.container(border=True):
+   270:             st.subheader("📐 Nhánh 1 — Thiết kế Nhà Phố")
+   271:             st.caption(
+   272:                 f"Dự án: **{info.project_name}** • {info.num_stories} tầng ({eff_grade}) • {info.project_type}"
+   273:             )
+   274:             st.markdown(
+   275:                 "- **Bước 1 → 3:** Lưới trục, mô hình 3D Three.js, tải trọng gió/động đất (TCVN 2737:2023) và giải nội lực FEM 2D/3D.\n"
+   276:                 "- **Bước 4:** Thiết kế cốt thép Sàn, Dầm, Cột 2 phương, Móng lệch tâm & Dầm giằng, Cầu thang, Hầm, Thang máy (TCVN 5574:2018).\n"
+   277:                 "- **Bước 5 → 6:** Bóc tách BOQ, bảng số hiệu thép BBS 11.7m và xuất trọn bộ hồ sơ Word 12pt, PDF, Excel, AutoCAD `.dxf` (TCVN 6084:2012)."
+   278:             )
+   279:             if st.button(
+   280:                 "📐 Vào Thiết kế Nhà Phố",
+   281:                 type="primary",
+   282:                 width="stretch",
+   283:                 key=f"home_enter_design_btn_{ver}",
+   284:                 help="Mở quy trình Thiết kế Kết cấu Nhà Phố BTCT khép kín 6 bước (Thông số → Tải trọng → Nội lực → Cốt thép → BOQ → Xuất hồ sơ).",
+   285:             ):
+   286:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
+   287:                 st.session_state["nav_step"] = STEPS[0]
+   288:                 request_scroll_to_top()
+   289:                 st.rerun()
+   290: 
+   291:     with col_steel:
+   292:         with st.container(border=True):
+   293:             st.subheader("🏗️ Nhánh 2 — Thiết kế Nhà Thép")
+   294:             st.caption(
+   295:                 f"Dự án: **{info.project_name}** • {info.num_stories} tầng • ~{info.prelim_area_m2:,.1f} m² • {info.project_type}"
+   296:             )
+   297:             st.markdown(
+   298:                 "- **Không gian chuyên biệt cho Kết cấu Thép:** Khung thép tiền chế, nhà phố khung thép tổ hợp và nhà xưởng nhịp lớn.\n"
+   299:                 "- **Quy trình dự kiến (TCVN 5575:2024 & TCVN 2737:2023):** Hình học khung thép • Tải trọng gió/cầu trục • Phân tích nội lực & ổn định • Kiểm tra tiết diện • Tính liên kết bu-lông/đường hàn • Thống kê thép hình & xuất bản vẽ `.dxf`.\n"
+   300:                 "- **Kế thừa 100% Hồ sơ Dự án Chung:** Tự động đồng bộ thông tin công trình và địa bàn phân vùng gió ở trên."
+   301:             )
+   302:             if st.button(
+   303:                 "🏗️ Vào Thiết kế Nhà Thép",
+   304:                 type="primary",
+   305:                 width="stretch",
+   306:                 key=f"home_enter_steel_btn_{ver}",
+   307:                 help="Mở phân hệ Thiết kế Nhà Thép (sẵn sàng khung điều hướng, sẽ phát triển chi tiết ở bước tiếp theo).",
+   308:             ):
+   309:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+   310:                 request_scroll_to_top()
+   311:                 st.rerun()
+
+=== 3. REFERENCES TO test_e2e_full_6_steps_workflow_and_revisit / p0_project_profile ===
+  tests\test_dot6_auto_test_6steps.py:33: _find_btn(at, "home_enter_design_btn_0").click().run(timeout=180.0)
+  tests\test_e2e_streamlit_6steps.py:58: def test_e2e_full_6_steps_workflow_and_revisit() -> None:
+  tests\test_e2e_streamlit_6steps.py:46: _click_and_run(at, "home_enter_design_btn_0", "enter_design_branch")
+  tests\test_e2e_streamlit_6steps.py:65: _click_and_run(at, f"home_enter_design_btn_{ver}", "enter_design_branch")
+  tests\test_e2e_streamlit_6steps.py:185: _click_and_run(at, f"home_enter_design_btn_{ver}", "dirty_enter_design_branch")
+  tests\test_p3_dot_b_ui_and_step4_sync.py:116: if _hb.key == f"home_enter_design_btn_{ver}":

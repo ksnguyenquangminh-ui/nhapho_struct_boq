@@ -1,0 +1,85 @@
+   1: """Trang 3: Tổ hợp & Phân tích Nội lực FEM 2D, Khung không gian 3D & So sánh 2D vs 3D (Bảng Tổ hợp Tải trọng)."""
+   2: 
+   3: import streamlit as st
+   4: from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
+   5: from core.analysis.space_frame_analysis import analyze_full_building_3d
+   6: from ui.components.p3_seismic_panel import render_seismic_and_modal_panel
+   7: from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
+   8: from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
+   9: from core.loads.dead_live_load import get_default_finishing_layers
+  10: from models.project_model import ProjectInfo
+  11: from core.workflow_state import commit_node, evaluate_node_status
+  12: from ui.components.p2_ground_loads import resolve_substructure_for_project
+  13: from ui.workflow_ui import inject_workflow_css, render_confirm_and_nav_bar
+  14: from ui.ui_helpers import render_action_button_marker, render_input_auto_legend, render_lazy_tab_bar
+  15: 
+  16: from utils.plotting import plot_frame_load_diagram  # noqa: F401
+  17: from ui.components.p3_preview_and_helpers import (  # noqa: F401
+  18:     _fragment,
+  19:     _PLOTLY_CFG,
+  20:     _LOAD_CASE_OPTIONS,
+  21:     _COMBO_DESC_MAP,
+  22:     _format_combo_option,
+  23:     _compute_structural_model_sig,
+  24:     _compute_base_structural_sig,
+  25:     _summarize_column_sections_by_story,
+  26:     _get_cached_benchmarks,
+  27:     _get_preview_frame_bundle,
+  28:     _build_stiffness_summary_df,
+  29:     _render_p3_preview_fragment,
+  30: )
+  31: from ui.components.p3_results_2d_view import (  # noqa: F401
+  32:     _render_p3_results_fragment,
+  33: )
+  34: 
+  35: 
+  36: def render() -> None:
+  37:     info: ProjectInfo = st.session_state.project_info
+  38:     ver: int = st.session_state.get("project_version", 0)
+  39:     info.ensure_story_layouts()
+  40:     layers = st.session_state.get("slab_layers", get_default_finishing_layers())
+  41:     col_summary = _summarize_column_sections_by_story(info)
+  42: 
+  43:     active_mode = str(getattr(info, "analysis_mode", "2D") or "2D").upper()
+  44:     if active_mode not in ("2D", "3D"):
+  45:         active_mode = "2D"
+  46:         info.analysis_mode = "2D"
+  47: 
+  48:     cur_sig = _compute_structural_model_sig(info, layers)
+  49:     base_sig = _compute_base_structural_sig(info, layers)
+  50: 
+  51:     inject_workflow_css()
+  52:     st.header("3. Tổ hợp & Phân tích Nội lực Toàn công trình (Khung phẳng 2D • Khung không gian 3D • So sánh)")
+  53:     render_input_auto_legend()
+  54:     sw_tag = (
+  55:         f" | Cầu thang: Ô ({info.stairwell.bay_ix},{info.stairwell.bay_iy}) phương {info.stairwell.span_direction}"
+  56:         if info.stairwell.enabled
+  57:         else ""
+  58:     )
+  59:     psi_tag = " | Giảm HT ψ_n: Bật" if info.use_live_load_reduction else ""
+  60:     _sub_p3 = resolve_substructure_for_project(info)
+  61:     _sr_p3_hdr = info.get_sub_column_role_labels() if hasattr(info, "get_sub_column_role_labels") else {"height_sym": "H_cổ", "is_basement": False, "height_m": _sub_p3.neck_column_height_m}
+  62:     _sub_h_p3 = _sr_p3_hdr["height_m"] if _sr_p3_hdr.get("is_basement") else _sub_p3.neck_column_height_m
+  63:     _sub_tag = f" | Phần ngầm: {_sr_p3_hdr['height_sym']}={_sub_h_p3:.2f}m ({len(_sub_p3.active_tie_beams)} GM + {len(_sub_p3.active_plinth_beams)} ĐK)"
+  64:     st.caption(
+  65:         f"Công trình: **{info.project_name}** | Bê tông **{info.materials.concrete_grade}** | "
+  66:         f"{info.num_stories} tầng (H = {info.total_height_m} m) | "
+  67:         f"Gió Gf = **{info.wind_gf:.2f}**, chắn mái **{info.parapet_height_m:.1f}m** | "
+  68:         f"Cột theo tầng: **{col_summary}**{sw_tag}{psi_tag}{_sub_tag}"
+  69:     )
+  70: 
+  71:     from core.geometry.topology_validator import validate_project_topology as _val_p3_topo
+  72: 
+  73:     _p3_topo = _val_p3_topo(info)
+  74:     if _p3_topo.has_errors:
+  75:         st.error(
+  76:             f"🚨 **Phát hiện {len(_p3_topo.errors)} lỗi liên kết kết cấu từ Bước 1 (dầm/sàn/cột lơ lửng hoặc công-xôn vượt giới hạn):**\n"
+  77:             + "\n".join(f"- {e}" for e in _p3_topo.errors[:5])
+  78:             + "\n*Khuyến nghị quay lại Bước 1 khắc phục để kết quả FEM phản ánh đúng thực tế chịu lực.*"
+  79:         )
+  80:     elif _p3_topo.warnings:
+  81:         st.info(
+  82:             f"ℹ️ **Lưu ý sơ đồ kết cấu ({len(_p3_topo.warnings)} vị trí công-xôn / dầm khóa biên):** "
+  83:             + _p3_topo.warnings[0]
+  84:         )
+  85: 

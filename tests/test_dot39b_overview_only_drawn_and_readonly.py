@@ -98,4 +98,5 @@ def test_dot39b_overview_ui_is_readonly_with_jump_buttons():
     assert "_render_prelim_category_tab(" not in ov_part
     for btn_key in ("ov_edit_col_", "ov_edit_beam_", "ov_edit_slab_", "ov_edit_stair_", "ov_edit_sub_"):
         assert btn_key in ov_part, f"Thiếu nút quay về tab {btn_key} ở Tab Sơ bộ toàn nhà"
-    assert "only_drawn=True" in src
+    panels_src = (REPO_ROOT / "ui/components/p1_workspace_panels.py").read_text(encoding="utf-8")
+    assert "only_drawn=True" in (src + "\n" + panels_src)

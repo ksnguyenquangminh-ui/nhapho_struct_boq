@@ -28,6 +28,12 @@ STEPS = [
 def _compute_sigs_light(info: ProjectInfo, layers: List[Any] | None) -> Tuple[str, str]:
     """Trả về (model_sig, struct_sig) khớp tuyệt đối với Bước 3, Bước 4 và Bước 6."""
     info_dict = info.to_dict()
+    if isinstance(info_dict.get("soil"), dict):
+        info_dict["soil"] = {
+            k: v
+            for k, v in info_dict["soil"].items()
+            if k not in ("tie_beam_rebar_count", "tie_beam_rebar_diam_mm")
+        }
     layer_payload = [asdict(l) if hasattr(l, "__dataclass_fields__") else str(l) for l in (layers or [])]
 
     raw_full = json.dumps(

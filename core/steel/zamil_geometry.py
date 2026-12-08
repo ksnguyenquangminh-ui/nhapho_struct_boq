@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from models.steel_zamil_model import STEEL_GRADE_PRESETS, SteelZamilConfig
 
@@ -92,37 +93,58 @@ def get_steel_material_params(grade_name: str) -> Dict[str, float]:
     return dict(STEEL_GRADE_PRESETS.get(grade_name, STEEL_GRADE_PRESETS["Q345B / SM490 / A572 Gr.50"]))
 
 
-def suggest_preliminary_zamil_sections(cfg: SteelZamilConfig) -> Dict[str, Any]:
-    """Gợi ý kích thước sơ bộ cột & kèo vát Zamil theo nhịp L, chiều cao He và tải cầu trục."""
+def suggest_preliminary_zamil_sections(
+    cfg: SteelZamilConfig,
+    info: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Gợi ý kích thước sơ bộ cột, kèo vát & xà gồ Zamil; nếu truyền info sẽ hội tụ nhanh theo FEM 2D & TCVN 5575:2024."""
     L = max(10.0, float(cfg.span_m))
     He = max(4.0, float(cfg.eave_height_m))
+    B_bay = max(4.0, float(getattr(cfg, "bay_spacing_m", 6.0) or 6.0))
+    p_sp = max(0.8, float(getattr(cfg, "purlin_spacing_m", 1.4) or 1.4))
     has_crane = bool(cfg.crane_enabled)
     q_cr = float(cfg.crane_capacity_ton or 5.0) if has_crane else 0.0
+    bay_ratio = max(1.0, B_bay / 6.0)
 
     def _round50(v: float, lo: int, hi: int) -> int:
         return max(lo, min(hi, int(round(v / 50.0) * 50)))
 
-    # Kinh nghiệm thiết kế Zamil: h_nách ~ L/35..L/32, h_giữa ~ L/58..L/55
     mat = get_steel_material_params(cfg.steel_grade)
     lim_web = 3.2 * math.sqrt(float(mat["E_MPa"]) / max(float(mat["f_MPa"]), 100.0))
 
-    h_eave = _round50(L * 1000.0 / (32.0 if has_crane else 36.0) + (50.0 if q_cr >= 10.0 else 0.0), 400, 1200)
-    h_bot = _round50(min(h_eave, max(0.50 * h_eave, He * 1000.0 / 22.0)), 250, 750)
-    h_mid = _round50(min(h_eave, L * 1000.0 / 60.0), 250, 700)
-    h_ridge = h_mid  # Giữ h_nách >= h_giữa >= h_đỉnh để không vát ngược và đạt Sanity Guard
+    def _safe_tw(h_mm: int, tf_mm: int, extra_crane: bool = False) -> int:
+        tw_need = (h_mm - 2 * tf_mm) / max(lim_web, 60.0)
+        for cand in (6, 8, 10, 12, 14, 16):
+            if cand >= tw_need and (not extra_crane or cand >= 8):
+                return cand
+        return 16
 
-    col_bf = 250 if h_eave >= 750 else (220 if h_eave >= 550 else 180)
-    col_tf = 12 if (h_eave >= 750 or q_cr >= 10.0) else (10 if h_eave >= 550 else 8)
-    tw_need_c = (h_eave - 2 * col_tf) / max(lim_web, 60.0)
-    col_tw = 12 if tw_need_c > 10.0 else (10 if tw_need_c > 8.0 else (8 if (tw_need_c > 6.0 or q_cr >= 10.0) else 6))
+    h_eave = _round50(
+        (L * 1000.0 / (32.0 if has_crane else 36.0)) * (bay_ratio ** 0.35) + (50.0 if q_cr >= 10.0 else 0.0),
+        400,
+        1400,
+    )
+    h_bot = _round50(min(h_eave, max(0.50 * h_eave, He * 1000.0 / 22.0)), 250, 850)
+    h_mid = _round50(min(h_eave, (L * 1000.0 / 60.0) * (bay_ratio ** 0.3)), 250, 850)
+    h_ridge = h_mid
 
-    raf_bf = 220 if h_eave >= 750 else (200 if h_eave >= 550 else 180)
-    raf_tf = 12 if h_eave >= 750 else (10 if h_eave >= 550 else 8)
-    tw_need_r = (h_eave - 2 * raf_tf) / max(lim_web, 60.0)
-    raf_tw = 12 if tw_need_r > 10.0 else (10 if tw_need_r > 8.0 else (8 if tw_need_r > 6.0 else 6))
+    col_bf = 280 if (h_eave >= 950 or (L >= 32.0 and B_bay >= 7.0)) else (250 if h_eave >= 750 else (220 if h_eave >= 550 else 180))
+    col_tf = 16 if (h_eave >= 950 and B_bay >= 7.0) else (12 if (h_eave >= 750 or q_cr >= 10.0) else (10 if h_eave >= 550 else 8))
+    col_tw = _safe_tw(h_eave, col_tf, extra_crane=(q_cr >= 10.0))
+
+    raf_bf = 250 if (h_eave >= 950 and B_bay >= 7.0) else (220 if h_eave >= 750 else (200 if h_eave >= 550 else 180))
+    raf_tf = 14 if (h_eave >= 950 and B_bay >= 7.0) else (12 if h_eave >= 750 else (10 if h_eave >= 550 else 8))
+    raf_tw = _safe_tw(h_eave, raf_tf, extra_crane=False)
 
     haunch_len = round(max(2.0, min(0.22 * L, 0.18 * L)), 1)
-    return {
+    if B_bay >= 7.5 and p_sp >= 1.35:
+        purlin_prof = "Z300x80x20x2.5"
+    elif B_bay >= 6.8 or p_sp >= 1.55:
+        purlin_prof = "Z250x75x20x2.5"
+    else:
+        purlin_prof = "Z200x72x20x2.0"
+
+    res: Dict[str, Any] = {
         "col_h_bot_mm": h_bot,
         "col_h_top_mm": h_eave,
         "col_bf_mm": col_bf,
@@ -135,8 +157,128 @@ def suggest_preliminary_zamil_sections(cfg: SteelZamilConfig) -> Dict[str, Any]:
         "rafter_bf_mm": raf_bf,
         "rafter_tw_mm": raf_tw,
         "rafter_tf_mm": raf_tf,
-        "mid_col_h_mm": _round50(max(350.0, h_bot * 1.1), 300, 650),
+        "mid_col_h_mm": _round50(max(350.0, h_bot * 1.1), 300, 750),
+        "purlin_profile": purlin_prof,
     }
+
+    # Khi có ngữ cảnh ProjectInfo (vùng gió, địa hình, tải trọng), hội tụ nhanh qua FEM 2D & TCVN 5575:2024
+    if info is not None:
+        from core.steel.zamil_design import PURLIN_CATALOG, run_zamil_design_checks
+        from core.steel.zamil_fem import run_zamil_fem_analysis
+
+        purlin_order = [
+            "Z150x62x20x1.8",
+            "Z175x65x20x2.0",
+            "Z200x72x20x2.0",
+            "Z200x72x20x2.5",
+            "Z250x75x20x2.5",
+            "Z300x80x20x2.5",
+        ]
+        purlin_order = [p for p in purlin_order if p in PURLIN_CATALOG]
+        bf_steps = [180, 200, 220, 250, 280, 300, 320, 350, 400]
+        tf_steps = [8, 10, 12, 14, 16, 18, 20, 22, 25]
+
+        def _next_step(val: int, steps: List[int]) -> int:
+            for s in steps:
+                if s > val:
+                    return s
+            return steps[-1]
+
+        c_try = copy.deepcopy(cfg)
+        for k, v in res.items():
+            setattr(c_try, k, v)
+
+        for _ in range(7):
+            fem_t = run_zamil_fem_analysis(info, c_try)
+            des_t = run_zamil_design_checks(info, fem_result=fem_t, cfg=c_try)
+            srv_t = fem_t.get("serviceability") or {}
+            pur_t = des_t.get("purlin") or {}
+            checks_t = des_t.get("group_summary") or des_t.get("segment_checks") or []
+            col_max_dc = max(
+                (
+                    float(m.get("dc_ratio", 0.0))
+                    for m in checks_t
+                    if str(m.get("role", "")).lower() == "column"
+                    or "cột" in str(m.get("group_label", "")).lower()
+                ),
+                default=0.0,
+            )
+            raf_max_dc = max(
+                (
+                    float(m.get("dc_ratio", 0.0))
+                    for m in checks_t
+                    if str(m.get("role", "")).lower() == "rafter"
+                    or "kèo" in str(m.get("group_label", "")).lower()
+                ),
+                default=0.0,
+            )
+            max_dc = float(des_t.get("max_dc_ratio", 0.0))
+            drift_ok = bool(srv_t.get("drift_ok", True))
+            defl_ok = bool(srv_t.get("defl_ok", True))
+            pur_ok = bool(pur_t.get("ok", True))
+
+            if des_t.get("overall_ok") and max_dc <= 0.96 and drift_ok and defl_ok and pur_ok:
+                break
+
+            changed = False
+            # 1. Nâng xà gồ nếu chưa đạt
+            if not pur_ok and c_try.purlin_profile in purlin_order:
+                idx_p = purlin_order.index(c_try.purlin_profile)
+                if idx_p + 1 < len(purlin_order):
+                    c_try.purlin_profile = purlin_order[idx_p + 1]
+                    changed = True
+
+            # 2. Chuyển chân cột sang Ngàm nếu chuyển vị ngang vượt ngưỡng trên khung cao
+            if (not drift_ok) and str(c_try.base_support) == "Khớp" and He >= 9.0:
+                c_try.base_support = "Ngàm"
+                c_try.col_h_bot_mm = _round50(max(float(c_try.col_h_bot_mm), 0.75 * float(c_try.col_h_top_mm)), 300, 1200)
+                changed = True
+
+            # 3. Tăng kích thước cột nếu quá tải hoặc chuyển vị ngang chưa đạt
+            if col_max_dc > 0.96 or (not drift_ok):
+                if c_try.col_h_top_mm < 1350:
+                    c_try.col_h_top_mm = min(1400, int(c_try.col_h_top_mm) + 100)
+                    c_try.col_h_bot_mm = min(c_try.col_h_top_mm, max(int(c_try.col_h_bot_mm) + 50, int(0.55 * c_try.col_h_top_mm)))
+                    changed = True
+                new_cbf = _next_step(int(c_try.col_bf_mm), bf_steps)
+                new_ctf = _next_step(int(c_try.col_tf_mm), tf_steps)
+                if new_cbf != c_try.col_bf_mm or new_ctf != c_try.col_tf_mm:
+                    c_try.col_bf_mm = new_cbf
+                    c_try.col_tf_mm = new_ctf
+                    changed = True
+                c_try.col_tw_mm = max(int(c_try.col_tw_mm), _safe_tw(int(c_try.col_h_top_mm), int(c_try.col_tf_mm), extra_crane=(q_cr >= 10.0)))
+
+            # 4. Tăng kích thước kèo nách & kèo giữa nếu quá tải hoặc võng mái chưa đạt
+            if raf_max_dc > 0.96 or (not defl_ok):
+                if c_try.rafter_h_eave_mm < 1350:
+                    c_try.rafter_h_eave_mm = min(1400, max(int(c_try.col_h_top_mm), int(c_try.rafter_h_eave_mm) + 100))
+                    c_try.rafter_h_mid_mm = min(c_try.rafter_h_eave_mm, int(c_try.rafter_h_mid_mm) + 100)
+                    c_try.rafter_h_ridge_mm = c_try.rafter_h_mid_mm
+                    changed = True
+                new_rbf = _next_step(int(c_try.rafter_bf_mm), bf_steps)
+                new_rtf = _next_step(int(c_try.rafter_tf_mm), tf_steps)
+                if new_rbf != c_try.rafter_bf_mm or new_rtf != c_try.rafter_tf_mm:
+                    c_try.rafter_bf_mm = new_rbf
+                    c_try.rafter_tf_mm = new_rtf
+                    changed = True
+                c_try.rafter_tw_mm = max(int(c_try.rafter_tw_mm), _safe_tw(int(c_try.rafter_h_eave_mm), int(c_try.rafter_tf_mm), extra_crane=False))
+
+            # Đồng bộ h_nách cột và kèo tránh lệch vai lớn
+            max_eave = max(int(c_try.col_h_top_mm), int(c_try.rafter_h_eave_mm))
+            c_try.col_h_top_mm = max_eave
+            c_try.rafter_h_eave_mm = max_eave
+            c_try.col_tw_mm = max(int(c_try.col_tw_mm), _safe_tw(max_eave, int(c_try.col_tf_mm), extra_crane=(q_cr >= 10.0)))
+            c_try.rafter_tw_mm = max(int(c_try.rafter_tw_mm), _safe_tw(max_eave, int(c_try.rafter_tf_mm), extra_crane=False))
+
+            if not changed:
+                break
+
+        for k in list(res.keys()):
+            res[k] = getattr(c_try, k)
+        if str(c_try.base_support) != str(cfg.base_support):
+            res["base_support"] = c_try.base_support
+
+    return res
 
 
 def build_zamil_geometry_summary(cfg: SteelZamilConfig) -> Dict[str, Any]:

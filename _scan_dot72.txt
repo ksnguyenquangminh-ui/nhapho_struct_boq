@@ -1,0 +1,1067 @@
+=== 1A. models/steel_townhouse_model.py (hoặc định nghĩa SteelTownhouseConfig) ===
+-- models\steel_townhouse_model.py (from L80) --
+    80: class SteelTownhouseConfig:
+    81:     """Thông số hình học, tiết diện thép hình, sàn Deck liên hợp & tải trọng Nhà phố Khung thép nhiều tầng."""
+    82: 
+    83:     # 1. Quy mô & lưới trục nhà phố khung thép
+    84:     num_stories: int = 4                         # Số tầng nổi (2..7 tầng)
+    85:     story_h1_m: float = 3.8                      # Chiều cao tầng 1 (m)
+    86:     story_htyp_m: float = 3.4                    # Chiều cao tầng điển hình (m)
+    87:     width_x_m: float = 5.0                       # Tổng mặt tiền theo phương X (m)
+    88:     num_bays_x: int = 1                          # 1 nhịp ngang (phổ biến 4–7m) hoặc 2 nhịp (8–12m)
+    89:     bay_y_m: float = 4.5                         # Bước cột dọc nhà theo phương Y (m)
+    90:     num_bays_y: int = 3                          # Số bước gian dọc nhà (tổng sâu = bay_y_m * num_bays_y)
+    91:     balcony_front_m: float = 1.2                 # Độ vươn ban công mặt tiền từ tầng 2 (m)
+    92:     base_support: str = "Ngàm"                   # "Ngàm" (khuyến nghị cho nhà nhiều tầng) hoặc "Khớp"
+    93:     steel_grade: str = "Q345B / SM490 / A572 Gr.50"
+    94: 
+    95:     # 2. Tiết diện khung thép (thép hình H/I/hộp)
+    96:     col_profile: str = "H350x350x12x19"          # Cột chính khung thép (đạt 100% mặc định 4 tầng)
+    97:     main_beam_profile: str = "I300x150x6.5x9"    # Dầm chính khung ngang phương X
+    98:     tie_beam_profile: str = "I300x150x6.5x9"       # Dầm dọc liên kết khung phương Y
+    99:     sec_beam_profile: str = "I250x125x6x9"       # Dầm phụ chia nhịp sàn Deck (đạt võng ≤ L/250 mặc định)
+   100:     sec_beam_count_per_bay: int = 1              # Số dầm phụ trong mỗi bước gian Y (1 -> nhịp Deck = bay_y/2)
+   101: 
+   102:     # 3. Cấu tạo Sàn Deck liên hợp thép – bê tông
+   103:     deck_profile: str = "H50W1000 (Sóng cao 50mm, khổ 1000mm)"
+   104:     deck_thick_mm: float = 0.95                  # Chiều dày tôn Deck (0.75 / 0.95 / 1.15 mm)
+   105:     slab_total_h_mm: int = 120                   # Tổng chiều dày sàn Deck + BT (mm)
+   106:     concrete_grade: str = "B25"                  # Cấp bền bê tông đổ sàn Deck (B20 / B25 / B30)
+   107:     mesh_rebar: str = "Ø8a150"                   # Lưới thép chống nứt mặt trên sàn Deck
+   108:     is_composite: bool = True                    # Bật tính làm việc liên hợp bằng đinh chống cắt Stud
+   109:     stud_diam_mm: int = 22                       # Đường kính đinh chống cắt (16 / 19 mm)
+   110:     stud_height_mm: int = 100                    # Chiều cao đinh chống cắt (mm)
+   111:     stud_spacing_mm: int = 150                   # Khoảng cách đinh Stud trên dầm chính/phụ (mm)
+   112: 
+   113:     # 4. Tải trọng tầng (TCVN 2737:2023)
+   114:     finish_dead_kN_m2: float = 1.20              # Lớp hoàn thiện sàn + trần thạch cao + MEP (tiêu chuẩn)
+   115:     partition_eq_kN_m2: float = 1.00             # Tường ngăn nhẹ (gạch AAC/thạch cao) quy đổi đều trên sàn (tiêu chuẩn)
+   116:     ext_wall_kN_m: float = 4.50                  # Tải tường bao ngoài (gạch nhẹ/kính) phân bố trên dầm biên (tiêu chuẩn)
+   117:     live_floor_kN_m2: float = 2.00               # Hoạt tải sử dụng tầng ở/văn phòng (TCVN 2737 Bảng 4)
+   118:     live_roof_kN_m2: float = 0.75                # Hoạt tải sàn mái/sân thượng (TCVN 2737 Bảng 4)
+   119:     wind_gust_Gf: float = 0.85                   # Hệ số hiệu ứng giật gió Gf (TCVN 2737:2023 §10.2.7)
+   120:     analysis_force_source: str = "2D"            # Nguồn nội lực thiết kế Bước 4-6: "2D" | "3D"
+   121: 
+   122:     # Cấu hình liên thông Thiết kế Móng, Cổ móng & Đà kiềng (TCVN 9362 / TCVN 10304 / TCVN 5574)
+   123:     foundation_type: str = "Móng đơn"            # "Móng đơn" | "Móng cọc ép"
+   124:     soil_R0_kPa: float = 180.0                   # Cường độ quy ước nền đất R0 (kPa)
+   125:     foundation_Df_m: float = 1.60                # Chiều sâu chôn móng từ cốt ±0.000 (m)
+   126:     pedestal_above_gl_m: float = 0.15            # Chiều cao cổ móng nhô trên nền trệt (m)
+   127:     foundation_concrete_grade: str = "B25"       # Mác bê tông móng, cổ móng & đà kiềng
+   128:     foundation_rebar_grade: str = "CB400-V"      # Mác thép chủ phần ngầm
+   129:     pile_section_mm: int = 250                   # Tiết diện cọc vuông BTCT (mm)
+   130:     pile_capacity_kN: float = 350.0              # Sức chịu tải nén thiết kế 1 cọc P_tk (kN)
+   131:     pile_length_m: float = 12.0                  # Chiều dài 1 cọc (m)
+   132:     pile_uplift_capacity_kN: float = 120.0       # Sức chịu nhổ thiết kế 1 cọc (kN)
+   133:     pile_lateral_capacity_kN: float = 40.0       # Sức chịu tải ngang thiết kế 1 cọc (kN)
+   134:     tie_beam_b_mm: int = 250                     # Bề rộng đà kiềng (mm)
+   135:     tie_beam_h_mm: int = 450                     # Chiều cao đà kiềng (mm)
+   136:     include_foundation_in_boq: bool = True       # Cộng dồn khối lượng phần ngầm vào BOQ Bước 5
+   137: 
+   138:     # Động đất TCVN 9386:2012, Dao động bước chân sàn Deck & Lỗ mở Cầu thang / Thang máy (Đợt 70B)
+   139:     seismic_enabled: bool = True                 # Bật tính toán & kiểm tra Động đất TCVN 9386:2012
+   140:     seismic_ag_g: float = 0.08                   # Gia tốc nền thiết kế ag/g (TP.HCM ~0.07-0.08g, Hà Nội ~0.10-0.12g)
+   141:     seismic_ground_type: str = "D"               # Loại nền đất A / B / C / D / E (TCVN 9386 Bảng 3.1)
+   142:     seismic_q_factor: float = 4.0                # Hệ số ứng xử q khung thép chịu mô-men (DCM: q = 4.0)
+   143:     seismic_importance_gamma_I: float = 1.0      # Hệ số tầm quan trọng γ_I (Nhà dân dụng cấp II = 1.0)
+   144:     floor_usage_vib: str = "Nhà ở / Văn phòng (0.5%g)"  # Chế độ kiểm tra dao động bước chân (AISC DG11 / SCI P354)
+   145:     floor_damping_beta: float = 0.03             # Tỷ số cản nhớt hệ sàn Deck có vách ngăn (0.025 - 0.05)
+   146:     stair_opening_enabled: bool = False          # Khai báo lỗ mở cầu thang xuyên tầng
+   147:     stair_opening_lx_m: float = 2.40             # Chiều rộng lỗ mở cầu thang phương X (m)
+   148:     stair_opening_ly_m: float = 3.20             # Chiều dài lỗ mở cầu thang phương Y (m)
+   149:     elevator_enabled: bool = False               # Khai báo hố thang máy gia đình khung thép
+   150:     elevator_shaft_lx_m: float = 1.60            # Chiều rộng hố thang máy phương X (m)
+   151:     elevator_shaft_ly_m: float = 1.60            # Chiều sâu hố thang máy phương Y (m)
+   152:     elevator_capacity_kg: int = 450              # Tải trọng thang máy (350 / 450 / 630 kg)
+   153: 
+   154:     @property
+   155:     def total_length_y_m(self) -> float:
+   156:         return round(max(3.0, float(self.bay_y_m)) * max(1, int(self.num_bays_y)), 2)
+   157: 
+   158:     @property
+   159:     def total_height_m(self) -> float:
+   160:         n = max(2, min(7, int(self.num_stories)))
+   161:         return round(max(2.8, float(self.story_h1_m)) + (n - 1) * max(2.6, float(self.story_htyp_m)), 2)
+   162: 
+   163:     @property
+   164:     def footprint_area_m2(self) -> float:
+   165:         return round(max(3.0, float(self.width_x_m)) * self.total_length_y_m, 1)
+   166: 
+   167:     @property
+   168:     def total_floor_area_m2(self) -> float:
+   169:         n = max(2, min(7, int(self.num_stories)))
+   170:         bal = max(0.0, float(self.balcony_front_m)) * max(3.0, float(self.width_x_m)) * max(0, n - 1)
+   171:         return round(self.footprint_area_m2 * n + bal, 1)
+   172: 
+   173:     def to_dict(self) -> Dict[str, Any]:
+   174:         return asdict(self)
+
+=== 1B. app.py & ui/components/sidebar.py (Navigation / Mode Switcher) ===
+
+-- app.py (155 lines) --
+     1: """Điểm khởi chạy chính của ứng dụng Web Thiết kế Kết cấu & BOQ Nhà phố (< 7 tầng) — Nạp lười theo trang."""
+     2: 
+     3: import importlib
+     4: from types import ModuleType
+     5: from typing import Dict
+     6: 
+     7: import streamlit as st
+     8: 
+     9: from models.geometry_model import BuildingGeometry
+    10: from models.project_model import ProjectInfo
+    11: from models.result_model import ProjectResults
+    12: from ui.components.sidebar import (
+    13:     STEPS,
+    14:     inject_click_to_activate_charts,
+    15:     render_scroll_to_top_if_needed,
+    16:     render_scroll_top_anchor,
+    17:     render_sidebar,
+    18:     render_step_nav_bottom,
+    19:     render_step_nav_top,
+    20: )
+    21: from ui.ui_helpers import render_author_footer, render_brand_and_theme_sidebar
+    22: 
+    23: # Ánh xạ từng Bước sang đường dẫn module để chỉ import đúng trang đang mở (giảm mạnh độ trễ khởi động & chuyển trang)
+    24: STEP_MODULE_MAP: Dict[str, str] = {
+    25:     STEPS[0]: "ui.pages.p1_project_setup",
+    26:     STEPS[1]: "ui.pages.p2_loads",
+    27:     STEPS[2]: "ui.pages.p3_analysis",
+    28:     STEPS[3]: "ui.pages.p4_rebar_design",
+    29:     STEPS[4]: "ui.pages.p5_boq",
+    30:     STEPS[5]: "ui.pages.p6_export",
+    31: }
+    32: 
+    33: _DERIVED_CACHE_KEYS = (
+    34:     "_prelim_cache_key",
+    35:     "_prelim_cache_report",
+    36:     "_lt_cache_key",
+    37:     "_lt_cache_report",
+    38:     "_p3_audit_cache",
+    39:     "_p3_solved_sig",
+    40:     "_p3_solved_opts",
+    41:     "_p3_pv_bundle",
+    42:     "_p3_pv_bundle_key",
+    43:     "_p3_eq_cache_id",
+    44:     "building_analysis",
+    45:     "frame_bundle",
+    46:     "prelim_applied_snapshot",
+    47:     "prelim_draft_selections",
+    48:     "prelim_custom_applied",
+    49:     "all_column_base_loads",
+    50:     "boq_report",
+    51:     "boq_sync_sig",
+    52:     "boq_bbs_sync_info",
+    53:     "p2_bl_rev",
+    54:     "p2_wall_rev",
+    55:     "p4_slab_sync_sig",
+    56:     "p4_beam_sync_sig",
+    57:     "p4_col_sync_sig",
+    58:     "p4_fnd_sync_sig",
+    59:     "_p6_export_cache_sig",
+    60:     "_p6_export_cache_bundle",
+    61:     "ng_workflow_state",
+    62:     "_p1_project_info_confirmed_sig",
+    63: )
+    64: 
+    65: 
+    66: def load_step_module(step_label: str) -> ModuleType:
+    67:     """Nạp lười (lazy-import) đúng module của trang đang chọn."""
+    68:     mod_name = STEP_MODULE_MAP.get(step_label, STEP_MODULE_MAP[STEPS[0]])
+    69:     return importlib.import_module(mod_name)
+    70: 
+    71: 
+    72: def clear_derived_caches(state: Dict) -> None:
+    73:     """Dọn sạch toàn bộ bộ đệm tính toán cũ (Bước 1 -> Bước 6) khi nạp/tạo mới dự án."""
+    74:     for key in _DERIVED_CACHE_KEYS:
+    75:         state.pop(key, None)
+    76: 
+    77: 
+    78: def init_session_state() -> None:
+    79:     if "project_info" not in st.session_state:
+    80:         st.session_state.project_info = ProjectInfo()
+    81:     if "geometry" not in st.session_state:
+    82:         st.session_state.geometry = BuildingGeometry()
+    83:     if "results" not in st.session_state:
+    84:         st.session_state.results = ProjectResults()
+    85:     if "project_version" not in st.session_state:
+    86:         st.session_state.project_version = 0
+    87:     if "workspace_branch" not in st.session_state:
+    88:         st.session_state.workspace_branch = "home"
+    89: 
+    90:     cur_ver = st.session_state.project_version
+    91:     if st.session_state.get("_app_synced_project_ver") != cur_ver:
+    92:         if "_app_synced_project_ver" in st.session_state:
+    93:             clear_derived_caches(st.session_state)
+    94:         st.session_state._app_synced_project_ver = cur_ver
+    97: def main() -> None:
+   104:     init_session_state()
+   105:     st.session_state["_render_run_id"] = int(st.session_state.get("_render_run_id", 0)) + 1
+   131:     # Nếu thao tác trong Sidebar (nạp JSON / tạo mới) vừa tăng project_version -> làm sạch cache ngay trong lượt này
+   132:     cur_ver = st.session_state.get("project_version", 0)
+   133:     if st.session_state.get("_app_synced_project_ver") != cur_ver:
+   134:         clear_derived_caches(st.session_state)
+   135:         st.session_state._app_synced_project_ver = cur_ver
+   138:     _branch = str(st.session_state.get("workspace_branch", "home"))
+
+-- ui/components/sidebar.py (818 lines) --
+     1: """Thanh điều hướng quy trình 6 bước có dẫn hướng, trạng thái đồng bộ thời gian thực và chạy thử 1 chạm."""
+     2: 
+     3: import logging
+     4: from pathlib import Path
+     5: from typing import Dict
+     6: 
+     7: import streamlit as st
+     8: 
+     9: from models.geometry_model import BuildingGeometry
+    10: from models.project_model import (
+    11:     ProjectInfo,
+    12:     resolve_effective_building_grade,
+    13: )
+    14: from models.result_model import ProjectResults
+    15: from core.workflow_state import (
+    16:     get_workflow_state,
+    17:     is_node_confirmed,
+    18:     is_step1_all_applied,
+    19:     sync_step2_to_6_gates_from_statuses,
+    20:     unlock_all_nodes_for_loaded_project,
+    21: )
+    22: from ui.workflow_ui import inject_workflow_css
+    23: from utils.project_io import (
+    24:     get_suggested_project_filename,
+    25:     is_cloud_runtime,
+    26:     list_saved_projects,
+    27:     load_project,
+    28:     load_project_file_with_meta,
+    29:     load_project_with_meta,
+    30:     save_project_to_path,
+    31:     serialize_project_bytes,
+    32: )
+    33: from utils.native_file_dialog import (
+    34:     build_web_save_as_button_html,
+    35:     pick_open_file_path,
+    36:     pick_save_file_path,
+    37: )
+    38: 
+    39: logger = logging.getLogger(__name__)
+    40: 
+    41: from ui.components.viewport_scroll import (  # noqa: F401
+    42:     inject_click_to_activate_charts,
+    43:     render_scroll_to_top_if_needed,
+    44:     render_scroll_top_anchor,
+    45:     request_scroll_to_top,
+    46: )
+    47: from core.project_profile import (
+    48:     STEEL_MULTI_WORKFLOW_MODULES,
+    49:     STEEL_WORKFLOW_MODULES,
+    50:     WORKSPACE_BRANCH_DESIGN,
+    51:     WORKSPACE_BRANCH_HOME,
+    52:     WORKSPACE_BRANCH_STEEL,
+    53:     WORKSPACE_BRANCH_TOWNHOUSE,
+    54:     get_effective_display_area_m2,
+    55:     hydrate_shared_profile_from_legacy,
+    56: )
+    57: from ui.components.workflow_status import (  # noqa: F401
+    58:     STEPS,
+    59:     _compute_sigs_light,
+    60:     _compute_stair_sig_light,
+    61:     get_workflow_step_statuses,
+    62: )
+    63: 
+    64: STEP_SHORT_LABELS = [
+    65:     "1. Thông Số",
+    66:     "2. Tải trọng",
+    67:     "3. Nội lực",
+    68:     "4. Cốt thép",
+    69:     "5. BOQ",
+    70:     "6. Xuất HS",
+    71: ]
+    72: 
+    73: STEP_GUIDES: Dict[str, Dict[str, str]] = {
+    74:     STEPS[0]: {
+    75:         "goal": "Khai báo tên công trình, lưới trục X–Y, số tầng (VD: chọn 5 tầng = Tầng 1, Tầng 2, Tầng 3, Tầng 4, Tầng 5 + Tầng Mái), mặt bằng dầm–sàn (gồm Tầng Mái), cầu thang, vật liệu và địa chất.",
+    76:         "subflow": "Thông số chung & Lưới trục → Phân tầng (Tầng 1..N + Tầng Mái) → Dầm–Sàn (tới Tầng Mái) & Cột → Mô hình 3D soi cấu kiện → Áp dụng đồng bộ",
+    77:         "next_hint": "Tiếp tục đến tab Thông số đầu vào để thiết kế mô hình kết cấu công trình.",
+    78:     },
+    79:     STEPS[1]: {
+    80:         "goal": "Khai báo cấu tạo hoàn thiện sàn, tường xây trên dầm/sàn, tải đặc biệt, kiểm tra dòng truyền tải 4 cấp và tải gió.",
+    81:         "subflow": "Tĩnh/Hoạt tải & Tải đặc biệt → Tải trọng Tường → Sơ đồ Truyền tải 4 cấp → Tải trọng Gió từng tầng",
+    82:         "next_hint": "Xác nhận sai số bảo toàn truyền tải |Δ| ≈ 0 và vùng gió đúng tiêu chuẩn rồi chuyển sang Bước 3.",
+    83:     },
+    84:     STEPS[2]: {
+    85:         "goal": "Xem trước sơ đồ khung – tải trọng – bảng tổ hợp và bấm chạy giải FEM toàn bộ khung X, khung Y, dầm phụ.",
+    86:         "subflow": "Kiểm tra 3 sơ đồ xem trước → Bấm [🚀 Chạy giải Toàn bộ Công trình] → Soát biểu đồ & Kiểm chứng 6 lớp",
+    87:         "next_hint": "Khi kiểm chứng FEM 6 lớp báo ĐẠT, chuyển sang Bước 4 để tính và chọn cốt thép toàn nhà.",
+    88:     },
+    89:     STEPS[3]: {
+    90:         "goal": "Tính đồng bộ cốt thép Sàn, Dầm, Cột (2 phương), Móng (2 phương) và Cầu thang; đối chiếu hoặc tự chọn thép nếu cần.",
+   110:         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
+   111:         if st.session_state.get("nav_step") not in STEPS:
+   112:             st.session_state["nav_step"] = STEPS[0]
+   114:         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+   116:         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
+   122:     ver = int(st.session_state.get("project_version", 0))
+   123:     st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+   124:     st.session_state[f"steel_submode_{ver}"] = "zamil"
+   125:     st.session_state[f"steel_active_mod_{ver}"] = mod_label
+   131:     ver = int(st.session_state.get("project_version", 0))
+   132:     st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+   133:     st.session_state[f"steel_submode_{ver}"] = "townhouse_steel"
+   134:     st.session_state[f"steel_multi_mod_{ver}"] = mod_label
+   140:     ver = int(st.session_state.get("project_version", 0))
+   141:     st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+   142:     st.session_state[f"steel_submode_{ver}"] = submode
+   149:         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
+   150:         st.session_state["nav_step"] = target_step
+   158: def render_project_context_bar() -> None:
+   160:     branch = str(st.session_state.get("workspace_branch", WORKSPACE_BRANCH_HOME))
+   164:     info: ProjectInfo = st.session_state.project_info
+   217:     st.session_state["nav_step"] = STEPS[0]
+   219:         st.session_state["_p1_force_open_input_tab"] = True
+   220:         st.session_state.pop("_p1_force_open_project_tab", None)
+   222:         st.session_state["_p1_force_open_project_tab"] = True
+   223:         st.session_state.pop("_p1_force_open_input_tab", None)
+   235: def render_step_nav_top(selected_step: str) -> None:
+   237:     branch = str(st.session_state.get("workspace_branch", WORKSPACE_BRANCH_HOME))
+   243:         flash_msg = st.session_state.pop("_workflow_flash_msg", None)
+   248:     visited = set(st.session_state.get("_visited_steps") or ())
+   250:     st.session_state["_visited_steps"] = visited
+   252:     statuses = get_workflow_step_statuses(st.session_state)
+   300:     if st.session_state.get("_auto_test_mode"):
+   301:         _at_sum = st.session_state.get("_auto_test_summary") or {}
+   319:                 reset_auto_test_to_initial(st.session_state, STEPS[0])
+   322:     flash_msg = st.session_state.pop("_workflow_flash_msg", None)
+   334: def render_step_nav_bottom(selected_step: str) -> None:
+   339: def render_sidebar() -> str:
+   340:     info: ProjectInfo = st.session_state.project_info
+   342:     if st.session_state.get("workspace_branch") not in (
+   347:         st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
+   348:     branch = str(st.session_state["workspace_branch"])
+   350:     if st.session_state.get("nav_step") not in STEPS:
+   351:         st.session_state["nav_step"] = STEPS[0]
+   353:     statuses = get_workflow_step_statuses(st.session_state)
+   357:     if branch == WORKSPACE_BRANCH_TOWNHOUSE and not unlocked_map.get(str(st.session_state["nav_step"]), False):
+   358:         st.session_state["nav_step"] = STEPS[0]
+   394:         selected_step = str(st.session_state["nav_step"])
+   419:             ver_sb = int(st.session_state.get("project_version", 0))
+   420:             cur_sub = str(st.session_state.get(f"steel_submode_{ver_sb}", "select"))
+   453:                 cur_multi_mod = str(st.session_state.get(f"steel_multi_mod_{ver_sb}", STEEL_MULTI_WORKFLOW_MODULES[0]))
+   468:                 cur_steel_mod = str(st.session_state.get(f"steel_active_mod_{ver_sb}", STEEL_WORKFLOW_MODULES[0]))
+   488:         _res_obj = st.session_state.results
+   490:             st.session_state.get("_cur_model_sig"),
+   491:             st.session_state.get("project_version", 0),
+   498:             st.session_state.get("p4_slab_sync_sig"),
+   499:             st.session_state.get("p4_beam_sync_sig"),
+   500:             st.session_state.get("p4_col_sync_sig"),
+   501:             st.session_state.get("p4_fnd_sync_sig"),
+   502:             st.session_state.get("boq_sync_sig"),
+   506:             st.session_state.get("_sb_proj_bytes_key") == _sb_ser_key
+   507:             and st.session_state.get("_sb_proj_bytes_val") is not None
+   509:             proj_bytes = st.session_state["_sb_proj_bytes_val"]
+   512:                 st.session_state.project_info,
+   513:                 st.session_state.geometry,
+   514:                 st.session_state.results,
+   516:             st.session_state["_sb_proj_bytes_key"] = _sb_ser_key
+   517:             st.session_state["_sb_proj_bytes_val"] = proj_bytes
+   518:         p_ver_io = int(st.session_state.get("project_version", 0))
+   519:         default_save_stem = get_suggested_project_filename(st.session_state.project_info).removesuffix(".boq")
+   526:         dl_fname = get_suggested_project_filename(st.session_state.project_info, custom_name=custom_save_name)
+   528:         up_rev = int(st.session_state.get("_sb_up_rev", 0))
+   537:             from utils.perf_cache import evict_heavy_export_caches
+   539:             evict_heavy_export_caches(st.session_state, clear_all_project_caches=True)
+   541:             st.session_state.project_info = loaded_info
+   542:             st.session_state.geometry = geom
+   543:             st.session_state.results = res
+   544:             st.session_state.project_version = int(st.session_state.get("project_version", 0)) + 1
+   545:             st.session_state.pop("_visited_steps", None)
+   549:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_HOME
+   550:                 st.session_state["nav_step"] = STEPS[0]
+   552:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
+   553:             st.session_state.pop("_workflow_flash_msg", None)
+   555:                 st.session_state["_sb_current_file_path"] = str(file_path)
+   556:                 st.session_state["_sb_last_dir"] = str(Path(file_path).parent)
+   558:                 st.session_state.pop("_sb_current_file_path", None)
+   559:             st.session_state["_sb_io_flash"] = f"Đã mở dự án: {label}"
+   562:         _sb_flash = st.session_state.pop("_sb_io_flash", None)
+   599:                         st.session_state["_sb_up_rev"] = up_rev + 1
+   601:                             st.session_state["_sb_migration_notice"] = _pmeta
+   621:             cur_file_str = str(st.session_state.get("_sb_current_file_path") or "").strip()
+   622:             last_dir_str = str(st.session_state.get("_sb_last_dir") or "").strip()
+   636:                             st.session_state.project_info,
+   637:                             st.session_state.geometry,
+   638:                             st.session_state.results,
+   646:                                 st.session_state.project_info,
+   647:                                 st.session_state.geometry,
+   648:                                 st.session_state.results,
+   651:                             st.session_state["_sb_current_file_path"] = str(saved_path)
+   652:                             st.session_state["_sb_last_dir"] = str(saved_path.parent)
+   667:                             st.session_state.project_info,
+   668:                             st.session_state.geometry,
+   669:                             st.session_state.results,
+   672:                         st.session_state["_sb_current_file_path"] = str(saved_path)
+   673:                         st.session_state["_sb_last_dir"] = str(saved_path.parent)
+   691:                                 st.session_state["_sb_migration_notice"] = _pmeta
+   710:                             st.session_state["_sb_migration_notice"] = _pmeta
+   735:                         st.session_state["_sb_up_rev"] = up_rev + 1
+   737:                             st.session_state["_sb_migration_notice"] = _pmeta
+   743:         _mig_notice = st.session_state.pop("_sb_migration_notice", None)
+   763:         if not st.session_state.get("_auto_test_mode"):
+   780:                     _sum = run_auto_test_6_steps(st.session_state, scenario_key=_sel_at)
+   781:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
+   782:                 st.session_state["nav_step"] = STEPS[5]
+   783:                 st.session_state["_visited_steps"] = list(STEPS)
+   784:                 st.session_state["_workflow_flash_msg"] = (
+   793:             _at_s = st.session_state.get("_auto_test_summary") or {}
+   806:                 reset_auto_test_to_initial(st.session_state, STEPS[0])
+   807:                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_DESIGN
+
+=== 2. LOCATE & DUMP test_e2e_full_6_steps_workflow_and_revisit ===
+-- tests\test_e2e_streamlit_6steps.py (203 lines) --
+     1: """Ki?m th? E2E giao di?n Streamlit tr?n quy tr?nh 6 b??c b?ng AppTest."""
+     2: 
+     3: from __future__ import annotations
+     4: 
+     5: from pathlib import Path
+     6: 
+     7: import pytest
+     8: from streamlit.testing.v1 import AppTest
+     9: 
+    10: APP_FILE = Path(__file__).resolve().parents[1] / "app.py"
+    11: 
+    12: from core.workflow_state import ORDERED_NODES, is_node_confirmed
+    13: 
+    14: 
+    15: def _ss_get(at: AppTest, key: str, default=None):
+    16:     return at.session_state[key] if key in at.session_state else default
+    17: 
+    18: 
+    19: def _assert_no_exceptions(at: AppTest, stage: str) -> None:
+    20:     if len(at.exception) > 0:
+    21:         msgs = [f"{exc.type}: {exc.message}\n{exc.stack_trace}" for exc in at.exception]
+    22:         pytest.fail(f"Streamlit exception t?i [{stage}]:\n" + "\n---\n".join(msgs))
+    23: 
+    24: 
+    25: def _find_button(at: AppTest, key: str):
+    26:     for btn in at.button:
+    27:         if btn.key == key:
+    28:             return btn
+    29:     avail = [b.key for b in at.button if b.key]
+    30:     pytest.fail(f"Kh?ng t?m th?y button key='{key}'. C?c button hi?n c?: {avail}")
+    31: 
+    32: 
+    33: def _click_and_run(at: AppTest, key: str, stage: str, timeout: float = 120.0) -> None:
+    34:     btn = _find_button(at, key)
+    35:     assert not btn.disabled, f"Button '{key}' ?ang b? kh?a (disabled) t?i [{stage}]"
+    36:     btn.click().run(timeout=timeout)
+    37:     _assert_no_exceptions(at, stage)
+    38: 
+    39: 
+    40: def test_e2e_initial_gate_locks_and_widget_boot() -> None:
+    41:     """Kh?i ??ng app.py s?ch, kh?ng exception, kh?a ??ng c?c b??c ch?a m?."""
+    42:     at = AppTest.from_file(str(APP_FILE), default_timeout=90.0)
+    43:     at.run(timeout=90.0)
+    44:     _assert_no_exceptions(at, "boot_home")
+    45: 
+    46:     _click_and_run(at, "home_enter_design_btn_0", "enter_design_branch")
+    47: 
+    48:     # Tab 'Th?ng s? ??u v?o' ph?i b? kh?a tr??c khi x?c nh?n Th?ng tin d? ?n
+    49:     inp_btn = _find_button(at, "p1_top_btn_inp_0")
+    50:     assert inp_btn.disabled is True
+    51: 
+    52:     # Thanh top-nav: B??c 1 m?, B??c 2..6 b? kh?a
+    53:     assert _find_button(at, "top_nav_step_0").disabled is False
+    54:     for idx in range(1, 6):
+    55:         assert _find_button(at, f"top_nav_step_{idx}").disabled is True
+    56: 
+    57: 
+    58: def test_e2e_full_6_steps_workflow_and_revisit() -> None:
+    59:     """Ch?y xuy?n su?t B??c 1 -> B??c 6 b?ng thao t?c click th?t tr?n AppTest."""
+    60:     at = AppTest.from_file(str(APP_FILE), default_timeout=120.0)
+    61:     at.run(timeout=120.0)
+    62:     _assert_no_exceptions(at, "init")
+    63: 
+    64:     ver = int(_ss_get(at, "project_version", 0))
+    65:     _click_and_run(at, f"home_enter_design_btn_{ver}", "enter_design_branch")
+    66: 
+    67:     # --- B??C 1: Th?ng tin d? ?n ---
+    68:     _click_and_run(at, f"p1_btn_confirm_project_info_{ver}", "step1_confirm_project_info")
+    69:     assert _find_button(at, f"p1_top_btn_inp_{ver}").disabled is False
+    70:     _click_and_run(at, f"p1_btn_next_input_inline_{ver}", "step1_enter_inputs")
+    71: 
+    72:     def _click_by_label_substr(substr: str, stage: str) -> None:
+    73:         for b in at.button:
+    74:             if substr in str(getattr(b, "label", "") or ""):
+    75:                 assert not b.disabled, f"Button label~='{substr}' đang bị khóa tại [{stage}]"
+    76:                 b.click().run(timeout=120.0)
+    77:                 _assert_no_exceptions(at, stage)
+    78:                 return
+    79:         avail = [(b.key, getattr(b, "label", "")) for b in at.button]
+    80:         pytest.fail(f"Không tìm thấy button chứa nhãn '{substr}' tại [{stage}]. Hiện có: {avail}")
+    81: 
+    82:     # --- BƯỚC 1: 5 subtab đầu (vẽ thật Cột -> Dầm -> Sàn -> Cầu thang -> Đề xuất Phần ngầm) ---
+    83:     for sid in ("col", "beam", "slab", "stair", "substructure"):
+    84:         nid = f"step1_{sid}"
+    85:         if sid == "col":
+    86:             _click_and_run(at, f"btn_confirm_draw_col_all_{ver}_0", "draw_all_cols")
+    87:         elif sid == "beam":
+    88:             _click_and_run(at, f"btn_confirm_draw_beam_all_{ver}_0", "draw_all_beams")
+    89:         elif sid == "slab":
+    90:             # Mặc định Tab Sàn đang mở Sàn Tầng 1 (-1) -> chọn Tầng 2 (0) để bấm vẽ toàn bộ sàn
+    91:             for sb in at.selectbox:
+    92:                 if sb.key == f"p1_story_sel_slab_{ver}":
+    93:                     sb.select(0).run(timeout=120.0)
+    94:                     _assert_no_exceptions(at, "switch_slab_story0")
+    95:                     break
+    96:             _click_by_label_substr("Áp", "draw_all_slabs")
+    97:         elif sid == "substructure":
+    98:             _click_by_label_substr("Đề xuất sơ bộ", "suggest_substructure")
+    99:         _click_and_run(at, f"confirm_btn_{nid}", f"confirm_{nid}")
+   100:         _click_and_run(at, f"nav_next_{nid}", f"next_{nid}")
+   101: 
+   102:     # --- B??C 1: S? b? to?n nh? (step1_overview_3d) -> B??c 2 ---
+   103:     _click_and_run(at, f"nhapho_prelim_apply_v2_{ver}", "step1_apply_overview_3d")
+   104:     _click_and_run(at, f"ov_next_step2_{ver}", "step1_to_step2")
+   105: 
+   106:     # --- B??C 2: 3 tab t?i tr?ng con + tab Truy?n t?i (step2) -> B??c 3 ---
+   107:     for sid in ("slab", "wall", "wind", "seismic", "basement"):
+   108:         _click_and_run(at, f"p2_conf_btn_{sid}_{ver}", f"step2_confirm_{sid}")
+   109:         _click_and_run(at, f"p2_nav_next_{sid}_{ver}", f"step2_next_{sid}")
+   110: 
+   111:     _click_and_run(at, f"confirm_btn_step2_{ver}", "step2_confirm_transfer")
+   112:     assert _ss_get(at, "_lt_cache_report") is not None
+   113:     _click_and_run(at, f"nav_next_step2_{ver}", "step2_to_step3")
+   114: 
+   115:     # --- B??C 3: Gi?i FEM & X?c nh?n -> B??c 4 ---
+   116:     btn_keys_p3 = {b.key for b in at.button if b.key}
+   117:     if "confirm_solve_btn_step3" in btn_keys_p3:
+   118:         _click_and_run(at, "confirm_solve_btn_step3", "step3_solve_and_confirm")
+   119:     else:
+   120:         _click_and_run(at, "confirm_btn_step3", "step3_confirm")
+   121: 
+   122:     assert _ss_get(at, "building_analysis") is not None
+   123:     assert _ss_get(at, "frame_bundle") is not None
+   124:     _click_and_run(at, "nav_next_step3", "step3_to_step4")
+   125: 
+   126:     # --- B??C 4: Thi?t k? C?t th?p & X?c nh?n -> B??c 5 ---
+   127:     btn_keys_p4 = {b.key for b in at.button if b.key}
+   128:     if "confirm_run_btn_step4" in btn_keys_p4:
+   129:         _click_and_run(at, "confirm_run_btn_step4", "step4_run_and_confirm")
+   130:     else:
+   131:         _click_and_run(at, "confirm_btn_step4", "step4_confirm")
+   132: 
+   133:     results = _ss_get(at, "results")
+   134:     assert results is not None
+   135:     assert len(results.slab_results) > 0
+   136:     assert len(results.beam_results) > 0
+   137:     assert len(results.column_results) > 0
+   138:     assert len(results.foundation_results) > 0
+   139:     _click_and_run(at, "nav_next_step4", "step4_to_step5")
+   140: 
+   141:     # --- B??C 5: B?c t?ch BOQ & X?c nh?n -> B??c 6 ---
+   142:     btn_keys_p5 = {b.key for b in at.button if b.key}
+   143:     if "confirm_run_btn_step5" in btn_keys_p5:
+   144:         _click_and_run(at, "confirm_run_btn_step5", "step5_run_and_confirm")
+   145:     else:
+   146:         _click_and_run(at, "confirm_btn_step5", "step5_confirm")
+   147: 
+   148:     boq_report = _ss_get(at, "boq_report")
+   149:     assert boq_report is not None
+   150:     results_p5 = _ss_get(at, "results")
+   151:     assert results_p5.boq_summary.total_concrete_m3 > 0
+   152:     assert results_p5.boq_summary.total_rebar_kg > 0
+   153:     _click_and_run(at, "nav_next_step5", "step5_to_step6")
+   154: 
+   155:     # --- B??C 6: Xu?t H? s? & Ch?t ho?n t?t ---
+   156:     _click_and_run(at, "confirm_btn_step6", "step6_confirm_final")
+   157: 
+   158:     # X?c nh?n to?n b? 12 node trong ORDERED_NODES ??u confirmed
+   159:     wf_store = {"ng_workflow_state": _ss_get(at, "ng_workflow_state")}
+   160:     unconfirmed = [nid for nid in ORDERED_NODES if not is_node_confirmed(nid, store=wf_store)]
+   161:     assert unconfirmed == [], f"V?n c?n node ch?a confirmed sau E2E 6 b??c: {unconfirmed}"
+   162: 
+   163:     # --- KI?M TRA QUAY L?I B??C C? (REVISIT) KH?NG B? KH?A OAN ---
+   164:     _click_and_run(at, "top_nav_step_0", "revisit_step1")
+   165:     for idx in range(6):
+   166:         assert _find_button(at, f"top_nav_step_{idx}").disabled is False, (
+   167:             f"B??c {idx + 1} b? kh?a oan khi quay l?i B??c 1 m? ch?a s?a th?ng s?"
+   168:         )
+   169: 
+   170:     _click_and_run(at, "top_nav_step_2", "revisit_step3")
+   171:     assert _ss_get(at, "building_analysis") is not None
+   172: 
+   173:     _click_and_run(at, "top_nav_step_5", "revisit_step6")
+   174:     wf_store_after = {"ng_workflow_state": _ss_get(at, "ng_workflow_state")}
+   175:     assert is_node_confirmed("step6", store=wf_store_after) is True
+   176: 
+   177: 
+   178: def test_e2e_dirty_detection_on_project_info_edit() -> None:
+   179:     """S?a th?ng s? ? B??c 1 sau khi ?? x?c nh?n ph?i ??nh d?u dirty v? kh?a B??c 2."""
+   180:     at = AppTest.from_file(str(APP_FILE), default_timeout=90.0)
+   181:     at.run(timeout=90.0)
+   182:     _assert_no_exceptions(at, "dirty_boot")
+   183: 
+   184:     ver = int(_ss_get(at, "project_version", 0))
+   185:     _click_and_run(at, f"home_enter_design_btn_{ver}", "dirty_enter_design_branch")
+   186:     _click_and_run(at, f"p1_btn_confirm_project_info_{ver}", "dirty_confirm_p1")
+   187:     assert _find_button(at, f"p1_top_btn_inp_{ver}").disabled is False
+   188: 
+   189:     # Thay ??i nh?p X ?? t?o thay ??i h?nh h?c th?t
+   190:     x_input = None
+   191:     for ti in at.text_input:
+   192:         if ti.key == f"grid_x_{ver}":
+   193:             x_input = ti
+   194:             break
+   195:     assert x_input is not None, f"Kh?ng t?m th?y text_input key='grid_x_{ver}'"
+   196: 
+   197:     x_input.set_value("5.0").run(timeout=90.0)
+   198:     _assert_no_exceptions(at, "dirty_edit_grid_x")
+   199: 
+   200:     # Sau khi ??i nh?p X m? ch?a x?c nh?n l?i -> tab Th?ng s? ??u v?o ph?i kh?a l?i
+   201:     assert _find_button(at, f"p1_top_btn_inp_{ver}").disabled is True
+   202:     wf_store = {"ng_workflow_state": _ss_get(at, "ng_workflow_state")}
+   203:     assert is_node_confirmed("step1_project_info", store=wf_store) is False
+
+=== 3A. ALL REFERENCES TO PUBLIC_WEB_MODE / WEB_MODE / MAX_STORIES / gc.collect ===
+  core\boq\unit_price_store.py:403: """Lưu bảng đơn giá vật liệu mặc định ra file JSON bền vững (tự động chỉ lưu phiên nếu PUBLIC_WEB_MODE=1)."""
+  core\boq\unit_price_store.py:405: if store_path is None and str(os.environ.get("PUBLIC_WEB_MODE", "")).strip().lower() in ("1", "true", "yes"):
+  tests\test_dot8_seismic_modal_and_fixes.py:127: """Kiểm tra hàm đánh giá DCM (Cột khỏe–Dầm yếu, nu_d) và chế độ PUBLIC_WEB_MODE không ghi ổ đĩa chung."""
+  tests\test_dot8_seismic_modal_and_fixes.py:140: monkeypatch.setenv("PUBLIC_WEB_MODE", "1")
+  tests\test_p03_p04_cache_and_migration.py:91: perf_cache.clear_all_perf_caches()
+  tests\test_p03_p04_cache_and_migration.py:117: perf_cache.clear_all_perf_caches()
+  ui\steel_cache.py:17: @st.cache_data(show_spinner=False, max_entries=16)
+  ui\steel_cache.py:22: @st.cache_data(show_spinner=False, max_entries=16)
+  utils\perf_cache.py:51: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  utils\perf_cache.py:63: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  utils\perf_cache.py:78: @st.cache_data(show_spinner=False, max_entries=32, ttl=900)
+  utils\perf_cache.py:102: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  utils\perf_cache.py:183: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+  utils\perf_cache.py:214: @st.cache_data(show_spinner=False, max_entries=24, ttl=900)
+  utils\perf_cache.py:275: @st.cache_data(show_spinner=False, max_entries=32, ttl=900)
+  utils\perf_cache.py:344: @st.cache_data(show_spinner=False, max_entries=48, ttl=900)
+  utils\perf_cache.py:364: def clear_all_perf_caches() -> None:
+  utils\perf_cache.py:412: gc.collect()
+  utils\perf_cache.py:422: gc.collect()
+
+=== 3B. utils/perf_cache.py ===
+     1: """Lớp đệm hiệu năng tập trung dùng `@st.cache_data` khóa theo chữ ký MD5 dữ liệu (P0.3)."""
+     2: 
+     3: from __future__ import annotations
+     4: 
+     5: import hashlib
+     6: import json
+     7: import logging
+     8: from typing import Any, Callable, Dict, List, Optional
+     9: 
+    10: import streamlit as st
+    11: 
+    12: logger = logging.getLogger(__name__)
+    13: 
+    14: 
+    15: def compute_md5_sig(payload: Any) -> str:
+    16:     """Tính chữ ký MD5 ổn định cho mọi cấu trúc dữ liệu (dict/list/tuple/scalar)."""
+    17:     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    18:     return hashlib.md5(raw).hexdigest()
+    19: 
+    20: 
+    21: def compute_info_sig(info: Any) -> str:
+    22:     data = info.to_dict() if hasattr(info, "to_dict") else info
+    23:     return compute_md5_sig(data)
+    24: 
+    25: 
+    26: def compute_results_sig(results: Any) -> str:
+    27:     if results is None:
+    28:         return "none"
+    29:     data = results.to_dict() if hasattr(results, "to_dict") else results
+    30:     return compute_md5_sig(data)
+    31: 
+    32: 
+    33: def compute_layers_sig(layers: Any) -> str:
+    34:     if not layers:
+    35:         return "default"
+    36:     sig_items = [
+    37:         (
+    38:             getattr(l, "name", ""),
+    39:             round(float(getattr(l, "thickness_mm", 0.0) or 0.0), 4),
+    40:             round(float(getattr(l, "unit_weight_kN_m3", 0.0) or 0.0), 4),
+    41:             round(float(getattr(l, "gamma_f", 1.0) or 1.0), 4),
+    42:         )
+    43:         for l in layers
+    44:     ]
+    45:     return compute_md5_sig(sig_items)
+    46: 
+    47: 
+    48: # ------------------------------------------------------------------------------
+    49: # 1. TRUYỀN TẢI 4 CẤP & TẢI CHÂN CỘT
+    50: # ------------------------------------------------------------------------------
+    51: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+    52: def _cached_load_transfer_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
+    53:     from core.analysis.load_transfer import build_full_load_transfer_report
+    54: 
+    55:     return build_full_load_transfer_report(_info, finishing_layers=_finishing_layers)
+    56: 
+    57: 
+    58: def cached_load_transfer_report(info: Any, finishing_layers: Any = None) -> Any:
+    59:     sig = compute_md5_sig({"info": compute_info_sig(info), "layers": compute_layers_sig(finishing_layers)})
+    60:     return _cached_load_transfer_impl(sig, info, finishing_layers)
+    61: 
+    62: 
+    63: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+    64: def _cached_column_base_loads_impl(cache_sig: str, _info: Any, _finishing_layers: Any) -> Any:
+    65:     from core.analysis.load_transfer import compute_all_column_base_loads
+    66: 
+    67:     return compute_all_column_base_loads(info=_info, finishing_layers=_finishing_layers)
+    68: 
+    69: 
+    70: def cached_column_base_loads(info: Any, finishing_layers: Any = None) -> Any:
+    71:     sig = compute_md5_sig({"info": compute_info_sig(info), "layers": compute_layers_sig(finishing_layers)})
+    72:     return _cached_column_base_loads_impl(sig, info, finishing_layers)
+    73: 
+    74: 
+    75: # ------------------------------------------------------------------------------
+    76: # 2. MẶT BẰNG TÁCH LỚP 2D (BƯỚC 1)
+    77: # ------------------------------------------------------------------------------
+    78: @st.cache_data(show_spinner=False, max_entries=32, ttl=900)
+    79: def _cached_layered_plan_impl(cache_sig: str, _builder: Callable[[], Any]) -> Any:
+    80:     return _builder()
+    81: 
+    82: 
+    83: def _current_drawing_bg_tag() -> str:
+    84:     """Trả về tag nền bản vẽ hiện hành ('D' hoặc 'L') để cache figure tự phân tách 100% giữa Sáng và Tối."""
+    85:     try:
+    86:         if "plan_dark_bg" in st.session_state:
+    87:             return "D" if bool(st.session_state["plan_dark_bg"]) else "L"
+    88:         from ui.ui_theme_css import is_light_theme
+    89: 
+    90:         return "L" if is_light_theme() else "D"
+    91:     except Exception:
+    92:         return "D"
+    93: 
+    94: 
+    95: def cached_layered_plan_figure(cache_sig: str, builder: Callable[[], Any]) -> Any:
+    96:     return _cached_layered_plan_impl(f"{cache_sig}|bg={_current_drawing_bg_tag()}", builder)
+    97: 
+    98: 
+    99: # ------------------------------------------------------------------------------
+   100: # 3. MÔ HÌNH 3D THREE.JS (HTML)
+   101: # ------------------------------------------------------------------------------
+   102: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+   103: def _cached_building_3d_html_impl(
+   104:     cache_sig: str,
+   105:     _info: Any,
+   106:     _results: Any,
+   107:     dark_bg: bool,
+   108:     chart_height: int,
+   109:     default_color_mode: str,
+   110:     show_status_mode: bool,
+   111:     controls_bottom: bool,
+   112:     show_xray: bool = True,
+   113:     floating_info: bool = False,
+   114:     only_drawn: bool = False,
+   115: ) -> str:
+   116:     from core.design.status_map_3d import enrich_3d_catalog_with_design_results
+   117:     from ui.components.model_3d_viewer import _build_scene_core, build_interactive_3d_html
+   118: 
+   119:     fig_3d, catalog, scene_payload = _build_scene_core(
+   120:         _info,
+   121:         show_slabs=True,
+   122:         show_beams=True,
+   123:         show_columns=True,
+   124:         show_foundations=True,
+   125:         show_stairs=True,
+   126:         show_level_markers=True,
+   127:         show_wireframe=False,
+   128:         show_pickers=False,
+   129:         dark_bg=dark_bg,
+   130:         height=chart_height,
+   131:         only_drawn=only_drawn,
+   132:     )
+   133:     st_stats = enrich_3d_catalog_with_design_results(_info, catalog, _results)
+   134:     scene_payload["status_stats"] = st_stats
+   135:     scene_payload["default_color_mode"] = default_color_mode if show_status_mode else "type"
+   136:     return build_interactive_3d_html(
+   137:         fig_3d,
+   138:         catalog,
+   139:         dark_bg=dark_bg,
+   140:         chart_height=chart_height,
+   141:         scene_payload=scene_payload,
+   142:         show_status_mode=show_status_mode,
+   143:         controls_bottom=controls_bottom, show_xray=show_xray, floating_info=floating_info)
+   144: 
+   145: 
+   146: def cached_building_3d_html(
+   147:     info: Any,
+   148:     results: Any = None,
+   149:     *,
+   150:     dark_bg: bool = True,
+   151:     chart_height: int = 520,
+   152:     default_color_mode: str = "type",
+   153:     show_status_mode: bool = True,
+   154:     controls_bottom: bool = False, show_xray: bool = True, floating_info: bool = False, only_drawn: bool = False) -> str:
+   155:     sig = compute_md5_sig(
+   156:         {
+   157:             "info": compute_info_sig(info),
+   158:             "results": compute_results_sig(results),
+   159:             "dark_bg": bool(dark_bg),
+   160:             "chart_height": int(chart_height),
+   161:             "default_color_mode": str(default_color_mode),
+   162:             "show_status_mode": bool(show_status_mode),
+   163:             "controls_bottom": bool(controls_bottom), "show_xray": bool(show_xray), "floating_info": bool(floating_info), "only_drawn": bool(only_drawn),
+   164:             "draw_state": (getattr(info, "column_draw_confirmed_by_story", {}), getattr(info, "beam_draw_confirmed", {}), getattr(info, "slab_draw_confirmed", {}), (getattr(getattr(info, "soil", None), "foundation_layout", {}) or {}).get("prelim_suggested", False), (getattr(getattr(info, "soil", None), "foundation_layout", {}) or {}).get("fnd_confirm_rev", 0)),
+   165:         }
+   166:     )
+   167:     return _cached_building_3d_html_impl(
+   168:         sig,
+   169:         info,
+   170:         results,
+   171:         bool(dark_bg),
+   172:         int(chart_height),
+   173:         str(default_color_mode),
+   174:         bool(show_status_mode),
+   175:         bool(controls_bottom),
+   176:         only_drawn=bool(only_drawn),
+   177:     )
+   178: 
+   179: 
+   180: # ------------------------------------------------------------------------------
+   181: # 4. BBS & TỐI ƯU CẮT THÉP CÂY 11.7m
+   182: # ------------------------------------------------------------------------------
+   183: @st.cache_data(show_spinner=False, max_entries=16, ttl=900)
+   184: def _cached_bbs_items_impl(
+   185:     cache_sig: str,
+   186:     _info: Any,
+   187:     _results: Any,
+   188:     tie_beam_b_mm: int,
+   189:     tie_beam_h_mm: int,
+   190:     tie_beam_d_mm: int,
+   191: ) -> List[Any]:
+   192:     from core.rebar_bbs_generator import generate_project_bbs_items
+   193: 
+   194:     return generate_project_bbs_items(_info, _results, tie_beam_b_mm, tie_beam_h_mm, tie_beam_d_mm)
+   195: 
+   196: 
+   197: def cached_bbs_items(
+   198:     info: Any,
+   199:     results: Any,
+   200:     tie_beam_b_mm: int = 200,
+   201:     tie_beam_h_mm: int = 350,
+   202:     tie_beam_d_mm: int = 16,
+   203: ) -> List[Any]:
+   204:     sig = compute_md5_sig(
+   205:         {
+   206:             "info": compute_info_sig(info),
+   207:             "results": compute_results_sig(results),
+   208:             "dk": (int(tie_beam_b_mm), int(tie_beam_h_mm), int(tie_beam_d_mm)),
+   209:         }
+   210:     )
+   211:     return _cached_bbs_items_impl(sig, info, results, int(tie_beam_b_mm), int(tie_beam_h_mm), int(tie_beam_d_mm))
+   212: 
+   213: 
+   214: @st.cache_data(show_spinner=False, max_entries=24, ttl=900)
+   215: def _cached_rebar_cutting_impl(
+   216:     cache_sig: str,
+   217:     _items: List[Any],
+   218:     stock_len_m: float,
+   219:     kerf_m: float,
+   220:     lap_multiplier: float,
+   221:     reusable_min_m: float,
+   222: ) -> Dict[str, Any]:
+   223:     from core.rebar_bbs_cutting import optimize_rebar_cutting
+   224: 
+   225:     return optimize_rebar_cutting(
+   226:         _items,
+   227:         stock_len_m=stock_len_m,
+   228:         kerf_m=kerf_m,
+   229:         lap_multiplier=lap_multiplier,
+   230:         reusable_min_m=reusable_min_m,
+   231:     )
+   232: 
+   233: 
+   234: def cached_rebar_cutting(
+   235:     items: List[Any],
+   236:     *,
+   237:     stock_len_m: float = 11.7,
+   238:     kerf_m: float = 0.005,
+   239:     lap_multiplier: float = 40.0,
+   240:     reusable_min_m: float = 1.0,
+   241: ) -> Dict[str, Any]:
+   242:     items_sig = [
+   243:         (
+   244:             getattr(it, "mark", ""),
+   245:             getattr(it, "diameter_mm", 0),
+   246:             getattr(it, "shape_code", ""),
+   247:             getattr(it, "cut_length_mm", 0),
+   248:             getattr(it, "bars_per_elem", 0),
+   249:             getattr(it, "num_elems", 0),
+   250:         )
+   251:         for it in (items or [])
+   252:     ]
+   253:     sig = compute_md5_sig(
+   254:         {
+   255:             "items": items_sig,
+   256:             "stock_len_m": round(float(stock_len_m), 4),
+   257:             "kerf_m": round(float(kerf_m), 5),
+   258:             "lap_multiplier": round(float(lap_multiplier), 2),
+   259:             "reusable_min_m": round(float(reusable_min_m), 4),
+   260:         }
+   261:     )
+   262:     return _cached_rebar_cutting_impl(
+   263:         sig,
+   264:         items,
+   265:         float(stock_len_m),
+   266:         float(kerf_m),
+   267:         float(lap_multiplier),
+   268:         float(reusable_min_m),
+   269:     )
+   270: 
+   271: 
+   272: # ------------------------------------------------------------------------------
+   273: # 5. HÌNH ẢNH PNG THUYẾT MINH WORD (PILLOW)
+   274: # ------------------------------------------------------------------------------
+   275: @st.cache_data(show_spinner=False, max_entries=32, ttl=900)
+   276: def _cached_png_by_sig(kind: str, cache_sig: str, _render_fn: Callable[[], Optional[bytes]]) -> Optional[bytes]:
+   277:     return _render_fn()
+   278: 
+   279: 
+   280: def cached_structural_plan_png(info: Any, render_impl: Callable[[Any], bytes]) -> bytes:
+   281:     sig = compute_info_sig(info)
+   282:     out = _cached_png_by_sig("structural_plan", sig, lambda: render_impl(info))
+   283:     return out if out is not None else b""
+   284: 
+   285: 
+   286: def cached_frame_moment_envelope_png(bundle: Any, render_impl: Callable[[Any], Optional[bytes]]) -> Optional[bytes]:
+   287:     if bundle is None or not getattr(bundle, "combo_solutions", None):
+   288:         return None
+   289:     node_sig = [(n.id, round(float(n.x_m), 4), round(float(n.y_m), 4)) for n in getattr(bundle, "nodes", [])]
+   290:     mem_sig = [(m.id, m.node_i, m.node_j, m.member_type, m.b_mm, m.h_mm) for m in getattr(bundle, "members", [])]
+   291:     combo_sig = {}
+   292:     for cname, sol in (getattr(bundle, "combo_solutions", {}) or {}).items():
+   293:         mforces = getattr(sol, "member_forces", {}) or {}
+   294:         combo_sig[str(cname)] = {
+   295:             str(mid): (
+   296:                 round(float(min(mf.M_kNm)), 3) if getattr(mf, "M_kNm", None) else 0.0,
+   297:                 round(float(max(mf.M_kNm)), 3) if getattr(mf, "M_kNm", None) else 0.0,
+   298:             )
+   299:             for mid, mf in mforces.items()
+   300:         }
+   301:     sig = compute_md5_sig(
+   302:         {
+   303:             "title": getattr(bundle, "frame_title", ""),
+   304:             "nodes": node_sig,
+   305:             "members": mem_sig,
+   306:             "combos": combo_sig,
+   307:         }
+   308:     )
+   309:     return _cached_png_by_sig("frame_moment_env", sig, lambda: render_impl(bundle))
+   310: 
+   311: 
+   312: def cached_beam_elevation_png(
+   313:     info: Any,
+   314:     beam_results: List[Dict[str, Any]],
+   315:     render_impl: Callable[[Any, List[Dict[str, Any]]], Optional[bytes]],
+   316: ) -> Optional[bytes]:
+   317:     if not beam_results:
+   318:         return None
+   319:     sig = compute_md5_sig({"info": compute_info_sig(info), "beams": beam_results})
+   320:     return _cached_png_by_sig("beam_elevation", sig, lambda: render_impl(info, beam_results))
+   321: 
+   322: 
+   323: def cached_column_nm_png(
+   324:     info: Any,
+   325:     col_rec: Dict[str, Any],
+   326:     render_impl: Callable[[Any, Dict[str, Any]], Optional[bytes]],
+   327: ) -> Optional[bytes]:
+   328:     if not col_rec:
+   329:         return None
+   330:     sig = compute_md5_sig(
+   331:         {
+   332:             "concrete": getattr(getattr(info, "materials", None), "concrete_grade", ""),
+   333:             "rebar": getattr(getattr(info, "materials", None), "main_rebar_grade", ""),
+   334:             "col_rec": col_rec,
+   335:         }
+   336:     )
+   337:     return _cached_png_by_sig("column_nm", sig, lambda: render_impl(info, col_rec))
+   338: 
+   339: 
+   340: 
+   341: # ------------------------------------------------------------------------------
+   342: # 6. BIEU DO PLOTLY 2D/3D NANG (CACHE THEO CHU KY DU LIEU)
+   343: # ------------------------------------------------------------------------------
+   344: @st.cache_data(show_spinner=False, max_entries=48, ttl=900)
+   345: def _cached_plotly_figure_impl(kind: str, cache_sig: str, _builder: Callable[[], Any]) -> Any:
+   346:     return _builder()
+   347: 
+   348: 
+   349: def cached_plotly_figure(kind: str, payload: Any, builder: Callable[[], Any]) -> Any:
+   350:     """Đệm figure Plotly (2D/3D) theo chữ ký MD5 của payload đầu vào + trạng thái nền Sáng/Tối hiện hành."""
+   351:     sig = payload if isinstance(payload, str) and len(payload) == 32 else compute_md5_sig(payload)
+   352:     return _cached_plotly_figure_impl(str(kind), f"{sig}|bg={_current_drawing_bg_tag()}", builder)
+   353: 
+   354: 
+   355: def clear_figure_caches() -> None:
+   356:     """Xóa sạch bộ đệm hình vẽ 2D/3D khi người dùng đổi chủ đề Sáng ↔ Tối."""
+   357:     for fn in (_cached_layered_plan_impl, _cached_plotly_figure_impl, _cached_building_3d_html_impl):
+   358:         try:
+   359:             fn.clear()
+   360:         except Exception as exc:
+   361:             logger.debug("Bỏ qua xóa bộ đệm %s: %s", getattr(fn, "__name__", fn), exc)
+   362: 
+   363: 
+   364: def clear_all_perf_caches() -> None:
+   365:     """Xóa toàn bộ bộ đệm `@st.cache_data` của lớp hiệu năng (hữu ích cho kiểm thử & làm mới)."""
+   366:     for fn in (
+   367:         _cached_load_transfer_impl,
+   368:         _cached_column_base_loads_impl,
+   369:         _cached_layered_plan_impl,
+   370:         _cached_building_3d_html_impl,
+   371:         _cached_bbs_items_impl,
+   372:         _cached_rebar_cutting_impl,
+   373:         _cached_png_by_sig,
+   374:         _cached_plotly_figure_impl,
+   375:     ):
+   376:         fn.clear()
+   377: 
+   378: 
+   379: def evict_heavy_export_caches(
+   380:     session_state: Any,
+   381:     keep_step: Optional[str] = None,
+   382:     clear_all_project_caches: bool = False,
+   383: ) -> int:
+   384:     """
+   385:     Giải phóng bộ đệm tệp nhị phân lớn (Word/PDF/Excel/DXF/ZIP) khỏi st.session_state
+   386:     khi chuyển bước hoặc mở dự án mới để tránh tràn giới hạn ~1 GB RAM trên Streamlit Cloud.
+   387:     """
+   388:     import gc
+   389: 
+   390:     removed = 0
+   391:     if clear_all_project_caches:
+   392:         keys = (
+   393:             "_p6_export_cache_bundle",
+   394:             "_p6_export_cache_sig",
+   395:             "_p6_dl_done",
+   396:             "_p5_grp_cmp_data",
+   397:             "_p5_grp_cmp_sig",
+   398:             "boq_final_bundle",
+   399:             "boq_report",
+   400:             "boq_sync_sig",
+   401:             "boq_bbs_sync_info",
+   402:             "boq_effective_results",
+   403:             "boq_grouping_mode",
+   404:             "_sb_proj_bytes_key",
+   405:             "_sb_proj_bytes_val",
+   406:         )
+   407:         for k in keys:
+   408:             if k in session_state:
+   409:                 session_state.pop(k, None)
+   410:                 removed += 1
+   411:         if removed:
+   412:             gc.collect()
+   413:         return removed
+   414: 
+   415:     step_str = str(keep_step or "")
+   416:     if "6." not in step_str:
+   417:         for k in ("_p6_export_cache_bundle", "_p6_export_cache_sig"):
+   418:             if k in session_state:
+   419:                 session_state.pop(k, None)
+   420:                 removed += 1
+   421:     if removed:
+   422:         gc.collect()
+   423:     return removed

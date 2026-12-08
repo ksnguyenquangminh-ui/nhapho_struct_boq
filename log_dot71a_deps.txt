@@ -1,0 +1,164 @@
+﻿=== 1. design_pile_cap (phan tinh so coc & nhoc/cat ngang) ===
+  L517: def design_pile_cap(
+  L518:     foundation_id: str,
+  L519:     axis_id: str,
+  L520:     N_std_kN: float,
+  L521:     N_design_kN: float,
+  L522:     M_design_kNm: float,
+  L523:     col_b_mm: int,
+  L524:     col_h_mm: int,
+  L525:     pile_section_mm: int,
+  L526:     pile_capacity_kN: float,
+  L527:     Df_m: float,
+  L528:     concrete_grade: str,
+  L529:     rebar_grade: str,
+  L530:     pile_length_m: float = 12.0,
+  L531:     Mx_design_kNm: float | None = None,
+  L532:     My_design_kNm: float = 0.0,
+  L533:     gamma_tb_kN_m3: float = 20.0,
+  L534:     N_min_design_kN: float | None = None,
+  L535:     H_design_kN: float = 0.0,
+  L536:     Hx_design_kN: float = 0.0,
+  L537:     Hy_design_kN: float = 0.0,
+  L538:     pile_uplift_capacity_kN: float | None = None,
+  L539:     pile_lateral_capacity_kN: float | None = None,
+  L540: ) -> FoundationDesignResult:
+  L541:     """Thiết kế Đài cọc ép BTCT (2–9 cọc) chịu lệch tâm 1 phương hoặc 2 phương đồng thời (N, Mx, My) theo TCVN 10304:2025 & TCVN 5574:2018."""
+  L542:     conc = get_concrete(concrete_grade)
+  L543:     rebar = get_rebar(rebar_grade)
+  L544:     alpha_r = calc_alpha_R(rebar.name)
+  L545: 
+  L546:     mx_des = abs(float(Mx_design_kNm)) if Mx_design_kNm is not None else abs(float(M_design_kNm))
+  L547:     my_des = abs(float(My_design_kNm))
+  L548:     is_biaxial = (mx_des > 1e-3) and (my_des > 1e-3)
+  L549: 
+  L550:     d_m = pile_section_mm / 1000.0
+  L551:     max_piles = 9
+  L552:     # 1. Chọn số lượng cọc (kể trọng lượng đài & đất phủ ~ 1.15 lần tải chân cột)
+  L553:     n_piles = max(2, int(math.ceil((1.15 * N_design_kN) / max(pile_capacity_kN, 50.0))))
+  L554:     n_piles = min(n_piles, max_piles)
+  L555: 
+  L556:     p_max = 0.0
+  L557:     p_min = 0.0
+  L558:     L_m, B_m, H_m = 1.4, 0.8, 0.7
+  L559:     coords: List[Tuple[float, float]] = []
+  L560: 
+  L561:     # Kiểm tra phản lực đầu cọc cực đại 2 phương, tự tăng số cọc (tối đa 9 cọc) nếu vượt P_tk
+  L562:     for _ in range(max_piles):
+  L563:         L_m, B_m, coords = _pile_layout(n_piles, d_m)
+  L564:         H_m = 0.7 if n_piles <= 3 else (0.8 if n_piles <= 5 else (0.9 if n_piles <= 6 else 1.0))
+  L565:         G_cap_kN = 1.1 * (L_m * B_m * Df_m * gamma_tb_kN_m3)
+  L566:         sum_x2 = sum(x ** 2 for x, _ in coords)
+  L567:         sum_y2 = sum(y ** 2 for _, y in coords)
+  L568:         p_avg = (N_design_kN + G_cap_kN) / n_piles
+  L569:         n_min_u = float(N_min_design_kN) if N_min_design_kN is not None else N_design_kN
+  L570:         p_avg_min = (min(N_design_kN, n_min_u) + 0.9 * (L_m * B_m * Df_m * gamma_tb_kN_m3)) / n_piles
+  L571:         p_max_list = []
+  L572:         p_min_list = []
+  L573:         for px, py in coords:
+  L574:             dx_p = (mx_des * abs(px) / sum_x2) if sum_x2 > 1e-6 else 0.0
+  L575:             dy_p = (my_des * abs(py) / sum_y2) if sum_y2 > 1e-6 else 0.0
+  L576:             p_max_list.append(p_avg + dx_p + dy_p)
+  L577:             p_min_list.append(p_avg_min - dx_p - dy_p)
+  L578:         p_max = max(p_max_list) if p_max_list else p_avg
+  L579:         p_min = min(p_min_list) if p_min_list else p_avg
+  L580:         has_moment_cap = (mx_des > 1e-3) or (my_des > 1e-3)
+  L581:         eta_g_try = _calc_pile_group_efficiency(n_piles, spacing_ratio=3.0)
+  L582:         p_allow_g_try = pile_capacity_kN * eta_g_try
+  L583:         p_max_size_lim = (1.2 * p_allow_g_try) if has_moment_cap else p_allow_g_try
+  L584:         if (p_avg <= p_allow_g_try and p_max <= p_max_size_lim) or n_piles >= max_piles:
+  L585:             break
+  L586:         n_piles += 1
+  L587: 
+  L588:     p_avg_final_chk = (N_design_kN + 1.1 * (L_m * B_m * Df_m * gamma_tb_kN_m3)) / max(n_piles, 1)
+  L589:     p_max = round(p_max, 1)
+  L590:     p_min = round(p_min, 1)
+  L591:     has_moment_cap = (mx_des > 1e-3) or (my_des > 1e-3)
+  L592:     pile_ok = (p_avg_final_chk <= pile_capacity_kN) and (
+  L593:         p_max <= (1.2 * pile_capacity_kN if has_moment_cap else pile_capacity_kN)
+  L594:     )
+  L595: 
+  L596:     # 2. Kiểm tra chọc thủng tháp nghiêng & cắt 1 phương qua đài cọc (TCVN 10304:2025 & TCVN 5574:2018)
+  L597:     punch_ok = False
+  L598:     punch_force = 0.0
+  L599:     punch_cap = 0.0
+  L600:     h_c_m = col_h_mm / 1000.0
+  L601:     b_c_m = col_b_mm / 1000.0
+  L602:     sum_x2_chk = sum(x ** 2 for x, _ in coords)
+  L603:     sum_y2_chk = sum(y ** 2 for _, y in coords)
+  L604: 
+  L605:     for _ in range(10):
+  L606:         h0_mm = H_m * 1000.0 - 120.0
+  L607:         h0_m = h0_mm / 1000.0
+  L608: 
+  L609:         outer_piles = [
+  L610:             (px, py)
+  L611:             for px, py in coords
+  L612:             if abs(px) > (h_c_m / 2.0 + 1e-6) or abs(py) > (b_c_m / 2.0 + 1e-6)
+  L613:         ]
+  L614:         f_punch_kN = round(N_design_kN * (len(outer_piles) / max(n_piles, 1)), 1)
+  L615: 
+  L616:         cx_vals = [max(0.0, abs(px) - d_m / 2.0 - h_c_m / 2.0) for px, _ in outer_piles if abs(px) > h_c_m / 2.0 + 1e-6]
+  L617:         cy_vals = [max(0.0, abs(py) - d_m / 2.0 - b_c_m / 2.0) for _, py in outer_piles if abs(py) > b_c_m / 2.0 + 1e-6]
+  L618: 
+  L619:         if cx_vals and not cy_vals:
+  L620:             cx_eff = max(0.4 * h0_m, min(1.0 * h0_m, min(cx_vals)))
+  L621:             beta_x = h0_m / cx_eff
+  L622:             cap_punch_kN = round((2.0 * beta_x * conc.Rbt * (B_m * 1000.0) * h0_mm) / 1000.0, 1)
+  L623:         else:
+  L624:             cx_eff = max(0.4 * h0_m, min(1.0 * h0_m, min(cx_vals))) if cx_vals else h0_m
+  L625:             cy_eff = max(0.4 * h0_m, min(1.0 * h0_m, min(cy_vals))) if cy_vals else h0_m
+  L626:             beta_x = h0_m / cx_eff
+  L627:             beta_y = h0_m / cy_eff
+  L628:             btb_x_mm = min(B_m, b_c_m + cy_eff) * 1000.0
+  L629:             btb_y_mm = min(L_m, h_c_m + cx_eff) * 1000.0
+  L630:             cap_punch_kN = round(
+  L631:                 (2.0 * beta_x * conc.Rbt * btb_x_mm * h0_mm + 2.0 * beta_y * conc.Rbt * btb_y_mm * h0_mm) / 1000.0,
+  L632:                 1,
+
+=== 2. DANH MUC XA GO Z & CALLERS suggest_preliminary_zamil_sections ===
+  core/steel/zamil_connections_boq.py:L8: from core.steel.zamil_design import PURLIN_CATALOG, run_zamil_design_checks
+  core/steel/zamil_connections_boq.py:L350: p_cat = PURLIN_CATALOG.get(cfg.purlin_profile, PURLIN_CATALOG["Z200x72x20x2.0"])
+  core/steel/zamil_design.py:L14: PURLIN_CATALOG: Dict[str, Dict[str, float]] = {
+  core/steel/zamil_design.py:L17: "Z200x72x20x2.0": {"h_mm": 200, "b_mm": 72, "t_mm": 2.0, "A_cm2": 7.42, "Ix_cm4": 456.0, "Wx_cm3": 45.6, "Iy_cm4": 54.0, "Wy_cm3": 12.8, "kg_m": 5.82},
+  core/steel/zamil_design.py:L18: "Z200x72x20x2.5": {"h_mm": 200, "b_mm": 72, "t_mm": 2.5, "A_cm2": 9.20, "Ix_cm4": 562.0, "Wx_cm3": 56.2, "Iy_cm4": 66.0, "Wy_cm3": 15.6, "kg_m": 7.22},
+  core/steel/zamil_design.py:L19: "Z250x75x20x2.5": {"h_mm": 250, "b_mm": 75, "t_mm": 2.5, "A_cm2": 10.60, "Ix_cm4": 985.0, "Wx_cm3": 78.8, "Iy_cm4": 74.5, "Wy_cm3": 16.8, "kg_m": 8.32},
+  core/steel/zamil_design.py:L213: prof_name = zcfg.purlin_profile if zcfg.purlin_profile in PURLIN_CATALOG else "Z200x72x20x2.0"
+  core/steel/zamil_design.py:L214: cat = PURLIN_CATALOG[prof_name]
+  core/steel/zamil_geometry.py:L95: def suggest_preliminary_zamil_sections(cfg: SteelZamilConfig) -> Dict[str, Any]:
+  ui/components/steel_tcvn_guides.py:L19: | **Bước gian dọc $B$ (m)** | Khoảng cách giữa 2 khung thép liên tiếp dọc chiều dài nhà. | **TCVN 5575:2024 — Mục 13 & Bảng 1:** Bước khung quyết định nhịp xà gồ mái ($f_{\text{xà gồ}} \le B/150$) và bố trí khoang giằng mái/cột (khoảng cách các khoang giằng dọc không quá $60\text{ m}$). | Phổ biến nhất **$6.0 \div 7.5\text{ m}$** (tối ưu xà gồ Z200–Z250 và giảm số đài móng). Nhịp lớn có thể chọn $8.0\text{ m}$. | Tăng $B$ làm tải truyền vào 1 khung và xà gồ tăng tuyến tính, nhưng giảm số khung & số móng. |
+  ui/components/steel_tcvn_guides.py:L24: | **Xà gồ mái & Bước $a_p$** | Thanh thép mạ kẽm dập nguội chữ Z/C đỡ tôn mái, truyền tải về khung chính. | **TCVN 5575:2024 — Mục 8.2 & Bảng 1:** Xà gồ chịu uốn xiên 2 phương ($M_x, M_y$); kiểm tra bền $\sigma = M_x/W_x + M_y/W_y \le f\gamma_c$ và độ võng tiêu chuẩn $f \le B/150$. | Bước $a_p = 1.2\text{–}1.5\text{ m}$; $B=6\text{ m}$ dùng `Z200×2.0`, $B=7.5\text{–}8\text{ m}$ dùng `Z250×2.2–2.5`, kèm 1–2 hàng ty giằng Ø12. | Tăng bước $a_p$ làm giảm số thanh xà gồ nhưng tăng mô-men uốn xiên & võng tôn lợp. |
+  ui/components/steel_zamil_step1_2.py:L10: suggest_preliminary_zamil_sections,
+  ui/components/steel_zamil_step1_2.py:L160: sug = suggest_preliminary_zamil_sections(cfg)
+  ui/components/steel_zamil_step1_2.py:L187: purlin_opts = ["Z150x62x20x1.8", "Z175x65x20x2.0", "Z200x72x20x2.0", "Z200x72x20x2.5", "Z250x75x20x2.5", "C200x65x20x2.0"]
+  ui/components/steel_zamil_step3_4.py:L9: from core.steel.zamil_design import PURLIN_CATALOG, design_zamil_purlin, run_zamil_design_checks
+  ui/components/steel_zamil_step3_4.py:L400: p_opts = list(PURLIN_CATALOG.keys())
+  ui/components/steel_zamil_step3_4.py:L401: cur_p = cfg.purlin_profile if cfg.purlin_profile in p_opts else "Z200x72x20x2.0"
+  tests/test_dot56a_steel_zamil_geom_loads.py:L14: suggest_preliminary_zamil_sections,
+  tests/test_dot56a_steel_zamil_geom_loads.py:L70: sug = suggest_preliminary_zamil_sections(SteelZamilConfig(span_m=30.0, crane_enabled=True, crane_capacity_ton=10.0))
+  tests/test_dot68_3d_lock_zamil_suggest_guides.py:L8: from core.steel.zamil_geometry import suggest_preliminary_zamil_sections
+  tests/test_dot68_3d_lock_zamil_suggest_guides.py:L30: sug = suggest_preliminary_zamil_sections(cfg)
+  tests/test_dot69_p0_sync_qaqc_gf_and_help.py:L26: from core.steel.zamil_geometry import suggest_preliminary_zamil_sections
+  tests/test_dot69_p0_sync_qaqc_gf_and_help.py:L101: for k, v in suggest_preliminary_zamil_sections(pz.steel_zamil).items():
+  tests/test_dot70a_steel_foundation_bridge.py:L19: from core.steel.zamil_geometry import suggest_preliminary_zamil_sections
+  tests/test_dot70a_steel_foundation_bridge.py:L108: for k, v in suggest_preliminary_zamil_sections(pz.steel_zamil).items():
+
+=== 3. RANG BUOC QC-TH-07 / wind_gust_Gf / tie_beam_profile TRONG TESTS ===
+  test_dot57b_steel_townhouse_fem_design.py:L18: def test_dot57b_fem_2way_equilibrium_and_fixed_vs_pinned_drift():
+  test_dot57b_steel_townhouse_fem_design.py:L35: def test_dot57b_deck_2stages_composite_stud_and_biaxial_columns():
+  test_dot57b_steel_townhouse_fem_design.py:L43: tie_beam_profile="I250x125x6x9", sec_beam_profile="I200x100x5.5x8",
+  test_dot57b_steel_townhouse_fem_design.py:L70: def test_dot57b_e2e_steel_townhouse_steps_1_to_4_and_widget_help():
+  test_dot66_modal_sanity_and_optimizer.py:L29: def test_dot66_modal_eigen_exact_2dof_and_4story_townhouse_physics():
+  test_dot66_modal_sanity_and_optimizer.py:L58: def test_dot66_sanity_guard_and_one_click_optimizers():
+  test_dot66_modal_sanity_and_optimizer.py:L86: info_t.steel_townhouse = SteelTownhouseConfig(col_profile="H200x200x8x12", main_beam_profile="I200x100x5.5x8", tie_beam_profile="I200x100x5.5x8")
+  test_dot66_modal_sanity_and_optimizer.py:L96: def test_dot66_e2e_sanity_guard_modal_and_optimizer_ui_and_help():
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L36: def test_dot69_default_townhouse_steel_passes_and_extreme_6story_optimizes():
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L50: assert mod_ext["recommended_Gf"] > 0.85
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L51: assert mod_ext["gf_ok"] is False
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L55: assert g_rigid["recommended_Gf"] == 0.85 and g_rigid["is_rigid"] is True
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L56: assert g_flex["recommended_Gf"] > 0.85 and g_flex["is_rigid"] is False
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L63: def test_dot69_save_load_roundtrip_all_3_branches_and_step5_source_sync():
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L71: p0.steel_townhouse.wind_gust_Gf = 1.08
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L81: assert abs(p1.steel_townhouse.wind_gust_Gf - 1.08) < 1e-6
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L98: def test_dot69_steel_qa_qc_gatekeeper_blocks_failures_and_passes_valid():
+  test_dot69_p0_sync_qaqc_gf_and_help.py:L132: def test_dot69_zero_ui_widgets_missing_help_across_entire_app():

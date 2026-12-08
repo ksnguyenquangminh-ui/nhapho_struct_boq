@@ -537,6 +537,7 @@ def design_pile_cap(
     Hy_design_kN: float = 0.0,
     pile_uplift_capacity_kN: float | None = None,
     pile_lateral_capacity_kN: float | None = None,
+    auto_size_uplift_lateral: bool = False,
 ) -> FoundationDesignResult:
     """Thiết kế Đài cọc ép BTCT (2–9 cọc) chịu lệch tâm 1 phương hoặc 2 phương đồng thời (N, Mx, My) theo TCVN 10304:2025 & TCVN 5574:2018."""
     conc = get_concrete(concrete_grade)
@@ -581,7 +582,25 @@ def design_pile_cap(
         eta_g_try = _calc_pile_group_efficiency(n_piles, spacing_ratio=3.0)
         p_allow_g_try = pile_capacity_kN * eta_g_try
         p_max_size_lim = (1.2 * p_allow_g_try) if has_moment_cap else p_allow_g_try
-        if (p_avg <= p_allow_g_try and p_max <= p_max_size_lim) or n_piles >= max_piles:
+        t_max_try = max(0.0, -p_min)
+        uplift_ok_try = True
+        if auto_size_uplift_lateral and pile_uplift_capacity_kN is not None and t_max_try > 1e-3:
+            p_up_lim_try = 0.9 * max(20.0, float(pile_uplift_capacity_kN))
+            uplift_ok_try = (t_max_try <= (p_up_lim_try / 1.15))
+        h_res_try = (
+            math.hypot(float(Hx_design_kN), float(Hy_design_kN))
+            if (abs(float(Hx_design_kN)) > 1e-6 or abs(float(Hy_design_kN)) > 1e-6)
+            else abs(float(H_design_kN))
+        )
+        lat_ok_try = True
+        if auto_size_uplift_lateral and pile_lateral_capacity_kN is not None and h_res_try > 1e-3:
+            lat_ok_try = ((h_res_try / max(n_piles, 1)) <= max(10.0, float(pile_lateral_capacity_kN)))
+        if (
+            p_avg <= p_allow_g_try
+            and p_max <= p_max_size_lim
+            and uplift_ok_try
+            and lat_ok_try
+        ) or n_piles >= max_piles:
             break
         n_piles += 1
 
