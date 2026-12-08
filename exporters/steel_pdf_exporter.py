@@ -519,6 +519,13 @@ def export_steel_townhouse_pdf_bytes(
 
     pdf.add_png_image(render_townhouse_frame_dc_png(cfg, fem_r, des_r), "Hình 4.1. Sơ đồ Mặt đứng tô màu D/C từng tầng & Đường cong chuyển vị ngang X–Y vs [H/300].")
 
+    from core.steel.townhouse_seismic_vibration import build_townhouse_seismic_vib_report_rows
+    _sv_sum_p, _sv_rows_p = build_townhouse_seismic_vib_report_rows(des_r)
+    if _sv_rows_p:
+        pdf.add_subheading("4.2. Dao động bước chân Sàn Deck (AISC DG11), Động đất TCVN 9386 & Lỗ mở")
+        pdf.add_paragraph(_sv_sum_p)
+        pdf.add_table(["Hạng mục nâng cao", "Thông số tính toán", "Kiểm tra giới hạn", "KL"], _sv_rows_p, [0.28, 0.34, 0.28, 0.10])
+
     # CHƯƠNG 5
     pdf.add_chapter("CHƯƠNG 5. THIẾT KẾ LIÊN KẾT & BÓC TÁCH KHỐI LƯỢNG (BOQ)")
     pdf.add_memo(build_steel_townhouse_connections_memo(info, cb))

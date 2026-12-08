@@ -19,6 +19,7 @@ from ui.components.steel_townhouse_plots import (
     plot_steel_townhouse_fem_diagram,
 )
 from ui.components.steel_tcvn_guides import render_steel_townhouse_tcvn_guide
+from ui.components.steel_townhouse_advanced_ui import render_townhouse_seismic_vib_results
 from ui.ui_helpers import render_zone_header
 from utils.steel_calc_notes import build_steel_townhouse_design_memo, build_steel_townhouse_fem_memo
 
@@ -408,3 +409,4 @@ def render_steel_townhouse_step4_design(info: ProjectInfo, ver: int) -> None:
         width="stretch",
         hide_index=True,
     )
+    render_townhouse_seismic_vib_results(des)

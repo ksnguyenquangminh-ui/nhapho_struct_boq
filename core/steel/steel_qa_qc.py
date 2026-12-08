@@ -188,6 +188,23 @@ def evaluate_townhouse_steel_qa_qc(
                 f"{((conn_boq.get('foundation') or {}).get('pedestal') or {}).get('B_mm', 0)} • "
                 f"Trạng thái={(conn_boq.get('foundation') or {}).get('status', 'ĐẠT')}"
             ),
+        },        {
+            "code": "QC-TH-09",
+            "title": "Dao động bước chân Sàn Deck & Động đất TCVN 9386",
+            "status": (
+                "FAIL"
+                if ((design.get("seismic") or {}).get("enabled", False) and not (design.get("seismic") or {}).get("overall_ok", True))
+                else (
+                    "PASS"
+                    if ((design.get("footfall_vibration") or {}).get("ok", True) and (design.get("openings") or {}).get("ok", True))
+                    else "WARN"
+                )
+            ),
+            "detail": (
+                f"Bước chân: fn={(design.get('footfall_vibration') or {}).get('fn_Hz', 0):.2f}Hz, "
+                f"ap/g={(design.get('footfall_vibration') or {}).get('ap_over_g_pct', 0):.3f}% • "
+                f"Động đất: {(design.get('seismic') or {}).get('status', 'ĐẠT')}"
+            ),
         },
     ]
     return _summarize_qa_checks(checks)

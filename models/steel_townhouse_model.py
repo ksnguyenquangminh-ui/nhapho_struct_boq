@@ -135,6 +135,22 @@ class SteelTownhouseConfig:
     tie_beam_h_mm: int = 450                     # Chiều cao đà kiềng (mm)
     include_foundation_in_boq: bool = True       # Cộng dồn khối lượng phần ngầm vào BOQ Bước 5
 
+    # Động đất TCVN 9386:2012, Dao động bước chân sàn Deck & Lỗ mở Cầu thang / Thang máy (Đợt 70B)
+    seismic_enabled: bool = True                 # Bật tính toán & kiểm tra Động đất TCVN 9386:2012
+    seismic_ag_g: float = 0.08                   # Gia tốc nền thiết kế ag/g (TP.HCM ~0.07-0.08g, Hà Nội ~0.10-0.12g)
+    seismic_ground_type: str = "D"               # Loại nền đất A / B / C / D / E (TCVN 9386 Bảng 3.1)
+    seismic_q_factor: float = 4.0                # Hệ số ứng xử q khung thép chịu mô-men (DCM: q = 4.0)
+    seismic_importance_gamma_I: float = 1.0      # Hệ số tầm quan trọng γ_I (Nhà dân dụng cấp II = 1.0)
+    floor_usage_vib: str = "Nhà ở / Văn phòng (0.5%g)"  # Chế độ kiểm tra dao động bước chân (AISC DG11 / SCI P354)
+    floor_damping_beta: float = 0.03             # Tỷ số cản nhớt hệ sàn Deck có vách ngăn (0.025 - 0.05)
+    stair_opening_enabled: bool = False          # Khai báo lỗ mở cầu thang xuyên tầng
+    stair_opening_lx_m: float = 2.40             # Chiều rộng lỗ mở cầu thang phương X (m)
+    stair_opening_ly_m: float = 3.20             # Chiều dài lỗ mở cầu thang phương Y (m)
+    elevator_enabled: bool = False               # Khai báo hố thang máy gia đình khung thép
+    elevator_shaft_lx_m: float = 1.60            # Chiều rộng hố thang máy phương X (m)
+    elevator_shaft_ly_m: float = 1.60            # Chiều sâu hố thang máy phương Y (m)
+    elevator_capacity_kg: int = 450              # Tải trọng thang máy (350 / 450 / 630 kg)
+
     @property
     def total_length_y_m(self) -> float:
         return round(max(3.0, float(self.bay_y_m)) * max(1, int(self.num_bays_y)), 2)

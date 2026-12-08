@@ -25,6 +25,7 @@ from ui.components.steel_townhouse_plots import (
     plot_steel_townhouse_plan,
     plot_steel_townhouse_wind_profile,
 )
+from ui.components.steel_townhouse_advanced_ui import render_townhouse_openings_inputs, render_townhouse_seismic_vib_inputs
 from ui.ui_helpers import render_zone_header
 from utils.steel_calc_notes import build_steel_townhouse_load_memo
 
@@ -128,6 +129,8 @@ def render_steel_townhouse_step1_geometry(info: ProjectInfo, ver: int) -> None:
     k4.metric("Khối lượng thép sơ bộ", f"{geom['est_steel_ton']:.2f} tấn", f"{geom['est_steel_total_kg']:,.0f} kg")
     k5.metric("Định mức thép khung", f"~{geom['est_steel_kg_m2']:.1f} kg/m²", f"{geom['n_cols_plan']} cột {cfg.col_profile}")
 
+    render_townhouse_openings_inputs(cfg, ver)
+
     t_3d, t_2d, t_plan = st.tabs(["🧊 Mô hình 3D Three.js", "📐 Mặt đứng Khung 2D", "🗺️ Mặt bằng Sàn Deck"])
     with t_3d:
         render_steel_townhouse_3d_viewer(info, height=480)
@@ -202,6 +205,8 @@ def render_steel_townhouse_step2_loads(info: ProjectInfo, ver: int) -> None:
     m4.metric("Tổng lực cắt đáy Gió X / Y", f"{wm['base_shear_x_d_kN']:.1f} / {wm['base_shear_y_d_kN']:.1f} kN", f"W0={wm['W0_daN_m2']:.0f} daN/m²")
 
     st.plotly_chart(plot_steel_townhouse_wind_profile(loads), width="stretch")
+
+    render_townhouse_seismic_vib_inputs(cfg, ver)
 
     st.markdown("**Bảng 2.1. Tải trọng Gió từng tầng theo 2 phương X & Y (TCVN 2737:2023):**")
     st.dataframe(

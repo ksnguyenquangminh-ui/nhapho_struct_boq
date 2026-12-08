@@ -528,6 +528,25 @@ def run_steel_townhouse_design(
 
     if not p_delta_2w["ok"]:
         advice.append(f"Chỉ số ổn định bậc 2 P-Δ vượt 0.25 (θ_max={p_delta_2w['theta_max']:.3f}) — bắt buộc tăng kích thước cột H hoặc bố trí hệ giằng cứng!")
+
+    # Đợt 70B: Dao động bước chân Sàn Deck, Lỗ mở cầu thang/thang máy & Động đất TCVN 9386:2012
+    from core.steel.townhouse_seismic_vibration import (
+        calc_townhouse_openings_and_elevator,
+        calc_townhouse_seismic_tcvn9386,
+        check_townhouse_deck_footfall_vibration,
+    )
+    footfall_vib = check_townhouse_deck_footfall_vibration(scfg, fem["loads"])
+    openings = calc_townhouse_openings_and_elevator(scfg, fem["geom"], fem["loads"])
+    seismic = calc_townhouse_seismic_tcvn9386(info, fem)
+    if not footfall_vib["ok"]:
+        advice.append(footfall_vib["note"])
+    if openings["enabled"] and not openings["ok"]:
+        advice.append(
+            f"Lỗ mở cầu thang/thang máy ({openings['opening_ratio_pct']}% diện tích sàn) vượt giới hạn sàn cứng 25% hoặc dầm viền quá tải — cần gia cường hệ giằng mặt bằng."
+        )
+    if seismic["enabled"] and not seismic["overall_ok"]:
+        advice.append(f"Kiểm tra Động đất TCVN 9386 chưa đạt lệch tầng/P-Δ ({seismic['note']}) — cần tăng độ cứng khung hoặc thêm hệ giằng.")
+
     return {
         "force_source": src,
         "p_delta": p_delta_2w,
@@ -535,6 +554,9 @@ def run_steel_townhouse_design(
         "deck": deck,
         "beam_checks": beam_checks,
         "column_checks": col_checks,
+        "footfall_vibration": footfall_vib,
+        "openings": openings,
+        "seismic": seismic,
         "max_dc_ratio": round(max_dc, 3),
         "overall_ok": all_ok,
         "overall_status": "ĐẠT" if all_ok else "CẦN ĐIỀU CHỈNH",

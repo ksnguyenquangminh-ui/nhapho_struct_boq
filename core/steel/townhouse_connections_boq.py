@@ -333,6 +333,16 @@ def build_steel_townhouse_connections_and_boq(
         + n_splices * splice_conn["bolt_qty"]
     )
 
+    # Đợt 70B: Hiệu chỉnh BOQ theo lỗ mở cầu thang / hố thang máy (nếu bật)
+    openings = des.get("openings")
+    if not isinstance(openings, dict):
+        from core.steel.townhouse_seismic_vibration import calc_townhouse_openings_and_elevator
+        openings = calc_townhouse_openings_and_elevator(cfg, geom, fem["loads"])
+    if openings.get("enabled"):
+        deck_sheet_m2 = round(max(1.0, deck_sheet_m2 - float(openings.get("deduct_deck_m2", 0.0))), 1)
+        deck_conc_m3 = round(max(0.5, deck_conc_m3 - float(openings.get("deduct_conc_m3", 0.0))), 2)
+        frame_steel_kg = round(frame_steel_kg + float(openings.get("extra_steel_kg", 0.0)), 1)
+
     total_steel_with_mesh_kg = round(frame_steel_kg + mesh_rebar_kg, 1)
     boq_rows: List[Dict[str, Any]] = [
         {"STT": 1, "Hạng mục": "Khung thép", "Mô tả cấu kiện": f"Cột thép chính {cfg.col_profile} ({cfg.steel_grade})", "ĐVT": "kg", "Khối lượng": col_kg, "Ghi chú": f"{n_cols} cột × H={H_tot:.1f}m"},
@@ -351,6 +361,18 @@ def build_steel_townhouse_connections_and_boq(
     boq_rows.append({"STT": 12, "Hạng mục": "Sơn chống gỉ", "Mô tả cấu kiện": "Sơn chống gỉ Epoxy/Alkyd toàn bộ khung thép (2 lớp lót + 2 lớp phủ)", "ĐVT": "m²", "Khối lượng": surface_fire["total_rust_paint_m2"], "Ghi chú": f"Chu vi 4 mặt • TB {surface_fire['m2_per_ton']:.1f} m²/tấn"})
     boq_rows.append({"STT": 13, "Hạng mục": "Sơn chống cháy", "Mô tả cấu kiện": f"Sơn chống cháy PCCC (QCVN 06:2022, Cột 4 mặt / Dầm Deck 3 mặt, Ap/V max={surface_fire['max_Ap_V']:.0f} m⁻¹)", "ĐVT": "m²", "Khối lượng": surface_fire["total_fire_paint_m2"], "Ghi chú": f"DFT tham khảo R60: {surface_fire['dft_r60_mm']:.2f}mm • R90: {surface_fire['dft_r90_mm']:.2f}mm"})
 
+    if openings.get("enabled") and float(openings.get("extra_steel_kg", 0.0)) > 0.0:
+        boq_rows.append(
+            {
+                "STT": len(boq_rows) + 1,
+                "Hạng mục": "Khung thép",
+                "Mô tả cấu kiện": f"Dầm viền lỗ mở ({openings['trimmer_profile']}) & Khung hố thang máy SHS150×6",
+                "ĐVT": "kg",
+                "Khối lượng": openings["extra_steel_kg"],
+                "Ghi chú": f"Đã trừ {openings['deduct_deck_m2']:.1f}m² Deck & {openings['deduct_conc_m3']:.2f}m³ BT lỗ mở ({openings['opening_ratio_pct']}%)",
+            }
+        )
+
     # Đợt 70A: Liên thông Thiết kế Móng, Cổ móng & Đà kiềng + cộng dồn BOQ phần ngầm
     from core.steel.steel_foundation_bridge import design_townhouse_steel_foundation_system
     foundation = design_townhouse_steel_foundation_system(info, fem, base_conn, fem_3d=fem_3d_used)
@@ -363,6 +385,7 @@ def build_steel_townhouse_connections_and_boq(
         "force_source": src,
         "surface_fire": surface_fire,
         "foundation": foundation,
+        "openings": openings,
         "base_conn": base_conn,
         "beam_col_conn": beam_col_conn,
         "fin_conn": fin_conn,

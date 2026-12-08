@@ -697,6 +697,8 @@ def render() -> None:
         )
 
     render_step4_failure_advisor_panel(info, results, failed_items, res_sig_p4, ver)
+    from ui.components.btct_sanity_opt_ui import render_btct_one_click_optimizer_card
+    render_btct_one_click_optimizer_card(info, results, ver)
 
     if done_cnt > 0:
         render_building_3d_expander(
