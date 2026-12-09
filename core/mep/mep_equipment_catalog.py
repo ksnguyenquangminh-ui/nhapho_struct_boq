@@ -1,13 +1,19 @@
 """Danh mục Thiết bị Điện chuẩn Nhà phố Việt Nam (thuần Python, 0 import streamlit).
 
-Cho phép người dùng click chọn số lượng từng thiết bị cho mỗi phòng/tầng để hệ thống tính chính xác
-phụ tải, phân lộ MCB/RCBO 30mA, số lượng dây dẫn và dự toán BOQ.
+Hỗ trợ thêm/bớt thiết bị tùy chỉnh do kỹ sư khai báo và tự động lưu làm mặc định hệ thống
+tại `config/mep_custom_devices.json`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, List
+import json
+import re
+import unicodedata
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+_CUSTOM_CATALOG_PATH = Path(__file__).resolve().parents[2] / "config" / "mep_custom_devices.json"
 
 
 @dataclass(frozen=True)
@@ -23,7 +29,7 @@ class ElectricalDeviceSpec:
     note: str = ""
 
 
-MEP_ELECTRICAL_CATALOG: Dict[str, ElectricalDeviceSpec] = {
+_BUILTIN_ELECTRICAL_CATALOG: Dict[str, ElectricalDeviceSpec] = {
     # Nhóm Chiếu sáng bổ sung / trang trí
     "led_downlight_12w": ElectricalDeviceSpec("led_downlight_12w", "Đèn LED âm trần 12W", "lighting", 12.0, 0.90, False, "", 2.80, "Chiếu sáng chính"),
     "led_tube_18w": ElectricalDeviceSpec("led_tube_18w", "Đèn LED tuýp / bán nguyệt 18W", "lighting", 18.0, 0.90, False, "", 2.80, "Bếp / Gara / Hành lang"),
@@ -50,6 +56,8 @@ MEP_ELECTRICAL_CATALOG: Dict[str, ElectricalDeviceSpec] = {
     "ev_charger_7kw": ElectricalDeviceSpec("ev_charger_7kw", "Bộ sạc xe điện EV (7.0kW — RCBO 40A)", "dedicated", 7000.0, 0.98, True, "ev_charger", 1.20, "Gara — cáp 6.0 mm² riêng"),
 }
 
+MEP_ELECTRICAL_CATALOG: Dict[str, ElectricalDeviceSpec] = dict(_BUILTIN_ELECTRICAL_CATALOG)
+
 MEP_PLUMBING_FIXTURE_LABELS: Dict[str, str] = {
     "wc": "Bồn cầu (WC)",
     "lavabo": "Lavabo rửa mặt",
@@ -59,6 +67,126 @@ MEP_PLUMBING_FIXTURE_LABELS: Dict[str, str] = {
     "floor_drain": "Phễu thu sàn (FD)",
     "bibcock": "Vòi rửa sàn / sân",
 }
+
+DEVICE_GROUP_LABELS: Dict[str, str] = {
+    "lighting": "Chiếu sáng",
+    "socket": "Ổ cắm",
+    "appliance": "Thiết bị gia dụng (dùng chung lộ ổ cắm)",
+    "dedicated": "Thiết bị công suất lớn (tách lộ CB riêng)",
+}
+
+
+def _slugify_device_key(label: str) -> str:
+    norm = unicodedata.normalize("NFKD", str(label or "")).encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", norm).strip("_")[:28] or "device"
+    return f"custom_{slug}"
+
+
+def _read_custom_devices_file(path: Path = _CUSTOM_CATALOG_PATH) -> Dict[str, ElectricalDeviceSpec]:
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    out: Dict[str, ElectricalDeviceSpec] = {}
+    items = raw if isinstance(raw, list) else (raw.get("devices") if isinstance(raw, dict) else [])
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        k = str(it.get("key") or "").strip()
+        lbl = str(it.get("label") or "").strip()
+        if not k or not lbl or k in _BUILTIN_ELECTRICAL_CATALOG:
+            continue
+        grp = str(it.get("group") or "appliance")
+        if grp not in DEVICE_GROUP_LABELS:
+            grp = "appliance"
+        out[k] = ElectricalDeviceSpec(
+            key=k,
+            label=lbl,
+            group=grp,
+            power_w=max(5.0, float(it.get("power_w", 300.0) or 300.0)),
+            cos_phi=max(0.6, min(1.0, float(it.get("cos_phi", 0.90) or 0.90))),
+            is_wet_rcbo=bool(it.get("is_wet_rcbo", False)),
+            socket_type=str(it.get("socket_type") or ("chong_am" if it.get("is_wet_rcbo") else "doi_thuong")),
+            mount_h_m=max(0.2, min(3.0, float(it.get("mount_h_m", 0.40) or 0.40))),
+            note=str(it.get("note") or "Thiết bị người dùng thêm (mặc định hệ thống)"),
+        )
+    return out
+
+
+def _write_custom_devices_file(custom_map: Dict[str, ElectricalDeviceSpec], path: Path = _CUSTOM_CATALOG_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"devices": [asdict(sp) for sp in custom_map.values()]}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def reload_electrical_catalog(path: Path = _CUSTOM_CATALOG_PATH) -> Dict[str, ElectricalDeviceSpec]:
+    """Nạp lại danh mục gốc + toàn bộ thiết bị tùy chỉnh đã lưu mặc định của hệ thống."""
+    MEP_ELECTRICAL_CATALOG.clear()
+    MEP_ELECTRICAL_CATALOG.update(_BUILTIN_ELECTRICAL_CATALOG)
+    MEP_ELECTRICAL_CATALOG.update(_read_custom_devices_file(path))
+    return MEP_ELECTRICAL_CATALOG
+
+
+def list_custom_device_keys() -> List[str]:
+    return [k for k in MEP_ELECTRICAL_CATALOG.keys() if k not in _BUILTIN_ELECTRICAL_CATALOG]
+
+
+def add_custom_electrical_device(
+    label: str,
+    group: str = "appliance",
+    power_w: float = 500.0,
+    is_wet_rcbo: bool = False,
+    mount_h_m: float = 0.40,
+    note: str = "",
+    key: Optional[str] = None,
+    path: Path = _CUSTOM_CATALOG_PATH,
+) -> ElectricalDeviceSpec:
+    """Thêm thiết bị mới vào Catalog và tự động lưu làm mặc định hệ thống."""
+    clean_lbl = str(label or "").strip()
+    if not clean_lbl:
+        raise ValueError("Tên thiết bị không được để trống.")
+    grp = group if group in DEVICE_GROUP_LABELS else "appliance"
+    base_key = str(key or _slugify_device_key(clean_lbl)).strip()
+    if not base_key.startswith("custom_") or base_key in _BUILTIN_ELECTRICAL_CATALOG:
+        base_key = f"custom_{base_key}"
+    final_key = base_key
+    idx = 2
+    while final_key in MEP_ELECTRICAL_CATALOG and key is None:
+        final_key = f"{base_key}_{idx}"
+        idx += 1
+
+    sock_type = "" if grp == "lighting" else ("chong_am" if is_wet_rcbo else "doi_thuong")
+    spec = ElectricalDeviceSpec(
+        key=final_key,
+        label=clean_lbl,
+        group=grp,
+        power_w=max(5.0, round(float(power_w or 300.0), 1)),
+        cos_phi=0.90,
+        is_wet_rcbo=bool(is_wet_rcbo),
+        socket_type=sock_type,
+        mount_h_m=max(0.20, min(3.00, round(float(mount_h_m or 0.40), 2))),
+        note=str(note or "").strip() or "Thiết bị tùy chỉnh (mặc định hệ thống)",
+    )
+    custom_map = _read_custom_devices_file(path)
+    custom_map[final_key] = spec
+    _write_custom_devices_file(custom_map, path)
+    MEP_ELECTRICAL_CATALOG[final_key] = spec
+    return spec
+
+
+def remove_custom_electrical_device(key: str, path: Path = _CUSTOM_CATALOG_PATH) -> bool:
+    """Xóa 1 thiết bị tùy chỉnh khỏi Catalog mặc định hệ thống (không xóa danh mục lõi chuẩn)."""
+    k = str(key or "").strip()
+    if not k or k in _BUILTIN_ELECTRICAL_CATALOG:
+        return False
+    custom_map = _read_custom_devices_file(path)
+    removed = k in custom_map or k in MEP_ELECTRICAL_CATALOG
+    custom_map.pop(k, None)
+    MEP_ELECTRICAL_CATALOG.pop(k, None)
+    _write_custom_devices_file(custom_map, path)
+    return removed
 
 
 def default_electrical_devices_for_room(room: Any) -> Dict[str, int]:
@@ -162,3 +290,37 @@ def calc_room_extra_socket_loads(room: Any) -> Dict[str, Any]:
         "wet_kw": round(wet_w / 1000.0, 3),
         "ev_count": ev_cnt,
     }
+
+
+def collect_room_custom_dedicated_loads(room: Any) -> List[Dict[str, Any]]:
+    """Trả về danh sách thiết bị tùy chỉnh thuộc nhóm tách lộ riêng (dedicated) đang bật trong phòng."""
+    devs = getattr(room, "electrical_devices", None) or {}
+    if not isinstance(devs, dict):
+        return []
+    out: List[Dict[str, Any]] = []
+    for k, qty_raw in devs.items():
+        if k in _BUILTIN_ELECTRICAL_CATALOG:
+            continue
+        qty = max(0, int(qty_raw or 0))
+        sp = MEP_ELECTRICAL_CATALOG.get(k)
+        if qty <= 0 or sp is None or sp.group != "dedicated":
+            continue
+        p_kw = round((sp.power_w * qty) / 1000.0, 2)
+        min_mm2 = 6.0 if p_kw >= 5.0 else (4.0 if p_kw >= 3.2 else 2.5)
+        out.append(
+            {
+                "key": k,
+                "label": sp.label,
+                "qty": qty,
+                "p_kw": p_kw,
+                "cos_phi": sp.cos_phi,
+                "rcbo": bool(sp.is_wet_rcbo or getattr(room, "is_wet_zone", False)),
+                "min_mm2": min_mm2,
+                "mount_h_m": sp.mount_h_m,
+            }
+        )
+    return out
+
+
+# Tự động nạp thiết bị tùy chỉnh mặc định của hệ thống ngay khi import
+reload_electrical_catalog()

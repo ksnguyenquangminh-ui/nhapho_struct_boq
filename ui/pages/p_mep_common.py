@@ -42,8 +42,8 @@ def _default_story_label(story_index: int, num_stories: int) -> str:
         return "Tầng hầm"
     if story_index == 0:
         return "Tầng 1 (Trệt)"
-    if story_index == num_stories - 1 and num_stories >= 3:
-        return f"Tầng {story_index + 1} (Tum / Sân thượng)"
+    if story_index >= num_stories:
+        return "Sân thượng / Tầng Mái"
     return f"Tầng {story_index + 1}"
 
 

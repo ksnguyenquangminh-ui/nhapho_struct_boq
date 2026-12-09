@@ -12,7 +12,7 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.mep.electrical_grounding import design_grounding_system, select_pe_conductor_mm2
-from core.mep.mep_equipment_catalog import calc_room_extra_socket_loads
+from core.mep.mep_equipment_catalog import calc_room_extra_socket_loads, collect_room_custom_dedicated_loads
 from core.mep.electrical_lighting import design_building_lighting
 from core.mep.mep_models import (
     ElectricalCircuit,
@@ -303,7 +303,7 @@ def design_electrical_system(mep_input: MEPProjectInput) -> MEPElectricalSummary
         s_rooms = [r for r in mep_input.rooms if r.story_index == s_idx]
         s_name = s_rooms[0].story_name if s_rooms else f"Tầng {s_idx + 1}"
         story_name_map[s_idx] = s_name
-        p_id = "DB-HM" if s_idx == -1 else f"DB-T{s_idx + 1}"
+        p_id = "DB-HM" if s_idx == -1 else ("DB-MAI" if s_idx >= len(mep_input.story_heights_m) else f"DB-T{s_idx + 1}")
         db_n = db_node_map.get(s_idx)
         db_x = db_n.x_m if db_n else 0.35
         db_y = db_n.y_m if db_n else mep_input.length_m * 0.5
@@ -570,6 +570,16 @@ def design_electrical_system(mep_input: MEPProjectInput) -> MEPElectricalSummary
                     )
                 )
 
+            for cd in collect_room_custom_dedicated_loads(r):
+                cid = next_cid("TB")
+                c_list.append(_build_branch_circuit(
+                    circuit_id=cid, panel_id=p_id, story_index=s_idx, story_name=s_name,
+                    category="custom_dedicated", description=f"{cd['label']} — {r.label} (×{cd['qty']})",
+                    p_installed_kw=cd["p_kw"], ks_circuit=1.0, cos_phi=cd["cos_phi"], is_three_phase=False,
+                    min_cable_mm2=cd["min_mm2"], rcbo_required=cd["rcbo"], length_m=route_len(r, 3.0),
+                    ambient_temp_c=mep_input.ambient_temp_c, preferred_min_in_a=16,
+                ))
+
         circuits_by_story[s_idx] = c_list
 
     # Bước 2: Lộ dùng chung đấu thẳng tại MSB (Bơm nước đẩy/tăng áp, Thang máy)
@@ -645,10 +655,11 @@ def design_electrical_system(mep_input: MEPProjectInput) -> MEPElectricalSummary
     for idx_s, h_st in enumerate(mep_input.story_heights_m):
         cum_h_map[idx_s] = z_acc
         z_acc += float(h_st)
+    cum_h_map[len(mep_input.story_heights_m)] = z_acc
 
     for s_idx in story_indices:
         c_list = circuits_by_story[s_idx]
-        p_id = "DB-HM" if s_idx == -1 else f"DB-T{s_idx + 1}"
+        p_id = "DB-HM" if s_idx == -1 else ("DB-MAI" if s_idx >= len(mep_input.story_heights_m) else f"DB-T{s_idx + 1}")
         s_name = story_name_map[s_idx]
         db_n = db_node_map.get(s_idx)
         db_x = db_n.x_m if db_n else 0.35

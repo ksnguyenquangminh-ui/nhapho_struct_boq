@@ -260,8 +260,12 @@ def calc_3d_wire_lengths_from_placements(
     mep_in: MEPProjectInput,
     story_index: int,
     placements: List[Dict[str, Any]],
+    socket_routing_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Đo bóc chiều dài ống PVC & tổng mét dây đồng 3D vuông góc (Manhattan + trục đứng Z) từ Tủ DB."""
+    from core.mep.mep_circuit_routing import resolve_route_plane
+
+    mode = str(socket_routing_mode or getattr(mep_in, "socket_routing_mode", "ceiling") or "ceiling").lower()
     db_item = next((p for p in placements if p.get("symbol") == "db_panel"), None)
     db_x = float(db_item["x_m"]) if db_item else 0.15
     db_y = float(db_item["y_m"]) if db_item else mep_in.length_m * 0.5
@@ -269,6 +273,7 @@ def calc_3d_wire_lengths_from_placements(
 
     s_rooms = [r for r in mep_in.rooms if r.story_index == story_index]
     z_ceil = max((float(r.ceiling_h_m) for r in s_rooms), default=2.90)
+    z_floor = 0.06
 
     conduit_by_cat: Dict[str, float] = {}
     wire_by_mm2: Dict[str, float] = {"1.5": 0.0, "2.5": 0.0, "4.0": 0.0, "6.0": 0.0}
@@ -281,8 +286,10 @@ def calc_3d_wire_lengths_from_placements(
             continue
         sp = SYMBOL_DEFAULTS[sym]
         px, py, pz = float(p.get("x_m", 0.0)), float(p.get("y_m", 0.0)), float(p.get("z_m", sp["z_m"]))
-        # Đường ống đi từ Tủ DB lên trần -> chạy vuông góc X, Y -> thả đứng xuống thiết bị + 0.6m dư đấu nối
-        l_pipe = abs(z_ceil - db_z) + abs(px - db_x) + abs(py - db_y) + abs(z_ceil - pz) + 0.60
+        r_plane = resolve_route_plane(str(sp["category"]), mode, pz)
+        z_ref = z_ceil if r_plane == "ceiling" else z_floor
+        # Đường ống đi từ Tủ DB lên trần (hoặc xuống sàn) -> chạy vuông góc X, Y -> thả/lên đứng tới thiết bị + 0.6m dư đấu nối
+        l_pipe = abs(z_ref - db_z) + abs(px - db_x) + abs(py - db_y) + abs(z_ref - pz) + 0.60
         if sp["category"] == "lighting":
             # Chiếu sáng đi nối tiếp giữa các đèn -> hệ số rút gọn 0.55 so với đi tia độc lập từ DB
             l_pipe = max(2.2, l_pipe * 0.55)

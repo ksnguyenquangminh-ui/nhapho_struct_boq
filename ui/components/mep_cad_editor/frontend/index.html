@@ -32,20 +32,23 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12px; overflow: hidden;
   }
-  .shell { display: flex; flex-direction: column; height: 730px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .shell { display: flex; flex-direction: column; height: 740px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
   .topbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
     padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
   }
   .btn {
     background: #1e293b; color: #f8fafc; border: 1px solid #334155;
-    border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 11.4px; font-weight: 600;
+    border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 11.3px; font-weight: 600;
     transition: border-color 0.12s, background 0.12s;
   }
   body.light-cad .btn { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
   .btn:hover { border-color: var(--accent); }
   .btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
   .btn.mode3d.active { background: #7c3aed; color: #fff; border-color: #a78bfa; }
+  .btn.sys-chip { padding: 3px 7px; font-size: 10.8px; opacity: 0.55; }
+  .btn.sys-chip.active { opacity: 1.0; background: #1e293b; border-color: var(--accent); color: #f8fafc; }
+  body.light-cad .btn.sys-chip.active { background: #e0f2fe; color: #0f172a; }
   .btn.save { background: #16a34a; color: #fff; border-color: #22c55e; }
   .btn.save.dirty { background: #ea580c; border-color: #fb923c; animation: pulse 1.6s infinite; }
   .btn.danger { background: #7f1d1d; color: #fecaca; border-color: #ef4444; }
@@ -53,11 +56,15 @@
   .sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
   select.cad-sel {
     background: #1e293b; color: #f8fafc; border: 1px solid #475569;
-    border-radius: 5px; padding: 3px 6px; font-size: 11.4px;
+    border-radius: 5px; padding: 3px 6px; font-size: 11.3px;
   }
   body.light-cad select.cad-sel { background: #fff; color: #0f172a; border-color: #cbd5e1; }
   .ctrl-group { display: inline-flex; align-items: center; gap: 5px; font-size: 11.2px; color: var(--muted); }
-  .ctrl-group input[type="range"] { width: 62px; vertical-align: middle; }
+  .ctrl-group input[type="range"] { width: 60px; vertical-align: middle; }
+  .mode-badge {
+    font-size: 10.5px; font-weight: 700; padding: 3px 7px; border-radius: 5px;
+    background: rgba(56,189,248,0.14); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35);
+  }
 
   .workspace { display: flex; flex: 1; min-height: 0; }
   .palette {
@@ -80,19 +87,28 @@
 
   .hud {
     position: absolute; right: 10px; top: 10px; z-index: 20;
-    background: rgba(12, 20, 36, 0.92); border: 1px solid #334155; border-radius: 8px;
-    padding: 9px 11px; color: #e2e8f0; font-size: 11.3px; width: 256px;
-    backdrop-filter: blur(5px); box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    background: rgba(12, 20, 36, 0.94); border: 1px solid #334155; border-radius: 8px;
+    padding: 9px 11px; color: #e2e8f0; font-size: 11.2px; width: 292px;
+    backdrop-filter: blur(5px); box-shadow: 0 8px 24px rgba(0,0,0,0.38);
   }
-  body.light-cad .hud { background: rgba(255,255,255,0.95); color: #0f172a; border-color: #cbd5e1; }
-  .hud-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 7px; }
-  .hud-field { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); }
+  body.light-cad .hud { background: rgba(255,255,255,0.96); color: #0f172a; border-color: #cbd5e1; }
+  .hud-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 7px; }
+  .hud-field { display: flex; flex-direction: column; gap: 2px; font-size: 9.8px; color: var(--muted); }
+  .hud-field b.ax-x { color: #f87171; }
+  .hud-field b.ax-y { color: #4ade80; }
+  .hud-field b.ax-z { color: #38bdf8; }
   .hud-field input {
     width: 100%; padding: 3px 5px; border-radius: 4px; border: 1px solid #475569;
     background: #0f172a; color: #f8fafc; font-size: 11.2px; font-weight: 600;
     user-select: text;
   }
   body.light-cad .hud-field input { background: #f8fafc; color: #0f172a; border-color: #cbd5e1; }
+  .hud-origin {
+    margin-top: 6px; padding: 5px 6px; border-radius: 5px;
+    background: rgba(148,163,184,0.10); border: 1px solid rgba(148,163,184,0.18);
+    font-size: 10px; line-height: 1.42; color: var(--muted);
+  }
+  .hud-origin b { color: var(--text); }
   .z-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
   .z-chip {
     background: rgba(56,189,248,0.14); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35);
@@ -119,20 +135,19 @@
     <span id="elevControls" class="ctrl-group" style="display:none;">
       <select class="cad-sel" id="selElevRoom" title="Chọn phòng xem mặt cắt tường"></select>
       <select class="cad-sel" id="selElevWall" title="Chọn hướng tường (Bắc/Nam/Tây/Đông)">
-        <option value="south">Tường Nam (Dưới — Y0)</option>
-        <option value="north">Tường Bắc (Trên — Y1)</option>
-        <option value="west">Tường Tây (Trái — X0)</option>
-        <option value="east">Tường Đông (Phải — X1)</option>
+        <option value="south">Tường Nam (Mặt tiền — Y0)</option>
+        <option value="north">Tường Bắc (Mặt hậu — Y1)</option>
+        <option value="west">Tường Tây (Bên trái — X0)</option>
+        <option value="east">Tường Đông (Bên phải — X1)</option>
       </select>
       <span class="sep"></span>
     </span>
 
     <span id="controls3d" class="ctrl-group" style="display:none;">
-      <button class="btn" id="btn3dIso" title="Góc nhìn Phối cảnh 3D">🧊 Phối cảnh</button>
-      <button class="btn" id="btn3dTop" title="Nhìn từ trên xuống">⬇️ Trên</button>
-      <button class="btn" id="btn3dFront" title="Nhìn mặt đứng">🏢 Đứng</button>
+      <button class="btn" id="btn3dTop" title="Nhìn thẳng từ trên xuống">⬇️ Trên</button>
       <button class="btn" id="btn3dDragZ" title="Bật để kéo lên/xuống chỉnh cao độ Z trực tiếp trong 3D (hoặc giữ Shift + kéo)">↕️ Kéo Z</button>
-      <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;" title="Độ mờ X-Ray của tường trong 3D">X-Ray<input type="range" id="rng3dXray" min="8" max="75" value="28" /></label>
+      <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;" title="Độ mờ X-Ray của tường trong 3D">X-Ray<input type="range" id="rng3dXray" min="8" max="75" value="26" /></label>
+      <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;" title="Bật/tắt khung Cột &amp; Dầm BTCT đồng bộ từ Sơ bộ toàn nhà"><input type="checkbox" id="chk3dStruct" checked />Kết cấu</label>
       <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;" title="Bật/tắt mặt trần bán trong suốt"><input type="checkbox" id="chk3dCeil" />Trần</label>
       <span class="sep"></span>
     </span>
@@ -144,7 +159,12 @@
       <span class="sep"></span>
     </span>
 
-    <button class="btn active" id="btnToggleWires" title="Bật / tắt tuyến dây điện &amp; ống PVC">⚡ Dây</button>
+    <button class="btn active" id="btnToggleWires" title="Bật / tắt toàn bộ tuyến dây điện &amp; ống PVC theo CB">⚡ Dây</button>
+    <button class="btn sys-chip active" id="btnSysLight" title="Hiện/ẩn nhánh CB Chiếu sáng (luôn đi lên trần)">💡 Đèn</button>
+    <button class="btn sys-chip active" id="btnSysSock" title="Hiện/ẩn nhánh CB Ổ cắm (đi lên trần hoặc âm sàn)">🔌 Ổ cắm</button>
+    <button class="btn sys-chip active" id="btnSysDed" title="Hiện/ẩn nhánh CB Máy lạnh từng phòng, Bếp từ, Nóng lạnh &amp; tải riêng">❄️ AC/Riêng</button>
+    <span class="mode-badge" id="badgeSockMode" title="Phương án đi dây ổ cắm đang áp dụng">Ổ cắm: ⬆️ Trần</span>
+
     <button class="btn active" id="btnToggleLabels" title="Bật / tắt nhãn mã thiết bị trên mặt bằng 2D">🏷️ Nhãn</button>
     <button class="btn" id="btnZoomIn" title="Phóng to">➕</button>
     <button class="btn" id="btnZoomOut" title="Thu nhỏ">➖</button>
@@ -162,12 +182,12 @@
     <div class="canvas-wrap" id="canvasWrap">
       <svg id="cadSvg" xmlns="http://www.w3.org/2000/svg"></svg>
       <div id="cad3dHost"></div>
-      <div class="hud" id="hudBox">Chọn thiết bị để xem &amp; chỉnh tọa độ (X, Y, Z), hoặc chọn ký hiệu bên trái rồi click vào mặt bằng / 3D để đặt mới.</div>
+      <div class="hud" id="hudBox">Chọn thiết bị để xem tọa độ từ gốc Trục 1–A (X, Y, Z) và CB nguồn, hoặc chọn ký hiệu bên trái rồi click vào mặt bằng / 3D để đặt mới.</div>
     </div>
   </div>
 
   <div class="statusbar">
-    <div id="statusLeft">🖱️ <b>2D:</b> Cuộn phóng to • Kéo di chuyển • Kéo thiết bị tự bắt tường &nbsp;|&nbsp; <b>3D:</b> Kéo xoay 360° • Click chọn &amp; kéo trực tiếp (Shift+kéo để chỉnh Z)</div>
+    <div id="statusLeft">📍 <b>Gốc (0,0) = Giao Trục 1–A (Góc trái mặt tiền)</b> • <span style="color:#f87171">X: Trái→Phải</span> • <span style="color:#4ade80">Y: Mặt tiền→Hậu</span> • <span style="color:#38bdf8">Z: Từ mặt sàn ±0.00</span></div>
     <div id="statusRight">Đang khởi tạo bản vẽ CAD TCVN...</div>
   </div>
 </div>
@@ -175,18 +195,18 @@
 <script>
 (function() {
   const SYMBOLS = [
-    { key: "light_led",      group: "Chiếu sáng (TCVN)", label: "Đèn LED âm trần",     color: "#facc15", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5 },
-    { key: "light_tube",     group: "Chiếu sáng (TCVN)", label: "Đèn LED tuýp 18W",    color: "#fde047", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5 },
-    { key: "sw_1way",        group: "Công tắc (TCVN)",   label: "Công tắc 1 chiều S1", color: "#34d399", mount: "wall",    z: 1.20, cores: 2, mm2: 1.5 },
-    { key: "sw_2way",        group: "Công tắc (TCVN)",   label: "CT đảo chiều S2c",    color: "#2dd4bf", mount: "wall",    z: 1.20, cores: 3, mm2: 1.5 },
-    { key: "sw_3way",        group: "Công tắc (TCVN)",   label: "CT trung gian Stg",   color: "#22d3ee", mount: "wall",    z: 1.20, cores: 4, mm2: 1.5 },
-    { key: "socket_double",  group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm đôi 2P+E",      color: "#38bdf8", mount: "wall",    z: 0.40, cores: 3, mm2: 2.5 },
-    { key: "socket_wet",     group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm IP44 RCBO",     color: "#f87171", mount: "wall",    z: 1.15, cores: 3, mm2: 2.5 },
-    { key: "ac_unit",        group: "Ổ cắm & Tải (TCVN)",label: "Điều hòa 20A (AC)",   color: "#a78bfa", mount: "wall",    z: 2.20, cores: 3, mm2: 2.5 },
-    { key: "cooker",         group: "Ổ cắm & Tải (TCVN)",label: "Bếp từ 4kW (RCBO)",   color: "#fb923c", mount: "wall",    z: 0.80, cores: 3, mm2: 4.0 },
-    { key: "water_heater",   group: "Ổ cắm & Tải (TCVN)",label: "Bình nóng lạnh",      color: "#fb7185", mount: "wall",    z: 2.10, cores: 3, mm2: 2.5 },
-    { key: "washing_machine",group: "Ổ cắm & Tải (TCVN)",label: "Máy giặt (RCBO)",     color: "#06b6d4", mount: "wall",    z: 1.10, cores: 3, mm2: 2.5 },
-    { key: "db_panel",       group: "Tủ điện (TCVN)",    label: "Tủ điện tầng DB",     color: "#ef4444", mount: "wall",    z: 1.50, cores: 3, mm2: 6.0 }
+    { key: "light_led",      group: "Chiếu sáng (TCVN)", label: "Đèn LED âm trần",     color: "#facc15", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5, sys: "lighting" },
+    { key: "light_tube",     group: "Chiếu sáng (TCVN)", label: "Đèn LED tuýp 18W",    color: "#fde047", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5, sys: "lighting" },
+    { key: "sw_1way",        group: "Công tắc (TCVN)",   label: "Công tắc 1 chiều S1", color: "#34d399", mount: "wall",    z: 1.20, cores: 2, mm2: 1.5, sys: "lighting" },
+    { key: "sw_2way",        group: "Công tắc (TCVN)",   label: "CT đảo chiều S2c",    color: "#2dd4bf", mount: "wall",    z: 1.20, cores: 3, mm2: 1.5, sys: "lighting" },
+    { key: "sw_3way",        group: "Công tắc (TCVN)",   label: "CT trung gian Stg",   color: "#22d3ee", mount: "wall",    z: 1.20, cores: 4, mm2: 1.5, sys: "lighting" },
+    { key: "socket_double",  group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm đôi 2P+E",      color: "#38bdf8", mount: "wall",    z: 0.40, cores: 3, mm2: 2.5, sys: "socket" },
+    { key: "socket_wet",     group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm IP44 RCBO",     color: "#f87171", mount: "wall",    z: 1.15, cores: 3, mm2: 2.5, sys: "socket" },
+    { key: "ac_unit",        group: "Ổ cắm & Tải (TCVN)",label: "Điều hòa 20A (AC)",   color: "#a78bfa", mount: "wall",    z: 2.20, cores: 3, mm2: 2.5, sys: "ac" },
+    { key: "cooker",         group: "Ổ cắm & Tải (TCVN)",label: "Bếp từ 4kW (RCBO)",   color: "#fb923c", mount: "wall",    z: 0.80, cores: 3, mm2: 4.0, sys: "dedicated" },
+    { key: "water_heater",   group: "Ổ cắm & Tải (TCVN)",label: "Bình nóng lạnh",      color: "#fb7185", mount: "wall",    z: 2.10, cores: 3, mm2: 2.5, sys: "dedicated" },
+    { key: "washing_machine",group: "Ổ cắm & Tải (TCVN)",label: "Máy giặt (RCBO)",     color: "#06b6d4", mount: "wall",    z: 1.10, cores: 3, mm2: 2.5, sys: "dedicated" },
+    { key: "db_panel",       group: "Tủ điện (TCVN)",    label: "Tủ điện tầng DB",     color: "#ef4444", mount: "wall",    z: 1.50, cores: 3, mm2: 6.0, sys: "panel" }
   ];
   const SYM_MAP = Object.fromEntries(SYMBOLS.map(s => [s.key, s]));
 
@@ -199,15 +219,21 @@
     lengthM: 16.0,
     gridX: [0, 5],
     gridY: [0, 4, 8, 12, 16],
+    gridXLabels: ["1", "2"],
+    gridYLabels: ["A", "B", "C", "D", "E"],
+    socketRoutingMode: "ceiling",
     rooms: [],
     walls: [],
     placements: [],
+    cbRouting: { breakers: [], branches: [] },
+    structStory: { slabs: [], columns: [], beams: [] },
     viewMode: "plan",
     tool: "select",
     selectedId: null,
     elevRoomId: null,
     elevWall: "south",
     showWires: true,
+    sysFilter: { lighting: true, socket: true, dedicated: true },
     showLabels: true,
     landscape: false,
     dragZ3D: false,
@@ -227,6 +253,7 @@
   const hudBox = document.getElementById("hudBox");
   const statusRight = document.getElementById("statusRight");
   const btnSave = document.getElementById("btnSave");
+  const badgeSockMode = document.getElementById("badgeSockMode");
   const elevControls = document.getElementById("elevControls");
   const controls3d = document.getElementById("controls3d");
   const controls2d = document.getElementById("controls2d");
@@ -235,6 +262,19 @@
 
   function postToStreamlit(type, payload) {
     window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+  }
+
+  function getExtentBounds() {
+    let minX = 0, maxX = state.widthM, minY = 0, maxY = state.lengthM;
+    (state.rooms || []).forEach(r => {
+      minX = Math.min(minX, r.x0_m); maxX = Math.max(maxX, r.x1_m);
+      minY = Math.min(minY, r.y0_m); maxY = Math.max(maxY, r.y1_m);
+    });
+    ((state.structStory && state.structStory.slabs) || []).forEach(sl => {
+      minX = Math.min(minX, sl.x0); maxX = Math.max(maxX, sl.x1);
+      minY = Math.min(minY, sl.y0); maxY = Math.max(maxY, sl.y1);
+    });
+    return { minX, maxX, minY, maxY };
   }
 
   function findRoomAt(xM, yM) {
@@ -251,8 +291,9 @@
   }
 
   function snapToRoomWall(item, rawX, rawY) {
-    const xC = Math.max(0, Math.min(state.widthM, rawX));
-    const yC = Math.max(0, Math.min(state.lengthM, rawY));
+    const bnd = getExtentBounds();
+    const xC = Math.max(bnd.minX, Math.min(bnd.maxX, rawX));
+    const yC = Math.max(bnd.minY, Math.min(bnd.maxY, rawY));
     const rm = findRoomAt(xC, yC);
     const spec = SYM_MAP[item.symbol] || SYM_MAP.socket_double;
     if (!rm) {
@@ -282,6 +323,102 @@
     else               { item.x_m = Number((rm.x1_m - pad).toFixed(3)); item.y_m = ry; item.wall_side = "east";  item.rotation_deg = 90; }
   }
 
+  function resolvePlaneJS(sys, sym, zM) {
+    if (sys === "lighting" || sym === "ac_unit" || sym === "water_heater") return "ceiling";
+    return (state.socketRoutingMode === "floor") ? "floor" : "ceiling";
+  }
+
+  function branchVisible(br) {
+    if (!state.showWires) return false;
+    const grp = br.sys_group || "socket";
+    if (grp === "lighting") return state.sysFilter.lighting;
+    if (grp === "socket") return state.sysFilter.socket;
+    return state.sysFilter.dedicated; // ac & dedicated
+  }
+
+  // Tính nhánh ống theo từng CB đồng bộ tức thì (dùng kết quả Python khi sạch, tự cập nhật live khi kéo/thêm thiết bị)
+  function getActiveBranches() {
+    if (!state.dirty && state.cbRouting && Array.isArray(state.cbRouting.branches) && state.cbRouting.branches.length > 0) {
+      return state.cbRouting.branches.filter(branchVisible);
+    }
+    const db = state.placements.find(p => p.symbol === "db_panel") || { x_m: 0.15, y_m: state.lengthM * 0.5, z_m: 1.5, wall_side: "west" };
+    const zCeil = state.rooms.length ? Math.max(...state.rooms.map(r => r.ceiling_h_m || 2.9)) : 2.9;
+    const zFloor = 0.06;
+    const baseSpineX = Math.max(0.28, Math.min(state.widthM - 0.28, db.x_m + (db.x_m < state.widthM * 0.5 ? 0.28 : -0.28)));
+
+    const groups = new Map();
+    state.placements.forEach(p => {
+      if (p.symbol === "db_panel") return;
+      const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+      const sys = p.sys_group || sp.sys || "socket";
+      const cid = p.circuit_id || `${sys.toUpperCase()}-${(sys === "ac" || sys === "dedicated") ? p.id : "CHUNG"}`;
+      if (!groups.has(cid)) {
+        groups.set(cid, { cid, sys, color: sp.color, devs: [] });
+      }
+      groups.get(cid).devs.push(p);
+    });
+
+    const out = [];
+    const entries = Array.from(groups.values());
+    const nCb = Math.max(1, entries.length);
+
+    entries.forEach((grp, idxCb) => {
+      const off = (idxCb - (nCb - 1) * 0.5) * 0.045;
+      const tx = (db.wall_side === "west" || db.wall_side === "east") ? db.x_m : Math.max(0.1, Math.min(state.widthM - 0.1, db.x_m + off));
+      const ty = (db.wall_side === "west" || db.wall_side === "east") ? Math.max(0.1, Math.min(state.lengthM - 0.1, db.y_m + off)) : db.y_m;
+      const spX = Math.max(0.20, Math.min(state.widthM - 0.20, baseSpineX + off * 1.4));
+
+      if (grp.sys === "lighting") {
+        const byRm = {};
+        grp.devs.forEach(d => {
+          const rk = d.room_id || "_";
+          if (!byRm[rk]) byRm[rk] = [];
+          byRm[rk].push(d);
+        });
+        const trunk = [[tx, ty, db.z_m], [tx, ty, zCeil], [spX, ty, zCeil]];
+        Object.values(byRm).forEach(rDevs => {
+          const sws = rDevs.filter(d => String(d.symbol).startsWith("sw_"));
+          const lts = rDevs.filter(d => d.symbol === "light_led" || d.symbol === "light_tube").sort((a, b) => (a.y_m - b.y_m) || (a.x_m - b.x_m));
+          const anc = sws[0] || lts[0] || rDevs[0];
+          trunk.push([spX, anc.y_m, zCeil]);
+          if (sws.length > 0) {
+            const s0 = sws[0];
+            out.push({ circuit_id: grp.cid, sys_group: "lighting", route_plane: "ceiling", color: "#facc15", radius_m: 0.012, pts_local: [[spX, anc.y_m, zCeil], [s0.x_m, s0.y_m, zCeil], [s0.x_m, s0.y_m, s0.z_m]] });
+            if (lts.length > 0) {
+              const chain = [[s0.x_m, s0.y_m, zCeil]].concat(lts.map(l => [l.x_m, l.y_m, zCeil]));
+              out.push({ circuit_id: grp.cid, sys_group: "lighting", route_plane: "ceiling", color: "#facc15", radius_m: 0.012, pts_local: chain });
+            }
+          } else if (lts.length > 0) {
+            const chain = [[spX, anc.y_m, zCeil]].concat(lts.map(l => [l.x_m, l.y_m, zCeil]));
+            out.push({ circuit_id: grp.cid, sys_group: "lighting", route_plane: "ceiling", color: "#facc15", radius_m: 0.012, pts_local: chain });
+          }
+        });
+        out.push({ circuit_id: grp.cid, sys_group: "lighting", route_plane: "ceiling", color: "#facc15", radius_m: 0.013, pts_local: trunk });
+      } else if (grp.sys === "socket") {
+        const plane = resolvePlaneJS("socket", "socket_double", 0.4);
+        const zp = (plane === "ceiling") ? zCeil : zFloor;
+        const ordered = grp.devs.slice().sort((a, b) => Math.abs(a.y_m - db.y_m) - Math.abs(b.y_m - db.y_m));
+        const mainPts = [[tx, ty, db.z_m], [tx, ty, zp], [spX, ty, zp]];
+        ordered.forEach(d => {
+          mainPts.push([spX, d.y_m, zp]);
+          out.push({ circuit_id: grp.cid, sys_group: "socket", route_plane: plane, color: grp.color, radius_m: 0.013, pts_local: [[spX, d.y_m, zp], [d.x_m, d.y_m, zp], [d.x_m, d.y_m, d.z_m]] });
+        });
+        out.push({ circuit_id: grp.cid, sys_group: "socket", route_plane: plane, color: grp.color, radius_m: 0.013, pts_local: mainPts });
+      } else {
+        grp.devs.forEach(d => {
+          const plane = resolvePlaneJS(grp.sys, d.symbol, d.z_m);
+          const zp = (plane === "ceiling") ? zCeil : zFloor;
+          out.push({
+            circuit_id: grp.cid, sys_group: grp.sys, route_plane: plane, color: grp.color, radius_m: 0.014,
+            pts_local: [[tx, ty, db.z_m], [tx, ty, zp], [spX, ty, zp], [spX, d.y_m, zp], [d.x_m, d.y_m, zp], [d.x_m, d.y_m, d.z_m]]
+          });
+        });
+      }
+    });
+
+    return out.filter(branchVisible);
+  }
+
   function addNewDeviceAt(xM, yM, customZ) {
     const sp = SYM_MAP[state.tool];
     if (!sp) return;
@@ -289,7 +426,8 @@
     const newItem = {
       id: newId, symbol: state.tool, label: sp.label,
       room_id: "", x_m: xM, y_m: yM, z_m: (customZ !== null && customZ !== undefined) ? Number(customZ.toFixed(2)) : sp.z,
-      wall_side: "south", rotation_deg: 0, circuit_id: ""
+      wall_side: "south", rotation_deg: 0, circuit_id: "", sys_group: sp.sys,
+      route_plane: resolvePlaneJS(sp.sys, state.tool, sp.z)
     };
     snapToRoomWall(newItem, xM, yM);
     if (sp.mount !== "ceiling" && customZ !== null && customZ !== undefined) {
@@ -306,6 +444,7 @@
     container: cad3dHost,
     getState: () => state,
     getSymMap: () => SYM_MAP,
+    getBranches: getActiveBranches,
     snapToRoomWall,
     onSelect: (devId) => {
       state.selectedId = devId;
@@ -356,9 +495,13 @@
     document.getElementById("btnLandscape").classList.toggle("active", state.landscape);
     document.getElementById("btnLandscape").style.display = (state.viewMode === "plan") ? "inline-block" : "none";
     document.getElementById("btnToggleWires").classList.toggle("active", state.showWires);
+    document.getElementById("btnSysLight").classList.toggle("active", state.showWires && state.sysFilter.lighting);
+    document.getElementById("btnSysSock").classList.toggle("active", state.showWires && state.sysFilter.socket);
+    document.getElementById("btnSysDed").classList.toggle("active", state.showWires && state.sysFilter.dedicated);
     document.getElementById("btnToggleLabels").classList.toggle("active", state.showLabels);
     document.getElementById("btnToggleLabels").style.display = (state.viewMode !== "3d") ? "inline-block" : "none";
     document.getElementById("btn3dDragZ").classList.toggle("active", state.dragZ3D);
+    badgeSockMode.textContent = (state.socketRoutingMode === "floor") ? "Ổ cắm: ⬇️ Âm sàn" : "Ổ cắm: ⬆️ Lên trần";
 
     elevControls.style.display = (state.viewMode === "elev") ? "inline-flex" : "none";
     controls3d.style.display = (state.viewMode === "3d") ? "inline-flex" : "none";
@@ -390,20 +533,25 @@
 
   function zoomFit() {
     if (state.viewMode === "3d") {
-      if (engine3d) engine3d.setPresetView("iso");
+      if (engine3d) engine3d.resetView();
       return;
     }
     const rect = svg.getBoundingClientRect();
     const cw = Math.max(300, rect.width || 780);
     const ch = Math.max(300, rect.height || 620);
     if (state.viewMode === "plan") {
-      const spanX = state.landscape ? state.lengthM : state.widthM;
-      const spanY = state.landscape ? state.widthM : state.lengthM;
+      const bnd = getExtentBounds();
+      const spanX = state.landscape ? (bnd.maxY - bnd.minY) : (bnd.maxX - bnd.minX);
+      const spanY = state.landscape ? (bnd.maxX - bnd.minX) : (bnd.maxY - bnd.minY);
       const worldW = (spanX + 3.4) * PX_M;
       const worldH = (spanY + 3.4) * PX_M;
-      state.scale = Math.max(0.32, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.90));
-      state.tx = (cw - spanX * PX_M * state.scale) * 0.5;
-      state.ty = (ch - spanY * PX_M * state.scale) * 0.5;
+      state.scale = Math.max(0.32, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.88));
+      const pMin = worldToSvgPlan(bnd.minX, bnd.minY);
+      const pMax = worldToSvgPlan(bnd.maxX, bnd.maxY);
+      const cxW = (pMin.x + pMax.x) * 0.5;
+      const cyW = (pMin.y + pMax.y) * 0.5;
+      state.tx = cw * 0.5 - cxW * state.scale;
+      state.ty = ch * 0.5 - cyW * state.scale;
     } else {
       const rm = state.rooms.find(r => r.room_id === state.elevRoomId) || state.rooms[0];
       const wl = rm ? ((state.elevWall === "south" || state.elevWall === "north") ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m)) : 5.0;
@@ -483,39 +631,61 @@
     state.placements.forEach(p => {
       if (p.symbol === "db_panel") return;
       const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
-      let l = Math.abs(zCeil - db.z_m) + Math.abs(p.x_m - db.x_m) + Math.abs(p.y_m - db.y_m) + Math.abs(zCeil - p.z_m) + 0.6;
+      const plane = resolvePlaneJS(sp.sys, p.symbol, p.z_m);
+      const zRef = (plane === "ceiling") ? zCeil : 0.06;
+      let l = Math.abs(zRef - db.z_m) + Math.abs(p.x_m - db.x_m) + Math.abs(p.y_m - db.y_m) + Math.abs(zRef - p.z_m) + 0.6;
       if (sp.mount === "ceiling" || p.symbol.startsWith("sw_")) l = Math.max(2.2, l * 0.55);
       else if (p.symbol.startsWith("socket_")) l = Math.max(2.5, l * 0.68);
       pipeM += l;
       wireM += l * sp.cores;
       count += 1;
     });
-    statusRight.innerHTML = `<b>${state.storyName}</b> • <b>${count}</b> thiết bị • Ống PVC: <b>${pipeM.toFixed(1)} m</b> • Dây đồng 3D: <b>${wireM.toFixed(1)} m</b>`;
+    const nCb = (state.cbRouting && state.cbRouting.breakers) ? state.cbRouting.breakers.length : 0;
+    statusRight.innerHTML = `<b>${state.storyName}</b> • <b>${nCb}</b> lộ CB • <b>${count}</b> TB • Ống PVC: <b>${pipeM.toFixed(1)} m</b> • Dây đồng 3D: <b>${wireM.toFixed(1)} m</b>`;
+  }
+
+  function wallSideVN(ws) {
+    return ({ south: "Tường mặt tiền (Y0)", north: "Tường mặt hậu (Y1)", west: "Tường trái (X0)", east: "Tường phải (X1)", ceiling: "Trên trần" })[ws] || ws;
   }
 
   function updateHud() {
+    const x0Lbl = state.gridXLabels[0] || "1";
+    const y0Lbl = state.gridYLabels[0] || "A";
     const sel = state.placements.find(p => p.id === state.selectedId);
     if (!sel) {
       if (state.viewMode === "3d") {
-        hudBox.innerHTML = `<b>🧊 3D Tương tác — ${state.storyName}</b><br><span style="color:var(--muted)">Click trực tiếp lên thiết bị 3D để chọn/kéo (Shift+kéo để chỉnh Z) hoặc chọn ký hiệu bên trái rồi click vào sàn/tường 3D để thêm mới.</span>`;
+        hudBox.innerHTML = `<b>🧊 3D Tương tác — ${state.storyName}</b><br><span style="color:var(--muted)">Gốc <b>O(0,0)</b> tại giao <b>Trục ${x0Lbl}–${y0Lbl}</b> (góc trái mặt tiền). Click thiết bị để kéo trực tiếp (Shift+kéo để chỉnh Z), hoặc chọn ký hiệu bên trái rồi click lên sàn/tường 3D để thêm mới.</span>`;
       } else if (state.viewMode === "plan") {
-        hudBox.innerHTML = `<b>📐 Mặt bằng 2D — ${state.storyName}</b><br><span style="color:var(--muted)">Click thiết bị để kéo (tự bắt tường) hoặc chọn ký hiệu bên trái rồi click vào phòng để thêm. Thử nút <b>🔄 Ngang 90°</b> hoặc <b>🧊 3D Tương tác</b>.</span>`;
+        hudBox.innerHTML = `<b>📐 Mặt bằng 2D — ${state.storyName}</b><br><span style="color:var(--muted)">Gốc <b>O(0,0)</b> tại giao <b>Trục ${x0Lbl}–${y0Lbl}</b> (góc trái mặt tiền). Click chọn thiết bị để hiện đường gióng X/Y &amp; chỉnh tọa độ chi tiết.</span>`;
       } else {
         hudBox.innerHTML = `<b>📏 Mặt cắt Tường 2D</b><br><span style="color:var(--muted)">Kéo thiết bị lên/xuống để đặt chính xác cao độ lắp đặt Z (m) so với cốt sàn ±0.00.</span>`;
       }
       return;
     }
-    const sp = SYM_MAP[sel.symbol] || { label: sel.symbol, mm2: 2.5, mount: "wall" };
+    const sp = SYM_MAP[sel.symbol] || { label: sel.symbol, mm2: 2.5, mount: "wall", sys: "socket" };
+    const rm = state.rooms.find(r => r.room_id === sel.room_id);
+    const dxRm = rm ? Math.max(0, sel.x_m - rm.x0_m).toFixed(2) : "—";
+    const dyRm = rm ? Math.max(0, sel.y_m - rm.y0_m).toFixed(2) : "—";
+    const routePlane = sel.route_plane || resolvePlaneJS(sp.sys, sel.symbol, sel.z_m);
+    const routeTxt = (routePlane === "floor") ? "⬇️ Đi âm sàn" : "⬆️ Đi lên trần";
+    const cbTxt = sel.circuit_id ? `<b>${sel.circuit_id}</b>${sel.breaker_spec ? ' (' + sel.breaker_spec + ')' : ''}` : "Tủ DB tầng";
+    const bnd = getExtentBounds();
+
     hudBox.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <b>${sel.id}</b>
         <span style="color:${sp.color};font-weight:700;font-size:10.5px;">Cu/PVC ${sp.mm2}mm²</span>
       </div>
-      <div style="color:var(--muted);margin-top:2px;">${sp.label} • Phòng <b>${sel.room_id || "—"}</b> (${sel.wall_side})</div>
+      <div style="color:var(--muted);margin-top:2px;">${sp.label} • <b>${sel.room_id || "—"}</b> (${wallSideVN(sel.wall_side)})</div>
+      <div style="color:var(--muted);margin-top:2px;">Nguồn CB: ${cbTxt} • <b>${routeTxt}</b></div>
       <div class="hud-grid">
-        <label class="hud-field">X (m)<input id="inpHudX" type="number" step="0.05" min="0" max="${state.widthM}" value="${sel.x_m.toFixed(2)}"/></label>
-        <label class="hud-field">Y (m)<input id="inpHudY" type="number" step="0.05" min="0" max="${state.lengthM}" value="${sel.y_m.toFixed(2)}"/></label>
-        <label class="hud-field">Z (m)<input id="inpHudZ" type="number" step="0.05" min="0.15" max="${(state.storyHeightM || 3.2).toFixed(2)}" value="${sel.z_m.toFixed(2)}"/></label>
+        <label class="hud-field" title="Khoảng cách X tính từ Trục ${x0Lbl} (mép trái nhà) sang phải"><b class="ax-x">X từ Trục ${x0Lbl}</b><input id="inpHudX" type="number" step="0.05" min="${bnd.minX}" max="${bnd.maxX}" value="${sel.x_m.toFixed(2)}"/></label>
+        <label class="hud-field" title="Khoảng cách Y tính từ Trục ${y0Lbl} (mặt tiền nhà) vào sâu"><b class="ax-y">Y từ Trục ${y0Lbl}</b><input id="inpHudY" type="number" step="0.05" min="${bnd.minY}" max="${bnd.maxY}" value="${sel.y_m.toFixed(2)}"/></label>
+        <label class="hud-field" title="Cao độ Z tính từ mặt sàn hoàn thiện ±0.00 lên trên"><b class="ax-z">Z từ sàn</b><input id="inpHudZ" type="number" step="0.05" min="0.15" max="${(state.storyHeightM || 3.2).toFixed(2)}" value="${sel.z_m.toFixed(2)}"/></label>
+      </div>
+      <div class="hud-origin">
+        📍 <b>Gốc (0,0):</b> Giao Trục ${x0Lbl}–${y0Lbl} (góc trái mặt tiền)<br>
+        📐 <b>Trong phòng ${sel.room_id || "—"}:</b> cách tường trái <b>${dxRm} m</b> • cách tường trước <b>${dyRm} m</b>
       </div>
       ${sp.mount !== "ceiling" ? `
       <div class="z-chips">
@@ -530,14 +700,15 @@
       const nx = parseFloat(document.getElementById("inpHudX").value);
       const ny = parseFloat(document.getElementById("inpHudY").value);
       const nz = parseFloat(document.getElementById("inpHudZ").value);
-      if (!isNaN(nx)) sel.x_m = Math.max(0, Math.min(state.widthM, nx));
-      if (!isNaN(ny)) sel.y_m = Math.max(0, Math.min(state.lengthM, ny));
+      if (!isNaN(nx)) sel.x_m = Math.max(bnd.minX, Math.min(bnd.maxX, nx));
+      if (!isNaN(ny)) sel.y_m = Math.max(bnd.minY, Math.min(bnd.maxY, ny));
       if (!isNaN(nz)) sel.z_m = Math.max(0.15, Math.min(state.storyHeightM || 3.2, nz));
       state.dirty = true;
       updateToolButtons();
       calcLiveWireStats();
       if (state.viewMode === "3d") { if (engine3d) engine3d.refresh(); }
       else renderSVGOnly();
+      updateHud();
     };
     ["inpHudX", "inpHudY", "inpHudZ"].forEach(id => {
       const inp = document.getElementById(id);
@@ -577,7 +748,8 @@
     const subCol  = dark ? "#94a3b8" : "#475569";
     const roomBg  = dark ? "rgba(30,41,59,0.48)" : "rgba(241,245,249,0.75)";
     const wetBg   = dark ? "rgba(14,116,144,0.28)" : "rgba(186,230,253,0.55)";
-    const pillBg  = dark ? "rgba(8,15,28,0.82)" : "rgba(255,255,255,0.88)";
+    const balcBg  = dark ? "rgba(2,132,199,0.20)" : "rgba(186,230,253,0.42)";
+    const pillBg  = dark ? "rgba(8,15,28,0.84)" : "rgba(255,255,255,0.90)";
 
     const spanW = (state.landscape ? state.lengthM : state.widthM) * PX_M;
     const spanH = (state.landscape ? state.widthM : state.lengthM) * PX_M;
@@ -594,21 +766,23 @@
     parts.push(`<rect x="0" y="0" width="100%" height="100%" fill="url(#cadDotGrid)"/>`);
     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
 
+    // 1. Lưới trục chuẩn theo tên trục Sơ bộ toàn nhà
     state.gridX.forEach((gx, i) => {
       const p0 = worldToSvgPlan(gx, 0), p1 = worldToSvgPlan(gx, state.lengthM);
+      const lbl = state.gridXLabels[i] || String(i + 1);
       if (!state.landscape) {
         parts.push(`<line x1="${p0.x}" y1="${-46}" x2="${p0.x}" y2="${spanH + 46}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
         parts.push(`<circle cx="${p0.x}" cy="${spanH + 62}" r="13" fill="${dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
-        parts.push(`<text x="${p0.x}" y="${spanH + 66}" text-anchor="middle" fill="${txtCol}" font-size="10.5" font-weight="700">${i + 1}</text>`);
+        parts.push(`<text x="${p0.x}" y="${spanH + 66}" text-anchor="middle" fill="${txtCol}" font-size="10.5" font-weight="700">${lbl}</text>`);
       } else {
         parts.push(`<line x1="${-46}" y1="${p0.y}" x2="${spanW + 46}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
         parts.push(`<circle cx="${-62}" cy="${p0.y}" r="13" fill="${dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
-        parts.push(`<text x="${-62}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="10.5" font-weight="700">${i + 1}</text>`);
+        parts.push(`<text x="${-62}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="10.5" font-weight="700">${lbl}</text>`);
       }
     });
     state.gridY.forEach((gy, i) => {
       const p0 = worldToSvgPlan(0, gy), p1 = worldToSvgPlan(state.widthM, gy);
-      const lbl = String.fromCharCode(65 + i);
+      const lbl = state.gridYLabels[i] || String.fromCharCode(65 + i);
       if (!state.landscape) {
         parts.push(`<line x1="${-46}" y1="${p0.y}" x2="${spanW + 46}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
         parts.push(`<circle cx="${-62}" cy="${p0.y}" r="13" fill="${dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
@@ -620,17 +794,17 @@
       }
     });
 
-    const wt = 10;
-    parts.push(`<rect x="${-wt}" y="${-wt}" width="${spanW + 2 * wt}" height="${spanH + 2 * wt}" fill="${dark ? 'rgba(148,163,184,0.24)' : 'rgba(100,116,139,0.22)'}" stroke="${wallCol}" stroke-width="2.2"/>`);
-    parts.push(`<rect x="0" y="0" width="${spanW}" height="${spanH}" fill="${dark ? '#0b1220' : '#ffffff'}" stroke="${wallCol}" stroke-width="1.6"/>`);
+    // 2. Đường bao mảnh lưới chính + các phòng (kể cả Ban công 4 phía)
+    parts.push(`<rect x="0" y="0" width="${spanW}" height="${spanH}" fill="none" stroke="${gridCol}" stroke-width="1.2" stroke-dasharray="4 3"/>`);
 
     state.rooms.forEach(r => {
       const cA = worldToSvgPlan(r.x0_m, r.y0_m);
       const cB = worldToSvgPlan(r.x1_m, r.y1_m);
       const rx = Math.min(cA.x, cB.x), ry = Math.min(cA.y, cB.y);
       const rw = Math.abs(cB.x - cA.x), rh = Math.abs(cB.y - cA.y);
+      const bgFill = (r.room_type === "balcony") ? balcBg : (r.is_wet_zone ? wetBg : roomBg);
 
-      parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${r.is_wet_zone ? wetBg : roomBg}" stroke="#64748b" stroke-width="1.4"/>`);
+      parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${bgFill}" stroke="#64748b" stroke-width="1.4"/>`);
       if (r.is_wet_zone) {
         parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="url(#wetHatch)"/>`);
       }
@@ -645,17 +819,27 @@
             parts.push(`<line x1="${xx}" y1="${ry + 6}" x2="${xx}" y2="${ry + rh - 6}" stroke="rgba(148,163,184,0.45)" stroke-width="1"/>`);
           }
         }
-      } else {
+      } else if (r.room_type !== "balcony") {
         const dr = Math.min(30, rw * 0.22, rh * 0.22);
         parts.push(`<path d="M ${rx + 10},${ry + rh} L ${rx + 10},${ry + rh - dr} A ${dr},${dr} 0 0,1 ${rx + 10 + dr},${ry + rh}" fill="none" stroke="rgba(148,163,184,0.48)" stroke-width="1.1" stroke-dasharray="3 2"/>`);
       }
 
       const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
-      parts.push(`<rect x="${cx - Math.min(rw * 0.44, 78)}" y="${cy - 15}" width="${Math.min(rw * 0.88, 156)}" height="28" rx="5" fill="${pillBg}" opacity="0.72"/>`);
+      const bwLbl = Math.min(rw * 0.90, 162);
+      parts.push(`<rect x="${cx - bwLbl * 0.5}" y="${cy - 15}" width="${bwLbl}" height="28" rx="5" fill="${pillBg}" opacity="0.76"/>`);
       parts.push(`<text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="${txtCol}" font-size="10" font-weight="700">${r.label}</text>`);
-      parts.push(`<text x="${cx}" y="${cy + 10}" text-anchor="middle" fill="${subCol}" font-size="8.8">${r.room_id} • ${r.area_m2.toFixed(1)} m²${r.is_wet_zone ? ' • RCBO' : ''}</text>`);
+      parts.push(`<text x="${cx}" y="${cy + 10}" text-anchor="middle" fill="${subCol}" font-size="8.6">${r.room_id} • ${r.area_m2.toFixed(1)} m²${r.is_wet_zone ? ' • RCBO' : ''}</text>`);
     });
 
+    // 3. Cột BTCT thật từ Sơ bộ toàn nhà
+    ((state.structStory && state.structStory.columns) || []).forEach(c => {
+      const cA = worldToSvgPlan(c.x0, c.y0), cB = worldToSvgPlan(c.x1, c.y1);
+      const rx = Math.min(cA.x, cB.x), ry = Math.min(cA.y, cB.y);
+      const rw = Math.max(6, Math.abs(cB.x - cA.x)), rh = Math.max(6, Math.abs(cB.y - cA.y));
+      parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? '#94a3b8' : '#334155'}" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1.2"/>`);
+    });
+
+    // 4. Tường thật từ Bước 1 (4. Tường)
     state.walls.forEach(w => {
       const p0 = worldToSvgPlan(w.x0_m, w.y0_m), p1 = worldToSvgPlan(w.x1_m, w.y1_m);
       const col = (w.thickness_mm >= 200) ? wallCol : "#fb923c";
@@ -663,44 +847,48 @@
       parts.push(`<line x1="${p0.x}" y1="${p0.y}" x2="${p1.x}" y2="${p1.y}" stroke="${col}" stroke-width="${sw}" stroke-linecap="square"/>`);
     });
 
-    const db = state.placements.find(p => p.symbol === "db_panel");
-    if (db && state.showWires) {
-      const dbP = worldToSvgPlan(db.x_m, db.y_m);
-      const lightsByRoom = {};
-      state.placements.forEach(p => {
-        if (p.symbol === "light_led" || p.symbol === "light_tube") {
-          const rk = p.room_id || "_all";
-          if (!lightsByRoom[rk]) lightsByRoom[rk] = [];
-          lightsByRoom[rk].push(p);
-        }
-      });
-      Object.values(lightsByRoom).forEach(arr => {
-        arr.sort((a, b) => (a.y_m - b.y_m) || (a.x_m - b.x_m));
-        for (let i = 0; i < arr.length - 1; i++) {
-          const a = worldToSvgPlan(arr[i].x_m, arr[i].y_m);
-          const b = worldToSvgPlan(arr[i + 1].x_m, arr[i + 1].y_m);
-          const mx = (a.x + b.x) * 0.5 + 8, my = (a.y + b.y) * 0.5 - 8;
-          parts.push(`<path d="M ${a.x},${a.y} Q ${mx},${my} ${b.x},${b.y}" fill="none" stroke="rgba(250,204,21,0.52)" stroke-width="1.4" stroke-dasharray="4 3"/>`);
-        }
-        if (arr.length > 0) {
-          const head = worldToSvgPlan(arr[0].x_m, arr[0].y_m);
-          const midX = (dbP.x + head.x) * 0.5 + 14, midY = (dbP.y + head.y) * 0.5 - 14;
-          parts.push(`<path d="M ${dbP.x},${dbP.y} Q ${midX},${midY} ${head.x},${head.y}" fill="none" stroke="rgba(250,204,21,0.40)" stroke-width="1.5" stroke-dasharray="5 3"/>`);
-        }
-      });
-      state.placements.forEach(p => {
-        if (p.symbol === "db_panel" || p.symbol === "light_led" || p.symbol === "light_tube" || p.symbol.startsWith("sw_")) return;
-        const pp = worldToSvgPlan(p.x_m, p.y_m);
-        const corrXM = (p.x_m <= state.widthM * 0.55) ? 0.14 : (state.widthM - 0.14);
-        const c1 = worldToSvgPlan(corrXM, db.y_m);
-        const c2 = worldToSvgPlan(corrXM, p.y_m);
-        const lineCol = (p.symbol === "cooker" || p.symbol === "ac_unit" || p.symbol === "water_heater")
-          ? "rgba(251,146,60,0.42)"
-          : "rgba(56,189,248,0.42)";
-        parts.push(`<polyline points="${dbP.x},${dbP.y} ${c1.x},${c1.y} ${c2.x},${c2.y} ${pp.x},${pp.y}" fill="none" stroke="${lineCol}" stroke-width="1.4"/>`);
-      });
+    // 5. Dấu mốc gốc tọa độ O(0,0) tại giao Trục 1–A (giải thích rõ X và Y đo từ đâu)
+    const oSvg = worldToSvgPlan(0, 0);
+    const xTip = worldToSvgPlan(Math.min(1.2, state.widthM * 0.3), 0);
+    const yTip = worldToSvgPlan(0, Math.min(1.5, state.lengthM * 0.2));
+    parts.push(`<line x1="${oSvg.x}" y1="${oSvg.y}" x2="${xTip.x}" y2="${xTip.y}" stroke="#ef4444" stroke-width="2.4"/>`);
+    parts.push(`<line x1="${oSvg.x}" y1="${oSvg.y}" x2="${yTip.x}" y2="${yTip.y}" stroke="#22c55e" stroke-width="2.4"/>`);
+    parts.push(`<circle cx="${oSvg.x}" cy="${oSvg.y}" r="5.5" fill="#fbbf24" stroke="#0f172a" stroke-width="1.4"/>`);
+    parts.push(`<text x="${xTip.x + 4}" y="${xTip.y + 4}" fill="#f87171" font-size="9.5" font-weight="800">+X</text>`);
+    parts.push(`<text x="${yTip.x + 4}" y="${yTip.y - 4}" fill="#4ade80" font-size="9.5" font-weight="800">+Y</text>`);
+    parts.push(`<rect x="${oSvg.x - 36}" y="${oSvg.y + 7}" width="72" height="14" rx="3" fill="${pillBg}" stroke="#fbbf24" stroke-width="0.9"/>`);
+    parts.push(`<text x="${oSvg.x}" y="${oSvg.y + 17}" text-anchor="middle" fill="#fbbf24" font-size="8.4" font-weight="800">O (0, 0)</text>`);
+
+    // 6. Tuyến ống nhánh xuất phát riêng theo từng CB tủ điện
+    const branches = getActiveBranches();
+    branches.forEach(br => {
+      const pts = br.pts_local || [];
+      if (pts.length < 2) return;
+      const poly = pts.map(pt => {
+        const sp = worldToSvgPlan(pt[0], pt[1]);
+        return `${sp.x.toFixed(1)},${sp.y.toFixed(1)}`;
+      }).join(" ");
+      const dash = (br.sys_group === "lighting") ? ' stroke-dasharray="5 3"' : ((br.route_plane === "floor") ? ' stroke-dasharray="8 2 2 2"' : "");
+      parts.push(`<polyline points="${poly}" fill="none" stroke="${br.color || '#38bdf8'}" stroke-opacity="0.72" stroke-width="1.65"${dash}/>`);
+    });
+
+    // 7. Đường gióng kích thước X, Y từ gốc Trục 1–A tới thiết bị đang chọn
+    const sel = state.placements.find(p => p.id === state.selectedId);
+    if (sel) {
+      const pSel = worldToSvgPlan(sel.x_m, sel.y_m);
+      const pOnY = worldToSvgPlan(0, sel.y_m);
+      const pOnX = worldToSvgPlan(sel.x_m, 0);
+      parts.push(`<line x1="${pOnY.x}" y1="${pOnY.y}" x2="${pSel.x}" y2="${pSel.y}" stroke="#f87171" stroke-width="1.6" stroke-dasharray="4 3"/>`);
+      parts.push(`<line x1="${pOnX.x}" y1="${pOnX.y}" x2="${pSel.x}" y2="${pSel.y}" stroke="#4ade80" stroke-width="1.6" stroke-dasharray="4 3"/>`);
+      const mxX = (pOnY.x + pSel.x) * 0.5, myX = (pOnY.y + pSel.y) * 0.5;
+      const mxY = (pOnX.x + pSel.x) * 0.5, myY = (pOnX.y + pSel.y) * 0.5;
+      parts.push(`<rect x="${mxX - 28}" y="${myX - 15}" width="56" height="13" rx="3" fill="${pillBg}" stroke="#f87171" stroke-width="0.8"/>`);
+      parts.push(`<text x="${mxX}" y="${myX - 5.5}" text-anchor="middle" fill="#f87171" font-size="8.4" font-weight="700">X=${sel.x_m.toFixed(2)}m</text>`);
+      parts.push(`<rect x="${mxY - 28}" y="${myY - 7}" width="56" height="13" rx="3" fill="${pillBg}" stroke="#4ade80" stroke-width="0.8"/>`);
+      parts.push(`<text x="${mxY}" y="${myY + 2.5}" text-anchor="middle" fill="#4ade80" font-size="8.4" font-weight="700">Y=${sel.y_m.toFixed(2)}m</text>`);
     }
 
+    // 8. Các thiết bị ký hiệu chuẩn TCVN
     state.placements.forEach(p => {
       const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
       const pp = worldToSvgPlan(p.x_m, p.y_m);
@@ -772,8 +960,11 @@
       const px = ex(Math.max(0.1, Math.min(wallLenM - 0.1, uM)));
       const py = ez(p.z_m);
       const isSel = (p.id === state.selectedId);
+      const plane = p.route_plane || resolvePlaneJS(sp.sys, p.symbol, p.z_m);
       if (state.showWires) {
-        parts.push(`<line x1="${px}" y1="0" x2="${px}" y2="${py}" stroke="${sp.color}" stroke-opacity="0.6" stroke-width="2.2" stroke-dasharray="6 3"/>`);
+        // Ống PVC đi lên trần (y=0) hoặc đi xuống sàn (y=H) đúng theo chế độ ổ cắm
+        const yPipeEnd = (plane === "floor") ? H : 0;
+        parts.push(`<line x1="${px}" y1="${yPipeEnd}" x2="${px}" y2="${py}" stroke="${sp.color}" stroke-opacity="0.65" stroke-width="2.2" stroke-dasharray="6 3"/>`);
       }
       const halo = isSel ? `<circle cx="0" cy="0" r="19" fill="rgba(56,189,248,0.24)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="3 2"/>` : "";
       const txt = `${p.id} (+${p.z_m.toFixed(2)}m)`;
@@ -934,9 +1125,7 @@
     calcLiveWireStats();
   };
 
-  document.getElementById("btn3dIso").onclick = () => { if (engine3d) engine3d.setPresetView("iso"); };
-  document.getElementById("btn3dTop").onclick = () => { if (engine3d) engine3d.setPresetView("top"); };
-  document.getElementById("btn3dFront").onclick = () => { if (engine3d) engine3d.setPresetView("front"); };
+  document.getElementById("btn3dTop").onclick = () => { if (engine3d) engine3d.setTopView(); };
   document.getElementById("btn3dDragZ").onclick = () => {
     state.dragZ3D = !state.dragZ3D;
     updateToolButtons();
@@ -944,6 +1133,9 @@
   };
   document.getElementById("rng3dXray").oninput = e => {
     if (engine3d) engine3d.setConfig({ xrayOpacity: Number(e.target.value) / 100.0 });
+  };
+  document.getElementById("chk3dStruct").onchange = e => {
+    if (engine3d) engine3d.setConfig({ showStructure: Boolean(e.target.checked) });
   };
   document.getElementById("chk3dCeil").onchange = e => {
     if (engine3d) engine3d.setConfig({ showCeiling: Boolean(e.target.checked) });
@@ -958,6 +1150,27 @@
     state.showWires = !state.showWires;
     updateToolButtons();
     if (engine3d) engine3d.setConfig({ showWires: state.showWires });
+    renderActiveView();
+  };
+  document.getElementById("btnSysLight").onclick = () => {
+    state.sysFilter.lighting = !state.sysFilter.lighting;
+    state.showWires = true;
+    updateToolButtons();
+    if (engine3d) engine3d.setConfig({ showWires: true });
+    renderActiveView();
+  };
+  document.getElementById("btnSysSock").onclick = () => {
+    state.sysFilter.socket = !state.sysFilter.socket;
+    state.showWires = true;
+    updateToolButtons();
+    if (engine3d) engine3d.setConfig({ showWires: true });
+    renderActiveView();
+  };
+  document.getElementById("btnSysDed").onclick = () => {
+    state.sysFilter.dedicated = !state.sysFilter.dedicated;
+    state.showWires = true;
+    updateToolButtons();
+    if (engine3d) engine3d.setConfig({ showWires: true });
     renderActiveView();
   };
   document.getElementById("btnToggleLabels").onclick = () => {
@@ -1015,27 +1228,32 @@
       state.lengthM = Number(args.length_m || 16.0);
       state.gridX = args.grid_x_m || [0, state.widthM];
       state.gridY = args.grid_y_m || [0, state.lengthM];
+      state.socketRoutingMode = String(args.socket_routing_mode || "ceiling");
       state.rooms = args.rooms || [];
       state.walls = args.walls || [];
       state.placements = JSON.parse(JSON.stringify(args.placements || []));
+      state.cbRouting = args.cb_routing || { breakers: [], branches: [] };
+      state.structStory = args.struct_story || { slabs: [], columns: [], beams: [] };
+      state.gridXLabels = (state.structStory.grid_x_labels && state.structStory.grid_x_labels.length) ? state.structStory.grid_x_labels : state.gridX.map((_, i) => String(i + 1));
+      state.gridYLabels = (state.structStory.grid_y_labels && state.structStory.grid_y_labels.length) ? state.structStory.grid_y_labels : state.gridY.map((_, i) => String.fromCharCode(65 + i));
       state.dirty = false;
       populateElevRooms();
       buildPalette();
       updateToolButtons();
       if (state.viewMode === "3d") {
-        if (engine3d) { engine3d.activate(); engine3d.setPresetView("iso"); }
+        if (engine3d) { engine3d.activate(); engine3d.resetView(); }
         updateHud();
         calcLiveWireStats();
       } else {
         zoomFit();
       }
     }
-    postToStreamlit("streamlit:setFrameHeight", { height: 738 });
+    postToStreamlit("streamlit:setFrameHeight", { height: 748 });
   });
 
   buildPalette();
   postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
-  postToStreamlit("streamlit:setFrameHeight", { height: 738 });
+  postToStreamlit("streamlit:setFrameHeight", { height: 748 });
 })();
 </script>
 </body>

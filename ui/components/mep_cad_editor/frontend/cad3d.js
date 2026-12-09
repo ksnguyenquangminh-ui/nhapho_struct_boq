@@ -5,6 +5,7 @@
     const container = opts.container;
     const getState = opts.getState;
     const getSymMap = opts.getSymMap;
+    const getBranches = opts.getBranches;
     const snapToRoomWall = opts.snapToRoomWall;
     const onSelect = opts.onSelect;
     const onMutate = opts.onMutate;
@@ -18,12 +19,13 @@
     let active = false;
 
     let worldGroup = null;
+    let structGroup = null;
     let wallGroup = null;
     let ceilingGroup = null;
     let conduitGroup = null;
     let deviceGroup = null;
+    let guideGroup = null;
     let pickFloorMesh = null;
-    let devMeshes = [];
     let wallPickMeshes = [];
 
     let orbit = { theta: 0.72, phi: 0.92, radius: 14.0, target: { x: 0, y: 1.2, z: 0 } };
@@ -40,8 +42,9 @@
     };
 
     let cfg3d = {
-      xrayOpacity: 0.28,
+      xrayOpacity: 0.26,
       showCeiling: false,
+      showStructure: true,
       showWires: true,
       dragZMode: false
     };
@@ -75,8 +78,8 @@
 
     function updateCamera() {
       if (!camera) return;
-      const phi = Math.max(0.12, Math.min(Math.PI * 0.49, orbit.phi));
-      const r = Math.max(2.2, Math.min(60.0, orbit.radius));
+      const phi = Math.max(0.10, Math.min(Math.PI * 0.49, orbit.phi));
+      const r = Math.max(2.2, Math.min(65.0, orbit.radius));
       orbit.phi = phi;
       orbit.radius = r;
       const tx = orbit.target.x, ty = orbit.target.y, tz = orbit.target.z;
@@ -88,23 +91,23 @@
       camera.lookAt(tx, ty, tz);
     }
 
-    function setPresetView(preset) {
+    function resetView() {
       const st = getState();
       const diag = Math.hypot(st.widthM, st.lengthM);
-      orbit.target = { x: 0, y: Math.min(1.6, (st.storyHeightM || 3.2) * 0.42), z: 0 };
-      if (preset === "top") {
-        orbit.theta = 0.001;
-        orbit.phi = 0.14;
-        orbit.radius = Math.max(10.0, diag * 1.12);
-      } else if (preset === "front") {
-        orbit.theta = 0.0;
-        orbit.phi = 1.38;
-        orbit.radius = Math.max(8.5, diag * 0.95);
-      } else {
-        orbit.theta = 0.72;
-        orbit.phi = 0.95;
-        orbit.radius = Math.max(9.5, diag * 1.02);
-      }
+      orbit.target = { x: 0, y: Math.min(1.5, (st.storyHeightM || 3.2) * 0.40), z: 0 };
+      orbit.theta = 0.72;
+      orbit.phi = 0.94;
+      orbit.radius = Math.max(9.5, diag * 1.05);
+      updateCamera();
+    }
+
+    function setTopView() {
+      const st = getState();
+      const diag = Math.hypot(st.widthM, st.lengthM);
+      orbit.target = { x: 0, y: 0.6, z: 0 };
+      orbit.theta = 0.001;
+      orbit.phi = 0.12;
+      orbit.radius = Math.max(10.0, diag * 1.15);
       updateCamera();
     }
 
@@ -131,15 +134,25 @@
       const geom = new THREE.CylinderGeometry(radius, radius, dist, 8);
       const mat = new THREE.MeshStandardMaterial({
         color: colorHex,
-        roughness: 0.4,
-        metalness: 0.15,
+        roughness: 0.35,
+        metalness: 0.18,
         emissive: colorHex,
-        emissiveIntensity: 0.14
+        emissiveIntensity: 0.18
       });
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.copy(v1).add(v2).multiplyScalar(0.5);
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
       parent.add(mesh);
+    }
+
+    function addGuideLine(parent, p1, p2, colorHex) {
+      const THREE = window.THREE;
+      const geom = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(p1.x, p1.y, p1.z),
+        new THREE.Vector3(p2.x, p2.y, p2.z)
+      ]);
+      const mat = new THREE.LineBasicMaterial({ color: colorHex });
+      parent.add(new THREE.Line(geom, mat));
     }
 
     function buildDeviceMesh(item, isSelected) {
@@ -155,7 +168,7 @@
         roughness: 0.35,
         metalness: 0.25,
         emissive: isSelected ? new THREE.Color("#38bdf8") : col,
-        emissiveIntensity: isSelected ? 0.55 : 0.16
+        emissiveIntensity: isSelected ? 0.58 : 0.18
       });
       const trimMat = new THREE.MeshStandardMaterial({
         color: isSelected ? "#e0f2fe" : "#f8fafc",
@@ -185,10 +198,20 @@
           break;
         }
         case "db_panel": {
-          const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.14), baseMat);
-          const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.03), trimMat);
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.14), baseMat);
+          const door = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.48, 0.03), new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.4 }));
           door.position.z = 0.07;
           g.add(box, door);
+          // Thanh DIN với các tép CB màu minh họa trực tiếp trên Tủ DB
+          const cbColors = ["#ef4444", "#facc15", "#38bdf8", "#f87171", "#a78bfa", "#fb923c"];
+          cbColors.forEach((cc, idx) => {
+            const cbM = new THREE.Mesh(
+              new THREE.BoxGeometry(0.045, 0.11, 0.04),
+              new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 0.25 })
+            );
+            cbM.position.set(-0.14 + idx * 0.056, 0.04, 0.095);
+            g.add(cbM);
+          });
           break;
         }
         case "ac_unit": {
@@ -234,7 +257,7 @@
 
       if (isSelected) {
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(0.32, 0.024, 10, 28),
+          new THREE.TorusGeometry(0.34, 0.024, 10, 28),
           new THREE.MeshBasicMaterial({ color: "#38bdf8" })
         );
         if (sp.mount === "ceiling") ring.rotation.x = Math.PI * 0.5;
@@ -263,53 +286,123 @@
       scene.background = new THREE.Color(dark ? "#0b1220" : "#eef2f6");
 
       clearGroup(worldGroup);
+      clearGroup(structGroup);
       clearGroup(wallGroup);
       clearGroup(ceilingGroup);
       clearGroup(conduitGroup);
       clearGroup(deviceGroup);
-      devMeshes = [];
+      clearGroup(guideGroup);
       wallPickMeshes = [];
 
       const W = Math.max(2.0, st.widthM || 5.0);
       const L = Math.max(3.0, st.lengthM || 16.0);
       const H = Math.max(2.6, st.storyHeightM || 3.2);
 
+      // Lưới mặt đất & Trục gốc O(0,0) tại giao Trục 1–A (Góc trái mặt tiền)
       const gridSize = Math.ceil(Math.max(W, L) + 8);
       const grid = new THREE.GridHelper(gridSize, gridSize, dark ? 0x334155 : 0x94a3b8, dark ? 0x1e293b : 0xcbd5e1);
-      grid.position.y = -0.02;
+      grid.position.y = -0.14;
       worldGroup.add(grid);
 
-      const slabMat = new THREE.MeshStandardMaterial({
-        color: dark ? "#162033" : "#e2e8f0",
-        roughness: 0.85,
-        metalness: 0.05
-      });
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.14, L + 0.3), slabMat);
-      slab.position.set(0, -0.07, 0);
-      worldGroup.add(slab);
+      const oP = to3D(0, 0, 0.04);
+      const oBall = new THREE.Mesh(
+        new THREE.SphereGeometry(0.10, 14, 14),
+        new THREE.MeshBasicMaterial({ color: "#fbbf24" })
+      );
+      oBall.position.set(oP.x, oP.y, oP.z);
+      worldGroup.add(oBall);
+      addPipeSegment(worldGroup, oP, to3D(1.5, 0, 0.04), 0.025, "#ef4444"); // +X đỏ (từ Trục 1 sang phải)
+      addPipeSegment(worldGroup, oP, to3D(0, 1.8, 0.04), 0.025, "#22c55e"); // +Y xanh lá (từ Mặt tiền Trục A vào sâu)
+      addPipeSegment(worldGroup, oP, to3D(0, 0, 1.4), 0.022, "#38bdf8");   // +Z xanh dương (lên trên)
 
       pickFloorMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(W + 1.0, L + 1.0),
+        new THREE.PlaneGeometry(W + 6.0, L + 6.0),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       pickFloorMesh.rotation.x = -Math.PI * 0.5;
       pickFloorMesh.position.y = 0.01;
       worldGroup.add(pickFloorMesh);
 
+      // 1. HÌNH HỌC KẾT CẤU THẬT ĐỒNG BỘ 1-1 TỪ SƠ BỘ TOÀN NHÀ (Ô SÀN TRỪ Ô TRỐNG, BAN CÔNG, CỘT, DẦM)
+      const sg = st.structStory || {};
+      const realSlabs = Array.isArray(sg.slabs) ? sg.slabs : [];
+      const realCols = Array.isArray(sg.columns) ? sg.columns : [];
+      const realBeams = Array.isArray(sg.beams) ? sg.beams : [];
+
+      if (realSlabs.length > 0) {
+        realSlabs.forEach(sl => {
+          const sw = Math.max(0.15, sl.x1 - sl.x0);
+          const sLen = Math.max(0.15, sl.y1 - sl.y0);
+          const sth = Math.max(0.08, sl.thick || 0.12);
+          const p3 = to3D((sl.x0 + sl.x1) * 0.5, (sl.y0 + sl.y1) * 0.5, -sth * 0.5);
+          const slCol = sl.kind === "balcony" ? (dark ? "#0e4a5c" : "#bae6fd") : (dark ? "#162236" : "#cbd5e1");
+          const mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(sw, sth, sLen),
+            new THREE.MeshStandardMaterial({ color: slCol, roughness: 0.85, metalness: 0.05 })
+          );
+          mesh.position.set(p3.x, p3.y, p3.z);
+          worldGroup.add(mesh);
+        });
+      } else {
+        const slab = new THREE.Mesh(
+          new THREE.BoxGeometry(W + 0.25, 0.12, L + 0.25),
+          new THREE.MeshStandardMaterial({ color: dark ? "#162033" : "#cbd5e1", roughness: 0.85 })
+        );
+        slab.position.set(0, -0.06, 0);
+        worldGroup.add(slab);
+      }
+
+      // Cột BTCT & Dầm khung đỉnh tầng từ Sơ bộ toàn nhà
+      const colMat = new THREE.MeshStandardMaterial({ color: dark ? "#64748b" : "#94a3b8", roughness: 0.6 });
+      const beamMat = new THREE.MeshStandardMaterial({
+        color: dark ? "#475569" : "#94a3b8",
+        transparent: true,
+        opacity: Math.min(0.42, cfg3d.xrayOpacity + 0.12),
+        depthWrite: false
+      });
+      const structEdgeMat = new THREE.LineBasicMaterial({ color: dark ? "#94a3b8" : "#475569", transparent: true, opacity: 0.5 });
+
+      realCols.forEach(c => {
+        const cw = Math.max(0.14, c.x1 - c.x0);
+        const cl = Math.max(0.14, c.y1 - c.y0);
+        const ch = Math.max(0.5, c.z1 - c.z0);
+        const p3 = to3D((c.x0 + c.x1) * 0.5, (c.y0 + c.y1) * 0.5, (c.z0 + c.z1) * 0.5);
+        const geo = new THREE.BoxGeometry(cw, ch, cl);
+        const mesh = new THREE.Mesh(geo, colMat);
+        mesh.position.set(p3.x, p3.y, p3.z);
+        structGroup.add(mesh);
+        const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), structEdgeMat);
+        ed.position.copy(mesh.position);
+        structGroup.add(ed);
+      });
+      realBeams.forEach(b => {
+        const bw = Math.max(0.12, b.x1 - b.x0);
+        const bl = Math.max(0.12, b.y1 - b.y0);
+        const bh = Math.max(0.18, b.z1 - b.z0);
+        const p3 = to3D((b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5, (b.z0 + b.z1) * 0.5);
+        const geo = new THREE.BoxGeometry(bw, bh, bl);
+        const mesh = new THREE.Mesh(geo, beamMat);
+        mesh.position.set(p3.x, p3.y, p3.z);
+        structGroup.add(mesh);
+      });
+      structGroup.visible = cfg3d.showStructure;
+
+      // 2. Lớp lát sàn từng phòng & bậc cầu thang 3D
       (st.rooms || []).forEach(r => {
         const rw = Math.max(0.4, r.x1_m - r.x0_m);
         const rl = Math.max(0.4, r.y1_m - r.y0_m);
         const cx = (r.x0_m + r.x1_m) * 0.5;
         const cy = (r.y0_m + r.y1_m) * 0.5;
-        const p3 = to3D(cx, cy, 0.006);
+        const p3 = to3D(cx, cy, 0.008);
 
         let roomCol = dark ? "#1e293b" : "#f8fafc";
-        if (r.is_wet_zone) roomCol = dark ? "#0e4a5c" : "#bae6fd";
-        else if (r.room_type === "stair_hall") roomCol = dark ? "#27273a" : "#e2e8f0";
+        if (r.room_type === "balcony") roomCol = dark ? "#123e54" : "#bae6fd";
+        else if (r.is_wet_zone) roomCol = dark ? "#0e4a5c" : "#cffafe";
+        else if (r.room_type === "stair_hall") roomCol = dark ? "#2a273f" : "#e2e8f0";
 
         const floorTile = new THREE.Mesh(
-          new THREE.BoxGeometry(rw - 0.04, 0.012, rl - 0.04),
-          new THREE.MeshStandardMaterial({ color: roomCol, roughness: 0.75 })
+          new THREE.BoxGeometry(rw - 0.04, 0.014, rl - 0.04),
+          new THREE.MeshStandardMaterial({ color: roomCol, roughness: 0.78 })
         );
         floorTile.position.set(p3.x, p3.y, p3.z);
         worldGroup.add(floorTile);
@@ -344,6 +437,7 @@
       });
       ceilingGroup.visible = cfg3d.showCeiling;
 
+      // 3. Tường thật từ Sơ bộ toàn nhà (X-Ray)
       const wallOp = cfg3d.xrayOpacity;
       const extWallMat = new THREE.MeshStandardMaterial({
         color: dark ? "#94a3b8" : "#64748b",
@@ -362,7 +456,7 @@
       const edgeLineMat = new THREE.LineBasicMaterial({
         color: dark ? "#64748b" : "#475569",
         transparent: true,
-        opacity: 0.55
+        opacity: 0.52
       });
 
       function addWallBox(x0, y0, x1, y1, thickM, heightM, isExt) {
@@ -383,76 +477,48 @@
         wallGroup.add(edges);
       }
 
-      addWallBox(0, 0, W, 0, 0.18, H, true);
-      addWallBox(0, L, W, L, 0.18, H, true);
-      addWallBox(0, 0, 0, L, 0.18, H, true);
-      addWallBox(W, 0, W, L, 0.18, H, true);
-
       const seenSegs = new Set();
       (st.walls || []).forEach(w => {
         const key = [w.x0_m.toFixed(1), w.y0_m.toFixed(1), w.x1_m.toFixed(1), w.y1_m.toFixed(1)].join(",");
         if (seenSegs.has(key)) return;
         seenSegs.add(key);
         const isExt = (w.thickness_mm || 100) >= 180;
-        addWallBox(w.x0_m, w.y0_m, w.x1_m, w.y1_m, isExt ? 0.16 : 0.10, H, isExt);
+        const hWall = Math.max(1.1, (st.storyHeightM || H) - 0.30);
+        addWallBox(w.x0_m, w.y0_m, w.x1_m, w.y1_m, isExt ? 0.18 : 0.10, hWall, isExt);
       });
-      (st.rooms || []).forEach(r => {
-        const segs = [
-          [r.x0_m, r.y0_m, r.x1_m, r.y0_m],
-          [r.x0_m, r.y1_m, r.x1_m, r.y1_m],
-          [r.x0_m, r.y0_m, r.x0_m, r.y1_m],
-          [r.x1_m, r.y0_m, r.x1_m, r.y1_m]
-        ];
-        segs.forEach(sg => {
-          const onOuter = (
-            (Math.abs(sg[1]) < 0.05 && Math.abs(sg[3]) < 0.05) ||
-            (Math.abs(sg[1] - L) < 0.05 && Math.abs(sg[3] - L) < 0.05) ||
-            (Math.abs(sg[0]) < 0.05 && Math.abs(sg[2]) < 0.05) ||
-            (Math.abs(sg[0] - W) < 0.05 && Math.abs(sg[2] - W) < 0.05)
-          );
-          if (onOuter) return;
-          const k = sg.map(v => v.toFixed(1)).join(",");
-          if (seenSegs.has(k)) return;
-          seenSegs.add(k);
-          addWallBox(sg[0], sg[1], sg[2], sg[3], 0.09, r.ceiling_h_m || H, false);
-        });
-      });
+      if (seenSegs.size === 0) {
+        addWallBox(0, 0, W, 0, 0.18, H, true);
+        addWallBox(0, L, W, L, 0.18, H, true);
+        addWallBox(0, 0, 0, L, 0.18, H, true);
+        addWallBox(W, 0, W, L, 0.18, H, true);
+      }
 
-      const db = (st.placements || []).find(p => p.symbol === "db_panel");
-      const zCeil = Math.max(2.7, H - 0.12);
-      if (db && cfg3d.showWires) {
-        const dbP = to3D(db.x_m, db.y_m, db.z_m);
-        const dbTop = to3D(db.x_m, db.y_m, zCeil);
-        addPipeSegment(conduitGroup, dbP, dbTop, 0.022, "#ef4444");
-
-        const spineX = Math.max(0.35, Math.min(W - 0.35, db.x_m + (db.x_m < W * 0.5 ? 0.35 : -0.35)));
-        const symMap = getSymMap();
-        (st.placements || []).forEach(p => {
-          if (p.symbol === "db_panel") return;
-          const sp = symMap[p.symbol] || symMap.socket_double;
-          const devP = to3D(p.x_m, p.y_m, p.z_m);
-          const devTop = to3D(p.x_m, p.y_m, zCeil);
-          const spineAtDev = to3D(spineX, p.y_m, zCeil);
-          const spineAtDb = to3D(spineX, db.y_m, zCeil);
-
-          let cHex = "#38bdf8";
-          if (p.symbol === "light_led" || p.symbol === "light_tube" || p.symbol.startsWith("sw_")) cHex = "#facc15";
-          else if (p.symbol === "ac_unit" || p.symbol === "cooker" || p.symbol === "water_heater") cHex = "#fb923c";
-
-          if (sp.mount !== "ceiling") {
-            addPipeSegment(conduitGroup, devP, devTop, 0.013, cHex);
+      // 4. Tuyến ống nhánh 3D chính xác xuất phát từ từng CB (tách riêng Chiếu sáng / Ổ cắm / Điều hòa / Tải riêng)
+      if (cfg3d.showWires) {
+        const branches = getBranches();
+        branches.forEach(br => {
+          const pts = br.pts_local || [];
+          const rad = br.radius_m || 0.013;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a = to3D(pts[i][0], pts[i][1], pts[i][2]);
+            const b = to3D(pts[i + 1][0], pts[i + 1][1], pts[i + 1][2]);
+            addPipeSegment(conduitGroup, a, b, rad, br.color || "#38bdf8");
           }
-          addPipeSegment(conduitGroup, devTop, spineAtDev, 0.011, cHex);
-          addPipeSegment(conduitGroup, spineAtDev, spineAtDb, 0.012, cHex);
-          addPipeSegment(conduitGroup, spineAtDb, dbTop, 0.014, cHex);
         });
       }
       conduitGroup.visible = cfg3d.showWires;
 
+      // 5. Các thiết bị 3D + đường gióng tọa độ X, Y, Z từ gốc O(0,0) cho thiết bị đang chọn
       (st.placements || []).forEach(item => {
-        const m = buildDeviceMesh(item, item.id === st.selectedId);
+        const isSel = (item.id === st.selectedId);
+        const m = buildDeviceMesh(item, isSel);
         deviceGroup.add(m);
-        devMeshes.push({ mesh: m, item });
+        if (isSel) {
+          // Đường gióng X (đỏ: từ Trục 1 x=0 -> item.x_m), Y (xanh lá: từ Trục A y=0 -> item.y_m), Z (xanh dương: từ sàn -> item.z_m)
+          addGuideLine(guideGroup, to3D(0, item.y_m, 0.05), to3D(item.x_m, item.y_m, 0.05), "#ef4444");
+          addGuideLine(guideGroup, to3D(item.x_m, 0, 0.05), to3D(item.x_m, item.y_m, 0.05), "#22c55e");
+          addGuideLine(guideGroup, to3D(item.x_m, item.y_m, 0.05), to3D(item.x_m, item.y_m, item.z_m), "#38bdf8");
+        }
       });
     }
 
@@ -624,15 +690,17 @@
       scene.add(amb, dir1, dir2);
 
       worldGroup = new THREE.Group();
+      structGroup = new THREE.Group();
       wallGroup = new THREE.Group();
       ceilingGroup = new THREE.Group();
       conduitGroup = new THREE.Group();
       deviceGroup = new THREE.Group();
-      scene.add(worldGroup, wallGroup, ceilingGroup, conduitGroup, deviceGroup);
+      guideGroup = new THREE.Group();
+      scene.add(worldGroup, structGroup, wallGroup, ceilingGroup, conduitGroup, deviceGroup, guideGroup);
 
       bindEvents();
       initialized = true;
-      setPresetView("iso");
+      resetView();
       rebuildScene();
 
       const loop = () => {
@@ -669,7 +737,8 @@
         if (initialized) rebuildScene();
       },
       resize,
-      setPresetView,
+      resetView,
+      setTopView,
       setConfig(partial) {
         Object.assign(cfg3d, partial || {});
         if (initialized) rebuildScene();

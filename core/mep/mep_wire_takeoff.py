@@ -109,7 +109,10 @@ def compute_3d_wire_takeoff_from_input(
             sp = SYMBOL_DEFAULTS[sym]
             st_devs += 1
             px, py, pz = float(p.get("x_m", 0.0)), float(p.get("y_m", 0.0)), float(p.get("z_m", sp["z_m"]))
-            l_base = abs(z_ceil - db_z) + abs(px - db_x) + abs(py - db_y) + abs(z_ceil - pz) + 0.65
+            from core.mep.mep_circuit_routing import resolve_route_plane
+            _r_plane = resolve_route_plane(str(sp["category"]), str(getattr(mep_in, "socket_routing_mode", "ceiling") or "ceiling"), pz)
+            _z_ref = z_ceil if _r_plane == "ceiling" else 0.06
+            l_base = abs(_z_ref - db_z) + abs(px - db_x) + abs(py - db_y) + abs(_z_ref - pz) + 0.65
 
             if sp["mount"] == "wall":
                 total_flush_boxes += 1

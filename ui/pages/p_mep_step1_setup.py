@@ -15,9 +15,13 @@ from core.mep import (
     smart_sync_mep_input_from_project,
 )
 from core.mep.mep_equipment_catalog import (
+    DEVICE_GROUP_LABELS,
     MEP_ELECTRICAL_CATALOG,
     MEP_PLUMBING_FIXTURE_LABELS,
+    add_custom_electrical_device,
     default_electrical_devices_for_room,
+    list_custom_device_keys,
+    remove_custom_electrical_device,
     sync_room_flags_from_electrical_devices,
 )
 from core.mep.mep_models import MEPRoomSpec
@@ -303,7 +307,48 @@ def _render_step1_setup(info: ProjectInfo, mep_in: MEPProjectInput, full_res: ME
             st.info(f"Tầng {active_fl_name} hiện chưa có phòng (ô sàn đang để Trống). Hãy nhấn **➕ Thêm / Xóa phòng** ở trên để bổ sung phòng.")
 
     with col_devs:
-        st.markdown(f"**2. Chọn Thiết bị Điện & Nước theo phòng ({active_fl_name})**")
+        h2_l, h2_r = st.columns([1.45, 0.85], gap="small")
+        with h2_l:
+            st.markdown(f"**2. Chọn Thiết bị Điện & Nước theo phòng ({active_fl_name})**")
+        with h2_r:
+            with st.popover("➕ Thêm / Bớt TB mặc định", width="stretch", help="Tự nhập thêm thiết bị điện ngoài danh mục (tự động lưu làm mặc định hệ thống cho mọi dự án sau) hoặc xóa thiết bị tùy chỉnh."):
+                st.caption("Thiết bị mới thêm sẽ tự động lưu mặc định hệ thống (`config/mep_custom_devices.json`).")
+                nd_lbl = st.text_input("Tên thiết bị điện mới", value="", placeholder="VD: Máy sấy quần áo 2.2kW / Bơm lọc hồ cá 400W", key=f"mep_cdev_lbl_{ver}_{active_fl}", help="Nhập tên hiển thị cho thiết bị điện mới.")
+                nd_grp = st.selectbox("Nhóm phân lộ CB", list(DEVICE_GROUP_LABELS.keys()), index=2, format_func=lambda g: DEVICE_GROUP_LABELS[g], key=f"mep_cdev_grp_{ver}_{active_fl}", help="Chọn nhóm chiếu sáng, ổ cắm, gia dụng chung lộ ổ cắm, hoặc thiết bị công suất lớn tách lộ CB riêng.")
+                nd_c1, nd_c2 = st.columns(2, gap="small")
+                with nd_c1:
+                    nd_w = float(st.number_input("Công suất P (W)", 10.0, 15000.0, 1000.0, 50.0, key=f"mep_cdev_w_{ver}_{active_fl}", help="Công suất định mức của thiết bị (Watt)."))
+                with nd_c2:
+                    nd_z = float(st.number_input("Cao độ lắp Z (m)", 0.20, 3.00, 0.40, 0.05, key=f"mep_cdev_z_{ver}_{active_fl}", help="Cao độ lắp đặt mặc định so với mặt sàn ±0.00 (m)."))
+                nd_rcbo = st.checkbox("Yêu cầu chống giật RCBO 30mA", value=False, key=f"mep_cdev_rcbo_{ver}_{active_fl}", help="Tích chọn nếu thiết bị lắp ở khu ẩm ướt hoặc bắt buộc bảo vệ chống dòng rò 30mA.")
+                nd_note = st.text_input("Ghi chú kỹ thuật", value="", placeholder="VD: Lộ riêng dây 2.5mm²", key=f"mep_cdev_note_{ver}_{active_fl}", help="Ghi chú hiển thị trong bảng thiết bị.")
+                if st.button("💾 Thêm & Lưu mặc định hệ thống", type="primary", width="stretch", key=f"mep_cdev_add_{ver}_{active_fl}", help="Thêm thiết bị vào bảng và tự động lưu làm mặc định hệ thống."):
+                    if nd_lbl.strip():
+                        add_custom_electrical_device(
+                            label=nd_lbl.strip(),
+                            group=nd_grp,
+                            power_w=nd_w,
+                            is_wet_rcbo=nd_rcbo,
+                            mount_h_m=nd_z,
+                            note=nd_note.strip(),
+                        )
+                        st.session_state[f"_mep_room_rev_{ver}"] = room_rev + 1
+                        st.toast(f"✅ Đã thêm '{nd_lbl.strip()}' vào danh mục mặc định hệ thống!", icon="💾")
+                        st.rerun()
+                    else:
+                        st.warning("Vui lòng nhập tên thiết bị trước khi lưu.")
+                custom_keys = list_custom_device_keys()
+                if custom_keys:
+                    st.markdown("---")
+                    del_dk = st.selectbox("Xóa thiết bị tùy chỉnh:", custom_keys, format_func=lambda k: MEP_ELECTRICAL_CATALOG[k].label, key=f"mep_cdev_del_sel_{ver}_{active_fl}", help="Chọn thiết bị do bạn tự thêm để gỡ khỏi danh mục mặc định.")
+                    if st.button("🗑️ Xóa thiết bị đã chọn", width="stretch", key=f"mep_cdev_del_btn_{ver}_{active_fl}", help="Xóa thiết bị tùy chỉnh khỏi danh mục mặc định hệ thống và gỡ khỏi các phòng."):
+                        if remove_custom_electrical_device(del_dk):
+                            for r_all in mep_in.rooms:
+                                if isinstance(r_all.electrical_devices, dict):
+                                    r_all.electrical_devices.pop(del_dk, None)
+                            st.session_state[f"_mep_room_rev_{ver}"] = room_rev + 1
+                            st.session_state.pop(f"_mep_result_sig_{ver}", None)
+                            st.rerun()
         if fl_rooms:
             sel_rm_id = st.selectbox(
                 "Chọn phòng cần khai báo thiết bị:",
@@ -385,6 +430,33 @@ def _render_step1_setup(info: ProjectInfo, mep_in: MEPProjectInput, full_res: ME
         "mixed",
         "Hỗ trợ 3 chế độ đồng bộ trực tiếp: Mặt bằng 2D (Wall Snap & Xoay ngang), Mặt cắt Tường 2D (kéo cao độ Z) và 3D Tương tác WebGL (click chọn, kéo di chuyển, chỉnh X/Y/Z & đặt mới trực tiếp trên mô hình 3D).",
     )
+    # Lựa chọn phương án đi dây Ổ cắm (Đi lên trần / Đi xuống sàn) — Riêng hệ Chiếu sáng luôn đi lên trần
+    cur_sock_mode = str(getattr(mep_in, "socket_routing_mode", "ceiling") or "ceiling")
+    if cur_sock_mode not in ("ceiling", "floor"):
+        cur_sock_mode = "ceiling"
+    rm_c1, rm_c2 = st.columns([1.45, 1.55], gap="medium")
+    with rm_c1:
+        new_sock_mode = str(
+            st.radio(
+                "🔀 Phương án đi ống dây hệ thống Ổ cắm (Đèn chiếu sáng luôn đi lên trần):",
+                options=["ceiling", "floor"],
+                index=0 if cur_sock_mode == "ceiling" else 1,
+                horizontal=True,
+                format_func=lambda m: "⬆️ Ổ cắm đi lên trần" if m == "ceiling" else "⬇️ Ổ cắm đi xuống sàn (âm sàn)",
+                key=f"mep_sock_route_mode_{ver}_{active_fl}_{room_rev}",
+                help="Tách riêng 2 hệ thống: Chiếu sáng (Đèn + Công tắc) luôn đi âm trần; Ổ cắm & tải thấp có thể chọn đi lên trần hoặc đi âm sàn. Tự động cập nhật chiều dài ống/dây 3D & BOQ.",
+            )
+        )
+        if new_sock_mode != cur_sock_mode:
+            mep_in.socket_routing_mode = new_sock_mode
+            st.session_state[f"_mep_room_rev_{ver}"] = room_rev + 1
+            st.session_state.pop(f"_mep_result_sig_{ver}", None)
+            st.rerun()
+    with rm_c2:
+        st.caption(
+            "⚡ **Nguyên tắc phân nhánh theo từng CB Tủ DB:** Mỗi lộ CB trên tủ tầng (CB Chiếu sáng, CB Ổ cắm thường, CB Ổ cắm ẩm RCBO, CB Máy lạnh riêng từng phòng, CB Bếp từ / Nóng lạnh...) tẻ thành đường ống nhánh độc lập đúng loại thiết bị."
+        )
+
     from core.mep.mep_cad_placements import (
         apply_story_cad_placements,
         build_story_cad_placements,
@@ -420,4 +492,25 @@ def _render_step1_setup(info: ProjectInfo, mep_in: MEPProjectInput, full_res: ME
         "Phân bổ dây (1.5 / 2.5 / 4.0mm²)",
         f"{w_stats['wire_by_mm2'].get('1.5', 0):.0f} / {w_stats['wire_by_mm2'].get('2.5', 0):.0f} / {w_stats['wire_by_mm2'].get('4.0', 0):.0f} m",
     )
+    from core.mep.mep_circuit_routing import build_story_cb_routing
+
+    cb_info = build_story_cb_routing(mep_in, full_res.electrical, active_fl, cur_pl, socket_routing_mode=cur_sock_mode)
+    if cb_info["breakers"]:
+        with st.expander(f"📋 Danh sách nhánh ống dây xuất phát từ từng CB — {cb_info['panel_id']} ({len(cb_info['breakers'])} lộ CB)", expanded=False):
+            cb_df = pd.DataFrame(
+                [
+                    {
+                        "Mã CB": b["circuit_id"],
+                        "Hệ / Công năng lộ": b["description"],
+                        "Khí cụ bảo vệ": b["breaker_spec"],
+                        "Cáp & Ống": f"{b['cable_spec']} (PVC D{b['conduit_mm']})",
+                        "Phương án đi dây": b["route_plane_vn"],
+                        "Số thiết bị": b["device_count"],
+                        "Dài ống nhánh (m)": b["conduit_length_m"],
+                    }
+                    for b in cb_info["breakers"]
+                ]
+            )
+            st.dataframe(cb_df, width="stretch", hide_index=True)
+
     return mep_in

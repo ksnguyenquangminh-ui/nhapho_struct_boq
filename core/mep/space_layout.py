@@ -11,6 +11,7 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.mep.mep_equipment_catalog import default_electrical_devices_for_room, sync_room_flags_from_electrical_devices
+from core.mep.structure_geom_sync import extract_structure_geometry_snapshot, extract_structure_walls_synced
 from core.mep.mep_models import MEPProjectInput, MEPRiserNode, MEPRoomSpec
 from core.room_function_catalog import (
     ROOM_FUNCTION_CATALOG,
@@ -422,89 +423,17 @@ def build_mep_input_standalone(
 
 
 def _extract_structure_walls_readonly(info: Any) -> List[Dict[str, Any]]:
-    """Đọc thuần danh sách đoạn tường bao & tường ngăn từ ProjectInfo (tuyệt đối không mutate info)."""
-    walls_out: List[Dict[str, Any]] = []
-    grid = getattr(info, "grid", None)
-    xs = [float(v) for v in (getattr(grid, "x_coords_m", None) or [0.0, 5.0])]
-    ys = [float(v) for v in (getattr(grid, "y_coords_m", None) or [0.0, 4.0, 8.0, 12.0, 16.0])]
-    x_labels = list(getattr(grid, "x_labels", None) or [str(i + 1) for i in range(len(xs))])
-    y_labels = list(getattr(grid, "y_labels", None) or [chr(65 + i) for i in range(len(ys))])
-    x_idx_map = {str(lbl): idx for idx, lbl in enumerate(x_labels)}
-    y_idx_map = {str(lbl): idx for idx, lbl in enumerate(y_labels)}
-
-    stories = list(getattr(info, "stories", None) or [])
-    for s_idx, st_cfg in enumerate(stories):
-        for w in (getattr(st_cfg, "walls", None) or []):
-            th = int(getattr(w, "thickness_mm", 0) or 0)
-            if th <= 0:
-                continue
-            d = str(getattr(w, "direction", "X") or "X").upper()
-            ax = str(getattr(w, "axis_label", "") or "")
-            sp_i = int(getattr(w, "span_index", 0) or 0)
-            if d == "X":
-                iy = y_idx_map.get(ax, 0)
-                if 0 <= sp_i < len(xs) - 1 and 0 <= iy < len(ys):
-                    x0, y0, x1, y1 = xs[sp_i], ys[iy], xs[sp_i + 1], ys[iy]
-                else:
-                    continue
-            else:
-                ix = x_idx_map.get(ax, 0)
-                if 0 <= ix < len(xs) and 0 <= sp_i < len(ys) - 1:
-                    x0, y0, x1, y1 = xs[ix], ys[sp_i], xs[ix], ys[sp_i + 1]
-                else:
-                    continue
-            walls_out.append(
-                {
-                    "story_index": s_idx,
-                    "kind": "beam_wall",
-                    "x0_m": round(x0, 3),
-                    "y0_m": round(y0, 3),
-                    "x1_m": round(x1, 3),
-                    "y1_m": round(y1, 3),
-                    "thickness_mm": th,
-                    "opening_ratio": round(float(getattr(w, "opening_ratio", 0.0) or 0.0), 2),
-                }
-            )
-        for pw in (getattr(st_cfg, "slab_partition_walls", None) or []):
-            bk = str(getattr(pw, "bay_key", "0-0") or "0-0")
-            try:
-                ix_p, iy_p = (int(v) for v in bk.split("-"))
-            except ValueError:
-                continue
-            if not (0 <= ix_p < len(xs) - 1 and 0 <= iy_p < len(ys) - 1):
-                continue
-            ori = str(getattr(pw, "orientation", "X") or "X").upper()
-            off = max(0.15, min(0.85, float(getattr(pw, "offset_ratio", 0.5) or 0.5)))
-            bx0, bx1 = xs[ix_p], xs[ix_p + 1]
-            by0, by1 = ys[iy_p], ys[iy_p + 1]
-            if ori == "X":
-                yy = by0 + off * (by1 - by0)
-                x0, y0, x1, y1 = bx0, yy, bx1, yy
-            else:
-                xx = bx0 + off * (bx1 - bx0)
-                x0, y0, x1, y1 = xx, by0, xx, by1
-            walls_out.append(
-                {
-                    "story_index": s_idx,
-                    "kind": "partition_wall",
-                    "bay_key": bk,
-                    "name": str(getattr(pw, "name", "Tường ngăn") or "Tường ngăn"),
-                    "x0_m": round(x0, 3),
-                    "y0_m": round(y0, 3),
-                    "x1_m": round(x1, 3),
-                    "y1_m": round(y1, 3),
-                    "thickness_mm": int(getattr(pw, "thickness_mm", 100) or 100),
-                }
-            )
-    return walls_out
+    """Facade tương thích ngược — trích xuất tường đúng tầng từ ProjectInfo (chỉ đọc)."""
+    return extract_structure_walls_synced(info)
 
 
 def compute_structure_mep_sync_sig(info: Any) -> str:
-    """Tính chữ ký hình học & công năng thuần chỉ đọc từ ProjectInfo để phát hiện thay đổi khi đồng bộ MEP."""
+    """Tính chữ ký hình học, công năng, ban công, cột & tường từ ProjectInfo để tự động Smart Sync sang MEP."""
     grid = getattr(info, "grid", None)
     soil = getattr(info, "soil", None)
     flay = getattr(soil, "foundation_layout", None)
     gslab = flay.get("ground_floor_slab") if isinstance(flay, dict) else None
+    gwalls = flay.get("substructure_v2_walls") if isinstance(flay, dict) else None
     stories = list(getattr(info, "stories", None) or [])
     sw = getattr(info, "stairwell", None)
     bm = getattr(info, "basement", None)
@@ -516,6 +445,13 @@ def compute_structure_mep_sync_sig(info: Any) -> str:
         "ys": [round(float(v), 3) for v in (getattr(grid, "y_coords_m", None) or [0.0, 16.0])],
         "gslab_modes": dict(gslab.get("bay_modes") or {}) if isinstance(gslab, dict) else {},
         "gslab_funcs": dict(gslab.get("bay_functions") or {}) if isinstance(gslab, dict) else {},
+        "gwalls": {
+            str(k): int(v.get("thickness_mm", 0) or 0)
+            for k, v in (gwalls or {}).items()
+            if isinstance(v, dict) and int(v.get("thickness_mm", 0) or 0) > 0
+        }
+        if isinstance(gwalls, dict)
+        else {},
         "stories": [
             {
                 "name": str(getattr(s, "name", "")),
@@ -523,8 +459,23 @@ def compute_structure_mep_sync_sig(info: Any) -> str:
                 "is_roof": bool(getattr(s, "is_roof", False)),
                 "modes": dict(getattr(s, "bay_modes", None) or {}),
                 "funcs": dict(getattr(s, "bay_functions", None) or {}),
-                "n_walls": sum(1 for w in (getattr(s, "walls", None) or []) if int(getattr(w, "thickness_mm", 0) or 0) > 0),
+                "cants": (
+                    round(float(getattr(s, "front_cantilever_m", 0.0) or 0.0), 2),
+                    round(float(getattr(s, "rear_cantilever_m", 0.0) or 0.0), 2),
+                    round(float(getattr(s, "left_cantilever_m", 0.0) or 0.0), 2),
+                    round(float(getattr(s, "right_cantilever_m", 0.0) or 0.0), 2),
+                ),
+                "walls": [
+                    (str(getattr(w, "direction", "")), str(getattr(w, "axis_label", "")), int(getattr(w, "span_index", 0) or 0), int(getattr(w, "thickness_mm", 0) or 0))
+                    for w in (getattr(s, "walls", None) or [])
+                    if int(getattr(w, "thickness_mm", 0) or 0) > 0
+                ],
                 "n_pw": len(getattr(s, "slab_partition_walls", None) or []),
+                "cols_off": sorted(
+                    ax
+                    for ax, cfg_c in (getattr(s, "column_layout", None) or {}).items()
+                    if isinstance(cfg_c, dict) and not bool(cfg_c.get("active", True))
+                ),
             }
             for s in stories
         ],
@@ -534,6 +485,152 @@ def compute_structure_mep_sync_sig(info: Any) -> str:
     }
     raw = json.dumps(payload, sort_keys=True, default=str, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _append_story_rooms_from_slab_config(
+    rooms: List[MEPRoomSpec],
+    s_idx: int,
+    s_name: str,
+    tag: str,
+    ceil_h: float,
+    xs: List[float],
+    ys: List[float],
+    n_st: int,
+    src_modes: Dict[str, Any],
+    src_funcs: Dict[str, Any],
+    is_roof_fl: bool,
+    stair_bay: Optional[Tuple[int, int]],
+    st_ref: Any = None,
+) -> None:
+    """Dựng danh sách phòng cho 1 mặt bằng tầng từ đúng bảng ô sàn & ban công của Sơ bộ toàn nhà."""
+    n_x = max(1, len(xs) - 1)
+    n_y = max(1, len(ys) - 1)
+    width_m = round(xs[-1] - xs[0], 2)
+    length_m = round(ys[-1] - ys[0], 2)
+
+    for ix in range(n_x):
+        for iy in range(n_y):
+            kb = f"{ix}-{iy}"
+            mode_b = str(src_modes.get(kb, "Sàn chính") or "Sàn chính")
+            fn_key = str(src_funcs.get(kb, "") or "")
+            if fn_key not in ROOM_FUNCTION_CATALOG:
+                fn_key = infer_default_bay_function(
+                    story_index=(-1 if s_idx == 0 else s_idx),
+                    num_stories=n_st,
+                    ix=ix,
+                    iy=iy,
+                    n_x=n_x,
+                    n_y=n_y,
+                    bay_mode=mode_b,
+                    is_roof=is_roof_fl,
+                    stair_bay=stair_bay,
+                )
+            if mode_b == "Trống" or fn_key == "thong_tang":
+                continue
+
+            bx0 = round(xs[ix] - xs[0], 2)
+            bx1 = round(xs[ix + 1] - xs[0], 2)
+            by0 = round(ys[iy] - ys[0], 2)
+            by1 = round(ys[iy + 1] - ys[0], 2)
+            bw = max(0.8, bx1 - bx0)
+            bl = max(0.8, by1 - by0)
+            spec = get_room_function_spec(fn_key)
+
+            if spec.mep_room_type == "stair_wc_split" and bw >= 2.8:
+                wc_w = round(max(1.4, min(2.1, bw * 0.36)), 2)
+                x_split = round(bx1 - wc_w, 2)
+                rm_st = MEPRoomSpec(
+                    room_id=f"{tag}-THANG-{ix}{iy}",
+                    story_index=s_idx,
+                    story_name=s_name,
+                    room_type="stair_hall",
+                    label=f"Sảnh thang {tag}",
+                    x0_m=bx0, y0_m=by0, x1_m=x_split, y1_m=by1,
+                    ceiling_h_m=ceil_h,
+                    is_wet_zone=False,
+                    bay_key=f"{kb}:stair",
+                )
+                rm_st.electrical_devices = default_electrical_devices_for_room(rm_st)
+                rooms.append(rm_st)
+
+                is_t1 = (s_idx == 0)
+                wc_fx = {"wc": 1, "lavabo": 1, "floor_drain": 1, "bibcock": 1} if is_t1 else {"wc": 1, "lavabo": 1, "shower": 1, "floor_drain": 1}
+                rm_wc = MEPRoomSpec(
+                    room_id=f"{tag}-WC-{ix}{iy}",
+                    story_index=s_idx,
+                    story_name=s_name,
+                    room_type="wc",
+                    label=f"WC {tag}",
+                    x0_m=x_split, y0_m=by0, x1_m=bx1, y1_m=by1,
+                    ceiling_h_m=min(2.6, ceil_h),
+                    has_water_heater=(not is_t1),
+                    is_wet_zone=True,
+                    fixtures=wc_fx,
+                    bay_key=f"{kb}:wc",
+                )
+                rm_wc.electrical_devices = default_electrical_devices_for_room(rm_wc)
+                rooms.append(rm_wc)
+                continue
+
+            mep_rt = spec.mep_room_type if spec.mep_room_type != "stair_wc_split" else "stair_hall"
+            area = bw * bl
+            rm = MEPRoomSpec(
+                room_id=f"{tag}-O{ix + 1}{iy + 1}",
+                story_index=s_idx,
+                story_name=s_name,
+                room_type=mep_rt,
+                label=f"{spec.label} ({tag})",
+                x0_m=bx0, y0_m=by0, x1_m=bx1, y1_m=by1,
+                ceiling_h_m=min(2.6, ceil_h) if mep_rt == "wc" else ceil_h,
+                has_ac=bool(spec.default_ac),
+                ac_btu=_recommend_ac_btu(area) if spec.default_ac else 0,
+                has_water_heater=bool(spec.default_water_heater),
+                has_induction_cooker=bool(spec.default_induction_cooker),
+                has_washing_machine=bool(spec.default_washing_machine),
+                is_wet_zone=bool(spec.is_wet_zone),
+                fixtures=spec.fixtures_dict(),
+                bay_key=kb,
+            )
+            rm.electrical_devices = default_electrical_devices_for_room(rm)
+            rooms.append(rm)
+
+    # Đồng bộ 4 ban công (Trước / Sau / Trái / Phải) nếu được khai báo tại Sơ bộ toàn nhà
+    if st_ref is not None:
+        bc_defs = (
+            ("BC-FRONT", float(getattr(st_ref, "front_cantilever_m", 0.0) or 0.0), 0.0, 0.0, width_m, 0.0, "Ban công trước"),
+            ("BC-REAR", float(getattr(st_ref, "rear_cantilever_m", 0.0) or 0.0), 0.0, length_m, width_m, length_m, "Ban công sau"),
+            ("BC-LEFT", float(getattr(st_ref, "left_cantilever_m", 0.0) or 0.0), 0.0, 0.0, 0.0, length_m, "Ban công trái"),
+            ("BC-RIGHT", float(getattr(st_ref, "right_cantilever_m", 0.0) or 0.0), width_m, 0.0, width_m, length_m, "Ban công phải"),
+        )
+        for bc_k, v_m, x0, y0, x1, y1, def_lbl in bc_defs:
+            if v_m <= 0.05:
+                continue
+            if bc_k == "BC-FRONT":
+                rx0, ry0, rx1, ry1 = 0.0, round(-v_m, 2), width_m, 0.0
+            elif bc_k == "BC-REAR":
+                rx0, ry0, rx1, ry1 = 0.0, length_m, width_m, round(length_m + v_m, 2)
+            elif bc_k == "BC-LEFT":
+                rx0, ry0, rx1, ry1 = round(-v_m, 2), 0.0, 0.0, length_m
+            else:
+                rx0, ry0, rx1, ry1 = width_m, 0.0, round(width_m + v_m, 2), length_m
+            fn_bc = str(src_funcs.get(bc_k, "ban_cong") or "ban_cong")
+            spec_bc = get_room_function_spec(fn_bc, default="ban_cong")
+            if spec_bc.mep_room_type == "void":
+                continue
+            rm_bc = MEPRoomSpec(
+                room_id=f"{tag}-{bc_k}",
+                story_index=s_idx,
+                story_name=s_name,
+                room_type="balcony" if spec_bc.mep_room_type == "balcony" else spec_bc.mep_room_type,
+                label=f"{def_lbl} ({tag})",
+                x0_m=rx0, y0_m=ry0, x1_m=rx1, y1_m=ry1,
+                ceiling_h_m=min(2.7, ceil_h),
+                is_wet_zone=True,
+                fixtures=spec_bc.fixtures_dict() or {"floor_drain": 1},
+                bay_key=bc_k,
+            )
+            rm_bc.electrical_devices = default_electrical_devices_for_room(rm_bc)
+            rooms.append(rm_bc)
 
 
 def _build_rooms_from_structure_bays(
@@ -547,10 +644,8 @@ def _build_rooms_from_structure_bays(
     beam_h_m: float,
     stair_bay: Optional[Tuple[int, int]],
 ) -> List[MEPRoomSpec]:
-    """Dựng danh sách phòng MEP đúng 1–1 theo từng ô lưới trục & `bay_functions` của Sơ bộ toàn nhà."""
+    """Dựng danh sách phòng MEP khớp 1–1 từng tầng & từng ô sàn (kể cả Ban công & Sân thượng/Mái) từ Sơ bộ toàn nhà."""
     rooms: List[MEPRoomSpec] = []
-    n_x = max(1, len(xs) - 1)
-    n_y = max(1, len(ys) - 1)
     n_st = len(heights)
     width_m = xs[-1] - xs[0]
     length_m = ys[-1] - ys[0]
@@ -562,10 +657,7 @@ def _build_rooms_from_structure_bays(
             story_name="Tầng hầm",
             room_type="basement_garage",
             label="Gara & Kỹ thuật Tầng hầm",
-            x0_m=0.0,
-            y0_m=0.0,
-            x1_m=round(width_m, 2),
-            y1_m=round(length_m, 2),
+            x0_m=0.0, y0_m=0.0, x1_m=round(width_m, 2), y1_m=round(length_m, 2),
             ceiling_h_m=round(max(2.2, basement_depth_m - beam_h_m), 2),
             is_wet_zone=True,
             fixtures={"floor_drain": 2, "bibcock": 1},
@@ -577,117 +669,63 @@ def _build_rooms_from_structure_bays(
     g_modes = (gslab_cfg.get("bay_modes") or {}) if isinstance(gslab_cfg, dict) else {}
     g_funcs = (gslab_cfg.get("bay_functions") or {}) if isinstance(gslab_cfg, dict) else {}
 
+    # Các tầng nổi 1..N (story_index = 0..N-1)
     for s_idx, h_story in enumerate(heights):
-        s_name = _default_story_name(s_idx, n_st)
+        st_name_raw = str(getattr(stories[s_idx], "name", "") or "") if s_idx < len(stories) else ""
+        if s_idx == 0:
+            s_name = "Tầng 1 (Trệt)"
+        else:
+            s_name = st_name_raw or f"Tầng {s_idx + 1}"
         ceil_h = round(max(2.4, float(h_story) - beam_h_m), 2)
         tag = f"T{s_idx + 1}"
 
-        # Tầng 1 đọc từ ground_floor_slab; Tầng 2..N đọc từ stories[s_idx - 1] (Sàn Tầng 2..N)
         if s_idx == 0:
             src_modes = g_modes
             src_funcs = g_funcs
             is_roof_fl = False
+            st_ref = None
         else:
-            st_ref = stories[s_idx - 1] if (s_idx - 1) < len(stories) else (stories[-1] if stories else None)
+            st_ref = stories[s_idx - 1] if (s_idx - 1) < len(stories) else None
             src_modes = (getattr(st_ref, "bay_modes", None) or {}) if st_ref is not None else {}
             src_funcs = (getattr(st_ref, "bay_functions", None) or {}) if st_ref is not None else {}
             is_roof_fl = bool(getattr(st_ref, "is_roof", False)) if st_ref is not None else False
 
-        for ix in range(n_x):
-            for iy in range(n_y):
-                kb = f"{ix}-{iy}"
-                mode_b = str(src_modes.get(kb, "Sàn chính") or "Sàn chính")
-                fn_key = str(src_funcs.get(kb, "") or "")
-                if fn_key not in ROOM_FUNCTION_CATALOG:
-                    fn_key = infer_default_bay_function(
-                        story_index=(-1 if s_idx == 0 else s_idx),
-                        num_stories=n_st,
-                        ix=ix,
-                        iy=iy,
-                        n_x=n_x,
-                        n_y=n_y,
-                        bay_mode=mode_b,
-                        is_roof=is_roof_fl,
-                        stair_bay=stair_bay,
-                    )
-                if mode_b == "Trống" or fn_key == "thong_tang":
-                    continue
+        _append_story_rooms_from_slab_config(
+            rooms=rooms,
+            s_idx=s_idx,
+            s_name=s_name,
+            tag=tag,
+            ceil_h=ceil_h,
+            xs=xs,
+            ys=ys,
+            n_st=n_st,
+            src_modes=src_modes,
+            src_funcs=src_funcs,
+            is_roof_fl=is_roof_fl,
+            stair_bay=stair_bay,
+            st_ref=st_ref,
+        )
 
-                bx0 = round(xs[ix] - xs[0], 2)
-                bx1 = round(xs[ix + 1] - xs[0], 2)
-                by0 = round(ys[iy] - ys[0], 2)
-                by1 = round(ys[iy + 1] - ys[0], 2)
-                bw = max(0.8, bx1 - bx0)
-                bl = max(0.8, by1 - by0)
-                spec = get_room_function_spec(fn_key)
-
-                # Ô ghép Cầu thang + WC -> tự động tách thành 2 phòng thực tế đặt cạnh nhau
-                if spec.mep_room_type == "stair_wc_split" and bw >= 2.8:
-                    wc_w = round(max(1.4, min(2.1, bw * 0.36)), 2)
-                    x_split = round(bx1 - wc_w, 2)
-                    rm_st = MEPRoomSpec(
-                        room_id=f"{tag}-THANG-{ix}{iy}",
-                        story_index=s_idx,
-                        story_name=s_name,
-                        room_type="stair_hall",
-                        label=f"Sảnh thang {tag}",
-                        x0_m=bx0,
-                        y0_m=by0,
-                        x1_m=x_split,
-                        y1_m=by1,
-                        ceiling_h_m=ceil_h,
-                        is_wet_zone=False,
-                        bay_key=f"{kb}:stair",
-                    )
-                    rm_st.electrical_devices = default_electrical_devices_for_room(rm_st)
-                    rooms.append(rm_st)
-
-                    is_t1 = (s_idx == 0)
-                    wc_fx = {"wc": 1, "lavabo": 1, "floor_drain": 1, "bibcock": 1} if is_t1 else {"wc": 1, "lavabo": 1, "shower": 1, "floor_drain": 1}
-                    rm_wc = MEPRoomSpec(
-                        room_id=f"{tag}-WC-{ix}{iy}",
-                        story_index=s_idx,
-                        story_name=s_name,
-                        room_type="wc",
-                        label=f"WC {tag}",
-                        x0_m=x_split,
-                        y0_m=by0,
-                        x1_m=bx1,
-                        y1_m=by1,
-                        ceiling_h_m=min(2.6, ceil_h),
-                        has_water_heater=(not is_t1),
-                        is_wet_zone=True,
-                        fixtures=wc_fx,
-                        bay_key=f"{kb}:wc",
-                    )
-                    rm_wc.electrical_devices = default_electrical_devices_for_room(rm_wc)
-                    rooms.append(rm_wc)
-                    continue
-
-                mep_rt = spec.mep_room_type if spec.mep_room_type != "stair_wc_split" else "stair_hall"
-                area = bw * bl
-                rm = MEPRoomSpec(
-                    room_id=f"{tag}-O{ix + 1}{iy + 1}",
-                    story_index=s_idx,
-                    story_name=s_name,
-                    room_type=mep_rt,
-                    label=f"{spec.label} ({tag})",
-                    x0_m=bx0,
-                    y0_m=by0,
-                    x1_m=bx1,
-                    y1_m=by1,
-                    ceiling_h_m=min(2.6, ceil_h) if mep_rt == "wc" else ceil_h,
-                    has_ac=bool(spec.default_ac),
-                    ac_btu=_recommend_ac_btu(area) if spec.default_ac else 0,
-                    has_water_heater=bool(spec.default_water_heater),
-                    has_induction_cooker=bool(spec.default_induction_cooker),
-                    has_washing_machine=bool(spec.default_washing_machine),
-                    is_wet_zone=bool(spec.is_wet_zone),
-                    fixtures=spec.fixtures_dict(),
-                    bay_key=kb,
-                )
-                rm.electrical_devices = default_electrical_devices_for_room(rm)
-                rooms.append(rm)
+    # Sàn Tầng Mái / Sân thượng (`stories[N-1]` khi `is_roof=True` và có ô sử dụng)
+    if stories and bool(getattr(stories[-1], "is_roof", False)):
+        st_roof = stories[-1]
+        r_modes = getattr(st_roof, "bay_modes", None) or {}
+        r_funcs = getattr(st_roof, "bay_functions", None) or {}
+        _append_story_rooms_from_slab_config(
+            rooms=rooms,
+            s_idx=n_st,
+            s_name="Sân thượng / Tầng Mái",
+            tag="MAI",
+            ceil_h=2.8,
+            xs=xs,
+            ys=ys,
+            n_st=n_st,
+            src_modes=r_modes,
+            src_funcs=r_funcs,
+            is_roof_fl=True,
+            stair_bay=stair_bay,
+            st_ref=st_roof,
+        )
 
     return rooms
 
@@ -698,7 +736,7 @@ def build_mep_input_from_project(
     soil_resistivity_ohm_m: float = 80.0,
     occupants: Optional[int] = None,
 ) -> MEPProjectInput:
-    """Kế thừa 1 chạm lưới trục, chiều cao tầng, công năng từng ô sàn & tường từ ProjectInfo (100% chỉ đọc)."""
+    """Kế thừa 1 chạm lưới trục, chiều cao tầng, công năng từng ô sàn, ban công, cột/dầm & tường từ ProjectInfo (100% chỉ đọc)."""
     grid = getattr(info, "grid", None)
     xs = [float(v) for v in (getattr(grid, "x_coords_m", None) or [0.0, 5.0])]
     ys = [float(v) for v in (getattr(grid, "y_coords_m", None) or [0.0, 4.0, 8.0, 12.0, 16.0])]
@@ -763,7 +801,13 @@ def build_mep_input_from_project(
         has_basement=has_basement,
         basement_depth_m=bm_depth,
     )
-    wall_segs = _extract_structure_walls_readonly(info)
+    if any(r.story_index == len(heights) for r in rooms):
+        db_x = round(max(0.4, min(width_m - 0.4, 0.35)), 2)
+        db_y = round(length_m * 0.50, 2)
+        risers.append(MEPRiserNode("DB", len(heights), db_x, db_y, round(sum(heights) + 1.5, 2), "Tủ điện DB-Mái"))
+
+    wall_segs = extract_structure_walls_synced(info)
+    struct_geom = extract_structure_geometry_snapshot(info)
     n_bedrooms = sum(1 for r in rooms if r.room_type == "bedroom")
     eff_occ = int(occupants) if occupants is not None else max(3, min(14, n_bedrooms * 2 + 2))
     proj_name = str(getattr(info, "project_name", "Nhà phố dân dụng") or "Nhà phố dân dụng")
@@ -793,6 +837,7 @@ def build_mep_input_from_project(
         riser_nodes=risers,
         wall_segments=wall_segs,
         struct_sync_sig=compute_structure_mep_sync_sig(info),
+        struct_geometry=struct_geom,
     )
 
 
@@ -812,6 +857,7 @@ def smart_sync_mep_input_from_project(
 
     fresh.has_solar_water_heater = bool(existing.has_solar_water_heater)
     fresh.has_booster_pump = bool(existing.has_booster_pump)
+    fresh.socket_routing_mode = str(getattr(existing, "socket_routing_mode", "ceiling") or "ceiling")
     old_by_key = {
         (r.story_index, r.bay_key): r
         for r in existing.rooms

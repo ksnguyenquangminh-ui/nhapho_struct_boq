@@ -139,34 +139,65 @@ def build_mep_3d_webgl_html(
   const structMaterials = [];
   const pickables = [];
 
-  // 1. Build Structure (Slabs, Columns, Real Walls)
-  const slabMat = new THREE.MeshPhongMaterial({ color: 0x64748b, transparent: true, opacity: 0.22, depthWrite: false });
-  structMaterials.push(slabMat);
-  (DATA.stories || []).forEach(st => {
-    const slabGeo = new THREE.BoxGeometry(DATA.width_m, 0.12, DATA.length_m);
-    const mesh = new THREE.Mesh(slabGeo, slabMat);
-    mesh.position.set(0, st.z0, 0);
-    mesh.userData = { story: st.index };
-    grpStruct.add(mesh);
-  });
-  // Roof slab
-  const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(DATA.width_m, 0.12, DATA.length_m), slabMat);
-  roofMesh.position.set(0, DATA.z_roof, 0);
-  roofMesh.userData = { story: "all" };
-  grpStruct.add(roofMesh);
+  // 1. Build Structure (Slabs, Columns, Beams, Real Walls — đồng bộ SSOT từ Sơ bộ toàn nhà)
+  const slabMat = new THREE.MeshPhongMaterial({ color: 0x64748b, transparent: true, opacity: 0.24, depthWrite: false });
+  const balcMat = new THREE.MeshPhongMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, depthWrite: false });
+  const colMat = new THREE.MeshPhongMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.42 });
+  const beamMat = new THREE.MeshPhongMaterial({ color: 0x64748b, transparent: true, opacity: 0.36 });
+  structMaterials.push(slabMat, balcMat, colMat, beamMat);
 
-  // Columns
-  const colMat = new THREE.MeshPhongMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 });
-  structMaterials.push(colMat);
-  const totH = DATA.z_roof - DATA.z_min;
-  (DATA.xs || []).forEach(gx => {
-    (DATA.ys || []).forEach(gy => {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, totH, 0.22), colMat);
-      col.position.set(gx - cx0, DATA.z_min + totH * 0.5, gy - cy0);
-      col.userData = { story: "all" };
-      grpStruct.add(col);
+  const sg = DATA.struct_geometry || {};
+  const hasRealStruct = Array.isArray(sg.slabs) && sg.slabs.length > 0;
+  if (hasRealStruct) {
+    (sg.slabs || []).forEach(sl => {
+      const sw = Math.max(0.1, sl.x1 - sl.x0);
+      const slen = Math.max(0.1, sl.y1 - sl.y0);
+      const sth = Math.max(0.08, sl.thick || 0.12);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sw, sth, slen), sl.kind === "balcony" ? balcMat : slabMat);
+      mesh.position.set((sl.x0 + sl.x1) * 0.5 - cx0, sl.z0 - sth * 0.5, (sl.y0 + sl.y1) * 0.5 - cy0);
+      mesh.userData = { story: sl.story, title: `Sàn ${sl.bay_key} — ${sl.label || ""}`, spec: `Dày ${Math.round(sth * 1000)} mm • Cos +${Number(sl.z0).toFixed(2)}m` };
+      grpStruct.add(mesh);
     });
-  });
+    (sg.columns || []).forEach(c => {
+      const cw = Math.max(0.12, c.x1 - c.x0);
+      const cl = Math.max(0.12, c.y1 - c.y0);
+      const ch = Math.max(0.2, c.z1 - c.z0);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cl), colMat);
+      mesh.position.set((c.x0 + c.x1) * 0.5 - cx0, (c.z0 + c.z1) * 0.5, (c.y0 + c.y1) * 0.5 - cy0);
+      mesh.userData = { story: c.story, title: `Cột ${c.axis}`, spec: `${c.b_mm}×${c.h_mm} mm` };
+      grpStruct.add(mesh);
+    });
+    (sg.beams || []).forEach(b => {
+      const bw = Math.max(0.10, b.x1 - b.x0);
+      const bl = Math.max(0.10, b.y1 - b.y0);
+      const bh = Math.max(0.15, b.z1 - b.z0);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bl), beamMat);
+      mesh.position.set((b.x0 + b.x1) * 0.5 - cx0, (b.z0 + b.z1) * 0.5, (b.y0 + b.y1) * 0.5 - cy0);
+      mesh.userData = { story: b.story, title: `Dầm ${b.label || ""}`, spec: `${b.b_mm}×${b.h_mm} mm` };
+      grpStruct.add(mesh);
+    });
+  } else {
+    (DATA.stories || []).forEach(st => {
+      const slabGeo = new THREE.BoxGeometry(DATA.width_m, 0.12, DATA.length_m);
+      const mesh = new THREE.Mesh(slabGeo, slabMat);
+      mesh.position.set(0, st.z0, 0);
+      mesh.userData = { story: st.index };
+      grpStruct.add(mesh);
+    });
+    const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(DATA.width_m, 0.12, DATA.length_m), slabMat);
+    roofMesh.position.set(0, DATA.z_roof, 0);
+    roofMesh.userData = { story: "all" };
+    grpStruct.add(roofMesh);
+    const totH = DATA.z_roof - DATA.z_min;
+    (DATA.xs || []).forEach(gx => {
+      (DATA.ys || []).forEach(gy => {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, totH, 0.22), colMat);
+        col.position.set(gx - cx0, DATA.z_min + totH * 0.5, gy - cy0);
+        col.userData = { story: "all" };
+        grpStruct.add(col);
+      });
+    });
+  }
 
   // Real walls from Step 1
   const wallMat = new THREE.MeshPhongMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.18, depthWrite: false });

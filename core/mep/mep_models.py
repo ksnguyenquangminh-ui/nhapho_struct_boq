@@ -99,6 +99,8 @@ class MEPProjectInput:
     riser_nodes: List[MEPRiserNode] = field(default_factory=list)
     wall_segments: List[Dict[str, Any]] = field(default_factory=list)
     struct_sync_sig: str = ""
+    socket_routing_mode: str = "ceiling"  # ceiling | floor
+    struct_geometry: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def total_floor_area_m2(self) -> float:
@@ -143,6 +145,8 @@ class MEPProjectInput:
             "riser_nodes": [n.to_dict() for n in self.riser_nodes],
             "wall_segments": list(self.wall_segments),
             "struct_sync_sig": self.struct_sync_sig,
+            "socket_routing_mode": self.socket_routing_mode,
+            "struct_geometry": self.struct_geometry,
         }
 
 

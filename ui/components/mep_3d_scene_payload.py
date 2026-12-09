@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from core.mep.mep_cad_placements import build_story_cad_placements
+from core.mep.mep_circuit_routing import build_story_cb_routing
 from core.mep.mep_plumbing_models import MEPFullDesignResult
 
 
@@ -31,6 +32,10 @@ def _build_mep_webgl_scene_payload(full_res: MEPFullDesignResult) -> Dict[str, A
         stories_meta.append({"index": idx, "name": s_name, "z0": z0, "z1": z1})
         z_acc += float(h)
     z_roof = round(z_acc, 2)
+    n_st_base = len(mep_in.story_heights_m)
+    if any(r.story_index == n_st_base for r in mep_in.rooms):
+        z_map[n_st_base] = z_roof
+        stories_meta.append({"index": n_st_base, "name": "Sân thượng / Tầng Mái", "z0": z_roof, "z1": round(z_roof + 2.8, 2)})
 
     xs = [float(v) for v in (mep_in.grid_x_m or [0.0, mep_in.width_m])]
     ys = [float(v) for v in (mep_in.grid_y_m or [0.0, mep_in.length_m])]
@@ -40,7 +45,7 @@ def _build_mep_webgl_scene_payload(full_res: MEPFullDesignResult) -> Dict[str, A
     for w in (getattr(mep_in, "wall_segments", None) or []):
         si = int(w.get("story_index", 0) or 0)
         z0 = z_map.get(si, 0.0)
-        h_st = float(mep_in.story_heights_m[si]) if 0 <= si < len(mep_in.story_heights_m) else 3.2
+        h_st = float(mep_in.story_heights_m[si]) if 0 <= si < len(mep_in.story_heights_m) else (1.4 if si >= len(mep_in.story_heights_m) else 2.8)
         walls_3d.append(
             {
                 "story": si,
@@ -98,25 +103,26 @@ def _build_mep_webgl_scene_payload(full_res: MEPFullDesignResult) -> Dict[str, A
             }
         )
 
-        z_route = round(z1 - 0.12, 2)
+        cb_route = build_story_cb_routing(mep_in, elec, si, pl_list)
+        col_map = {
+            "db_panel": "#ef4444",
+            "light_led": "#facc15",
+            "light_tube": "#fde047",
+            "sw_1way": "#34d399",
+            "sw_2way": "#2dd4bf",
+            "sw_3way": "#22d3ee",
+            "socket_double": "#38bdf8",
+            "socket_wet": "#f87171",
+            "ac_unit": "#a78bfa",
+            "cooker": "#fb923c",
+            "water_heater": "#fb7185",
+            "washing_machine": "#06b6d4",
+        }
         for p in pl_list:
             sym = str(p.get("symbol", ""))
             px, py = float(p.get("x_m", 0.0)), float(p.get("y_m", 0.0))
             pz = round(z0 + float(p.get("z_m", 1.2)), 2)
-            col_map = {
-                "db_panel": "#ef4444",
-                "light_led": "#facc15",
-                "light_tube": "#fde047",
-                "sw_1way": "#34d399",
-                "sw_2way": "#2dd4bf",
-                "sw_3way": "#22d3ee",
-                "socket_double": "#38bdf8",
-                "socket_wet": "#f87171",
-                "ac_unit": "#a78bfa",
-                "cooker": "#fb923c",
-                "water_heater": "#fb7185",
-                "washing_machine": "#06b6d4",
-            }
+            r_vn = "Đi trần" if p.get("route_plane", "ceiling") == "ceiling" else "Đi âm sàn"
             devices_3d.append(
                 {
                     "id": str(p.get("id", "")),
@@ -128,21 +134,26 @@ def _build_mep_webgl_scene_payload(full_res: MEPFullDesignResult) -> Dict[str, A
                     "z": pz,
                     "color": col_map.get(sym, "#38bdf8"),
                     "title": f"{p.get('id')} — {p.get('label')}",
-                    "spec": f"Phòng {p.get('room_id')} • Cao độ +{p.get('z_m')}m • Lộ {p.get('circuit_id') or 'DB'}",
+                    "spec": f"Phòng {p.get('room_id')} • +{p.get('z_m')}m • CB {p.get('circuit_id') or 'DB'} ({p.get('breaker_spec') or r_vn})",
                 }
             )
-            if sym != "db_panel":
-                pipes_3d.append(
-                    {
-                        "layer": "elec",
-                        "story": si,
-                        "pts": [[db_x, db_y, db_z], [db_x, db_y, z_route], [px, py, z_route], [px, py, pz]],
-                        "r": 0.014,
-                        "color": "#fbbf24" if sym in ("light_led", "light_tube", "sw_1way", "sw_2way", "sw_3way") else "#38bdf8",
-                        "title": f"Ống PVC D20 → {p.get('id')}",
-                        "spec": f"Tuyến dây 3D từ tủ DB ({st_m['name']})",
-                    }
-                )
+        # Tuyến ống nhánh xuất phát riêng theo từng CB từ Tủ DB tầng
+        for br in cb_route["branches"]:
+            pts_world = [[pt[0], pt[1], round(z0 + pt[2], 3)] for pt in br["pts_local"]]
+            pipes_3d.append(
+                {
+                    "layer": "elec",
+                    "sys_group": br["sys_group"],
+                    "circuit_id": br["circuit_id"],
+                    "route_plane": br["route_plane"],
+                    "story": si,
+                    "pts": pts_world,
+                    "r": br["radius_m"],
+                    "color": br["color"],
+                    "title": br["title"],
+                    "spec": br["spec"],
+                }
+            )
 
     # 3. Hệ thống Cấp nước & Thoát nước 3D
     shafts = [n for n in mep_in.riser_nodes if n.node_type == "WATER_SHAFT"]
@@ -316,4 +327,5 @@ def _build_mep_webgl_scene_payload(full_res: MEPFullDesignResult) -> Dict[str, A
         "walls": walls_3d,
         "pipes": pipes_3d,
         "devices": devices_3d,
+        "struct_geometry": dict(getattr(mep_in, "struct_geometry", None) or {}),
     }

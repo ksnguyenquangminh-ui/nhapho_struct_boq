@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 import streamlit.components.v1 as components
 
 from core.mep.mep_cad_placements import build_story_cad_placements
+from core.mep.mep_circuit_routing import build_story_cb_routing
 from core.mep.mep_models import MEPProjectInput
 from core.mep.mep_plumbing_models import MEPFullDesignResult
 
@@ -28,10 +29,13 @@ def render_mep_interactive_cad_editor(
     s_rooms = [r for r in mep_in.rooms if r.story_index == story_index]
     s_name = s_rooms[0].story_name if s_rooms else ("Tầng hầm" if story_index == -1 else f"Tầng {story_index + 1}")
     placements = build_story_cad_placements(mep_in, full_res, story_index)
+    sock_mode = str(getattr(mep_in, "socket_routing_mode", "ceiling") or "ceiling")
+    cb_routing = build_story_cb_routing(mep_in, full_res.electrical, story_index, placements, socket_routing_mode=sock_mode)
+
     walls = [
         w
         for w in (getattr(mep_in, "wall_segments", None) or [])
-        if int(w.get("story_index", -99)) == story_index or (story_index == 0 and int(w.get("story_index", -99)) == 0)
+        if int(w.get("story_index", -99)) == story_index
     ]
     heights = list(getattr(mep_in, "story_heights_m", None) or [])
     if story_index == -1:
@@ -39,7 +43,39 @@ def render_mep_interactive_cad_editor(
     elif 0 <= story_index < len(heights):
         story_h_m = float(heights[story_index] or 3.3)
     else:
-        story_h_m = 3.3
+        story_h_m = 2.8
+
+    # Lọc hình học kết cấu thực tế của tầng đang chọn (cột, dầm, ô sàn thật, ban công) từ Sơ bộ toàn nhà
+    sg_all = dict(getattr(mep_in, "struct_geometry", None) or {})
+    z_lvls = list(sg_all.get("z_levels") or [])
+    z0_st = float(z_lvls[story_index]) if 0 <= story_index < len(z_lvls) else 0.0
+    struct_story = {
+        "grid_x_labels": list(sg_all.get("grid_x_labels") or [str(i + 1) for i in range(len(mep_in.grid_x_m))]),
+        "grid_y_labels": list(sg_all.get("grid_y_labels") or [chr(65 + i) for i in range(len(mep_in.grid_y_m))]),
+        "slabs": [s for s in (sg_all.get("slabs") or []) if int(s.get("story", -99)) == story_index],
+        "columns": [
+            {
+                "axis": c.get("axis", ""),
+                "x0": c["x0"], "y0": c["y0"], "x1": c["x1"], "y1": c["y1"],
+                "z0": round(float(c["z0"]) - z0_st, 3),
+                "z1": round(float(c["z1"]) - z0_st, 3),
+                "b_mm": c.get("b_mm", 220), "h_mm": c.get("h_mm", 300),
+            }
+            for c in (sg_all.get("columns") or [])
+            if int(c.get("story", -99)) == story_index
+        ],
+        "beams": [
+            {
+                "label": b.get("label", ""),
+                "x0": b["x0"], "y0": b["y0"], "x1": b["x1"], "y1": b["y1"],
+                "z0": round(float(b["z0"]) - z0_st, 3),
+                "z1": round(float(b["z1"]) - z0_st, 3),
+                "b_mm": b.get("b_mm", 200), "h_mm": b.get("h_mm", 400),
+            }
+            for b in (sg_all.get("beams") or [])
+            if int(b.get("story", -99)) == story_index
+        ],
+    }
 
     rooms_payload = [
         {
@@ -57,7 +93,16 @@ def render_mep_interactive_cad_editor(
         for r in s_rooms
     ]
     sig_raw = json.dumps(
-        {"rev": rev, "st": story_index, "h": story_h_m, "rooms": rooms_payload, "n_pl": len(placements)},
+        {
+            "rev": rev,
+            "st": story_index,
+            "h": story_h_m,
+            "mode": sock_mode,
+            "rooms": rooms_payload,
+            "n_pl": len(placements),
+            "n_cb": len(cb_routing["breakers"]),
+            "n_sl": len(struct_story["slabs"]),
+        },
         sort_keys=True,
         ensure_ascii=False,
     )
@@ -72,9 +117,12 @@ def render_mep_interactive_cad_editor(
         length_m=float(mep_in.length_m),
         grid_x_m=list(mep_in.grid_x_m),
         grid_y_m=list(mep_in.grid_y_m),
+        socket_routing_mode=sock_mode,
         rooms=rooms_payload,
         walls=walls,
         placements=placements,
+        cb_routing=cb_routing,
+        struct_story=struct_story,
         key=key,
         default=None,
     )
