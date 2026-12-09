@@ -240,6 +240,32 @@ def build_overview_beam_rows(
                 "Đánh giá": st_txt,
             }
         )
+    # Bổ sung các dầm phụ / dầm vẽ thêm trên CAD đã chốt nếu chưa có trong danh sách sơ bộ
+    from core.geometry.beam_cad_sync import evaluate_beam_size_warning, recommend_beam_section_mm
+    from models.project_model import get_story_slab_level_name
+    existing_keys = {(str(r.get('Tầng', '')), str(r.get('Ký hiệu', ''))) for r in rows}
+    for si, st_b in enumerate(info.stories):
+        if not is_beam_story_drawn(info, si):
+            continue
+        st_tag = get_story_slab_level_name(info.stories, si)
+        for bm in getattr(st_b, 'beams', None) or []:
+            if not bm.active or not bm.is_secondary:
+                continue
+            if (st_tag, str(bm.label)) in existing_keys or any(str(bm.label) in k[1] and k[0] == st_tag for k in existing_keys):
+                continue
+            rb, rh = recommend_beam_section_mm(info, bm.length_m, is_secondary=True)
+            sw = evaluate_beam_size_warning(int(bm.b_mm), int(bm.h_mm), rb, rh, length_m=bm.length_m, is_secondary=True)
+            rows.append(
+                {
+                    'Tầng': st_tag,
+                    'Ký hiệu': str(bm.label),
+                    'Loại dầm': f'{bm.beam_type} (CAD)',
+                    'Vị trí / Nhịp': f'({bm.x1_m:.2f},{bm.y1_m:.2f})→({bm.x2_m:.2f},{bm.y2_m:.2f}) L={bm.length_m:.2f}m',
+                    'Đề xuất TCVN (mm)': f'{rb}×{rh}',
+                    'Kích thước đã chọn (mm)': f'{int(bm.b_mm)}×{int(bm.h_mm)}',
+                    'Đánh giá': sw['badge'],
+                }
+            )
     return rows
 
 

@@ -22,6 +22,7 @@ def render_struct_column_cad_editor(
     """Hiển thị Khung CAD Tương tác cho Layer Cột (xoay ngang/dọc, bắt điểm, bóng mờ, Move, Auto-Dim, Chốt/Sửa)."""
     sig_raw = json.dumps(
         {
+            "mode": "columns",
             "rev": int(rev),
             "st": payload.get("story_index"),
             "locked": bool(payload.get("locked", False)),
@@ -37,6 +38,38 @@ def render_struct_column_cad_editor(
     return _struct_cad_component(
         sig=sig,
         mode="columns",
+        dark_bg=bool(dark_bg),
+        payload=payload,
+        key=key,
+        default=None,
+    )
+
+
+def render_struct_beam_cad_editor(
+    payload: Dict[str, Any],
+    key: str,
+    rev: int = 0,
+    dark_bg: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Hiển thị Khung CAD Tương tác cho Layer Dầm (nền cột bắt điểm, vẽ 2 điểm, đổi b×h, Move DP, Auto-Dim, Chốt/Sửa)."""
+    sig_raw = json.dumps(
+        {
+            "mode": "beams",
+            "rev": int(rev),
+            "st": payload.get("story_index"),
+            "locked": bool(payload.get("locked", False)),
+            "dark": bool(dark_bg),
+            "beams": payload.get("beams", []),
+            "cols": len(payload.get("support_columns", [])),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
+
+    return _struct_cad_component(
+        sig=sig,
+        mode="beams",
         dark_bg=bool(dark_bg),
         payload=payload,
         key=key,

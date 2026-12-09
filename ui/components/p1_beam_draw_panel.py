@@ -1,0 +1,405 @@
+"""Sub-tab Dầm Bước 1 (Đợt 91C): Bảng gộp sơ bộ bên trên → Khung CAD Dầm Tương tác toàn màn hình → Chốt/Sửa & Bảng Dầm Đã Chốt bên dưới."""
+
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+import streamlit as st
+
+from core.design.preliminary_sizing import DetailedPreliminaryElement
+from core.geometry.beam_cad_sync import (
+    apply_story_beam_cad_commit,
+    build_confirmed_story_beam_rows,
+    build_story_beam_cad_payload,
+    evaluate_beam_size_warning,
+    recommend_beam_section_mm,
+)
+from core.geometry.layout_resolver import (
+    BEAM_POS_OPTIONS,
+    infer_default_beam_position_role,
+)
+from core.geometry.topology_validator import validate_story_topology
+from models.project_model import BEAM_TYPES, ProjectInfo, StoryBeam
+from ui.components.p1_prelim_helpers import (
+    _build_str_options,
+    _invalidate_prelim_cache,
+    _match_beam_prelim_el,
+    _parse_int_opt,
+)
+from ui.components.struct_cad_editor import render_struct_beam_cad_editor
+
+
+def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
+    """Hiển thị Sub-tab Dầm toàn chiều rộng: Bảng gộp khởi tạo (trên) → Khung CAD Dầm (giữa) → Bảng Dầm Đã Chốt (dưới)."""
+    info: ProjectInfo = ctx["info"]
+    ver: int = ctx["ver"]
+    lrev: int = ctx["lrev"]
+    prev_rev: int = ctx["prev_rev"]
+    sel_s_idx: int = ctx["sel_s_idx"]
+    slab_lvl_lbl: str = ctx["slab_lvl_lbl"]
+    story = ctx["story"]
+    draft: Dict[str, Tuple[int, int]] = ctx["draft"]
+    story_beam_els: List[DetailedPreliminaryElement] = ctx["story_beam_els"]
+    sug = ctx["sug"]
+    plan_dark_bg: bool = bool(ctx.get("plan_dark_bg", st.session_state.get("plan_dark_bg", True)))
+
+    if not isinstance(getattr(info, "beam_draw_confirmed", None), dict):
+        info.beam_draw_confirmed = {}
+    beam_is_drawn = bool(info.beam_draw_confirmed.get(str(sel_s_idx), False))
+    beam_is_locked = info.is_beam_cad_locked(sel_s_idx)
+
+    b_match_map: Dict[str, Optional[DetailedPreliminaryElement]] = {
+        b.beam_id: _match_beam_prelim_el(b, sel_s_idx, story, story_beam_els) for b in story.beams
+    }
+
+    extra_b = [int(b.b_mm) for b in story.beams] + [el.rec_b_mm for el in story_beam_els] + [draft[el.uid][0] for el in story_beam_els if el.uid in draft]
+    extra_h = [int(b.h_mm) for b in story.beams] + [el.rec_h_mm for el in story_beam_els] + [draft[el.uid][1] for el in story_beam_els if el.uid in draft]
+    b_opts = _build_str_options([150, 180, 200, 220, 250, 300, 350, 400], extra_b)
+    h_opts = _build_str_options([200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800], extra_h)
+
+    def_main_b = int(getattr(sug, "main_beam_b_mm", getattr(info.preliminary, "main_beam_b_mm", 200)) or 200)
+    def_main_h = int(getattr(sug, "main_beam_h_mm", getattr(info.preliminary, "main_beam_h_mm", 400)) or 400)
+
+    # =========================================================================
+    # PHẦN 1 (PHÍA TRÊN): BẢNG GỘP KHỞI TẠO & SƠ BỘ KÍCH THƯỚC DẦM TẦNG NÀY
+    # =========================================================================
+    exp_title = (
+        f"1. Bảng Vẽ & Sơ bộ Kích thước Dầm — {slab_lvl_lbl}"
+        + (" (✅ Đã nạp vào khung CAD — bấm để mở lại bảng khởi tạo)" if beam_is_drawn else " (chọn Dầm biên/Dầm giữa, tiết diện b×h & tích Vẽ dầm rồi nhấn Xác nhận)")
+    )
+    with st.expander(exp_title, expanded=(not beam_is_drawn)):
+        qb1, qb2, qb3, qb4 = st.columns([1.0, 1.0, 1.35, 1.35], gap="small")
+        def_b_s = str(def_main_b) if str(def_main_b) in b_opts else b_opts[0]
+        def_h_s = str(def_main_h) if str(def_main_h) in h_opts else h_opts[0]
+        qb_b = qb1.selectbox("b dầm (mm)", b_opts, index=b_opts.index(def_b_s), key=f"qb_b_{ver}_{sel_s_idx}", help="Bề rộng tiết diện dầm (mm); nhà phố thường chọn 200–250 mm.")
+        qb_h = qb2.selectbox("h dầm (mm)", h_opts, index=h_opts.index(def_h_s), key=f"qb_h_{ver}_{sel_s_idx}", help="Chiều cao tiết diện dầm (mm); sơ bộ TCVN 5574:2018 chọn h ≈ (1/10 ÷ 1/14)·L_nhịp.")
+        qb3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if qb3.button("⚡ Gán nhanh b×h cho mọi dầm tầng này", width="stretch", key=f"qb_ap_{ver}_{sel_s_idx}", help="Áp dụng đồng loạt kích thước b×h đang chọn cho toàn bộ các đoạn dầm thuộc tầng này."):
+            for b in story.beams:
+                b.b_mm = int(qb_b)
+                b.h_mm = int(qb_h)
+                el_b = b_match_map.get(b.beam_id)
+                if el_b is not None:
+                    draft[el_b.uid] = (int(qb_b), int(qb_h))
+            st.session_state.prelim_reset_rev += 1
+            st.session_state.layout_rev = lrev + 1
+            st.rerun()
+        qb4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if qb4.button("🔄 Về kích thước Sơ bộ TCVN", width="stretch", key=f"qb_rs_{ver}_{sel_s_idx}", help="Khôi phục tiết diện sơ bộ khuyến nghị theo TCVN 5574:2018 cho từng đoạn dầm tầng này."):
+            for b in story.beams:
+                el_b = b_match_map.get(b.beam_id)
+                if el_b is not None:
+                    rb_i, rh_i = int(el_b.rec_b_mm), int(el_b.rec_h_mm)
+                    draft[el_b.uid] = (rb_i, rh_i)
+                else:
+                    rb_i, rh_i = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary))
+                b.b_mm = rb_i
+                b.h_mm = rh_i
+            st.session_state.prelim_reset_rev += 1
+            st.session_state.layout_rev = lrev + 1
+            st.rerun()
+
+        merged_rows = []
+        for b in story.beams:
+            pos_r = getattr(b, "position_role", "") or infer_default_beam_position_role(
+                info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+            )
+            if pos_r not in BEAM_POS_OPTIONS:
+                pos_r = infer_default_beam_position_role(
+                    info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+                )
+            el_b = b_match_map.get(b.beam_id)
+            if el_b is not None:
+                rec_b, rec_h = int(el_b.rec_b_mm), int(el_b.rec_h_mm)
+                cur_b, cur_h = draft.get(el_b.uid, (int(b.b_mm), int(b.h_mm)))
+            else:
+                rec_b, rec_h = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary))
+                cur_b, cur_h = int(b.b_mm), int(b.h_mm)
+
+            sz_w = evaluate_beam_size_warning(cur_b, cur_h, rec_b, rec_h, length_m=b.length_m, is_secondary=bool(b.is_secondary))
+            merged_rows.append(
+                {
+                    "🤖 ID": b.beam_id,
+                    "✍️ Ký hiệu": b.label,
+                    "✍️ Loại KC": b.beam_type,
+                    "✍️ Vị trí": pos_r,
+                    "🤖 L(m)": b.length_m,
+                    "🤖 Sơ bộ TCVN": f"{rec_b}×{rec_h}",
+                    "✍️ b(mm)": str(cur_b),
+                    "✍️ h(mm)": str(cur_h),
+                    "🤖 Đánh giá": sz_w["badge"],
+                    "✍️ Vẽ dầm": bool(b.active),
+                }
+            )
+
+        ed_key = f"uni_beam_draw_ed_{ver}_{sel_s_idx}_{lrev}_{prev_rev}"
+        edited_beam_draw = st.data_editor(
+            pd.DataFrame(merged_rows),
+            width="stretch",
+            hide_index=True,
+            disabled=["🤖 ID", "🤖 L(m)", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
+            column_config={
+                "✍️ Loại KC": st.column_config.SelectboxColumn(
+                    options=BEAM_TYPES,
+                    required=True,
+                    help="Chọn phân loại Dầm chính, Dầm dọc hoặc Dầm phụ.",
+                ),
+                "✍️ Vị trí": st.column_config.SelectboxColumn(
+                    options=BEAM_POS_OPTIONS,
+                    required=True,
+                    help="Dầm biên: căn mép ngoài phẳng biên ranh đất / cột biên; Dầm giữa: đặt đồng tâm trục.",
+                ),
+                "✍️ b(mm)": st.column_config.SelectboxColumn(
+                    options=b_opts,
+                    required=True,
+                    help="Bề rộng dầm b (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN.",
+                ),
+                "✍️ h(mm)": st.column_config.SelectboxColumn(
+                    options=h_opts,
+                    required=True,
+                    help="Chiều cao dầm h (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN.",
+                ),
+                "✍️ Vẽ dầm": st.column_config.CheckboxColumn(
+                    help="Tích chọn để vẽ đoạn dầm này vào khung bản vẽ; bỏ tích để ẩn/loại khỏi tầng đang chọn.",
+                ),
+            },
+            key=ed_key,
+        )
+
+        _bc1, _bc2 = st.columns([1.35, 1.0], gap="small")
+        with _bc1:
+            _do_bm_one = st.button(
+                f"✅ Xác nhận vẽ dầm {slab_lvl_lbl}",
+                type="primary",
+                width="stretch",
+                key=f"btn_confirm_draw_beam_{ver}_{sel_s_idx}",
+                help="Nạp toàn bộ hệ dầm & kích thước b×h từ bảng trên vào Khung bản vẽ CAD tương tác của tầng đang chọn.",
+            )
+        with _bc2:
+            _do_bm_all = st.button(
+                "📋 Áp bố trí cho mọi tầng",
+                width="stretch",
+                key=f"btn_confirm_draw_beam_all_{ver}_{sel_s_idx}",
+                help="Sao chép bố trí & tiết diện dầm lưới từ bảng trên áp dụng đồng loạt cho toàn bộ Tầng 2 → Tầng Mái.",
+            )
+
+        if _do_bm_one or _do_bm_all:
+            b_by_id = {b.beam_id: b for b in story.beams}
+            grid_rules: Dict[str, Tuple[str, str, str, int, int, bool]] = {}
+            n_active_bm = 0
+            for _, row in edited_beam_draw.iterrows():
+                bid = str(row["🤖 ID"])
+                bm = b_by_id.get(bid)
+                if bm is None:
+                    continue
+                bm.label = str(row["✍️ Ký hiệu"]).strip() or bm.label
+                bm.beam_type = str(row["✍️ Loại KC"])
+                bm.position_role = str(row["✍️ Vị trí"])
+                bm.b_mm = _parse_int_opt(row["✍️ b(mm)"], bm.b_mm)
+                bm.h_mm = _parse_int_opt(row["✍️ h(mm)"], bm.h_mm)
+                bm.active = bool(row["✍️ Vẽ dầm"])
+                if bm.active:
+                    n_active_bm += 1
+                el_b = b_match_map.get(bid)
+                if el_b is not None:
+                    draft[el_b.uid] = (int(bm.b_mm), int(bm.h_mm))
+                if not bm.is_secondary:
+                    grid_rules[bid] = (bm.label, bm.beam_type, bm.position_role, int(bm.b_mm), int(bm.h_mm), bm.active)
+
+            if n_active_bm == 0:
+                st.error("❌ Phải chọn vẽ ít nhất 1 đoạn dầm ở tầng này!")
+            else:
+                info.beam_draw_confirmed[str(sel_s_idx)] = True
+                info.set_beam_cad_locked(sel_s_idx, False)
+                if _do_bm_all:
+                    for _si_b, _st_b in enumerate(info.stories):
+                        for _bm_b in _st_b.beams:
+                            if not _bm_b.is_secondary and _bm_b.beam_id in grid_rules:
+                                _, bt_r, pr_r, bb_r, bh_r, act_r = grid_rules[_bm_b.beam_id]
+                                _bm_b.beam_type = bt_r
+                                _bm_b.position_role = pr_r
+                                _bm_b.b_mm = bb_r
+                                _bm_b.h_mm = bh_r
+                                _bm_b.active = act_r
+                        info.beam_draw_confirmed[str(_si_b)] = True
+                        info.set_beam_cad_locked(_si_b, False)
+                _invalidate_prelim_cache()
+                st.session_state.layout_rev = lrev + 1
+                st.session_state.prelim_reset_rev += 1
+                st.rerun()
+
+    # =========================================================================
+    # PHẦN 2 (TRUNG TÂM TOÀN CHIỀU RỘNG): KHUNG BẢN VẼ CAD DẦM TƯƠNG TÁC
+    # =========================================================================
+    st.markdown(f"**2. Khung Bản vẽ CAD Định vị Dầm Tương tác — {slab_lvl_lbl}**")
+    if not beam_is_drawn:
+        st.info(
+            f"📌 Khung bản vẽ đang hiển thị lưới trục & hệ Cột đỡ. Hãy kiểm tra bảng phía trên rồi nhấn **✅ Xác nhận vẽ dầm {slab_lvl_lbl}** để vẽ hệ dầm vào khung CAD tương tác."
+        )
+
+    cad_payload = build_story_beam_cad_payload(
+        info=info,
+        story_index=sel_s_idx,
+        slab_lvl_lbl=slab_lvl_lbl,
+        story_beam_els=story_beam_els,
+        draft=draft,
+        locked=(beam_is_locked if beam_is_drawn else True),
+    )
+    if not beam_is_drawn:
+        cad_payload["beams"] = []
+
+    cad_event = render_struct_beam_cad_editor(
+        payload=cad_payload,
+        key=f"struct_beam_cad_{ver}_{sel_s_idx}",
+        rev=lrev + prev_rev,
+        dark_bg=plan_dark_bg,
+    )
+
+    last_ts_key = f"_p1_beam_cad_last_ts_{ver}_{sel_s_idx}"
+    if isinstance(cad_event, dict) and cad_event.get("event_ts"):
+        ev_ts = cad_event.get("event_ts")
+        if ev_ts != st.session_state.get(last_ts_key):
+            st.session_state[last_ts_key] = ev_ts
+            act = str(cad_event.get("action") or "")
+            if act == "commit_lock":
+                res_cm = apply_story_beam_cad_commit(
+                    info=info,
+                    story_index=sel_s_idx,
+                    cad_beams=cad_event.get("beams") or [],
+                    story_beam_els=story_beam_els,
+                    draft=draft,
+                    lock_after_commit=True,
+                )
+                _invalidate_prelim_cache()
+                st.session_state.layout_rev = lrev + 1
+                st.session_state.prelim_reset_rev += 1
+                st.toast(
+                    f"🔒 Đã chốt bản vẽ dầm {slab_lvl_lbl}: {res_cm['grid_active'] + res_cm['custom_active']} đoạn dầm (Dầm phụ: {res_cm['custom_active']}).",
+                    icon="✅",
+                )
+                st.rerun()
+            elif act == "unlock_edit":
+                info.set_beam_cad_locked(sel_s_idx, False)
+                st.session_state.layout_rev = lrev + 1
+                st.rerun()
+
+    # Thanh nút Chốt / Sửa bản vẽ & Áp sang các tầng khác ngay dưới khung CAD
+    if beam_is_drawn:
+        b1, b2, b3 = st.columns([1.25, 1.25, 1.35], gap="small")
+        with b1:
+            if not beam_is_locked:
+                if st.button(
+                    f"🔒 Chốt bản vẽ {slab_lvl_lbl}",
+                    type="primary",
+                    width="stretch",
+                    key=f"btn_lock_beam_cad_{ver}_{sel_s_idx}",
+                    help="Chốt bản vẽ dầm hiện tại, sinh/cập nhật bảng kích thước sơ bộ dầm thực tế bên dưới và đồng bộ sang Tab Sơ bộ toàn nhà.",
+                ):
+                    info.set_beam_cad_locked(sel_s_idx, True)
+                    _invalidate_prelim_cache()
+                    st.session_state.layout_rev = lrev + 1
+                    st.rerun()
+            else:
+                st.success(f"🔒 Đã chốt bản vẽ dầm {slab_lvl_lbl}")
+        with b2:
+            if st.button(
+                f"✏️ Sửa bản vẽ {slab_lvl_lbl}",
+                disabled=(not beam_is_locked),
+                width="stretch",
+                key=f"btn_unlock_beam_cad_{ver}_{sel_s_idx}",
+                help="Mở khóa bản vẽ dầm tầng này để tiếp tục đổi b×h, vẽ thêm dầm phụ, Move hoặc xóa dầm trên CAD rồi chốt lại.",
+            ):
+                info.set_beam_cad_locked(sel_s_idx, False)
+                st.session_state.layout_rev = lrev + 1
+                st.rerun()
+        with b3:
+            if st.button(
+                "📋 Áp bản vẽ dầm này cho mọi tầng",
+                width="stretch",
+                key=f"btn_copy_beam_cad_all_{ver}_{sel_s_idx}",
+                help="Sao chép toàn bộ bố trí dầm (gồm dầm lưới, tiết diện b×h, Dầm biên/Dầm giữa và cả các dầm phụ đã vẽ) sang tất cả các tầng khác.",
+            ):
+                src_grid = {
+                    b.beam_id: (b.beam_type, b.position_role, int(b.b_mm), int(b.h_mm), bool(b.active))
+                    for b in story.beams
+                    if not b.is_secondary
+                }
+                src_secs = [copy.deepcopy(b) for b in story.beams if b.is_secondary and b.active]
+                for _si_a, _st_a in enumerate(info.stories):
+                    if _si_a == sel_s_idx:
+                        continue
+                    kept_grid: List[StoryBeam] = []
+                    for _bm_a in _st_a.beams:
+                        if not _bm_a.is_secondary:
+                            if _bm_a.beam_id in src_grid:
+                                bt_a, pr_a, bb_a, bh_a, act_a = src_grid[_bm_a.beam_id]
+                                _bm_a.beam_type = bt_a
+                                _bm_a.position_role = pr_a
+                                _bm_a.b_mm = bb_a
+                                _bm_a.h_mm = bh_a
+                                _bm_a.active = act_a
+                            kept_grid.append(_bm_a)
+                    cloned_secs: List[StoryBeam] = []
+                    for _k_s, _sb in enumerate(src_secs, start=1):
+                        _cb = copy.deepcopy(_sb)
+                        _cb.beam_id = f"DP-{_si_a}-{_k_s}-{lrev}"
+                        cloned_secs.append(_cb)
+                    _st_a.beams = kept_grid + cloned_secs
+                    info.beam_draw_confirmed[str(_si_a)] = True
+                    info.set_beam_cad_locked(_si_a, beam_is_locked)
+                _invalidate_prelim_cache()
+                st.session_state.layout_rev = lrev + 1
+                st.session_state.prelim_reset_rev += 1
+                st.rerun()
+
+    # Cảnh báo tô-pô dầm từ lõi topology_validator
+    _topo_bm = validate_story_topology(info, sel_s_idx)
+    for _te in _topo_bm.errors:
+        if "Dầm" in _te:
+            st.error(_te)
+    for _tw in _topo_bm.warnings:
+        if "Dầm" in _tw:
+            st.warning(_tw)
+
+    # =========================================================================
+    # PHẦN 3 (BÊN DƯỚI KHUNG BẢN VẼ): BẢNG KÍCH THƯỚC SƠ BỘ DẦM ĐÃ CHỐT
+    # =========================================================================
+    if beam_is_drawn and beam_is_locked:
+        st.markdown("---")
+        confirmed_rows = build_confirmed_story_beam_rows(
+            info=info,
+            story_index=sel_s_idx,
+            slab_lvl_lbl=slab_lvl_lbl,
+            story_beam_els=story_beam_els,
+            draft=draft,
+        )
+        n_total = len(confirmed_rows)
+        n_floating = sum(1 for r in confirmed_rows if "Không có gối tựa" in str(r["Liên kết gối"]))
+        n_small = sum(1 for r in confirmed_rows if "< Sơ bộ" in str(r["Đánh giá"]))
+
+        st.markdown(f"**3. Bảng Kích thước Sơ bộ Dầm Đã Chốt — {slab_lvl_lbl} ({n_total} đoạn dầm thực tế — đồng bộ sang Tab Sơ bộ toàn nhà)**")
+        m1, m2, m3 = st.columns(3, gap="small")
+        m1.metric("Tổng số đoạn dầm trên bản vẽ", f"{n_total} đoạn")
+        m2.metric("Dầm chưa có gối tựa", f"{n_floating} đoạn")
+        m3.metric("Dầm nhỏ hơn Sơ bộ TCVN", f"{n_small} đoạn")
+
+        if n_small > 0:
+            st.warning(f"⚠️ Có **{n_small} đoạn dầm** đang chọn tiết diện nhỏ hơn kích thước sơ bộ TCVN 5574:2018. Nhấn **✏️ Sửa bản vẽ {slab_lvl_lbl}** nếu muốn tăng chiều cao h.")
+        if n_floating > 0:
+            st.warning(f"⚠️ Có **{n_floating} đoạn dầm** chưa chạm cột hoặc dầm đỡ nào ở 2 đầu — hãy mở khóa CAD để bắt điểm lại vào cột/dầm chính!")
+
+        if confirmed_rows:
+            st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)
+    elif beam_is_drawn:
+        st.caption(
+            f"💡 Chỉnh sửa trực tiếp dầm trên bản vẽ (chọn đổi b×h, vẽ thêm dầm phụ/console, Move, xóa), sau đó nhấn **🔒 Chốt bản vẽ {slab_lvl_lbl}** để sinh Bảng kích thước sơ bộ dầm thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
+        )
+
+    with st.expander("📝 Thuyết minh Căn biên Dầm & Sơ bộ Dầm vượt nhịp (TCVN 5574:2018)", expanded=False):
+        from utils.calc_notes import build_beam_span_and_cantilever_memo
+
+        st.markdown(build_beam_span_and_cantilever_memo(info))
+
+    return False

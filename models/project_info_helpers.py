@@ -751,6 +751,7 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
         column_draw_confirmed_by_story=(dict(data.get("column_draw_confirmed_by_story") or {}) if isinstance(data.get("column_draw_confirmed_by_story"), dict) else {}),
         column_cad_locked_by_story=(dict(data.get("column_cad_locked_by_story") or {}) if isinstance(data.get("column_cad_locked_by_story"), dict) else {}),
         beam_draw_confirmed=(dict(data.get("beam_draw_confirmed") or {}) if isinstance(data.get("beam_draw_confirmed"), dict) else {}),
+        beam_cad_locked_by_story=(dict(data.get("beam_cad_locked_by_story") or {}) if isinstance(data.get("beam_cad_locked_by_story"), dict) else {}),
         slab_draw_confirmed=(dict(data.get("slab_draw_confirmed") or {}) if isinstance(data.get("slab_draw_confirmed"), dict) else {}),
         finishing_presets=fin_presets,
         wind_gf=float(data.get("wind_gf", 0.85)),
