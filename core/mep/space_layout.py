@@ -367,7 +367,7 @@ def build_mep_input_standalone(
     has_solar_water_heater: bool = True,
 ) -> MEPProjectInput:
     """Khởi tạo MEPProjectInput chạy độc lập không cần mô hình Kết cấu."""
-    n_st = max(1, min(7, int(num_stories)))
+    n_st = max(1, min(12, int(num_stories)))
     w_m = max(3.0, float(width_m))
     l_m = max(6.0, float(length_m))
     heights = [float(ground_story_h_m)] + [float(typical_story_h_m)] * (n_st - 1)

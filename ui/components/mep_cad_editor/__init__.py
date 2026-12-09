@@ -1,11 +1,11 @@
-"""Wrapper Streamlit cho Bộ biên tập CAD 2D Tương tác (Mặt bằng & Mặt cắt tường — Ký hiệu TCVN)."""
+"""Wrapper Streamlit cho Bộ biên tập CAD 2D & 3D Tương tác (Mặt bằng • Mặt cắt tường • 3D WebGL TCVN)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 import streamlit.components.v1 as components
 
@@ -24,15 +24,23 @@ def render_mep_interactive_cad_editor(
     key: str,
     rev: int = 0,
 ) -> Optional[Dict[str, Any]]:
-    """Hiển thị trình biên tập CAD 2D tương tác (Mặt bằng + Mặt cắt tường + Wall Snap + Zoom/Pan)."""
+    """Hiển thị trình biên tập CAD 2D & 3D tương tác (Mặt bằng + Mặt cắt tường + 3D WebGL trực tiếp)."""
     s_rooms = [r for r in mep_in.rooms if r.story_index == story_index]
-    s_name = s_rooms[0].story_name if s_rooms else f"Tầng {story_index + 1}"
+    s_name = s_rooms[0].story_name if s_rooms else ("Tầng hầm" if story_index == -1 else f"Tầng {story_index + 1}")
     placements = build_story_cad_placements(mep_in, full_res, story_index)
     walls = [
         w
         for w in (getattr(mep_in, "wall_segments", None) or [])
         if int(w.get("story_index", -99)) == story_index or (story_index == 0 and int(w.get("story_index", -99)) == 0)
     ]
+    heights = list(getattr(mep_in, "story_heights_m", None) or [])
+    if story_index == -1:
+        story_h_m = float(getattr(mep_in, "basement_depth_m", 2.8) or 2.8)
+    elif 0 <= story_index < len(heights):
+        story_h_m = float(heights[story_index] or 3.3)
+    else:
+        story_h_m = 3.3
+
     rooms_payload = [
         {
             "room_id": r.room_id,
@@ -49,7 +57,7 @@ def render_mep_interactive_cad_editor(
         for r in s_rooms
     ]
     sig_raw = json.dumps(
-        {"rev": rev, "st": story_index, "rooms": rooms_payload, "n_pl": len(placements)},
+        {"rev": rev, "st": story_index, "h": story_h_m, "rooms": rooms_payload, "n_pl": len(placements)},
         sort_keys=True,
         ensure_ascii=False,
     )
@@ -59,6 +67,7 @@ def render_mep_interactive_cad_editor(
         sig=sig,
         story_index=story_index,
         story_name=s_name,
+        story_height_m=story_h_m,
         width_m=float(mep_in.width_m),
         length_m=float(mep_in.length_m),
         grid_x_m=list(mep_in.grid_x_m),

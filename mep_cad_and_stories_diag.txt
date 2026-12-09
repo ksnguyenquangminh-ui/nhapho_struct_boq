@@ -1,0 +1,1190 @@
+
+=== ui/pages/p_mep_common.py (tong 76d | L1..L76) ===
+   1: """Hằng số và hàm điều phối session_state dùng chung cho phân hệ Thiết kế MEP."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: import streamlit as st
+   6: 
+   7: from core.mep import MEPProjectInput, build_mep_input_from_project, run_full_mep_design
+   8: from core.mep.mep_plumbing_models import MEPFullDesignResult
+   9: from core.project_profile import MEP_WORKFLOW_MODULES
+  10: from models.project_model import ProjectInfo
+  11: from ui.components.sidebar import request_scroll_to_top
+  12: 
+  13: _MEP_SHORT_STEPS = [
+  14:     "1. Công năng & Thiết bị",
+  15:     "2. Thiết kế Điện",
+  16:     "3. Cấp nước & Bơm",
+  17:     "4. Thoát nước & Bể",
+  18:     "5. Đấu nối & 3D Tổng",
+  19:     "6. BOQ & Hồ sơ",
+  20: ]
+  21: 
+  22: _MEP_PLOTLY_CFG = {
+  23:     "scrollZoom": True,
+  24:     "doubleClick": "reset",
+  25:     "displayModeBar": True,
+  26:     "displaylogo": False,
+  27: }
+  28: 
+  29: _AC_BTU_OPTS = [0, 9000, 12000, 18000, 24000]
+  30: 
+  31: 
+  32: def _story_selector(mep_in: MEPProjectInput, key: str, label: str = "Chọn tầng xem mặt bằng 2D:") -> int:
+  33:     story_opts = sorted({r.story_index for r in mep_in.rooms}) or [0]
+  34:     story_lbls = {
+  35:         s: next((r.story_name for r in mep_in.rooms if r.story_index == s), f"Tầng {s + 1}")
+  36:         for s in story_opts
+  37:     }
+  38:     return int(
+  39:         st.selectbox(
+  40:             label,
+  41:             story_opts,
+  42:             index=0,
+  43:             format_func=lambda s: story_lbls[s],
+  44:             key=key,
+  45:             help="Chọn tầng cần xem bản vẽ mặt bằng 2D (cuộn chuột để phóng to/thu nhỏ, kéo chuột để di chuyển).",
+  46:         )
+  47:     )
+  48: 
+  49: 
+  50: def _get_or_init_mep_input(info: ProjectInfo, ver: int) -> MEPProjectInput:
+  51:     key = f"_mep_input_{ver}"
+  52:     cur = st.session_state.get(key)
+  53:     if isinstance(cur, MEPProjectInput):
+  54:         return cur
+  55:     mep_in = build_mep_input_from_project(info)
+  56:     st.session_state[key] = mep_in
+  57:     return mep_in
+  58: 
+  59: 
+  60: def _get_or_run_mep_result(mep_in: MEPProjectInput, ver: int) -> MEPFullDesignResult:
+  61:     res_key = f"_mep_result_{ver}"
+  62:     sig_key = f"_mep_result_sig_{ver}"
+  63:     cur_sig = repr(mep_in.to_dict())
+  64:     cached = st.session_state.get(res_key)
+  65:     if isinstance(cached, MEPFullDesignResult) and st.session_state.get(sig_key) == cur_sig:
+  66:         return cached
+  67:     full_res = run_full_mep_design(mep_in)
+  68:     st.session_state[res_key] = full_res
+  69:     st.session_state[sig_key] = cur_sig
+  70:     return full_res
+  71: 
+  72: 
+  73: def _set_mep_step(ver: int, idx: int) -> None:
+  74:     if 0 <= idx < len(MEP_WORKFLOW_MODULES):
+  75:         st.session_state[f"mep_active_mod_{ver}"] = MEP_WORKFLOW_MODULES[idx]
+  76:         request_scroll_to_top()
+
+=== core/project_profile.py (tong 88d | L1..L88) ===
+   1: """Lõi quản lý & đồng bộ 1 Hồ sơ Dự án Chung (SSOT) cho 2 Phân hệ Công trình:
+   2: 1. Phân hệ Nhà Phố: Kết cấu Nhà Phố BTCT, Kết cấu Nhà Phố Khung thép + Sàn Deck & MEP Nhà Phố.
+   3: 2. Phân hệ Nhà Công Nghiệp: Kết cấu Nhà Xưởng Khung Zamil & MEP Nhà Công Nghiệp.
+   4: """
+   5: 
+   6: from __future__ import annotations
+   7: 
+   8: from typing import List
+   9: 
+  10: from models.project_model import ProjectInfo
+  11: 
+  12: # 2 Phân hệ công trình cấp cao (Đợt 80)
+  13: PROJECT_DOMAIN_TOWNHOUSE = "townhouse"
+  14: PROJECT_DOMAIN_INDUSTRIAL = "industrial"
+  15: 
+  16: MEP_DOMAIN_TOWNHOUSE = "townhouse"
+  17: MEP_DOMAIN_INDUSTRIAL = "industrial"
+  18: 
+  19: # Giữ nguyên 4 hằng workspace_branch để bảo toàn 100% tương thích ngược các bài test & session cũ
+  20: WORKSPACE_BRANCH_HOME = "home"
+  21: WORKSPACE_BRANCH_TOWNHOUSE = "design_townhouse"
+  22: WORKSPACE_BRANCH_DESIGN = WORKSPACE_BRANCH_TOWNHOUSE  # Alias tương thích ngược
+  23: WORKSPACE_BRANCH_STEEL = "design_steel"
+  24: WORKSPACE_BRANCH_MEP = "design_mep"
+  25: 
+  26: PROJECT_TYPE_OPTIONS: List[str] = [
+  27:     "Xây mới nhà phố",
+  28:     "Sửa chữa – Cải tạo",
+  29:     "Nhà khung thép tiền chế",
+  30: ]
+  31: 
+  32: STEEL_WORKFLOW_MODULES: List[str] = [
+  33:     "1. Thông số & Hình học khung thép",
+  34:     "2. Tải trọng Gió, Cầu trục & Tĩnh/Hoạt tải",
+  35:     "3. Phân tích Khung thép & Ổn định",
+  36:     "4. Kiểm tra Tiết diện (TCVN 5575:2024)",
+  37:     "5. Liên kết Chân cột, Đỉnh kèo & Nách khung",
+  38:     "6. Thống kê Thép hình & Xuất Hồ sơ",
+  39: ]
+  40: 
+  41: STEEL_MULTI_WORKFLOW_MODULES: List[str] = [
+  42:     "1. Hình học, Thép hình & Sàn Deck",
+  43:     "2. Tải trọng Tầng & Gió (TCVN 2737:2023)",
+  44:     "3. Phân tích Khung 2 phương & Lệch tầng",
+  45:     "4. Thiết kế Sàn Deck, Dầm & Cột Thép",
+  46:     "5. Liên kết Nút khung, Chân cột & BOQ",
+  47:     "6. Xuất Hồ sơ Kỹ thuật Nhà phố Thép",
+  48: ]
+  49: 
+  50: MEP_WORKFLOW_MODULES: List[str] = [
+  51:     "1. Mặt bằng Công năng & Hộp kỹ thuật MEP",
+  52:     "2. Tính toán Điện: Chiếu sáng, Ổ cắm, Tủ & Tiếp địa",
+  53:     "3. Tính toán Cấp nước Lạnh, Nóng NLMT & Bơm",
+  54:     "4. Tính toán Thoát nước Đen/Xám/Mưa & Bể tự hoại",
+  55:     "5. Sơ đồ Nguyên lý, Mặt bằng 2D & Mô hình 3D MEP",
+  56:     "6. Bóc tách BOQ MEP & Xuất Hồ sơ CAD/Word/PDF/Excel",
+  57: ]
+  58: 
+  59: 
+  60: def resolve_project_domain(
+  61:     branch: str,
+  62:     steel_submode: str = "zamil",
+  63:     mep_domain: str = MEP_DOMAIN_TOWNHOUSE,
+  64: ) -> str:
+  65:     """Xác định phân hệ công trình hiện hành ('townhouse' hoặc 'industrial')."""
+  66:     if branch == WORKSPACE_BRANCH_TOWNHOUSE:
+  67:         return PROJECT_DOMAIN_TOWNHOUSE
+  68:     if branch == WORKSPACE_BRANCH_STEEL:
+  69:         return PROJECT_DOMAIN_TOWNHOUSE if steel_submode == "townhouse_steel" else PROJECT_DOMAIN_INDUSTRIAL
+  70:     if branch == WORKSPACE_BRANCH_MEP:
+  71:         return PROJECT_DOMAIN_INDUSTRIAL if mep_domain == MEP_DOMAIN_INDUSTRIAL else PROJECT_DOMAIN_TOWNHOUSE
+  72:     return PROJECT_DOMAIN_TOWNHOUSE
+  73: 
+  74: 
+  75: def hydrate_shared_profile_from_legacy(info: ProjectInfo) -> None:
+  76:     """Chuẩn hóa an toàn các trường Hồ sơ Dự án Chung khi nạp tệp .boq / .json phiên bản cũ."""
+  77:     ptype = str(getattr(info, "project_type", "Xây mới nhà phố") or "Xây mới nhà phố")
+  78:     if ptype not in PROJECT_TYPE_OPTIONS:
+  79:         info.project_type = PROJECT_TYPE_OPTIONS[0]
+  80: 
+  81: 
+  82: def get_effective_display_area_m2(info: ProjectInfo, branch: str = WORKSPACE_BRANCH_TOWNHOUSE) -> float:
+  83:     """Trả về tổng diện tích sàn hiển thị trên thanh ngữ cảnh phù hợp với nhánh đang làm việc."""
+  84:     prelim = float(getattr(info, "prelim_area_m2", 0.0) or 0.0)
+  85:     model_area = float(getattr(info, "total_floor_area_m2", 0.0) or 0.0)
+  86:     if branch == WORKSPACE_BRANCH_STEEL and prelim > 0.0:
+  87:         return round(prelim, 1)
+  88:     return round(model_area if model_area > 0.0 else prelim, 1)
+
+=== core/mep/space_layout.py (tong 830d | L539..L830) ===
+ 539: def _build_rooms_from_structure_bays(
+ 540:     xs: List[float],
+ 541:     ys: List[float],
+ 542:     heights: List[float],
+ 543:     stories: List[Any],
+ 544:     gslab_cfg: Optional[Dict[str, Any]],
+ 545:     has_basement: bool,
+ 546:     basement_depth_m: float,
+ 547:     beam_h_m: float,
+ 548:     stair_bay: Optional[Tuple[int, int]],
+ 549: ) -> List[MEPRoomSpec]:
+ 550:     """Dựng danh sách phòng MEP đúng 1–1 theo từng ô lưới trục & `bay_functions` của Sơ bộ toàn nhà."""
+ 551:     rooms: List[MEPRoomSpec] = []
+ 552:     n_x = max(1, len(xs) - 1)
+ 553:     n_y = max(1, len(ys) - 1)
+ 554:     n_st = len(heights)
+ 555:     width_m = xs[-1] - xs[0]
+ 556:     length_m = ys[-1] - ys[0]
+ 557: 
+ 558:     if has_basement:
+ 559:         rm_bm = MEPRoomSpec(
+ 560:             room_id="BM-GARA",
+ 561:             story_index=-1,
+ 562:             story_name="Tầng hầm",
+ 563:             room_type="basement_garage",
+ 564:             label="Gara & Kỹ thuật Tầng hầm",
+ 565:             x0_m=0.0,
+ 566:             y0_m=0.0,
+ 567:             x1_m=round(width_m, 2),
+ 568:             y1_m=round(length_m, 2),
+ 569:             ceiling_h_m=round(max(2.2, basement_depth_m - beam_h_m), 2),
+ 570:             is_wet_zone=True,
+ 571:             fixtures={"floor_drain": 2, "bibcock": 1},
+ 572:             bay_key="BM-ALL",
+ 573:         )
+ 574:         rm_bm.electrical_devices = default_electrical_devices_for_room(rm_bm)
+ 575:         rooms.append(rm_bm)
+ 576: 
+ 577:     g_modes = (gslab_cfg.get("bay_modes") or {}) if isinstance(gslab_cfg, dict) else {}
+ 578:     g_funcs = (gslab_cfg.get("bay_functions") or {}) if isinstance(gslab_cfg, dict) else {}
+ 579: 
+ 580:     for s_idx, h_story in enumerate(heights):
+ 581:         s_name = _default_story_name(s_idx, n_st)
+ 582:         ceil_h = round(max(2.4, float(h_story) - beam_h_m), 2)
+ 583:         tag = f"T{s_idx + 1}"
+ 584: 
+ 585:         # Tầng 1 đọc từ ground_floor_slab; Tầng 2..N đọc từ stories[s_idx - 1] (Sàn Tầng 2..N)
+ 586:         if s_idx == 0:
+ 587:             src_modes = g_modes
+ 588:             src_funcs = g_funcs
+ 589:             is_roof_fl = False
+ 590:         else:
+ 591:             st_ref = stories[s_idx - 1] if (s_idx - 1) < len(stories) else (stories[-1] if stories else None)
+ 592:             src_modes = (getattr(st_ref, "bay_modes", None) or {}) if st_ref is not None else {}
+ 593:             src_funcs = (getattr(st_ref, "bay_functions", None) or {}) if st_ref is not None else {}
+ 594:             is_roof_fl = bool(getattr(st_ref, "is_roof", False)) if st_ref is not None else False
+ 595: 
+ 596:         for ix in range(n_x):
+ 597:             for iy in range(n_y):
+ 598:                 kb = f"{ix}-{iy}"
+ 599:                 mode_b = str(src_modes.get(kb, "Sàn chính") or "Sàn chính")
+ 600:                 fn_key = str(src_funcs.get(kb, "") or "")
+ 601:                 if fn_key not in ROOM_FUNCTION_CATALOG:
+ 602:                     fn_key = infer_default_bay_function(
+ 603:                         story_index=(-1 if s_idx == 0 else s_idx),
+ 604:                         num_stories=n_st,
+ 605:                         ix=ix,
+ 606:                         iy=iy,
+ 607:                         n_x=n_x,
+ 608:                         n_y=n_y,
+ 609:                         bay_mode=mode_b,
+ 610:                         is_roof=is_roof_fl,
+ 611:                         stair_bay=stair_bay,
+ 612:                     )
+ 613:                 if mode_b == "Trống" or fn_key == "thong_tang":
+ 614:                     continue
+ 615: 
+ 616:                 bx0 = round(xs[ix] - xs[0], 2)
+ 617:                 bx1 = round(xs[ix + 1] - xs[0], 2)
+ 618:                 by0 = round(ys[iy] - ys[0], 2)
+ 619:                 by1 = round(ys[iy + 1] - ys[0], 2)
+ 620:                 bw = max(0.8, bx1 - bx0)
+ 621:                 bl = max(0.8, by1 - by0)
+ 622:                 spec = get_room_function_spec(fn_key)
+ 623: 
+ 624:                 # Ô ghép Cầu thang + WC -> tự động tách thành 2 phòng thực tế đặt cạnh nhau
+ 625:                 if spec.mep_room_type == "stair_wc_split" and bw >= 2.8:
+ 626:                     wc_w = round(max(1.4, min(2.1, bw * 0.36)), 2)
+ 627:                     x_split = round(bx1 - wc_w, 2)
+ 628:                     rm_st = MEPRoomSpec(
+ 629:                         room_id=f"{tag}-THANG-{ix}{iy}",
+ 630:                         story_index=s_idx,
+ 631:                         story_name=s_name,
+ 632:                         room_type="stair_hall",
+ 633:                         label=f"Sảnh thang {tag}",
+ 634:                         x0_m=bx0,
+ 635:                         y0_m=by0,
+ 636:                         x1_m=x_split,
+ 637:                         y1_m=by1,
+ 638:                         ceiling_h_m=ceil_h,
+ 639:                         is_wet_zone=False,
+ 640:                         bay_key=f"{kb}:stair",
+ 641:                     )
+ 642:                     rm_st.electrical_devices = default_electrical_devices_for_room(rm_st)
+ 643:                     rooms.append(rm_st)
+ 644: 
+ 645:                     is_t1 = (s_idx == 0)
+ 646:                     wc_fx = {"wc": 1, "lavabo": 1, "floor_drain": 1, "bibcock": 1} if is_t1 else {"wc": 1, "lavabo": 1, "shower": 1, "floor_drain": 1}
+ 647:                     rm_wc = MEPRoomSpec(
+ 648:                         room_id=f"{tag}-WC-{ix}{iy}",
+ 649:                         story_index=s_idx,
+ 650:                         story_name=s_name,
+ 651:                         room_type="wc",
+ 652:                         label=f"WC {tag}",
+ 653:                         x0_m=x_split,
+ 654:                         y0_m=by0,
+ 655:                         x1_m=bx1,
+ 656:                         y1_m=by1,
+ 657:                         ceiling_h_m=min(2.6, ceil_h),
+ 658:                         has_water_heater=(not is_t1),
+ 659:                         is_wet_zone=True,
+ 660:                         fixtures=wc_fx,
+ 661:                         bay_key=f"{kb}:wc",
+ 662:                     )
+ 663:                     rm_wc.electrical_devices = default_electrical_devices_for_room(rm_wc)
+ 664:                     rooms.append(rm_wc)
+ 665:                     continue
+ 666: 
+ 667:                 mep_rt = spec.mep_room_type if spec.mep_room_type != "stair_wc_split" else "stair_hall"
+ 668:                 area = bw * bl
+ 669:                 rm = MEPRoomSpec(
+ 670:                     room_id=f"{tag}-O{ix + 1}{iy + 1}",
+ 671:                     story_index=s_idx,
+ 672:                     story_name=s_name,
+ 673:                     room_type=mep_rt,
+ 674:                     label=f"{spec.label} ({tag})",
+ 675:                     x0_m=bx0,
+ 676:                     y0_m=by0,
+ 677:                     x1_m=bx1,
+ 678:                     y1_m=by1,
+ 679:                     ceiling_h_m=min(2.6, ceil_h) if mep_rt == "wc" else ceil_h,
+ 680:                     has_ac=bool(spec.default_ac),
+ 681:                     ac_btu=_recommend_ac_btu(area) if spec.default_ac else 0,
+ 682:                     has_water_heater=bool(spec.default_water_heater),
+ 683:                     has_induction_cooker=bool(spec.default_induction_cooker),
+ 684:                     has_washing_machine=bool(spec.default_washing_machine),
+ 685:                     is_wet_zone=bool(spec.is_wet_zone),
+ 686:                     fixtures=spec.fixtures_dict(),
+ 687:                     bay_key=kb,
+ 688:                 )
+ 689:                 rm.electrical_devices = default_electrical_devices_for_room(rm)
+ 690:                 rooms.append(rm)
+ 691: 
+ 692:     return rooms
+ 693: 
+ 694: 
+ 695: def build_mep_input_from_project(
+ 696:     info: Any,
+ 697:     voltage_mode: str = "auto",
+ 698:     soil_resistivity_ohm_m: float = 80.0,
+ 699:     occupants: Optional[int] = None,
+ 700: ) -> MEPProjectInput:
+ 701:     """Kế thừa 1 chạm lưới trục, chiều cao tầng, công năng từng ô sàn & tường từ ProjectInfo (100% chỉ đọc)."""
+ 702:     grid = getattr(info, "grid", None)
+ 703:     xs = [float(v) for v in (getattr(grid, "x_coords_m", None) or [0.0, 5.0])]
+ 704:     ys = [float(v) for v in (getattr(grid, "y_coords_m", None) or [0.0, 4.0, 8.0, 12.0, 16.0])]
+ 705:     width_m = round(max(3.0, xs[-1] - xs[0]), 2)
+ 706:     length_m = round(max(6.0, ys[-1] - ys[0]), 2)
+ 707: 
+ 708:     stories = list(getattr(info, "stories", None) or [])
+ 709:     if stories:
+ 710:         heights = [round(max(2.6, float(getattr(st_cfg, "height_m", 3.3) or 3.3)), 2) for st_cfg in stories]
+ 711:     else:
+ 712:         n_st = max(1, int(getattr(info, "num_stories", 4) or 4))
+ 713:         heights = [3.6] + [3.3] * (n_st - 1)
+ 714: 
+ 715:     bm = getattr(info, "basement", None)
+ 716:     has_basement = bool(bm is not None and getattr(bm, "enabled", False))
+ 717:     bm_depth = float(getattr(bm, "depth_m", 2.6) or 2.6) if has_basement else 2.6
+ 718: 
+ 719:     ev = getattr(info, "elevator", None)
+ 720:     has_elevator = bool(ev is not None and getattr(ev, "enabled", False))
+ 721:     ev_kw = 5.5 if has_elevator else 0.0
+ 722: 
+ 723:     pre = getattr(info, "preliminary", None)
+ 724:     beam_h_m = round(float(getattr(pre, "main_beam_h_mm", 400) or 400) / 1000.0, 2)
+ 725:     soil = getattr(info, "soil", None)
+ 726:     fnd_depth_m = round(float(getattr(soil, "foundation_depth_m", 1.5) or 1.5), 2)
+ 727:     flay = getattr(soil, "foundation_layout", None)
+ 728:     gslab_cfg = flay.get("ground_floor_slab") if isinstance(flay, dict) else None
+ 729: 
+ 730:     sw = getattr(info, "stairwell", None)
+ 731:     stair_bay = (
+ 732:         (int(getattr(sw, "bay_ix", 0)), int(getattr(sw, "bay_iy", 1)))
+ 733:         if (sw is not None and bool(getattr(sw, "enabled", False)))
+ 734:         else None
+ 735:     )
+ 736: 
+ 737:     rooms = _build_rooms_from_structure_bays(
+ 738:         xs=xs,
+ 739:         ys=ys,
+ 740:         heights=heights,
+ 741:         stories=stories,
+ 742:         gslab_cfg=gslab_cfg,
+ 743:         has_basement=has_basement,
+ 744:         basement_depth_m=bm_depth,
+ 745:         beam_h_m=beam_h_m,
+ 746:         stair_bay=stair_bay,
+ 747:     )
+ 748:     if not rooms:
+ 749:         rooms = _build_townhouse_rooms(
+ 750:             width_m=width_m,
+ 751:             length_m=length_m,
+ 752:             story_heights_m=heights,
+ 753:             has_basement=has_basement,
+ 754:             basement_depth_m=bm_depth,
+ 755:             beam_h_m=beam_h_m,
+ 756:         )
+ 757: 
+ 758:     risers = _build_default_riser_nodes(
+ 759:         width_m=width_m,
+ 760:         length_m=length_m,
+ 761:         story_heights_m=heights,
+ 762:         rooms=rooms,
+ 763:         has_basement=has_basement,
+ 764:         basement_depth_m=bm_depth,
+ 765:     )
+ 766:     wall_segs = _extract_structure_walls_readonly(info)
+ 767:     n_bedrooms = sum(1 for r in rooms if r.room_type == "bedroom")
+ 768:     eff_occ = int(occupants) if occupants is not None else max(3, min(14, n_bedrooms * 2 + 2))
+ 769:     proj_name = str(getattr(info, "project_name", "Nhà phố dân dụng") or "Nhà phố dân dụng")
+ 770: 
+ 771:     return MEPProjectInput(
+ 772:         project_name=proj_name,
+ 773:         building_profile="townhouse",
+ 774:         source_mode="from_structure",
+ 775:         width_m=width_m,
+ 776:         length_m=length_m,
+ 777:         num_stories=len(heights),
+ 778:         story_heights_m=heights,
+ 779:         has_basement=has_basement,
+ 780:         basement_depth_m=bm_depth,
+ 781:         has_elevator=has_elevator,
+ 782:         elevator_kw=ev_kw,
+ 783:         occupants=eff_occ,
+ 784:         voltage_mode=voltage_mode,
+ 785:         soil_resistivity_ohm_m=float(soil_resistivity_ohm_m),
+ 786:         has_lightning_protection=bool(sum(heights) >= 15.0),
+ 787:         has_solar_water_heater=True,
+ 788:         structural_beam_h_m=beam_h_m,
+ 789:         foundation_depth_m=fnd_depth_m,
+ 790:         grid_x_m=xs,
+ 791:         grid_y_m=ys,
+ 792:         rooms=rooms,
+ 793:         riser_nodes=risers,
+ 794:         wall_segments=wall_segs,
+ 795:         struct_sync_sig=compute_structure_mep_sync_sig(info),
+ 796:     )
+ 797: 
+ 798: 
+ 799: def smart_sync_mep_input_from_project(
+ 800:     info: Any,
+ 801:     existing: Optional[MEPProjectInput],
+ 802: ) -> MEPProjectInput:
+ 803:     """Nạp đồng bộ thông minh từ Sơ bộ toàn nhà: cập nhật hình học/công năng/tường nhưng giữ thiết bị tùy biến ở các ô không đổi."""
+ 804:     fresh = build_mep_input_from_project(
+ 805:         info,
+ 806:         voltage_mode=getattr(existing, "voltage_mode", "auto") if existing else "auto",
+ 807:         soil_resistivity_ohm_m=float(getattr(existing, "soil_resistivity_ohm_m", 80.0)) if existing else 80.0,
+ 808:         occupants=getattr(existing, "occupants", None) if existing else None,
+ 809:     )
+ 810:     if existing is None:
+ 811:         return fresh
+ 812: 
+ 813:     fresh.has_solar_water_heater = bool(existing.has_solar_water_heater)
+ 814:     fresh.has_booster_pump = bool(existing.has_booster_pump)
+ 815:     old_by_key = {
+ 816:         (r.story_index, r.bay_key): r
+ 817:         for r in existing.rooms
+ 818:         if getattr(r, "bay_key", "")
+ 819:     }
+ 820:     for rm in fresh.rooms:
+ 821:         old_r = old_by_key.get((rm.story_index, rm.bay_key))
+ 822:         if old_r is not None and old_r.room_type == rm.room_type:
+ 823:             if old_r.electrical_devices:
+ 824:                 rm.electrical_devices = copy.deepcopy(old_r.electrical_devices)
+ 825:                 sync_room_flags_from_electrical_devices(rm)
+ 826:             if old_r.fixtures:
+ 827:                 rm.fixtures = copy.deepcopy(old_r.fixtures)
+ 828:             if old_r.custom_placements:
+ 829:                 rm.custom_placements = copy.deepcopy(old_r.custom_placements)
+ 830:     return fresh
+
+=== ui/components/mep_3d_webgl_html.py (tong 366d | L1..L90) ===
+   1: """Trình kết xuất HTML/Three.js WebGL 60 FPS cho mô hình 3D MEP chồng khung Kết cấu."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: import json
+   6: 
+   7: import streamlit as st
+   8: 
+   9: from core.mep.mep_plumbing_models import MEPFullDesignResult
+  10: from ui.components.mep_3d_scene_payload import _build_mep_webgl_scene_payload
+  11: 
+  12: 
+  13: def build_mep_3d_webgl_html(
+  14:     full_res: MEPFullDesignResult,
+  15:     default_show_structure: bool = True,
+  16:     default_show_electrical: bool = True,
+  17:     default_show_water: bool = True,
+  18:     default_show_drainage: bool = True,
+  19:     height: int = 640,
+  20: ) -> str:
+  21:     """Sinh HTML Three.js WebGL 60 FPS tương tác 3D MEP + Kết cấu."""
+  22:     scene_data = _build_mep_webgl_scene_payload(full_res)
+  23:     scene_json = json.dumps(scene_data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+  24: 
+  25:     tpl = r"""<!DOCTYPE html>
+  26: <html lang="vi">
+  27: <head>
+  28: <meta charset="utf-8" />
+  29: <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js';document.head.appendChild(s);"></script>
+  30: <style>
+  31:   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  32:   body { margin: 0; padding: 0; background: #0b1220; color: #f1f5f9; overflow: hidden; }
+  33:   .wrap { display: flex; flex-direction: column; height: __HEIGHT__px; border: 1px solid #1e293b; border-radius: 10px; overflow: hidden; background: #0b1220; }
+  34:   .bar {
+  35:     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  36:     padding: 7px 11px; background: #111c33; border-bottom: 1px solid #1e293b; font-size: 11.8px;
+  37:   }
+  38:   .bar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+  39:   .dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  40:   select, button {
+  41:     background: #0f172a; color: #f1f5f9; border: 1px solid #334155; border-radius: 5px;
+  42:     padding: 3px 8px; font-size: 11.5px; cursor: pointer;
+  43:   }
+  44:   button:hover { border-color: #38bdf8; }
+  45:   #stage { position: relative; flex: 1; min-height: 0; }
+  46:   canvas { width: 100%; height: 100%; display: block; }
+  47:   #hud {
+  48:     position: absolute; top: 10px; left: 10px; z-index: 20; max-width: 330px;
+  49:     background: rgba(15, 23, 42, 0.90); border: 1px solid #38bdf8; border-radius: 8px;
+  50:     padding: 8px 11px; font-size: 11.5px; backdrop-filter: blur(4px);
+  51:   }
+  52:   .foot {
+  53:     padding: 5px 11px; background: #111c33; border-top: 1px solid #1e293b;
+  54:     font-size: 11px; color: #94a3b8; display: flex; justify-content: space-between;
+  55:   }
+  56: </style>
+  57: </head>
+  58: <body>
+  59: <div class="wrap">
+  60:   <div class="bar">
+  61:     <label><input type="checkbox" id="chkStruct" __CHK_ST__ /> <span class="dot" style="background:#94a3b8"></span>Kết cấu & Tường</label>
+  62:     <label><input type="checkbox" id="chkElec" __CHK_EL__ /> <span class="dot" style="background:#facc15"></span>Hệ thống Điện</label>
+  63:     <label><input type="checkbox" id="chkWater" __CHK_WA__ /> <span class="dot" style="background:#38bdf8"></span>Cấp nước</label>
+  64:     <label><input type="checkbox" id="chkDrain" __CHK_DR__ /> <span class="dot" style="background:#a855f7"></span>Thoát nước</label>
+  65:     <span style="color:#475569">|</span>
+  66:     <span>X-Ray mờ: <input type="range" id="rngXray" min="5" max="75" value="22" style="width:72px;vertical-align:middle;" /></span>
+  67:     <span>Tầng: <select id="selStory"></select></span>
+  68:     <div style="flex:1"></div>
+  69:     <button id="btnViewIso">🧊 Phối cảnh</button>
+  70:     <button id="btnViewTop">📐 Mặt bằng</button>
+  71:     <button id="btnViewFront">🏢 Mặt đứng</button>
+  72:   </div>
+  73:   <div id="stage">
+  74:     <div id="hud"><b>Mô hình 3D MEP WebGL (Three.js)</b><br><span style="color:#94a3b8">Click trực tiếp lên tủ điện, thiết bị, ống nước hoặc bể chứa để xem thông số kỹ thuật.</span></div>
+  75:   </div>
+  76:   <div class="foot">
+  77:     <span>🖱️ <b>Chuột trái:</b> Xoay 360° &nbsp;|&nbsp; <b>Chuột phải / Shift+kéo:</b> Di chuyển &nbsp;|&nbsp; <b>Cuộn chuột:</b> Phóng to/thu nhỏ</span>
+  78:     <span id="statTxt">Three.js WebGL 60 FPS</span>
+  79:   </div>
+  80: </div>
+  81: 
+  82: <script>
+  83: (function() {
+  84:   const DATA = __SCENE_JSON__;
+  85:   const stage = document.getElementById("stage");
+  86:   const hud = document.getElementById("hud");
+  87:   const selStory = document.getElementById("selStory");
+  88: 
+  89:   // Populate story slicer
+  90:   const optAll = document.createElement("option");
+
+=== ui/components/mep_cad_editor/frontend/index.html (tong 750d | L121..L750) ===
+ 121:       <div class="hud" id="hudBox">Chọn thiết bị để xem tọa độ (x, y, z) hoặc chọn ký hiệu bên trái rồi click vào mặt bằng để đặt mới.</div>
+ 122:     </div>
+ 123:   </div>
+ 124: 
+ 125:   <div class="statusbar">
+ 126:     <div id="statusLeft">🖱️ <b>Cuộn chuột:</b> Zoom &nbsp;|&nbsp; <b>Chuột phải/giữa:</b> Pan &nbsp;|&nbsp; <b>Chuột trái:</b> Kéo (tự bắt dính tường)</div>
+ 127:     <div id="statusRight">Đang khởi tạo bản vẽ CAD TCVN...</div>
+ 128:   </div>
+ 129: </div>
+ 130: 
+ 131: <script>
+ 132: (function() {
+ 133:   const SYMBOLS = [
+ 134:     { key: "light_led",      group: "Chiếu sáng (TCVN)", label: "Đèn LED âm trần",     color: "#facc15", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5 },
+ 135:     { key: "light_tube",     group: "Chiếu sáng (TCVN)", label: "Đèn LED tuýp 18W",    color: "#fde047", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5 },
+ 136:     { key: "sw_1way",        group: "Công tắc (TCVN)",   label: "Công tắc 1 chiều S1", color: "#34d399", mount: "wall",    z: 1.20, cores: 2, mm2: 1.5 },
+ 137:     { key: "sw_2way",        group: "Công tắc (TCVN)",   label: "CT đảo chiều S2c",    color: "#2dd4bf", mount: "wall",    z: 1.20, cores: 3, mm2: 1.5 },
+ 138:     { key: "sw_3way",        group: "Công tắc (TCVN)",   label: "CT trung gian Stg",   color: "#22d3ee", mount: "wall",    z: 1.20, cores: 4, mm2: 1.5 },
+ 139:     { key: "socket_double",  group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm đôi 2P+E",      color: "#38bdf8", mount: "wall",    z: 0.40, cores: 3, mm2: 2.5 },
+ 140:     { key: "socket_wet",     group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm IP44 RCBO",     color: "#f87171", mount: "wall",    z: 1.15, cores: 3, mm2: 2.5 },
+ 141:     { key: "ac_unit",        group: "Ổ cắm & Tải (TCVN)",label: "Điều hòa 20A (AC)",   color: "#a78bfa", mount: "wall",    z: 2.20, cores: 3, mm2: 2.5 },
+ 142:     { key: "cooker",         group: "Ổ cắm & Tải (TCVN)",label: "Bếp từ 4kW (RCBO)",   color: "#fb923c", mount: "wall",    z: 0.80, cores: 3, mm2: 4.0 },
+ 143:     { key: "water_heater",   group: "Ổ cắm & Tải (TCVN)",label: "Bình nóng lạnh",      color: "#fb7185", mount: "wall",    z: 2.10, cores: 3, mm2: 2.5 },
+ 144:     { key: "washing_machine",group: "Ổ cắm & Tải (TCVN)",label: "Máy giặt (RCBO)",     color: "#06b6d4", mount: "wall",    z: 1.10, cores: 3, mm2: 2.5 },
+ 145:     { key: "db_panel",       group: "Tủ điện (TCVN)",    label: "Tủ điện tầng DB",     color: "#ef4444", mount: "wall",    z: 1.50, cores: 3, mm2: 6.0 }
+ 146:   ];
+ 147:   const SYM_MAP = Object.fromEntries(SYMBOLS.map(s => [s.key, s]));
+ 148: 
+ 149:   let state = {
+ 150:     sig: "",
+ 151:     storyIndex: 0,
+ 152:     storyName: "Tầng 1",
+ 153:     widthM: 5.0,
+ 154:     lengthM: 16.0,
+ 155:     gridX: [0, 5],
+ 156:     gridY: [0, 4, 8, 12, 16],
+ 157:     rooms: [],
+ 158:     walls: [],
+ 159:     placements: [],
+ 160:     viewMode: "plan", // "plan" | "elev"
+ 161:     tool: "select",   // "select" | "pan" | symbolKey
+ 162:     selectedId: null,
+ 163:     elevRoomId: null,
+ 164:     elevWall: "south",
+ 165:     dirty: false,
+ 166:     dark: true,
+ 167:     // Camera transform in SVG world units (1m = 60px)
+ 168:     scale: 1.0,
+ 169:     tx: 80,
+ 170:     ty: 50,
+ 171:     draggingId: null,
+ 172:     panning: false,
+ 173:     panStart: { x: 0, y: 0, tx: 0, ty: 0 }
+ 174:   };
+ 175: 
+ 176:   const PX_M = 60.0;
+ 177:   const svg = document.getElementById("cadSvg");
+ 178:   const hudBox = document.getElementById("hudBox");
+ 179:   const statusRight = document.getElementById("statusRight");
+ 180:   const btnSave = document.getElementById("btnSave");
+ 181:   const elevControls = document.getElementById("elevControls");
+ 182:   const selElevRoom = document.getElementById("selElevRoom");
+ 183:   const selElevWall = document.getElementById("selElevWall");
+ 184: 
+ 185:   function postToStreamlit(type, payload) {
+ 186:     window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+ 187:   }
+ 188: 
+ 189:   function buildPalette() {
+ 190:     const pal = document.getElementById("palette");
+ 191:     pal.innerHTML = "";
+ 192:     let lastGrp = "";
+ 193:     SYMBOLS.forEach(s => {
+ 194:       if (s.group !== lastGrp) {
+ 195:         const h = document.createElement("div");
+ 196:         h.className = "pal-hdr";
+ 197:         h.textContent = s.group;
+ 198:         pal.appendChild(h);
+ 199:         lastGrp = s.group;
+ 200:       }
+ 201:       const el = document.createElement("div");
+ 202:       el.className = "pal-item" + (state.tool === s.key ? " active" : "");
+ 203:       el.innerHTML = `<span class="swatch" style="background:${s.color}"></span><span>${s.label}</span>`;
+ 204:       el.onclick = () => {
+ 205:         state.tool = (state.tool === s.key) ? "select" : s.key;
+ 206:         updateToolButtons();
+ 207:         buildPalette();
+ 208:       };
+ 209:       pal.appendChild(el);
+ 210:     });
+ 211:   }
+ 212: 
+ 213:   function updateToolButtons() {
+ 214:     document.getElementById("btnToolSelect").classList.toggle("active", state.tool === "select");
+ 215:     document.getElementById("btnToolPan").classList.toggle("active", state.tool === "pan");
+ 216:     document.getElementById("btnModePlan").classList.toggle("active", state.viewMode === "plan");
+ 217:     document.getElementById("btnModeElev").classList.toggle("active", state.viewMode === "elev");
+ 218:     elevControls.style.display = (state.viewMode === "elev") ? "inline-flex" : "none";
+ 219:     svg.style.cursor = (state.tool === "pan") ? "grab" : (SYM_MAP[state.tool] ? "crosshair" : "default");
+ 220:     btnSave.classList.toggle("dirty", state.dirty);
+ 221:     btnSave.textContent = state.dirty ? "💾 Lưu thay đổi (*)" : "💾 Lưu bố trí";
+ 222:   }
+ 223: 
+ 224:   function populateElevRooms() {
+ 225:     selElevRoom.innerHTML = "";
+ 226:     state.rooms.forEach(r => {
+ 227:       const opt = document.createElement("option");
+ 228:       opt.value = r.room_id;
+ 229:       opt.textContent = `${r.room_id} — ${r.label}`;
+ 230:       selElevRoom.appendChild(opt);
+ 231:     });
+ 232:     if (state.rooms.length > 0) {
+ 233:       if (!state.elevRoomId || !state.rooms.some(r => r.room_id === state.elevRoomId)) {
+ 234:         state.elevRoomId = state.rooms[0].room_id;
+ 235:       }
+ 236:       selElevRoom.value = state.elevRoomId;
+ 237:     }
+ 238:   }
+ 239: 
+ 240:   function zoomFit() {
+ 241:     const rect = svg.getBoundingClientRect();
+ 242:     const cw = Math.max(300, rect.width || 760);
+ 243:     const ch = Math.max(300, rect.height || 580);
+ 244:     if (state.viewMode === "plan") {
+ 245:       const worldW = (state.widthM + 3.2) * PX_M;
+ 246:       const worldH = (state.lengthM + 3.2) * PX_M;
+ 247:       state.scale = Math.max(0.35, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.92));
+ 248:       state.tx = (cw - state.widthM * PX_M * state.scale) * 0.5;
+ 249:       state.ty = (ch - state.lengthM * PX_M * state.scale) * 0.5;
+ 250:     } else {
+ 251:       const rm = state.rooms.find(r => r.room_id === state.elevRoomId) || state.rooms[0];
+ 252:       const wl = rm ? ((state.elevWall === "south" || state.elevWall === "north") ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m)) : 5.0;
+ 253:       const wh = rm ? (rm.ceiling_h_m || 3.0) : 3.0;
+ 254:       const worldW = (wl + 2.4) * PX_M;
+ 255:       const worldH = (wh + 1.8) * PX_M;
+ 256:       state.scale = Math.max(0.5, Math.min(4.5, Math.min(cw / worldW, ch / worldH) * 0.88));
+ 257:       state.tx = (cw - wl * PX_M * state.scale) * 0.5;
+ 258:       state.ty = (ch - wh * PX_M * state.scale) * 0.52;
+ 259:     }
+ 260:     renderSVG();
+ 261:   }
+ 262: 
+ 263:   function findRoomAt(xM, yM) {
+ 264:     for (const r of state.rooms) {
+ 265:       if (xM >= r.x0_m - 0.05 && xM <= r.x1_m + 0.05 && yM >= r.y0_m - 0.05 && yM <= r.y1_m + 0.05) return r;
+ 266:     }
+ 267:     if (!state.rooms.length) return null;
+ 268:     let best = state.rooms[0], bd = 1e9;
+ 269:     for (const r of state.rooms) {
+ 270:       const d = Math.hypot((r.x0_m + r.x1_m) * 0.5 - xM, (r.y0_m + r.y1_m) * 0.5 - yM);
+ 271:       if (d < bd) { bd = d; best = r; }
+ 272:     }
+ 273:     return best;
+ 274:   }
+ 275: 
+ 276:   function snapToRoomWall(item, rawX, rawY) {
+ 277:     const xC = Math.max(0, Math.min(state.widthM, rawX));
+ 278:     const yC = Math.max(0, Math.min(state.lengthM, rawY));
+ 279:     const rm = findRoomAt(xC, yC);
+ 280:     const spec = SYM_MAP[item.symbol] || SYM_MAP.socket_double;
+ 281:     if (!rm) {
+ 282:       item.x_m = Math.round(xC * 10) / 10;
+ 283:       item.y_m = Math.round(yC * 10) / 10;
+ 284:       return;
+ 285:     }
+ 286:     item.room_id = rm.room_id;
+ 287:     if (spec.mount === "ceiling") {
+ 288:       item.x_m = Math.round(Math.max(rm.x0_m + 0.2, Math.min(rm.x1_m - 0.2, xC)) * 10) / 10;
+ 289:       item.y_m = Math.round(Math.max(rm.y0_m + 0.2, Math.min(rm.y1_m - 0.2, yC)) * 10) / 10;
+ 290:       item.wall_side = "ceiling";
+ 291:       item.z_m = Number((rm.ceiling_h_m || 2.9).toFixed(2));
+ 292:       return;
+ 293:     }
+ 294:     // Wall Snap (hút về mép tường gần nhất & tự xoay vuông góc tường)
+ 295:     const pad = 0.08;
+ 296:     const dS = Math.abs(yC - rm.y0_m);
+ 297:     const dN = Math.abs(rm.y1_m - yC);
+ 298:     const dW = Math.abs(xC - rm.x0_m);
+ 299:     const dE = Math.abs(rm.x1_m - xC);
+ 300:     const m = Math.min(dS, dN, dW, dE);
+ 301:     const rx = Math.round(Math.max(rm.x0_m + 0.15, Math.min(rm.x1_m - 0.15, xC)) * 20) / 20;
+ 302:     const ry = Math.round(Math.max(rm.y0_m + 0.15, Math.min(rm.y1_m - 0.15, yC)) * 20) / 20;
+ 303:     if (m === dS)      { item.x_m = rx; item.y_m = Number((rm.y0_m + pad).toFixed(3)); item.wall_side = "south"; item.rotation_deg = 0; }
+ 304:     else if (m === dN) { item.x_m = rx; item.y_m = Number((rm.y1_m - pad).toFixed(3)); item.wall_side = "north"; item.rotation_deg = 180; }
+ 305:     else if (m === dW) { item.x_m = Number((rm.x0_m + pad).toFixed(3)); item.y_m = ry; item.wall_side = "west";  item.rotation_deg = 270; }
+ 306:     else               { item.x_m = Number((rm.x1_m - pad).toFixed(3)); item.y_m = ry; item.wall_side = "east";  item.rotation_deg = 90; }
+ 307:   }
+ 308: 
+ 309:   function svgSymbolMarkup(symKey, color) {
+ 310:     // Ký hiệu chuẩn TCVN / IEC 60617 (gốc 0,0)
+ 311:     switch (symKey) {
+ 312:       case "light_led":
+ 313:         return `<circle cx="0" cy="0" r="10" fill="rgba(250,204,21,0.16)" stroke="${color}" stroke-width="2"/>
+ 314:                 <line x1="-10" y1="0" x2="10" y2="0" stroke="${color}" stroke-width="1.8"/>
+ 315:                 <line x1="0" y1="-10" x2="0" y2="10" stroke="${color}" stroke-width="1.8"/>`;
+ 316:       case "light_tube":
+ 317:         return `<rect x="-15" y="-4" width="30" height="8" fill="rgba(253,224,71,0.18)" stroke="${color}" stroke-width="1.8"/>
+ 318:                 <line x1="-15" y1="-7" x2="-15" y2="7" stroke="${color}" stroke-width="2"/>
+ 319:                 <line x1="15" y1="-7" x2="15" y2="7" stroke="${color}" stroke-width="2"/>`;
+ 320:       case "sw_1way":
+ 321:         return `<circle cx="0" cy="0" r="4.5" fill="none" stroke="${color}" stroke-width="2"/>
+ 322:                 <line x1="3" y1="-3" x2="12" y2="-13" stroke="${color}" stroke-width="2"/>
+ 323:                 <line x1="12" y1="-13" x2="17" y2="-8" stroke="${color}" stroke-width="2"/>`;
+ 324:       case "sw_2way":
+ 325:         return `<circle cx="0" cy="0" r="4.5" fill="none" stroke="${color}" stroke-width="2"/>
+ 326:                 <line x1="3" y1="-3" x2="11" y2="-12" stroke="${color}" stroke-width="2"/>
+ 327:                 <line x1="11" y1="-12" x2="16" y2="-7" stroke="${color}" stroke-width="2"/>
+ 328:                 <line x1="-3" y1="3" x2="-11" y2="12" stroke="${color}" stroke-width="2"/>
+ 329:                 <line x1="-11" y1="12" x2="-16" y2="7" stroke="${color}" stroke-width="2"/>`;
+ 330:       case "sw_3way":
+ 331:         return `<circle cx="0" cy="0" r="4.5" fill="none" stroke="${color}" stroke-width="2"/>
+ 332:                 <line x1="3" y1="-3" x2="11" y2="-11" stroke="${color}" stroke-width="1.8"/>
+ 333:                 <line x1="-3" y1="-3" x2="-11" y2="-11" stroke="${color}" stroke-width="1.8"/>
+ 334:                 <line x1="3" y1="3" x2="11" y2="11" stroke="${color}" stroke-width="1.8"/>
+ 335:                 <line x1="-3" y1="3" x2="-11" y2="11" stroke="${color}" stroke-width="1.8"/>`;
+ 336:       case "socket_double":
+ 337:         return `<line x1="-10" y1="5" x2="10" y2="5" stroke="${color}" stroke-width="2"/>
+ 338:                 <path d="M -8,5 A 8,8 0 0,1 8,5" fill="none" stroke="${color}" stroke-width="2"/>
+ 339:                 <line x1="-3" y1="-3" x2="-3" y2="-11" stroke="${color}" stroke-width="2"/>
+ 340:                 <line x1="3" y1="-3" x2="3" y2="-11" stroke="${color}" stroke-width="2"/>
+ 341:                 <line x1="-6" y1="9" x2="6" y2="9" stroke="#22c55e" stroke-width="1.6"/>`;
+ 342:       case "socket_wet":
+ 343:         return `<line x1="-10" y1="5" x2="10" y2="5" stroke="${color}" stroke-width="2"/>
+ 344:                 <path d="M -8,5 A 8,8 0 0,1 8,5 Z" fill="${color}" fill-opacity="0.45" stroke="${color}" stroke-width="2"/>
+ 345:                 <line x1="0" y1="-3" x2="0" y2="-11" stroke="${color}" stroke-width="2"/>
+ 346:                 <text x="11" y="4" fill="${color}" font-size="8" font-weight="700">WP</text>`;
+ 347:       case "ac_unit":
+ 348:         return `<rect x="-12" y="-7" width="24" height="14" rx="2" fill="rgba(167,139,250,0.22)" stroke="${color}" stroke-width="2"/>
+ 349:                 <text x="0" y="3" text-anchor="middle" fill="${color}" font-size="8.5" font-weight="700">AC</text>`;
+ 350:       case "cooker":
+ 351:         return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="rgba(251,146,60,0.24)" stroke="${color}" stroke-width="2"/>
+ 352:                 <circle cx="-5" cy="0" r="3.5" fill="none" stroke="${color}" stroke-width="1.4"/>
+ 353:                 <circle cx="5" cy="0" r="3.5" fill="none" stroke="${color}" stroke-width="1.4"/>`;
+ 354:       case "water_heater":
+ 355:         return `<rect x="-12" y="-7" width="24" height="14" rx="2" fill="rgba(251,113,133,0.22)" stroke="${color}" stroke-width="2"/>
+ 356:                 <text x="0" y="3" text-anchor="middle" fill="${color}" font-size="8.5" font-weight="700">NL</text>`;
+ 357:       case "washing_machine":
+ 358:         return `<rect x="-10" y="-10" width="20" height="20" rx="2" fill="rgba(6,182,212,0.2)" stroke="${color}" stroke-width="2"/>
+ 359:                 <circle cx="0" cy="0" r="6" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+ 360:       case "db_panel":
+ 361:         return `<rect x="-14" y="-8" width="28" height="16" fill="rgba(239,68,68,0.18)" stroke="${color}" stroke-width="2.2"/>
+ 362:                 <polygon points="-14,-8 14,-8 14,8" fill="${color}" fill-opacity="0.55"/>
+ 363:                 <text x="0" y="-11" text-anchor="middle" fill="${color}" font-size="9" font-weight="700">DB</text>`;
+ 364:       default:
+ 365:         return `<circle cx="0" cy="0" r="7" fill="${color}"/>`;
+ 366:     }
+ 367:   }
+ 368: 
+ 369:   function calcLiveWireStats() {
+ 370:     const db = state.placements.find(p => p.symbol === "db_panel") || { x_m: 0.15, y_m: state.lengthM * 0.5, z_m: 1.5 };
+ 371:     const zCeil = state.rooms.length ? Math.max(...state.rooms.map(r => r.ceiling_h_m || 2.9)) : 2.9;
+ 372:     let pipeM = 0, wireM = 0, count = 0;
+ 373:     state.placements.forEach(p => {
+ 374:       if (p.symbol === "db_panel") return;
+ 375:       const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+ 376:       let l = Math.abs(zCeil - db.z_m) + Math.abs(p.x_m - db.x_m) + Math.abs(p.y_m - db.y_m) + Math.abs(zCeil - p.z_m) + 0.6;
+ 377:       if (sp.mount === "ceiling" || p.symbol.startsWith("sw_")) l = Math.max(2.2, l * 0.55);
+ 378:       else if (p.symbol.startsWith("socket_")) l = Math.max(2.5, l * 0.68);
+ 379:       pipeM += l;
+ 380:       wireM += l * sp.cores;
+ 381:       count += 1;
+ 382:     });
+ 383:     statusRight.innerHTML = `<b>${state.storyName}</b> • <b>${count}</b> thiết bị • Ống PVC ước tính: <b>${pipeM.toFixed(1)} m</b> • Dây đồng 3D: <b>${wireM.toFixed(1)} m</b>`;
+ 384:   }
+ 385: 
+ 386:   function updateHud() {
+ 387:     const sel = state.placements.find(p => p.id === state.selectedId);
+ 388:     if (!sel) {
+ 389:       hudBox.innerHTML = state.viewMode === "plan"
+ 390:         ? `<b>Mặt bằng 2D — ${state.storyName}</b><br>Click thiết bị để kéo (Wall Snap tự xoay theo tường) hoặc chọn ký hiệu bên trái rồi click vào phòng để thêm.`
+ 391:         : `<b>Mặt cắt Tường 2D</b><br>Kéo thiết bị lên/xuống để đặt chính xác cao độ lắp đặt Z (m) so với cốt sàn ±0.00.`;
+ 392:       return;
+ 393:     }
+ 394:     const sp = SYM_MAP[sel.symbol] || { label: sel.symbol, mm2: 2.5 };
+ 395:     hudBox.innerHTML = `<b>${sel.id}</b> — ${sp.label}<br>Phòng: <b>${sel.room_id || "—"}</b> • Tường: <b>${sel.wall_side}</b><br>Tọa độ: X=<b>${sel.x_m.toFixed(2)}m</b>, Y=<b>${sel.y_m.toFixed(2)}m</b>, Z=<b>+${sel.z_m.toFixed(2)}m</b><br>Cáp chuẩn: Cu/PVC ${sp.mm2} mm²`;
+ 396:   }
+ 397: 
+ 398:   function renderPlanSVG() {
+ 399:     const wallCol = state.dark ? "#e2e8f0" : "#1e293b";
+ 400:     const gridCol = state.dark ? "rgba(148,163,184,0.28)" : "rgba(100,116,139,0.32)";
+ 401:     const txtCol  = state.dark ? "#e2e8f0" : "#0f172a";
+ 402:     const roomBg  = state.dark ? "rgba(30,41,59,0.42)" : "rgba(226,232,240,0.45)";
+ 403:     const wetBg   = state.dark ? "rgba(14,116,144,0.24)" : "rgba(186,230,253,0.55)";
+ 404: 
+ 405:     const W = state.widthM * PX_M;
+ 406:     const L = state.lengthM * PX_M;
+ 407:     // Y đảo lên trên theo hệ tọa độ CAD (y_svg = L - y_m * PX_M)
+ 408:     const sx = xM => xM * PX_M;
+ 409:     const sy = yM => L - yM * PX_M;
+ 410: 
+ 411:     let parts = [];
+ 412:     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+ 413: 
+ 414:     // 1. Lưới trục & bong bóng trục chuẩn TCVN
+ 415:     state.gridX.forEach((gx, i) => {
+ 416:       const px = sx(gx);
+ 417:       parts.push(`<line x1="${px}" y1="${-40}" x2="${px}" y2="${L + 42}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
+ 418:       parts.push(`<circle cx="${px}" cy="${L + 58}" r="14" fill="${state.dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
+ 419:       parts.push(`<text x="${px}" y="${L + 62}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${i + 1}</text>`);
+ 420:     });
+ 421:     state.gridY.forEach((gy, i) => {
+ 422:       const py = sy(gy);
+ 423:       const lbl = String.fromCharCode(65 + i);
+ 424:       parts.push(`<line x1="${-42}" y1="${py}" x2="${W + 40}" y2="${py}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
+ 425:       parts.push(`<circle cx="${-58}" cy="${py}" r="14" fill="${state.dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
+ 426:       parts.push(`<text x="${-58}" y="${py + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${lbl}</text>`);
+ 427:     });
+ 428: 
+ 429:     // 2. Tường bao đôi 200mm
+ 430:     const wt = 10;
+ 431:     parts.push(`<rect x="${-wt}" y="${-wt}" width="${W + 2 * wt}" height="${L + 2 * wt}" fill="rgba(148,163,184,0.22)" stroke="${wallCol}" stroke-width="2"/>`);
+ 432:     parts.push(`<rect x="0" y="0" width="${W}" height="${L}" fill="${state.dark ? '#0b1220' : '#ffffff'}" stroke="${wallCol}" stroke-width="1.6"/>`);
+ 433: 
+ 434:     // 3. Các phòng + cung mở cửa 90 độ + bậc cầu thang
+ 435:     state.rooms.forEach(r => {
+ 436:       const rx0 = sx(r.x0_m), ry1 = sy(r.y1_m);
+ 437:       const rw = (r.x1_m - r.x0_m) * PX_M;
+ 438:       const rh = (r.y1_m - r.y0_m) * PX_M;
+ 439:       parts.push(`<rect x="${rx0}" y="${ry1}" width="${rw}" height="${rh}" fill="${r.is_wet_zone ? wetBg : roomBg}" stroke="#64748b" stroke-width="1.4"/>`);
+ 440:       // Bậc cầu thang nếu là sảnh thang
+ 441:       if (r.room_type === "stair_hall") {
+ 442:         const steps = 9;
+ 443:         for (let k = 1; k < steps; k++) {
+ 444:           const yy = ry1 + (rh * k) / steps;
+ 445:           parts.push(`<line x1="${rx0 + 6}" y1="${yy}" x2="${rx0 + rw - 6}" y2="${yy}" stroke="rgba(148,163,184,0.45)" stroke-width="1"/>`);
+ 446:         }
+ 447:       } else {
+ 448:         // Ký hiệu cửa mở 90 độ minh họa tại góc phòng
+ 449:         const dr = Math.min(34, rw * 0.25, rh * 0.25);
+ 450:         parts.push(`<path d="M ${rx0 + 10},${ry1 + rh} L ${rx0 + 10},${ry1 + rh - dr} A ${dr},${dr} 0 0,1 ${rx0 + 10 + dr},${ry1 + rh}" fill="none" stroke="rgba(148,163,184,0.55)" stroke-width="1.1" stroke-dasharray="3 2"/>`);
+ 451:       }
+ 452:       parts.push(`<text x="${rx0 + rw * 0.5}" y="${ry1 + 16}" text-anchor="middle" fill="${txtCol}" font-size="10.5" font-weight="700">${r.room_id} • ${r.label}</text>`);
+ 453:       parts.push(`<text x="${rx0 + rw * 0.5}" y="${ry1 + 29}" text-anchor="middle" fill="#94a3b8" font-size="9.5">${r.area_m2.toFixed(1)} m²${r.is_wet_zone ? ' • RCBO 30mA' : ''}</text>`);
+ 454:     });
+ 455: 
+ 456:     // 4. Tường thật từ Bước 1 (4. Tường)
+ 457:     state.walls.forEach(w => {
+ 458:       const col = (w.thickness_mm >= 200) ? wallCol : "#fb923c";
+ 459:       const sw = (w.thickness_mm >= 200) ? 4.2 : 2.6;
+ 460:       parts.push(`<line x1="${sx(w.x0_m)}" y1="${sy(w.y0_m)}" x2="${sx(w.x1_m)}" y2="${sy(w.y1_m)}" stroke="${col}" stroke-width="${sw}" stroke-linecap="square"/>`);
+ 461:     });
+ 462: 
+ 463:     // 5. Tuyến dây gợi ý (Cung cong chiếu sáng + Vuông góc bám tường cho ổ cắm)
+ 464:     const db = state.placements.find(p => p.symbol === "db_panel");
+ 465:     if (db) {
+ 466:       const dbx = sx(db.x_m), dby = sy(db.y_m);
+ 467:       state.placements.forEach(p => {
+ 468:         if (p.symbol === "db_panel") return;
+ 469:         const px = sx(p.x_m), py = sy(p.y_m);
+ 470:         if (p.symbol === "light_led" || p.symbol === "light_tube") {
+ 471:           const mx = (dbx + px) * 0.5 + 18, my = (dby + py) * 0.5 - 16;
+ 472:           parts.push(`<path d="M ${dbx},${dby} Q ${mx},${my} ${px},${py}" fill="none" stroke="rgba(250,204,21,0.34)" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+ 473:         } else if (!p.symbol.startsWith("sw_")) {
+ 474:           const corrX = (p.x_m <= state.widthM * 0.55) ? sx(0.14) : sx(state.widthM - 0.14);
+ 475:           parts.push(`<polyline points="${dbx},${dby} ${corrX},${dby} ${corrX},${py} ${px},${py}" fill="none" stroke="rgba(56,189,248,0.32)" stroke-width="1.3"/>`);
+ 476:         }
+ 477:       });
+ 478:     }
+ 479: 
+ 480:     // 6. Các thiết bị ký hiệu chuẩn TCVN (tương tác kéo-thả)
+ 481:     state.placements.forEach(p => {
+ 482:       const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+ 483:       const px = sx(p.x_m), py = sy(p.y_m);
+ 484:       const isSel = (p.id === state.selectedId);
+ 485:       const halo = isSel ? `<circle cx="0" cy="0" r="18" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="3 2"/>` : "";
+ 486:       parts.push(`<g class="dev-node" data-id="${p.id}" transform="translate(${px},${py})" style="cursor:move;">
+ 487:         ${halo}
+ 488:         <g transform="rotate(${p.rotation_deg || 0})">${svgSymbolMarkup(p.symbol, sp.color)}</g>
+ 489:         <text x="0" y="21" text-anchor="middle" fill="${txtCol}" font-size="8.5" font-weight="600">${p.id}</text>
+ 490:       </g>`);
+ 491:     });
+ 492: 
+ 493:     // 7. Kích thước bao B & L
+ 494:     parts.push(`<text x="${W * 0.5}" y="${-20}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700">B = ${state.widthM.toFixed(2)} m</text>`);
+ 495:     parts.push(`<text x="${W + 24}" y="${L * 0.5}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700" transform="rotate(-90 ${W + 24} ${L * 0.5})">L = ${state.lengthM.toFixed(2)} m</text>`);
+ 496: 
+ 497:     parts.push(`</g>`);
+ 498:     svg.innerHTML = parts.join("");
+ 499:   }
+ 500: 
+ 501:   function renderElevSVG() {
+ 502:     const rm = state.rooms.find(r => r.room_id === state.elevRoomId) || state.rooms[0];
+ 503:     if (!rm) { svg.innerHTML = ""; return; }
+ 504:     const isH = (state.elevWall === "south" || state.elevWall === "north");
+ 505:     const wallLenM = isH ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m);
+ 506:     const wallHM = rm.ceiling_h_m || 3.0;
+ 507:     const W = wallLenM * PX_M;
+ 508:     const H = wallHM * PX_M;
+ 509:     const txtCol = state.dark ? "#e2e8f0" : "#0f172a";
+ 510: 
+ 511:     const ex = uM => uM * PX_M;
+ 512:     const ez = zM => H - zM * PX_M;
+ 513: 
+ 514:     let parts = [];
+ 515:     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+ 516:     // Khung mặt đứng bức tường
+ 517:     parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${state.dark ? '#111c30' : '#f8fafc'}" stroke="#94a3b8" stroke-width="2.2"/>`);
+ 518:     // Sàn & Trần
+ 519:     parts.push(`<rect x="-18" y="${H}" width="${W + 36}" height="14" fill="rgba(148,163,184,0.35)" stroke="#64748b"/>`);
+ 520:     parts.push(`<rect x="-18" y="-14" width="${W + 36}" height="14" fill="rgba(148,163,184,0.35)" stroke="#64748b"/>`);
+ 521:     parts.push(`<text x="${W * 0.5}" y="-22" text-anchor="middle" fill="${txtCol}" font-size="11.5" font-weight="700">MẶT CẮT TƯỜNG ${state.elevWall.toUpperCase()} — ${rm.room_id} (${rm.label}) • Dài ${wallLenM.toFixed(2)}m × Cao ${wallHM.toFixed(2)}m</text>`);
+ 522: 
+ 523:     // 5 vạch chuẩn cao độ thi công Việt Nam
+ 524:     const guides = [
+ 525:       { z: 0.40, lbl: "+0.40m (Ổ cắm thường)", col: "#38bdf8" },
+ 526:       { z: 1.15, lbl: "+1.15m (Ổ bếp / IP44)", col: "#f87171" },
+ 527:       { z: 1.20, lbl: "+1.20m (Công tắc)",     col: "#34d399" },
+ 528:       { z: 1.50, lbl: "+1.50m (Tủ điện DB)",   col: "#ef4444" },
+ 529:       { z: 2.20, lbl: "+2.20m (ĐHKK / Bình NL)", col: "#a78bfa" }
+ 530:     ];
+ 531:     guides.forEach(g => {
+ 532:       if (g.z < wallHM - 0.1) {
+ 533:         const yy = ez(g.z);
+ 534:         parts.push(`<line x1="0" y1="${yy}" x2="${W}" y2="${yy}" stroke="${g.col}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="5 4"/>`);
+ 535:         parts.push(`<text x="${W + 8}" y="${yy + 3}" fill="${g.col}" font-size="9.2">${g.lbl}</text>`);
+ 536:       }
+ 537:     });
+ 538: 
+ 539:     // Thiết bị gắn trên đúng bức tường này + đường ống PVC thả thẳng từ trần xuống
+ 540:     const wallDevs = state.placements.filter(p => p.room_id === rm.room_id && p.wall_side === state.elevWall);
+ 541:     wallDevs.forEach(p => {
+ 542:       const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+ 543:       const uM = isH ? (p.x_m - rm.x0_m) : (p.y_m - rm.y0_m);
+ 544:       const px = ex(Math.max(0.1, Math.min(wallLenM - 0.1, uM)));
+ 545:       const py = ez(p.z_m);
+ 546:       const isSel = (p.id === state.selectedId);
+ 547:       // Ống PVC D20 âm tường đi thẳng đứng từ trần xuống đế âm
+ 548:       parts.push(`<line x1="${px}" y1="0" x2="${px}" y2="${py}" stroke="${sp.color}" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="6 3"/>`);
+ 549:       const halo = isSel ? `<circle cx="0" cy="0" r="18" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="3 2"/>` : "";
+ 550:       parts.push(`<g class="dev-node" data-id="${p.id}" transform="translate(${px},${py})" style="cursor:ns-resize;">
+ 551:         ${halo}
+ 552:         ${svgSymbolMarkup(p.symbol, sp.color)}
+ 553:         <text x="0" y="21" text-anchor="middle" fill="${txtCol}" font-size="9" font-weight="700">${p.id} (+${p.z_m.toFixed(2)}m)</text>
+ 554:       </g>`);
+ 555:     });
+ 556: 
+ 557:     parts.push(`</g>`);
+ 558:     svg.innerHTML = parts.join("");
+ 559:   }
+ 560: 
+ 561:   function renderSVG() {
+ 562:     if (state.viewMode === "plan") renderPlanSVG();
+ 563:     else renderElevSVG();
+ 564:     updateHud();
+ 565:     calcLiveWireStats();
+ 566:   }
+ 567: 
+ 568:   function clientToWorld(evt) {
+ 569:     const rect = svg.getBoundingClientRect();
+ 570:     const cx = evt.clientX - rect.left;
+ 571:     const cy = evt.clientY - rect.top;
+ 572:     return { wx: (cx - state.tx) / state.scale, wy: (cy - state.ty) / state.scale, cx, cy };
+ 573:   }
+ 574: 
+ 575:   svg.addEventListener("contextmenu", e => e.preventDefault());
+ 576: 
+ 577:   svg.addEventListener("wheel", e => {
+ 578:     e.preventDefault();
+ 579:     const rect = svg.getBoundingClientRect();
+ 580:     const cx = e.clientX - rect.left;
+ 581:     const cy = e.clientY - rect.top;
+ 582:     const factor = e.deltaY < 0 ? 1.14 : 0.88;
+ 583:     const newScale = Math.max(0.35, Math.min(8.0, state.scale * factor));
+ 584:     state.tx = cx - (cx - state.tx) * (newScale / state.scale);
+ 585:     state.ty = cy - (cy - state.ty) * (newScale / state.scale);
+ 586:     state.scale = newScale;
+ 587:     renderSVG();
+ 588:   }, { passive: false });
+ 589: 
+ 590:   svg.addEventListener("mousedown", e => {
+ 591:     const devG = e.target.closest(".dev-node");
+ 592:     if (e.button === 1 || e.button === 2 || state.tool === "pan") {
+ 593:       state.panning = true;
+ 594:       state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+ 595:       svg.style.cursor = "grabbing";
+ 596:       return;
+ 597:     }
+ 598:     if (e.button !== 0) return;
+ 599: 
+ 600:     // Chế độ đặt thiết bị mới khi đang chọn 1 ký hiệu ở Palette
+ 601:     if (SYM_MAP[state.tool] && state.viewMode === "plan") {
+ 602:       const pt = clientToWorld(e);
+ 603:       const L = state.lengthM * PX_M;
+ 604:       const xM = pt.wx / PX_M;
+ 605:       const yM = (L - pt.wy) / PX_M;
+ 606:       const sp = SYM_MAP[state.tool];
+ 607:       const newId = `${state.tool.slice(0, 3).toUpperCase()}-${state.placements.length + 1}`;
+ 608:       const newItem = {
+ 609:         id: newId, symbol: state.tool, label: sp.label,
+ 610:         room_id: "", x_m: xM, y_m: yM, z_m: sp.z, wall_side: "south", rotation_deg: 0, circuit_id: ""
+ 611:       };
+ 612:       snapToRoomWall(newItem, xM, yM);
+ 613:       state.placements.push(newItem);
+ 614:       state.selectedId = newId;
+ 615:       state.dirty = true;
+ 616:       updateToolButtons();
+ 617:       renderSVG();
+ 618:       return;
+ 619:     }
+ 620: 
+ 621:     if (devG) {
+ 622:       state.selectedId = devG.getAttribute("data-id");
+ 623:       state.draggingId = state.selectedId;
+ 624:       renderSVG();
+ 625:     } else {
+ 626:       state.selectedId = null;
+ 627:       state.panning = true;
+ 628:       state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+ 629:       renderSVG();
+ 630:     }
+ 631:   });
+ 632: 
+ 633:   window.addEventListener("mousemove", e => {
+ 634:     if (state.panning) {
+ 635:       state.tx = state.panStart.tx + (e.clientX - state.panStart.x);
+ 636:       state.ty = state.panStart.ty + (e.clientY - state.panStart.y);
+ 637:       renderSVG();
+ 638:       return;
+ 639:     }
+ 640:     if (!state.draggingId) return;
+ 641:     const item = state.placements.find(p => p.id === state.draggingId);
+ 642:     if (!item) return;
+ 643:     const pt = clientToWorld(e);
+ 644:     if (state.viewMode === "plan") {
+ 645:       const L = state.lengthM * PX_M;
+ 646:       snapToRoomWall(item, pt.wx / PX_M, (L - pt.wy) / PX_M);
+ 647:     } else {
+ 648:       const rm = state.rooms.find(r => r.room_id === state.elevRoomId);
+ 649:       if (!rm) return;
+ 650:       const isH = (state.elevWall === "south" || state.elevWall === "north");
+ 651:       const wallLenM = isH ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m);
+ 652:       const wallHM = rm.ceiling_h_m || 3.0;
+ 653:       const uM = Math.max(0.15, Math.min(wallLenM - 0.15, pt.wx / PX_M));
+ 654:       const zM = Math.max(0.15, Math.min(wallHM - 0.15, (wallHM * PX_M - pt.wy) / PX_M));
+ 655:       item.z_m = Math.round(zM * 20) / 20;
+ 656:       if (isH) item.x_m = Number((rm.x0_m + uM).toFixed(3));
+ 657:       else item.y_m = Number((rm.y0_m + uM).toFixed(3));
+ 658:     }
+ 659:     state.dirty = true;
+ 660:     updateToolButtons();
+ 661:     renderSVG();
+ 662:   });
+ 663: 
+ 664:   window.addEventListener("mouseup", () => {
+ 665:     state.panning = false;
+ 666:     state.draggingId = null;
+ 667:     updateToolButtons();
+ 668:   });
+ 669: 
+ 670:   window.addEventListener("keydown", e => {
+ 671:     if ((e.key === "Delete" || e.key === "Backspace") && state.selectedId) {
+ 672:       const idx = state.placements.findIndex(p => p.id === state.selectedId && p.symbol !== "db_panel");
+ 673:       if (idx >= 0) {
+ 674:         state.placements.splice(idx, 1);
+ 675:         state.selectedId = null;
+ 676:         state.dirty = true;
+ 677:         updateToolButtons();
+ 678:         renderSVG();
+ 679:       }
+ 680:     }
+ 681:   });
+ 682: 
+ 683:   document.getElementById("btnModePlan").onclick = () => { state.viewMode = "plan"; updateToolButtons(); zoomFit(); };
+ 684:   document.getElementById("btnModeElev").onclick = () => { state.viewMode = "elev"; state.tool = "select"; updateToolButtons(); buildPalette(); zoomFit(); };
+ 685:   selElevRoom.onchange = () => { state.elevRoomId = selElevRoom.value; zoomFit(); };
+ 686:   selElevWall.onchange = () => { state.elevWall = selElevWall.value; zoomFit(); };
+ 687:   document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; updateToolButtons(); buildPalette(); };
+ 688:   document.getElementById("btnToolPan").onclick = () => { state.tool = "pan"; updateToolButtons(); buildPalette(); };
+ 689:   document.getElementById("btnZoomIn").onclick = () => { state.scale = Math.min(8.0, state.scale * 1.2); renderSVG(); };
+ 690:   document.getElementById("btnZoomOut").onclick = () => { state.scale = Math.max(0.35, state.scale / 1.2); renderSVG(); };
+ 691:   document.getElementById("btnZoomFit").onclick = zoomFit;
+ 692:   document.getElementById("btnTheme").onclick = () => {
+ 693:     state.dark = !state.dark;
+ 694:     document.body.classList.toggle("light-cad", !state.dark);
+ 695:     renderSVG();
+ 696:   };
+ 697:   document.getElementById("btnRotSel").onclick = () => {
+ 698:     const it = state.placements.find(p => p.id === state.selectedId);
+ 699:     if (it) { it.rotation_deg = ((it.rotation_deg || 0) + 90) % 360; state.dirty = true; updateToolButtons(); renderSVG(); }
+ 700:   };
+ 701:   document.getElementById("btnDelSel").onclick = () => {
+ 702:     const idx = state.placements.findIndex(p => p.id === state.selectedId && p.symbol !== "db_panel");
+ 703:     if (idx >= 0) { state.placements.splice(idx, 1); state.selectedId = null; state.dirty = true; updateToolButtons(); renderSVG(); }
+ 704:   };
+ 705:   btnSave.onclick = () => {
+ 706:     state.dirty = false;
+ 707:     updateToolButtons();
+ 708:     postToStreamlit("streamlit:setComponentValue", {
+ 709:       value: {
+ 710:         action: "save_placements",
+ 711:         story_index: state.storyIndex,
+ 712:         save_ts: Date.now(),
+ 713:         placements: state.placements
+ 714:       },
+ 715:       dataType: "json"
+ 716:     });
+ 717:   };
+ 718: 
+ 719:   window.addEventListener("message", event => {
+ 720:     const msg = event.data;
+ 721:     if (!msg || msg.type !== "streamlit:render") return;
+ 722:     const args = msg.args || {};
+ 723:     const newSig = String(args.sig || "");
+ 724:     if (newSig !== state.sig) {
+ 725:       state.sig = newSig;
+ 726:       state.storyIndex = Number(args.story_index || 0);
+ 727:       state.storyName = String(args.story_name || "Tầng 1");
+ 728:       state.widthM = Number(args.width_m || 5.0);
+ 729:       state.lengthM = Number(args.length_m || 16.0);
+ 730:       state.gridX = args.grid_x_m || [0, state.widthM];
+ 731:       state.gridY = args.grid_y_m || [0, state.lengthM];
+ 732:       state.rooms = args.rooms || [];
+ 733:       state.walls = args.walls || [];
+ 734:       state.placements = JSON.parse(JSON.stringify(args.placements || []));
+ 735:       state.dirty = false;
+ 736:       populateElevRooms();
+ 737:       buildPalette();
+ 738:       updateToolButtons();
+ 739:       zoomFit();
+ 740:     }
+ 741:     postToStreamlit("streamlit:setFrameHeight", { height: 678 });
+ 742:   });
+ 743: 
+ 744:   buildPalette();
+ 745:   postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+ 746:   postToStreamlit("streamlit:setFrameHeight", { height: 678 });
+ 747: })();
+ 748: </script>
+ 749: </body>
+ 750: </html>
+
+=== [TESTS CHECK] mep_fl_tab / plot_room_zoning / mep_s1_plan ===
+  tests\test_dot77b_mep_workspace_and_wiring.py:L9: plot_room_zoning_floor_plan,
+  tests\test_dot77b_mep_workspace_and_wiring.py:L32: plot_room_zoning_floor_plan(mep_in, 0),
