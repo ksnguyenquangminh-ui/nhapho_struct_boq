@@ -29,7 +29,8 @@ def test_dot34_slab_heatmap_4side_balcony_and_custom_preset_ui():
     assert "render_custom_preset_creator(" in sw_src
     assert "render_balcony_edge_load_control(" in sw_src
     assert "render_special_loads_pro_manager(" in sw_src
-    assert "[0, 100, 110, 150, 200, 220, 250]" in sw_src
+    w1_src = Path("ui/components/p1_wall_editor.py").read_text(encoding="utf-8")
+    assert "[0, 100, 110, 150, 200, 220, 250]" in (sw_src + "\n" + w1_src)
 
 
 def test_dot34_balcony_edge_line_load_syncs_to_load_transfer_and_payload():

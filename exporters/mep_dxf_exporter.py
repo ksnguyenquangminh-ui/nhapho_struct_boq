@@ -192,6 +192,20 @@ def _register_mep_blocks(doc: Any) -> None:
         b.add_circle((0, 0), 170, dxfattribs={"layer": "MEP_W_STORM"})
         b.add_lwpolyline([(-110, 80), (110, 80), (0, -120), (-110, 80)], dxfattribs={"layer": "MEP_W_STORM"})
 
+    # 16. Công tắc trung gian 4 cực (TCVN)
+    if "SYM_SW_3WAY" not in blks:
+        b = blks.new("SYM_SW_3WAY")
+        b.add_circle((0, 0), 95, dxfattribs={"layer": "MEP_E_LIGHT"})
+        for dx, dy in ((200, 200), (-200, 200), (200, -200), (-200, -200)):
+            b.add_line((0, 0), (dx, dy), dxfattribs={"layer": "MEP_E_LIGHT"})
+
+    # 17. Đèn tuýp LED 18W (TCVN)
+    if "SYM_LIGHT_TUBE" not in blks:
+        b = blks.new("SYM_LIGHT_TUBE")
+        b.add_lwpolyline([(-320, -70), (320, -70), (320, 70), (-320, 70), (-320, -70)], dxfattribs={"layer": "MEP_E_LIGHT"})
+        b.add_line((-320, -130), (-320, 130), dxfattribs={"layer": "MEP_E_LIGHT"})
+        b.add_line((320, -130), (320, 130), dxfattribs={"layer": "MEP_E_LIGHT"})
+
 
 def _draw_sheet_frame(
     msp: Any,
@@ -359,35 +373,43 @@ def _draw_elec_plans_sheet(msp: Any, full_res: MEPFullDesignResult, ox: float, o
         _draw_rooms_plan_mm(msp, full_res, s_idx, px, py)
         _add_text(msp, f"MAT BANG DIEN TANG {s_idx + 1} (CHIEU SANG + O CAM + DHKK)", px, py + l_mm + 1750, 260, "MEP_TITLE")
 
-        for rl in elec.lighting_results:
-            if rl.story_index != s_idx:
-                continue
-            prev_pt = None
-            for fx in rl.fixtures:
-                cx, cy = px + fx.x_m * 1000.0, py + fx.y_m * 1000.0
-                msp.add_blockref("SYM_LIGHT_LED", (cx, cy), dxfattribs={"layer": "MEP_E_LIGHT"})
-                if prev_pt is not None:
-                    # Đi vuông góc/nhẹ gọn trên CAD
-                    msp.add_lwpolyline([prev_pt, (prev_pt[0], cy), (cx, cy)], dxfattribs={"layer": "MEP_E_LIGHT"})
-                prev_pt = (cx, cy)
-            for sw_pt in rl.switches:
-                sx, sy = px + sw_pt.x_m * 1000.0, py + sw_pt.y_m * 1000.0
-                blk_sw = "SYM_SW_2WAY" if sw_pt.switch_type == "dao_chieu" else "SYM_SW_1WAY"
-                msp.add_blockref(blk_sw, (sx, sy), dxfattribs={"layer": "MEP_E_LIGHT"})
+        from core.mep.mep_cad_placements import build_story_cad_placements
 
-        pnl = next((p for p in elec.db_panels if p.story_index == s_idx), None)
-        if pnl is not None:
-            dbx, dby = px + pnl.x_m * 1000.0, py + pnl.y_m * 1000.0
-            msp.add_blockref("SYM_DB", (dbx, dby), dxfattribs={"layer": "MEP_E_SLD"})
-            _add_text(msp, pnl.panel_id, dbx + 280, dby - 90, 175, "MEP_E_SLD")
-            for c in pnl.circuits:
-                for sk in c.sockets:
-                    kx, ky = px + sk.x_m * 1000.0, py + sk.y_m * 1000.0
-                    blk_sk = "SYM_AC" if sk.socket_type == "ac_20A" else ("SYM_SOCKET_WP" if sk.socket_type in ("chong_am", "binh_nong_lanh", "may_giat", "bep_tu") else "SYM_SOCKET")
-                    msp.add_blockref(blk_sk, (kx, ky), dxfattribs={"layer": "MEP_E_POWER"})
-                    # Tuyến cáp vuông góc bám tường (không đi chéo phòng)
-                    corr_x = px + (220.0 if sk.x_m <= mep_in.width_m * 0.55 else w_mm - 220.0)
-                    msp.add_lwpolyline([(dbx, dby), (corr_x, dby), (corr_x, ky), (kx, ky)], dxfattribs={"layer": "MEP_E_POWER"})
+        cad_items = build_story_cad_placements(mep_in, full_res, s_idx)
+        sym_to_blk = {
+            "light_led": ("SYM_LIGHT_LED", "MEP_E_LIGHT"),
+            "light_tube": ("SYM_LIGHT_TUBE", "MEP_E_LIGHT"),
+            "sw_1way": ("SYM_SW_1WAY", "MEP_E_LIGHT"),
+            "sw_2way": ("SYM_SW_2WAY", "MEP_E_LIGHT"),
+            "sw_3way": ("SYM_SW_3WAY", "MEP_E_LIGHT"),
+            "socket_double": ("SYM_SOCKET", "MEP_E_POWER"),
+            "socket_wet": ("SYM_SOCKET_WP", "MEP_E_POWER"),
+            "ac_unit": ("SYM_AC", "MEP_E_POWER"),
+            "cooker": ("SYM_SOCKET_WP", "MEP_E_SLD"),
+            "water_heater": ("SYM_SOCKET_WP", "MEP_E_POWER"),
+            "washing_machine": ("SYM_SOCKET_WP", "MEP_E_POWER"),
+            "db_panel": ("SYM_DB", "MEP_E_SLD"),
+        }
+        db_item = next((p for p in cad_items if p.get("symbol") == "db_panel"), None)
+        dbx = px + (float(db_item["x_m"]) * 1000.0 if db_item else 300.0)
+        dby = py + (float(db_item["y_m"]) * 1000.0 if db_item else l_mm * 0.5)
+        prev_light = None
+        for it in cad_items:
+            sym_k = str(it.get("symbol", "") or "")
+            blk_name, lay_name = sym_to_blk.get(sym_k, ("SYM_SOCKET", "MEP_E_POWER"))
+            ix_mm = px + float(it.get("x_m", 0.0)) * 1000.0
+            iy_mm = py + float(it.get("y_m", 0.0)) * 1000.0
+            rot = float(it.get("rotation_deg", 0.0) or 0.0)
+            msp.add_blockref(blk_name, (ix_mm, iy_mm), dxfattribs={"layer": lay_name, "rotation": rot})
+            if sym_k == "db_panel":
+                _add_text(msp, str(it.get("label", "DB")), ix_mm + 280, iy_mm - 90, 175, "MEP_E_SLD")
+            elif sym_k in ("light_led", "light_tube"):
+                if prev_light is not None:
+                    msp.add_lwpolyline([prev_light, (prev_light[0], iy_mm), (ix_mm, iy_mm)], dxfattribs={"layer": "MEP_E_LIGHT"})
+                prev_light = (ix_mm, iy_mm)
+            elif not sym_k.startswith("sw_"):
+                corr_x = px + (220.0 if float(it.get("x_m", 0.0)) <= mep_in.width_m * 0.55 else w_mm - 220.0)
+                msp.add_lwpolyline([(dbx, dby), (corr_x, dby), (corr_x, iy_mm), (ix_mm, iy_mm)], dxfattribs={"layer": "MEP_E_POWER"})
 
     # Bảng ký hiệu quy ước Điện (LEGEND) góc phải trên
     _draw_legend_box(

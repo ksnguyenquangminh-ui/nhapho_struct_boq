@@ -175,7 +175,7 @@ def test_p3_ui_3tabs_switch_source_to_3d_and_pass_to_step4() -> None:
                 return
         raise AssertionError(f"Khong tim thay button label~='{substr}'; avail={[(b.key, getattr(b, 'label', '')) for b in at.button]}")
 
-    for sid in ("col", "beam", "slab", "stair", "substructure"):
+    for sid in ("col", "beam", "slab", "wall", "stair", "substructure"):
         if sid == "col":
             _click(f"btn_confirm_draw_col_all_{ver}_0")
         elif sid == "beam":

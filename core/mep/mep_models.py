@@ -30,6 +30,9 @@ class MEPRoomSpec:
     has_washing_machine: bool = False
     is_wet_zone: bool = False
     fixtures: Dict[str, int] = field(default_factory=dict)
+    bay_key: str = ""
+    electrical_devices: Dict[str, int] = field(default_factory=dict)
+    custom_placements: List[Dict[str, Any]] = field(default_factory=list)
 
     @property
     def width_m(self) -> float:
@@ -94,6 +97,8 @@ class MEPProjectInput:
     grid_y_m: List[float] = field(default_factory=lambda: [0.0, 4.0, 8.0, 12.0, 16.0])
     rooms: List[MEPRoomSpec] = field(default_factory=list)
     riser_nodes: List[MEPRiserNode] = field(default_factory=list)
+    wall_segments: List[Dict[str, Any]] = field(default_factory=list)
+    struct_sync_sig: str = ""
 
     @property
     def total_floor_area_m2(self) -> float:
@@ -136,6 +141,8 @@ class MEPProjectInput:
             "total_height_m": self.total_height_m,
             "rooms": [r.to_dict() for r in self.rooms],
             "riser_nodes": [n.to_dict() for n in self.riser_nodes],
+            "wall_segments": list(self.wall_segments),
+            "struct_sync_sig": self.struct_sync_sig,
         }
 
 

@@ -332,6 +332,7 @@ class StoryConfig:
     right_cantilever_h_mm: int = 120
     slab_openings: List[Dict[str, Any]] = field(default_factory=list)  # Lỗ mở giếng trời / thông tầng 1 phần ô
     bay_modes: Dict[str, str] = field(default_factory=dict)
+    bay_functions: Dict[str, str] = field(default_factory=dict)      # Công năng phòng từng ô sàn (SSOT Kết cấu <-> MEP)
     bay_thickness_mm: Dict[str, int] = field(default_factory=dict)   # Chiều dày riêng từng ô sàn (mm)
     column_sections: Dict[str, List[int]] = field(default_factory=dict)  # {"1-A": [b_mm, h_mm]} riêng từng cột từng tầng
     column_layout: Dict[str, Dict[str, Any]] = field(default_factory=dict)  # Định vị/bật-tắt cột riêng từng tầng

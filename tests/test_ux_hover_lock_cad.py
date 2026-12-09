@@ -99,7 +99,7 @@ def test_revisiting_confirmed_tabs_stays_unlocked_until_edited():
     draft[first_col.uid] = (250, 350)
 
     # 3. Xác nhận tuần tự 5 sub-tab: col -> beam -> slab -> stair -> substructure
-    for sid in ("col", "beam", "slab", "stair", "substructure"):
+    for sid in ("col", "beam", "slab", "wall", "stair", "substructure"):
         assert is_p1_subtab_unlocked(sid, store=store) is True
         if sid == "substructure":
             # Đổi loại móng ở Tab 5 Phần ngầm (không được phép làm khóa Tab 1.1!)
@@ -117,7 +117,7 @@ def test_revisiting_confirmed_tabs_stays_unlocked_until_edited():
 
     # 5. Quay lại xem TẤT CẢ các tab từ 1.1 -> 1.2 (col..overview_3d) mà KHÔNG sửa gì -> PHẢI GIỮ MỞ KHÓA!
     assert evaluate_node_status("step1_project_info", _build_p1_project_info_payload(info), store=store) == "confirmed"
-    for sid in ("col", "beam", "slab", "stair", "substructure", "overview_3d"):
+    for sid in ("col", "beam", "slab", "wall", "stair", "substructure", "overview_3d"):
         pl_revisit = build_subtab_payload(sid, info, draft, all_det_after, k_ecc)
         assert evaluate_node_status(f"step1_{sid}", pl_revisit, store=store) == "confirmed", f"Tab {sid} bi khoa oan!"
         assert is_node_confirmed(f"step1_{sid}", store=store) is True

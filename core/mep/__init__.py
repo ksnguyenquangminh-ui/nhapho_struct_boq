@@ -35,6 +35,8 @@ from core.mep.septic_tank import design_septic_tank
 from core.mep.space_layout import build_mep_input_from_project, build_mep_input_standalone
 from core.mep.water_supply import design_water_supply_system
 
+from core.mep.space_layout import compute_structure_mep_sync_sig, smart_sync_mep_input_from_project
+
 __all__ = [
     "DrainPipeSegment",
     "DrainageResult",
@@ -61,6 +63,8 @@ __all__ = [
     "build_mep_boq",
     "build_mep_input_from_project",
     "build_mep_input_standalone",
+    "compute_structure_mep_sync_sig",
+    "smart_sync_mep_input_from_project",
     "design_building_lighting",
     "design_drainage_and_septic_system",
     "design_electrical_system",

@@ -1,4 +1,7 @@
-"""Lõi quản lý & đồng bộ 1 Hồ sơ Dự án Chung (SSOT) cho 2 nhánh: Thiết kế Nhà Phố & Thiết kế Nhà Thép."""
+"""Lõi quản lý & đồng bộ 1 Hồ sơ Dự án Chung (SSOT) cho 2 Phân hệ Công trình:
+1. Phân hệ Nhà Phố: Kết cấu Nhà Phố BTCT, Kết cấu Nhà Phố Khung thép + Sàn Deck & MEP Nhà Phố.
+2. Phân hệ Nhà Công Nghiệp: Kết cấu Nhà Xưởng Khung Zamil & MEP Nhà Công Nghiệp.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,14 @@ from typing import List
 
 from models.project_model import ProjectInfo
 
+# 2 Phân hệ công trình cấp cao (Đợt 80)
+PROJECT_DOMAIN_TOWNHOUSE = "townhouse"
+PROJECT_DOMAIN_INDUSTRIAL = "industrial"
+
+MEP_DOMAIN_TOWNHOUSE = "townhouse"
+MEP_DOMAIN_INDUSTRIAL = "industrial"
+
+# Giữ nguyên 4 hằng workspace_branch để bảo toàn 100% tương thích ngược các bài test & session cũ
 WORKSPACE_BRANCH_HOME = "home"
 WORKSPACE_BRANCH_TOWNHOUSE = "design_townhouse"
 WORKSPACE_BRANCH_DESIGN = WORKSPACE_BRANCH_TOWNHOUSE  # Alias tương thích ngược
@@ -44,6 +55,21 @@ MEP_WORKFLOW_MODULES: List[str] = [
     "5. Sơ đồ Nguyên lý, Mặt bằng 2D & Mô hình 3D MEP",
     "6. Bóc tách BOQ MEP & Xuất Hồ sơ CAD/Word/PDF/Excel",
 ]
+
+
+def resolve_project_domain(
+    branch: str,
+    steel_submode: str = "zamil",
+    mep_domain: str = MEP_DOMAIN_TOWNHOUSE,
+) -> str:
+    """Xác định phân hệ công trình hiện hành ('townhouse' hoặc 'industrial')."""
+    if branch == WORKSPACE_BRANCH_TOWNHOUSE:
+        return PROJECT_DOMAIN_TOWNHOUSE
+    if branch == WORKSPACE_BRANCH_STEEL:
+        return PROJECT_DOMAIN_TOWNHOUSE if steel_submode == "townhouse_steel" else PROJECT_DOMAIN_INDUSTRIAL
+    if branch == WORKSPACE_BRANCH_MEP:
+        return PROJECT_DOMAIN_INDUSTRIAL if mep_domain == MEP_DOMAIN_INDUSTRIAL else PROJECT_DOMAIN_TOWNHOUSE
+    return PROJECT_DOMAIN_TOWNHOUSE
 
 
 def hydrate_shared_profile_from_legacy(info: ProjectInfo) -> None:

@@ -83,6 +83,8 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
             "col": "col",
             "beam": "beam",
             "slab": "slab",
+            "wall": "wall",
+            "tuong": "wall",
             "stair": "stair",
             "foundation": "substructure",
             "substructure": "substructure",
@@ -101,6 +103,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         "col": "🏛️ Cột",
         "beam": "➖ Dầm",
         "slab": "🟦 Sàn",
+        "wall": "🧱 Tường",
         "stair": "🪜 Cầu thang",
         "substructure": "⚓ Phần ngầm",
         "overview_3d": "📋 Sơ bộ toàn nhà",
@@ -271,8 +274,14 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
     show_beam_lbl = bool(st.session_state.get(f"sh_bl_{ver}", True))
 
+    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB TƯỜNG (BỐ TRÍ TƯỜNG BAO & NGĂN PHÒNG) ---
+    if active_sub == "wall":
+        from ui.components.p1_wall_editor import render_p1_wall_workspace
+
+        render_p1_wall_workspace(info, ver)
+
     # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB PHẦN NGẦM (MÓNG — GIẰNG MÓNG THEO CẶP — ĐÀ KIỀNG CAD TCVN) ---
-    if active_sub == "substructure":
+    elif active_sub == "substructure":
         any_draft_changed = _render_foundation_workspace(info, ver, fnd_els, draft, prev_rev)
 
     # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
@@ -528,9 +537,10 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         _sub_confirm_meta = {
             "col": ("Xác nhận thông số Cột", "Tiếp tục: 2. Dầm", "◀ Quay lại: Thông tin dự án"),
             "beam": ("Xác nhận thông số Dầm", "Tiếp tục: 3. Sàn", "◀ Quay lại: 1. Cột"),
-            "slab": ("Xác nhận thông số Sàn", "Tiếp tục: 4. Cầu thang", "◀ Quay lại: 2. Dầm"),
-            "stair": ("Xác nhận thông số Cầu thang", "Tiếp tục: 5. Phần ngầm", "◀ Quay lại: 3. Sàn"),
-            "substructure": ("Xác nhận thông số Phần ngầm", "Tiếp tục: 6. Sơ bộ toàn nhà", "◀ Quay lại: 4. Cầu thang"),
+            "slab": ("Xác nhận thông số Sàn & Công năng", "Tiếp tục: 4. Tường", "◀ Quay lại: 2. Dầm"),
+            "wall": ("Xác nhận bố trí Tường", "Tiếp tục: 5. Cầu thang", "◀ Quay lại: 3. Sàn"),
+            "stair": ("Xác nhận thông số Cầu thang", "Tiếp tục: 6. Phần ngầm", "◀ Quay lại: 4. Tường"),
+            "substructure": ("Xác nhận thông số Phần ngầm", "Tiếp tục: 7. Sơ bộ toàn nhà", "◀ Quay lại: 5. Cầu thang"),
         }
         _c_lbl, _n_lbl, _p_lbl = _sub_confirm_meta[active_sub_id]
 

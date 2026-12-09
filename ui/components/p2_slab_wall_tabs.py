@@ -20,12 +20,9 @@ from core.loads.dead_live_load import (
 )
 from models.project_model import (
     get_story_slab_level_name,
-    WALL_BRICK_TYPES,
     ProjectInfo,
     SlabLoadConfig,
-    SlabPartitionWall,
     SpecialLoadItem,
-    generate_default_walls,
     get_wall_height_on_story_beam_m,
 )
 from ui.components.p2_ground_loads import render_ground_slab_loads_editor, render_ground_walls_editor
@@ -285,6 +282,15 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 st.session_state["p2_bl_rev"] = bl_rev + 1
                 st.rerun()
 
+        from core.room_function_catalog import (
+            ROOM_FUNCTION_LABELS,
+            ensure_story_bay_functions,
+            get_room_function_label,
+            resolve_room_function_key,
+            sync_bay_function_to_load_config,
+        )
+
+        ensure_story_bay_functions(info)
         usage_opts = ["(Kế thừa tầng)"] + list(LIVE_LOAD_PRESETS.keys())
         rows = []
         row_keys: List[str] = []
@@ -320,6 +326,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     {
                         "🤖 Mã ô": bk,
                         "🤖 Vị trí / Loại": f"{pos_lbl} • {mode} ({lx:.1f}×{ly:.1f}m)",
+                        "✍️ Công năng phòng": get_room_function_label((story.bay_functions or {}).get(bk, "phong_ngu")),
                         "🤖 h (mm)": int(hs_mm),
                         "✍️ Preset hoàn thiện": cfg.finishing_preset if cfg.finishing_preset in preset_opts else "Mặc định",
                         "✍️ Công năng riêng": cfg.usage_code if cfg.usage_code in usage_opts else "(Kế thừa tầng)",
@@ -349,6 +356,7 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                 {
                     "🤖 Mã ô": bc_key,
                     "🤖 Vị trí / Loại": f"{bc_name} (vươn {bc_len:.2f}m)",
+                    "✍️ Công năng phòng": get_room_function_label((story.bay_functions or {}).get(bc_key, "ban_cong")),
                     "🤖 h (mm)": int(bc_h),
                     "✍️ Preset hoàn thiện": cfg.finishing_preset if cfg.finishing_preset in preset_opts else "Mặc định",
                     "✍️ Công năng riêng": cfg.usage_code if cfg.usage_code in usage_opts else "(Kế thừa tầng)",
@@ -373,6 +381,10 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
                     hide_index=True,
                     disabled=["🤖 Mã ô", "🤖 Vị trí / Loại", "🤖 h (mm)", "🤖 gd / qd (kN/m²)", "🤖 Tổng tt (kN/m²)"],
                     column_config={
+                        "✍️ Công năng phòng": st.column_config.SelectboxColumn(
+                            options=ROOM_FUNCTION_LABELS,
+                            help="Liên thông 2 chiều với Bước 1 (3. Sàn) & Thiết kế MEP: đổi tại đây sẽ tự cập nhật lại hoạt tải chuẩn và đồng bộ ngược về Bước 1.",
+                        ),
                         "✍️ Preset hoàn thiện": st.column_config.SelectboxColumn(options=preset_opts),
                         "✍️ Công năng riêng": st.column_config.SelectboxColumn(options=usage_opts),
                         "✍️ Ghi đè qk (-1=Tự)": st.column_config.NumberColumn(min_value=-1.0, max_value=15.0, step=0.5),
@@ -393,6 +405,12 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
             bl_changed = False
             for idx_r, (_, r) in enumerate(ed_bl.iterrows()):
                 bk = row_keys[idx_r]
+                new_fn_key = resolve_room_function_key(str(r["✍️ Công năng phòng"]))
+                old_fn_key = (story.bay_functions or {}).get(bk)
+                if new_fn_key != old_fn_key:
+                    sync_bay_function_to_load_config(story, bk, new_fn_key, overwrite_custom=True)
+                    bl_changed = True
+                    continue
                 raw_u = str(r["✍️ Công năng riêng"])
                 new_cfg = SlabLoadConfig(
                     finishing_preset=str(r["✍️ Preset hoàn thiện"]),
@@ -498,290 +516,169 @@ def _render_slab_loads_fragment(info: ProjectInfo, ver: int, layers: List[SlabLa
 
 
 def _render_walls_fragment(info: ProjectInfo, ver: int) -> None:
-    """Fragment Tab 2.2: Quản lý Tường xây trên dầm (BX/BY/DP) & Tường ngăn trực tiếp trên sàn + Mặt bằng soi."""
-    wrev: int = st.session_state.get("p2_wall_rev", 0)
+    """Tab 2.2 — Tính toán & Phân phối Tải trọng Tường truyền lên Dầm, Ô sàn & Đà kiềng (kế thừa hình học từ Bước 1 — 4. Tường)."""
+    from ui.components.workflow_status import STEPS
+    from core.workflow_state import get_workflow_state
+
     render_zone_header(
-        "Khai báo Tải trọng Tường xây trên Dầm (Lưới & Dầm phụ DP) và Tường ngăn trên Sàn",
-        "mixed",
-        "Hỗ trợ Gạch ống (18), Gạch đặc (20), Gạch nhẹ AAC (8.5) & Vách thạch cao/kính (3.5 kN/m³) • Tích ✨ Soi để phát sáng",
+        "Tính toán Tải trọng Tường & Phân phối Tải truyền lên Dầm, Ô sàn và Đà kiềng (TCVN 2737:2023)",
+        "auto",
+        "Hình học & vị trí tường được định nghĩa đồng bộ tại Bước 1 (4. Tường). Tab này tính toán tải phân bố gd (kN/m), tải quy đổi lên ô sàn (kN/m²) và tổng tải tường truyền vào kết cấu.",
     )
+
+    c_nav1, c_nav2 = st.columns([2.2, 1.0], gap="small")
+    with c_nav1:
+        st.info(
+            "🧱 **Đồng bộ 1 nguồn dữ liệu (SSOT):** Mọi đoạn tường bao 200mm, tường ngăn trên dầm và tường ngăn trên sàn "
+            "được kế thừa trực tiếp từ **Bước 1 → 4. Tường** để tính tải trọng phân bố và truyền tải xuống khung."
+        )
+    with c_nav2:
+        if st.button(
+            "✏️ Sửa vị trí Tường tại Bước 1 (4. Tường)",
+            type="primary",
+            width="stretch",
+            key=f"p2_w_jump_p1_{ver}",
+            help="Quay nhanh về Bước 1 — mục 4. Tường để thêm, xóa hoặc thay đổi vị trí hình học các đoạn tường.",
+        ):
+            st.session_state["nav_step"] = STEPS[0]
+            st.session_state["_p1_force_input_subtab"] = "wall"
+            wf = get_workflow_state()
+            wf["active_p1_top_tab"] = "inputs"
+            wf["active_p1_subtab"] = "wall"
+            st.rerun()
 
     story_names = [s.name for s in info.stories]
     wall_lvl_opts = [-1] + list(range(len(story_names)))
-    top1, top2, top3 = st.columns([1.4, 1.3, 1.1])
-    with top1:
-        sel_s_idx = st.selectbox(
-            "✍️ Chọn mặt bằng Dầm–Sàn khai báo tường:",
+    sel_s_idx = int(
+        st.selectbox(
+            "✍️ Chọn mặt bằng xem kết quả tính tải tường:",
             wall_lvl_opts,
             format_func=lambda i: (
-                "Tầng 1 — Đà kiềng / Giằng móng (Cốt ±0.000)"
+                "Tầng 1 — Tải tường truyền xuống Đà kiềng / Giằng móng (Cốt ±0.000)"
                 if i == -1
                 else f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} (Đỉnh {story_names[i]}, H={info.stories[i].height_m}m)"
             ),
-            key=f"p2_w_sel_st_{ver}", help="Chọn tầng dầm–sàn cần khai báo tường xây trên dầm khung/dầm phụ và tường ngăn xây trực tiếp trên sàn."
+            key=f"p2_w_sel_st_{ver}",
+            help="Chọn mặt bằng tầng để kiểm tra chi tiết công thức tính tải tường phân bố lên dầm và tải tường ngăn quy đổi trên từng ô sàn.",
         )
+    )
+
     if sel_s_idx == -1:
         render_ground_walls_editor(info, ver, on_change=_invalidate_load_caches, plotly_cfg=_PLOTLY_CFG)
+        from ui.components.p2_load_guides_and_wind_viz import render_wall_load_guide
+
+        render_wall_load_guide()
         return
+
     story = info.stories[sel_s_idx]
+    beam_h_map: Dict[str, int] = {b.beam_id: int(b.h_mm) for b in story.beams}
+    active_beam_ids = {b.beam_id for b in story.beams if b.active}
 
-    with top2:
-        cp_opts = [i for i in range(len(story_names)) if i != sel_s_idx]
-        src_cp = (
-            st.selectbox(
-                "✍️ Sao chép tường từ mặt bằng:",
-                cp_opts,
-                format_func=lambda i: f"Dầm–Sàn {get_story_slab_level_name(info.stories, i)} ({story_names[i]})",
-                key=f"p2_w_cp_src_{ver}_{sel_s_idx}", help="Sao chép nhanh toàn bộ bố trí tường xây từ một tầng điển hình sang tầng đang chỉnh sửa."
-            )
-            if cp_opts
-            else None
+    rows_beam_load = []
+    tot_beam_gk = 0.0
+    tot_beam_gd = 0.0
+    for w in story.walls:
+        if int(w.thickness_mm) <= 0:
+            continue
+        bid = w.beam_id or f"B{w.direction.upper()}-{w.axis_label}-{w.span_index}"
+        is_active_bm = bid in active_beam_ids
+        h_bm_mm = beam_h_map.get(bid, info.preliminary.main_beam_h_mm)
+        is_perim = (
+            (w.direction == "X" and w.axis_label in (info.grid.y_labels[0], info.grid.y_labels[-1]))
+            or (w.direction == "Y" and w.axis_label in (info.grid.x_labels[0], info.grid.x_labels[-1]))
         )
-    with top3:
-        st.write("")
-        bc1, bc2 = st.columns(2)
-        with bc1:
-            if src_cp is not None and st.button("📋 Chép tường", width="stretch", key=f"p2_w_cp_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Chép tường.'):
-                src_s = info.stories[src_cp]
-                story.walls = copy.deepcopy(src_s.walls)
-                story.slab_partition_walls = copy.deepcopy(src_s.slab_partition_walls)
-                info.ensure_story_layouts()
-                _invalidate_load_caches()
-                st.session_state.p2_wall_rev = wrev + 1
-                st.rerun()
-        with bc2:
-            if st.button("🔄 Mẫu chuẩn", width="stretch", key=f"p2_w_rst_btn_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Mẫu chuẩn.'):
-                preset = "roof" if story.is_roof else "typical"
-                story.walls = generate_default_walls(info.grid, preset=preset)
-                story.slab_partition_walls = []
-                info.ensure_story_layouts()
-                _invalidate_load_caches()
-                st.session_state.p2_wall_rev = wrev + 1
-                st.rerun()
+        eff_h = get_wall_height_on_story_beam_m(info, sel_s_idx, h_bm_mm, is_perim, w.custom_height_m)
+        eff_open = 0.0 if (story.is_roof and is_perim and w.custom_height_m <= 0) else w.opening_ratio
+        wl = (
+            calc_wall_line_load(eff_h, w.thickness_mm, brick_type=w.brick_type, opening_ratio=eff_open)
+            if is_active_bm
+            else {"gk_kN_m": 0.0, "gd_kN_m": 0.0}
+        )
+        p_gk = round(wl["gk_kN_m"] * w.length_m, 2)
+        p_gd = round(wl["gd_kN_m"] * w.length_m, 2)
+        tot_beam_gk += p_gk
+        tot_beam_gd += p_gd
+        rows_beam_load.append(
+            {
+                "Dầm nhận tải": w.span_name if is_active_bm else f"{w.span_name} (dầm tắt)",
+                "L (m)": round(w.length_m, 2),
+                "H_tường (m)": round(eff_h, 2),
+                "Dày (mm)": int(w.thickness_mm),
+                "Lỗ cửa": f"{int(round(eff_open * 100))}%",
+                "Vật liệu": WALL_MATERIAL_LABELS.get(w.brick_type, w.brick_type),
+                "gk (kN/m)": round(wl["gk_kN_m"], 2),
+                "gd (kN/m)": round(wl["gd_kN_m"], 2),
+                "Tổng lực P_d lên dầm (kN)": p_gd,
+            }
+        )
 
-    hl_w_key = f"p2_hl_walls_{ver}_{sel_s_idx}"
-    if hl_w_key not in st.session_state:
-        st.session_state[hl_w_key] = set()
-
-    edit_col, plot_col = st.columns([1.3, 1.0])
-
-    with edit_col:
-        w_sub_opts = ["🧱 Tường trên Dầm (Lưới & DP)", "🏠 Tường ngăn trên Ô sàn"]
-        active_w_sub = render_lazy_tab_bar(w_sub_opts, key=f"p2_w_subnav_{ver}")
-
-        if active_w_sub == w_sub_opts[0]:
-            from ui.components.p2_pro_widgets import render_wall_quick_batch_bar
-
-            render_wall_quick_batch_bar(info, sel_s_idx, ver, on_change=_invalidate_load_caches)
-            cur_hl_w = st.session_state[hl_w_key]
-            beam_h_map: Dict[str, int] = {b.beam_id: int(b.h_mm) for b in story.beams}
-            active_beam_ids = {b.beam_id for b in story.beams if b.active}
-            rows_w = []
-            for w in story.walls:
-                bid = w.beam_id or f"B{w.direction.upper()}-{w.axis_label}-{w.span_index}"
-                is_active_bm = bid in active_beam_ids
-                h_bm_mm = beam_h_map.get(bid, info.preliminary.main_beam_h_mm)
-                is_perim = (
-                    (w.direction == "X" and w.axis_label in (info.grid.y_labels[0], info.grid.y_labels[-1]))
-                    or (w.direction == "Y" and w.axis_label in (info.grid.x_labels[0], info.grid.x_labels[-1]))
-                )
-                eff_h = get_wall_height_on_story_beam_m(info, sel_s_idx, h_bm_mm, is_perim, w.custom_height_m)
-                wl = (
-                    calc_wall_line_load(
-                        eff_h,
-                        w.thickness_mm,
-                        brick_type=w.brick_type,
-                        opening_ratio=0.0 if (story.is_roof and is_perim and w.custom_height_m <= 0) else w.opening_ratio,
-                    )
-                    if is_active_bm
-                    else {"gk_kN_m": 0.0, "gd_kN_m": 0.0}
-                )
-                rows_w.append(
-                    {
-                        "✨ Soi": w.segment_id in cur_hl_w,
-                        "🤖 Tuyến dầm": w.span_name if is_active_bm else f"{w.span_name} (dầm tắt)",
-                        "🤖 ID": w.segment_id,
-                        "🤖 L (m)": w.length_m,
-                        "✍️ Dày (mm)": int(w.thickness_mm),
-                        "✍️ Cửa (%)": int(round(w.opening_ratio * 100)),
-                        "✍️ Vật liệu": w.brick_type if w.brick_type in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0],
-                        "✍️ H riêng (0=Tự)": float(w.custom_height_m),
-                        "🤖 gd (kN/m)": wl["gd_kN_m"],
-                    }
-                )
-
-            edited_w = st.data_editor(
-                pd.DataFrame(rows_w),
-                width="stretch",
-                hide_index=True,
-                disabled=["🤖 ID", "🤖 Tuyến dầm", "🤖 L (m)", "🤖 gd (kN/m)"],
-                column_config={
-                    "✨ Soi": st.column_config.CheckboxColumn(width="small"),
-                    "✍️ Dày (mm)": st.column_config.SelectboxColumn(options=[0, 100, 110, 150, 200, 220, 250]),
-                    "✍️ Cửa (%)": st.column_config.NumberColumn(min_value=0, max_value=60, step=5),
-                    "✍️ Vật liệu": st.column_config.SelectboxColumn(options=WALL_BRICK_TYPES),
-                    "✍️ H riêng (0=Tự)": st.column_config.NumberColumn(min_value=0.0, max_value=6.0, step=0.1),
-                },
-                key=f"p2_walls_ed_{ver}_{sel_s_idx}_{wrev}",
-            )
-            w_by_id = {w.segment_id: w for w in story.walls}
-            new_hl_w = set()
-            w_changed = False
-            for _, row in edited_w.iterrows():
-                wid = str(row["🤖 ID"])
-                if bool(row["✨ Soi"]):
-                    new_hl_w.add(wid)
-                seg = w_by_id.get(wid)
-                if seg is not None:
-                    nth = int(row["✍️ Dày (mm)"])
-                    nop = round(float(row["✍️ Cửa (%)"]) / 100.0, 2)
-                    nbr = str(row["✍️ Vật liệu"])
-                    nch = max(0.0, float(row["✍️ H riêng (0=Tự)"]))
-                    if (
-                        seg.thickness_mm != nth
-                        or abs(seg.opening_ratio - nop) > 1e-6
-                        or seg.brick_type != nbr
-                        or abs(seg.custom_height_m - nch) > 1e-6
-                    ):
-                        seg.thickness_mm = nth
-                        seg.opening_ratio = nop
-                        seg.brick_type = nbr
-                        seg.custom_height_m = nch
-                        w_changed = True
-            st.session_state[hl_w_key] = new_hl_w
-            if w_changed:
-                _invalidate_load_caches()
-                st.rerun()
-            st.caption(
-                "📌 Mã vật liệu: `tuong_gach_ong_xay_vua` (Gạch ống 18) • `tuong_gach_dac` (Gạch đặc 20) • "
-                "`tuong_gach_nhe_aac` (Gạch AAC 8.5) • `vach_thach_cao_kinh` (Vách nhẹ 3.5 kN/m³)."
+    rows_slab_pw = []
+    tot_pw_gd = 0.0
+    for ix, lx in enumerate(info.grid.x_spans_m):
+        for iy, ly in enumerate(info.grid.y_spans_m):
+            bk = f"{ix}-{iy}"
+            bay_pws = info.get_bay_partition_walls(story, bk)
+            if not bay_pws:
+                continue
+            area_b = max(float(lx) * float(ly), 1e-6)
+            eq = calc_slab_partition_wall_equiv_load(bay_pws, area_b)
+            tot_pw_gd += float(eq["total_gd_kN"])
+            rows_slab_pw.append(
+                {
+                    "Ô sàn nhận tải": f"{bk} ({info.grid.x_labels[ix]}–{info.grid.x_labels[ix+1]})×({info.grid.y_labels[iy]}–{info.grid.y_labels[iy+1]})",
+                    "S ô sàn (m²)": round(area_b, 2),
+                    "Số đoạn tường": len(bay_pws),
+                    "Tổng L tường (m)": round(sum(p.length_m for p in bay_pws), 2),
+                    "Tổng lực P_d (kN)": round(eq["total_gd_kN"], 2),
+                    "Tải quy đổi gd lên sàn (kN/m²)": round(eq["equiv_gd_kN_m2"], 2),
+                }
             )
 
+    k1, k2, k3, k4 = st.columns(4, gap="small")
+    k1.metric("Đoạn tường trên dầm", f"{len(rows_beam_load)} đoạn")
+    k2.metric("Tổng tải tường lên Dầm (tt)", f"{tot_beam_gd:,.1f} kN", f"tc: {tot_beam_gk:,.1f} kN")
+    k3.metric("Tường ngăn trên Sàn", f"{len(story.slab_partition_walls)} đoạn", f"{tot_pw_gd:,.1f} kN tt")
+    k4.metric("Tổng tải tường tầng này", f"{tot_beam_gd + tot_pw_gd:,.1f} kN tt")
+
+    col_tbl, col_viz = st.columns([1.35, 1.0], gap="medium")
+    with col_tbl:
+        st.markdown("**1. Bảng tính Tải trọng Tường truyền trực tiếp lên từng đoạn Dầm**")
+        if rows_beam_load:
+            st.dataframe(pd.DataFrame(rows_beam_load), width="stretch", hide_index=True)
         else:
-            st.markdown(f"**Danh sách tường ngăn xây trực tiếp trên bản sàn — {get_story_slab_level_name(info.stories, sel_s_idx)}**")
-            if story.slab_partition_walls:
-                pw_rows = []
-                for pw in story.slab_partition_walls:
-                    wl = calc_wall_line_load(pw.height_m, pw.thickness_mm, pw.brick_type, opening_ratio=pw.opening_ratio)
-                    pw_rows.append(
-                        {
-                            "🤖 ID": pw.wall_id,
-                            "🤖 Ô sàn": pw.bay_key,
-                            "🤖 Tên tường": pw.name,
-                            "🤖 L×H (m)": f"{pw.length_m:.2f}×{pw.height_m:.2f}",
-                            "🤖 Dày (mm)": pw.thickness_mm,
-                            "🤖 Vật liệu": WALL_MATERIAL_LABELS.get(pw.brick_type, pw.brick_type),
-                            "🤖 Tổng gk / gd (kN)": f"{wl['gk_kN_m'] * pw.length_m:.1f} / {wl['gd_kN_m'] * pw.length_m:.1f}",
-                        }
-                    )
-                st.dataframe(pd.DataFrame(pw_rows), width="stretch", hide_index=True)
-            else:
-                st.info("Tầng này chưa có tường ngăn đặt trực tiếp trên bản sàn.")
+            st.info("Tầng này chưa bố trí đoạn tường nào trên dầm.")
 
-            st.markdown("**➕ Thêm đoạn tường ngăn trên sàn (`✍️ Người dùng nhập`)**")
-            bay_choices = []
-            for ix, lx in enumerate(info.grid.x_spans_m):
-                for iy, ly in enumerate(info.grid.y_spans_m):
-                    if info.get_bay_mode(story, ix, iy) != "Trống":
-                        bay_choices.append(
-                            (
-                                f"{ix}-{iy}",
-                                f"Ô ({info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]})×({info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}) [{lx:.1f}×{ly:.1f}m]",
-                            )
-                        )
+        st.markdown("**2. Bảng Tải trọng Tường ngăn quy đổi truyền vào từng Ô sàn**")
+        if rows_slab_pw:
+            st.dataframe(pd.DataFrame(rows_slab_pw), width="stretch", hide_index=True)
+        else:
+            st.caption("Tầng này không có tường ngăn xây trực tiếp trên bản sàn (các tường đều đặt trên dầm).")
 
-            if bay_choices:
-                p1, p2 = st.columns(2)
-                with p1:
-                    pw_bay_i = st.selectbox(
-                        "✍️ Ô sàn đặt tường ngăn:",
-                        range(len(bay_choices)),
-                        format_func=lambda i: bay_choices[i][1],
-                        key=f"p2_pw_bay_{ver}_{sel_s_idx}", help="Chọn ô sàn chịu tác dụng của đoạn tường ngăn xây trực tiếp trên bản sàn (không nằm trùng lên tim dầm)."
-                    )
-                    pw_name = st.text_input("✍️ Tên đoạn tường", value="Tường ngăn phòng / WC", key=f"p2_pw_name_{ver}_{sel_s_idx}", help="Tên nhận diện đoạn tường ngăn trên sàn (ví dụ: Tường ngăn WC, Tường ngăn phòng ngủ).")
-                    pw_mat = st.selectbox(
-                        "✍️ Vật liệu tường",
-                        WALL_BRICK_TYPES,
-                        format_func=lambda k: WALL_MATERIAL_LABELS.get(k, k),
-                        key=f"p2_pw_mat_{ver}_{sel_s_idx}", help="Chọn loại gạch/vách (Gạch ống 8×8×18, Gạch đặc, Bê tông khí AAC, Vách thạch cao) để tự tính trọng lượng riêng chuẩn TCVN 2737:2023."
-                    )
-                with p2:
-                    pw_len = st.number_input("✍️ Chiều dài tường (m)", 0.5, 12.0, 2.5, 0.1, key=f"p2_pw_len_{ver}_{sel_s_idx}", help="Chiều dài thực tế L (m) của đoạn tường ngăn xây trên ô sàn.")
-                    sel_bk_pw = bay_choices[pw_bay_i][0]
-                    ix_pw, iy_pw = (int(v) for v in sel_bk_pw.split("-"))
-                    hs_pw_m = info.get_bay_thickness_mm(story, ix_pw, iy_pw) / 1000.0
-                    room_h_m = float(info.stories[sel_s_idx + 1].height_m) if (not story.is_roof and sel_s_idx + 1 < len(info.stories)) else float(story.height_m)
-                    pw_h = st.number_input("✍️ Chiều cao tường (m)", 0.5, 5.0, round(max(1.0, room_h_m - hs_pw_m), 2), 0.1, key=f"p2_pw_h_{ver}_{sel_s_idx}", help="Chiều cao thực tế H (m) của đoạn tường (từ mặt sàn đến đáy trần/sàn tầng trên).")
-                    pc_a, pc_b = st.columns(2)
-                    with pc_a:
-                        pw_th = st.selectbox("✍️ Dày (mm)", [100, 200], key=f"p2_pw_th_{ver}_{sel_s_idx}", help="Chiều dày tường xây hoàn thiện (mm): tường ngăn phòng thường 100 mm, tường bao/cách âm thường 200 mm.")
-                    with pc_b:
-                        pw_op = st.number_input("✍️ Cửa (%)", 0, 60, 15, 5, key=f"p2_pw_op_{ver}_{sel_s_idx}", help="Tỷ lệ diện tích lỗ mở cửa đi/cửa sổ (%) trên mảng tường để chiết giảm chính xác tải trọng tường xây.") / 100.0
-
-                pb_add, pb_del = st.columns(2)
-                with pb_add:
-                    if st.button("➕ Thêm tường ngăn lên sàn", type="primary", width="stretch", key=f"p2_pw_add_{ver}_{sel_s_idx}", help='Thực hiện chức năng: Thêm tường ngăn lên sàn.'):
-                        bk = bay_choices[pw_bay_i][0]
-                        story.slab_partition_walls.append(
-                            SlabPartitionWall(
-                                wall_id=f"SPW-{sel_s_idx}-{len(story.slab_partition_walls) + 1}-{wrev}",
-                                bay_key=bk,
-                                name=pw_name.strip() or "Tường ngăn trên sàn",
-                                length_m=float(pw_len),
-                                height_m=float(pw_h),
-                                thickness_mm=int(pw_th),
-                                opening_ratio=float(pw_op),
-                                brick_type=str(pw_mat),
-                            )
-                        )
-                        _invalidate_load_caches()
-                        st.session_state.p2_wall_rev = wrev + 1
-                        st.rerun()
-                with pb_del:
-                    if story.slab_partition_walls and st.button("🗑️ Xóa tường ngăn gần nhất", width="stretch", key=f"p2_pw_del_{ver}_{sel_s_idx}", help='Thực hiện thao tác: Xóa tường ngăn gần nhất (kiểm tra lại thông số sau khi thay đổi).'):
-                        story.slab_partition_walls.pop()
-                        _invalidate_load_caches()
-                        st.session_state.p2_wall_rev = wrev + 1
-                        st.rerun()
-
-    with plot_col:
-        render_zone_header("Mặt bằng tường xây tầng đang xét", "auto")
-        bg_c1, bg_c2 = st.columns([1.4, 1.0])
-        with bg_c1:
-            bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
-            bg_idx = 1 if st.session_state.get("plan_dark_bg", False) else 0
-            chosen_bg = st.radio("🎨 Nền bản vẽ:", bg_opts, index=bg_idx, horizontal=True, key=f"p2_w_bg_{ver}", help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng phù hợp in ấn thuyết minh.")
-            st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
-        hl_w_now = st.session_state[hl_w_key]
-        with bg_c2:
-            st.write("")
-            if hl_w_now and st.button(f"✖ Bỏ soi ({len(hl_w_now)})", width="stretch", key=f"p2_w_clr_hl_{ver}_{sel_s_idx}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.'):
-                st.session_state[hl_w_key] = set()
-                st.session_state.p2_wall_rev = wrev + 1
-                st.rerun()
-
+    with col_viz:
+        render_zone_header("Sơ đồ Mặt bằng Phân bố Tải tường lên Dầm & Sàn", "auto")
+        bg_opts = ["⬜ Nền Trắng", "⬛ Nền Đen (CAD)"]
+        bg_idx = 1 if st.session_state.get("plan_dark_bg", True) else 0
+        chosen_bg = st.radio(
+            "🎨 Nền bản vẽ:",
+            bg_opts,
+            index=bg_idx,
+            horizontal=True,
+            key=f"p2_w_bg_{ver}",
+            help="Chuyển nền bản vẽ 2D giữa nền đen phong cách AutoCAD và nền trắng in ấn.",
+        )
+        st.session_state.plan_dark_bg = chosen_bg.startswith("⬛")
         fig_w = plot_story_framing_plan(
             info,
             story_index=sel_s_idx,
             show_walls=True,
             show_beam_labels=False,
-            height=520,
+            height=480,
             dark_bg=bool(st.session_state.plan_dark_bg),
-            highlight_wall_ids=hl_w_now,
         )
         from ui.components.p2_pro_widgets import overlay_partition_walls_on_plan
 
         overlay_partition_walls_on_plan(fig_w, info, sel_s_idx, dark_bg=bool(st.session_state.plan_dark_bg))
         st.plotly_chart(fig_w, width="stretch", key=f"p2_wall_plan_{ver}_{sel_s_idx}", config=_PLOTLY_CFG)
-
-        len_200 = sum(w.length_m for w in story.walls if w.thickness_mm == 200)
-        len_100 = sum(w.length_m for w in story.walls if w.thickness_mm == 100)
-        pw_tot = calc_slab_partition_wall_equiv_load(story.slab_partition_walls, max(info.get_story_area_m2(story), 1.0))
-        st.info(
-            f"🤖 **Dầm–Sàn {get_story_slab_level_name(info.stories, sel_s_idx)}:** Tường trên dầm 200mm: **{len_200:.1f} m** | 100mm: **{len_100:.1f} m**\n\n"
-            f"Tường ngăn trên sàn: **{len(story.slab_partition_walls)} đoạn** (tổng **{pw_tot['total_gd_kN']:.1f} kN** tt)"
-        )
 
     from ui.components.p2_load_guides_and_wind_viz import render_wall_load_guide
 

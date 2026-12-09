@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MEP Interactive 2D CAD Editor (TCVN)</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #111c30;
+    --border: #26354d;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  body.light-cad {
+    --bg: #f8fafc;
+    --panel: #ffffff;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px; overflow: hidden;
+  }
+  .shell { display: flex; flex-direction: column; height: 670px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .btn {
+    background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+    border-radius: 5px; padding: 4px 8px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+  }
+  body.light-cad .btn { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
+  .btn.save { background: #16a34a; color: #fff; border-color: #22c55e; }
+  .btn.save.dirty { background: #ea580c; border-color: #fb923c; animation: pulse 1.6s infinite; }
+  .btn.danger { background: #7f1d1d; color: #fecaca; border-color: #ef4444; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.78; } }
+  .sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+  select.cad-sel {
+    background: #1e293b; color: #f8fafc; border: 1px solid #475569;
+    border-radius: 5px; padding: 3px 6px; font-size: 11.5px;
+  }
+  body.light-cad select.cad-sel { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+
+  .workspace { display: flex; flex: 1; min-height: 0; }
+  .palette {
+    width: 192px; background: var(--panel); border-right: 1px solid var(--border);
+    padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  }
+  .pal-hdr { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin: 6px 0 2px; letter-spacing: 0.4px; }
+  .pal-item {
+    display: flex; align-items: center; gap: 7px; padding: 5px 7px;
+    border: 1px solid var(--border); border-radius: 5px; cursor: pointer; font-size: 11.2px;
+    background: rgba(148,163,184,0.06);
+  }
+  .pal-item:hover { border-color: var(--accent); }
+  .pal-item.active { background: rgba(56,189,248,0.22); border-color: #38bdf8; font-weight: 700; }
+  .swatch { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; }
+
+  .canvas-wrap { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+  svg#cadSvg { width: 100%; height: 100%; display: block; cursor: default; }
+  .hud {
+    position: absolute; right: 10px; top: 10px; background: rgba(15, 23, 42, 0.88);
+    border: 1px solid #334155; border-radius: 6px; padding: 7px 10px; color: #e2e8f0;
+    font-size: 11px; max-width: 245px; pointer-events: none;
+  }
+  body.light-cad .hud { background: rgba(255,255,255,0.92); color: #0f172a; border-color: #cbd5e1; }
+  .statusbar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 5px 10px; background: var(--panel); border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted);
+  }
+  .statusbar b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <button class="btn active" id="btnModePlan" title="Xem & kéo-thả thiết bị trên Mặt bằng 2D">📐 Mặt bằng 2D</button>
+    <button class="btn" id="btnModeElev" title="Mở Mặt cắt triển khai từng bức tường để kéo cao độ Z">📏 Mặt cắt Tường 2D</button>
+    <span class="sep"></span>
+    <span id="elevControls" style="display:none; align-items:center; gap:5px;">
+      <select class="cad-sel" id="selElevRoom" title="Chọn phòng xem mặt cắt tường"></select>
+      <select class="cad-sel" id="selElevWall" title="Chọn hướng tường (Bắc/Nam/Tây/Đông)">
+        <option value="south">Tường Nam (Dưới — Y0)</option>
+        <option value="north">Tường Bắc (Trên — Y1)</option>
+        <option value="west">Tường Tây (Trái — X0)</option>
+        <option value="east">Tường Đông (Phải — X1)</option>
+      </select>
+      <span class="sep"></span>
+    </span>
+    <button class="btn active" id="btnToolSelect" title="Chọn & kéo-thả thiết bị (chuột trái)">🎯 Chọn / Kéo</button>
+    <button class="btn" id="btnToolPan" title="Kéo di chuyển bản vẽ (hoặc giữ chuột phải/giữa)">✋ Di chuyển</button>
+    <span class="sep"></span>
+    <button class="btn" id="btnZoomIn" title="Phóng to (hoặc cuộn bánh xe chuột)">➕</button>
+    <button class="btn" id="btnZoomOut" title="Thu nhỏ (hoặc cuộn bánh xe chuột)">➖</button>
+    <button class="btn" id="btnZoomFit" title="Vừa khung bản vẽ">⛶ Vừa khung</button>
+    <button class="btn" id="btnTheme" title="Đổi nền Đen CAD / Trắng in ấn">🌗 Nền</button>
+    <span class="sep"></span>
+    <button class="btn" id="btnRotSel" title="Xoay thiết bị đang chọn 90 độ">↻ Xoay</button>
+    <button class="btn danger" id="btnDelSel" title="Xóa thiết bị đang chọn (Delete)">🗑️ Xóa</button>
+    <div style="flex:1"></div>
+    <button class="btn save" id="btnSave" title="Lưu toàn bộ tọa độ (x, y, z) vừa bố trí về Python để tính dây điện & BOQ">💾 Lưu bố trí</button>
+  </div>
+
+  <div class="workspace">
+    <div class="palette" id="palette"></div>
+    <div class="canvas-wrap" id="canvasWrap">
+      <svg id="cadSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="hud" id="hudBox">Chọn thiết bị để xem tọa độ (x, y, z) hoặc chọn ký hiệu bên trái rồi click vào mặt bằng để đặt mới.</div>
+    </div>
+  </div>
+
+  <div class="statusbar">
+    <div id="statusLeft">🖱️ <b>Cuộn chuột:</b> Zoom &nbsp;|&nbsp; <b>Chuột phải/giữa:</b> Pan &nbsp;|&nbsp; <b>Chuột trái:</b> Kéo (tự bắt dính tường)</div>
+    <div id="statusRight">Đang khởi tạo bản vẽ CAD TCVN...</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const SYMBOLS = [
+    { key: "light_led",      group: "Chiếu sáng (TCVN)", label: "Đèn LED âm trần",     color: "#facc15", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5 },
+    { key: "light_tube",     group: "Chiếu sáng (TCVN)", label: "Đèn LED tuýp 18W",    color: "#fde047", mount: "ceiling", z: 2.90, cores: 2, mm2: 1.5 },
+    { key: "sw_1way",        group: "Công tắc (TCVN)",   label: "Công tắc 1 chiều S1", color: "#34d399", mount: "wall",    z: 1.20, cores: 2, mm2: 1.5 },
+    { key: "sw_2way",        group: "Công tắc (TCVN)",   label: "CT đảo chiều S2c",    color: "#2dd4bf", mount: "wall",    z: 1.20, cores: 3, mm2: 1.5 },
+    { key: "sw_3way",        group: "Công tắc (TCVN)",   label: "CT trung gian Stg",   color: "#22d3ee", mount: "wall",    z: 1.20, cores: 4, mm2: 1.5 },
+    { key: "socket_double",  group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm đôi 2P+E",      color: "#38bdf8", mount: "wall",    z: 0.40, cores: 3, mm2: 2.5 },
+    { key: "socket_wet",     group: "Ổ cắm & Tải (TCVN)",label: "Ổ cắm IP44 RCBO",     color: "#f87171", mount: "wall",    z: 1.15, cores: 3, mm2: 2.5 },
+    { key: "ac_unit",        group: "Ổ cắm & Tải (TCVN)",label: "Điều hòa 20A (AC)",   color: "#a78bfa", mount: "wall",    z: 2.20, cores: 3, mm2: 2.5 },
+    { key: "cooker",         group: "Ổ cắm & Tải (TCVN)",label: "Bếp từ 4kW (RCBO)",   color: "#fb923c", mount: "wall",    z: 0.80, cores: 3, mm2: 4.0 },
+    { key: "water_heater",   group: "Ổ cắm & Tải (TCVN)",label: "Bình nóng lạnh",      color: "#fb7185", mount: "wall",    z: 2.10, cores: 3, mm2: 2.5 },
+    { key: "washing_machine",group: "Ổ cắm & Tải (TCVN)",label: "Máy giặt (RCBO)",     color: "#06b6d4", mount: "wall",    z: 1.10, cores: 3, mm2: 2.5 },
+    { key: "db_panel",       group: "Tủ điện (TCVN)",    label: "Tủ điện tầng DB",     color: "#ef4444", mount: "wall",    z: 1.50, cores: 3, mm2: 6.0 }
+  ];
+  const SYM_MAP = Object.fromEntries(SYMBOLS.map(s => [s.key, s]));
+
+  let state = {
+    sig: "",
+    storyIndex: 0,
+    storyName: "Tầng 1",
+    widthM: 5.0,
+    lengthM: 16.0,
+    gridX: [0, 5],
+    gridY: [0, 4, 8, 12, 16],
+    rooms: [],
+    walls: [],
+    placements: [],
+    viewMode: "plan", // "plan" | "elev"
+    tool: "select",   // "select" | "pan" | symbolKey
+    selectedId: null,
+    elevRoomId: null,
+    elevWall: "south",
+    dirty: false,
+    dark: true,
+    // Camera transform in SVG world units (1m = 60px)
+    scale: 1.0,
+    tx: 80,
+    ty: 50,
+    draggingId: null,
+    panning: false,
+    panStart: { x: 0, y: 0, tx: 0, ty: 0 }
+  };
+
+  const PX_M = 60.0;
+  const svg = document.getElementById("cadSvg");
+  const hudBox = document.getElementById("hudBox");
+  const statusRight = document.getElementById("statusRight");
+  const btnSave = document.getElementById("btnSave");
+  const elevControls = document.getElementById("elevControls");
+  const selElevRoom = document.getElementById("selElevRoom");
+  const selElevWall = document.getElementById("selElevWall");
+
+  function postToStreamlit(type, payload) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+  }
+
+  function buildPalette() {
+    const pal = document.getElementById("palette");
+    pal.innerHTML = "";
+    let lastGrp = "";
+    SYMBOLS.forEach(s => {
+      if (s.group !== lastGrp) {
+        const h = document.createElement("div");
+        h.className = "pal-hdr";
+        h.textContent = s.group;
+        pal.appendChild(h);
+        lastGrp = s.group;
+      }
+      const el = document.createElement("div");
+      el.className = "pal-item" + (state.tool === s.key ? " active" : "");
+      el.innerHTML = `<span class="swatch" style="background:${s.color}"></span><span>${s.label}</span>`;
+      el.onclick = () => {
+        state.tool = (state.tool === s.key) ? "select" : s.key;
+        updateToolButtons();
+        buildPalette();
+      };
+      pal.appendChild(el);
+    });
+  }
+
+  function updateToolButtons() {
+    document.getElementById("btnToolSelect").classList.toggle("active", state.tool === "select");
+    document.getElementById("btnToolPan").classList.toggle("active", state.tool === "pan");
+    document.getElementById("btnModePlan").classList.toggle("active", state.viewMode === "plan");
+    document.getElementById("btnModeElev").classList.toggle("active", state.viewMode === "elev");
+    elevControls.style.display = (state.viewMode === "elev") ? "inline-flex" : "none";
+    svg.style.cursor = (state.tool === "pan") ? "grab" : (SYM_MAP[state.tool] ? "crosshair" : "default");
+    btnSave.classList.toggle("dirty", state.dirty);
+    btnSave.textContent = state.dirty ? "💾 Lưu thay đổi (*)" : "💾 Lưu bố trí";
+  }
+
+  function populateElevRooms() {
+    selElevRoom.innerHTML = "";
+    state.rooms.forEach(r => {
+      const opt = document.createElement("option");
+      opt.value = r.room_id;
+      opt.textContent = `${r.room_id} — ${r.label}`;
+      selElevRoom.appendChild(opt);
+    });
+    if (state.rooms.length > 0) {
+      if (!state.elevRoomId || !state.rooms.some(r => r.room_id === state.elevRoomId)) {
+        state.elevRoomId = state.rooms[0].room_id;
+      }
+      selElevRoom.value = state.elevRoomId;
+    }
+  }
+
+  function zoomFit() {
+    const rect = svg.getBoundingClientRect();
+    const cw = Math.max(300, rect.width || 760);
+    const ch = Math.max(300, rect.height || 580);
+    if (state.viewMode === "plan") {
+      const worldW = (state.widthM + 3.2) * PX_M;
+      const worldH = (state.lengthM + 3.2) * PX_M;
+      state.scale = Math.max(0.35, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.92));
+      state.tx = (cw - state.widthM * PX_M * state.scale) * 0.5;
+      state.ty = (ch - state.lengthM * PX_M * state.scale) * 0.5;
+    } else {
+      const rm = state.rooms.find(r => r.room_id === state.elevRoomId) || state.rooms[0];
+      const wl = rm ? ((state.elevWall === "south" || state.elevWall === "north") ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m)) : 5.0;
+      const wh = rm ? (rm.ceiling_h_m || 3.0) : 3.0;
+      const worldW = (wl + 2.4) * PX_M;
+      const worldH = (wh + 1.8) * PX_M;
+      state.scale = Math.max(0.5, Math.min(4.5, Math.min(cw / worldW, ch / worldH) * 0.88));
+      state.tx = (cw - wl * PX_M * state.scale) * 0.5;
+      state.ty = (ch - wh * PX_M * state.scale) * 0.52;
+    }
+    renderSVG();
+  }
+
+  function findRoomAt(xM, yM) {
+    for (const r of state.rooms) {
+      if (xM >= r.x0_m - 0.05 && xM <= r.x1_m + 0.05 && yM >= r.y0_m - 0.05 && yM <= r.y1_m + 0.05) return r;
+    }
+    if (!state.rooms.length) return null;
+    let best = state.rooms[0], bd = 1e9;
+    for (const r of state.rooms) {
+      const d = Math.hypot((r.x0_m + r.x1_m) * 0.5 - xM, (r.y0_m + r.y1_m) * 0.5 - yM);
+      if (d < bd) { bd = d; best = r; }
+    }
+    return best;
+  }
+
+  function snapToRoomWall(item, rawX, rawY) {
+    const xC = Math.max(0, Math.min(state.widthM, rawX));
+    const yC = Math.max(0, Math.min(state.lengthM, rawY));
+    const rm = findRoomAt(xC, yC);
+    const spec = SYM_MAP[item.symbol] || SYM_MAP.socket_double;
+    if (!rm) {
+      item.x_m = Math.round(xC * 10) / 10;
+      item.y_m = Math.round(yC * 10) / 10;
+      return;
+    }
+    item.room_id = rm.room_id;
+    if (spec.mount === "ceiling") {
+      item.x_m = Math.round(Math.max(rm.x0_m + 0.2, Math.min(rm.x1_m - 0.2, xC)) * 10) / 10;
+      item.y_m = Math.round(Math.max(rm.y0_m + 0.2, Math.min(rm.y1_m - 0.2, yC)) * 10) / 10;
+      item.wall_side = "ceiling";
+      item.z_m = Number((rm.ceiling_h_m || 2.9).toFixed(2));
+      return;
+    }
+    // Wall Snap (hút về mép tường gần nhất & tự xoay vuông góc tường)
+    const pad = 0.08;
+    const dS = Math.abs(yC - rm.y0_m);
+    const dN = Math.abs(rm.y1_m - yC);
+    const dW = Math.abs(xC - rm.x0_m);
+    const dE = Math.abs(rm.x1_m - xC);
+    const m = Math.min(dS, dN, dW, dE);
+    const rx = Math.round(Math.max(rm.x0_m + 0.15, Math.min(rm.x1_m - 0.15, xC)) * 20) / 20;
+    const ry = Math.round(Math.max(rm.y0_m + 0.15, Math.min(rm.y1_m - 0.15, yC)) * 20) / 20;
+    if (m === dS)      { item.x_m = rx; item.y_m = Number((rm.y0_m + pad).toFixed(3)); item.wall_side = "south"; item.rotation_deg = 0; }
+    else if (m === dN) { item.x_m = rx; item.y_m = Number((rm.y1_m - pad).toFixed(3)); item.wall_side = "north"; item.rotation_deg = 180; }
+    else if (m === dW) { item.x_m = Number((rm.x0_m + pad).toFixed(3)); item.y_m = ry; item.wall_side = "west";  item.rotation_deg = 270; }
+    else               { item.x_m = Number((rm.x1_m - pad).toFixed(3)); item.y_m = ry; item.wall_side = "east";  item.rotation_deg = 90; }
+  }
+
+  function svgSymbolMarkup(symKey, color) {
+    // Ký hiệu chuẩn TCVN / IEC 60617 (gốc 0,0)
+    switch (symKey) {
+      case "light_led":
+        return `<circle cx="0" cy="0" r="10" fill="rgba(250,204,21,0.16)" stroke="${color}" stroke-width="2"/>
+                <line x1="-10" y1="0" x2="10" y2="0" stroke="${color}" stroke-width="1.8"/>
+                <line x1="0" y1="-10" x2="0" y2="10" stroke="${color}" stroke-width="1.8"/>`;
+      case "light_tube":
+        return `<rect x="-15" y="-4" width="30" height="8" fill="rgba(253,224,71,0.18)" stroke="${color}" stroke-width="1.8"/>
+                <line x1="-15" y1="-7" x2="-15" y2="7" stroke="${color}" stroke-width="2"/>
+                <line x1="15" y1="-7" x2="15" y2="7" stroke="${color}" stroke-width="2"/>`;
+      case "sw_1way":
+        return `<circle cx="0" cy="0" r="4.5" fill="none" stroke="${color}" stroke-width="2"/>
+                <line x1="3" y1="-3" x2="12" y2="-13" stroke="${color}" stroke-width="2"/>
+                <line x1="12" y1="-13" x2="17" y2="-8" stroke="${color}" stroke-width="2"/>`;
+      case "sw_2way":
+        return `<circle cx="0" cy="0" r="4.5" fill="none" stroke="${color}" stroke-width="2"/>
+                <line x1="3" y1="-3" x2="11" y2="-12" stroke="${color}" stroke-width="2"/>
+                <line x1="11" y1="-12" x2="16" y2="-7" stroke="${color}" stroke-width="2"/>
+                <line x1="-3" y1="3" x2="-11" y2="12" stroke="${color}" stroke-width="2"/>
+                <line x1="-11" y1="12" x2="-16" y2="7" stroke="${color}" stroke-width="2"/>`;
+      case "sw_3way":
+        return `<circle cx="0" cy="0" r="4.5" fill="none" stroke="${color}" stroke-width="2"/>
+                <line x1="3" y1="-3" x2="11" y2="-11" stroke="${color}" stroke-width="1.8"/>
+                <line x1="-3" y1="-3" x2="-11" y2="-11" stroke="${color}" stroke-width="1.8"/>
+                <line x1="3" y1="3" x2="11" y2="11" stroke="${color}" stroke-width="1.8"/>
+                <line x1="-3" y1="3" x2="-11" y2="11" stroke="${color}" stroke-width="1.8"/>`;
+      case "socket_double":
+        return `<line x1="-10" y1="5" x2="10" y2="5" stroke="${color}" stroke-width="2"/>
+                <path d="M -8,5 A 8,8 0 0,1 8,5" fill="none" stroke="${color}" stroke-width="2"/>
+                <line x1="-3" y1="-3" x2="-3" y2="-11" stroke="${color}" stroke-width="2"/>
+                <line x1="3" y1="-3" x2="3" y2="-11" stroke="${color}" stroke-width="2"/>
+                <line x1="-6" y1="9" x2="6" y2="9" stroke="#22c55e" stroke-width="1.6"/>`;
+      case "socket_wet":
+        return `<line x1="-10" y1="5" x2="10" y2="5" stroke="${color}" stroke-width="2"/>
+                <path d="M -8,5 A 8,8 0 0,1 8,5 Z" fill="${color}" fill-opacity="0.45" stroke="${color}" stroke-width="2"/>
+                <line x1="0" y1="-3" x2="0" y2="-11" stroke="${color}" stroke-width="2"/>
+                <text x="11" y="4" fill="${color}" font-size="8" font-weight="700">WP</text>`;
+      case "ac_unit":
+        return `<rect x="-12" y="-7" width="24" height="14" rx="2" fill="rgba(167,139,250,0.22)" stroke="${color}" stroke-width="2"/>
+                <text x="0" y="3" text-anchor="middle" fill="${color}" font-size="8.5" font-weight="700">AC</text>`;
+      case "cooker":
+        return `<rect x="-12" y="-8" width="24" height="16" rx="2" fill="rgba(251,146,60,0.24)" stroke="${color}" stroke-width="2"/>
+                <circle cx="-5" cy="0" r="3.5" fill="none" stroke="${color}" stroke-width="1.4"/>
+                <circle cx="5" cy="0" r="3.5" fill="none" stroke="${color}" stroke-width="1.4"/>`;
+      case "water_heater":
+        return `<rect x="-12" y="-7" width="24" height="14" rx="2" fill="rgba(251,113,133,0.22)" stroke="${color}" stroke-width="2"/>
+                <text x="0" y="3" text-anchor="middle" fill="${color}" font-size="8.5" font-weight="700">NL</text>`;
+      case "washing_machine":
+        return `<rect x="-10" y="-10" width="20" height="20" rx="2" fill="rgba(6,182,212,0.2)" stroke="${color}" stroke-width="2"/>
+                <circle cx="0" cy="0" r="6" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+      case "db_panel":
+        return `<rect x="-14" y="-8" width="28" height="16" fill="rgba(239,68,68,0.18)" stroke="${color}" stroke-width="2.2"/>
+                <polygon points="-14,-8 14,-8 14,8" fill="${color}" fill-opacity="0.55"/>
+                <text x="0" y="-11" text-anchor="middle" fill="${color}" font-size="9" font-weight="700">DB</text>`;
+      default:
+        return `<circle cx="0" cy="0" r="7" fill="${color}"/>`;
+    }
+  }
+
+  function calcLiveWireStats() {
+    const db = state.placements.find(p => p.symbol === "db_panel") || { x_m: 0.15, y_m: state.lengthM * 0.5, z_m: 1.5 };
+    const zCeil = state.rooms.length ? Math.max(...state.rooms.map(r => r.ceiling_h_m || 2.9)) : 2.9;
+    let pipeM = 0, wireM = 0, count = 0;
+    state.placements.forEach(p => {
+      if (p.symbol === "db_panel") return;
+      const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+      let l = Math.abs(zCeil - db.z_m) + Math.abs(p.x_m - db.x_m) + Math.abs(p.y_m - db.y_m) + Math.abs(zCeil - p.z_m) + 0.6;
+      if (sp.mount === "ceiling" || p.symbol.startsWith("sw_")) l = Math.max(2.2, l * 0.55);
+      else if (p.symbol.startsWith("socket_")) l = Math.max(2.5, l * 0.68);
+      pipeM += l;
+      wireM += l * sp.cores;
+      count += 1;
+    });
+    statusRight.innerHTML = `<b>${state.storyName}</b> • <b>${count}</b> thiết bị • Ống PVC ước tính: <b>${pipeM.toFixed(1)} m</b> • Dây đồng 3D: <b>${wireM.toFixed(1)} m</b>`;
+  }
+
+  function updateHud() {
+    const sel = state.placements.find(p => p.id === state.selectedId);
+    if (!sel) {
+      hudBox.innerHTML = state.viewMode === "plan"
+        ? `<b>Mặt bằng 2D — ${state.storyName}</b><br>Click thiết bị để kéo (Wall Snap tự xoay theo tường) hoặc chọn ký hiệu bên trái rồi click vào phòng để thêm.`
+        : `<b>Mặt cắt Tường 2D</b><br>Kéo thiết bị lên/xuống để đặt chính xác cao độ lắp đặt Z (m) so với cốt sàn ±0.00.`;
+      return;
+    }
+    const sp = SYM_MAP[sel.symbol] || { label: sel.symbol, mm2: 2.5 };
+    hudBox.innerHTML = `<b>${sel.id}</b> — ${sp.label}<br>Phòng: <b>${sel.room_id || "—"}</b> • Tường: <b>${sel.wall_side}</b><br>Tọa độ: X=<b>${sel.x_m.toFixed(2)}m</b>, Y=<b>${sel.y_m.toFixed(2)}m</b>, Z=<b>+${sel.z_m.toFixed(2)}m</b><br>Cáp chuẩn: Cu/PVC ${sp.mm2} mm²`;
+  }
+
+  function renderPlanSVG() {
+    const wallCol = state.dark ? "#e2e8f0" : "#1e293b";
+    const gridCol = state.dark ? "rgba(148,163,184,0.28)" : "rgba(100,116,139,0.32)";
+    const txtCol  = state.dark ? "#e2e8f0" : "#0f172a";
+    const roomBg  = state.dark ? "rgba(30,41,59,0.42)" : "rgba(226,232,240,0.45)";
+    const wetBg   = state.dark ? "rgba(14,116,144,0.24)" : "rgba(186,230,253,0.55)";
+
+    const W = state.widthM * PX_M;
+    const L = state.lengthM * PX_M;
+    // Y đảo lên trên theo hệ tọa độ CAD (y_svg = L - y_m * PX_M)
+    const sx = xM => xM * PX_M;
+    const sy = yM => L - yM * PX_M;
+
+    let parts = [];
+    parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+
+    // 1. Lưới trục & bong bóng trục chuẩn TCVN
+    state.gridX.forEach((gx, i) => {
+      const px = sx(gx);
+      parts.push(`<line x1="${px}" y1="${-40}" x2="${px}" y2="${L + 42}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
+      parts.push(`<circle cx="${px}" cy="${L + 58}" r="14" fill="${state.dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
+      parts.push(`<text x="${px}" y="${L + 62}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${i + 1}</text>`);
+    });
+    state.gridY.forEach((gy, i) => {
+      const py = sy(gy);
+      const lbl = String.fromCharCode(65 + i);
+      parts.push(`<line x1="${-42}" y1="${py}" x2="${W + 40}" y2="${py}" stroke="${gridCol}" stroke-width="1" stroke-dasharray="8 4 2 4"/>`);
+      parts.push(`<circle cx="${-58}" cy="${py}" r="14" fill="${state.dark ? '#1e293b' : '#fff'}" stroke="#64748b" stroke-width="1.4"/>`);
+      parts.push(`<text x="${-58}" y="${py + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${lbl}</text>`);
+    });
+
+    // 2. Tường bao đôi 200mm
+    const wt = 10;
+    parts.push(`<rect x="${-wt}" y="${-wt}" width="${W + 2 * wt}" height="${L + 2 * wt}" fill="rgba(148,163,184,0.22)" stroke="${wallCol}" stroke-width="2"/>`);
+    parts.push(`<rect x="0" y="0" width="${W}" height="${L}" fill="${state.dark ? '#0b1220' : '#ffffff'}" stroke="${wallCol}" stroke-width="1.6"/>`);
+
+    // 3. Các phòng + cung mở cửa 90 độ + bậc cầu thang
+    state.rooms.forEach(r => {
+      const rx0 = sx(r.x0_m), ry1 = sy(r.y1_m);
+      const rw = (r.x1_m - r.x0_m) * PX_M;
+      const rh = (r.y1_m - r.y0_m) * PX_M;
+      parts.push(`<rect x="${rx0}" y="${ry1}" width="${rw}" height="${rh}" fill="${r.is_wet_zone ? wetBg : roomBg}" stroke="#64748b" stroke-width="1.4"/>`);
+      // Bậc cầu thang nếu là sảnh thang
+      if (r.room_type === "stair_hall") {
+        const steps = 9;
+        for (let k = 1; k < steps; k++) {
+          const yy = ry1 + (rh * k) / steps;
+          parts.push(`<line x1="${rx0 + 6}" y1="${yy}" x2="${rx0 + rw - 6}" y2="${yy}" stroke="rgba(148,163,184,0.45)" stroke-width="1"/>`);
+        }
+      } else {
+        // Ký hiệu cửa mở 90 độ minh họa tại góc phòng
+        const dr = Math.min(34, rw * 0.25, rh * 0.25);
+        parts.push(`<path d="M ${rx0 + 10},${ry1 + rh} L ${rx0 + 10},${ry1 + rh - dr} A ${dr},${dr} 0 0,1 ${rx0 + 10 + dr},${ry1 + rh}" fill="none" stroke="rgba(148,163,184,0.55)" stroke-width="1.1" stroke-dasharray="3 2"/>`);
+      }
+      parts.push(`<text x="${rx0 + rw * 0.5}" y="${ry1 + 16}" text-anchor="middle" fill="${txtCol}" font-size="10.5" font-weight="700">${r.room_id} • ${r.label}</text>`);
+      parts.push(`<text x="${rx0 + rw * 0.5}" y="${ry1 + 29}" text-anchor="middle" fill="#94a3b8" font-size="9.5">${r.area_m2.toFixed(1)} m²${r.is_wet_zone ? ' • RCBO 30mA' : ''}</text>`);
+    });
+
+    // 4. Tường thật từ Bước 1 (4. Tường)
+    state.walls.forEach(w => {
+      const col = (w.thickness_mm >= 200) ? wallCol : "#fb923c";
+      const sw = (w.thickness_mm >= 200) ? 4.2 : 2.6;
+      parts.push(`<line x1="${sx(w.x0_m)}" y1="${sy(w.y0_m)}" x2="${sx(w.x1_m)}" y2="${sy(w.y1_m)}" stroke="${col}" stroke-width="${sw}" stroke-linecap="square"/>`);
+    });
+
+    // 5. Tuyến dây gợi ý (Cung cong chiếu sáng + Vuông góc bám tường cho ổ cắm)
+    const db = state.placements.find(p => p.symbol === "db_panel");
+    if (db) {
+      const dbx = sx(db.x_m), dby = sy(db.y_m);
+      state.placements.forEach(p => {
+        if (p.symbol === "db_panel") return;
+        const px = sx(p.x_m), py = sy(p.y_m);
+        if (p.symbol === "light_led" || p.symbol === "light_tube") {
+          const mx = (dbx + px) * 0.5 + 18, my = (dby + py) * 0.5 - 16;
+          parts.push(`<path d="M ${dbx},${dby} Q ${mx},${my} ${px},${py}" fill="none" stroke="rgba(250,204,21,0.34)" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+        } else if (!p.symbol.startsWith("sw_")) {
+          const corrX = (p.x_m <= state.widthM * 0.55) ? sx(0.14) : sx(state.widthM - 0.14);
+          parts.push(`<polyline points="${dbx},${dby} ${corrX},${dby} ${corrX},${py} ${px},${py}" fill="none" stroke="rgba(56,189,248,0.32)" stroke-width="1.3"/>`);
+        }
+      });
+    }
+
+    // 6. Các thiết bị ký hiệu chuẩn TCVN (tương tác kéo-thả)
+    state.placements.forEach(p => {
+      const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+      const px = sx(p.x_m), py = sy(p.y_m);
+      const isSel = (p.id === state.selectedId);
+      const halo = isSel ? `<circle cx="0" cy="0" r="18" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="3 2"/>` : "";
+      parts.push(`<g class="dev-node" data-id="${p.id}" transform="translate(${px},${py})" style="cursor:move;">
+        ${halo}
+        <g transform="rotate(${p.rotation_deg || 0})">${svgSymbolMarkup(p.symbol, sp.color)}</g>
+        <text x="0" y="21" text-anchor="middle" fill="${txtCol}" font-size="8.5" font-weight="600">${p.id}</text>
+      </g>`);
+    });
+
+    // 7. Kích thước bao B & L
+    parts.push(`<text x="${W * 0.5}" y="${-20}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700">B = ${state.widthM.toFixed(2)} m</text>`);
+    parts.push(`<text x="${W + 24}" y="${L * 0.5}" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="700" transform="rotate(-90 ${W + 24} ${L * 0.5})">L = ${state.lengthM.toFixed(2)} m</text>`);
+
+    parts.push(`</g>`);
+    svg.innerHTML = parts.join("");
+  }
+
+  function renderElevSVG() {
+    const rm = state.rooms.find(r => r.room_id === state.elevRoomId) || state.rooms[0];
+    if (!rm) { svg.innerHTML = ""; return; }
+    const isH = (state.elevWall === "south" || state.elevWall === "north");
+    const wallLenM = isH ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m);
+    const wallHM = rm.ceiling_h_m || 3.0;
+    const W = wallLenM * PX_M;
+    const H = wallHM * PX_M;
+    const txtCol = state.dark ? "#e2e8f0" : "#0f172a";
+
+    const ex = uM => uM * PX_M;
+    const ez = zM => H - zM * PX_M;
+
+    let parts = [];
+    parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+    // Khung mặt đứng bức tường
+    parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${state.dark ? '#111c30' : '#f8fafc'}" stroke="#94a3b8" stroke-width="2.2"/>`);
+    // Sàn & Trần
+    parts.push(`<rect x="-18" y="${H}" width="${W + 36}" height="14" fill="rgba(148,163,184,0.35)" stroke="#64748b"/>`);
+    parts.push(`<rect x="-18" y="-14" width="${W + 36}" height="14" fill="rgba(148,163,184,0.35)" stroke="#64748b"/>`);
+    parts.push(`<text x="${W * 0.5}" y="-22" text-anchor="middle" fill="${txtCol}" font-size="11.5" font-weight="700">MẶT CẮT TƯỜNG ${state.elevWall.toUpperCase()} — ${rm.room_id} (${rm.label}) • Dài ${wallLenM.toFixed(2)}m × Cao ${wallHM.toFixed(2)}m</text>`);
+
+    // 5 vạch chuẩn cao độ thi công Việt Nam
+    const guides = [
+      { z: 0.40, lbl: "+0.40m (Ổ cắm thường)", col: "#38bdf8" },
+      { z: 1.15, lbl: "+1.15m (Ổ bếp / IP44)", col: "#f87171" },
+      { z: 1.20, lbl: "+1.20m (Công tắc)",     col: "#34d399" },
+      { z: 1.50, lbl: "+1.50m (Tủ điện DB)",   col: "#ef4444" },
+      { z: 2.20, lbl: "+2.20m (ĐHKK / Bình NL)", col: "#a78bfa" }
+    ];
+    guides.forEach(g => {
+      if (g.z < wallHM - 0.1) {
+        const yy = ez(g.z);
+        parts.push(`<line x1="0" y1="${yy}" x2="${W}" y2="${yy}" stroke="${g.col}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="5 4"/>`);
+        parts.push(`<text x="${W + 8}" y="${yy + 3}" fill="${g.col}" font-size="9.2">${g.lbl}</text>`);
+      }
+    });
+
+    // Thiết bị gắn trên đúng bức tường này + đường ống PVC thả thẳng từ trần xuống
+    const wallDevs = state.placements.filter(p => p.room_id === rm.room_id && p.wall_side === state.elevWall);
+    wallDevs.forEach(p => {
+      const sp = SYM_MAP[p.symbol] || SYM_MAP.socket_double;
+      const uM = isH ? (p.x_m - rm.x0_m) : (p.y_m - rm.y0_m);
+      const px = ex(Math.max(0.1, Math.min(wallLenM - 0.1, uM)));
+      const py = ez(p.z_m);
+      const isSel = (p.id === state.selectedId);
+      // Ống PVC D20 âm tường đi thẳng đứng từ trần xuống đế âm
+      parts.push(`<line x1="${px}" y1="0" x2="${px}" y2="${py}" stroke="${sp.color}" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="6 3"/>`);
+      const halo = isSel ? `<circle cx="0" cy="0" r="18" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="3 2"/>` : "";
+      parts.push(`<g class="dev-node" data-id="${p.id}" transform="translate(${px},${py})" style="cursor:ns-resize;">
+        ${halo}
+        ${svgSymbolMarkup(p.symbol, sp.color)}
+        <text x="0" y="21" text-anchor="middle" fill="${txtCol}" font-size="9" font-weight="700">${p.id} (+${p.z_m.toFixed(2)}m)</text>
+      </g>`);
+    });
+
+    parts.push(`</g>`);
+    svg.innerHTML = parts.join("");
+  }
+
+  function renderSVG() {
+    if (state.viewMode === "plan") renderPlanSVG();
+    else renderElevSVG();
+    updateHud();
+    calcLiveWireStats();
+  }
+
+  function clientToWorld(evt) {
+    const rect = svg.getBoundingClientRect();
+    const cx = evt.clientX - rect.left;
+    const cy = evt.clientY - rect.top;
+    return { wx: (cx - state.tx) / state.scale, wy: (cy - state.ty) / state.scale, cx, cy };
+  }
+
+  svg.addEventListener("contextmenu", e => e.preventDefault());
+
+  svg.addEventListener("wheel", e => {
+    e.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.14 : 0.88;
+    const newScale = Math.max(0.35, Math.min(8.0, state.scale * factor));
+    state.tx = cx - (cx - state.tx) * (newScale / state.scale);
+    state.ty = cy - (cy - state.ty) * (newScale / state.scale);
+    state.scale = newScale;
+    renderSVG();
+  }, { passive: false });
+
+  svg.addEventListener("mousedown", e => {
+    const devG = e.target.closest(".dev-node");
+    if (e.button === 1 || e.button === 2 || state.tool === "pan") {
+      state.panning = true;
+      state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+      svg.style.cursor = "grabbing";
+      return;
+    }
+    if (e.button !== 0) return;
+
+    // Chế độ đặt thiết bị mới khi đang chọn 1 ký hiệu ở Palette
+    if (SYM_MAP[state.tool] && state.viewMode === "plan") {
+      const pt = clientToWorld(e);
+      const L = state.lengthM * PX_M;
+      const xM = pt.wx / PX_M;
+      const yM = (L - pt.wy) / PX_M;
+      const sp = SYM_MAP[state.tool];
+      const newId = `${state.tool.slice(0, 3).toUpperCase()}-${state.placements.length + 1}`;
+      const newItem = {
+        id: newId, symbol: state.tool, label: sp.label,
+        room_id: "", x_m: xM, y_m: yM, z_m: sp.z, wall_side: "south", rotation_deg: 0, circuit_id: ""
+      };
+      snapToRoomWall(newItem, xM, yM);
+      state.placements.push(newItem);
+      state.selectedId = newId;
+      state.dirty = true;
+      updateToolButtons();
+      renderSVG();
+      return;
+    }
+
+    if (devG) {
+      state.selectedId = devG.getAttribute("data-id");
+      state.draggingId = state.selectedId;
+      renderSVG();
+    } else {
+      state.selectedId = null;
+      state.panning = true;
+      state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+      renderSVG();
+    }
+  });
+
+  window.addEventListener("mousemove", e => {
+    if (state.panning) {
+      state.tx = state.panStart.tx + (e.clientX - state.panStart.x);
+      state.ty = state.panStart.ty + (e.clientY - state.panStart.y);
+      renderSVG();
+      return;
+    }
+    if (!state.draggingId) return;
+    const item = state.placements.find(p => p.id === state.draggingId);
+    if (!item) return;
+    const pt = clientToWorld(e);
+    if (state.viewMode === "plan") {
+      const L = state.lengthM * PX_M;
+      snapToRoomWall(item, pt.wx / PX_M, (L - pt.wy) / PX_M);
+    } else {
+      const rm = state.rooms.find(r => r.room_id === state.elevRoomId);
+      if (!rm) return;
+      const isH = (state.elevWall === "south" || state.elevWall === "north");
+      const wallLenM = isH ? (rm.x1_m - rm.x0_m) : (rm.y1_m - rm.y0_m);
+      const wallHM = rm.ceiling_h_m || 3.0;
+      const uM = Math.max(0.15, Math.min(wallLenM - 0.15, pt.wx / PX_M));
+      const zM = Math.max(0.15, Math.min(wallHM - 0.15, (wallHM * PX_M - pt.wy) / PX_M));
+      item.z_m = Math.round(zM * 20) / 20;
+      if (isH) item.x_m = Number((rm.x0_m + uM).toFixed(3));
+      else item.y_m = Number((rm.y0_m + uM).toFixed(3));
+    }
+    state.dirty = true;
+    updateToolButtons();
+    renderSVG();
+  });
+
+  window.addEventListener("mouseup", () => {
+    state.panning = false;
+    state.draggingId = null;
+    updateToolButtons();
+  });
+
+  window.addEventListener("keydown", e => {
+    if ((e.key === "Delete" || e.key === "Backspace") && state.selectedId) {
+      const idx = state.placements.findIndex(p => p.id === state.selectedId && p.symbol !== "db_panel");
+      if (idx >= 0) {
+        state.placements.splice(idx, 1);
+        state.selectedId = null;
+        state.dirty = true;
+        updateToolButtons();
+        renderSVG();
+      }
+    }
+  });
+
+  document.getElementById("btnModePlan").onclick = () => { state.viewMode = "plan"; updateToolButtons(); zoomFit(); };
+  document.getElementById("btnModeElev").onclick = () => { state.viewMode = "elev"; state.tool = "select"; updateToolButtons(); buildPalette(); zoomFit(); };
+  selElevRoom.onchange = () => { state.elevRoomId = selElevRoom.value; zoomFit(); };
+  selElevWall.onchange = () => { state.elevWall = selElevWall.value; zoomFit(); };
+  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; updateToolButtons(); buildPalette(); };
+  document.getElementById("btnToolPan").onclick = () => { state.tool = "pan"; updateToolButtons(); buildPalette(); };
+  document.getElementById("btnZoomIn").onclick = () => { state.scale = Math.min(8.0, state.scale * 1.2); renderSVG(); };
+  document.getElementById("btnZoomOut").onclick = () => { state.scale = Math.max(0.35, state.scale / 1.2); renderSVG(); };
+  document.getElementById("btnZoomFit").onclick = zoomFit;
+  document.getElementById("btnTheme").onclick = () => {
+    state.dark = !state.dark;
+    document.body.classList.toggle("light-cad", !state.dark);
+    renderSVG();
+  };
+  document.getElementById("btnRotSel").onclick = () => {
+    const it = state.placements.find(p => p.id === state.selectedId);
+    if (it) { it.rotation_deg = ((it.rotation_deg || 0) + 90) % 360; state.dirty = true; updateToolButtons(); renderSVG(); }
+  };
+  document.getElementById("btnDelSel").onclick = () => {
+    const idx = state.placements.findIndex(p => p.id === state.selectedId && p.symbol !== "db_panel");
+    if (idx >= 0) { state.placements.splice(idx, 1); state.selectedId = null; state.dirty = true; updateToolButtons(); renderSVG(); }
+  };
+  btnSave.onclick = () => {
+    state.dirty = false;
+    updateToolButtons();
+    postToStreamlit("streamlit:setComponentValue", {
+      value: {
+        action: "save_placements",
+        story_index: state.storyIndex,
+        save_ts: Date.now(),
+        placements: state.placements
+      },
+      dataType: "json"
+    });
+  };
+
+  window.addEventListener("message", event => {
+    const msg = event.data;
+    if (!msg || msg.type !== "streamlit:render") return;
+    const args = msg.args || {};
+    const newSig = String(args.sig || "");
+    if (newSig !== state.sig) {
+      state.sig = newSig;
+      state.storyIndex = Number(args.story_index || 0);
+      state.storyName = String(args.story_name || "Tầng 1");
+      state.widthM = Number(args.width_m || 5.0);
+      state.lengthM = Number(args.length_m || 16.0);
+      state.gridX = args.grid_x_m || [0, state.widthM];
+      state.gridY = args.grid_y_m || [0, state.lengthM];
+      state.rooms = args.rooms || [];
+      state.walls = args.walls || [];
+      state.placements = JSON.parse(JSON.stringify(args.placements || []));
+      state.dirty = false;
+      populateElevRooms();
+      buildPalette();
+      updateToolButtons();
+      zoomFit();
+    }
+    postToStreamlit("streamlit:setFrameHeight", { height: 678 });
+  });
+
+  buildPalette();
+  postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+  postToStreamlit("streamlit:setFrameHeight", { height: 678 });
+})();
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.mep.electrical_grounding import design_grounding_system, select_pe_conductor_mm2
+from core.mep.mep_equipment_catalog import calc_room_extra_socket_loads
 from core.mep.electrical_lighting import design_building_lighting
 from core.mep.mep_models import (
     ElectricalCircuit,
@@ -380,14 +381,20 @@ def design_electrical_system(mep_input: MEPProjectInput) -> MEPElectricalSummary
                 )
             )
 
-        # 1b. Lộ Ổ cắm khu khô
+        # 1b. Lộ Ổ cắm khu khô (ưu tiên công suất từ Catalog thiết bị điện người dùng chọn nếu có)
         dry_sock_rooms = [r for r in s_rooms if r.room_type in ("living", "bedroom", "study")]
         if dry_sock_rooms:
             cid = next_cid("OC")
             socks: List[SocketPoint] = []
+            custom_dry_kw = 0.0
+            has_any_custom_dry = False
             for r in dry_sock_rooms:
                 socks.extend(_make_room_sockets(r, cid, "socket_general"))
-            p_inst = round(max(1.5, len(socks) * 0.35), 2)
+                ex_d = calc_room_extra_socket_loads(r)
+                if ex_d["has_custom"] and ex_d["dry_kw"] > 0.0:
+                    has_any_custom_dry = True
+                    custom_dry_kw += float(ex_d["dry_kw"])
+            p_inst = round(max(1.5, custom_dry_kw if has_any_custom_dry else len(socks) * 0.35), 2)
             c_list.append(
                 _build_branch_circuit(
                     circuit_id=cid,
@@ -414,9 +421,15 @@ def design_electrical_system(mep_input: MEPProjectInput) -> MEPElectricalSummary
         if wet_sock_rooms:
             cid = next_cid("OCW")
             socks_w: List[SocketPoint] = []
+            custom_wet_kw = 0.0
+            has_any_custom_wet = False
             for r in wet_sock_rooms:
                 socks_w.extend(_make_room_sockets(r, cid, "socket_wet"))
-            p_inst_w = round(max(1.5, len(socks_w) * 0.60), 2)
+                ex_w = calc_room_extra_socket_loads(r)
+                if ex_w["has_custom"] and ex_w["wet_kw"] > 0.0:
+                    has_any_custom_wet = True
+                    custom_wet_kw += float(ex_w["wet_kw"])
+            p_inst_w = round(max(1.5, custom_wet_kw if has_any_custom_wet else len(socks_w) * 0.60), 2)
             c_list.append(
                 _build_branch_circuit(
                     circuit_id=cid,
@@ -531,6 +544,29 @@ def design_electrical_system(mep_input: MEPProjectInput) -> MEPElectricalSummary
                         ambient_temp_c=mep_input.ambient_temp_c,
                         sockets=_make_room_sockets(r, cid, "laundry"),
                         preferred_min_in_a=16,
+                    )
+                )
+
+            ev_cnt_r = max(0, int((getattr(r, "electrical_devices", None) or {}).get("ev_charger_7kw", 0) or 0))
+            if ev_cnt_r > 0:
+                cid = next_cid("EV")
+                c_list.append(
+                    _build_branch_circuit(
+                        circuit_id=cid,
+                        panel_id=p_id,
+                        story_index=s_idx,
+                        story_name=s_name,
+                        category="ev_charger",
+                        description=f"Sạc xe điện EV {r.label} ({ev_cnt_r}×7kW — RCBO 30mA)",
+                        p_installed_kw=round(7.0 * ev_cnt_r, 2),
+                        ks_circuit=1.0,
+                        cos_phi=0.98,
+                        is_three_phase=False,
+                        min_cable_mm2=6.0,
+                        rcbo_required=True,
+                        length_m=route_len(r, 3.5),
+                        ambient_temp_c=mep_input.ambient_temp_c,
+                        preferred_min_in_a=40,
                     )
                 )
 

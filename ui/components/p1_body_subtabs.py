@@ -326,7 +326,15 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
     elif active_sub == sub_opts[1] and is_ground_floor_slab:
         render_ground_slab_editor(info, ver)
     elif active_sub == sub_opts[1]:
-        st.markdown(f"**1. Bảng vẽ Ô Sàn & Ban công — {slab_lvl_lbl} (tích hợp chung ô sàn trong nhà và ban công)**")
+        from core.room_function_catalog import (
+            ROOM_FUNCTION_LABELS,
+            ensure_story_bay_functions,
+            get_room_function_label,
+            sync_bay_function_to_load_config,
+        )
+
+        ensure_story_bay_functions(info)
+        st.markdown(f"**1. Bảng vẽ Ô Sàn, Ban công & Chọn Công năng phòng — {slab_lvl_lbl}**")
         slab_draw_rows = []
         for ix, lx in enumerate(info.grid.x_spans_m):
             x_pair = f"{info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}"
@@ -334,51 +342,33 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 y_pair = f"{info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}"
                 k_b = f"{ix}-{iy}"
                 mode_b = info.get_bay_mode(story, ix, iy)
+                fn_b = get_room_function_label((story.bay_functions or {}).get(k_b, "phong_ngu"))
                 slab_draw_rows.append(
                     {
                         "🤖 Mã ô": k_b,
                         "🤖 Vị trí / KT": f"({x_pair})×({y_pair}) {lx:.1f}×{ly:.1f}m",
                         "✍️ Loại ô": mode_b,
+                        "✍️ Công năng phòng": fn_b,
                         "✍️ Vươn BC (m)": 0.0,
                         "✍️ Vẽ sàn": (mode_b != "Trống"),
                     }
                 )
-        slab_draw_rows.append(
-            {
-                "🤖 Mã ô": "BC-FRONT",
-                "🤖 Vị trí / KT": f"Ban công mặt tiền (ngoài trục {info.grid.y_labels[0]})",
-                "✍️ Loại ô": "Ban công",
-                "✍️ Vươn BC (m)": round(float(story.front_cantilever_m), 2),
-                "✍️ Vẽ sàn": (float(story.front_cantilever_m) > 0.01),
-            }
-        )
-        slab_draw_rows.append(
-            {
-                "🤖 Mã ô": "BC-REAR",
-                "🤖 Vị trí / KT": f"Ban công mặt hậu (ngoài trục {info.grid.y_labels[-1]})",
-                "✍️ Loại ô": "Ban công",
-                "✍️ Vươn BC (m)": round(float(story.rear_cantilever_m), 2),
-                "✍️ Vẽ sàn": (float(story.rear_cantilever_m) > 0.01),
-            }
-        )
-        slab_draw_rows.append(
-            {
-                "🤖 Mã ô": "BC-LEFT",
-                "🤖 Vị trí / KT": f"Ban công hông trái — Lô góc (ngoài trục {info.grid.x_labels[0]})",
-                "✍️ Loại ô": "Ban công",
-                "✍️ Vươn BC (m)": round(float(getattr(story, "left_cantilever_m", 0.0) or 0.0), 2),
-                "✍️ Vẽ sàn": (float(getattr(story, "left_cantilever_m", 0.0) or 0.0) > 0.01),
-            }
-        )
-        slab_draw_rows.append(
-            {
-                "🤖 Mã ô": "BC-RIGHT",
-                "🤖 Vị trí / KT": f"Ban công hông phải — Lô góc (ngoài trục {info.grid.x_labels[-1]})",
-                "✍️ Loại ô": "Ban công",
-                "✍️ Vươn BC (m)": round(float(getattr(story, "right_cantilever_m", 0.0) or 0.0), 2),
-                "✍️ Vẽ sàn": (float(getattr(story, "right_cantilever_m", 0.0) or 0.0) > 0.01),
-            }
-        )
+        for bc_id, bc_desc, bc_val in (
+            ("BC-FRONT", f"Ban công mặt tiền (ngoài trục {info.grid.y_labels[0]})", float(story.front_cantilever_m)),
+            ("BC-REAR", f"Ban công mặt hậu (ngoài trục {info.grid.y_labels[-1]})", float(story.rear_cantilever_m)),
+            ("BC-LEFT", f"Ban công hông trái — Lô góc (ngoài trục {info.grid.x_labels[0]})", float(getattr(story, "left_cantilever_m", 0.0) or 0.0)),
+            ("BC-RIGHT", f"Ban công hông phải — Lô góc (ngoài trục {info.grid.x_labels[-1]})", float(getattr(story, "right_cantilever_m", 0.0) or 0.0)),
+        ):
+            slab_draw_rows.append(
+                {
+                    "🤖 Mã ô": bc_id,
+                    "🤖 Vị trí / KT": bc_desc,
+                    "✍️ Loại ô": "Ban công",
+                    "✍️ Công năng phòng": get_room_function_label((story.bay_functions or {}).get(bc_id, "ban_cong")),
+                    "✍️ Vươn BC (m)": round(bc_val, 2),
+                    "✍️ Vẽ sàn": (bc_val > 0.01),
+                }
+            )
 
         edited_slab_draw = st.data_editor(
             pd.DataFrame(slab_draw_rows),
@@ -390,12 +380,16 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                     options=list(BAY_MODES) + ["Ban công"],
                     help="Chọn loại ô sàn (Sàn chính / Sân thượng / Cầu thang / Trống) hoặc Ban công.",
                 ),
+                "✍️ Công năng phòng": st.column_config.SelectboxColumn(
+                    options=ROOM_FUNCTION_LABELS,
+                    help="Chọn chức năng phòng cho từng ô sàn — tự động liên thông 2 chiều với Bước 2 (Hoạt tải Sàn TCVN 2737) và Phân hệ Thiết kế MEP.",
+                ),
                 "✍️ Vươn BC (m)": st.column_config.NumberColumn(
                     min_value=0.0,
                     max_value=2.5,
                     step=0.1,
                     format="%.2f",
-                    help="Độ vươn ban công (m) áp dụng cho 2 dòng BC-FRONT và BC-REAR.",
+                    help="Độ vươn ban công (m) áp dụng cho các dòng BC-FRONT/REAR/LEFT/RIGHT.",
                 ),
                 "✍️ Vẽ sàn": st.column_config.CheckboxColumn(
                     help="Tích chọn để vẽ & tính toán ô sàn hoặc ban công này."
@@ -468,26 +462,36 @@ def _render_p1_body_subtabs(ctx: Dict[str, Any]) -> bool:
                 is_draw = bool(r["✍️ Vẽ sàn"])
                 v_bc = float(r["✍️ Vươn BC (m)"]) if pd.notna(r["✍️ Vươn BC (m)"]) else 0.0
                 val_bc = round(max(0.9, v_bc) if (is_draw and v_bc <= 0.01) else (v_bc if is_draw else 0.0), 2)
+                fn_lbl_r = str(r.get("✍️ Công năng phòng") or "Phòng ngủ")
                 if k_bay == "BC-FRONT":
                     story.front_cantilever_m = val_bc
+                    sync_bay_function_to_load_config(story, k_bay, fn_lbl_r, overwrite_custom=True)
                 elif k_bay == "BC-REAR":
                     story.rear_cantilever_m = val_bc
+                    sync_bay_function_to_load_config(story, k_bay, fn_lbl_r, overwrite_custom=True)
                 elif k_bay == "BC-LEFT":
                     story.left_cantilever_m = val_bc
+                    sync_bay_function_to_load_config(story, k_bay, fn_lbl_r, overwrite_custom=True)
                 elif k_bay == "BC-RIGHT":
                     story.right_cantilever_m = val_bc
+                    sync_bay_function_to_load_config(story, k_bay, fn_lbl_r, overwrite_custom=True)
                 else:
                     if not is_draw:
                         story.bay_modes[k_bay] = "Trống"
+                        sync_bay_function_to_load_config(story, k_bay, "thong_tang", overwrite_custom=True)
                     else:
                         raw_m = str(r["✍️ Loại ô"])
                         if raw_m not in ("Sàn chính", "Sân thượng", "Cầu thang"):
                             raw_m = "Sân thượng" if story.is_roof else "Sàn chính"
                         story.bay_modes[k_bay] = raw_m
+                        sync_bay_function_to_load_config(story, k_bay, fn_lbl_r, overwrite_custom=True)
             info.slab_draw_confirmed[str(sel_s_idx)] = True
             if _do_sl_all:
                 for _si_s, _st_s in enumerate(info.stories):
                     _st_s.bay_modes = dict(story.bay_modes)
+                    _st_s.bay_functions = dict(getattr(story, "bay_functions", {}) or {})
+                    for _k_fn, _v_fn in _st_s.bay_functions.items():
+                        sync_bay_function_to_load_config(_st_s, _k_fn, _v_fn, overwrite_custom=True)
                     _st_s.front_cantilever_m = float(story.front_cantilever_m)
                     _st_s.rear_cantilever_m = float(story.rear_cantilever_m)
                     _st_s.left_cantilever_m = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)

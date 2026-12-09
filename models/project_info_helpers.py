@@ -706,6 +706,7 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
                 right_cantilever_h_mm=int(s.get("right_cantilever_h_mm", preliminary.slab_h_mm)),
                 slab_openings=list(s.get("slab_openings") or []),
                 bay_modes=dict(s.get("bay_modes", {})),
+                bay_functions=dict(s.get("bay_functions") or {}),
                 bay_thickness_mm={k: int(v) for k, v in s.get("bay_thickness_mm", {}).items()},
                 column_sections=s_cols,
                 column_layout=(dict(s.get("column_layout") or {}) if isinstance(s.get("column_layout"), dict) else {}),

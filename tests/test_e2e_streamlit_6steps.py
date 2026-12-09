@@ -111,7 +111,7 @@ def test_e2e_part1_step1_setup_and_apply_to_step2() -> None:
     _click_and_run(at, f"p1_btn_next_input_inline_{ver}", "step1_enter_inputs")
 
     # --- BƯỚC 1: 5 subtab đầu (vẽ thật Cột -> Dầm -> Sàn -> Cầu thang -> Đề xuất Phần ngầm) ---
-    for sid in ("col", "beam", "slab", "stair", "substructure"):
+    for sid in ("col", "beam", "slab", "wall", "stair", "substructure"):
         nid = f"step1_{sid}"
         if sid == "col":
             _click_and_run(at, f"btn_confirm_draw_col_all_{ver}_0", "draw_all_cols")
@@ -200,7 +200,7 @@ def test_e2e_part3_step4_to_step6_and_revisit() -> None:
     lt_report = build_full_load_transfer_report(info, layers)
     res2d = analyze_full_building(info=info, finishing_layers=layers, include_wind=True, use_wall_layout=True)
 
-    pre_nodes = [n for n in ORDERED_NODES if n in ("step1_project_info", "step1_col", "step1_beam", "step1_slab", "step1_stair", "step1_substructure", "step1_overview_3d", "step2", "step3")]
+    pre_nodes = [n for n in ORDERED_NODES if n in ("step1_project_info", "step1_col", "step1_beam", "step1_slab", "step1_wall", "step1_stair", "step1_substructure", "step1_overview_3d", "step2", "step3")]
     pre_nodes += [n for n in STEP2_SUBTAB_NODES if n not in pre_nodes]
 
     at.session_state["project_info"] = info

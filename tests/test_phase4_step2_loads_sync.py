@@ -73,7 +73,7 @@ def test_step2_dirty_check_and_step3_gate():
 
     # Mở khóa xong Bước 1
     for nid in [
-        "step1_project_info", "step1_col", "step1_beam", "step1_slab",
+        "step1_project_info", "step1_col", "step1_beam", "step1_slab", "step1_wall",
         "step1_stair", "step1_substructure", "step1_overview_3d",
     ]:
         commit_node(nid, {"ok": True}, store=store, invalidate_downstream=False)

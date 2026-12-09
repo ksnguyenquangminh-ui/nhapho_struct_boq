@@ -86,7 +86,7 @@ def test_eccentric_strap_upgrade_suggestions_and_targeted_step1_substructure_red
     draft = {el.uid: (int(el.rec_b_mm), int(el.rec_h_mm)) for el in all_det}
     sess["prelim_draft_selections"] = dict(draft)
 
-    for sid in ("col", "beam", "slab", "stair", "substructure", "overview_3d"):
+    for sid in ("col", "beam", "slab", "wall", "stair", "substructure", "overview_3d"):
         commit_node(f"step1_{sid}", build_subtab_payload(sid, info, draft, all_det, k_ecc), store=sess)
     for nid in ("step2_slab", "step2_wall", "step2_wind", "step2", "step3", "step4"):
         commit_node(nid, {"done": nid}, store=sess)

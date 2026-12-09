@@ -461,6 +461,7 @@ def build_subtab_payload(
         story_slabs_meta = [
             {
                 "modes": {str(k): str(v) for k, v in (s.bay_modes or {}).items()},
+                "funcs": {str(k): str(v) for k, v in (getattr(s, "bay_functions", None) or {}).items()},
                 "fc": round(float(getattr(s, "front_cantilever_m", 0.0) or 0.0), 3),
                 "rc": round(float(getattr(s, "rear_cantilever_m", 0.0) or 0.0), 3),
                 "lc": round(float(getattr(s, "left_cantilever_m", 0.0) or 0.0), 3),
@@ -482,6 +483,32 @@ def build_subtab_payload(
             },
             "slab_draft": slab_draft,
             "story_slabs_meta": story_slabs_meta,
+        }
+
+    if subtab_id == "wall":
+        flay_w = getattr(info.soil, "foundation_layout", None)
+        return {
+            "story_walls": [
+                [
+                    (
+                        str(w.segment_id),
+                        int(w.thickness_mm),
+                        round(float(w.opening_ratio), 3),
+                        str(w.brick_type),
+                        round(float(w.custom_height_m), 2),
+                    )
+                    for w in s.walls
+                ]
+                for s in info.stories
+            ],
+            "part_walls": [
+                [
+                    (str(pw.wall_id), str(pw.bay_key), round(float(pw.length_m), 2), int(pw.thickness_mm), str(pw.orientation))
+                    for pw in s.slab_partition_walls
+                ]
+                for s in info.stories
+            ],
+            "ground_walls": (flay_w.get("ground_walls") if isinstance(flay_w, dict) else None),
         }
 
     if subtab_id == "stair":

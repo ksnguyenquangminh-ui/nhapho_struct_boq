@@ -45,7 +45,11 @@ from ui.components.viewport_scroll import (  # noqa: F401
     request_scroll_to_top,
 )
 from core.project_profile import (
+    MEP_DOMAIN_INDUSTRIAL,
+    MEP_DOMAIN_TOWNHOUSE,
     MEP_WORKFLOW_MODULES,
+    PROJECT_DOMAIN_INDUSTRIAL,
+    PROJECT_DOMAIN_TOWNHOUSE,
     STEEL_MULTI_WORKFLOW_MODULES,
     STEEL_WORKFLOW_MODULES,
     WORKSPACE_BRANCH_DESIGN,
@@ -165,6 +169,16 @@ def _set_nav_step(target_step: str) -> None:
         except Exception as exc:
             logger.debug("Không thể đồng bộ active_step (%s) vào workflow_state: %s", target_step, exc)
         request_scroll_to_top()
+
+
+def _enter_domain_branch(domain: str, target_branch: str, submode: str | None = None) -> None:
+    ver = int(st.session_state.get("project_version", 0))
+    st.session_state["project_domain"] = domain
+    if target_branch == WORKSPACE_BRANCH_MEP:
+        st.session_state["mep_domain"] = MEP_DOMAIN_INDUSTRIAL if domain == PROJECT_DOMAIN_INDUSTRIAL else MEP_DOMAIN_TOWNHOUSE
+    if target_branch == WORKSPACE_BRANCH_STEEL and submode:
+        st.session_state[f"steel_submode_{ver}"] = submode
+    _set_workspace_branch(target_branch)
 
 
 def render_project_context_bar() -> None:
@@ -382,36 +396,64 @@ def render_sidebar() -> str:
             on_click=_set_workspace_branch,
             args=(WORKSPACE_BRANCH_HOME,),
         )
-        b_col1, b_col2 = st.columns(2, gap="small")
-        with b_col1:
+        ver_nav = int(st.session_state.get("project_version", 0))
+        cur_mep_dom = str(st.session_state.get("mep_domain", MEP_DOMAIN_TOWNHOUSE))
+        cur_st_sub = str(st.session_state.get(f"steel_submode_{ver_nav}", "zamil"))
+
+        st.markdown('<div class="nhapho-sb-sec">🏠 1. Phân hệ Nhà Phố</div>', unsafe_allow_html=True)
+        th_c1, th_c2 = st.columns(2, gap="small")
+        with th_c1:
             st.button(
-                "📐 Nhà Phố",
+                "📐 KC Nhà Phố",
                 key="sb_branch_design",
                 type="primary" if branch == WORKSPACE_BRANCH_TOWNHOUSE else "secondary",
                 width="stretch",
-                help="Nhánh Thiết kế Kết cấu Nhà Phố BTCT khép kín 6 bước (Thông số → Xuất hồ sơ).",
-                on_click=_set_workspace_branch,
-                args=(WORKSPACE_BRANCH_TOWNHOUSE,),
+                help="Thiết kế Kết cấu Nhà Phố BTCT 6 bước (Thông số → Xuất hồ sơ).",
+                on_click=_enter_domain_branch,
+                args=(PROJECT_DOMAIN_TOWNHOUSE, WORKSPACE_BRANCH_TOWNHOUSE, None),
             )
-        with b_col2:
+        with th_c2:
             st.button(
-                "🏗️ Nhà Thép",
-                key="sb_branch_steel",
-                type="primary" if branch == WORKSPACE_BRANCH_STEEL else "secondary",
+                "⚡💧 MEP Phố",
+                key="sb_branch_mep",
+                type="primary" if (branch == WORKSPACE_BRANCH_MEP and cur_mep_dom == MEP_DOMAIN_TOWNHOUSE) else "secondary",
                 width="stretch",
-                help="Nhánh Thiết kế Kết cấu Nhà Thép (chuẩn bị triển khai các bước tính toán kết cấu thép).",
-                on_click=_set_workspace_branch,
-                args=(WORKSPACE_BRANCH_STEEL,),
+                help="Thiết kế MEP Nhà Phố (Điện & Cấp thoát nước) đồng bộ mô hình từ Sơ bộ toàn nhà.",
+                on_click=_enter_domain_branch,
+                args=(PROJECT_DOMAIN_TOWNHOUSE, WORKSPACE_BRANCH_MEP, None),
             )
         st.button(
-            "⚡💧 Thiết kế MEP (Điện & Nước)",
-            key="sb_branch_mep",
-            type="primary" if branch == WORKSPACE_BRANCH_MEP else "secondary",
+            "🏢 KC Nhà Phố Thép + Sàn Deck",
+            key="sb_branch_th_steel",
+            type="primary" if (branch == WORKSPACE_BRANCH_STEEL and cur_st_sub == "townhouse_steel") else "secondary",
             width="stretch",
-            help="Nhánh Thiết kế MEP Điện (chiếu sáng, ổ cắm, SLD, cân pha, tiếp địa) & Cấp thoát nước (PPR, uPVC, bể tự hoại 3 ngăn).",
-            on_click=_set_workspace_branch,
-            args=(WORKSPACE_BRANCH_MEP,),
+            help="Thiết kế Kết cấu Nhà Phố Khung thép nhiều tầng kết hợp Sàn Deck liên hợp.",
+            on_click=_enter_domain_branch,
+            args=(PROJECT_DOMAIN_TOWNHOUSE, WORKSPACE_BRANCH_STEEL, "townhouse_steel"),
         )
+
+        st.markdown('<div class="nhapho-sb-sec">🏭 2. Phân hệ Nhà Công Nghiệp</div>', unsafe_allow_html=True)
+        in_c1, in_c2 = st.columns(2, gap="small")
+        with in_c1:
+            st.button(
+                "🏭 KC Zamil",
+                key="sb_branch_steel",
+                type="primary" if (branch == WORKSPACE_BRANCH_STEEL and cur_st_sub != "townhouse_steel") else "secondary",
+                width="stretch",
+                help="Thiết kế Kết cấu Nhà Xưởng Khung Zamil tiền chế (TCVN 5575:2024).",
+                on_click=_enter_domain_branch,
+                args=(PROJECT_DOMAIN_INDUSTRIAL, WORKSPACE_BRANCH_STEEL, "zamil"),
+            )
+        with in_c2:
+            st.button(
+                "⚡💧 MEP Xưởng",
+                key="sb_branch_mep_ind",
+                type="primary" if (branch == WORKSPACE_BRANCH_MEP and cur_mep_dom == MEP_DOMAIN_INDUSTRIAL) else "secondary",
+                width="stretch",
+                help="Thiết kế MEP Nhà Công Nghiệp / Nhà Xưởng (Điện 3 pha, Chiếu sáng, Cấp thoát nước).",
+                on_click=_enter_domain_branch,
+                args=(PROJECT_DOMAIN_INDUSTRIAL, WORKSPACE_BRANCH_MEP, None),
+            )
 
         selected_step = str(st.session_state["nav_step"])
         if branch == WORKSPACE_BRANCH_TOWNHOUSE:

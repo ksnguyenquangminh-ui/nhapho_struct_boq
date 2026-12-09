@@ -53,6 +53,7 @@ def test_complete_step1_and_step4_feedback_loop():
         ("step1_col", {"col": "200x300"}),
         ("step1_beam", {"beam": "200x350"}),
         ("step1_slab", {"slab": 120}),
+        ("step1_wall", {"wall": 200}),
         ("step1_stair", {"stair": 120}),
         ("step1_substructure", {"tie": "X+Y"}),
         ("step1_overview_3d", {"applied": True}),

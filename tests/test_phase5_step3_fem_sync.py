@@ -62,7 +62,7 @@ def test_fem_syncs_substructure_v2_dims_walls_and_ground_slab():
 def test_step3_workflow_gate_and_dirty_check():
     store = {"ng_workflow_state": create_default_workflow_state()}
     for nid in [
-        "step1_project_info", "step1_col", "step1_beam", "step1_slab",
+        "step1_project_info", "step1_col", "step1_beam", "step1_slab", "step1_wall",
         "step1_stair", "step1_substructure", "step1_overview_3d", "step2",
     ]:
         commit_node(nid, {"ok": True}, store=store, invalidate_downstream=False)

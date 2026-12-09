@@ -117,28 +117,29 @@ def build_mep_boq(
             )
         )
 
-    # --- 1. HỆ THỐNG ĐIỆN ---
+    # --- 1. HỆ THỐNG ĐIỆN (đồng bộ chiều dài dây & ống PVC từ tọa độ 3D thực tế) ---
+    from core.mep.mep_wire_takeoff import compute_3d_wire_takeoff_from_input
+
+    takeoff_3d = compute_3d_wire_takeoff_from_input(mep_input, electrical)
     wire_m_by_mm2: Dict[float, float] = defaultdict(float)
+    for w_row in takeoff_3d["wire_schedule"]:
+        wire_m_by_mm2[float(w_row["mm2"])] += float(w_row["length_m"])
+
     conduit_m_by_dn: Dict[int, float] = defaultdict(float)
+    for dn_k, c_len in takeoff_3d["conduit_m"].items():
+        conduit_m_by_dn[int(dn_k)] += float(c_len)
+
     mcb_cnt = 0
     rcbo_cnt = 0
     mccb_cnt = 0
 
     all_panels = [electrical.msb_panel] + list(electrical.db_panels)
     for pnl in all_panels:
-        n_live = 4 if pnl.phase_mode == "3P" else 2
-        wire_m_by_mm2[pnl.feeder_phase_mm2] += pnl.feeder_length_m * n_live * 1.15
-        wire_m_by_mm2[pnl.feeder_pe_mm2] += pnl.feeder_length_m * 1.15
-        conduit_m_by_dn[pnl.feeder_conduit_mm] += pnl.feeder_length_m * 1.10
         if pnl.main_breaker_type == "MCCB":
             mccb_cnt += 1
         else:
             mcb_cnt += 1
         for c in pnl.circuits:
-            n_c_live = 4 if c.phase == "3P" else 2
-            wire_m_by_mm2[c.cable_phase_mm2] += c.length_m * n_c_live * 1.15
-            wire_m_by_mm2[c.cable_pe_mm2] += c.length_m * 1.15
-            conduit_m_by_dn[c.conduit_mm] += c.length_m * 1.10
             if c.breaker_type == "RCBO":
                 rcbo_cnt += 1
             elif c.breaker_type == "MCCB":

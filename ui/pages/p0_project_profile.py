@@ -6,6 +6,10 @@ import streamlit as st
 
 from core.project_profile import (
     PROJECT_TYPE_OPTIONS,
+    MEP_DOMAIN_INDUSTRIAL,
+    MEP_DOMAIN_TOWNHOUSE,
+    PROJECT_DOMAIN_INDUSTRIAL,
+    PROJECT_DOMAIN_TOWNHOUSE,
     WORKSPACE_BRANCH_MEP,
     WORKSPACE_BRANCH_STEEL,
     WORKSPACE_BRANCH_TOWNHOUSE,
@@ -256,82 +260,103 @@ def render() -> None:
             )
 
     # ==========================================================================
-    # KHU VỰC 3: CHỌN 1 TRONG 2 NHÁNH THIẾT KẾ TRÊN NỀN DỰ ÁN CHUNG
+    # KHU VỰC 3: CHỌN 1 TRONG 2 PHÂN HỆ CÔNG TRÌNH (MỖI PHÂN HỆ ĐỦ KẾT CẤU + MEP)
     # ==========================================================================
     render_zone_header(
-        "3. Chọn Nhánh Thiết kế cho Dự án này",
+        "3. Chọn Phân hệ Công trình (Mỗi phân hệ tích hợp trọn gói Kết cấu + MEP đồng bộ)",
         "auto",
-        "Bạn có thể chuyển qua lại giữa 2 nhánh bất kỳ lúc nào trên thanh ngữ cảnh đầu trang hoặc thanh bên — toàn bộ dữ liệu dự án luôn được giữ nguyên.",
+        "Tách biệt rõ Nhà Phố và Nhà Công Nghiệp; chuyển qua lại giữa Kết cấu và MEP trên cùng 1 nguồn dữ liệu mô hình (SSOT).",
     )
 
     eff_grade = resolve_effective_building_grade(info)
-    col_townhouse, col_steel, col_mep = st.columns(3, gap="medium")
+    col_dom_th, col_dom_ind = st.columns(2, gap="large")
 
-    with col_townhouse:
+    with col_dom_th:
         with st.container(border=True):
-            st.subheader("📐 Nhánh 1 — Thiết kế Nhà Phố")
+            st.subheader("🏠 Phân hệ 1 — Thiết kế Nhà Phố (Kết cấu + MEP)")
             st.caption(
                 f"Dự án: **{info.project_name}** • {info.num_stories} tầng ({eff_grade}) • {info.project_type}"
             )
             st.markdown(
-                "- **Bước 1 → 3:** Lưới trục, mô hình 3D Three.js, tải trọng gió/động đất (TCVN 2737:2023) và giải nội lực FEM 2D/3D.\n"
-                "- **Bước 4:** Thiết kế cốt thép Sàn, Dầm, Cột 2 phương, Móng lệch tâm & Dầm giằng, Cầu thang, Hầm, Thang máy (TCVN 5574:2018).\n"
-                "- **Bước 5 → 6:** Bóc tách BOQ, bảng số hiệu thép BBS 11.7m và xuất trọn bộ hồ sơ Word 12pt, PDF, Excel, AutoCAD `.dxf` (TCVN 6084:2012)."
+                "- **Kết cấu Nhà Phố BTCT (TCVN 5574:2018 & 2737:2023):** Mô hình Lưới trục → Cột → Dầm → Sàn & Công năng phòng → Tường → Cầu thang → Phần ngầm → Sơ bộ toàn nhà, giải FEM 2D/3D, thiết kế thép, BOQ & AutoCAD `.dxf`.\n"
+                "- **Kết cấu Nhà Phố Khung thép + Sàn Deck (TCVN 5575:2024):** Khung thép nhiều tầng, sàn Deck liên hợp, nút khung & dự toán.\n"
+                "- **MEP Nhà Phố đồng bộ (QCVN 12 / TCVN 9206 / 4513 / 4474):** Nạp trực tiếp mô hình tầng, công năng phòng & tường từ Sơ bộ toàn nhà để thiết kế Điện – Cấp thoát nước, đấu nối tủ điện, 2D/3D & DXF."
             )
+            th_b1, th_b2 = st.columns(2, gap="small")
+            with th_b1:
+                if st.button(
+                    "📐 Kết cấu Nhà Phố BTCT",
+                    type="primary",
+                    width="stretch",
+                    key=f"home_enter_design_btn_{ver}",
+                    help="Mở quy trình Thiết kế Kết cấu Nhà Phố BTCT khép kín 6 bước (Thông số → Tải trọng → Nội lực → Cốt thép → BOQ → Xuất hồ sơ).",
+                ):
+                    st.session_state["project_domain"] = PROJECT_DOMAIN_TOWNHOUSE
+                    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
+                    st.session_state["nav_step"] = STEPS[0]
+                    request_scroll_to_top()
+                    st.rerun()
+            with th_b2:
+                if st.button(
+                    "⚡💧 MEP Nhà Phố (Điện & Nước)",
+                    type="primary",
+                    width="stretch",
+                    key=f"home_enter_mep_btn_{ver}",
+                    help="Mở phân hệ Thiết kế MEP Nhà Phố đồng bộ trực tiếp mô hình tầng, tường và công năng phòng từ Sơ bộ toàn nhà.",
+                ):
+                    st.session_state["project_domain"] = PROJECT_DOMAIN_TOWNHOUSE
+                    st.session_state["mep_domain"] = MEP_DOMAIN_TOWNHOUSE
+                    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
+                    request_scroll_to_top()
+                    st.rerun()
             if st.button(
-                "📐 Vào Thiết kế Nhà Phố",
-                type="primary",
+                "🏢 Kết cấu Nhà Phố Khung thép + Sàn Deck",
                 width="stretch",
-                key=f"home_enter_design_btn_{ver}",
-                help="Mở quy trình Thiết kế Kết cấu Nhà Phố BTCT khép kín 6 bước (Thông số → Tải trọng → Nội lực → Cốt thép → BOQ → Xuất hồ sơ).",
+                key=f"home_enter_townhouse_steel_btn_{ver}",
+                help="Mở quy trình Thiết kế Kết cấu Nhà Phố Khung thép nhiều tầng kết hợp Sàn Deck liên hợp (TCVN 5575:2024).",
             ):
-                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_TOWNHOUSE
-                st.session_state["nav_step"] = STEPS[0]
-                request_scroll_to_top()
-                st.rerun()
-
-    with col_steel:
-        with st.container(border=True):
-            st.subheader("🏗️ Nhánh 2 — Thiết kế Nhà Thép")
-            st.caption(
-                f"Dự án: **{info.project_name}** • {info.num_stories} tầng • ~{info.prelim_area_m2:,.1f} m² • {info.project_type}"
-            )
-            st.markdown(
-                "- **Không gian chuyên biệt cho Kết cấu Thép:** Khung thép tiền chế, nhà phố khung thép tổ hợp và nhà xưởng nhịp lớn.\n"
-                "- **Quy trình dự kiến (TCVN 5575:2024 & TCVN 2737:2023):** Hình học khung thép • Tải trọng gió/cầu trục • Phân tích nội lực & ổn định • Kiểm tra tiết diện • Tính liên kết bu-lông/đường hàn • Thống kê thép hình & xuất bản vẽ `.dxf`.\n"
-                "- **Kế thừa 100% Hồ sơ Dự án Chung:** Tự động đồng bộ thông tin công trình và địa bàn phân vùng gió ở trên."
-            )
-            if st.button(
-                "🏗️ Vào Thiết kế Nhà Thép",
-                type="primary",
-                width="stretch",
-                key=f"home_enter_steel_btn_{ver}",
-                help="Mở phân hệ Thiết kế Nhà Thép (sẵn sàng khung điều hướng, sẽ phát triển chi tiết ở bước tiếp theo).",
-            ):
+                st.session_state["project_domain"] = PROJECT_DOMAIN_TOWNHOUSE
+                st.session_state[f"steel_submode_{ver}"] = "townhouse_steel"
                 st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
                 request_scroll_to_top()
                 st.rerun()
 
-    with col_mep:
+    with col_dom_ind:
         with st.container(border=True):
-            st.subheader("⚡💧 Nhánh 3 — Thiết kế MEP")
+            st.subheader("🏭 Phân hệ 2 — Thiết kế Nhà Công Nghiệp (Kết cấu + MEP)")
             st.caption(
-                f"Dự án: **{info.project_name}** • {info.num_stories} tầng • Điện & Cấp thoát nước"
+                f"Dự án: **{info.project_name}** • ~{info.prelim_area_m2:,.1f} m² • Nhà xưởng thép tiền chế"
             )
             st.markdown(
-                "- **Hệ thống Điện (QCVN 12:2014 & TCVN 9206/9207/7114):** Chiếu sáng Lumen, phân lộ RCBO 30mA, cáp/ống PVC, cân pha L1–L3 & Tiếp địa.\n"
-                "- **Cấp Thoát Nước (TCVN 4513/4474):** Nước lạnh/nóng NLMT, bể ngầm, bồn mái, bơm đẩy/tăng áp, tách ống Đen/Xám/Mưa & Bể tự hoại 3 ngăn.\n"
-                "- **Trọn bộ 8 sơ đồ 2D + 3D chồng khung Kết cấu & BOQ MEP:** Chạy độc lập hoặc kế thừa 1 chạm từ Kết cấu."
+                "- **Kết cấu Nhà Xưởng Khung Zamil (TCVN 5575:2024 & 2737:2023):** Khung thép vát nhịp lớn, tải gió nhà xưởng & cầu trục, phân tích ổn định, kiểm tra tiết diện tổ hợp, liên kết chân cột/nách khung/đỉnh kèo, thống kê thép hình & `.dxf`.\n"
+                "- **MEP Nhà Công Nghiệp (Điện động lực & Thoát nước mái lớn):** Chiếu sáng xưởng, tủ phân phối 3 pha 380V, hệ thống tiếp địa, cấp–thoát nước & thoát nước mưa mái dốc lớn đồng bộ theo kích thước xưởng.\n"
+                "- **Kế thừa 100% Hồ sơ Dự án Chung:** Dùng chung thông tin chủ đầu tư, địa điểm & phân vùng gió TCVN 2737:2023."
             )
-            if st.button(
-                "⚡💧 Vào Thiết kế MEP",
-                type="primary",
-                width="stretch",
-                key=f"home_enter_mep_btn_{ver}",
-                help="Mở quy trình Thiết kế MEP (Điện & Cấp thoát nước) 6 bước với đầy đủ sơ đồ SLD, mặt bằng, trục đứng, 3D và dự toán BOQ.",
-            ):
-                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
-                request_scroll_to_top()
-                st.rerun()
+            ind_b1, ind_b2 = st.columns(2, gap="small")
+            with ind_b1:
+                if st.button(
+                    "🏭 Kết cấu Nhà Xưởng Zamil",
+                    type="primary",
+                    width="stretch",
+                    key=f"home_enter_steel_btn_{ver}",
+                    help="Mở quy trình Thiết kế Kết cấu Nhà Xưởng Khung Zamil (TCVN 5575:2024) 6 bước.",
+                ):
+                    st.session_state["project_domain"] = PROJECT_DOMAIN_INDUSTRIAL
+                    st.session_state[f"steel_submode_{ver}"] = "select"
+                    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+                    request_scroll_to_top()
+                    st.rerun()
+            with ind_b2:
+                if st.button(
+                    "⚡💧 MEP Nhà Công Nghiệp",
+                    width="stretch",
+                    key=f"home_enter_ind_mep_btn_{ver}",
+                    help="Mở phân hệ Thiết kế MEP dành cho Nhà Xưởng / Nhà Công Nghiệp (Điện 3 pha, Chiếu sáng, Cấp thoát nước).",
+                ):
+                    st.session_state["project_domain"] = PROJECT_DOMAIN_INDUSTRIAL
+                    st.session_state["mep_domain"] = MEP_DOMAIN_INDUSTRIAL
+                    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
+                    request_scroll_to_top()
+                    st.rerun()
 
     render_quick_btct_vs_steel_expander(info, ver)

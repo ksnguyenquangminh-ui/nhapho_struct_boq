@@ -95,7 +95,7 @@ def test_boq_syncs_ground_floor_slab_three_modes():
 def test_full_six_step_workflow_gates_and_cascade_invalidation():
     store = {"ng_workflow_state": create_default_workflow_state()}
     for nid in [
-        "step1_project_info", "step1_col", "step1_beam", "step1_slab",
+        "step1_project_info", "step1_col", "step1_beam", "step1_slab", "step1_wall",
         "step1_stair", "step1_substructure", "step1_overview_3d",
         "step2", "step3",
     ]:

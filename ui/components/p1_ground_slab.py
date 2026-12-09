@@ -59,23 +59,35 @@ def get_or_sync_ground_slab(info: ProjectInfo) -> Dict[str, Any]:
     if _has_bm_gs or cfg.get("system") not in GROUND_SLAB_SYSTEM_OPTIONS:
         cfg["system"] = GROUND_SLAB_SYSTEM_OPTIONS[0]
 
+    from core.room_function_catalog import ROOM_FUNCTION_CATALOG, infer_default_bay_function
+
     def_h = int(cfg.get("default_h_mm", 100) or 100)
     old_modes = cfg.get("bay_modes") or {}
     old_hs = cfg.get("bay_thickness_mm") or {}
+    old_fns = cfg.get("bay_functions") or {}
+    nx_g, ny_g = len(grid.x_spans_m), len(grid.y_spans_m)
+    sw_g = getattr(info, "stairwell", None)
+    st_bay_g = (int(sw_g.bay_ix), int(sw_g.bay_iy)) if (sw_g is not None and bool(getattr(sw_g, "enabled", False))) else None
 
     new_modes: Dict[str, str] = {}
     new_hs: Dict[str, int] = {}
-    for ix in range(len(grid.x_spans_m)):
-        for iy in range(len(grid.y_spans_m)):
+    new_fns: Dict[str, str] = {}
+    for ix in range(nx_g):
+        for iy in range(ny_g):
             kb = f"{ix}-{iy}"
             md = str(old_modes.get(kb, "Sàn chính"))
             if md not in GROUND_BAY_MODE_OPTIONS:
                 md = "Sàn chính"
             new_modes[kb] = md
             new_hs[kb] = int(old_hs.get(kb, def_h) or def_h)
+            fn_k = str(old_fns.get(kb, "") or "")
+            if fn_k not in ROOM_FUNCTION_CATALOG:
+                fn_k = infer_default_bay_function(-1, len(info.stories), ix, iy, nx_g, ny_g, bay_mode=md, stair_bay=st_bay_g)
+            new_fns[kb] = fn_k
 
     cfg["bay_modes"] = new_modes
     cfg["bay_thickness_mm"] = new_hs
+    cfg["bay_functions"] = new_fns
     cfg["default_h_mm"] = def_h
 
     if soil is not None:
@@ -190,7 +202,9 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
                 st.session_state[rev_key] = g_rev + 1
                 st.rerun()
 
-    st.markdown("**2. Ô Sàn mặt bằng — Sàn Tầng 1 (chọn trạng thái & bề dày h)**")
+    from core.room_function_catalog import ROOM_FUNCTION_LABELS, get_room_function_label, resolve_room_function_key
+
+    st.markdown("**2. Ô Sàn mặt bằng — Sàn Tầng 1 (chọn trạng thái, công năng phòng & bề dày h)**")
     rows = []
     bay_keys: List[str] = []
     m_c = 0
@@ -211,6 +225,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
                     "Lưới trục": axis_txt,
                     "Kích thước (m)": f"{lx:.2f}×{ly:.2f}",
                     "Trạng thái": md,
+                    "Công năng phòng": get_room_function_label(cfg.get("bay_functions", {}).get(kb, "phong_khach")),
                     "Dày h (mm)": int(cfg["bay_thickness_mm"].get(kb, 100)),
                 }
             )
@@ -227,6 +242,7 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
             "Lưới trục": st.column_config.TextColumn("Trục", disabled=True, width="small"),
             "Kích thước (m)": st.column_config.TextColumn("L1×L2 (m)", disabled=True, width="small"),
             "Trạng thái": st.column_config.SelectboxColumn("Trạng thái", options=GROUND_BAY_MODE_OPTIONS, width="small"),
+            "Công năng phòng": st.column_config.SelectboxColumn("Công năng phòng", options=ROOM_FUNCTION_LABELS, width="medium", help="Công năng phòng cho ô sàn Tầng 1 — đồng bộ thẳng sang Tải trọng & MEP."),
             "Dày h (mm)": st.column_config.NumberColumn("h (mm)", min_value=60, max_value=300, step=10, width="small"),
         },
     )
@@ -236,10 +252,16 @@ def render_ground_slab_editor(info: ProjectInfo, ver: int) -> None:
         if idx < len(bay_keys):
             kb = bay_keys[idx]
             new_md = str(row["Trạng thái"] or "Sàn chính")
+            new_fn = resolve_room_function_key(str(row["Công năng phòng"] or "phong_khach"))
             new_h = int(row["Dày h (mm)"] or 100)
-            if cfg["bay_modes"].get(kb) != new_md or int(cfg["bay_thickness_mm"].get(kb, 100)) != new_h:
+            if (
+                cfg["bay_modes"].get(kb) != new_md
+                or cfg.get("bay_functions", {}).get(kb) != new_fn
+                or int(cfg["bay_thickness_mm"].get(kb, 100)) != new_h
+            ):
                 changed_g = True
             cfg["bay_modes"][kb] = new_md
+            cfg.setdefault("bay_functions", {})[kb] = new_fn
             cfg["bay_thickness_mm"][kb] = new_h
 
     if changed_g:

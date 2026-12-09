@@ -127,6 +127,23 @@ def plot_room_zoning_floor_plan(mep_in: MEPProjectInput, story_index: int) -> go
             font=dict(color=_TEXT_LIGHT, size=10.5),
         )
 
+    # Hiển thị tường bao & tường ngăn thật nạp từ Bước 1 (4. Tường)
+    w_x_200, w_y_200 = [], []
+    w_x_100, w_y_100 = [], []
+    for ws_seg in (getattr(mep_in, "wall_segments", None) or []):
+        if int(ws_seg.get("story_index", -99)) == story_index or (story_index == 0 and int(ws_seg.get("story_index", -99)) == 0):
+            th_w = int(ws_seg.get("thickness_mm", 100) or 100)
+            if th_w >= 200:
+                w_x_200.extend([float(ws_seg["x0_m"]), float(ws_seg["x1_m"]), None])
+                w_y_200.extend([float(ws_seg["y0_m"]), float(ws_seg["y1_m"]), None])
+            else:
+                w_x_100.extend([float(ws_seg["x0_m"]), float(ws_seg["x1_m"]), None])
+                w_y_100.extend([float(ws_seg["y0_m"]), float(ws_seg["y1_m"]), None])
+    if w_x_200:
+        fig.add_trace(go.Scatter(x=w_x_200, y=w_y_200, mode="lines", line=dict(color="#F8FAFC", width=4.5), name="Tường bao 200mm (từ Bước 1)", hoverinfo="skip"))
+    if w_x_100:
+        fig.add_trace(go.Scatter(x=w_x_100, y=w_y_100, mode="lines", line=dict(color="#FB923C", width=3.0), name="Tường ngăn 100mm (từ Bước 1)", hoverinfo="skip"))
+
     # Hiển thị nút kỹ thuật trên tầng
     shaft = next((n for n in mep_in.riser_nodes if n.node_type == "WATER_SHAFT"), None)
     if shaft is not None:
@@ -163,6 +180,7 @@ def plot_room_zoning_floor_plan(mep_in: MEPProjectInput, story_index: int) -> go
             font=dict(color=_TEXT_LIGHT, size=13),
             x=0.5,
         ),
+        dragmode="pan",
         plot_bgcolor=_BG_DARK,
         paper_bgcolor=_PAPER_DARK,
         font=dict(color=_TEXT_LIGHT),
@@ -288,6 +306,7 @@ def plot_stair_switch_wiring_2d(mode: str = "2way") -> go.Figure:
 
     fig.update_layout(
         title=dict(text=title_txt, font=dict(color=_TEXT_LIGHT, size=13), x=0.5),
+        dragmode="pan",
         plot_bgcolor=_BG_DARK,
         paper_bgcolor=_PAPER_DARK,
         font=dict(color=_TEXT_LIGHT),
@@ -528,6 +547,7 @@ def plot_roof_tank_pump_solar_2d(
 
     fig.update_layout(
         title=dict(text="SƠ ĐỒ NGUYÊN LÝ ĐẤU NỐI BỂ NGẦM – BƠM ĐẨY – 2 PHAO ĐIỆN – BỒN MÁI – NLMT – BƠM TĂNG ÁP", font=dict(color=_TEXT_LIGHT, size=12.5), x=0.5),
+        dragmode="pan",
         plot_bgcolor=_BG_DARK,
         paper_bgcolor=_PAPER_DARK,
         font=dict(color=_TEXT_LIGHT),
@@ -681,6 +701,7 @@ def plot_wet_zone_rcbo_wiring_2d() -> go.Figure:
 
     fig.update_layout(
         title=dict(text="SƠ ĐỒ ĐẤU NỐI AN TOÀN KHU ẨM ƯỚT (BÌNH NÓNG LẠNH / WC / MÁY GIẶT) QUA RCBO 30mA", font=dict(color=_TEXT_LIGHT, size=12.5), x=0.5),
+        dragmode="pan",
         plot_bgcolor=_BG_DARK,
         paper_bgcolor=_PAPER_DARK,
         font=dict(color=_TEXT_LIGHT),
