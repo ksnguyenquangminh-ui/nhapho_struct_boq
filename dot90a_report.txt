@@ -1,0 +1,33 @@
+=== [1] CAP NHAT models/project_submodels.py ===
+  [WRITE OK] models/project_submodels.py                              |  519d
+
+=== [2] CAP NHAT models/project_model.py ===
+  [WRITE OK] models/project_model.py                                  |  604d
+
+=== [3] CAP NHAT models/project_info_helpers.py ===
+  [WRITE OK] models/project_info_helpers.py                           |  810d
+
+=== [4] CAP NHAT core/geometry/layout_resolver.py ===
+  [WRITE OK] core/geometry/layout_resolver.py                         |  832d
+
+=== [5] TAO core/geometry/column_cad_sync.py ===
+  [WRITE OK] core/geometry/column_cad_sync.py                         |  555d
+
+=== [6] CAP NHAT ui/components/p1_overview_helpers.py ===
+  [WRITE OK] ui/components/p1_overview_helpers.py                     |  589d
+
+=== [7] TAO BAI TEST HOI QUY DOT 90A ===
+  [WRITE OK] tests/test_dot90a_column_cad_core_sync.py                |   89d
+
+=== [8] KIEM TRA CHUAN FILE & CLEAN-PROCESS IMPORT ===
+  [OK  ] models/project_submodels.py                  |  519d | BOM=False | CRLF=False | imp=0
+  [OK  ] models/project_model.py                      |  604d | BOM=False | CRLF=False | imp=0
+  [OK  ] models/project_info_helpers.py               |  810d | BOM=False | CRLF=False | imp=0
+  [OK  ] core/geometry/layout_resolver.py             |  832d | BOM=False | CRLF=False | imp=0
+  [OK  ] core/geometry/column_cad_sync.py             |  555d | BOM=False | CRLF=False | imp=0
+  [OK  ] ui/components/p1_overview_helpers.py         |  589d | BOM=False | CRLF=False | imp=0
+
+=== [9] CHAY PYTEST MUC TIEU DOT 90A ===
+..............                                                           [100%]
+14 passed in 8.65s
+DOT90A_PYTEST_EXIT_CODE=0

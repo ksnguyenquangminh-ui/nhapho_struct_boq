@@ -1,0 +1,31 @@
+=== [1] NANG CAP ui/components/p1_col_draw_panel.py ===
+  [WRITE OK] ui/components/p1_col_draw_panel.py                         |  450d
+
+=== [2] CAP NHAT ui/components/p1_input_workspace.py ===
+  [WRITE OK] ui/components/p1_input_workspace.py                        |  819d
+
+=== [3] TAO BAI TEST HOI QUY DOT 90C ===
+  [WRITE OK] tests/test_dot90c_column_tab_integration.py                |   49d
+
+=== [4] KIEM TRA CHUAN FILE & CLEAN-PROCESS IMPORT ===
+  [OK  ] ui/components/p1_col_draw_panel.py           |  450d | BOM=False | CRLF=False | imp=0
+  [OK  ] ui/components/p1_input_workspace.py          |  819d | BOM=False | CRLF=False | imp=0
+
+=== [5] CHAY PYTEST MUC TIEU DOT 90 + HYGIENE + E2E ===
+.......................                                                  [100%]
+23 passed in 37.70s
+DOT90C_TARGET_EXIT_CODE=0
+
+=== [6] HOI QUY TOAN DU AN (run_tests_fast.ps1) ===
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 12%]
+........................................................................ [ 25%]
+........................................................................ [ 37%]
+........................................................................ [ 50%]
+........................................................................ [ 62%]
+........................................................................ [ 75%]
+........................................................................ [ 87%]
+........................................................................ [100%]
+576 passed in 112.92s (0:01:52)

@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Structural Interactive CAD Editor — Columns</title>
+<script src="./layer_columns.js"></script>
+<style>
+  :root {
+    --bg: #080f1c;
+    --panel: #0f1a2e;
+    --border: #24344d;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  body.light-cad {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px; overflow: hidden;
+  }
+  .shell { display: flex; flex-direction: column; height: 670px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .btn {
+    background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+    border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 11.3px; font-weight: 600;
+  }
+  body.light-cad .btn { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
+  .btn.add-active { background: #15803d; color: #fff; border-color: #22c55e; }
+  .btn.lock-btn { background: #16a34a; color: #fff; border-color: #22c55e; }
+  .btn.lock-btn.dirty { background: #ea580c; border-color: #fb923c; }
+  .btn.edit-btn { background: #d97706; color: #fff; border-color: #fbbf24; }
+  .btn.danger { background: #7f1d1d; color: #fecaca; border-color: #ef4444; }
+  .sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+  select.cad-sel {
+    background: #1e293b; color: #f8fafc; border: 1px solid #475569;
+    border-radius: 5px; padding: 3px 6px; font-size: 11.3px;
+  }
+  body.light-cad select.cad-sel { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+  .add-bar { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+
+  .workspace { display: flex; flex: 1; min-height: 0; position: relative; }
+  .canvas-wrap { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+  svg#cadSvg { width: 100%; height: 100%; display: block; cursor: default; }
+
+  .lock-banner {
+    position: absolute; left: 10px; top: 10px; z-index: 15;
+    padding: 5px 10px; border-radius: 6px; font-size: 11.2px; font-weight: 700;
+    background: rgba(22, 163, 74, 0.22); border: 1px solid #22c55e; color: #86efac;
+    display: none;
+  }
+  body.light-cad .lock-banner { background: rgba(22, 163, 74, 0.14); color: #15803d; }
+
+  .inspector {
+    width: 286px; background: var(--panel); border-left: 1px solid var(--border);
+    padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  }
+  .ins-title { font-size: 12px; font-weight: 700; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+  .ins-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .ins-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.2px; color: var(--muted); }
+  .ins-field input, .ins-field select {
+    width: 100%; padding: 4px 6px; border-radius: 5px; border: 1px solid #475569;
+    background: #0b1220; color: #f8fafc; font-size: 11.4px; font-weight: 600; user-select: text;
+  }
+  body.light-cad .ins-field input, body.light-cad .ins-field select { background: #f8fafc; color: #0f172a; border-color: #cbd5e1; }
+  .ins-warn {
+    padding: 6px 8px; border-radius: 6px; font-size: 10.8px; line-height: 1.4; font-weight: 600;
+    background: rgba(239, 68, 68, 0.16); border: 1px solid #ef4444; color: #fca5a5;
+  }
+  .ins-warn.planted { background: rgba(249, 115, 22, 0.16); border-color: #f97316; color: #fdba74; }
+  body.light-cad .ins-warn { color: #b91c1c; }
+  body.light-cad .ins-warn.planted { color: #c2410c; }
+  .ins-ok {
+    padding: 5px 8px; border-radius: 6px; font-size: 10.6px;
+    background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.45); color: #86efac;
+  }
+  body.light-cad .ins-ok { color: #15803d; }
+
+  .statusbar {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    padding: 5px 10px; background: var(--panel); border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted);
+  }
+  .statusbar b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <button class="btn active" id="btnOrientH" title="Xoay bản vẽ nằm ngang (mặc định cạnh dài nằm ngang màn hình)">↔️ Xoay Ngang</button>
+    <button class="btn" id="btnOrientV" title="Xoay bản vẽ dựng dọc">↕️ Xoay Dọc</button>
+    <span class="sep"></span>
+
+    <button class="btn active" id="btnToolSelect" title="Chọn &amp; kéo-thả cột (cả cột chính lẫn cột vẽ thêm)">🎯 Chọn / Sửa</button>
+    <button class="btn" id="btnToolAdd" title="Bật chế độ click vào bản vẽ để vẽ thêm cột mới">➕ Vẽ thêm cột</button>
+    <span class="add-bar" id="addSizeBar">
+      <select class="cad-sel" id="selAddB" title="Bề rộng b (mm) của cột vẽ mới">
+        <option value="200">b=200</option><option value="220">b=220</option><option value="250">b=250</option>
+        <option value="300">b=300</option><option value="350">b=350</option><option value="400">b=400</option>
+      </select>
+      ×
+      <select class="cad-sel" id="selAddH" title="Chiều cao h (mm) của cột vẽ mới">
+        <option value="200">h=200</option><option value="220">h=220</option><option value="250">h=250</option>
+        <option value="300" selected>h=300</option><option value="350">h=350</option><option value="400">h=400</option>
+        <option value="450">h=450</option><option value="500">h=500</option>
+      </select>
+    </span>
+    <span class="sep"></span>
+
+    <button class="btn active" id="btnSnap" title="Bật/tắt chế độ bắt điểm lưới (Grid Snap)">🧲 Bắt điểm</button>
+    <select class="cad-sel" id="selSnapStep" title="Bước bắt điểm lưới (mm)">
+      <option value="0.05">50mm</option>
+      <option value="0.10" selected>100mm</option>
+      <option value="0.25">250mm</option>
+    </select>
+    <button class="btn active" id="btnGhost" title="Hiện/ẩn bóng mờ cột tầng dưới để canh tim &amp; kiểm tra cột cấy">👻 Tầng dưới</button>
+    <button class="btn active" id="btnDims" title="Bật/tắt kích thước Dim tự động">📏 Dim</button>
+    <span class="sep"></span>
+
+    <button class="btn" id="btnUndo" title="Hoàn tác (Ctrl+Z)">↩️</button>
+    <button class="btn" id="btnRedo" title="Làm lại (Ctrl+Y)">↪️</button>
+    <button class="btn" id="btnZoomFit" title="Vừa khung bản vẽ">⛶ Vừa khung</button>
+    <button class="btn" id="btnTheme" title="Đổi nền Tối CAD / Sáng in ấn">🌗</button>
+    <div style="flex:1"></div>
+
+    <button class="btn lock-btn" id="btnCommitLock" title="Chốt bản vẽ cột tầng này, sinh bảng kích thước sơ bộ cột thực tế và đồng bộ sang Tab Sơ bộ toàn nhà">🔒 Chốt bản vẽ</button>
+    <button class="btn edit-btn" id="btnUnlockEdit" style="display:none;" title="Mở khóa bản vẽ cột tầng này để tiếp tục chỉnh sửa">✏️ Sửa bản vẽ</button>
+  </div>
+
+  <div class="workspace">
+    <div class="canvas-wrap">
+      <div class="lock-banner" id="lockBanner">🔒 ĐÃ CHỐT BẢN VẼ — Nhấn "✏️ Sửa bản vẽ" để mở khóa chỉnh sửa</div>
+      <svg id="cadSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    <div class="inspector" id="inspectorPanel"></div>
+  </div>
+
+  <div class="statusbar">
+    <div id="statusLeft">🖱️ <b>Cuộn chuột:</b> Zoom • <b>Chuột phải/giữa:</b> Pan • <b>Chuột trái:</b> Chọn/Kéo cột (cả cột chính &amp; cột thêm)</div>
+    <div id="statusRight">Đang khởi tạo Khung CAD Cột...</div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const DIM_OPTS = [150, 200, 220, 250, 300, 350, 400, 450, 500, 600, 700];
+  const ANCHOR_OPTS = [
+    "Tự động", "Đồng tâm", "Ép Trái", "Ép Phải", "Ép Trước", "Ép Sau",
+    "Góc Trái-Trước", "Góc Phải-Trước", "Góc Trái-Sau", "Góc Phải-Sau"
+  ];
+
+  let state = {
+    sig: "",
+    storyIndex: 0,
+    storyLabel: "Tầng 1",
+    locked: false,
+    hasBasement: false,
+    widthM: 4.5,
+    lengthM: 16.5,
+    gridX: [0, 4.5],
+    gridY: [0, 4.2, 8.2, 12.7, 16.5],
+    gridXLabels: ["1", "2"],
+    gridYLabels: ["A", "B", "C", "D", "E"],
+    defaultRecB: 200,
+    defaultRecH: 300,
+    columns: [],
+    ghostColumns: [],
+    landscape: true, // Mặc định xoay cạnh dài nằm ngang màn hình
+    tool: "select",  // "select" | "add"
+    selectedId: null,
+    showSnap: true,
+    snapStepM: 0.10,
+    showGhost: true,
+    showDims: true,
+    dark: true,
+    dirty: false,
+    PX_M: 64.0,
+    scale: 1.0,
+    tx: 80,
+    ty: 60,
+    draggingId: null,
+    dragStartWorld: null,
+    dragOrig: null,
+    panning: false,
+    panStart: { x: 0, y: 0, tx: 0, ty: 0 },
+    undoStack: [],
+    redoStack: []
+  };
+
+  const svg = document.getElementById("cadSvg");
+  const inspector = document.getElementById("inspectorPanel");
+  const statusRight = document.getElementById("statusRight");
+  const lockBanner = document.getElementById("lockBanner");
+  const btnCommitLock = document.getElementById("btnCommitLock");
+  const btnUnlockEdit = document.getElementById("btnUnlockEdit");
+
+  function postToStreamlit(type, payload) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+  }
+
+  function pushUndo() {
+    state.undoStack.push(JSON.stringify(state.columns));
+    if (state.undoStack.length > 40) state.undoStack.shift();
+    state.redoStack = [];
+  }
+
+  function worldToSvg(xM, yM) {
+    const L = state.lengthM * state.PX_M;
+    if (!state.landscape) {
+      return { x: xM * state.PX_M, y: L - yM * state.PX_M };
+    }
+    return { x: yM * state.PX_M, y: xM * state.PX_M };
+  }
+
+  function svgToWorld(wx, wy) {
+    const L = state.lengthM * state.PX_M;
+    if (!state.landscape) {
+      return { xM: wx / state.PX_M, yM: (L - wy) / state.PX_M };
+    }
+    return { xM: wy / state.PX_M, yM: wx / state.PX_M };
+  }
+
+  function snapCoord(xM, yM) {
+    if (!state.showSnap) return { xM, yM };
+    // Ưu tiên bắt điểm vào giao trục lưới hoặc tâm bóng mờ tầng dưới nếu gần <= 0.18m
+    for (const g of (state.ghostColumns || [])) {
+      if (Math.hypot(g.x_center_m - xM, g.y_center_m - yM) <= 0.18) {
+        return { xM: g.x_center_m, yM: g.y_center_m };
+      }
+    }
+    let sx = xM, sy = yM;
+    for (const gx of state.gridX) { if (Math.abs(gx - xM) <= 0.14) { sx = gx; break; } }
+    for (const gy of state.gridY) { if (Math.abs(gy - yM) <= 0.14) { sy = gy; break; } }
+    const stp = state.snapStepM || 0.10;
+    if (sx === xM) sx = Math.round(xM / stp) * stp;
+    if (sy === yM) sy = Math.round(yM / stp) * stp;
+    return { xM: Number(sx.toFixed(3)), yM: Number(sy.toFixed(3)) };
+  }
+
+  function updateToolbar() {
+    document.getElementById("btnOrientH").classList.toggle("active", state.landscape);
+    document.getElementById("btnOrientV").classList.toggle("active", !state.landscape);
+    document.getElementById("btnToolSelect").classList.toggle("active", state.tool === "select");
+    document.getElementById("btnToolAdd").classList.toggle("add-active", state.tool === "add");
+    document.getElementById("btnToolAdd").disabled = state.locked;
+    document.getElementById("selAddB").disabled = state.locked;
+    document.getElementById("selAddH").disabled = state.locked;
+    document.getElementById("btnSnap").classList.toggle("active", state.showSnap);
+    document.getElementById("btnGhost").classList.toggle("active", state.showGhost);
+    document.getElementById("btnDims").classList.toggle("active", state.showDims);
+    document.getElementById("btnUndo").disabled = state.locked || state.undoStack.length === 0;
+    document.getElementById("btnRedo").disabled = state.locked || state.redoStack.length === 0;
+
+    lockBanner.style.display = state.locked ? "block" : "none";
+    btnCommitLock.style.display = state.locked ? "none" : "inline-block";
+    btnUnlockEdit.style.display = state.locked ? "inline-block" : "none";
+    btnCommitLock.textContent = state.dirty ? `🔒 Chốt bản vẽ ${state.storyLabel} (*)` : `🔒 Chốt bản vẽ ${state.storyLabel}`;
+    btnCommitLock.classList.toggle("dirty", state.dirty);
+    btnUnlockEdit.textContent = `✏️ Sửa bản vẽ ${state.storyLabel}`;
+    svg.style.cursor = (!state.locked && state.tool === "add") ? "crosshair" : "default";
+  }
+
+  function zoomFit() {
+    const rect = svg.getBoundingClientRect();
+    const cw = Math.max(320, rect.width || 720);
+    const ch = Math.max(320, rect.height || 580);
+    const spanX = state.landscape ? state.lengthM : state.widthM;
+    const spanY = state.landscape ? state.widthM : state.lengthM;
+    const worldW = (spanX + 3.6) * state.PX_M;
+    const worldH = (spanY + 3.6) * state.PX_M;
+    state.scale = Math.max(0.32, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.88));
+    state.tx = (cw - spanX * state.PX_M * state.scale) * 0.5;
+    state.ty = (ch - spanY * state.PX_M * state.scale) * 0.5;
+    renderAll();
+  }
+
+  function renderInspector() {
+    const sel = state.columns.find(c => c.id === state.selectedId && c.active);
+    const dis = state.locked ? "disabled" : "";
+    if (!sel) {
+      inspector.innerHTML = `
+        <div class="ins-title">🏛️ Thuộc tính Cột — ${state.storyLabel}</div>
+        <div style="color:var(--muted);line-height:1.48;">
+          • Click trực tiếp vào <b>bất kỳ cột nào</b> (cột chính lưới trục hoặc cột vẽ thêm) để đổi <b>b×h</b>, xoay <b>0°/90°</b>, di dời <b>Move (ΔX, ΔY)</b> hoặc xóa.<br><br>
+          • Chọn <b>➕ Vẽ thêm cột</b> rồi click vào mặt bằng để thêm cột mới (tự động bắt điểm lưới &amp; bóng mờ tầng dưới).<br><br>
+          • Sau khi chỉnh xong, bấm <b>🔒 Chốt bản vẽ ${state.storyLabel}</b> để tạo bảng kích thước sơ bộ cột thực tế và ánh xạ sang Tab Sơ bộ toàn nhà.
+        </div>
+      `;
+      return;
+    }
+
+    const g = window.StructColLayer.computeColGeom(sel);
+    const sz = window.StructColLayer.evalSizeWarn(sel.b_mm, sel.h_mm, sel.rec_b_mm, sel.rec_h_mm);
+    const isPlanted = window.StructColLayer.checkPlanted(sel, g, state);
+
+    const bOptsHtml = Array.from(new Set([...DIM_OPTS, sel.b_mm])).sort((a, b) => a - b)
+      .map(v => `<option value="${v}" ${v === sel.b_mm ? "selected" : ""}>${v} mm</option>`).join("");
+    const hOptsHtml = Array.from(new Set([...DIM_OPTS, sel.h_mm])).sort((a, b) => a - b)
+      .map(v => `<option value="${v}" ${v === sel.h_mm ? "selected" : ""}>${v} mm</option>`).join("");
+    const ancHtml = ANCHOR_OPTS.map(a => `<option value="${a}" ${a === sel.edge_align ? "selected" : ""}>${a}</option>`).join("");
+
+    inspector.innerHTML = `
+      <div class="ins-title">${sel.id} — ${sel.kind === "grid" ? ("Cột chính Trục " + sel.axis_id) : "Cột vẽ thêm ngoài lưới"}</div>
+      ${isPlanted ? `<div class="ins-warn planted">⚠️ <b>CỘT CẤY:</b> Không có cột đỡ trực tiếp ở tầng dưới. Sẽ tự động đồng bộ sang dầm chuyển khi chốt bản vẽ!</div>` : ""}
+      ${sz.warn ? `<div class="ins-warn">${sz.msg}</div>` : `<div class="ins-ok">✅ ${sz.msg}</div>`}
+
+      <div class="ins-row">
+        <label class="ins-field">Bề rộng b (mm)<select id="insB" ${dis}>${bOptsHtml}</select></label>
+        <label class="ins-field">Chiều cao h (mm)<select id="insH" ${dis}>${hOptsHtml}</select></label>
+      </div>
+      <div class="ins-row">
+        <label class="ins-field">Phương cột
+          <select id="insOri" ${dis}>
+            <option value="0" ${sel.orientation_deg === 0 ? "selected" : ""}>0° (Cạnh dài X)</option>
+            <option value="90" ${sel.orientation_deg === 90 ? "selected" : ""}>90° (Cạnh dài Y)</option>
+          </select>
+        </label>
+        <label class="ins-field">Điểm bám / Ép biên<select id="insAnc" ${dis}>${ancHtml}</select></label>
+      </div>
+
+      <div class="ins-title" style="margin-top:4px;font-size:11.2px;">↔️ Lệnh Move di dời cột (mm)</div>
+      <div class="ins-row">
+        <label class="ins-field">Move ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
+        <label class="ins-field">Move ΔY (mm)<input id="insMoveY" type="number" step="50" value="0" ${dis}/></label>
+      </div>
+      <button class="btn" id="btnApplyMove" ${dis}>⚡ Áp dụng Move (ΔX, ΔY)</button>
+
+      <div style="font-size:10.5px;color:var(--muted);padding:4px 6px;border:1px solid var(--border);border-radius:5px;">
+        Tâm thực: <b>X=${g.xc.toFixed(2)}m, Y=${g.yc.toFixed(2)}m</b><br>
+        Sơ bộ TCVN: <b>${sel.rec_b_mm}×${sel.rec_h_mm} mm</b>
+      </div>
+
+      <div class="ins-row" style="margin-top:2px;">
+        <button class="btn" id="btnInsRot" ${dis}>↻ Xoay 90°</button>
+        <button class="btn danger" id="btnInsDel" ${dis}>🗑️ Xóa cột</button>
+      </div>
+    `;
+
+    if (state.locked) return;
+    document.getElementById("insB").onchange = e => {
+      pushUndo(); sel.b_mm = Number(e.target.value); state.dirty = true; renderAll();
+    };
+    document.getElementById("insH").onchange = e => {
+      pushUndo(); sel.h_mm = Number(e.target.value); state.dirty = true; renderAll();
+    };
+    document.getElementById("insOri").onchange = e => {
+      pushUndo(); sel.orientation_deg = Number(e.target.value); state.dirty = true; renderAll();
+    };
+    document.getElementById("insAnc").onchange = e => {
+      pushUndo(); sel.edge_align = e.target.value; state.dirty = true; renderAll();
+    };
+    document.getElementById("btnInsRot").onclick = () => {
+      pushUndo(); sel.orientation_deg = (sel.orientation_deg === 90) ? 0 : 90; state.dirty = true; renderAll();
+    };
+    document.getElementById("btnApplyMove").onclick = () => {
+      const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+      const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
+      if (Math.abs(dxM) < 1e-4 && Math.abs(dyM) < 1e-4) return;
+      pushUndo();
+      if (sel.kind === "grid") {
+        sel.move_dx_m = Number(((sel.move_dx_m || 0) + dxM).toFixed(4));
+        sel.move_dy_m = Number(((sel.move_dy_m || 0) + dyM).toFixed(4));
+      } else {
+        sel.x_grid_m = Number((sel.x_grid_m + dxM).toFixed(4));
+        sel.y_grid_m = Number((sel.y_grid_m + dyM).toFixed(4));
+      }
+      state.dirty = true;
+      renderAll();
+    };
+    document.getElementById("btnInsDel").onclick = () => {
+      pushUndo();
+      if (sel.kind === "grid") sel.active = false;
+      else state.columns = state.columns.filter(c => c.id !== sel.id);
+      state.selectedId = null;
+      state.dirty = true;
+      renderAll();
+    };
+  }
+
+  function renderAll() {
+    updateToolbar();
+    const stats = window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
+    renderInspector();
+    statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> cột • Cột cấy: <b style="color:#fb923c">${stats.plantedCount}</b> • Cảnh báo &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
+  }
+
+  function clientToWorld(evt) {
+    const rect = svg.getBoundingClientRect();
+    const cx = evt.clientX - rect.left;
+    const cy = evt.clientY - rect.top;
+    return { wx: (cx - state.tx) / state.scale, wy: (cy - state.ty) / state.scale };
+  }
+
+  svg.addEventListener("contextmenu", e => e.preventDefault());
+  svg.addEventListener("wheel", e => {
+    e.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    const f = e.deltaY < 0 ? 1.14 : 0.88;
+    const ns = Math.max(0.32, Math.min(8.0, state.scale * f));
+    state.tx = cx - (cx - state.tx) * (ns / state.scale);
+    state.ty = cy - (cy - state.ty) * (ns / state.scale);
+    state.scale = ns;
+    window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
+  }, { passive: false });
+
+  svg.addEventListener("mousedown", e => {
+    if (e.button === 1 || e.button === 2) {
+      state.panning = true;
+      state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+      svg.style.cursor = "grabbing";
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const pt = clientToWorld(e);
+    const wPt = svgToWorld(pt.wx, pt.wy);
+
+    if (!state.locked && state.tool === "add") {
+      const sn = snapCoord(wPt.xM, wPt.yM);
+      const bAdd = Number(document.getElementById("selAddB").value || 200);
+      const hAdd = Number(document.getElementById("selAddH").value || 300);
+      const nextNo = state.columns.filter(c => c.kind === "custom").length + 1;
+      const newId = `CT-${nextNo}`;
+      pushUndo();
+      state.columns.push({
+        id: newId,
+        kind: "custom",
+        axis_id: "",
+        active: true,
+        role: "Cột bổ sung",
+        edge_align: "Đồng tâm",
+        edge_x: 0,
+        edge_y: 0,
+        orientation_deg: 0,
+        x_grid_m: sn.xM,
+        y_grid_m: sn.yM,
+        move_dx_m: 0,
+        move_dy_m: 0,
+        b_mm: bAdd,
+        h_mm: hAdd,
+        rec_b_mm: state.defaultRecB,
+        rec_h_mm: state.defaultRecH
+      });
+      state.selectedId = newId;
+      state.dirty = true;
+      renderAll();
+      return;
+    }
+
+    const colG = e.target.closest(".col-node");
+    if (colG) {
+      const cid = colG.getAttribute("data-id");
+      state.selectedId = cid;
+      if (!state.locked) {
+        const it = state.columns.find(c => c.id === cid);
+        if (it) {
+          pushUndo();
+          state.draggingId = cid;
+          state.dragStartWorld = wPt;
+          state.dragOrig = { xg: it.x_grid_m, yg: it.y_grid_m, mdx: it.move_dx_m || 0, mdy: it.move_dy_m || 0 };
+        }
+      }
+      renderAll();
+    } else {
+      state.selectedId = null;
+      state.panning = true;
+      state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+      renderAll();
+    }
+  });
+
+  window.addEventListener("mousemove", e => {
+    if (state.panning) {
+      state.tx = state.panStart.tx + (e.clientX - state.panStart.x);
+      state.ty = state.panStart.ty + (e.clientY - state.panStart.y);
+      window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
+      return;
+    }
+    if (!state.draggingId || state.locked) return;
+    const it = state.columns.find(c => c.id === state.draggingId);
+    if (!it) return;
+    const pt = clientToWorld(e);
+    const wPt = svgToWorld(pt.wx, pt.wy);
+    const dx = wPt.xM - state.dragStartWorld.xM;
+    const dy = wPt.yM - state.dragStartWorld.yM;
+    const stp = state.showSnap ? (state.snapStepM || 0.10) : 0.01;
+    if (it.kind === "grid") {
+      it.move_dx_m = Number((Math.round((state.dragOrig.mdx + dx) / stp) * stp).toFixed(3));
+      it.move_dy_m = Number((Math.round((state.dragOrig.mdy + dy) / stp) * stp).toFixed(3));
+    } else {
+      const sn = snapCoord(state.dragOrig.xg + dx, state.dragOrig.yg + dy);
+      it.x_grid_m = sn.xM;
+      it.y_grid_m = sn.yM;
+    }
+    state.dirty = true;
+    renderAll();
+  });
+
+  window.addEventListener("mouseup", () => {
+    state.panning = false;
+    state.draggingId = null;
+    updateToolbar();
+  });
+
+  window.addEventListener("keydown", e => {
+    if (state.locked) return;
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (state.undoStack.length) {
+        state.redoStack.push(JSON.stringify(state.columns));
+        state.columns = JSON.parse(state.undoStack.pop());
+        state.dirty = true;
+        renderAll();
+      }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      if (state.redoStack.length) {
+        state.undoStack.push(JSON.stringify(state.columns));
+        state.columns = JSON.parse(state.redoStack.pop());
+        state.dirty = true;
+        renderAll();
+      }
+    } else if ((e.key === "Delete" || e.key === "Backspace") && state.selectedId) {
+      const sel = state.columns.find(c => c.id === state.selectedId && c.active);
+      if (sel) {
+        pushUndo();
+        if (sel.kind === "grid") sel.active = false;
+        else state.columns = state.columns.filter(c => c.id !== sel.id);
+        state.selectedId = null;
+        state.dirty = true;
+        renderAll();
+      }
+    }
+  });
+
+  document.getElementById("btnOrientH").onclick = () => { state.landscape = true; zoomFit(); };
+  document.getElementById("btnOrientV").onclick = () => { state.landscape = false; zoomFit(); };
+  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; updateToolbar(); };
+  document.getElementById("btnToolAdd").onclick = () => { if (!state.locked) { state.tool = (state.tool === "add") ? "select" : "add"; updateToolbar(); } };
+  document.getElementById("btnSnap").onclick = () => { state.showSnap = !state.showSnap; updateToolbar(); };
+  document.getElementById("selSnapStep").onchange = e => { state.snapStepM = parseFloat(e.target.value) || 0.10; };
+  document.getElementById("btnGhost").onclick = () => { state.showGhost = !state.showGhost; renderAll(); };
+  document.getElementById("btnDims").onclick = () => { state.showDims = !state.showDims; renderAll(); };
+  document.getElementById("btnZoomFit").onclick = zoomFit;
+  document.getElementById("btnTheme").onclick = () => {
+    state.dark = !state.dark;
+    document.body.classList.toggle("light-cad", !state.dark);
+    renderAll();
+  };
+  document.getElementById("btnUndo").onclick = () => {
+    if (!state.locked && state.undoStack.length) {
+      state.redoStack.push(JSON.stringify(state.columns));
+      state.columns = JSON.parse(state.undoStack.pop());
+      state.dirty = true;
+      renderAll();
+    }
+  };
+  document.getElementById("btnRedo").onclick = () => {
+    if (!state.locked && state.redoStack.length) {
+      state.undoStack.push(JSON.stringify(state.columns));
+      state.columns = JSON.parse(state.redoStack.pop());
+      state.dirty = true;
+      renderAll();
+    }
+  };
+
+  btnCommitLock.onclick = () => {
+    state.dirty = false;
+    state.locked = true;
+    state.tool = "select";
+    updateToolbar();
+    postToStreamlit("streamlit:setComponentValue", {
+      value: {
+        action: "commit_lock",
+        story_index: state.storyIndex,
+        event_ts: Date.now(),
+        columns: state.columns
+      },
+      dataType: "json"
+    });
+  };
+
+  btnUnlockEdit.onclick = () => {
+    state.locked = false;
+    updateToolbar();
+    postToStreamlit("streamlit:setComponentValue", {
+      value: {
+        action: "unlock_edit",
+        story_index: state.storyIndex,
+        event_ts: Date.now()
+      },
+      dataType: "json"
+    });
+  };
+
+  window.addEventListener("message", event => {
+    const msg = event.data;
+    if (!msg || msg.type !== "streamlit:render") return;
+    const args = msg.args || {};
+    const newSig = String(args.sig || "");
+    if (newSig !== state.sig) {
+      const pl = args.payload || {};
+      state.sig = newSig;
+      state.dark = (args.dark_bg !== undefined) ? Boolean(args.dark_bg) : true;
+      document.body.classList.toggle("light-cad", !state.dark);
+      state.storyIndex = Number(pl.story_index || 0);
+      state.storyLabel = String(pl.story_label || "Tầng 1");
+      state.locked = Boolean(pl.locked);
+      state.hasBasement = Boolean(pl.has_basement);
+      state.widthM = Number(pl.width_m || 4.5);
+      state.lengthM = Number(pl.length_m || 16.5);
+      state.gridX = pl.grid_x_m || [0, state.widthM];
+      state.gridY = pl.grid_y_m || [0, state.lengthM];
+      state.gridXLabels = pl.grid_x_labels || state.gridX.map((_, i) => String(i + 1));
+      state.gridYLabels = pl.grid_y_labels || state.gridY.map((_, i) => String.fromCharCode(65 + i));
+      state.defaultRecB = Number(pl.default_rec_b_mm || 200);
+      state.defaultRecH = Number(pl.default_rec_h_mm || 300);
+      state.columns = JSON.parse(JSON.stringify(pl.columns || []));
+      state.ghostColumns = pl.ghost_columns || [];
+      // Mặc định xoay cạnh dài nằm ngang màn hình
+      state.landscape = (state.lengthM >= state.widthM);
+      state.dirty = false;
+      state.undoStack = [];
+      state.redoStack = [];
+      if (state.locked) state.tool = "select";
+      zoomFit();
+    }
+    postToStreamlit("streamlit:setFrameHeight", { height: 678 });
+  });
+
+  postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+  postToStreamlit("streamlit:setFrameHeight", { height: 678 });
+})();
+</script>
+</body>
+</html>

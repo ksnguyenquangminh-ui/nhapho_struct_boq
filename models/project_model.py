@@ -123,6 +123,7 @@ class ProjectInfo:
 
     column_draw_confirmed: bool = False       # Đã bấm 'Xác nhận vẽ cột' ở Tab Cột
     column_draw_confirmed_by_story: Dict[str, bool] = field(default_factory=dict)  # Trạng thái đã bấm 'Xác nhận vẽ cột' riêng từng tầng
+    column_cad_locked_by_story: Dict[str, bool] = field(default_factory=dict)      # Trạng thái đã bấm 'Chốt bản vẽ' cột từng tầng
 
     beam_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ dầm' theo tầng
 
@@ -503,6 +504,17 @@ class ProjectInfo:
         self.column_draw_confirmed_by_story[str(int(story_index))] = bool(value)
         if value:
             self.column_draw_confirmed = True
+
+    def is_column_cad_locked(self, story_index: int) -> bool:
+        lk = getattr(self, "column_cad_locked_by_story", None)
+        if isinstance(lk, dict) and str(int(story_index)) in lk:
+            return bool(lk[str(int(story_index))])
+        return False
+
+    def set_column_cad_locked(self, story_index: int, value: bool = True) -> None:
+        if not isinstance(getattr(self, "column_cad_locked_by_story", None), dict):
+            self.column_cad_locked_by_story = {}
+        self.column_cad_locked_by_story[str(int(story_index))] = bool(value)
 
     def find_floating_columns(self) -> List[Dict[str, Any]]:
         """Phát hiện cột lơ lửng: cột bật ở tầng trên nhưng bị bỏ ở tầng ngay bên dưới."""

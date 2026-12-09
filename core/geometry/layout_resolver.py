@@ -354,8 +354,10 @@ def resolve_column_placement(
     ex = int(rec.get("edge_x", 0)) if use_eccentric else 0
     ey = int(rec.get("edge_y", 0)) if use_eccentric else 0
 
-    dx = ex * (0.5 * dim_x)
-    dy = ey * (0.5 * dim_y)
+    move_dx = float(rec.get("move_dx_m", 0.0) or 0.0)
+    move_dy = float(rec.get("move_dy_m", 0.0) or 0.0)
+    dx = ex * (0.5 * dim_x) + move_dx
+    dy = ey * (0.5 * dim_y) + move_dy
     xc = round(xg + dx, 4)
     yc = round(yg + dy, 4)
     return {

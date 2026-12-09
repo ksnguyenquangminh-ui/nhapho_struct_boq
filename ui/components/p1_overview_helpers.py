@@ -178,6 +178,44 @@ def build_overview_column_rows(
                 "Đánh giá": st_txt,
             }
         )
+    # Đồng bộ thêm các cột vẽ thêm / cột cấy từ bản vẽ CAD đã chốt của từng tầng
+    from core.geometry.column_cad_sync import (
+        _get_story_active_bboxes,
+        _resolve_custom_col_bbox,
+        classify_column_continuity,
+        evaluate_column_size_warning,
+        get_story_custom_columns,
+    )
+    has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    rec_b = int(getattr(info.preliminary, "col_b_mm", 200) or 200)
+    rec_h = int(getattr(info.preliminary, "col_h_mm", 300) or 300)
+    s_indices = ([-1] if has_bm else []) + list(range(len(info.stories)))
+    for si in s_indices:
+        if not is_column_story_drawn(info, si):
+            continue
+        customs = get_story_custom_columns(info, si)
+        if not customs:
+            continue
+        st_lbl = "Tầng hầm" if si == -1 else info.stories[si].name
+        lower_bbs = _get_story_active_bboxes(info, si - 1) if (si > 0 or (si == 0 and has_bm)) else []
+        for cc in customs:
+            if not bool(cc.get("active", True)):
+                continue
+            bb = _resolve_custom_col_bbox(cc)
+            ci = classify_column_continuity(bb, si, has_bm, lower_bbs, kind="custom")
+            cb_i, ch_i = int(cc.get("b_mm", rec_b) or rec_b), int(cc.get("h_mm", rec_h) or rec_h)
+            sw = evaluate_column_size_warning(cb_i, ch_i, rec_b, rec_h)
+            st_txt_c = f"{sw['badge']} • {ci['continuity_label']}"
+            rows.append(
+                {
+                    "Tầng / Đợt": st_lbl,
+                    "Ký hiệu": str(cc.get("col_id") or "CT-1"),
+                    "Vị trí": f"{ci['continuity_label']} ({bb['x_center_m']:.2f}, {bb['y_center_m']:.2f}m)",
+                    "Đề xuất TCVN (mm)": f"{rec_b}×{rec_h}",
+                    "Kích thước đã chọn (mm)": f"{cb_i}×{ch_i}",
+                    "Đánh giá": st_txt_c,
+                }
+            )
     return rows
 
 
