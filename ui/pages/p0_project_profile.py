@@ -375,26 +375,26 @@ def render() -> None:
                     st.rerun()
             with th_b2:
                 if st.button(
-                    "⚡💧 MEP Nhà Phố (Điện & Nước)",
+                    "🏢 Kết cấu Nhà Phố Khung thép",
                     type="primary",
                     width="stretch",
-                    key=f"home_enter_mep_btn_{ver}",
-                    help="Mở phân hệ Thiết kế MEP Nhà Phố đồng bộ trực tiếp mô hình tầng, tường và công năng phòng từ Sơ bộ toàn nhà.",
+                    key=f"home_enter_townhouse_steel_btn_{ver}",
+                    help="Mở quy trình Thiết kế Kết cấu Nhà Phố Khung thép nhiều tầng kết hợp Sàn Deck liên hợp (TCVN 5575:2024).",
                 ):
                     st.session_state["project_domain"] = PROJECT_DOMAIN_TOWNHOUSE
-                    st.session_state["mep_domain"] = MEP_DOMAIN_TOWNHOUSE
-                    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
+                    st.session_state[f"steel_submode_{ver}"] = "townhouse_steel"
+                    st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
                     request_scroll_to_top()
                     st.rerun()
             if st.button(
-                "🏢 Kết cấu Nhà Phố Khung thép + Sàn Deck",
+                "⚡💧 MEP Nhà Phố (Điện & Nước)",
                 width="stretch",
-                key=f"home_enter_townhouse_steel_btn_{ver}",
-                help="Mở quy trình Thiết kế Kết cấu Nhà Phố Khung thép nhiều tầng kết hợp Sàn Deck liên hợp (TCVN 5575:2024).",
+                key=f"home_enter_mep_btn_{ver}",
+                help="Mở phân hệ Thiết kế MEP Nhà Phố đồng bộ trực tiếp mô hình tầng, tường và công năng phòng từ Sơ bộ toàn nhà.",
             ):
                 st.session_state["project_domain"] = PROJECT_DOMAIN_TOWNHOUSE
-                st.session_state[f"steel_submode_{ver}"] = "townhouse_steel"
-                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_STEEL
+                st.session_state["mep_domain"] = MEP_DOMAIN_TOWNHOUSE
+                st.session_state["workspace_branch"] = WORKSPACE_BRANCH_MEP
                 request_scroll_to_top()
                 st.rerun()
 
