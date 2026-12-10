@@ -1,0 +1,1631 @@
+
+=== core/geometry/slab_cad_sync.py (tong 580d | L1..L580) ===
+   1: """Lõi dữ liệu & đồng bộ 2 chiều cho Khung CAD Sàn Tương tác (Đợt 92A).
+   2: 
+   3: Thuần Python (0 import streamlit, 0 import ui).
+   4: - Quản lý thống nhất cả Sàn Tầng 1 (`story_index == -1`, lưu tại `ground_floor_slab`) lẫn
+   5:   Sàn Tầng 2 → Tầng Mái (`story_index == 0..N-1`, lưu trên `story.bay_modes`, `bay_functions`,
+   6:   `bay_thickness_mm`, 4 phía ban công `BC-FRONT/REAR/LEFT/RIGHT` và lỗ mở `slab_openings`).
+   7: - Tự động phân loại làm việc bản sàn (2 phương / 1 phương / Console), đánh giá cảnh báo
+   8:   bề dày `< Sơ bộ` theo TCVN 5574:2018 & cảnh báo thép gia cường mép lỗ mở 2Ø12–2Ø14.
+   9: - Đồng bộ 2 chiều Công năng phòng sang Hoạt tải Bước 2 và Phân hệ Thiết kế MEP.
+  10: """
+  11: 
+  12: from __future__ import annotations
+  13: 
+  14: import math
+  15: from typing import Any, Dict, List, Optional, Tuple
+  16: 
+  17: from core.geometry.column_cad_sync import _get_story_active_bboxes
+  18: from core.geometry.layout_resolver import resolve_beam_placement
+  19: from core.room_function_catalog import (
+  20:     ROOM_FUNCTION_CATALOG,
+  21:     ROOM_FUNCTION_LABELS,
+  22:     ensure_story_bay_functions,
+  23:     get_room_function_label,
+  24:     infer_default_bay_function,
+  25:     resolve_room_function_key,
+  26:     sync_bay_function_to_load_config,
+  27: )
+  28: from models.project_submodels import make_slab_panel_id
+  29: 
+  30: _GROUND_SYSTEM_DEFAULT = "Sàn BTCT chịu lực (truyền tải lên đà kiềng/móng)"
+  31: _GROUND_MODES = ("Sàn chính", "Trống", "Cầu thang")
+  32: _UPPER_MODES = ("Sàn chính", "Sân thượng", "Cầu thang", "Trống")
+  33: 
+  34: 
+  35: def _round_up_10(val_mm: float) -> int:
+  36:     return int(math.ceil(max(80.0, float(val_mm)) / 10.0) * 10)
+  37: 
+  38: 
+  39: def _get_or_init_ground_slab_pure(info: Any) -> Dict[str, Any]:
+  40:     """Đọc/khởi tạo thuần Python cho `ground_floor_slab` (không phụ thuộc ui/)."""
+  41:     soil = getattr(info, "soil", None)
+  42:     grid = info.grid
+  43:     if soil is not None and not isinstance(getattr(soil, "foundation_layout", None), dict):
+  44:         soil.foundation_layout = {}
+  45:     lay = soil.foundation_layout if soil is not None else {}
+  46:     cfg = lay.get("ground_floor_slab")
+  47:     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+  48:     if not isinstance(cfg, dict):
+  49:         cfg = {
+  50:             "system": _GROUND_SYSTEM_DEFAULT,
+  51:             "default_h_mm": 120 if has_bm else 100,
+  52:             "bay_modes": {},
+  53:             "bay_thickness_mm": {},
+  54:             "bay_functions": {},
+  55:         }
+  56:     def_h = int(cfg.get("default_h_mm", 120 if has_bm else 100) or 100)
+  57:     old_m = cfg.get("bay_modes") or {}
+  58:     old_h = cfg.get("bay_thickness_mm") or {}
+  59:     old_f = cfg.get("bay_functions") or {}
+  60:     nx, ny = len(grid.x_spans_m), len(grid.y_spans_m)
+  61:     sw = getattr(info, "stairwell", None)
+  62:     st_bay = (int(sw.bay_ix), int(sw.bay_iy)) if (sw is not None and bool(getattr(sw, "enabled", False))) else None
+  63: 
+  64:     new_m, new_h, new_f = {}, {}, {}
+  65:     for ix in range(nx):
+  66:         for iy in range(ny):
+  67:             kb = f"{ix}-{iy}"
+  68:             md = str(old_m.get(kb, "Sàn chính") or "Sàn chính")
+  69:             if md not in _GROUND_MODES:
+  70:                 md = "Sàn chính"
+  71:             new_m[kb] = md
+  72:             new_h[kb] = int(old_h.get(kb, def_h) or def_h)
+  73:             fk = str(old_f.get(kb, "") or "")
+  74:             if fk not in ROOM_FUNCTION_CATALOG:
+  75:                 fk = infer_default_bay_function(-1, len(info.stories), ix, iy, nx, ny, bay_mode=md, stair_bay=st_bay)
+  76:             new_f[kb] = fk
+  77:     cfg["bay_modes"] = new_m
+  78:     cfg["bay_thickness_mm"] = new_h
+  79:     cfg["bay_functions"] = new_f
+  80:     cfg["default_h_mm"] = def_h
+  81:     if soil is not None:
+  82:         lay["ground_floor_slab"] = cfg
+  83:     return cfg
+  84: 
+  85: 
+  86: def classify_slab_working_mode(
+  87:     lx_m: float,
+  88:     ly_m: float,
+  89:     is_cantilever: bool = False,
+  90: ) -> Dict[str, Any]:
+  91:     """Phân loại làm việc bản sàn theo tỷ lệ cạnh L2/L1 (TCVN 5574:2018)."""
+  92:     if is_cantilever:
+  93:         return {
+  94:             "work_code": "cantilever",
+  95:             "work_label": "Bản Console",
+  96:             "ratio": round(max(lx_m, ly_m) / max(0.2, min(lx_m, ly_m)), 2),
+  97:         }
+  98:     l_min = max(0.3, min(float(lx_m), float(ly_m)))
+  99:     l_max = max(0.3, max(float(lx_m), float(ly_m)))
+ 100:     ratio = round(l_max / l_min, 2)
+ 101:     if ratio <= 2.0 + 1e-6:
+ 102:         return {"work_code": "2_way", "work_label": f"Bản 2 phương (L2/L1={ratio:.2f})", "ratio": ratio}
+ 103:     if float(lx_m) <= float(ly_m):
+ 104:         return {"work_code": "1_way_x", "work_label": f"Bản 1 phương X (L2/L1={ratio:.2f})", "ratio": ratio}
+ 105:     return {"work_code": "1_way_y", "work_label": f"Bản 1 phương Y (L2/L1={ratio:.2f})", "ratio": ratio}
+ 106: 
+ 107: 
+ 108: def recommend_slab_thickness_mm(
+ 109:     lx_m: float,
+ 110:     ly_m: float,
+ 111:     is_cantilever: bool = False,
+ 112:     is_ground: bool = False,
+ 113:     has_basement: bool = False,
+ 114: ) -> int:
+ 115:     """Đề xuất bề dày sơ bộ bản sàn BTCT (mm) theo TCVN 5574:2018."""
+ 116:     if is_cantilever:
+ 117:         span_c = max(0.5, min(float(lx_m), float(ly_m)))
+ 118:         return max(100, min(220, _round_up_10((span_c * 1000.0) / 10.0)))
+ 119:     wm = classify_slab_working_mode(lx_m, ly_m, is_cantilever=False)
+ 120:     l_short_mm = max(1000.0, min(float(lx_m), float(ly_m)) * 1000.0)
+ 121:     div = 38.0 if wm["work_code"] == "2_way" else 32.0
+ 122:     h_calc = _round_up_10(l_short_mm / div)
+ 123:     min_h = (120 if has_basement else 100) if is_ground else 100
+ 124:     return max(min_h, min(250, h_calc))
+ 125: 
+ 126: 
+ 127: def evaluate_slab_thickness_warning(
+ 128:     h_mm: int,
+ 129:     rec_h_mm: int,
+ 130:     l_short_m: float,
+ 131:     is_cantilever: bool = False,
+ 132:     is_ground_non_struct: bool = False,
+ 133: ) -> Dict[str, Any]:
+ 134:     """Đánh giá cảnh báo khi bề dày sàn chọn nhỏ hơn sơ bộ TCVN 5574:2018."""
+ 135:     hi = max(60, int(h_mm))
+ 136:     rh = max(80, int(rec_h_mm))
+ 137:     min_abs = 80 if is_ground_non_struct else 100
+ 138:     ratio_h = (float(l_short_m) * 1000.0) / (12.0 if is_cantilever else 40.0)
+ 139:     too_thin = hi < min_abs
+ 140:     below_rec = hi < rh
+ 141:     below_ratio = (not is_ground_non_struct) and (float(l_short_m) > 0.5) and (hi < ratio_h - 1.0)
+ 142:     is_warn = bool(too_thin or below_rec or below_ratio)
+ 143: 
+ 144:     if not is_warn:
+ 145:         return {
+ 146:             "is_smaller": False,
+ 147:             "badge": "✅ Đạt SB",
+ 148:             "message": f"Đạt sơ bộ (h={hi} ≥ {rh} mm)",
+ 149:             "diff_mm": hi - rh,
+ 150:         }
+ 151:     if too_thin:
+ 152:         msg = f"⚠️ h={hi}mm < {min_abs}mm (mỏng hơn chuẩn tối thiểu TCVN 5574 & sơ bộ {rh}mm)"
+ 153:     elif below_rec:
+ 154:         msg = f"⚠️ h={hi}mm nhỏ hơn sơ bộ TCVN {rh}mm (thiếu {rh - hi}mm — nguy cơ võng/nứt sàn)"
+ 155:     else:
+ 156:         msg = f"⚠️ h={hi}mm nhỏ hơn tỷ lệ nhịp L/{12 if is_cantilever else 40} (L={l_short_m:.2f}m)"
+ 157:     return {
+ 158:         "is_smaller": True,
+ 159:         "badge": "⚠️ < Sơ bộ",
+ 160:         "message": msg,
+ 161:         "diff_mm": hi - rh,
+ 162:     }
+ 163: 
+ 164: 
+ 165: def _find_bay_key_for_point(xs: List[float], ys: List[float], x_m: float, y_m: float) -> str:
+ 166:     ix = max(0, min(len(xs) - 2, next((i for i in range(len(xs) - 1) if xs[i] <= x_m <= xs[i + 1]), 0)))
+ 167:     iy = max(0, min(len(ys) - 2, next((i for i in range(len(ys) - 1) if ys[i] <= y_m <= ys[i + 1]), 0)))
+ 168:     return f"{ix}-{iy}"
+ 169: 
+ 170: 
+ 171: def _normalize_opening_dict(raw: Dict[str, Any], xs: List[float], ys: List[float], idx: int) -> Optional[Dict[str, Any]]:
+ 172:     """Chuẩn hóa 1 lỗ mở sàn (hỗ trợ cả 2 định dạng cũ & mới để tương thích 100% BOQ/DXF/Word)."""
+ 173:     if not isinstance(raw, dict):
+ 174:         return None
+ 175:     name = str(raw.get("name") or raw.get("label") or f"GT-{idx + 1}").strip() or f"GT-{idx + 1}"
+ 176:     oid = str(raw.get("id") or f"OP-{idx + 1}")
+ 177:     if all(k in raw for k in ("x0_m", "y0_m", "x1_m", "y1_m")):
+ 178:         x0 = round(min(float(raw["x0_m"]), float(raw["x1_m"])), 3)
+ 179:         x1 = round(max(float(raw["x0_m"]), float(raw["x1_m"])), 3)
+ 180:         y0 = round(min(float(raw["y0_m"]), float(raw["y1_m"])), 3)
+ 181:         y1 = round(max(float(raw["y0_m"]), float(raw["y1_m"])), 3)
+ 182:         w_m = round(max(0.2, x1 - x0), 2)
+ 183:         l_m = round(max(0.2, y1 - y0), 2)
+ 184:         bk = str(raw.get("bay_key") or _find_bay_key_for_point(xs, ys, 0.5 * (x0 + x1), 0.5 * (y0 + y1)))
+ 185:     else:
+ 186:         bk = str(raw.get("bay_key") or "0-0")
+ 187:         try:
+ 188:             ix, iy = (int(v) for v in bk.split("-"))
+ 189:         except ValueError:
+ 190:             ix, iy = 0, 0
+ 191:         ix = max(0, min(len(xs) - 2, ix))
+ 192:         iy = max(0, min(len(ys) - 2, iy))
+ 193:         bx0, bx1 = xs[ix], xs[ix + 1]
+ 194:         by0, by1 = ys[iy], ys[iy + 1]
+ 195:         w_m = round(max(0.2, min(bx1 - bx0 - 0.1, float(raw.get("width_m", raw.get("width_x_m", 1.0)) or 1.0))), 2)
+ 196:         l_m = round(max(0.2, min(by1 - by0 - 0.1, float(raw.get("length_m", raw.get("length_y_m", 1.2)) or 1.2))), 2)
+ 197:         cx, cy = 0.5 * (bx0 + bx1), 0.5 * (by0 + by1)
+ 198:         x0, x1 = round(cx - 0.5 * w_m, 3), round(cx + 0.5 * w_m, 3)
+ 199:         y0, y1 = round(cy - 0.5 * l_m, 3), round(cy + 0.5 * l_m, 3)
+ 200:         bk = f"{ix}-{iy}"
+ 201: 
+ 202:     need_trimmer = bool(max(w_m, l_m) >= 1.0 - 1e-6)
+ 203:     return {
+ 204:         "id": oid,
+ 205:         "name": name,
+ 206:         "label": name,
+ 207:         "bay_key": bk,
+ 208:         "x0_m": x0, "y0_m": y0, "x1_m": x1, "y1_m": y1,
+ 209:         "width_m": w_m, "length_m": l_m,
+ 210:         "need_trimmer_rebar": need_trimmer,
+ 211:         "note": "Gia cường mép 2Ø12–2Ø14 (TCVN 5574)" if need_trimmer else "Lỗ nhỏ < 1.0m (thép cấu tạo)",
+ 212:     }
+ 213: 
+ 214: 
+ 215: def _match_slab_el_pure(bay_key: str, panel_tag: str, story_slab_els: List[Any], is_cant: bool = False) -> Optional[Any]:
+ 216:     side_map = {"BC-FRONT": "trước", "BC-REAR": "sau", "BC-LEFT": "trái", "BC-RIGHT": "phải"}
+ 217:     for el in story_slab_els or []:
+ 218:         eid = str(getattr(el, "element_id", "") or "")
+ 219:         loc = str(getattr(el, "location_desc", "") or "").lower()
+ 220:         uid = str(getattr(el, "uid", "") or "")
+ 221:         if is_cant:
+ 222:             side_vn = side_map.get(bay_key, "")
+ 223:             if side_vn and ("ban công" in loc or "bc" in eid.lower()) and side_vn in loc:
+ 224:                 return el
+ 225:         else:
+ 226:             if bay_key in uid or (panel_tag and (eid == panel_tag or eid.startswith(f"{panel_tag}-") or panel_tag.lower() in loc)):
+ 227:                 return el
+ 228:     return None
+ 229: 
+ 230: 
+ 231: def build_story_slab_cad_payload(
+ 232:     info: Any,
+ 233:     story_index: int,
+ 234:     slab_lvl_lbl: str,
+ 235:     story_slab_els: List[Any],
+ 236:     draft: Dict[str, Tuple[int, int]],
+ 237:     locked: bool = False,
+ 238: ) -> Dict[str, Any]:
+ 239:     """Đóng gói toàn bộ Ô sàn, Ban công 4 phía, Lỗ mở giếng trời & nền Cột/Dầm cho Khung CAD Sàn."""
+ 240:     ensure_story_bay_functions(info)
+ 241:     xs = [round(float(v), 4) for v in info.grid.x_coords_m]
+ 242:     ys = [round(float(v), 4) for v in info.grid.y_coords_m]
+ 243:     x_lbls = list(info.grid.x_labels)
+ 244:     y_lbls = list(info.grid.y_labels)
+ 245:     width_m = round(float(info.grid.total_width_m), 3)
+ 246:     length_m = round(float(info.grid.total_length_m), 3)
+ 247:     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+ 248:     is_ground = (int(story_index) == -1)
+ 249: 
+ 250:     panels: List[Dict[str, Any]] = []
+ 251:     openings: List[Dict[str, Any]] = []
+ 252:     support_beams: List[Dict[str, Any]] = []
+ 253: 
+ 254:     if is_ground:
+ 255:         gcfg = _get_or_init_ground_slab_pure(info)
+ 256:         is_non_struct = str(gcfg.get("system", "")).startswith("Nền lát")
+ 257:         m_c = 0
+ 258:         for ix, lx in enumerate(info.grid.x_spans_m):
+ 259:             for iy, ly in enumerate(info.grid.y_spans_m):
+ 260:                 kb = f"{ix}-{iy}"
+ 261:                 md = str(gcfg["bay_modes"].get(kb, "Sàn chính") or "Sàn chính")
+ 262:                 active = (md != "Trống")
+ 263:                 if active:
+ 264:                     m_c += 1
+ 265:                     ptag = make_slab_panel_id(md, m_c)
+ 266:                 else:
+ 267:                     ptag = "Trống"
+ 268:                 fn_k = str(gcfg["bay_functions"].get(kb, "phong_khach") or "phong_khach")
+ 269:                 cur_h = int(gcfg["bay_thickness_mm"].get(kb, 100) or 100)
+ 270:                 rec_h = recommend_slab_thickness_mm(lx, ly, is_cantilever=False, is_ground=True, has_basement=has_bm)
+ 271:                 wm = classify_slab_working_mode(lx, ly, is_cantilever=False)
+ 272:                 sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False, is_ground_non_struct=is_non_struct)
+ 273:                 panels.append(
+ 274:                     {
+ 275:                         "id": kb,
+ 276:                         "kind": "bay",
+ 277:                         "bay_key": kb,
+ 278:                         "panel_tag": ptag,
+ 279:                         "mode": md,
+ 280:                         "active": active,
+ 281:                         "func_key": fn_k,
+ 282:                         "func_label": get_room_function_label(fn_k, default="phong_khach"),
+ 283:                         "x0_m": xs[ix], "y0_m": ys[iy], "x1_m": xs[ix + 1], "y1_m": ys[iy + 1],
+ 284:                         "lx_m": round(float(lx), 2), "ly_m": round(float(ly), 2),
+ 285:                         "area_m2": round(float(lx) * float(ly), 2),
+ 286:                         "cantilever_m": 0.0,
+ 287:                         "h_mm": cur_h, "rec_h_mm": rec_h,
+ 288:                         "work_code": wm["work_code"], "work_label": wm["work_label"],
+ 289:                         "is_smaller_than_prelim": sw["is_smaller"] if active else False,
+ 290:                         "size_warning": sw["message"] if (active and sw["is_smaller"]) else "",
+ 291:                     }
+ 292:                 )
+ 293:         active_cols = _get_story_active_bboxes(info, 0)
+ 294:     else:
+ 295:         stories = getattr(info, "stories", None) or []
+ 296:         s_idx = max(0, min(int(story_index), len(stories) - 1))
+ 297:         story = stories[s_idx]
+ 298:         main_c, roof_c = 0, 0
+ 299:         for ix, lx in enumerate(info.grid.x_spans_m):
+ 300:             for iy, ly in enumerate(info.grid.y_spans_m):
+ 301:                 kb = f"{ix}-{iy}"
+ 302:                 md = info.get_bay_mode(story, ix, iy)
+ 303:                 active = (md != "Trống")
+ 304:                 if md == "Sân thượng":
+ 305:                     roof_c += 1
+ 306:                     ptag = make_slab_panel_id(md, roof_c)
+ 307:                 elif md not in ("Trống", "Cầu thang"):
+ 308:                     main_c += 1
+ 309:                     ptag = make_slab_panel_id(md, main_c)
+ 310:                 else:
+ 311:                     ptag = md
+ 312:                 fn_k = str((story.bay_functions or {}).get(kb, "phong_ngu") or "phong_ngu")
+ 313:                 el_s = _match_slab_el_pure(kb, ptag, story_slab_els, is_cant=False)
+ 314:                 rec_h = int(el_s.rec_h_mm) if el_s is not None else recommend_slab_thickness_mm(lx, ly, is_cantilever=False)
+ 315:                 if el_s is not None and el_s.uid in draft:
+ 316:                     cur_h = int(draft[el_s.uid][1])
+ 317:                 else:
+ 318:                     cur_h = int(info.get_bay_thickness_mm(story, ix, iy))
+ 319:                 wm = classify_slab_working_mode(lx, ly, is_cantilever=False)
+ 320:                 sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False)
+ 321:                 panels.append(
+ 322:                     {
+ 323:                         "id": kb,
+ 324:                         "kind": "bay",
+ 325:                         "bay_key": kb,
+ 326:                         "panel_tag": ptag,
+ 327:                         "mode": md,
+ 328:                         "active": active,
+ 329:                         "func_key": fn_k,
+ 330:                         "func_label": get_room_function_label(fn_k, default="phong_ngu"),
+ 331:                         "x0_m": xs[ix], "y0_m": ys[iy], "x1_m": xs[ix + 1], "y1_m": ys[iy + 1],
+ 332:                         "lx_m": round(float(lx), 2), "ly_m": round(float(ly), 2),
+ 333:                         "area_m2": round(float(lx) * float(ly), 2),
+ 334:                         "cantilever_m": 0.0,
+ 335:                         "h_mm": cur_h, "rec_h_mm": rec_h,
+ 336:                         "work_code": wm["work_code"], "work_label": wm["work_label"],
+ 337:                         "is_smaller_than_prelim": sw["is_smaller"] if active else False,
+ 338:                         "size_warning": sw["message"] if (active and sw["is_smaller"]) else "",
+ 339:                     }
+ 340:                 )
+ 341: 
+ 342:         # 4 phía Ban công (BC-FRONT / BC-REAR / BC-LEFT / BC-RIGHT)
+ 343:         bc_defs = (
+ 344:             ("BC-FRONT", "Ban công trước", float(story.front_cantilever_m), int(story.front_cantilever_h_mm), 0.0, -float(story.front_cantilever_m), width_m, 0.0),
+ 345:             ("BC-REAR", "Ban công sau", float(story.rear_cantilever_m), int(story.rear_cantilever_h_mm), 0.0, length_m, width_m, length_m + float(story.rear_cantilever_m)),
+ 346:             ("BC-LEFT", "Ban công trái", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), int(getattr(story, "left_cantilever_h_mm", 120) or 120), -float(getattr(story, "left_cantilever_m", 0.0) or 0.0), 0.0, 0.0, length_m),
+ 347:             ("BC-RIGHT", "Ban công phải", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), int(getattr(story, "right_cantilever_h_mm", 120) or 120), width_m, 0.0, width_m + float(getattr(story, "right_cantilever_m", 0.0) or 0.0), length_m),
+ 348:         )
+ 349:         for bc_id, bc_tag, bc_v, bc_h_raw, x0, y0, x1, y1 in bc_defs:
+ 350:             active_bc = bc_v > 0.01
+ 351:             eff_v = round(bc_v, 2) if active_bc else 0.0
+ 352:             lx_bc = round(abs(x1 - x0), 2) if active_bc else 0.0
+ 353:             ly_bc = round(abs(y1 - y0), 2) if active_bc else 0.0
+ 354:             el_c = _match_slab_el_pure(bc_id, bc_id, story_slab_els, is_cant=True) if active_bc else None
+ 355:             rec_h = int(el_c.rec_h_mm) if el_c is not None else recommend_slab_thickness_mm(max(0.9, eff_v), max(width_m, length_m), is_cantilever=True)
+ 356:             cur_h = int(draft[el_c.uid][1]) if (el_c is not None and el_c.uid in draft) else int(bc_h_raw)
+ 357:             fn_k = str((story.bay_functions or {}).get(bc_id, "ban_cong") or "ban_cong")
+ 358:             sw = evaluate_slab_thickness_warning(cur_h, rec_h, max(0.5, eff_v), is_cantilever=True)
+ 359:             panels.append(
+ 360:                 {
+ 361:                     "id": bc_id,
+ 362:                     "kind": "balcony",
+ 363:                     "bay_key": bc_id,
+ 364:                     "panel_tag": bc_tag,
+ 365:                     "mode": "Ban công",
+ 366:                     "active": active_bc,
+ 367:                     "func_key": fn_k,
+ 368:                     "func_label": get_room_function_label(fn_k, default="ban_cong"),
+ 369:                     "x0_m": round(x0, 3), "y0_m": round(y0, 3), "x1_m": round(x1, 3), "y1_m": round(y1, 3),
+ 370:                     "lx_m": lx_bc, "ly_m": ly_bc,
+ 371:                     "area_m2": round(lx_bc * ly_bc, 2),
+ 372:                     "cantilever_m": eff_v,
+ 373:                     "h_mm": cur_h, "rec_h_mm": rec_h,
+ 374:                     "work_code": "cantilever", "work_label": "Bản Console",
+ 375:                     "is_smaller_than_prelim": sw["is_smaller"] if active_bc else False,
+ 376:                     "size_warning": sw["message"] if (active_bc and sw["is_smaller"]) else "",
+ 377:                 }
+ 378:             )
+ 379: 
+ 380:         for idx_o, raw_op in enumerate(getattr(story, "slab_openings", None) or []):
+ 381:             norm = _normalize_opening_dict(raw_op, xs, ys, idx_o)
+ 382:             if norm is not None:
+ 383:                 openings.append(norm)
+ 384: 
+ 385:         active_cols = _get_story_active_bboxes(info, s_idx)
+ 386:         for bm in getattr(story, "beams", None) or []:
+ 387:             if not getattr(bm, "active", True):
+ 388:                 continue
+ 389:             pl_b = resolve_beam_placement(
+ 390:                 info, float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
+ 391:                 b_mm=int(bm.b_mm), position_role=str(getattr(bm, "position_role", "") or ""),
+ 392:                 is_secondary=bool(bm.is_secondary),
+ 393:             )
+ 394:             support_beams.append(
+ 395:                 {
+ 396:                     "label": str(bm.label),
+ 397:                     "x1_m": pl_b["x1_m"], "y1_m": pl_b["y1_m"],
+ 398:                     "x2_m": pl_b["x2_m"], "y2_m": pl_b["y2_m"],
+ 399:                     "b_mm": int(bm.b_mm),
+ 400:                 }
+ 401:             )
+ 402: 
+ 403:     return {
+ 404:         "story_index": int(story_index),
+ 405:         "story_label": str(slab_lvl_lbl),
+ 406:         "is_ground": is_ground,
+ 407:         "locked": bool(locked),
+ 408:         "width_m": width_m,
+ 409:         "length_m": length_m,
+ 410:         "grid_x_m": xs,
+ 411:         "grid_y_m": ys,
+ 412:         "grid_x_labels": x_lbls,
+ 413:         "grid_y_labels": y_lbls,
+ 414:         "room_function_labels": list(ROOM_FUNCTION_LABELS),
+ 415:         "default_slab_h_mm": int(getattr(info.preliminary, "slab_h_mm", 120) or 120),
+ 416:         "panels": panels,
+ 417:         "openings": openings,
+ 418:         "support_beams": support_beams,
+ 419:         "support_columns": [
+ 420:             {"id": c["id"], "x0_m": c["x0_m"], "y0_m": c["y0_m"], "x1_m": c["x1_m"], "y1_m": c["y1_m"]}
+ 421:             for c in active_cols
+ 422:         ],
+ 423:     }
+ 424: 
+ 425: 
+ 426: def apply_story_slab_cad_commit(
+ 427:     info: Any,
+ 428:     story_index: int,
+ 429:     cad_panels: List[Dict[str, Any]],
+ 430:     cad_openings: List[Dict[str, Any]],
+ 431:     story_slab_els: List[Any],
+ 432:     draft: Dict[str, Tuple[int, int]],
+ 433:     lock_after_commit: bool = True,
+ 434: ) -> Dict[str, Any]:
+ 435:     """Lưu toàn bộ thay đổi Ô sàn, Ban công, Công năng, Bề dày h & Lỗ mở từ Khung CAD về ProjectInfo."""
+ 436:     xs = [round(float(v), 4) for v in info.grid.x_coords_m]
+ 437:     ys = [round(float(v), 4) for v in info.grid.y_coords_m]
+ 438:     is_ground = (int(story_index) == -1)
+ 439: 
+ 440:     if not isinstance(getattr(info, "slab_draw_confirmed", None), dict):
+ 441:         info.slab_draw_confirmed = {}
+ 442: 
+ 443:     if is_ground:
+ 444:         gcfg = _get_or_init_ground_slab_pure(info)
+ 445:         for p in cad_panels or []:
+ 446:             if not isinstance(p, dict) or str(p.get("kind", "bay")) != "bay":
+ 447:                 continue
+ 448:             kb = str(p.get("bay_key") or p.get("id") or "")
+ 449:             if kb not in gcfg["bay_modes"]:
+ 450:                 continue
+ 451:             active = bool(p.get("active", True))
+ 452:             md = "Trống" if not active else str(p.get("mode") or "Sàn chính")
+ 453:             if md not in _GROUND_MODES:
+ 454:                 md = "Sàn chính"
+ 455:             gcfg["bay_modes"][kb] = md
+ 456:             gcfg["bay_thickness_mm"][kb] = max(60, min(300, int(p.get("h_mm", 100) or 100)))
+ 457:             fn_raw = p.get("func_label") or p.get("func_key") or ("thong_tang" if not active else "phong_khach")
+ 458:             gcfg["bay_functions"][kb] = resolve_room_function_key(str(fn_raw), default="phong_khach")
+ 459:         info.slab_draw_confirmed["-1"] = True
+ 460:         info.set_slab_cad_locked(-1, bool(lock_after_commit))
+ 461:         act_bays = sum(1 for v in gcfg["bay_modes"].values() if v != "Trống")
+ 462:         return {"active_panels": act_bays, "opening_count": 0, "small_count": 0}
+ 463: 
+ 464:     stories = getattr(info, "stories", None) or []
+ 465:     s_idx = max(0, min(int(story_index), len(stories) - 1))
+ 466:     story = stories[s_idx]
+ 467:     if not isinstance(getattr(story, "bay_thickness_mm", None), dict):
+ 468:         story.bay_thickness_mm = {}
+ 469: 
+ 470:     for p in cad_panels or []:
+ 471:         if not isinstance(p, dict):
+ 472:             continue
+ 473:         kind = str(p.get("kind", "bay") or "bay")
+ 474:         kb = str(p.get("bay_key") or p.get("id") or "")
+ 475:         active = bool(p.get("active", True))
+ 476:         nh = max(80, min(300, int(p.get("h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm)))
+ 477:         fn_raw = str(p.get("func_label") or p.get("func_key") or ("thong_tang" if not active else "phong_ngu"))
+ 478: 
+ 479:         if kind == "balcony" or kb in ("BC-FRONT", "BC-REAR", "BC-LEFT", "BC-RIGHT"):
+ 480:             v_bc = round(max(0.0, min(2.5, float(p.get("cantilever_m", 0.0) or 0.0))), 2) if active else 0.0
+ 481:             if active and v_bc <= 0.05:
+ 482:                 v_bc = 1.0
+ 483:             if kb == "BC-FRONT":
+ 484:                 story.front_cantilever_m, story.front_cantilever_h_mm = v_bc, nh
+ 485:             elif kb == "BC-REAR":
+ 486:                 story.rear_cantilever_m, story.rear_cantilever_h_mm = v_bc, nh
+ 487:             elif kb == "BC-LEFT":
+ 488:                 story.left_cantilever_m, story.left_cantilever_h_mm = v_bc, nh
+ 489:             elif kb == "BC-RIGHT":
+ 490:                 story.right_cantilever_m, story.right_cantilever_h_mm = v_bc, nh
+ 491:             sync_bay_function_to_load_config(story, kb, fn_raw if active else "ban_cong", overwrite_custom=True)
+ 492:             el_c = _match_slab_el_pure(kb, kb, story_slab_els, is_cant=True)
+ 493:             if el_c is not None:
+ 494:                 draft[el_c.uid] = (0, nh)
+ 495:         else:
+ 496:             if not active:
+ 497:                 story.bay_modes[kb] = "Trống"
+ 498:                 sync_bay_function_to_load_config(story, kb, "thong_tang", overwrite_custom=True)
+ 499:             else:
+ 500:                 md = str(p.get("mode") or ("Sân thượng" if story.is_roof else "Sàn chính"))
+ 501:                 if md not in ("Sàn chính", "Sân thượng", "Cầu thang"):
+ 502:                     md = "Sân thượng" if story.is_roof else "Sàn chính"
+ 503:                 story.bay_modes[kb] = md
+ 504:                 story.bay_thickness_mm[kb] = nh
+ 505:                 sync_bay_function_to_load_config(story, kb, fn_raw, overwrite_custom=True)
+ 506:                 el_b = _match_slab_el_pure(kb, str(p.get("panel_tag") or ""), story_slab_els, is_cant=False)
+ 507:                 if el_b is not None:
+ 508:                     draft[el_b.uid] = (0, nh)
+ 509: 
+ 510:     # Lưu lỗ mở sàn đầy đủ cả bay_key + width_m/length_m lẫn x0_m..y1_m (tương thích 100% BOQ/DXF/Word)
+ 511:     new_ops: List[Dict[str, Any]] = []
+ 512:     for idx_o, raw_op in enumerate(cad_openings or []):
+ 513:         norm = _normalize_opening_dict(raw_op, xs, ys, idx_o)
+ 514:         if norm is not None:
+ 515:             new_ops.append(
+ 516:                 {
+ 517:                     "id": norm["id"],
+ 518:                     "name": norm["name"],
+ 519:                     "label": norm["name"],
+ 520:                     "bay_key": norm["bay_key"],
+ 521:                     "x0_m": norm["x0_m"],
+ 522:                     "y0_m": norm["y0_m"],
+ 523:                     "x1_m": norm["x1_m"],
+ 524:                     "y1_m": norm["y1_m"],
+ 525:                     "width_m": norm["width_m"],
+ 526:                     "length_m": norm["length_m"],
+ 527:                 }
+ 528:             )
+ 529:     story.slab_openings = new_ops
+ 530:     info.slab_draw_confirmed[str(s_idx)] = True
+ 531:     info.set_slab_cad_locked(s_idx, bool(lock_after_commit))
+ 532: 
+ 533:     verify = build_story_slab_cad_payload(info, s_idx, story.name, story_slab_els, draft, locked=lock_after_commit)
+ 534:     act_p = [p for p in verify["panels"] if p["active"]]
+ 535:     return {
+ 536:         "active_panels": len(act_p),
+ 537:         "opening_count": len(new_ops),
+ 538:         "small_count": sum(1 for p in act_p if p["is_smaller_than_prelim"]),
+ 539:     }
+ 540: 
+ 541: 
+ 542: def build_confirmed_story_slab_rows(
+ 543:     info: Any,
+ 544:     story_index: int,
+ 545:     slab_lvl_lbl: str,
+ 546:     story_slab_els: List[Any],
+ 547:     draft: Dict[str, Tuple[int, int]],
+ 548: ) -> List[Dict[str, Any]]:
+ 549:     """Tổng hợp 100% Ô sàn & Ban công thực tế có trong bản vẽ đã chốt của 1 tầng (dưới CAD & đồng bộ Tab Sơ bộ toàn nhà)."""
+ 550:     payload = build_story_slab_cad_payload(info, story_index, slab_lvl_lbl, story_slab_els, draft, locked=True)
+ 551:     ops_by_bay: Dict[str, float] = {}
+ 552:     for op in payload["openings"]:
+ 553:         bk = str(op.get("bay_key") or "")
+ 554:         ops_by_bay[bk] = round(ops_by_bay.get(bk, 0.0) + float(op["width_m"]) * float(op["length_m"]), 2)
+ 555: 
+ 556:     rows: List[Dict[str, Any]] = []
+ 557:     for p in payload["panels"]:
+ 558:         if not p["active"]:
+ 559:             continue
+ 560:         op_a = ops_by_bay.get(p["bay_key"], 0.0)
+ 561:         net_a = round(max(0.0, float(p["area_m2"]) - op_a), 2)
+ 562:         status = "⚠️ < Sơ bộ" if p["is_smaller_than_prelim"] else "✅ Đạt SB"
+ 563:         if op_a > 0.0:
+ 564:             status = f"{status} • Có lỗ mở (-{op_a:.2f}m²)"
+ 565:         rows.append(
+ 566:             {
+ 567:                 "Tầng / Sàn": slab_lvl_lbl,
+ 568:                 "Mã ô": p["bay_key"],
+ 569:                 "Ký hiệu": p["panel_tag"],
+ 570:                 "Loại ô": p["mode"],
+ 571:                 "Công năng phòng": p["func_label"],
+ 572:                 "Làm việc": p["work_label"],
+ 573:                 "Kích thước (m)": f"{p['lx_m']:.2f}×{p['ly_m']:.2f}",
+ 574:                 "S thực (m²)": net_a,
+ 575:                 "Đề xuất h (mm)": int(p["rec_h_mm"]),
+ 576:                 "Bề dày chốt (mm)": int(p["h_mm"]),
+ 577:                 "Đánh giá": status,
+ 578:             }
+ 579:         )
+ 580:     return rows
+
+=== ui/components/struct_cad_editor/frontend/layer_slabs.js (tong 520d | L1..L520) ===
+   1: (function() {
+   2:   "use strict";
+   3: 
+   4:   const SLAB_H_OPTS = [80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250];
+   5:   const UPPER_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"];
+   6:   const GROUND_MODES = ["Sàn chính", "Cầu thang", "Trống"];
+   7: 
+   8:   function evalSlabWarn(hMm, recH, lShortM, isCant, isGround) {
+   9:     const hi = Math.max(60, Number(hMm || 120));
+  10:     const rh = Math.max(80, Number(recH || 100));
+  11:     const minAbs = isGround ? 80 : 100;
+  12:     const ratioDiv = isCant ? 12.0 : 40.0;
+  13:     const ratioH = (Number(lShortM || 0) * 1000.0) / ratioDiv;
+  14:     const tooThin = hi < minAbs;
+  15:     const belowRec = hi < rh;
+  16:     const belowRatio = (!isGround && Number(lShortM || 0) > 0.5 && hi < ratioH - 1.0);
+  17:     if (!tooThin && !belowRec && !belowRatio) {
+  18:       return { warn: false, msg: `Đạt sơ bộ (h=${hi} ≥ ${rh} mm)` };
+  19:     }
+  20:     if (tooThin) return { warn: true, msg: `⚠️ h=${hi}mm < ${minAbs}mm (mỏng hơn chuẩn TCVN 5574 & sơ bộ ${rh}mm)` };
+  21:     if (belowRec) return { warn: true, msg: `⚠️ h=${hi}mm nhỏ hơn sơ bộ TCVN ${rh}mm (thiếu ${rh - hi}mm)` };
+  22:     return { warn: true, msg: `⚠️ h=${hi}mm nhỏ hơn tỷ lệ nhịp L/${ratioDiv} (L=${Number(lShortM).toFixed(2)}m)` };
+  23:   }
+  24: 
+  25:   function recomputeBalconyGeom(p, state) {
+  26:     if (p.kind !== "balcony") return;
+  27:     const v = p.active ? Math.max(0.3, Math.min(2.5, Number(p.cantilever_m || 1.0))) : 0.0;
+  28:     p.cantilever_m = Number(v.toFixed(2));
+  29:     const W = state.widthM, L = state.lengthM;
+  30:     if (p.bay_key === "BC-FRONT") { p.x0_m = 0; p.y0_m = -v; p.x1_m = W; p.y1_m = 0; }
+  31:     else if (p.bay_key === "BC-REAR") { p.x0_m = 0; p.y0_m = L; p.x1_m = W; p.y1_m = L + v; }
+  32:     else if (p.bay_key === "BC-LEFT") { p.x0_m = -v; p.y0_m = 0; p.x1_m = 0; p.y1_m = L; }
+  33:     else if (p.bay_key === "BC-RIGHT") { p.x0_m = W; p.y0_m = 0; p.x1_m = W + v; p.y1_m = L; }
+  34:     p.lx_m = Number(Math.abs(p.x1_m - p.x0_m).toFixed(2));
+  35:     p.ly_m = Number(Math.abs(p.y1_m - p.y0_m).toFixed(2));
+  36:     p.area_m2 = Number((p.lx_m * p.ly_m).toFixed(2));
+  37:     const spanC = Math.max(0.5, v || 1.0);
+  38:     p.rec_h_mm = Math.max(100, Math.min(220, Math.ceil((spanC * 1000.0 / 10.0) / 10.0) * 10));
+  39:   }
+  40: 
+  41:   function findBayKey(xM, yM, state) {
+  42:     const gx = state.gridX || [0, state.widthM];
+  43:     const gy = state.gridY || [0, state.lengthM];
+  44:     let ix = 0, iy = 0;
+  45:     for (let i = 0; i < gx.length - 1; i++) {
+  46:       if (xM >= gx[i] - 0.01 && xM <= gx[i + 1] + 0.01) { ix = i; break; }
+  47:     }
+  48:     for (let j = 0; j < gy.length - 1; j++) {
+  49:       if (yM >= gy[j] - 0.01 && yM <= gy[j + 1] + 0.01) { iy = j; break; }
+  50:     }
+  51:     return `${ix}-${iy}`;
+  52:   }
+  53: 
+  54:   function nearestVal(arr, val) {
+  55:     let best = arr[0] || 0, bd = 1e9;
+  56:     for (let i = 0; i < arr.length; i++) {
+  57:       const d = Math.abs(arr[i] - val);
+  58:       if (d < bd) { bd = d; best = arr[i]; }
+  59:     }
+  60:     return { val: best, dist: bd };
+  61:   }
+  62: 
+  63:   function getSlabExtents(state) {
+  64:     let minX = 0, maxX = state.widthM, minY = 0, maxY = state.lengthM;
+  65:     (state.panels || []).forEach(p => {
+  66:       if (!p.active) return;
+  67:       minX = Math.min(minX, p.x0_m);
+  68:       maxX = Math.max(maxX, p.x1_m);
+  69:       minY = Math.min(minY, p.y0_m);
+  70:       maxY = Math.max(maxY, p.y1_m);
+  71:     });
+  72:     return { minX, maxX, minY, maxY };
+  73:   }
+  74: 
+  75:   function arrowSvg(x1, y1, x2, y2, col) {
+  76:     const dx = x2 - x1, dy = y2 - y1;
+  77:     const len = Math.hypot(dx, dy);
+  78:     if (len < 12) return "";
+  79:     const ux = dx / len, uy = dy / len;
+  80:     const px = -uy, py = ux;
+  81:     const ah = 5.5, aw = 3.2;
+  82:     const a1 = `${x2 - ux * ah + px * aw},${y2 - uy * ah + py * aw} ${x2},${y2} ${x2 - ux * ah - px * aw},${y2 - uy * ah - py * aw}`;
+  83:     const a2 = `${x1 + ux * ah + px * aw},${y1 + uy * ah + py * aw} ${x1},${y1} ${x1 + ux * ah - px * aw},${y1 + uy * ah - py * aw}`;
+  84:     return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="1.2" stroke-opacity="0.62"/>
+  85:             <polyline points="${a1}" fill="none" stroke="${col}" stroke-width="1.2" stroke-opacity="0.72"/>
+  86:             <polyline points="${a2}" fill="none" stroke="${col}" stroke-width="1.2" stroke-opacity="0.72"/>`;
+  87:   }
+  88: 
+  89:   function renderSlabsSVG(svg, state, worldToSvg) {
+  90:     const dark = state.dark;
+  91:     const PX_M = state.PX_M;
+  92:     const gridCol = dark ? "rgba(148,163,184,0.30)" : "rgba(71,85,105,0.34)";
+  93:     const dimCol = dark ? "#94a3b8" : "#334155";
+  94:     const txtCol = dark ? "#f1f5f9" : "#0f172a";
+  95:     const subCol = dark ? "#cbd5e1" : "#475569";
+  96:     const pillBg = dark ? "rgba(8,15,28,0.88)" : "rgba(255,255,255,0.92)";
+  97: 
+  98:     const spanW = (state.landscape ? state.lengthM : state.widthM) * PX_M;
+  99:     const spanH = (state.landscape ? state.widthM : state.lengthM) * PX_M;
+ 100: 
+ 101:     let parts = [];
+ 102:     parts.push(`<defs>
+ 103:       <pattern id="cadDotGrid" width="30" height="30" patternUnits="userSpaceOnUse">
+ 104:         <circle cx="1" cy="1" r="0.9" fill="${dark ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.16)'}"/>
+ 105:       </pattern>
+ 106:       <pattern id="voidHatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+ 107:         <line x1="0" y1="0" x2="0" y2="12" stroke="${dark ? 'rgba(248,113,113,0.28)' : 'rgba(220,38,38,0.26)'}" stroke-width="1.2"/>
+ 108:       </pattern>
+ 109:       <pattern id="opHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+ 110:         <line x1="0" y1="0" x2="0" y2="10" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.2"/>
+ 111:       </pattern>
+ 112:     </defs>`);
+ 113:     parts.push(`<rect x="0" y="0" width="100%" height="100%" fill="url(#cadDotGrid)"/>`);
+ 114:     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+ 115: 
+ 116:     // 1. Lưới trục & bong bóng trục TCVN + Dim bước nhịp
+ 117:     const gx = state.gridX || [0, state.widthM];
+ 118:     const gy = state.gridY || [0, state.lengthM];
+ 119:     const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
+ 120:     const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
+ 121: 
+ 122:     gx.forEach((xM, i) => {
+ 123:       const p0 = worldToSvg(xM, 0), p1 = worldToSvg(xM, state.lengthM);
+ 124:       if (!state.landscape) {
+ 125:         parts.push(`<line x1="${p0.x}" y1="${-48}" x2="${p0.x}" y2="${spanH + 64}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+ 126:         parts.push(`<circle cx="${p0.x}" cy="${spanH + 80}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+ 127:         parts.push(`<text x="${p0.x}" y="${spanH + 84}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+ 128:       } else {
+ 129:         parts.push(`<line x1="${-48}" y1="${p0.y}" x2="${spanW + 64}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+ 130:         parts.push(`<circle cx="${-66}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+ 131:         parts.push(`<text x="${-66}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+ 132:       }
+ 133:     });
+ 134: 
+ 135:     gy.forEach((yM, i) => {
+ 136:       const p0 = worldToSvg(0, yM), p1 = worldToSvg(state.widthM, yM);
+ 137:       if (!state.landscape) {
+ 138:         parts.push(`<line x1="${-64}" y1="${p0.y}" x2="${spanW + 48}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+ 139:         parts.push(`<circle cx="${-80}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+ 140:         parts.push(`<text x="${-80}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+ 141:       } else {
+ 142:         parts.push(`<line x1="${p0.x}" y1="${-48}" x2="${p1.x}" y2="${spanH + 64}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+ 143:         parts.push(`<circle cx="${p0.x}" cy="${spanH + 80}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+ 144:         parts.push(`<text x="${p0.x}" y="${spanH + 84}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+ 145:       }
+ 146:     });
+ 147: 
+ 148:     if (state.showDims) {
+ 149:       for (let i = 0; i < gy.length - 1; i++) {
+ 150:         const a = worldToSvg(0, gy[i]), b = worldToSvg(0, gy[i + 1]);
+ 151:         const dMm = Math.round((gy[i + 1] - gy[i]) * 1000);
+ 152:         if (!state.landscape) {
+ 153:           const dx = -40;
+ 154:           parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
+ 155:           parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
+ 156:         } else {
+ 157:           const dy = spanH + 42;
+ 158:           parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
+ 159:           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600">${dMm}</text>`);
+ 160:         }
+ 161:       }
+ 162:       for (let i = 0; i < gx.length - 1; i++) {
+ 163:         const a = worldToSvg(gx[i], 0), b = worldToSvg(gx[i + 1], 0);
+ 164:         const dMm = Math.round((gx[i + 1] - gx[i]) * 1000);
+ 165:         if (!state.landscape) {
+ 166:           const dy = spanH + 42;
+ 167:           parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
+ 168:           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600">${dMm}</text>`);
+ 169:         } else {
+ 170:           const dx = -40;
+ 171:           parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
+ 172:           parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
+ 173:         }
+ 174:       }
+ 175:     }
+ 176: 
+ 177:     // 2. Vẽ các Ô sàn & Ban công 4 phía
+ 178:     let activePanels = 0, smallCount = 0, totalAreaM2 = 0;
+ 179:     (state.panels || []).forEach(p => {
+ 180:       if (p.kind === "balcony") recomputeBalconyGeom(p, state);
+ 181:       const isSel = (state.selectedKind === "panel" && state.selectedId === p.id);
+ 182: 
+ 183:       // Ban công chưa bật -> vẽ nút mờ nhẹ bên ngoài khi đang mở khóa để click bật nhanh
+ 184:       if (p.kind === "balcony" && !p.active) {
+ 185:         if (state.locked) return;
+ 186:         let bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+ 187:         const stub = 0.55;
+ 188:         if (p.bay_key === "BC-FRONT") { bx0 = 0.6; bx1 = Math.max(1.6, state.widthM - 0.6); by0 = -stub; by1 = -0.08; }
+ 189:         else if (p.bay_key === "BC-REAR") { bx0 = 0.6; bx1 = Math.max(1.6, state.widthM - 0.6); by0 = state.lengthM + 0.08; by1 = state.lengthM + stub; }
+ 190:         else if (p.bay_key === "BC-LEFT") { bx0 = -stub; bx1 = -0.08; by0 = 1.0; by1 = Math.max(2.5, state.lengthM - 1.0); }
+ 191:         else { bx0 = state.widthM + 0.08; bx1 = state.widthM + stub; by0 = 1.0; by1 = Math.max(2.5, state.lengthM - 1.0); }
+ 192:         const pA = worldToSvg(bx0, by0), pB = worldToSvg(bx1, by1);
+ 193:         const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+ 194:         const rw = Math.max(18, Math.abs(pB.x - pA.x)), rh = Math.max(16, Math.abs(pB.y - pA.y));
+ 195:         parts.push(`<g class="slab-node" data-id="${p.id}" style="cursor:pointer;opacity:${isSel ? 1 : 0.45};">
+ 196:           <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="4" fill="rgba(56,189,248,0.10)" stroke="${isSel ? '#38bdf8' : '#64748b'}" stroke-width="1.2" stroke-dasharray="4 3"/>
+ 197:           <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="${subCol}" font-size="8.2" font-weight="600">+ ${p.panel_tag}</text>
+ 198:         </g>`);
+ 199:         return;
+ 200:       }
+ 201: 
+ 202:       const pA = worldToSvg(p.x0_m, p.y0_m), pB = worldToSvg(p.x1_m, p.y1_m);
+ 203:       const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+ 204:       const rw = Math.max(12, Math.abs(pB.x - pA.x)), rh = Math.max(12, Math.abs(pB.y - pA.y));
+ 205:       const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
+ 206: 
+ 207:       if (!p.active || p.mode === "Trống") {
+ 208:         parts.push(`<g class="slab-node" data-id="${p.id}" style="cursor:pointer;">
+ 209:           <rect x="${rx + 2}" y="${ry + 2}" width="${rw - 4}" height="${rh - 4}" fill="url(#voidHatch)" stroke="${isSel ? '#38bdf8' : '#64748b'}" stroke-width="${isSel ? 2.2 : 1.1}" stroke-dasharray="5 3"/>
+ 210:           <line x1="${rx + 4}" y1="${ry + 4}" x2="${rx + rw - 4}" y2="${ry + rh - 4}" stroke="rgba(248,113,113,0.40)" stroke-width="1.1"/>
+ 211:           <line x1="${rx + rw - 4}" y1="${ry + 4}" x2="${rx + 4}" y2="${ry + rh - 4}" stroke="rgba(248,113,113,0.40)" stroke-width="1.1"/>
+ 212:           <rect x="${cx - 40}" y="${cy - 10}" width="80" height="20" rx="4" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : '#ef4444'}" stroke-width="0.8"/>
+ 213:           <text x="${cx}" y="${cy + 3}" text-anchor="middle" fill="#f87171" font-size="8.8" font-weight="700">Ô ${p.bay_key} — TRỐNG</text>
+ 214:         </g>`);
+ 215:         return;
+ 216:       }
+ 217: 
+ 218:       activePanels += 1;
+ 219:       totalAreaM2 += Number(p.area_m2 || 0);
+ 220:       const lShort = (p.kind === "balcony") ? Math.max(0.5, p.cantilever_m) : Math.min(p.lx_m, p.ly_m);
+ 221:       const sw = evalSlabWarn(p.h_mm, p.rec_h_mm, lShort, p.kind === "balcony", state.isGround);
+ 222:       p.is_smaller_than_prelim = sw.warn;
+ 223:       if (sw.warn) smallCount += 1;
+ 224: 
+ 225:       let fillCol = dark ? "rgba(14,165,233,0.22)" : "rgba(14,165,233,0.18)";
+ 226:       let strokeCol = dark ? "#38bdf8" : "#0284c7";
+ 227:       if (sw.warn) { fillCol = dark ? "rgba(239,68,68,0.26)" : "rgba(239,68,68,0.20)"; strokeCol = "#ef4444"; }
+ 228:       else if (p.kind === "balcony") { fillCol = dark ? "rgba(168,85,247,0.24)" : "rgba(168,85,247,0.18)"; strokeCol = "#a855f7"; }
+ 229:       else if (p.mode === "Sân thượng") { fillCol = dark ? "rgba(16,185,129,0.22)" : "rgba(16,185,129,0.18)"; strokeCol = "#10b981"; }
+ 230:       else if (p.mode === "Cầu thang") { fillCol = dark ? "rgba(245,158,11,0.22)" : "rgba(245,158,11,0.18)"; strokeCol = "#f59e0b"; }
+ 231: 
+ 232:       // Ký hiệu phương chịu lực của bản sàn (2 phương / 1 phương X / 1 phương Y / Console)
+ 233:       let dirArrows = "";
+ 234:       const axLen = Math.min(rw * 0.34, 48);
+ 235:       const ayLen = Math.min(rh * 0.34, 48);
+ 236:       const wc = p.work_code || "2_way";
+ 237:       if (wc === "2_way") {
+ 238:         dirArrows += arrowSvg(cx - axLen, cy, cx + axLen, cy, strokeCol);
+ 239:         dirArrows += arrowSvg(cx, cy - ayLen, cx, cy + ayLen, strokeCol);
+ 240:       } else if (wc === "1_way_x") {
+ 241:         if (!state.landscape) dirArrows += arrowSvg(cx - axLen, cy, cx + axLen, cy, strokeCol);
+ 242:         else dirArrows += arrowSvg(cx, cy - ayLen, cx, cy + ayLen, strokeCol);
+ 243:       } else if (wc === "1_way_y") {
+ 244:         if (!state.landscape) dirArrows += arrowSvg(cx, cy - ayLen, cx, cy + ayLen, strokeCol);
+ 245:         else dirArrows += arrowSvg(cx - axLen, cy, cx + axLen, cy, strokeCol);
+ 246:       } else if (wc === "cantilever") {
+ 247:         dirArrows += arrowSvg(cx - Math.min(axLen, 22), cy, cx + Math.min(axLen, 22), cy, strokeCol);
+ 248:       }
+ 249: 
+ 250:       const lbl1 = `${p.panel_tag} • h=${p.h_mm}mm`;
+ 251:       const lbl2 = sw.warn ? `⚠ < SB (${p.rec_h_mm}mm)` : `${p.func_label} (${p.area_m2.toFixed(1)}m²)`;
+ 252:       const boxW = Math.min(rw - 8, Math.max(lbl1.length * 5.0 + 12, lbl2.length * 4.5 + 12, 86));
+ 253: 
+ 254:       parts.push(`<g class="slab-node" data-id="${p.id}" style="cursor:pointer;">
+ 255:         <rect x="${rx + 2}" y="${ry + 2}" width="${rw - 4}" height="${rh - 4}" fill="${fillCol}" stroke="${isSel ? '#38bdf8' : strokeCol}" stroke-width="${isSel ? 2.8 : 1.3}"/>
+ 256:         ${dirArrows}
+ 257:         <rect x="${cx - boxW * 0.5}" y="${cy - 14}" width="${boxW}" height="27" rx="4" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sw.warn ? '#ef4444' : 'none')}" stroke-width="0.9"/>
+ 258:         <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="${txtCol}" font-size="8.6" font-weight="700">${lbl1}</text>
+ 259:         <text x="${cx}" y="${cy + 9.5}" text-anchor="middle" fill="${sw.warn ? '#f87171' : subCol}" font-size="7.8" font-weight="${sw.warn ? '800' : '600'}">${lbl2}</text>
+ 260:       </g>`);
+ 261:     });
+ 262: 
+ 263:     // 3. Nền Dầm & Cột đỡ (toggleable via btnGhost)
+ 264:     if (state.showGhost) {
+ 265:       (state.supportBeams || []).forEach(bm => {
+ 266:         const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
+ 267:         const wPx = Math.max(3.5, (Number(bm.b_mm || 200) / 1000.0) * PX_M * 0.65);
+ 268:         parts.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${dark ? '#64748b' : '#475569'}" stroke-opacity="0.55" stroke-width="${wPx}" pointer-events="none"/>`);
+ 269:       });
+ 270:       (state.supportColumns || []).forEach(c => {
+ 271:         const pA = worldToSvg(c.x0_m, c.y0_m), pB = worldToSvg(c.x1_m, c.y1_m);
+ 272:         const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+ 273:         const rw = Math.max(7, Math.abs(pB.x - pA.x)), rh = Math.max(7, Math.abs(pB.y - pA.y));
+ 274:         parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? '#94a3b8' : '#334155'}" fill-opacity="0.82" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1" pointer-events="none"/>`);
+ 275:       });
+ 276:     }
+ 277: 
+ 278:     // 4. Lỗ mở Giếng trời / Hộp kỹ thuật (tương tác chọn, kéo-thả, Auto-Dim, cảnh báo 2Ø12)
+ 279:     let opAreaTotal = 0;
+ 280:     (state.openings || []).forEach(op => {
+ 281:       const wM = Math.max(0.2, Math.abs(op.x1_m - op.x0_m));
+ 282:       const lM = Math.max(0.2, Math.abs(op.y1_m - op.y0_m));
+ 283:       op.width_m = Number(wM.toFixed(2));
+ 284:       op.length_m = Number(lM.toFixed(2));
+ 285:       op.need_trimmer_rebar = (Math.max(wM, lM) >= 1.0 - 1e-6);
+ 286:       opAreaTotal += wM * lM;
+ 287: 
+ 288:       const pA = worldToSvg(op.x0_m, op.y0_m), pB = worldToSvg(op.x1_m, op.y1_m);
+ 289:       const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+ 290:       const rw = Math.max(14, Math.abs(pB.x - pA.x)), rh = Math.max(14, Math.abs(pB.y - pA.y));
+ 291:       const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
+ 292:       const isSel = (state.selectedKind === "opening" && state.selectedId === op.id);
+ 293: 
+ 294:       // Auto-Dim tới 2 trục gần nhất khi chọn hoặc bật Dim
+ 295:       if (state.showDims && isSel) {
+ 296:         const ocx = 0.5 * (op.x0_m + op.x1_m), ocy = 0.5 * (op.y0_m + op.y1_m);
+ 297:         const nx = nearestVal(gx, ocx), ny = nearestVal(gy, ocy);
+ 298:         const pC = worldToSvg(ocx, ocy);
+ 299:         if (nx.dist > 0.04) {
+ 300:           const pR = worldToSvg(nx.val, ocy);
+ 301:           parts.push(`<line x1="${pR.x}" y1="${pR.y}" x2="${pC.x}" y2="${pC.y}" stroke="#f87171" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+ 302:           const mx = 0.5 * (pR.x + pC.x), my = 0.5 * (pR.y + pC.y);
+ 303:           parts.push(`<rect x="${mx - 22}" y="${my - 13}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#f87171" stroke-width="0.7"/>`);
+ 304:           parts.push(`<text x="${mx}" y="${my - 4}" text-anchor="middle" fill="#f87171" font-size="8" font-weight="700">${Math.round(nx.dist * 1000)}</text>`);
+ 305:         }
+ 306:         if (ny.dist > 0.04) {
+ 307:           const pR = worldToSvg(ocx, ny.val);
+ 308:           parts.push(`<line x1="${pR.x}" y1="${pR.y}" x2="${pC.x}" y2="${pC.y}" stroke="#4ade80" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+ 309:           const mx = 0.5 * (pR.x + pC.x), my = 0.5 * (pR.y + pC.y);
+ 310:           parts.push(`<rect x="${mx - 22}" y="${my + 2}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#4ade80" stroke-width="0.7"/>`);
+ 311:           parts.push(`<text x="${mx}" y="${my + 11}" text-anchor="middle" fill="#4ade80" font-size="8" font-weight="700">${Math.round(ny.dist * 1000)}</text>`);
+ 312:         }
+ 313:       }
+ 314: 
+ 315:       const tagOp = `${op.name} (${Math.round(wM * 1000)}×${Math.round(lM * 1000)})`;
+ 316:       const tw = Math.max(tagOp.length * 4.7 + 10, 74);
+ 317:       parts.push(`<g class="opening-node" data-id="${op.id}" style="cursor:${state.locked ? 'pointer' : 'move'};">
+ 318:         <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="url(#opHatch)" stroke="${isSel ? '#38bdf8' : '#f59e0b'}" stroke-width="${isSel ? 2.6 : 1.8}"/>
+ 319:         <line x1="${rx}" y1="${ry}" x2="${rx + rw}" y2="${ry + rh}" stroke="#f59e0b" stroke-width="1.1"/>
+ 320:         <line x1="${rx + rw}" y1="${ry}" x2="${rx}" y2="${ry + rh}" stroke="#f59e0b" stroke-width="1.1"/>
+ 321:         <rect x="${cx - tw * 0.5}" y="${cy - 12}" width="${tw}" height="${op.need_trimmer_rebar ? 23 : 13}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : '#f59e0b'}" stroke-width="0.9"/>
+ 322:         <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="#fbbf24" font-size="8" font-weight="800">${tagOp}</text>
+ 323:         ${op.need_trimmer_rebar ? `<text x="${cx}" y="${cy + 8.5}" text-anchor="middle" fill="#fb923c" font-size="7.4" font-weight="700">⚠ Gia cường 2Ø12</text>` : ""}
+ 324:       </g>`);
+ 325:     });
+ 326: 
+ 327:     const oP = worldToSvg(0, 0);
+ 328:     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.2" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
+ 329: 
+ 330:     if (window.CadOsnapTools) {
+ 331:       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
+ 332:       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+ 333:     }
+ 334:     parts.push(`</g>`);
+ 335:     svg.innerHTML = parts.join("");
+ 336: 
+ 337:     const netArea = Math.max(0, totalAreaM2 - opAreaTotal);
+ 338:     return { activePanels, openingCount: (state.openings || []).length, smallCount, netArea };
+ 339:   }
+ 340: 
+ 341:   function renderSlabInspector(inspector, state, helpers) {
+ 342:     const dis = state.locked ? "disabled" : "";
+ 343:     if (state.selectedKind === "opening") {
+ 344:       const op = (state.openings || []).find(o => o.id === state.selectedId);
+ 345:       if (op) {
+ 346:         inspector.innerHTML = `
+ 347:           <div class="ins-title">🕳️ Lỗ mở sàn — ${op.name}</div>
+ 348:           ${op.need_trimmer_rebar
+ 349:             ? `<div class="ins-warn planted">⚠️ Kích thước ≥ 1.0 m: cần bố trí thép gia cường mép <b>2Ø12–2Ø14</b> (tự đồng bộ sang BOQ).</div>`
+ 350:             : `<div class="ins-ok">✅ Lỗ mở nhỏ &lt; 1.0 m — đặt thép cấu tạo quanh mép lỗ.</div>`}
+ 351:           <label class="ins-field">Tên lỗ mở<input id="insOpName" type="text" value="${op.name}" ${dis}/></label>
+ 352:           <div class="ins-row">
+ 353:             <label class="ins-field">Rộng X (m)<input id="insOpW" type="number" step="0.1" min="0.2" max="4.5" value="${op.width_m.toFixed(2)}" ${dis}/></label>
+ 354:             <label class="ins-field">Dài Y (m)<input id="insOpL" type="number" step="0.1" min="0.2" max="4.5" value="${op.length_m.toFixed(2)}" ${dis}/></label>
+ 355:           </div>
+ 356:           <div class="ins-title" style="margin-top:4px;font-size:11.2px;">↔️ Move lỗ mở (mm)</div>
+ 357:           <div class="ins-row">
+ 358:             <label class="ins-field">Move ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
+ 359:             <label class="ins-field">Move ΔY (mm)<input id="insMoveY" type="number" step="50" value="0" ${dis}/></label>
+ 360:           </div>
+ 361:           <button class="btn" id="btnApplyMove" ${dis}>⚡ Áp dụng Move (ΔX, ΔY)</button>
+ 362:           <div style="font-size:10.5px;color:var(--muted);padding:4px 6px;border:1px solid var(--border);border-radius:5px;">
+ 363:             Thuộc ô sàn: <b>${op.bay_key}</b> • Diện tích trừ: <b>${(op.width_m * op.length_m).toFixed(2)} m²</b>
+ 364:           </div>
+ 365:           <button class="btn danger" id="btnDelOp" ${dis}>🗑️ Xóa lỗ mở này</button>
+ 366:         `;
+ 367:         if (state.locked) return;
+ 368:         document.getElementById("insOpName").onchange = e => { helpers.pushUndo(); op.name = (e.target.value || "").trim() || op.name; state.dirty = true; helpers.renderAll(); };
+ 369:         const resizeOp = () => {
+ 370:           const nw = Math.max(0.2, Math.min(4.5, parseFloat(document.getElementById("insOpW").value) || op.width_m));
+ 371:           const nl = Math.max(0.2, Math.min(4.5, parseFloat(document.getElementById("insOpL").value) || op.length_m));
+ 372:           helpers.pushUndo();
+ 373:           const cx = 0.5 * (op.x0_m + op.x1_m), cy = 0.5 * (op.y0_m + op.y1_m);
+ 374:           op.x0_m = Number((cx - 0.5 * nw).toFixed(3)); op.x1_m = Number((cx + 0.5 * nw).toFixed(3));
+ 375:           op.y0_m = Number((cy - 0.5 * nl).toFixed(3)); op.y1_m = Number((cy + 0.5 * nl).toFixed(3));
+ 376:           op.width_m = Number(nw.toFixed(2)); op.length_m = Number(nl.toFixed(2));
+ 377:           op.bay_key = findBayKey(cx, cy, state);
+ 378:           state.dirty = true;
+ 379:           helpers.renderAll();
+ 380:         };
+ 381:         document.getElementById("insOpW").onchange = resizeOp;
+ 382:         document.getElementById("insOpL").onchange = resizeOp;
+ 383:         document.getElementById("btnApplyMove").onclick = () => {
+ 384:           const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+ 385:           const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
+ 386:           if (Math.abs(dxM) < 1e-4 && Math.abs(dyM) < 1e-4) return;
+ 387:           helpers.pushUndo();
+ 388:           op.x0_m = Number((op.x0_m + dxM).toFixed(3)); op.x1_m = Number((op.x1_m + dxM).toFixed(3));
+ 389:           op.y0_m = Number((op.y0_m + dyM).toFixed(3)); op.y1_m = Number((op.y1_m + dyM).toFixed(3));
+ 390:           op.bay_key = findBayKey(0.5 * (op.x0_m + op.x1_m), 0.5 * (op.y0_m + op.y1_m), state);
+ 391:           state.dirty = true;
+ 392:           helpers.renderAll();
+ 393:         };
+ 394:         document.getElementById("btnDelOp").onclick = () => {
+ 395:           helpers.pushUndo();
+ 396:           state.openings = state.openings.filter(o => o.id !== op.id);
+ 397:           state.selectedId = null; state.selectedKind = null;
+ 398:           state.dirty = true;
+ 399:           helpers.renderAll();
+ 400:         };
+ 401:         return;
+ 402:       }
+ 403:     }
+ 404: 
+ 405:     const sel = (state.selectedKind === "panel") ? (state.panels || []).find(p => p.id === state.selectedId) : null;
+ 406:     if (!sel) {
+ 407:       const bcBtns = (!state.isGround && !state.locked)
+ 408:         ? `<div class="ins-title" style="margin-top:6px;font-size:11.2px;">🏢 Chọn nhanh 4 phía Ban công</div>
+ 409:            <div class="ins-row">
+ 410:              ${(state.panels || []).filter(p => p.kind === "balcony").map(bc => `<button class="btn bc-pick" data-id="${bc.id}">${bc.active ? "✅" : "➕"} ${bc.panel_tag}</button>`).join("")}
+ 411:            </div>`
+ 412:         : "";
+ 413:       inspector.innerHTML = `
+ 414:         <div class="ins-title">🟦 Thuộc tính Ô Sàn — ${state.storyLabel}</div>
+ 415:         <div style="color:var(--muted);line-height:1.48;">
+ 416:           • Click trực tiếp vào <b>bất kỳ ô sàn hoặc ban công nào</b> để đổi <b>bề dày h(mm)</b>, <b>Công năng phòng</b>, <b>Loại ô</b> hoặc bật/tắt <b>Ô Trống</b>.<br><br>
+ 417:           ${!state.isGround ? `• Chọn <b>🕳️ Vẽ lỗ mở</b> rồi click lên ô sàn để tạo lỗ mở Giếng trời / Hộp kỹ thuật (tự tính trừ diện tích &amp; gia cường mép 2Ø12).<br><br>` : ""}
+ 418:           • Sau khi chỉnh xong, bấm <b>🔒 Chốt bản vẽ ${state.storyLabel}</b> để tạo Bảng sơ bộ sàn thực tế và đồng bộ sang Tab Sơ bộ toàn nhà.
+ 419:         </div>
+ 420:         ${bcBtns}
+ 421:       `;
+ 422:       inspector.querySelectorAll(".bc-pick").forEach(btn => {
+ 423:         btn.onclick = () => {
+ 424:           state.selectedKind = "panel";
+ 425:           state.selectedId = btn.getAttribute("data-id");
+ 426:           helpers.renderAll();
+ 427:         };
+ 428:       });
+ 429:       return;
+ 430:     }
+ 431: 
+ 432:     const isBc = (sel.kind === "balcony");
+ 433:     const lShort = isBc ? Math.max(0.5, sel.cantilever_m || 1.0) : Math.min(sel.lx_m, sel.ly_m);
+ 434:     const sw = evalSlabWarn(sel.h_mm, sel.rec_h_mm, lShort, isBc, state.isGround);
+ 435:     const hOptsHtml = Array.from(new Set([...SLAB_H_OPTS, sel.h_mm])).sort((a, b) => a - b)
+ 436:       .map(v => `<option value="${v}" ${v === sel.h_mm ? "selected" : ""}>${v} mm</option>`).join("");
+ 437:     const modesPool = state.isGround ? GROUND_MODES : UPPER_MODES;
+ 438:     const modeOptsHtml = modesPool.map(m => `<option value="${m}" ${m === sel.mode ? "selected" : ""}>${m}</option>`).join("");
+ 439:     const fnOptsHtml = (state.roomFunctionLabels || ["Phòng ngủ"]).map(f => `<option value="${f}" ${f === sel.func_label ? "selected" : ""}>${f}</option>`).join("");
+ 440: 
+ 441:     inspector.innerHTML = `
+ 442:       <div class="ins-title">${isBc ? sel.panel_tag : ("Ô " + sel.bay_key + " — " + sel.panel_tag)}</div>
+ 443:       ${sel.active ? (sw.warn ? `<div class="ins-warn">${sw.msg}</div>` : `<div class="ins-ok">✅ ${sw.msg}</div>`) : `<div class="ins-warn planted">⬜ Đang để <b>TRỐNG / CHƯA BẬT</b> — tích chọn bên dưới để vẽ sàn.</div>`}
+ 444: 
+ 445:       <label style="display:flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;">
+ 446:         <input id="insSlAct" type="checkbox" ${sel.active ? "checked" : ""} ${dis}/>
+ 447:         ${isBc ? "Bật vẽ Ban công phía này" : "Vẽ bản sàn ô này (bỏ tích = Trống)"}
+ 448:       </label>
+ 449: 
+ 450:       ${isBc ? `
+ 451:         <div class="ins-row">
+ 452:           <label class="ins-field">Độ vươn BC (m)<input id="insBcLen" type="number" step="0.1" min="0.0" max="2.5" value="${Number(sel.cantilever_m || 0).toFixed(2)}" ${dis}/></label>
+ 453:           <label class="ins-field">Bề dày h (mm)<select id="insSlH" ${dis}>${hOptsHtml}</select></label>
+ 454:         </div>
+ 455:       ` : `
+ 456:         <div class="ins-row">
+ 457:           <label class="ins-field">Loại ô sàn<select id="insSlMode" ${dis}>${modeOptsHtml}</select></label>
+ 458:           <label class="ins-field">Bề dày h (mm)<select id="insSlH" ${dis}>${hOptsHtml}</select></label>
+ 459:         </div>
+ 460:       `}
+ 461: 
+ 462:       <label class="ins-field">Công năng phòng (SSOT Tải trọng ↔ MEP)<select id="insSlFn" ${dis}>${fnOptsHtml}</select></label>
+ 463: 
+ 464:       <div style="font-size:10.5px;color:var(--muted);padding:5px 7px;border:1px solid var(--border);border-radius:5px;line-height:1.45;">
+ 465:         Làm việc: <b>${sel.work_label}</b><br>
+ 466:         Kích thước: <b>${sel.lx_m.toFixed(2)}×${sel.ly_m.toFixed(2)} m</b> (${sel.area_m2.toFixed(2)} m²)<br>
+ 467:         Sơ bộ TCVN: <b>h = ${sel.rec_h_mm} mm</b>
+ 468:       </div>
+ 469:     `;
+ 470: 
+ 471:     if (state.locked) return;
+ 472:     document.getElementById("insSlAct").onchange = e => {
+ 473:       helpers.pushUndo();
+ 474:       sel.active = Boolean(e.target.checked);
+ 475:       if (isBc) {
+ 476:         if (sel.active && (!sel.cantilever_m || sel.cantilever_m < 0.3)) sel.cantilever_m = 1.2;
+ 477:         if (!sel.active) sel.cantilever_m = 0.0;
+ 478:         recomputeBalconyGeom(sel, state);
+ 479:       } else {
+ 480:         sel.mode = sel.active ? (sel.mode === "Trống" ? "Sàn chính" : sel.mode) : "Trống";
+ 481:       }
+ 482:       state.dirty = true;
+ 483:       helpers.renderAll();
+ 484:     };
+ 485:     document.getElementById("insSlH").onchange = e => {
+ 486:       helpers.pushUndo(); sel.h_mm = Number(e.target.value); state.dirty = true; helpers.renderAll();
+ 487:     };
+ 488:     document.getElementById("insSlFn").onchange = e => {
+ 489:       helpers.pushUndo(); sel.func_label = e.target.value; state.dirty = true; helpers.renderAll();
+ 490:     };
+ 491:     if (isBc) {
+ 492:       document.getElementById("insBcLen").onchange = e => {
+ 493:         helpers.pushUndo();
+ 494:         const v = Math.max(0.0, Math.min(2.5, parseFloat(e.target.value) || 0.0));
+ 495:         sel.cantilever_m = v;
+ 496:         sel.active = (v > 0.05);
+ 497:         recomputeBalconyGeom(sel, state);
+ 498:         state.dirty = true;
+ 499:         helpers.renderAll();
+ 500:       };
+ 501:     } else {
+ 502:       document.getElementById("insSlMode").onchange = e => {
+ 503:         helpers.pushUndo();
+ 504:         sel.mode = e.target.value;
+ 505:         sel.active = (sel.mode !== "Trống");
+ 506:         state.dirty = true;
+ 507:         helpers.renderAll();
+ 508:       };
+ 509:     }
+ 510:   }
+ 511: 
+ 512:   window.StructSlabLayer = {
+ 513:     evalSlabWarn,
+ 514:     recomputeBalconyGeom,
+ 515:     findBayKey,
+ 516:     getSlabExtents,
+ 517:     renderSlabsSVG,
+ 518:     renderSlabInspector
+ 519:   };
+ 520: })();
+
+=== [3] STORY CONFIG FIELDS (cantilever / slab / custom) ===
+
+  models/project_model.py (16 hits):
+    L  37:     generate_default_bay_modes,
+    L 131:     beam_cad_locked_by_story: Dict[str, bool] = field(default_factory=dict)  # Trạng thái đã bấm 'Chốt bản vẽ' dầm từng tầng
+    L 191:         if story.bay_modes and key in story.bay_modes:
+    L 192:             return story.bay_modes[key]
+    L 203:         if story.bay_loads and bay_key in story.bay_loads:
+    L 204:             return story.bay_loads[bay_key]
+    L 474:         area += self.grid.total_width_m * (max(0.0, story.front_cantilever_m) + max(0.0, story.rear_cantilever_m))
+    L 476:             max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0))
+    L 477:             + max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0))
+    L 479:         for op in getattr(story, "slab_openings", None) or []:
+    L 523:     def is_beam_cad_locked(self, story_index: int) -> bool:
+    L 524:         lk = getattr(self, "beam_cad_locked_by_story", None)
+    L 529:     def set_beam_cad_locked(self, story_index: int, value: bool = True) -> None:
+    L 530:         if not isinstance(getattr(self, "beam_cad_locked_by_story", None), dict):
+    L 531:             self.beam_cad_locked_by_story = {}
+    L 532:         self.beam_cad_locked_by_story[str(int(story_index))] = bool(value)
+
+  models/project_info_helpers.py (26 hits):
+    L  37:     generate_default_bay_modes,
+    L 524:         if force_reset or set(story.bay_modes.keys()) != valid_bay_keys:
+    L 525:             old_modes = dict(story.bay_modes)
+    L 526:             fresh = generate_default_bay_modes(self.grid, is_roof=story.is_roof)
+    L 531:             story.bay_modes = fresh
+    L 541:             story.front_cantilever_h_mm = int(self.preliminary.slab_h_mm)
+    L 542:             story.rear_cantilever_h_mm = int(self.preliminary.slab_h_mm)
+    L 543:             story.left_cantilever_h_mm = int(self.preliminary.slab_h_mm)
+    L 544:             story.right_cantilever_h_mm = int(self.preliminary.slab_h_mm)
+    L 545:             story.bay_loads = {}
+    L 548:             story.bay_loads = {k: v for k, v in story.bay_loads.items() if k in valid_load_keys}
+    L 683:         s_bay_loads = {
+    L 685:             for k, v in (s.get("bay_loads") or {}).items()
+    L 699:                 front_cantilever_m=float(s.get("front_cantilever_m", 0.0)),
+    L 700:                 rear_cantilever_m=float(s.get("rear_cantilever_m", 0.0)),
+    L 701:                 front_cantilever_h_mm=int(s.get("front_cantilever_h_mm", preliminary.slab_h_mm)),
+    L 702:                 rear_cantilever_h_mm=int(s.get("rear_cantilever_h_mm", preliminary.slab_h_mm)),
+    L 703:                 left_cantilever_m=float(s.get("left_cantilever_m", 0.0)),
+    L 704:                 right_cantilever_m=float(s.get("right_cantilever_m", 0.0)),
+    L 705:                 left_cantilever_h_mm=int(s.get("left_cantilever_h_mm", preliminary.slab_h_mm)),
+    L 706:                 right_cantilever_h_mm=int(s.get("right_cantilever_h_mm", preliminary.slab_h_mm)),
+    L 707:                 slab_openings=list(s.get("slab_openings") or []),
+    L 708:                 bay_modes=dict(s.get("bay_modes", {})),
+    L 713:                 custom_columns=[dict(c) for c in (s.get("custom_columns") or []) if isinstance(c, dict)],
+    L 716:                 bay_loads=s_bay_loads,
+    L 756:         beam_cad_locked_by_story=(dict(data.get("beam_cad_locked_by_story") or {}) if isinstance(data.get("beam_cad_locked_by_story"), dict) else
+
+  models/project_submodels.py (15 hits):
+    L 254:     custom_columns: List[Dict[str, Any]] = field(default_factory=list)     # Cột vẽ thêm ngoài lưới trục trên CAD tầng hầm
+    L 321: class StoryConfig:
+    L 326:     front_cantilever_m: float = 0.0
+    L 327:     rear_cantilever_m: float = 0.0
+    L 328:     front_cantilever_h_mm: int = 120
+    L 329:     rear_cantilever_h_mm: int = 120
+    L 330:     left_cantilever_m: float = 0.0
+    L 331:     right_cantilever_m: float = 0.0
+    L 332:     left_cantilever_h_mm: int = 120
+    L 333:     right_cantilever_h_mm: int = 120
+    L 334:     slab_openings: List[Dict[str, Any]] = field(default_factory=list)  # Lỗ mở giếng trời / thông tầng 1 phần ô
+    L 335:     bay_modes: Dict[str, str] = field(default_factory=dict)
+    L 340:     custom_columns: List[Dict[str, Any]] = field(default_factory=list)      # Cột vẽ thêm ngoài lưới trục / cột cấy trên CAD
+    L 343:     bay_loads: Dict[str, SlabLoadConfig] = field(default_factory=dict)   # Gán tĩnh tải/hoạt tải riêng từng ô sàn & BC
+    L 382: def generate_default_bay_modes(grid: GridSystem, is_roof: bool = False) -> Dict[str, str]:
+
+=== [4] QUET CONG NANG 'Cau thang + WC' / 'o ghep' TREN TOAN DU AN ===
+  core\mep\space_layout.py (3 hits):
+    L  58: # Phân vùng dọc theo trục Y: [0 .. y_front] (Phòng trước) | [y_front .. y_mid] (Cầu thang + WC) | [y_mid .. L] (Phòng sau)
+    L 539: if spec.mep_room_type == "stair_wc_split" and bw >= 2.8:
+    L 575: mep_rt = spec.mep_room_type if spec.mep_room_type != "stair_wc_split" else "stair_hall"
+  core\room_function_catalog.py (2 hits):
+    L 102: label="Cầu thang + WC (ô ghép)",
+    L 106: mep_room_type="stair_wc_split",
+  tests\test_dot80_domains_and_room_catalog.py (1 hits):
+    L  47: assert spec_sw.mep_room_type == "stair_wc_split"
+  tests\test_dot82_mep_smart_sync_and_catalog.py (2 hits):
+    L  22: # Gắn công năng ô ghép Cầu thang + WC cho tầng 2 (stories[0]) và kiểm tra không mutate khi đọc
+    L  32: # Ô ghép Cầu thang + WC phải được tự tách thành Sảnh thang và WC ở Tầng 2 (story_index=1)
+
+=== ui/components/p1_slab_draw_panel.py (tong 620d | L1..L220) ===
+   1: """Sub-tab Sàn Bước 1 (Đợt 92C): Bảng gộp sơ bộ bên trên → Khung CAD Sàn Tương tác toàn màn hình → Chốt/Sửa & Bảng Sàn Đã Chốt bên dưới."""
+   2: 
+   3: from __future__ import annotations
+   4: 
+   5: import copy
+   6: from typing import Any, Dict, List, Optional, Tuple
+   7: 
+   8: import pandas as pd
+   9: import streamlit as st
+  10: 
+  11: from core.design.preliminary_sizing import DetailedPreliminaryElement
+  12: from core.geometry.slab_cad_sync import (
+  13:     apply_story_slab_cad_commit,
+  14:     build_confirmed_story_slab_rows,
+  15:     build_story_slab_cad_payload,
+  16:     evaluate_slab_thickness_warning,
+  17:     recommend_slab_thickness_mm,
+  18: )
+  19: from core.geometry.topology_validator import validate_story_topology
+  20: from core.room_function_catalog import (
+  21:     ROOM_FUNCTION_LABELS,
+  22:     ensure_story_bay_functions,
+  23:     get_room_function_label,
+  24:     resolve_room_function_key,
+  25:     sync_bay_function_to_load_config,
+  26: )
+  27: from models.project_model import BAY_MODES, ProjectInfo, make_slab_panel_id
+  28: from ui.components.p1_ground_slab import (
+  29:     GROUND_BAY_MODE_OPTIONS,
+  30:     GROUND_SLAB_SYSTEM_OPTIONS,
+  31:     apply_ground_slab_to_all_stories,
+  32:     get_or_sync_ground_slab,
+  33: )
+  34: from ui.components.p1_prelim_helpers import (
+  35:     _build_str_options,
+  36:     _invalidate_prelim_cache,
+  37:     _match_bay_prelim_el,
+  38:     _match_cant_prelim_el,
+  39:     _parse_int_opt,
+  40: )
+  41: from ui.components.struct_cad_editor import render_struct_slab_cad_editor
+  42: 
+  43: 
+  44: def _render_ground_slab_setup_expander(
+  45:     info: ProjectInfo,
+  46:     ver: int,
+  47:     lrev: int,
+  48:     draft: Dict[str, Tuple[int, int]],
+  49:     slab_is_drawn: bool,
+  50: ) -> None:
+  51:     """Phần 1 (Expander trên) cho Sàn Tầng 1 (cốt ±0.000): Giải pháp kết cấu + Bảng gộp ô sàn/công năng/bề dày h."""
+  52:     cfg = get_or_sync_ground_slab(info)
+  53:     grid = info.grid
+  54:     rev_key = f"gslab_ed_rev_{ver}"
+  55:     g_rev = int(st.session_state.get(rev_key, 0))
+  56:     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+  57: 
+  58:     exp_title = (
+  59:         "1. Bảng Vẽ & Sơ bộ Bề dày Sàn Tầng 1 (Cốt ±0.000)"
+  60:         + (" (✅ Đã nạp vào khung CAD — bấm để mở lại bảng khởi tạo)" if slab_is_drawn else " (chọn giải pháp kết cấu, công năng & bề dày h rồi nhấn Xác nhận)")
+  61:     )
+  62:     with st.expander(exp_title, expanded=(not slab_is_drawn)):
+  63:         s1, s2, s3 = st.columns([1.85, 0.95, 1.1], gap="small")
+  64:         with s1:
+  65:             if has_bm:
+  66:                 cfg["system"] = GROUND_SLAB_SYSTEM_OPTIONS[0]
+  67:                 st.selectbox(
+  68:                     "🤖 Dạng Sàn Nắp hầm (khóa chịu lực):",
+  69:                     GROUND_SLAB_SYSTEM_OPTIONS,
+  70:                     index=0,
+  71:                     disabled=True,
+  72:                     key=f"gslab_sys_{ver}",
+  73:                     help="Khi có bán hầm/tầng hầm, sàn cốt ±0.000 bắt buộc là bản sàn BTCT chịu lực tựa lên hệ dầm nắp hầm.",
+  74:                 )
+  75:             else:
+  76:                 cur_sys_idx = GROUND_SLAB_SYSTEM_OPTIONS.index(cfg["system"]) if cfg["system"] in GROUND_SLAB_SYSTEM_OPTIONS else 0
+  77:                 cfg["system"] = st.selectbox(
+  78:                     "✍️ Dạng Sàn Tầng 1:",
+  79:                     GROUND_SLAB_SYSTEM_OPTIONS,
+  80:                     index=cur_sys_idx,
+  81:                     key=f"gslab_sys_{ver}",
+  82:                     help="Chọn nền trệt đặt trực tiếp trên đất đầm chặt hoặc sàn BTCT chịu lực kê lên đà kiềng.",
+  83:                 )
+  84:         with s2:
+  85:             q_h = int(
+  86:                 st.selectbox(
+  87:                     "Gán nhanh h (mm):",
+  88:                     [80, 100, 110, 120, 130, 140, 150, 160, 180, 200],
+  89:                     index=1,
+  90:                     key=f"gslab_qh_{ver}",
+  91:                     help="Chọn chiều dày bản sàn BTCT (mm) để gán nhanh cho toàn bộ các ô Sàn Tầng 1.",
+  92:                 )
+  93:             )
+  94:         with s3:
+  95:             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+  96:             if st.button("⚡ Gán toàn bộ Tầng 1", key=f"gslab_qbtn_{ver}", width="stretch", help="Áp đồng loạt bề dày h đang chọn cho mọi ô Sàn Tầng 1."):
+  97:                 cfg["default_h_mm"] = q_h
+  98:                 for kb in list(cfg["bay_thickness_mm"].keys()):
+  99:                     cfg["bay_thickness_mm"][kb] = q_h
+ 100:                 info.slab_draw_confirmed["-1"] = True
+ 101:                 _invalidate_prelim_cache()
+ 102:                 st.session_state[rev_key] = g_rev + 1
+ 103:                 st.session_state.layout_rev = lrev + 1
+ 104:                 st.rerun()
+ 105: 
+ 106:         is_non_struct = str(cfg.get("system", "")).startswith("Nền lát")
+ 107:         rows = []
+ 108:         bay_keys: List[str] = []
+ 109:         m_c = 0
+ 110:         for ix, lx in enumerate(grid.x_spans_m):
+ 111:             for iy, ly in enumerate(grid.y_spans_m):
+ 112:                 kb = f"{ix}-{iy}"
+ 113:                 bay_keys.append(kb)
+ 114:                 md = cfg["bay_modes"].get(kb, "Sàn chính")
+ 115:                 if md != "Trống":
+ 116:                     m_c += 1
+ 117:                     sname = make_slab_panel_id(md, m_c)
+ 118:                 else:
+ 119:                     sname = "Trống"
+ 120:                 axis_txt = f"({grid.x_labels[ix]}–{grid.x_labels[ix + 1]})×({grid.y_labels[iy]}–{grid.y_labels[iy + 1]})"
+ 121:                 cur_h = int(cfg["bay_thickness_mm"].get(kb, 100) or 100)
+ 122:                 rec_h = recommend_slab_thickness_mm(lx, ly, is_cantilever=False, is_ground=True, has_basement=has_bm)
+ 123:                 sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False, is_ground_non_struct=is_non_struct)
+ 124:                 rows.append(
+ 125:                     {
+ 126:                         "🤖 Ô sàn": sname,
+ 127:                         "🤖 Lưới trục": axis_txt,
+ 128:                         "🤖 KT (m)": f"{lx:.2f}×{ly:.2f}",
+ 129:                         "✍️ Trạng thái": md,
+ 130:                         "✍️ Công năng phòng": get_room_function_label(cfg.get("bay_functions", {}).get(kb, "phong_khach")),
+ 131:                         "🤖 Sơ bộ TCVN": f"{rec_h} mm",
+ 132:                         "✍️ Dày h (mm)": cur_h,
+ 133:                         "🤖 Đánh giá": "Trống" if md == "Trống" else sw["badge"],
+ 134:                     }
+ 135:                 )
+ 136: 
+ 137:         edited_df = st.data_editor(
+ 138:             pd.DataFrame(rows),
+ 139:             key=f"gslab_tbl_{ver}_{g_rev}_{lrev}",
+ 140:             hide_index=True,
+ 141:             width="stretch",
+ 142:             disabled=["🤖 Ô sàn", "🤖 Lưới trục", "🤖 KT (m)", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
+ 143:             column_config={
+ 144:                 "✍️ Trạng thái": st.column_config.SelectboxColumn(options=GROUND_BAY_MODE_OPTIONS, required=True, help="Chọn trạng thái ô sàn Tầng 1 (Sàn chính / Cầu thang / Trống)."),
+ 145:                 "✍️ Công năng phòng": st.column_config.SelectboxColumn(options=ROOM_FUNCTION_LABELS, required=True, help="Công năng phòng cho ô sàn Tầng 1 — đồng bộ thẳng sang Tải trọng & MEP."),
+ 146:                 "✍️ Dày h (mm)": st.column_config.NumberColumn(min_value=60, max_value=300, step=10, help="Chiều dày bản sàn Tầng 1 (mm)."),
+ 147:             },
+ 148:         )
+ 149: 
+ 150:         gb1, gb2 = st.columns([1.3, 1.15], gap="small")
+ 151:         with gb1:
+ 152:             do_g_only = st.button(
+ 153:                 "✅ Xác nhận vẽ Sàn Tầng 1",
+ 154:                 type="primary",
+ 155:                 width="stretch",
+ 156:                 key=f"btn_confirm_gslab_only_{ver}",
+ 157:                 help="Nạp toàn bộ bố trí ô sàn, công năng & bề dày h của Sàn Tầng 1 vào Khung bản vẽ CAD tương tác.",
+ 158:             )
+ 159:         with gb2:
+ 160:             do_g_all = st.button(
+ 161:                 "📋 Áp bố trí & h cho mọi tầng (T1→Mái)",
+ 162:                 width="stretch",
+ 163:                 key=f"btn_confirm_gslab_all_{ver}",
+ 164:                 help="Sao chép bố trí ô sàn và bề dày từ Sàn Tầng 1 lên tất cả Tầng 2 → Tầng Mái và xác nhận vẽ toàn bộ.",
+ 165:             )
+ 166: 
+ 167:         if do_g_only or do_g_all:
+ 168:             for idx, row in edited_df.iterrows():
+ 169:                 if idx < len(bay_keys):
+ 170:                     kb = bay_keys[idx]
+ 171:                     cfg["bay_modes"][kb] = str(row["✍️ Trạng thái"] or "Sàn chính")
+ 172:                     cfg.setdefault("bay_functions", {})[kb] = resolve_room_function_key(str(row["✍️ Công năng phòng"] or "phong_khach"))
+ 173:                     cfg["bay_thickness_mm"][kb] = int(row["✍️ Dày h (mm)"] or 100)
+ 174:             info.slab_draw_confirmed["-1"] = True
+ 175:             info.set_slab_cad_locked(-1, False)
+ 176:             if do_g_all:
+ 177:                 n_st_ap = apply_ground_slab_to_all_stories(info, draft)
+ 178:                 for _si_g in range(len(info.stories)):
+ 179:                     info.set_slab_cad_locked(_si_g, False)
+ 180:                 st.session_state.tab4_flash = f"Đã xác nhận vẽ Sàn Tầng 1 và áp bố trí + bề dày cho đủ {n_st_ap}/{n_st_ap} tầng trên."
+ 181:             else:
+ 182:                 st.session_state.tab4_flash = "Đã nạp bố trí Sàn Tầng 1 (Cốt ±0.000) vào Khung CAD tương tác."
+ 183:             _invalidate_prelim_cache()
+ 184:             st.session_state[rev_key] = g_rev + 1
+ 185:             st.session_state.layout_rev = lrev + 1
+ 186:             st.session_state.prelim_reset_rev += 1
+ 187:             st.rerun()
+ 188: 
+ 189: 
+ 190: def _render_upper_slab_setup_expander(
+ 191:     info: ProjectInfo,
+ 192:     story: Any,
+ 193:     sel_s_idx: int,
+ 194:     slab_lvl_lbl: str,
+ 195:     ver: int,
+ 196:     lrev: int,
+ 197:     prev_rev: int,
+ 198:     draft: Dict[str, Tuple[int, int]],
+ 199:     story_slab_els: List[DetailedPreliminaryElement],
+ 200:     all_slab_els: List[DetailedPreliminaryElement],
+ 201:     sug: Any,
+ 202:     slab_is_drawn: bool,
+ 203: ) -> None:
+ 204:     """Phần 1 (Expander trên) cho Sàn Tầng 2 → Tầng Mái: Bảng gộp ô sàn, 4 ban công, công năng & sơ bộ h."""
+ 205:     ensure_story_bay_functions(info)
+ 206:     h_slab_opts = _build_str_options(
+ 207:         [80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 250],
+ 208:         [el.rec_h_mm for el in story_slab_els] + [draft[el.uid][1] for el in story_slab_els if el.uid in draft],
+ 209:     )
+ 210:     def_sh = str(sug.slab_h_mm) if str(sug.slab_h_mm) in h_slab_opts else h_slab_opts[0]
+ 211: 
+ 212:     exp_title = (
+ 213:         f"1. Bảng Vẽ, Công năng & Sơ bộ Bề dày Sàn — {slab_lvl_lbl}"
+ 214:         + (" (✅ Đã nạp vào khung CAD — bấm để mở lại bảng khởi tạo)" if slab_is_drawn else " (chọn ô sàn, ban công 4 phía, công năng & bề dày h rồi nhấn Xác nhận)")
+ 215:     )
+ 216:     with st.expander(exp_title, expanded=(not slab_is_drawn)):
+ 217:         qs1, qs2, qs3, qs4 = st.columns([0.95, 1.15, 1.25, 1.15], gap="small")
+ 218:         qs_h = qs1.selectbox("Dày h (mm)", h_slab_opts, index=h_slab_opts.index(def_sh), key=f"qs_h_{ver}_{sel_s_idx}", help="Chiều dày bản sàn BTCT (mm) theo TCVN 5574:2018.")
+ 219:         qs2.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+ 220:         if qs2.button("⚡ Gán h tầng này", width="stretch", key=f"qs_ap_{ver}_{sel_s_idx}", help="Gán chiều dày h đang chọn cho tất cả ô sàn và ban công thuộc tầng đang chọn."):
+
+=== ui/components/p1_slab_draw_panel.py (tong 620d | L420..L620) ===
+ 420: 
+ 421: 
+ 422: def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
+ 423:     """Hiển thị Sub-tab Sàn toàn chiều rộng: Bảng gộp khởi tạo (trên) → Khung CAD Sàn (giữa) → Chốt/Sửa & Bảng Sàn Đã Chốt (dưới)."""
+ 424:     info: ProjectInfo = ctx["info"]
+ 425:     ver: int = ctx["ver"]
+ 426:     lrev: int = ctx["lrev"]
+ 427:     prev_rev: int = ctx["prev_rev"]
+ 428:     sel_s_idx: int = ctx["sel_s_idx"]
+ 429:     is_ground: bool = bool(ctx.get("is_ground_floor_slab", False))
+ 430:     slab_lvl_lbl: str = ctx["slab_lvl_lbl"]
+ 431:     story = ctx["story"]
+ 432:     draft: Dict[str, Tuple[int, int]] = ctx["draft"]
+ 433:     story_slab_els: List[DetailedPreliminaryElement] = ctx["story_slab_els"]
+ 434:     all_slab_els: List[DetailedPreliminaryElement] = ctx.get("slab_els", story_slab_els)
+ 435:     sug = ctx["sug"]
+ 436:     plan_dark_bg: bool = bool(ctx.get("plan_dark_bg", st.session_state.get("plan_dark_bg", True)))
+ 437: 
+ 438:     if not isinstance(getattr(info, "slab_draw_confirmed", None), dict):
+ 439:         info.slab_draw_confirmed = {}
+ 440:     eff_s_idx = -1 if is_ground else sel_s_idx
+ 441:     slab_is_drawn = bool(info.slab_draw_confirmed.get(str(eff_s_idx), False))
+ 442:     slab_is_locked = info.is_slab_cad_locked(eff_s_idx)
+ 443: 
+ 444:     # =========================================================================
+ 445:     # PHẦN 1 (PHÍA TRÊN): BẢNG GỘP KHỞI TẠO & SƠ BỘ CHIỀU DÀY SÀN
+ 446:     # =========================================================================
+ 447:     if is_ground:
+ 448:         _render_ground_slab_setup_expander(info, ver, lrev, draft, slab_is_drawn)
+ 449:     else:
+ 450:         _render_upper_slab_setup_expander(
+ 451:             info, story, sel_s_idx, slab_lvl_lbl, ver, lrev, prev_rev,
+ 452:             draft, story_slab_els, all_slab_els, sug, slab_is_drawn,
+ 453:         )
+ 454: 
+ 455:     # =========================================================================
+ 456:     # PHẦN 2 (TRUNG TÂM TOÀN CHIỀU RỘNG): KHUNG BẢN VẼ CAD SÀN TƯƠNG TÁC
+ 457:     # =========================================================================
+ 458:     st.markdown(f"**2. Khung Bản vẽ CAD Bố trí Ô Sàn, Ban công & Lỗ mở Tương tác — {slab_lvl_lbl}**")
+ 459:     if not slab_is_drawn:
+ 460:         st.info(
+ 461:             f"📌 Khung bản vẽ đang hiển thị lưới trục & hệ Cột/Dầm đỡ. Hãy kiểm tra bảng phía trên rồi nhấn **✅ Xác nhận vẽ** để vẽ các ô sàn vào khung CAD tương tác."
+ 462:         )
+ 463: 
+ 464:     cad_payload = build_story_slab_cad_payload(
+ 465:         info=info,
+ 466:         story_index=eff_s_idx,
+ 467:         slab_lvl_lbl=slab_lvl_lbl,
+ 468:         story_slab_els=story_slab_els if not is_ground else [],
+ 469:         draft=draft,
+ 470:         locked=(slab_is_locked if slab_is_drawn else True),
+ 471:     )
+ 472:     cad_payload["not_drawn"] = (not slab_is_drawn)
+ 473:     if not slab_is_drawn:
+ 474:         cad_payload["panels"] = []
+ 475:         cad_payload["openings"] = []
+ 476: 
+ 477:     cad_event = render_struct_slab_cad_editor(
+ 478:         payload=cad_payload,
+ 479:         key=f"struct_slab_cad_{ver}_{eff_s_idx}",
+ 480:         rev=lrev + prev_rev,
+ 481:         dark_bg=plan_dark_bg,
+ 482:     )
+ 483: 
+ 484:     last_ts_key = f"_p1_slab_cad_last_ts_{ver}_{eff_s_idx}"
+ 485:     if isinstance(cad_event, dict) and cad_event.get("event_ts"):
+ 486:         ev_ts = cad_event.get("event_ts")
+ 487:         if ev_ts != st.session_state.get(last_ts_key):
+ 488:             st.session_state[last_ts_key] = ev_ts
+ 489:             act = str(cad_event.get("action") or "")
+ 490:             if act == "commit_lock":
+ 491:                 res_cm = apply_story_slab_cad_commit(
+ 492:                     info=info,
+ 493:                     story_index=eff_s_idx,
+ 494:                     cad_panels=cad_event.get("panels") or [],
+ 495:                     cad_openings=cad_event.get("openings") or [],
+ 496:                     story_slab_els=story_slab_els if not is_ground else [],
+ 497:                     draft=draft,
+ 498:                     lock_after_commit=True,
+ 499:                 )
+ 500:                 _invalidate_prelim_cache()
+ 501:                 st.session_state.layout_rev = lrev + 1
+ 502:                 st.session_state.prelim_reset_rev += 1
+ 503:                 st.toast(
+ 504:                     f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl}: {res_cm['active_panels']} ô/BC (Lỗ mở: {res_cm['opening_count']}).",
+ 505:                     icon="✅",
+ 506:                 )
+ 507:                 st.rerun()
+ 508:             elif act == "unlock_edit":
+ 509:                 info.set_slab_cad_locked(eff_s_idx, False)
+ 510:                 st.session_state.layout_rev = lrev + 1
+ 511:                 st.rerun()
+ 512: 
+ 513:     # Thanh nút Chốt / Sửa bản vẽ & Áp sang mọi tầng ngay dưới khung CAD
+ 514:     if slab_is_drawn:
+ 515:         b1, b2, b3 = st.columns([1.25, 1.25, 1.35], gap="small")
+ 516:         with b1:
+ 517:             if not slab_is_locked:
+ 518:                 if st.button(
+ 519:                     f"🔒 Chốt bản vẽ {slab_lvl_lbl}",
+ 520:                     type="primary",
+ 521:                     width="stretch",
+ 522:                     key=f"btn_lock_slab_cad_{ver}_{eff_s_idx}",
+ 523:                     help="Chốt bản vẽ sàn hiện tại, tạo/cập nhật bảng sơ bộ chiều dày sàn thực tế bên dưới và đồng bộ sang Tab Sơ bộ toàn nhà.",
+ 524:                 ):
+ 525:                     info.set_slab_cad_locked(eff_s_idx, True)
+ 526:                     _invalidate_prelim_cache()
+ 527:                     st.session_state.layout_rev = lrev + 1
+ 528:                     st.rerun()
+ 529:             else:
+ 530:                 st.success(f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl}")
+ 531:         with b2:
+ 532:             if st.button(
+ 533:                 f"✏️ Sửa bản vẽ {slab_lvl_lbl}",
+ 534:                 disabled=(not slab_is_locked),
+ 535:                 width="stretch",
+ 536:                 key=f"btn_unlock_slab_cad_{ver}_{eff_s_idx}",
+ 537:                 help="Mở khóa bản vẽ sàn tầng này để tiếp tục đổi h(mm), công năng phòng, ban công hoặc vẽ lỗ mở giếng trời rồi chốt lại.",
+ 538:             ):
+ 539:                 info.set_slab_cad_locked(eff_s_idx, False)
+ 540:                 st.session_state.layout_rev = lrev + 1
+ 541:                 st.rerun()
+ 542:         with b3:
+ 543:             if st.button(
+ 544:                 "📋 Áp bản vẽ sàn này cho mọi tầng",
+ 545:                 width="stretch",
+ 546:                 key=f"btn_copy_slab_cad_all_{ver}_{eff_s_idx}",
+ 547:                 help="Sao chép toàn bộ bố trí ô sàn, bề dày h (và ban công/lỗ mở đối với tầng trên) sang các tầng còn lại.",
+ 548:             ):
+ 549:                 if is_ground:
+ 550:                     apply_ground_slab_to_all_stories(info, draft)
+ 551:                     for _si_a in range(len(info.stories)):
+ 552:                         info.set_slab_cad_locked(_si_a, slab_is_locked)
+ 553:                 else:
+ 554:                     for _si_a, _st_a in enumerate(info.stories):
+ 555:                         if _si_a == sel_s_idx:
+ 556:                             continue
+ 557:                         _st_a.bay_modes = dict(story.bay_modes)
+ 558:                         _st_a.bay_thickness_mm = dict(story.bay_thickness_mm)
+ 559:                         _st_a.bay_functions = dict(getattr(story, "bay_functions", {}) or {})
+ 560:                         for _k_fn, _v_fn in _st_a.bay_functions.items():
+ 561:                             sync_bay_function_to_load_config(_st_a, _k_fn, _v_fn, overwrite_custom=True)
+ 562:                         _st_a.front_cantilever_m, _st_a.front_cantilever_h_mm = float(story.front_cantilever_m), int(story.front_cantilever_h_mm)
+ 563:                         _st_a.rear_cantilever_m, _st_a.rear_cantilever_h_mm = float(story.rear_cantilever_m), int(story.rear_cantilever_h_mm)
+ 564:                         _st_a.left_cantilever_m, _st_a.left_cantilever_h_mm = float(story.left_cantilever_m), int(story.left_cantilever_h_mm)
+ 565:                         _st_a.right_cantilever_m, _st_a.right_cantilever_h_mm = float(story.right_cantilever_m), int(story.right_cantilever_h_mm)
+ 566:                         _st_a.slab_openings = copy.deepcopy(getattr(story, "slab_openings", []) or [])
+ 567:                         info.slab_draw_confirmed[str(_si_a)] = True
+ 568:                         info.set_slab_cad_locked(_si_a, slab_is_locked)
+ 569:                 _invalidate_prelim_cache()
+ 570:                 st.session_state.layout_rev = lrev + 1
+ 571:                 st.session_state.prelim_reset_rev += 1
+ 572:                 st.rerun()
+ 573: 
+ 574:     if not is_ground:
+ 575:         _topo_sl = validate_story_topology(info, sel_s_idx)
+ 576:         for _te in _topo_sl.errors:
+ 577:             if "sàn" in _te.lower():
+ 578:                 st.error(_te)
+ 579:         for _tw in _topo_sl.warnings:
+ 580:             if "sàn" in _tw.lower():
+ 581:                 st.warning(_tw)
+ 582: 
+ 583:     # =========================================================================
+ 584:     # PHẦN 3 (BÊN DƯỚI KHUNG BẢN VẼ): BẢNG KÍCH THƯỚC SƠ BỘ SÀN ĐÃ CHỐT
+ 585:     # =========================================================================
+ 586:     if slab_is_drawn and slab_is_locked:
+ 587:         st.markdown("---")
+ 588:         confirmed_rows = build_confirmed_story_slab_rows(
+ 589:             info=info,
+ 590:             story_index=eff_s_idx,
+ 591:             slab_lvl_lbl=slab_lvl_lbl,
+ 592:             story_slab_els=story_slab_els if not is_ground else [],
+ 593:             draft=draft,
+ 594:         )
+ 595:         n_total = len(confirmed_rows)
+ 596:         tot_net_m2 = round(sum(float(r["S thực (m²)"]) for r in confirmed_rows), 2)
+ 597:         n_small = sum(1 for r in confirmed_rows if "< Sơ bộ" in str(r["Đánh giá"]))
+ 598:         ops_list = [] if is_ground else (getattr(story, "slab_openings", None) or [])
+ 599: 
+ 600:         st.markdown(f"**3. Bảng Kích thước Sơ bộ Sàn Đã Chốt — {slab_lvl_lbl} ({n_total} ô/BC thực tế — đồng bộ Tab Sơ bộ toàn nhà, Tải trọng & MEP)**")
+ 601:         m1, m2, m3, m4 = st.columns(4, gap="small")
+ 602:         m1.metric("Số ô sàn & Ban công", f"{n_total} ô")
+ 603:         m2.metric("Tổng S sàn thực (trừ lỗ)", f"{tot_net_m2:.2f} m²")
+ 604:         m3.metric("Lỗ mở giếng trời", f"{len(ops_list)} lỗ")
+ 605:         m4.metric("Ô sàn nhỏ hơn Sơ bộ", f"{n_small} ô")
+ 606: 
+ 607:         if n_small > 0:
+ 608:             st.warning(f"⚠️ Có **{n_small} ô sàn/ban công** có chiều dày nhỏ hơn sơ bộ TCVN 5574:2018. Nhấn **✏️ Sửa bản vẽ {slab_lvl_lbl}** nếu muốn tăng chiều dày h.")
+ 609:         big_ops = [o for o in ops_list if max(float(o.get("width_m", 0) or 0), float(o.get("length_m", 0) or 0)) >= 1.0 - 1e-6]
+ 610:         if big_ops:
+ 611:             st.info(f"🔩 Có **{len(big_ops)} lỗ mở ≥ 1.0 m** — hệ thống đã tự động ghi nhận thép gia cường mép **2Ø12–2Ø14** (TCVN 5574:2018) sang BOQ & BBS.")
+ 612: 
+ 613:         if confirmed_rows:
+ 614:             st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)
+ 615:     elif slab_is_drawn:
+ 616:         st.caption(
+ 617:             f"💡 Click trực tiếp ô sàn/ban công để đổi bề dày h, công năng hoặc vẽ lỗ mở giếng trời trên CAD, sau đó nhấn **🔒 Chốt bản vẽ {slab_lvl_lbl}** để sinh Bảng sơ bộ sàn thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
+ 618:         )
+ 619: 
+ 620:     return False
+
+=== [5] p1_overview_helpers.py (TIM HAM DOC SAN & DAM) ===
+  L  23: def is_foundation_prelim_suggested(info: ProjectInfo) -> bool:
+  L  37: def is_column_story_drawn(info: ProjectInfo, story_index: int) -> bool:
+  L  42: def is_beam_story_drawn(info: ProjectInfo, story_index: int) -> bool:
+  L  50: def is_slab_story_drawn(info: ProjectInfo, story_index: int) -> bool:
+  L  62: def _resolve_el_story_index(info: ProjectInfo, el: Any) -> int:
+  L  83: def filter_drawn_prelim_elements(
+  L 118: def get_drawn_summary_status(info: ProjectInfo) -> Dict[str, Any]:
+  L 161: def build_overview_column_rows(
+  L 222: def build_overview_beam_rows(
+  L 272: def build_overview_slab_rows(
+  L 317: def build_overview_stair_rows(info: ProjectInfo) -> List[Dict[str, Any]]:
+  L 358: def build_overview_foundation_rows(info: ProjectInfo) -> List[Dict[str, Any]]:
+  L 426: def build_overview_substructure_beam_rows(info: ProjectInfo) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+  L 470: def evaluate_overview_apply_readiness(
+  L 524: def _sync_confirmed_foundation_layout_to_prelim_dims(
+  L 571: def apply_overview_drawn_elements_to_project(
+  L 581:     3. Tắt các cột, dầm, ô sàn & ban công thuộc những tầng chưa xác nhận vẽ để Bước 2 không đọc nhầm cấu kiện mặc định.
+  L 617:             st_cfg.front_cantilever_m = 0.0
+  L 618:             st_cfg.rear_cantilever_m = 0.0
+  L 619:             st_cfg.left_cantilever_m = 0.0
+  L 620:             st_cfg.right_cantilever_m = 0.0

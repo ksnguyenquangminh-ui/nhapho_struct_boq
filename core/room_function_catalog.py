@@ -201,7 +201,7 @@ def resolve_room_function_key(key_or_label: Optional[str], default: str = "phong
     if "bếp" in low or "ăn" in low:
         return "bep_an"
     if "thang" in low and "wc" in low:
-        return "cau_thang_wc"
+        return "cau_thang"
     if "thang" in low or "sảnh" in low:
         return "cau_thang"
     if "wc" in low or "vệ sinh" in low or "tắm" in low:
@@ -244,9 +244,9 @@ def infer_default_bay_function(
     if mode_l == "trống":
         return "thong_tang"
     if mode_l == "cầu thang":
-        return "cau_thang_wc" if n_x == 1 else "cau_thang"
+        return "cau_thang" if n_x == 1 else "cau_thang"
     if stair_bay is not None and (ix, iy) == stair_bay and not is_roof:
-        return "cau_thang_wc" if n_x == 1 else "cau_thang"
+        return "cau_thang" if n_x == 1 else "cau_thang"
 
     if is_roof or mode_l == "sân thượng":
         if iy == 0:
@@ -263,21 +263,21 @@ def infer_default_bay_function(
         if iy == n_y - 1:
             return "bep_an"
         if stair_bay is not None and (ix, iy) == stair_bay:
-            return "cau_thang_wc" if n_x == 1 else "cau_thang"
-        return "cau_thang_wc" if (iy == n_y // 2 and n_y >= 3) else "phong_khach"
+            return "cau_thang" if n_x == 1 else "cau_thang"
+        return "cau_thang" if (iy == n_y // 2 and n_y >= 3) else "phong_khach"
 
     if story_index == num_stories - 1 and num_stories >= 3:
         if iy == 0:
             return "san_thuong"
         if iy == n_y - 1:
             return "phong_tho_lam_viec"
-        return "cau_thang_wc" if n_x == 1 else "giat_phoi"
+        return "cau_thang" if n_x == 1 else "giat_phoi"
 
     if iy == 0 or iy == n_y - 1:
         return "phong_ngu"
     if n_x >= 2 and ix == n_x - 1 and iy == n_y // 2:
         return "wc"
-    return "cau_thang_wc" if (n_y >= 3 and iy == n_y // 2) else "phong_ngu"
+    return "cau_thang" if (n_y >= 3 and iy == n_y // 2) else "phong_ngu"
 
 
 def get_slab_load_live_value(cfg: Any) -> float:
@@ -358,3 +358,9 @@ def ensure_story_bay_functions(info: Any) -> None:
                         is_roof=bool(getattr(st_obj, "is_roof", False)),
                         stair_bay=stair_bay,
                     )
+
+# Danh sách nhãn công năng hiển thị cho người dùng chọn trên Tab Sàn (bỏ 'Cầu thang + WC (ô ghép)')
+HIDDEN_UI_ROOM_FUNCTION_KEYS = frozenset({"cau_thang_wc"})
+SLAB_UI_ROOM_FUNCTION_LABELS: List[str] = [
+    spec.label for k, spec in ROOM_FUNCTION_CATALOG.items() if k not in HIDDEN_UI_ROOM_FUNCTION_KEYS
+]

@@ -471,11 +471,19 @@ class ProjectInfo:
             for iy, ly in enumerate(self.grid.y_spans_m):
                 if self.get_bay_mode(story, ix, iy) != "Trống":
                     area += lx * ly
-        area += self.grid.total_width_m * (max(0.0, story.front_cantilever_m) + max(0.0, story.rear_cantilever_m))
-        area += self.grid.total_length_m * (
-            max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0))
-            + max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0))
-        )
+        _bc_cfgs = getattr(story, "balcony_configs", None) or {}
+        def _bc_eff_len(bc_id: str, host_l: float) -> float:
+            _c = _bc_cfgs.get(bc_id) if isinstance(_bc_cfgs, dict) else None
+            if isinstance(_c, dict) and float(_c.get("length_m", 0.0) or 0.0) > 0.05:
+                return min(host_l, max(0.3, float(_c.get("length_m", host_l))))
+            return host_l
+        area += _bc_eff_len("BC-FRONT", self.grid.total_width_m) * max(0.0, story.front_cantilever_m)
+        area += _bc_eff_len("BC-REAR", self.grid.total_width_m) * max(0.0, story.rear_cantilever_m)
+        area += _bc_eff_len("BC-LEFT", self.grid.total_length_m) * max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0))
+        area += _bc_eff_len("BC-RIGHT", self.grid.total_length_m) * max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0))
+        for _cs in getattr(story, "custom_slabs", None) or []:
+            if isinstance(_cs, dict) and bool(_cs.get("active", True)):
+                area += max(0.0, float(_cs.get("area_m2", 0.0) or 0.0))
         for op in getattr(story, "slab_openings", None) or []:
             if isinstance(op, dict):
                 area = max(0.0, area - max(0.0, float(op.get("width_m", 0.0) or 0.0)) * max(0.0, float(op.get("length_m", 0.0) or 0.0)))

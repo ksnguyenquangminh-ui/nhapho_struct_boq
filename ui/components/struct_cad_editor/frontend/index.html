@@ -204,6 +204,7 @@
         <option value="300" selected>h=300</option>
       </select>
     </span>
+    <button class="btn" id="btnToolDrawSlab" style="display:none;" title="Vẽ thêm ô sàn mới qua 4 đỉnh (hỗ trợ OSNAP &amp; F8 vuông góc)">📐 Vẽ sàn 4 điểm</button>
     <span class="sep"></span>
 
     <div class="osnap-wrap">
@@ -320,6 +321,9 @@
     selectedKind: null,
     beamDrawStart: null,
     beamDrawHover: null,
+    defaultSlabH: 120,
+    slabPolyPts: [],
+    slabPolyHover: null,
     landscape: true,
     tool: "select",
     selectedId: null,
@@ -569,6 +573,12 @@
     document.getElementById("btnToolAdd").disabled = disAdd;
     document.getElementById("selAddB").disabled = disAdd;
     document.getElementById("selAddH").disabled = disAdd;
+    const btnDrawSlab = document.getElementById("btnToolDrawSlab");
+    if (btnDrawSlab) {
+      btnDrawSlab.style.display = isSlab ? "inline-flex" : "none";
+      btnDrawSlab.classList.toggle("add-active", state.tool === "draw_slab");
+      btnDrawSlab.disabled = disEdit;
+    }
 
     document.getElementById("btnSnap").classList.toggle("active", state.showSnap);
     document.getElementById("btnOrtho").classList.toggle("active", state.ortho);
@@ -614,13 +624,13 @@
     }
 
     if (state.tool === "pan") svg.style.cursor = "grab";
-    else if (!disEdit && (state.tool === "add" || state.tool === "move" || state.tool === "copy")) svg.style.cursor = "crosshair";
+    else if (!disEdit && (state.tool === "add" || state.tool === "draw_slab" || state.tool === "move" || state.tool === "copy")) svg.style.cursor = "crosshair";
     else svg.style.cursor = "default";
 
     if (!state.viewportUnlocked) {
       statusLeft.innerHTML = `🔒 <b>Khung nhìn đang khóa</b> (cuộn trang bình thường) — Click/Chạm vào bản vẽ để thao tác`;
     } else if (isSlab) {
-      statusLeft.innerHTML = `🖱️ <b>Cuộn/2 ngón:</b> Zoom • <b>Click ô/BC:</b> Đổi h &amp; công năng • <b>Move(M)/Copy(C):</b> Lỗ mở • <b>OSNAP/F8</b>`;
+      statusLeft.innerHTML = `🖱️ <b>Cuộn/2 ngón:</b> Zoom • <b>Click ô/BC:</b> Đổi h/Dầm BC • <b>📐 Vẽ sàn 4 điểm</b> • <b>Delete:</b> Xóa ô sàn • <b>OSNAP/F8</b>`;
     } else if (isBeam) {
       statusLeft.innerHTML = `🖱️ <b>Cuộn/2 ngón:</b> Zoom • <b>Vẽ dầm:</b> Click 2 điểm • <b>Move(M)/Copy(C):</b> Sao chép/dời dầm • <b>OSNAP/F8</b>`;
     } else {
@@ -913,6 +923,36 @@
       return;
     }
 
+    if (!state.locked && !state.notDrawn && state.mode === "slabs" && state.tool === "draw_slab") {
+      let sn = snapWorld(wPt.xM, wPt.yM, null);
+      if (state.slabPolyPts.length > 0 && (state.ortho || shiftKey) && window.CadOsnapTools) {
+        const prevPt = state.slabPolyPts[state.slabPolyPts.length - 1];
+        sn = window.CadOsnapTools.applyOrtho(prevPt, sn, true);
+      }
+      const nextPt = { xM: Number(sn.xM.toFixed(3)), yM: Number(sn.yM.toFixed(3)) };
+      if (state.slabPolyPts.length > 0) {
+        const lastPt = state.slabPolyPts[state.slabPolyPts.length - 1];
+        if (Math.hypot(nextPt.xM - lastPt.xM, nextPt.yM - lastPt.yM) < 0.05) return;
+      }
+      state.slabPolyPts.push(nextPt);
+      state.slabPolyHover = nextPt;
+      if (state.slabPolyPts.length >= 4) {
+        const created = window.StructSlabLayer.createCustomSlabFromPoints(state.slabPolyPts, state);
+        if (created) {
+          pushUndo();
+          state.panels.push(created);
+          state.selectedKind = "panel";
+          state.selectedId = created.id;
+          state.dirty = true;
+        }
+        state.slabPolyPts = [];
+        state.slabPolyHover = null;
+        state.tool = "select";
+      }
+      renderAll();
+      return;
+    }
+
     if (!state.locked && !state.notDrawn && state.tool === "add") {
       if (state.mode === "columns") {
         const sn = snapWorld(wPt.xM, wPt.yM, null);
@@ -1071,7 +1111,7 @@
     }
 
     const wPt = clientToWorldPt(clientX, clientY);
-    const needOsnap = (!state.locked && !state.notDrawn && (state.tool === "add" || state.tool === "move" || state.tool === "copy" || state.draggingId));
+    const needOsnap = (!state.locked && !state.notDrawn && (state.tool === "add" || state.tool === "draw_slab" || state.tool === "move" || state.tool === "copy" || state.draggingId));
     const excludeId = state.draggingId || (state.tool === "move" ? state.selectedId : null);
     let sn = needOsnap ? snapWorld(wPt.xM, wPt.yM, excludeId) : { xM: Number(wPt.xM.toFixed(3)), yM: Number(wPt.yM.toFixed(3)), type: null, snapped: false };
     state.activeSnap = needOsnap ? sn : null;
@@ -1080,6 +1120,16 @@
     if (!state.locked && !state.notDrawn && (state.tool === "move" || state.tool === "copy") && state.xformBase) {
       if (state.ortho || shiftKey) sn = window.CadOsnapTools.applyOrtho(state.xformBase, sn, true);
       state.xformHover = { xM: sn.xM, yM: sn.yM };
+      renderSVGOnly();
+      return;
+    }
+
+    if (!state.locked && !state.notDrawn && state.mode === "slabs" && state.tool === "draw_slab" && state.slabPolyPts.length > 0) {
+      if ((state.ortho || shiftKey) && window.CadOsnapTools) {
+        const prevPt = state.slabPolyPts[state.slabPolyPts.length - 1];
+        sn = window.CadOsnapTools.applyOrtho(prevPt, sn, true);
+      }
+      state.slabPolyHover = { xM: sn.xM, yM: sn.yM };
       renderSVGOnly();
       return;
     }
@@ -1179,8 +1229,9 @@
 
   svg.addEventListener("contextmenu", e => {
     e.preventDefault();
-    if (state.beamDrawStart || state.xformBase) {
+    if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0)) {
       state.beamDrawStart = null; state.beamDrawHover = null;
+      state.slabPolyPts = []; state.slabPolyHover = null;
       state.xformBase = null; state.xformHover = null;
       renderAll();
     }
@@ -1203,8 +1254,9 @@
     if (!state.viewportUnlocked) { setViewportUnlocked(true); return; }
     osnapMenu.classList.remove("open");
     if (e.button === 1 || e.button === 2) {
-      if (e.button === 2 && (state.beamDrawStart || state.xformBase)) {
+      if (e.button === 2 && (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0))) {
         state.beamDrawStart = null; state.beamDrawHover = null;
+        state.slabPolyPts = []; state.slabPolyHover = null;
         state.xformBase = null; state.xformHover = null;
         renderAll();
         return;
@@ -1237,7 +1289,7 @@
         handlePrimaryClickOrTap(t.clientX, t.clientY, targetEl, false);
       },
       onSingleTouchMove(t, infoT) {
-        if (state.draggingId || state.panning || state.xformBase || state.beamDrawStart) {
+        if (state.draggingId || state.panning || state.xformBase || state.beamDrawStart || (state.slabPolyPts && state.slabPolyPts.length > 0)) {
           handlePointerMove(t.clientX, t.clientY, false);
         } else if (infoT.moved && state.tool === "select") {
           state.tx = infoT.tx + (t.clientX - infoT.startX);
@@ -1263,8 +1315,9 @@
       return;
     }
     if (e.key === "Escape") {
-      if (state.beamDrawStart || state.xformBase || state.tool !== "select") {
+      if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool !== "select") {
         state.beamDrawStart = null; state.beamDrawHover = null;
+        state.slabPolyPts = []; state.slabPolyHover = null;
         state.xformBase = null; state.xformHover = null;
         state.tool = "select";
         renderAll();
@@ -1307,6 +1360,8 @@
         pushUndo();
         state.openings = state.openings.filter(o => o.id !== state.selectedId);
         state.selectedId = null; state.selectedKind = null; state.dirty = true; renderAll();
+      } else if (state.mode === "slabs" && state.selectedKind === "panel") {
+        window.StructSlabLayer.deleteSelectedSlabPanel(state, { pushUndo, renderAll });
       } else if (state.mode === "beams") {
         const sel = state.beams.find(b => b.beam_id === state.selectedId && b.active);
         if (sel) {
@@ -1328,12 +1383,13 @@
 
   document.getElementById("btnOrientH").onclick = () => { state.landscape = true; zoomFit(); };
   document.getElementById("btnOrientV").onclick = () => { state.landscape = false; zoomFit(); };
-  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.xformBase = null; renderAll(); };
+  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.slabPolyPts = []; state.slabPolyHover = null; state.xformBase = null; renderAll(); };
   document.getElementById("btnToolPan").onclick = () => { setViewportUnlocked(true); state.tool = (state.tool === "pan") ? "select" : "pan"; renderAll(); };
   document.getElementById("btnToolMove").onclick = () => {
     if (!state.locked && !state.notDrawn) {
       setViewportUnlocked(true);
       state.tool = (state.tool === "move") ? "select" : "move";
+      state.slabPolyPts = []; state.slabPolyHover = null;
       state.xformBase = null; state.xformHover = null; renderAll();
     }
   };
@@ -1341,6 +1397,7 @@
     if (!state.locked && !state.notDrawn) {
       setViewportUnlocked(true);
       state.tool = (state.tool === "copy") ? "select" : "copy";
+      state.slabPolyPts = []; state.slabPolyHover = null;
       state.xformBase = null; state.xformHover = null; renderAll();
     }
   };
@@ -1348,7 +1405,17 @@
     if (!state.locked && !state.notDrawn) {
       setViewportUnlocked(true);
       state.tool = (state.tool === "add") ? "select" : "add";
-      state.beamDrawStart = null; state.beamDrawHover = null; state.xformBase = null;
+      state.beamDrawStart = null; state.beamDrawHover = null; state.slabPolyPts = []; state.slabPolyHover = null; state.xformBase = null;
+      renderAll();
+    }
+  };
+  document.getElementById("btnToolDrawSlab").onclick = () => {
+    if (!state.locked && !state.notDrawn && state.mode === "slabs") {
+      setViewportUnlocked(true);
+      state.tool = (state.tool === "draw_slab") ? "select" : "draw_slab";
+      state.slabPolyPts = []; state.slabPolyHover = null;
+      state.selectedId = null; state.selectedKind = null;
+      state.xformBase = null; state.xformHover = null;
       renderAll();
     }
   };
@@ -1398,6 +1465,7 @@
     state.locked = true;
     state.tool = "select";
     state.beamDrawStart = null; state.beamDrawHover = null;
+    state.slabPolyPts = []; state.slabPolyHover = null;
     state.xformBase = null; state.xformHover = null;
     updateToolbar();
     const outPayload = {
@@ -1454,6 +1522,7 @@
         state.supportColumns = pl.support_columns || [];
       } else if (state.mode === "slabs") {
         state.isGround = Boolean(pl.is_ground);
+        state.defaultSlabH = Number(pl.default_slab_h_mm || (state.isGround ? 100 : 120));
         state.roomFunctionLabels = pl.room_function_labels || [];
         state.panels = JSON.parse(JSON.stringify(pl.panels || []));
         state.openings = JSON.parse(JSON.stringify(pl.openings || []));
@@ -1470,6 +1539,7 @@
       populateAddSelectorsForMode();
       state.landscape = (state.lengthM >= state.widthM);
       state.beamDrawStart = null; state.beamDrawHover = null;
+      state.slabPolyPts = []; state.slabPolyHover = null;
       state.xformBase = null; state.xformHover = null;
       state.dirty = false;
       state.undoStack = [];

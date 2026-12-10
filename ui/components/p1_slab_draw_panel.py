@@ -10,15 +10,17 @@ import streamlit as st
 
 from core.design.preliminary_sizing import DetailedPreliminaryElement
 from core.geometry.slab_cad_sync import (
+    BALCONY_BEAM_PREFIX,
     apply_story_slab_cad_commit,
     build_confirmed_story_slab_rows,
     build_story_slab_cad_payload,
     evaluate_slab_thickness_warning,
     recommend_slab_thickness_mm,
+    sync_balcony_beams_to_story,
 )
 from core.geometry.topology_validator import validate_story_topology
 from core.room_function_catalog import (
-    ROOM_FUNCTION_LABELS,
+    SLAB_UI_ROOM_FUNCTION_LABELS,
     ensure_story_bay_functions,
     get_room_function_label,
     resolve_room_function_key,
@@ -39,6 +41,67 @@ from ui.components.p1_prelim_helpers import (
     _parse_int_opt,
 )
 from ui.components.struct_cad_editor import render_struct_slab_cad_editor
+
+
+def _safe_slab_ui_fn_label(fn_raw: Any, default: str = "phong_ngu") -> str:
+    """Chuẩn hóa nhãn công năng hiển thị trên Tab Sàn (không hiển thị ô ghép cũ Cầu thang + WC)."""
+    fn_k = resolve_room_function_key(str(fn_raw or default), default=default)
+    if fn_k == "cau_thang_wc":
+        fn_k = "cau_thang"
+    lbl = get_room_function_label(fn_k, default=default)
+    if lbl not in SLAB_UI_ROOM_FUNCTION_LABELS:
+        return get_room_function_label(default, default="phong_ngu")
+    return lbl
+
+
+def format_slab_commit_notice(slab_lvl_lbl: str, res_cm: Dict[str, Any]) -> str:
+    """Tạo thông báo kết quả chốt bản vẽ sàn kèm số đoạn Dầm console / Dầm môi đã đồng bộ sang Tab Dầm."""
+    n_act = int(res_cm.get("active_panels", 0) or 0)
+    n_op = int(res_cm.get("opening_count", 0) or 0)
+    n_bc = int(res_cm.get("balcony_beams_count", 0) or 0)
+    base = f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl}: {n_act} ô/BC (Lỗ mở: {n_op})."
+    if n_bc > 0:
+        return f"{base} Đã tự động cập nhật {n_bc} đoạn Dầm console / Dầm môi sang Tab 2. Dầm & Tab Sơ bộ toàn nhà."
+    return base
+
+
+def copy_story_slab_layout_to_all_upper_stories(
+    info: ProjectInfo,
+    source_story_idx: int,
+    lock_state: Optional[bool] = None,
+) -> Tuple[int, int]:
+    """Sao chép toàn bộ bố trí sàn (gồm ô con, sàn 4 điểm, cấu hình ban công, lỗ mở) sang mọi tầng trên và đồng bộ dầm ban công."""
+    stories = getattr(info, "stories", None) or []
+    if not stories:
+        return 0, 0
+    src_idx = max(0, min(int(source_story_idx), len(stories) - 1))
+    src = stories[src_idx]
+    if not isinstance(getattr(info, "slab_draw_confirmed", None), dict):
+        info.slab_draw_confirmed = {}
+
+    total_bc_beams = 0
+    n_copied = 0
+    for s_i, st_t in enumerate(stories):
+        if s_i != src_idx:
+            st_t.bay_modes = dict(src.bay_modes)
+            st_t.bay_thickness_mm = dict(src.bay_thickness_mm)
+            st_t.bay_functions = dict(getattr(src, "bay_functions", {}) or {})
+            for k_fn, v_fn in st_t.bay_functions.items():
+                sync_bay_function_to_load_config(st_t, k_fn, v_fn, overwrite_custom=True)
+            st_t.front_cantilever_m, st_t.front_cantilever_h_mm = float(src.front_cantilever_m), int(src.front_cantilever_h_mm)
+            st_t.rear_cantilever_m, st_t.rear_cantilever_h_mm = float(src.rear_cantilever_m), int(src.rear_cantilever_h_mm)
+            st_t.left_cantilever_m, st_t.left_cantilever_h_mm = float(src.left_cantilever_m), int(src.left_cantilever_h_mm)
+            st_t.right_cantilever_m, st_t.right_cantilever_h_mm = float(src.right_cantilever_m), int(src.right_cantilever_h_mm)
+            st_t.slab_openings = copy.deepcopy(getattr(src, "slab_openings", []) or [])
+            st_t.slab_subpanel_overrides = copy.deepcopy(getattr(src, "slab_subpanel_overrides", {}) or {})
+            st_t.custom_slabs = copy.deepcopy(getattr(src, "custom_slabs", []) or [])
+            st_t.balcony_configs = copy.deepcopy(getattr(src, "balcony_configs", {}) or {})
+            n_copied += 1
+        total_bc_beams += sync_balcony_beams_to_story(info, st_t, s_i)
+        info.slab_draw_confirmed[str(s_i)] = True
+        if lock_state is not None:
+            info.set_slab_cad_locked(s_i, bool(lock_state))
+    return n_copied, total_bc_beams
 
 
 def _render_ground_slab_setup_expander(
@@ -127,7 +190,7 @@ def _render_ground_slab_setup_expander(
                         "🤖 Lưới trục": axis_txt,
                         "🤖 KT (m)": f"{lx:.2f}×{ly:.2f}",
                         "✍️ Trạng thái": md,
-                        "✍️ Công năng phòng": get_room_function_label(cfg.get("bay_functions", {}).get(kb, "phong_khach")),
+                        "✍️ Công năng phòng": _safe_slab_ui_fn_label(cfg.get("bay_functions", {}).get(kb, "phong_khach"), default="phong_khach"),
                         "🤖 Sơ bộ TCVN": f"{rec_h} mm",
                         "✍️ Dày h (mm)": cur_h,
                         "🤖 Đánh giá": "Trống" if md == "Trống" else sw["badge"],
@@ -142,7 +205,7 @@ def _render_ground_slab_setup_expander(
             disabled=["🤖 Ô sàn", "🤖 Lưới trục", "🤖 KT (m)", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
             column_config={
                 "✍️ Trạng thái": st.column_config.SelectboxColumn(options=GROUND_BAY_MODE_OPTIONS, required=True, help="Chọn trạng thái ô sàn Tầng 1 (Sàn chính / Cầu thang / Trống)."),
-                "✍️ Công năng phòng": st.column_config.SelectboxColumn(options=ROOM_FUNCTION_LABELS, required=True, help="Công năng phòng cho ô sàn Tầng 1 — đồng bộ thẳng sang Tải trọng & MEP."),
+                "✍️ Công năng phòng": st.column_config.SelectboxColumn(options=SLAB_UI_ROOM_FUNCTION_LABELS, required=True, help="Công năng phòng cho ô sàn Tầng 1 — đồng bộ thẳng sang Tải trọng & MEP."),
                 "✍️ Dày h (mm)": st.column_config.NumberColumn(min_value=60, max_value=300, step=10, help="Chiều dày bản sàn Tầng 1 (mm)."),
             },
         )
@@ -285,7 +348,7 @@ def _render_upper_slab_setup_expander(
                 rec_h = int(el_b.rec_h_mm) if el_b is not None else recommend_slab_thickness_mm(lx, ly, is_cantilever=False)
                 cur_h = int(draft[el_b.uid][1]) if (el_b is not None and el_b.uid in draft) else int(info.get_bay_thickness_mm(story, ix, iy))
                 sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False)
-                fn_b = get_room_function_label((story.bay_functions or {}).get(k_b, "phong_ngu"))
+                fn_b = _safe_slab_ui_fn_label((story.bay_functions or {}).get(k_b, "phong_ngu"), default="phong_ngu")
                 merged_rows.append(
                     {
                         "🤖 Mã ô": k_b,
@@ -317,7 +380,7 @@ def _render_upper_slab_setup_expander(
                     "🤖 Mã ô": bc_id,
                     "🤖 Vị trí / KT": bc_desc,
                     "✍️ Loại ô": "Ban công",
-                    "✍️ Công năng phòng": get_room_function_label((story.bay_functions or {}).get(bc_id, "ban_cong")),
+                    "✍️ Công năng phòng": _safe_slab_ui_fn_label((story.bay_functions or {}).get(bc_id, "ban_cong"), default="ban_cong"),
                     "✍️ Vươn BC (m)": round(bc_val, 2),
                     "🤖 Sơ bộ TCVN": f"{rec_h} mm",
                     "✍️ h(mm)": str(cur_h),
@@ -334,7 +397,7 @@ def _render_upper_slab_setup_expander(
             disabled=["🤖 Mã ô", "🤖 Vị trí / KT", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
             column_config={
                 "✍️ Loại ô": st.column_config.SelectboxColumn(options=list(BAY_MODES) + ["Ban công"], required=True, help="Chọn loại ô sàn (Sàn chính / Sân thượng / Cầu thang / Trống) hoặc Ban công."),
-                "✍️ Công năng phòng": st.column_config.SelectboxColumn(options=ROOM_FUNCTION_LABELS, required=True, help="Liên thông 2 chiều với Bước 2 Tải trọng (TCVN 2737) và Thiết kế MEP."),
+                "✍️ Công năng phòng": st.column_config.SelectboxColumn(options=SLAB_UI_ROOM_FUNCTION_LABELS, required=True, help="Liên thông 2 chiều với Bước 2 Tải trọng (TCVN 2737) và Thiết kế MEP."),
                 "✍️ Vươn BC (m)": st.column_config.NumberColumn(min_value=0.0, max_value=2.5, step=0.1, format="%.2f", help="Độ vươn ban công (m) áp dụng cho các dòng BC-FRONT/REAR/LEFT/RIGHT."),
                 "✍️ h(mm)": st.column_config.SelectboxColumn(options=h_slab_opts, required=True, help="Chiều dày bản sàn h (mm) — cảnh báo nếu nhỏ hơn sơ bộ TCVN."),
                 "✍️ Vẽ sàn": st.column_config.CheckboxColumn(help="Tích chọn để vẽ ô sàn hoặc ban công này vào khung bản vẽ CAD."),
@@ -397,22 +460,14 @@ def _render_upper_slab_setup_expander(
             info.slab_draw_confirmed[str(sel_s_idx)] = True
             info.set_slab_cad_locked(sel_s_idx, False)
             if _do_sl_all:
-                for _si_s, _st_s in enumerate(info.stories):
-                    _st_s.bay_modes = dict(story.bay_modes)
-                    _st_s.bay_thickness_mm = dict(story.bay_thickness_mm)
-                    _st_s.bay_functions = dict(getattr(story, "bay_functions", {}) or {})
-                    for _k_fn, _v_fn in _st_s.bay_functions.items():
-                        sync_bay_function_to_load_config(_st_s, _k_fn, _v_fn, overwrite_custom=True)
-                    _st_s.front_cantilever_m, _st_s.front_cantilever_h_mm = float(story.front_cantilever_m), int(story.front_cantilever_h_mm)
-                    _st_s.rear_cantilever_m, _st_s.rear_cantilever_h_mm = float(story.rear_cantilever_m), int(story.rear_cantilever_h_mm)
-                    _st_s.left_cantilever_m, _st_s.left_cantilever_h_mm = float(story.left_cantilever_m), int(story.left_cantilever_h_mm)
-                    _st_s.right_cantilever_m, _st_s.right_cantilever_h_mm = float(story.right_cantilever_m), int(story.right_cantilever_h_mm)
-                    info.slab_draw_confirmed[str(_si_s)] = True
-                    info.set_slab_cad_locked(_si_s, False)
+                _, _n_bc_all = copy_story_slab_layout_to_all_upper_stories(info, sel_s_idx, lock_state=False)
                 info.slab_draw_confirmed["-1"] = True
-                st.session_state.tab4_flash = f"Đã xác nhận vẽ & áp bố trí ô sàn cho toàn bộ {len(info.stories)} tầng (Tầng 2 → Tầng Mái)."
+                _bc_note = f" (tự đồng bộ {_n_bc_all} đoạn Dầm console/Dầm môi sang Tab Dầm)" if _n_bc_all > 0 else ""
+                st.session_state.tab4_flash = f"Đã xác nhận vẽ & áp bố trí ô sàn cho toàn bộ {len(info.stories)} tầng (Tầng 2 → Tầng Mái){_bc_note}."
             else:
-                st.session_state.tab4_flash = f"Đã nạp bố trí sàn {slab_lvl_lbl} vào Khung CAD tương tác."
+                _n_bc_one = sync_balcony_beams_to_story(info, story, sel_s_idx)
+                _bc_note = f" — đã đồng bộ {_n_bc_one} đoạn Dầm console/Dầm môi sang Tab 2. Dầm" if _n_bc_one > 0 else ""
+                st.session_state.tab4_flash = f"Đã nạp bố trí sàn {slab_lvl_lbl} vào Khung CAD tương tác{_bc_note}."
             _invalidate_prelim_cache()
             st.session_state.layout_rev = lrev + 1
             st.session_state.prelim_reset_rev += 1
@@ -500,10 +555,9 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
-                st.toast(
-                    f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl}: {res_cm['active_panels']} ô/BC (Lỗ mở: {res_cm['opening_count']}).",
-                    icon="✅",
-                )
+                _commit_msg = format_slab_commit_notice(slab_lvl_lbl, res_cm)
+                st.session_state.tab4_flash = _commit_msg
+                st.toast(_commit_msg, icon="✅")
                 st.rerun()
             elif act == "unlock_edit":
                 info.set_slab_cad_locked(eff_s_idx, False)
@@ -522,7 +576,13 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                     key=f"btn_lock_slab_cad_{ver}_{eff_s_idx}",
                     help="Chốt bản vẽ sàn hiện tại, tạo/cập nhật bảng sơ bộ chiều dày sàn thực tế bên dưới và đồng bộ sang Tab Sơ bộ toàn nhà.",
                 ):
+                    _n_bc_lk = 0 if is_ground else sync_balcony_beams_to_story(info, story, sel_s_idx)
                     info.set_slab_cad_locked(eff_s_idx, True)
+                    if _n_bc_lk > 0:
+                        st.session_state.tab4_flash = (
+                            f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl} và tự động cập nhật {_n_bc_lk} đoạn "
+                            f"Dầm console / Dầm môi sang Tab 2. Dầm & Tab Sơ bộ toàn nhà."
+                        )
                     _invalidate_prelim_cache()
                     st.session_state.layout_rev = lrev + 1
                     st.rerun()
@@ -551,21 +611,13 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                     for _si_a in range(len(info.stories)):
                         info.set_slab_cad_locked(_si_a, slab_is_locked)
                 else:
-                    for _si_a, _st_a in enumerate(info.stories):
-                        if _si_a == sel_s_idx:
-                            continue
-                        _st_a.bay_modes = dict(story.bay_modes)
-                        _st_a.bay_thickness_mm = dict(story.bay_thickness_mm)
-                        _st_a.bay_functions = dict(getattr(story, "bay_functions", {}) or {})
-                        for _k_fn, _v_fn in _st_a.bay_functions.items():
-                            sync_bay_function_to_load_config(_st_a, _k_fn, _v_fn, overwrite_custom=True)
-                        _st_a.front_cantilever_m, _st_a.front_cantilever_h_mm = float(story.front_cantilever_m), int(story.front_cantilever_h_mm)
-                        _st_a.rear_cantilever_m, _st_a.rear_cantilever_h_mm = float(story.rear_cantilever_m), int(story.rear_cantilever_h_mm)
-                        _st_a.left_cantilever_m, _st_a.left_cantilever_h_mm = float(story.left_cantilever_m), int(story.left_cantilever_h_mm)
-                        _st_a.right_cantilever_m, _st_a.right_cantilever_h_mm = float(story.right_cantilever_m), int(story.right_cantilever_h_mm)
-                        _st_a.slab_openings = copy.deepcopy(getattr(story, "slab_openings", []) or [])
-                        info.slab_draw_confirmed[str(_si_a)] = True
-                        info.set_slab_cad_locked(_si_a, slab_is_locked)
+                    _n_cp_st, _n_bc_tot = copy_story_slab_layout_to_all_upper_stories(
+                        info, sel_s_idx, lock_state=slab_is_locked
+                    )
+                    _bc_tail = f" — tự động cập nhật {_n_bc_tot} đoạn Dầm console/Dầm môi sang Tab 2. Dầm" if _n_bc_tot > 0 else ""
+                    st.session_state.tab4_flash = (
+                        f"📋 Đã áp bản vẽ sàn (gồm ô con, sàn 4 điểm, ban công & lỗ mở) sang {_n_cp_st} tầng còn lại{_bc_tail}."
+                    )
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
@@ -609,6 +661,13 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
         big_ops = [o for o in ops_list if max(float(o.get("width_m", 0) or 0), float(o.get("length_m", 0) or 0)) >= 1.0 - 1e-6]
         if big_ops:
             st.info(f"🔩 Có **{len(big_ops)} lỗ mở ≥ 1.0 m** — hệ thống đã tự động ghi nhận thép gia cường mép **2Ø12–2Ø14** (TCVN 5574:2018) sang BOQ & BBS.")
+        if not is_ground:
+            bc_synced_beams = [
+                bm for bm in (getattr(story, "beams", None) or [])
+                if getattr(bm, "active", True) and str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
+            ]
+            if bc_synced_beams:
+                st.info(f"🏗️ Đã tự động đồng bộ **{len(bc_synced_beams)} đoạn Dầm console / Dầm môi ban công** sang **Tab 2. Dầm** & **Tab Sơ bộ toàn nhà**.")
 
         if confirmed_rows:
             st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)

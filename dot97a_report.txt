@@ -1,0 +1,243 @@
+
+=== [2] KIEM TRA LAI IMPORT ===
+  [OK] core/geometry/slab_cad_sync.py | 1108d | imp=0
+
+=== [3] CHAY PYTEST MUC TIEU DOT 97A ===
+FFF......                                                                [100%]
+================================== FAILURES ===================================
+_ test_dot97a_auto_subdivide_bay_delete_subpanel_and_remove_combined_function _
+
+    def test_dot97a_auto_subdivide_bay_delete_subpanel_and_remove_combined_function() -> None:
+        # 1. Kh\xf4ng c\xf2n 'C\u1ea7u thang + WC (\xf4 gh\xe9p)' trong danh s\xe1ch ch\u1ecdn tr\xean Tab S\xe0n
+        assert "C\u1ea7u thang + WC (\xf4 gh\xe9p)" not in SLAB_UI_ROOM_FUNCTION_LABELS
+    
+        info = ProjectInfo()
+        info.ensure_story_layouts()
+        st0 = info.stories[0]
+        xs, ys = info.grid.x_coords_m, info.grid.y_coords_m
+        bx0, bx1 = xs[0], xs[1]
+        by0, by1 = ys[2], ys[3]  # Ô 0-2
+        mx, my = round(0.5 * (bx0 + bx1), 3), round(0.5 * (by0 + by1), 3)
+    
+        # Th\xeam 2 d\u1ea7m ph\u1ee5 giao ch\u1eef th\u1eadp \u0111i qua gi\u1eefa \xf4 0-2 -> ph\u1ea3i t\u1ef1 t\xe1ch th\xe0nh 4 \xf4 con
+        st0.beams.extend(
+            [
+>               StoryBeam(beam_id="DP-H1", label="DP1", beam_type="D\u1ea7m ph\u1ee5", x1_m=bx0, y1_m=my, x2_m=bx1, y2_m=my, length_m=round(bx1 - bx0, 2), b_mm=200, h_mm=300, is_secondary=True, active=True),
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                StoryBeam(beam_id="DP-V1", label="DP2", beam_type="D\u1ea7m ph\u1ee5", x1_m=mx, y1_m=by0, x2_m=mx, y2_m=by1, length_m=round(by1 - by0, 2), b_mm=200, h_mm=300, is_secondary=True, active=True),
+            ]
+        )
+E       TypeError: StoryBeam.__init__() got an unexpected keyword argument 'length_m'
+
+tests\test_dot97a_slab_subdivision_custom_balcony_beams.py:33: TypeError
+_____ test_dot97a_balcony_partial_length_and_auto_sync_console_edge_beams _____
+
+    def test_dot97a_balcony_partial_length_and_auto_sync_console_edge_beams() -> None:
+        info = ProjectInfo()
+        info.ensure_story_layouts()
+        draft = {}
+    
+        pl = build_story_slab_cad_payload(info, 0, "S\xe0n T\u1ea7ng 2", [], draft, locked=False)
+        panels = list(pl["panels"])
+        # B\u1eadt Ban c\xf4ng tr\u01b0\u1edbc v\u01b0\u01a1n 1.2m nh\u01b0ng ch\u1ec9 ch\u1ea1y d\xe0i 2.5m b\u1eaft \u0111\u1ea7u t\u1eeb 1.0m (kh\xf4ng ch\u1ea1y h\u1ebft 4.5m m\u1eb7t ti\u1ec1n)
+        # K\xe8m b\u1eadt c\u1ea3 D\u1ea7m console 200x350 & D\u1ea7m m\xf4i 150x250
+        for p in panels:
+            if p["bay_key"] == "BC-FRONT":
+                p["active"] = True
+                p["cantilever_m"] = 1.2
+                p["bc_start_m"] = 1.0
+                p["bc_length_m"] = 2.5
+                p["has_console_beams"] = True
+                p["console_b_mm"] = 200
+                p["console_h_mm"] = 350
+                p["has_edge_beam"] = True
+                p["edge_b_mm"] = 150
+                p["edge_h_mm"] = 250
+    
+>       res = apply_story_slab_cad_commit(info, 0, panels, [], [], draft, lock_after_commit=True)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_dot97a_slab_subdivision_custom_balcony_beams.py:108: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+core\geometry\slab_cad_sync.py:1021: in apply_story_slab_cad_commit
+    n_bc_beams = sync_balcony_beams_to_story(info, story, s_idx)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+info = ProjectInfo(project_name='Nh\xe0 ph\u1ed1 d\xe2n d\u1ee5ng 4 t\u1ea7ng', location='TP. H\u1ed3 Ch\xed Minh', address='', project_type='X\xe2y m\u1edbi nh\xe0 ... brick_type='tuong_gach_ong_xay_vua', beam_id='BY-2-3', custom_height_m=0.0)], bay_loads={}, slab_partition_walls=[])])
+story = StoryConfig(name='T\u1ea7ng 1', height_m=3.8, usage='A1_PHONG_O', is_roof=False, front_cantilever_m=1.2, rear_cantilever_m=...code='A1_BAN_CONG', qk_override_kN_m2=-1.0, extra_dead_kN_m2=0.4, partition_equiv_kN_m2=0.0)}, slab_partition_walls=[])
+story_index = 0
+
+    def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
+        """T\u1ef1 \u0111\u1ed9ng sinh / c\u1eadp nh\u1eadt / x\xf3a c\xe1c \u0111o\u1ea1n D\u1ea7m console & D\u1ea7m m\xf4i ban c\xf4ng (`BCBM-*`) v\xe0o `story.beams` \u0111\u1ec3 \u0111\u1ed3ng b\u1ed9 sang Tab D\u1ea7m & Tab S\u01a1 b\u1ed9 to\xe0n nh\xe0."""
+        width_m = round(float(info.grid.total_width_m), 3)
+        length_m = round(float(info.grid.total_length_m), 3)
+        xs_g = [round(float(v), 4) for v in info.grid.x_coords_m]
+        ys_g = [round(float(v), 4) for v in info.grid.y_coords_m]
+    
+        kept = [
+            bm for bm in (getattr(story, "beams", None) or [])
+            if not str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
+        ]
+        generated: List[StoryBeam] = []
+    
+        sides = (
+            ("BC-FRONT", "Tr", float(story.front_cantilever_m), width_m, xs_g),
+            ("BC-REAR", "S", float(story.rear_cantilever_m), width_m, xs_g),
+            ("BC-LEFT", "L", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), length_m, ys_g),
+            ("BC-RIGHT", "R", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), length_m, ys_g),
+        )
+    
+        for bc_id, code_s, v_raw, host_l, axis_coords in sides:
+            v = round(max(0.0, float(v_raw or 0.0)), 2)
+            if v <= 0.01:
+                continue
+            bcfg = get_balcony_config(story, bc_id, host_l)
+            s0 = bcfg["start_m"]
+            s1 = round(min(host_l, s0 + bcfg["length_m"]), 3)
+            if s1 - s0 < 0.30:
+                continue
+    
+            # 1. D\u1ea7m console v\u01b0\u01a1n ra t\u1ea1i 2 \u0111\u1ea7u ban c\xf4ng + c\xe1c tr\u1ee5c c\u1ed9t \u0111i qua \u0111o\u1ea1n ban c\xf4ng
+            if bcfg["has_console_beams"]:
+                raw_pos = [s0, s1] + [ax for ax in axis_coords if (s0 + 0.35) < ax < (s1 - 0.35)]
+                c_pos = _dedup_sorted_coords(raw_pos, tol=0.25)
+                cb, ch = bcfg["console_b_mm"], bcfg["console_h_mm"]
+                for k_i, cp in enumerate(c_pos, start=1):
+                    if bc_id == "BC-FRONT":
+                        x1, y1, x2, y2 = cp, 0.0, cp, -v
+                    elif bc_id == "BC-REAR":
+                        x1, y1, x2, y2 = cp, length_m, cp, length_m + v
+                    elif bc_id == "BC-LEFT":
+                        x1, y1, x2, y2 = 0.0, cp, -v, cp
+                    else:
+                        x1, y1, x2, y2 = width_m, cp, width_m + v, cp
+                    generated.append(
+>                       StoryBeam(
+                            beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-C{k_i}",
+                            label=f"DCX-{code_s}{k_i}",
+                            beam_type="D\u1ea7m ph\u1ee5",
+                            position_role="D\u1ea7m gi\u1eefa",
+                            x1_m=round(x1, 3), y1_m=round(y1, 3),
+                            x2_m=round(x2, 3), y2_m=round(y2, 3),
+                            length_m=round(v, 2),
+                            b_mm=cb, h_mm=ch,
+                            is_secondary=True,
+                            active=True,
+                        )
+                    )
+E                   TypeError: StoryBeam.__init__() got an unexpected keyword argument 'length_m'
+
+core\geometry\slab_cad_sync.py:468: TypeError
+______ test_dot92a_slab_cad_working_mode_warnings_openings_and_roundtrip ______
+
+    def test_dot92a_slab_cad_working_mode_warnings_openings_and_roundtrip() -> None:
+        info = ProjectInfo()
+        info.ensure_story_layouts()
+        draft = {}
+    
+        # 1. Ph\xe2n lo\u1ea1i b\u1ea3n 2 ph\u01b0\u01a1ng / 1 ph\u01b0\u01a1ng / Console & c\u1ea3nh b\xe1o b\u1ec1 d\xe0y < S\u01a1 b\u1ed9
+        assert classify_slab_working_mode(4.5, 4.2)["work_code"] == "2_way"
+        assert classify_slab_working_mode(2.0, 5.0)["work_code"] == "1_way_x"
+        assert classify_slab_working_mode(1.2, 4.5, is_cantilever=True)["work_code"] == "cantilever"
+    
+        warn_thin = evaluate_slab_thickness_warning(90, 120, 4.2, is_cantilever=False)
+        assert warn_thin["is_smaller"] is True
+        assert "m\u1ecfng h\u01a1n chu\u1ea9n" in warn_thin["message"] or "nh\u1ecf h\u01a1n s\u01a1 b\u1ed9" in warn_thin["message"]
+    
+        # 2. Ch\u1ed1t S\xe0n T\u1ea7ng 2 (`story_index=0`): b\u1eadt Ban c\xf4ng tr\u01b0\u1edbc 1.2m, h\u1ea1 h \xf4 0-0 xu\u1ed1ng 100mm (< SB 120mm), v\u1ebd 1 l\u1ed7 m\u1edf 1.2x1.5m
+        pl0 = build_story_slab_cad_payload(info, 0, "S\xe0n T\u1ea7ng 2", [], draft, locked=False)
+        assert len(pl0["support_columns"]) >= 10
+        assert len(pl0["support_beams"]) >= 10
+    
+        panels = list(pl0["panels"])
+        p00 = next(p for p in panels if p["bay_key"] == "0-0")
+        p00["h_mm"] = 100
+        p00["func_label"] = "WC / Nh\xe0 t\u1eafm"
+        p_bc = next(p for p in panels if p["bay_key"] == "BC-FRONT")
+        p_bc["active"] = True
+        p_bc["cantilever_m"] = 1.2
+        p_bc["h_mm"] = 120
+    
+        ops = [{"name": "GT-1", "x0_m": 1.0, "y0_m": 5.0, "x1_m": 2.2, "y1_m": 6.5}]
+>       res0 = apply_story_slab_cad_commit(info, 0, panels, ops, [], draft, lock_after_commit=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_dot92a_slab_cad_core_sync.py:45: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+core\geometry\slab_cad_sync.py:1021: in apply_story_slab_cad_commit
+    n_bc_beams = sync_balcony_beams_to_story(info, story, s_idx)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+info = ProjectInfo(project_name='Nh\xe0 ph\u1ed1 d\xe2n d\u1ee5ng 4 t\u1ea7ng', location='TP. H\u1ed3 Ch\xed Minh', address='', project_type='X\xe2y m\u1edbi nh\xe0 ... brick_type='tuong_gach_ong_xay_vua', beam_id='BY-2-3', custom_height_m=0.0)], bay_loads={}, slab_partition_walls=[])])
+story = StoryConfig(name='T\u1ea7ng 1', height_m=3.8, usage='A1_PHONG_O', is_roof=False, front_cantilever_m=1.2, rear_cantilever_m=...code='A1_BAN_CONG', qk_override_kN_m2=-1.0, extra_dead_kN_m2=0.4, partition_equiv_kN_m2=0.0)}, slab_partition_walls=[])
+story_index = 0
+
+    def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
+        """T\u1ef1 \u0111\u1ed9ng sinh / c\u1eadp nh\u1eadt / x\xf3a c\xe1c \u0111o\u1ea1n D\u1ea7m console & D\u1ea7m m\xf4i ban c\xf4ng (`BCBM-*`) v\xe0o `story.beams` \u0111\u1ec3 \u0111\u1ed3ng b\u1ed9 sang Tab D\u1ea7m & Tab S\u01a1 b\u1ed9 to\xe0n nh\xe0."""
+        width_m = round(float(info.grid.total_width_m), 3)
+        length_m = round(float(info.grid.total_length_m), 3)
+        xs_g = [round(float(v), 4) for v in info.grid.x_coords_m]
+        ys_g = [round(float(v), 4) for v in info.grid.y_coords_m]
+    
+        kept = [
+            bm for bm in (getattr(story, "beams", None) or [])
+            if not str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
+        ]
+        generated: List[StoryBeam] = []
+    
+        sides = (
+            ("BC-FRONT", "Tr", float(story.front_cantilever_m), width_m, xs_g),
+            ("BC-REAR", "S", float(story.rear_cantilever_m), width_m, xs_g),
+            ("BC-LEFT", "L", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), length_m, ys_g),
+            ("BC-RIGHT", "R", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), length_m, ys_g),
+        )
+    
+        for bc_id, code_s, v_raw, host_l, axis_coords in sides:
+            v = round(max(0.0, float(v_raw or 0.0)), 2)
+            if v <= 0.01:
+                continue
+            bcfg = get_balcony_config(story, bc_id, host_l)
+            s0 = bcfg["start_m"]
+            s1 = round(min(host_l, s0 + bcfg["length_m"]), 3)
+            if s1 - s0 < 0.30:
+                continue
+    
+            # 1. D\u1ea7m console v\u01b0\u01a1n ra t\u1ea1i 2 \u0111\u1ea7u ban c\xf4ng + c\xe1c tr\u1ee5c c\u1ed9t \u0111i qua \u0111o\u1ea1n ban c\xf4ng
+            if bcfg["has_console_beams"]:
+                raw_pos = [s0, s1] + [ax for ax in axis_coords if (s0 + 0.35) < ax < (s1 - 0.35)]
+                c_pos = _dedup_sorted_coords(raw_pos, tol=0.25)
+                cb, ch = bcfg["console_b_mm"], bcfg["console_h_mm"]
+                for k_i, cp in enumerate(c_pos, start=1):
+                    if bc_id == "BC-FRONT":
+                        x1, y1, x2, y2 = cp, 0.0, cp, -v
+                    elif bc_id == "BC-REAR":
+                        x1, y1, x2, y2 = cp, length_m, cp, length_m + v
+                    elif bc_id == "BC-LEFT":
+                        x1, y1, x2, y2 = 0.0, cp, -v, cp
+                    else:
+                        x1, y1, x2, y2 = width_m, cp, width_m + v, cp
+                    generated.append(
+>                       StoryBeam(
+                            beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-C{k_i}",
+                            label=f"DCX-{code_s}{k_i}",
+                            beam_type="D\u1ea7m ph\u1ee5",
+                            position_role="D\u1ea7m gi\u1eefa",
+                            x1_m=round(x1, 3), y1_m=round(y1, 3),
+                            x2_m=round(x2, 3), y2_m=round(y2, 3),
+                            length_m=round(v, 2),
+                            b_mm=cb, h_mm=ch,
+                            is_secondary=True,
+                            active=True,
+                        )
+                    )
+E                   TypeError: StoryBeam.__init__() got an unexpected keyword argument 'length_m'
+
+core\geometry\slab_cad_sync.py:468: TypeError
+=========================== short test summary info ===========================
+FAILED tests/test_dot97a_slab_subdivision_custom_balcony_beams.py::test_dot97a_auto_subdivide_bay_delete_subpanel_and_remove_combined_function
+FAILED tests/test_dot97a_slab_subdivision_custom_balcony_beams.py::test_dot97a_balcony_partial_length_and_auto_sync_console_edge_beams
+FAILED tests/test_dot92a_slab_cad_core_sync.py::test_dot92a_slab_cad_working_mode_warnings_openings_and_roundtrip
+3 failed, 6 passed in 4.46s
+DOT97A_PYTEST_EXIT_CODE=1
