@@ -453,9 +453,4 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             f"💡 Chỉnh sửa trực tiếp cột trên bản vẽ (chọn kiểu Cột biên / Cột giữa / Cột tự do, xoay, xóa, đổi b×h, Move/Copy), sau đó nhấn **🔒 Chốt bản vẽ {col_story_lbl}** để sinh Bảng sơ bộ cột thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
         )
 
-    with st.expander("📝 Thuyết minh Định vị Cột lệch biên & Xoay tiết diện (TCVN 5574:2018)", expanded=False):
-        from utils.calc_notes import build_column_eccentric_layout_memo
-
-        st.markdown(build_column_eccentric_layout_memo(info))
-
     return False
