@@ -1,0 +1,17 @@
+=== [1] CAP NHAT ui/components/struct_cad_editor/__init__.py ===
+  [WRITE OK] ui/components/struct_cad_editor/__init__.py                |  110d
+
+=== [2] TAO ui/components/struct_cad_editor/frontend/layer_slabs.js ===
+  [WRITE OK] ui/components/struct_cad_editor/frontend/layer_slabs.js    |  516d
+
+=== [3] CAP NHAT ui/components/struct_cad_editor/frontend/index.html ===
+  [WRITE OK] ui/components/struct_cad_editor/frontend/index.html        | 1036d
+
+=== [4] TAO BAI TEST HOI QUY DOT 92B ===
+  [WRITE OK] tests/test_dot92b_slab_cad_editor.py                       |   38d
+
+=== [5] KIEM TRA IMPORT & PYTEST DOT 90 -> 92B ===
+  Import struct_cad_editor (col + beam + slab) -> exit=0
+......                                                                   [100%]
+6 passed in 1.23s
+DOT92B_PYTEST_EXIT_CODE=0

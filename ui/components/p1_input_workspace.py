@@ -284,58 +284,16 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     elif active_sub == "substructure":
         any_draft_changed = _render_foundation_workspace(info, ver, fnd_els, draft, prev_rev)
 
-    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG (TRÊN–DƯỚI): TAB CỘT (BẢNG GỘP + CAD TƯƠNG TÁC + BẢNG CHỐT) ---
+    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG (TRÊN–DƯỚI): TAB CỘT / DẦM / SÀN (CAD TƯƠNG TÁC + CHỐT) ---
     elif active_sub == "col":
-        from ui.components.p1_col_draw_panel import render_p1_column_subtab
-        from ui.components.p1_prelim_guides import render_subtab_header_with_guide
-
-        render_subtab_header_with_guide(
-            title=f"Thiết lập, Vẽ CAD Tương tác & Chốt Tiết diện Cột — Đợt cột {col_story_lbl}",
-            guide_kind="col",
-            ver=ver,
-        )
-        _col_ctx_p1 = {
-            "active_sub": active_sub,
-            "col_sel_idx": col_sel_idx,
-            "col_story_lbl": col_story_lbl,
-            "draft": draft,
-            "info": info,
-            "lrev": lrev,
-            "plan_dark_bg": plan_dark_bg,
-            "prev_rev": prev_rev,
-            "sel_s_idx": sel_s_idx,
-            "story": story,
-            "story_col_els": story_col_els,
-            "sug": sug,
-            "ver": ver,
-        }
-        any_draft_changed = render_p1_column_subtab(_col_ctx_p1) or any_draft_changed
-
-    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG (TRÊN–DƯỚI): TAB DẦM (BẢNG GỘP + CAD TƯƠNG TÁC + BẢNG CHỐT) ---
+        from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
+        any_draft_changed = render_p1_fullwidth_cad_subtab("col", {"active_sub": active_sub, "col_sel_idx": col_sel_idx, "col_story_lbl": col_story_lbl, "draft": draft, "info": info, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "story": story, "story_col_els": story_col_els, "sug": sug, "ver": ver}) or any_draft_changed
     elif active_sub == "beam":
-        from ui.components.p1_beam_draw_panel import render_p1_beam_subtab
-        from ui.components.p1_prelim_guides import render_subtab_header_with_guide
-
-        render_subtab_header_with_guide(
-            title=f"Thiết lập, Vẽ CAD Tương tác & Chốt Tiết diện Dầm — {slab_lvl_lbl}",
-            guide_kind="beam",
-            ver=ver,
-        )
-        _beam_ctx_p1 = {
-            "active_sub": active_sub,
-            "draft": draft,
-            "info": info,
-            "lrev": lrev,
-            "plan_dark_bg": plan_dark_bg,
-            "prev_rev": prev_rev,
-            "sel_s_idx": sel_s_idx,
-            "slab_lvl_lbl": slab_lvl_lbl,
-            "story": story,
-            "story_beam_els": story_beam_els,
-            "sug": sug,
-            "ver": ver,
-        }
-        any_draft_changed = render_p1_beam_subtab(_beam_ctx_p1) or any_draft_changed
+        from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
+        any_draft_changed = render_p1_fullwidth_cad_subtab("beam", {"active_sub": active_sub, "draft": draft, "info": info, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_beam_els": story_beam_els, "sug": sug, "ver": ver}) or any_draft_changed
+    elif active_sub == "slab":
+        from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
+        any_draft_changed = render_p1_fullwidth_cad_subtab("slab", {"active_sub": active_sub, "draft": draft, "info": info, "is_ground_floor_slab": is_ground_floor_slab, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_els": slab_els, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_slab_els": story_slab_els, "sug": sug, "ver": ver}) or any_draft_changed
 
     # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
     else:

@@ -1,0 +1,29 @@
+=== [1] TAO ui/components/p1_cad_dispatch.py ===
+  [WRITE OK] ui/components/p1_cad_dispatch.py                         |   43d
+
+=== [2] RUT GON ui/components/p1_input_workspace.py (< 850 dong) ===
+  [WRITE OK] ui/components/p1_input_workspace.py                      |  803d
+
+=== [3] KIEM TRA CHUAN FILE & CLEAN-PROCESS IMPORT ===
+  [OK  ] ui/components/p1_cad_dispatch.py             |   43/200d | BOM=False | CRLF=False | imp=0
+  [OK  ] ui/components/p1_input_workspace.py          |  803/850d | BOM=False | CRLF=False | imp=0
+
+=== [4] CHAY PYTEST MUC TIEU DOT 71B + 90C/91C/92C + HYGIENE ===
+...........                                                              [100%]
+11 passed in 3.61s
+FIX_TARGET_EXIT_CODE=0
+
+=== [5] HOI QUY TOAN DU AN (run_tests_fast.ps1) ===
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 12%]
+........................................................................ [ 24%]
+........................................................................ [ 37%]
+........................................................................ [ 49%]
+........................................................................ [ 61%]
+........................................................................ [ 74%]
+........................................................................ [ 86%]
+........................................................................ [ 98%]
+......                                                                   [100%]
+582 passed in 161.93s (0:02:41)

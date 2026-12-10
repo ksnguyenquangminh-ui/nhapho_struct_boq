@@ -129,6 +129,7 @@ class ProjectInfo:
     beam_cad_locked_by_story: Dict[str, bool] = field(default_factory=dict)  # Trạng thái đã bấm 'Chốt bản vẽ' dầm từng tầng
 
     slab_draw_confirmed: Dict[str, bool] = field(default_factory=dict)   # Trạng thái đã bấm 'Xác nhận vẽ sàn' theo tầng
+    slab_cad_locked_by_story: Dict[str, bool] = field(default_factory=dict)  # Trạng thái đã bấm 'Chốt bản vẽ' sàn từng tầng
 
     finishing_presets: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
 
@@ -527,6 +528,17 @@ class ProjectInfo:
         if not isinstance(getattr(self, "beam_cad_locked_by_story", None), dict):
             self.beam_cad_locked_by_story = {}
         self.beam_cad_locked_by_story[str(int(story_index))] = bool(value)
+
+    def is_slab_cad_locked(self, story_index: int) -> bool:
+        lk = getattr(self, "slab_cad_locked_by_story", None)
+        if isinstance(lk, dict) and str(int(story_index)) in lk:
+            return bool(lk[str(int(story_index))])
+        return False
+
+    def set_slab_cad_locked(self, story_index: int, value: bool = True) -> None:
+        if not isinstance(getattr(self, "slab_cad_locked_by_story", None), dict):
+            self.slab_cad_locked_by_story = {}
+        self.slab_cad_locked_by_story[str(int(story_index))] = bool(value)
 
     def find_floating_columns(self) -> List[Dict[str, Any]]:
         """Phát hiện cột lơ lửng: cột bật ở tầng trên nhưng bị bỏ ở tầng ngay bên dưới."""

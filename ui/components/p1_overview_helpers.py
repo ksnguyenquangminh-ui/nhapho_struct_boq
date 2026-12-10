@@ -290,6 +290,27 @@ def build_overview_slab_rows(
                 "Đánh giá": st_txt,
             }
         )
+    # Đồng bộ bổ sung các ô Sàn Tầng 1 (cốt ±0.000) khi đã xác nhận/chốt riêng ở Tab 3. Sàn
+    if isinstance(getattr(info, 'slab_draw_confirmed', None), dict) and bool(info.slab_draw_confirmed.get('-1', False)):
+        existing_t1 = any(str(r.get('Tầng', '')).strip() in ('Tầng 1', 'Sàn Tầng 1') for r in rows)
+        if not existing_t1:
+            from core.geometry.slab_cad_sync import build_story_slab_cad_payload
+            g_pl = build_story_slab_cad_payload(info, -1, 'Sàn Tầng 1', [], draft, locked=True)
+            for gp in g_pl['panels']:
+                if not gp['active']:
+                    continue
+                st_g = '⚠️ < Sơ bộ' if gp['is_smaller_than_prelim'] else '✅ Đạt SB'
+                rows.append(
+                    {
+                        'Tầng': 'Sàn Tầng 1',
+                        'Ký hiệu': str(gp['panel_tag']),
+                        'Loại ô': f"{gp['mode']} • {gp['func_label']}",
+                        'Kích thước / Vị trí': f"Ô {gp['bay_key']} ({gp['lx_m']:.2f}×{gp['ly_m']:.2f}m)",
+                        'Đề xuất h (mm)': int(gp['rec_h_mm']),
+                        'Bề dày đã chọn (mm)': int(gp['h_mm']),
+                        'Đánh giá': st_g,
+                    }
+                )
     return rows
 
 

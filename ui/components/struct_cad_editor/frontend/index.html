@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Structural Interactive CAD Editor — Columns &amp; Beams</title>
+<title>Structural Interactive CAD Editor — Columns, Beams &amp; Slabs</title>
 <script src="./layer_columns.js"></script>
 <script src="./layer_beams.js"></script>
+<script src="./layer_slabs.js"></script>
 <style>
   :root {
     --bg: #080f1c;
@@ -193,6 +194,12 @@
     ghostColumns: [],
     beams: [],
     supportColumns: [],
+    isGround: false,
+    roomFunctionLabels: [],
+    panels: [],
+    openings: [],
+    supportBeams: [],
+    selectedKind: null,
     beamDrawStart: null,
     beamDrawHover: null,
     landscape: true, // Mặc định xoay cạnh dài nằm ngang màn hình
@@ -230,12 +237,17 @@
   }
 
   function getActiveCollection() {
-    return (state.mode === "beams") ? state.beams : state.columns;
+    if (state.mode === "beams") return state.beams;
+    if (state.mode === "slabs") return { panels: state.panels, openings: state.openings };
+    return state.columns;
   }
 
-  function setActiveCollection(arr) {
-    if (state.mode === "beams") state.beams = arr;
-    else state.columns = arr;
+  function setActiveCollection(val) {
+    if (state.mode === "beams") state.beams = val;
+    else if (state.mode === "slabs") {
+      state.panels = (val && val.panels) ? val.panels : [];
+      state.openings = (val && val.openings) ? val.openings : [];
+    } else state.columns = val;
   }
 
   function pushUndo() {
@@ -276,19 +288,38 @@
     return { xM: Number(sx.toFixed(3)), yM: Number(sy.toFixed(3)) };
   }
 
+  function populateAddSelectorsForMode() {
+    const selB = document.getElementById("selAddB");
+    const selH = document.getElementById("selAddH");
+    if (state.mode === "slabs") {
+      const opSizes = [600, 800, 1000, 1200, 1500, 1800, 2000, 2500];
+      selB.innerHTML = opSizes.map(v => `<option value="${v}" ${v === 1000 ? "selected" : ""}>R=${v}</option>`).join("");
+      selH.innerHTML = opSizes.map(v => `<option value="${v}" ${v === 1200 ? "selected" : ""}>D=${v}</option>`).join("");
+    } else {
+      const bArr = [150, 200, 220, 250, 300, 350, 400];
+      const hArr = [200, 220, 250, 300, 350, 400, 450, 500, 600];
+      const defB = (state.mode === "beams") ? state.defaultSecB : state.defaultRecB;
+      const defH = (state.mode === "beams") ? state.defaultSecH : state.defaultRecH;
+      selB.innerHTML = bArr.map(v => `<option value="${v}" ${v === defB ? "selected" : ""}>b=${v}</option>`).join("");
+      selH.innerHTML = hArr.map(v => `<option value="${v}" ${v === defH ? "selected" : ""}>h=${v}</option>`).join("");
+    }
+  }
+
   function updateToolbar() {
     const isBeam = (state.mode === "beams");
+    const isSlab = (state.mode === "slabs");
+    const disAdd = state.locked || (isSlab && state.isGround);
     document.getElementById("btnOrientH").classList.toggle("active", state.landscape);
     document.getElementById("btnOrientV").classList.toggle("active", !state.landscape);
     document.getElementById("btnToolSelect").classList.toggle("active", state.tool === "select");
     document.getElementById("btnToolAdd").classList.toggle("add-active", state.tool === "add");
-    document.getElementById("btnToolAdd").textContent = isBeam ? "➕ Vẽ thêm dầm" : "➕ Vẽ thêm cột";
-    document.getElementById("btnToolAdd").disabled = state.locked;
-    document.getElementById("selAddB").disabled = state.locked;
-    document.getElementById("selAddH").disabled = state.locked;
+    document.getElementById("btnToolAdd").textContent = isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ thêm dầm" : "➕ Vẽ thêm cột");
+    document.getElementById("btnToolAdd").disabled = disAdd;
+    document.getElementById("selAddB").disabled = disAdd;
+    document.getElementById("selAddH").disabled = disAdd;
     document.getElementById("btnSnap").classList.toggle("active", state.showSnap);
     document.getElementById("btnGhost").classList.toggle("active", state.showGhost);
-    document.getElementById("btnGhost").textContent = isBeam ? "🏛️ Cột đỡ" : "👻 Tầng dưới";
+    document.getElementById("btnGhost").textContent = isSlab ? "🏛️ Cột/Dầm" : (isBeam ? "🏛️ Cột đỡ" : "👻 Tầng dưới");
     document.getElementById("btnDims").classList.toggle("active", state.showDims);
     document.getElementById("btnUndo").disabled = state.locked || state.undoStack.length === 0;
     document.getElementById("btnRedo").disabled = state.locked || state.redoStack.length === 0;
@@ -299,24 +330,33 @@
     btnCommitLock.textContent = state.dirty ? `🔒 Chốt bản vẽ ${state.storyLabel} (*)` : `🔒 Chốt bản vẽ ${state.storyLabel}`;
     btnCommitLock.classList.toggle("dirty", state.dirty);
     btnUnlockEdit.textContent = `✏️ Sửa bản vẽ ${state.storyLabel}`;
-    svg.style.cursor = (!state.locked && state.tool === "add") ? "crosshair" : "default";
+    svg.style.cursor = (!disAdd && state.tool === "add") ? "crosshair" : "default";
 
-    statusLeft.innerHTML = isBeam
-      ? `🖱️ <b>Cuộn:</b> Zoom • <b>Chuột phải/giữa:</b> Pan • <b>Chọn dầm:</b> Đổi b×h/Move/Xóa • <b>Vẽ dầm:</b> Click 2 điểm (Esc hủy)`
-      : `🖱️ <b>Cuộn:</b> Zoom • <b>Chuột phải/giữa:</b> Pan • <b>Chuột trái:</b> Chọn/Kéo cột (cả cột chính &amp; cột thêm)`;
+    statusLeft.innerHTML = isSlab
+      ? `🖱️ <b>Cuộn:</b> Zoom • <b>Chuột phải/giữa:</b> Pan • <b>Click ô sàn/BC:</b> Đổi h, công năng, Trống • <b>Vẽ lỗ mở:</b> Click lên ô sàn`
+      : (isBeam
+        ? `🖱️ <b>Cuộn:</b> Zoom • <b>Chuột phải/giữa:</b> Pan • <b>Chọn dầm:</b> Đổi b×h/Move/Xóa • <b>Vẽ dầm:</b> Click 2 điểm (Esc hủy)`
+        : `🖱️ <b>Cuộn:</b> Zoom • <b>Chuột phải/giữa:</b> Pan • <b>Chuột trái:</b> Chọn/Kéo cột (cả cột chính &amp; cột thêm)`);
   }
 
   function zoomFit() {
     const rect = svg.getBoundingClientRect();
     const cw = Math.max(320, rect.width || 720);
     const ch = Math.max(320, rect.height || 580);
-    const spanX = state.landscape ? state.lengthM : state.widthM;
-    const spanY = state.landscape ? state.widthM : state.lengthM;
-    const worldW = (spanX + 3.6) * state.PX_M;
-    const worldH = (spanY + 3.6) * state.PX_M;
-    state.scale = Math.max(0.32, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.88));
-    state.tx = (cw - spanX * state.PX_M * state.scale) * 0.5;
-    state.ty = (ch - spanY * state.PX_M * state.scale) * 0.5;
+    let minX = 0, maxX = state.widthM, minY = 0, maxY = state.lengthM;
+    if (state.mode === "slabs" && window.StructSlabLayer) {
+      const ex = window.StructSlabLayer.getSlabExtents(state);
+      minX = ex.minX; maxX = ex.maxX; minY = ex.minY; maxY = ex.maxY;
+    }
+    const spanX = state.landscape ? (maxY - minY) : (maxX - minX);
+    const spanY = state.landscape ? (maxX - minX) : (maxY - minY);
+    const worldW = (spanX + 3.8) * state.PX_M;
+    const worldH = (spanY + 3.8) * state.PX_M;
+    state.scale = Math.max(0.30, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.86));
+    const pMin = worldToSvg(minX, minY), pMax = worldToSvg(maxX, maxY);
+    const cxW = 0.5 * (pMin.x + pMax.x), cyW = 0.5 * (pMin.y + pMax.y);
+    state.tx = cw * 0.5 - cxW * state.scale;
+    state.ty = ch * 0.5 - cyW * state.scale;
     renderAll();
   }
 
@@ -504,6 +544,7 @@
 
   function renderSVGOnly() {
     if (state.mode === "beams") return window.StructBeamLayer.renderBeamsSVG(svg, state, worldToSvg);
+    if (state.mode === "slabs") return window.StructSlabLayer.renderSlabsSVG(svg, state, worldToSvg);
     return window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
   }
 
@@ -513,6 +554,9 @@
     if (state.mode === "beams") {
       renderBeamInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> đoạn dầm • Không gối: <b style="color:#fb923c">${stats.floatingCount}</b> • Cảnh báo &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
+    } else if (state.mode === "slabs") {
+      window.StructSlabLayer.renderSlabInspector(inspector, state, { pushUndo, renderAll });
+      statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activePanels}</b> ô sàn/BC • S thực: <b>${stats.netArea.toFixed(1)} m²</b> • Lỗ mở: <b>${stats.openingCount}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     } else {
       renderColumnInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> cột • Cột cấy: <b style="color:#fb923c">${stats.plantedCount}</b> • Cảnh báo &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
@@ -584,7 +628,34 @@
         state.dirty = true;
         renderAll();
         return;
-      } else {
+      } else if (state.mode === "slabs" && !state.isGround) {
+        // Đặt lỗ mở giếng trời / hộp kỹ thuật tại vị trí click
+        const stp = state.showSnap ? (state.snapStepM || 0.10) : 0.05;
+        const cx = Math.round(wPt.xM / stp) * stp;
+        const cy = Math.round(wPt.yM / stp) * stp;
+        const wOp = Number(document.getElementById("selAddB").value || 1000) / 1000.0;
+        const lOp = Number(document.getElementById("selAddH").value || 1200) / 1000.0;
+        const nextNo = (state.openings || []).length + 1;
+        const oid = `OP-${Date.now() % 10000}-${nextNo}`;
+        pushUndo();
+        state.openings.push({
+          id: oid,
+          name: `GT-${nextNo}`,
+          label: `GT-${nextNo}`,
+          bay_key: window.StructSlabLayer.findBayKey(cx, cy, state),
+          x0_m: Number((cx - 0.5 * wOp).toFixed(3)),
+          y0_m: Number((cy - 0.5 * lOp).toFixed(3)),
+          x1_m: Number((cx + 0.5 * wOp).toFixed(3)),
+          y1_m: Number((cy + 0.5 * lOp).toFixed(3)),
+          width_m: Number(wOp.toFixed(2)),
+          length_m: Number(lOp.toFixed(2))
+        });
+        state.selectedKind = "opening";
+        state.selectedId = oid;
+        state.dirty = true;
+        renderAll();
+        return;
+      } else if (state.mode === "beams") {
         // Vẽ dầm 2 điểm click
         let sn = window.StructBeamLayer.snapBeamPoint(wPt.xM, wPt.yM, state);
         if (!state.beamDrawStart) {
@@ -655,6 +726,34 @@
         state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
         renderAll();
       }
+    } else if (state.mode === "slabs") {
+      const opG = e.target.closest(".opening-node");
+      const slG = e.target.closest(".slab-node");
+      if (opG) {
+        const oid = opG.getAttribute("data-id");
+        state.selectedKind = "opening";
+        state.selectedId = oid;
+        if (!state.locked) {
+          const it = state.openings.find(o => o.id === oid);
+          if (it) {
+            pushUndo();
+            state.draggingId = oid;
+            state.dragStartWorld = wPt;
+            state.dragOrig = { x0: it.x0_m, y0: it.y0_m, x1: it.x1_m, y1: it.y1_m };
+          }
+        }
+        renderAll();
+      } else if (slG) {
+        state.selectedKind = "panel";
+        state.selectedId = slG.getAttribute("data-id");
+        renderAll();
+      } else {
+        state.selectedKind = null;
+        state.selectedId = null;
+        state.panning = true;
+        state.panStart = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+        renderAll();
+      }
     } else {
       const bmG = e.target.closest(".beam-node");
       if (bmG) {
@@ -715,6 +814,16 @@
         it.x_grid_m = sn.xM;
         it.y_grid_m = sn.yM;
       }
+    } else if (state.mode === "slabs") {
+      const it = state.openings.find(o => o.id === state.draggingId);
+      if (!it) return;
+      const dxs = Math.round(dx / stp) * stp;
+      const dys = Math.round(dy / stp) * stp;
+      it.x0_m = Number((state.dragOrig.x0 + dxs).toFixed(3));
+      it.y0_m = Number((state.dragOrig.y0 + dys).toFixed(3));
+      it.x1_m = Number((state.dragOrig.x1 + dxs).toFixed(3));
+      it.y1_m = Number((state.dragOrig.y1 + dys).toFixed(3));
+      it.bay_key = window.StructSlabLayer.findBayKey(0.5 * (it.x0_m + it.x1_m), 0.5 * (it.y0_m + it.y1_m), state);
     } else {
       const it = state.beams.find(b => b.beam_id === state.draggingId);
       if (!it || !it.is_secondary) return;
@@ -771,7 +880,13 @@
           state.dirty = true;
           renderAll();
         }
-      } else {
+      } else if (state.mode === "slabs" && state.selectedKind === "opening") {
+        pushUndo();
+        state.openings = state.openings.filter(o => o.id !== state.selectedId);
+        state.selectedId = null; state.selectedKind = null;
+        state.dirty = true;
+        renderAll();
+      } else if (state.mode === "beams") {
         const sel = state.beams.find(b => b.beam_id === state.selectedId && b.active);
         if (sel) {
           pushUndo();
@@ -837,6 +952,7 @@
       event_ts: Date.now()
     };
     if (state.mode === "beams") outPayload.beams = state.beams;
+    else if (state.mode === "slabs") { outPayload.panels = state.panels; outPayload.openings = state.openings; }
     else outPayload.columns = state.columns;
     postToStreamlit("streamlit:setComponentValue", { value: outPayload, dataType: "json" });
   };
@@ -863,7 +979,7 @@
     if (newSig !== state.sig) {
       const pl = args.payload || {};
       state.sig = newSig;
-      state.mode = (args.mode === "beams") ? "beams" : "columns";
+      state.mode = (args.mode === "beams" || args.mode === "slabs") ? args.mode : "columns";
       state.dark = (args.dark_bg !== undefined) ? Boolean(args.dark_bg) : true;
       document.body.classList.toggle("light-cad", !state.dark);
       state.storyIndex = Number(pl.story_index || 0);
@@ -883,16 +999,22 @@
         state.defaultSecH = Number(pl.default_sec_h_mm || 350);
         state.beams = JSON.parse(JSON.stringify(pl.beams || []));
         state.supportColumns = pl.support_columns || [];
-        document.getElementById("selAddB").value = String(state.defaultSecB);
-        document.getElementById("selAddH").value = String(state.defaultSecH);
+      } else if (state.mode === "slabs") {
+        state.isGround = Boolean(pl.is_ground);
+        state.roomFunctionLabels = pl.room_function_labels || [];
+        state.panels = JSON.parse(JSON.stringify(pl.panels || []));
+        state.openings = JSON.parse(JSON.stringify(pl.openings || []));
+        state.supportBeams = pl.support_beams || [];
+        state.supportColumns = pl.support_columns || [];
+        state.selectedKind = null;
+        state.selectedId = null;
       } else {
         state.defaultRecB = Number(pl.default_rec_b_mm || 200);
         state.defaultRecH = Number(pl.default_rec_h_mm || 300);
         state.columns = JSON.parse(JSON.stringify(pl.columns || []));
         state.ghostColumns = pl.ghost_columns || [];
-        document.getElementById("selAddB").value = String(state.defaultRecB);
-        document.getElementById("selAddH").value = String(state.defaultRecH);
       }
+      populateAddSelectorsForMode();
       // Mặc định xoay cạnh dài nằm ngang màn hình
       state.landscape = (state.lengthM >= state.widthM);
       state.beamDrawStart = null;
