@@ -28,7 +28,7 @@ def render_prelim_tcvn_guide_table(kind: str) -> None:
     elif kind == "beam":
         st.markdown(
             r"""
-#### 📖 Hướng dẫn Chọn sơ bộ Kích thước Dầm (Kèm Trích lục Quy định TCVN)
+#### 📖 Hướng dẫn Chọn sơ bộ Kích thước Dầm & Đà kiềng (Kèm Trích lục Quy định TCVN)
 
 | Hạng mục | Công thức / Giá trị khuyến nghị | Trích lục Quy định TCVN (Điều / Bảng / Ngưỡng) |
 | :--- | :--- | :--- |
@@ -37,6 +37,7 @@ def render_prelim_tcvn_guide_table(kind: str) -> None:
 | **Chiều cao dầm công xôn / ban công ($h_{cx}$)** | $h_{cx} \ge \left(\dfrac{1}{5} \div \dfrac{1}{6}\right) L_{cx}$ để kiểm soát độ võng đầu mút công xôn. | **TCVN 2737:2023 — Phụ lục G (Ghi chú độ võng công xôn):** Độ võng giới hạn của dầm/sàn công xôn được quy đổi theo nhịp tính toán bằng **2 lần chiều dài vươn ($L = 2 L_{cx}$)**, đòi hỏi độ cứng $E_b I$ lớn gấp nhiều lần dầm 2 gối. |
 | **Bề rộng dầm ($b$)** | $b = (0.3 \div 0.5)\,h$; dầm chính tối thiểu $b \ge 200\text{ mm}$ (khớp tường 200 mm), dầm phụ tối thiểu $b \ge 150\text{ mm}$. | **TCVN 5574:2018 — Điều 10.3.1 (Bảng 19) & Điều 10.3.2:** Lớp bê tông bảo vệ cốt thép dầm trong nhà tối thiểu **$c_0 \ge 20\text{ mm}$** (và $\ge d$); khoảng hở thông thủy giữa các thanh thép dọc lớp dưới **$\ge \max(25\text{ mm},\,d)$**, lớp trên **$\ge \max(30\text{ mm},\,1.5d)$**. |
 | **Điều kiện võng / nứt TTGH2** | Dầm đỡ tường nặng hoặc nhịp $L > 5.0\text{ m}$: ưu tiên tăng chiều cao $h$ thêm $50\text{ mm}$ (tăng $I = bh^3/12$ theo bậc 3) thay vì mở rộng $b$. | **TCVN 5574:2018 — Mục 8.2.2 (Bảng 18):** Bề rộng khe nứt giới hạn cho kết cấu BTCT trong nhà không xâm thực là **$a_{crc,u} = 0.30\text{ mm}$** (tác dụng dài hạn) và **$0.40\text{ mm}$** (tác dụng ngắn hạn). |
+| **Đà kiềng (Cốt ±0.000 m / chân Tầng 1)** | $h_{ĐK} = \left(\dfrac{1}{10} \div \dfrac{1}{14}\right) L$, bề rộng $b_{ĐK} \ge 200\text{ mm}$ (khớp bề dày tường tầng 1); nhà phố 2–5 tầng thường chọn **$200\times 300$, $200\times 350$, $200\times 400$** hoặc **$250\times 450\text{ mm}$** (khi gánh tường lớn hoặc chống lún lệch). | **TCVN 5574:2018 — Điều 10.3.1 (Bảng 19) & TCVN 9362:2012:** Đà kiềng tiếp xúc nền đất phải có **bê tông lót dày 100 mm** (lớp bảo vệ cốt thép $c_0 \ge 30\text{–}40\text{ mm}$); cos đỉnh mặc định đặt tại **±0.000 m** (bằng cos chân Tầng 1, có thể hạ cos theo kết cấu sàn nền). |
 """
         )
     elif kind == "slab":
@@ -74,7 +75,7 @@ def render_subtab_header_with_guide(
 
         guide_labels = {
             "col": "📖 Hướng dẫn sơ bộ Cột (TCVN)",
-            "beam": "📖 Hướng dẫn sơ bộ Dầm (TCVN)",
+            "beam": "📖 Hướng dẫn sơ bộ Dầm & Đà kiềng (TCVN)",
             "slab": "📖 Hướng dẫn sơ bộ Sàn (TCVN)",
         }
 

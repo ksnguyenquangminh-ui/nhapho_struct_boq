@@ -283,7 +283,7 @@
     { val: "Cột giữa", label: "Cột giữa (tự bắt giao tim trục)" },
     { val: "Cột tự do", label: "Cột tự do (đặt bất kỳ)" }
   ];
-  const BEAM_TYPE_OPTS = ["Dầm chính", "Dầm dọc", "Dầm phụ"];
+  const BEAM_TYPE_OPTS = ["Dầm chính", "Dầm dọc", "Dầm phụ", "Đà kiềng"];
   const BEAM_POS_OPTS = ["Dầm biên", "Dầm giữa"];
 
   let state = {
@@ -312,6 +312,7 @@
     beams: [],
     supportColumns: [],
     isGround: false,
+    isPlinth: false,
     roomFunctionLabels: [],
     panels: [],
     openings: [],
@@ -968,11 +969,11 @@
           const bAdd = Number(document.getElementById("selAddB").value || 200);
           const hAdd = Number(document.getElementById("selAddH").value || 350);
           const secCount = state.beams.filter(b => b.is_secondary).length + 1;
-          const newBid = `DP-${state.storyIndex}-${secCount}-${Date.now() % 10000}`;
-          const recH = Math.max(250, Math.ceil((lenM * 1000.0 / 14.0) / 50.0) * 50);
+          const newBid = state.isPlinth ? `DK-CAD-${secCount}-${Date.now() % 10000}` : `DP-${state.storyIndex}-${secCount}-${Date.now() % 10000}`;
+          const recH = Math.max(state.isPlinth ? 300 : 250, Math.ceil((lenM * 1000.0 / (state.isPlinth ? 12.0 : 14.0)) / 50.0) * 50);
           pushUndo();
           state.beams.push({
-            beam_id: newBid, label: `DP${secCount}`, beam_type: "Dầm phụ", position_role: "Dầm giữa",
+            beam_id: newBid, label: state.isPlinth ? `DKP${secCount}` : `DP${secCount}`, beam_type: state.isPlinth ? "Đà kiềng" : "Dầm phụ", position_role: "Dầm giữa",
             is_secondary: true, active: true,
             x1_m: state.beamDrawStart.xM, y1_m: state.beamDrawStart.yM, x2_m: sn.xM, y2_m: sn.yM,
             b_mm: bAdd, h_mm: hAdd, rec_b_mm: state.defaultSecB, rec_h_mm: Math.max(state.defaultSecH, recH),
@@ -1448,6 +1449,7 @@
         state.defaultMainH = Number(pl.default_main_h_mm || 400);
         state.defaultSecB = Number(pl.default_sec_b_mm || 200);
         state.defaultSecH = Number(pl.default_sec_h_mm || 350);
+        state.isPlinth = Boolean(pl.is_plinth);
         state.beams = JSON.parse(JSON.stringify(pl.beams || []));
         state.supportColumns = pl.support_columns || [];
       } else if (state.mode === "slabs") {

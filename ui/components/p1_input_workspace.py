@@ -184,7 +184,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     _has_bm_p1 = bool(getattr(info, "basement", None) is not None and info.basement.enabled)
     _bm_lbl_p1 = ("Bán hầm" if str(getattr(info.basement, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm") if _has_bm_p1 else "Tầng hầm"
     _per_tab_story_key = f"p1_story_sel_{active_sub_id}_{ver}"
-    if active_sub_id == "slab":
+    if active_sub_id in ("slab", "beam"):
         _valid_opts = [-1] + list(range(len(story_names)))
     elif active_sub_id == "col" and _has_bm_p1:
         _valid_opts = [-1] + list(range(len(story_names)))
@@ -214,7 +214,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     is_ground_floor_slab = _tb_res["is_ground_floor_slab"]
     is_basement_col = _tb_res["is_basement_col"]
 
-    is_ground_dk_level = False
+    is_ground_dk_level = bool(_tb_res.get("is_ground_dk_level", False))
 
     t4_msg = st.session_state.pop("tab4_flash", None)
     if t4_msg:
@@ -290,7 +290,7 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         any_draft_changed = render_p1_fullwidth_cad_subtab("col", {"active_sub": active_sub, "col_sel_idx": col_sel_idx, "col_story_lbl": col_story_lbl, "draft": draft, "info": info, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "story": story, "story_col_els": story_col_els, "sug": sug, "ver": ver}) or any_draft_changed
     elif active_sub == "beam":
         from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
-        any_draft_changed = render_p1_fullwidth_cad_subtab("beam", {"active_sub": active_sub, "draft": draft, "info": info, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_beam_els": story_beam_els, "sug": sug, "ver": ver}) or any_draft_changed
+        any_draft_changed = render_p1_fullwidth_cad_subtab("beam", {"active_sub": active_sub, "draft": draft, "info": info, "is_ground_dk_level": is_ground_dk_level, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_beam_els": story_beam_els, "sug": sug, "ver": ver}) or any_draft_changed
     elif active_sub == "slab":
         from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
         any_draft_changed = render_p1_fullwidth_cad_subtab("slab", {"active_sub": active_sub, "draft": draft, "info": info, "is_ground_floor_slab": is_ground_floor_slab, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_els": slab_els, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_slab_els": story_slab_els, "sug": sug, "ver": ver}) or any_draft_changed

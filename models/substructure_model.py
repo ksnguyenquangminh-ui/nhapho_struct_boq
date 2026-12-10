@@ -157,6 +157,7 @@ class SubstructureBeamConfig:
     default_tie_h_mm: int = 400
     default_plinth_b_mm: int = 200
     default_plinth_h_mm: int = 350
+    plinth_elevation_m: float = 0.0  # Cos cao độ Đà kiềng (mặc định ±0.000 m bằng cos chân Tầng 1)
     tie_pairs: List[TieBeamPairSpec] = field(default_factory=list)
     plinth_beams: List[PlinthBeamSpec] = field(default_factory=list)
 
@@ -167,6 +168,7 @@ class SubstructureBeamConfig:
             "default_tie_h_mm": self.default_tie_h_mm,
             "default_plinth_b_mm": self.default_plinth_b_mm,
             "default_plinth_h_mm": self.default_plinth_h_mm,
+            "plinth_elevation_m": round(float(self.plinth_elevation_m), 4),
             "tie_pairs": [p.to_dict() for p in self.tie_pairs],
             "plinth_beams": [b.to_dict() for b in self.plinth_beams],
         }
@@ -179,6 +181,7 @@ class SubstructureBeamConfig:
             default_tie_h_mm=int(data.get("default_tie_h_mm", 400)),
             default_plinth_b_mm=int(data.get("default_plinth_b_mm", 200)),
             default_plinth_h_mm=int(data.get("default_plinth_h_mm", 350)),
+            plinth_elevation_m=round(float(data.get("plinth_elevation_m", 0.0) or 0.0), 4),
             tie_pairs=[TieBeamPairSpec.from_dict(x) for x in data.get("tie_pairs", [])],
             plinth_beams=[PlinthBeamSpec.from_dict(x) for x in data.get("plinth_beams", [])],
         )
@@ -378,7 +381,11 @@ def sync_substructure_with_grid(
         )
 
     config.tie_pairs = synced_ties
-    config.plinth_beams = synced_plinths
+    extra_cad_plinths = [
+        p for p in (config.plinth_beams or [])
+        if str(getattr(p, "segment_id", "")).startswith("DK-CAD-")
+    ]
+    config.plinth_beams = synced_plinths + extra_cad_plinths
     return config
 
 
@@ -416,9 +423,11 @@ def resolve_substructure_beams(
       với vị trí đã bố trí Giằng móng.
     """
     h_neck = max(0.0, float(neck_column_height_m))
-    z_plinth = round(float(level1_z_m), 4)
-    z_tie = round(z_plinth - h_neck, 4)
-    same_elev = abs(h_neck) <= 1e-6
+    base_l1_z = round(float(level1_z_m), 4)
+    cfg_z_dk = round(float(getattr(config, "plinth_elevation_m", 0.0) or 0.0), 4)
+    z_plinth = cfg_z_dk if abs(base_l1_z) <= 1e-6 else base_l1_z
+    z_tie = round(base_l1_z - h_neck, 4)
+    same_elev = abs(z_plinth - z_tie) <= 1e-6
 
     active_ties: List[TieBeamPairSpec] = []
     for t in config.tie_pairs:

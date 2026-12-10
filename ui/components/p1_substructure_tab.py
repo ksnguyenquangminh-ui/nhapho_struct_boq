@@ -152,21 +152,24 @@ def render_substructure_tie_plinth_editor(
     with left_col:
         st.markdown('<span class="ng-sub-sticky-anchor" style="display:none"></span>', unsafe_allow_html=True)
 
-        sub_sections = ["fnd", "tie", "plinth"] + (["ramp"] if has_bm else [])
+        sub_sections = ["fnd", "tie"] + (["ramp"] if has_bm else [])
         sub_labels = {
             "fnd": "🧱 1. Móng",
             "tie": "🔗 2. Giằng móng",
-            "plinth": f"📏 3. {_dk_lbl_ui}",
-            "ramp": "🚗 4. Ram dốc Hầm",
+            "ramp": "🚗 3. Ram dốc Hầm",
         }
+        _sub_sec_key = f"sub_work_section_{ver}"
+        if st.session_state.get(_sub_sec_key) not in sub_sections:
+            st.session_state[_sub_sec_key] = sub_sections[0]
         active_sub = st.radio(
             "✍️ Chọn hạng mục Phần ngầm cần thiết lập:",
             options=sub_sections,
             format_func=lambda k: sub_labels[k],
             horizontal=True,
-            key=f"sub_work_section_{ver}",
-            help="Chuyển nhanh giữa Móng, Giằng móng, Đà kiềng (và Ram dốc Hầm nếu có) ngay cạnh Bản vẽ Phần ngầm cố định bên phải.",
+            key=_sub_sec_key,
+            help="Chuyển nhanh giữa Móng, Giằng móng (và Ram dốc Hầm nếu có). Phần vẽ Đà kiềng đã chuyển sang Tab 2. Dầm → Đà kiềng và tự đồng bộ 2 chiều.",
         )
+        st.caption(f"📏 **{_dk_lbl_ui} ({z_plinth_str})** được thiết lập & vẽ CAD trực tiếp tại **Tab 2. Dầm → Đà kiềng** — bản vẽ Phần ngầm bên phải tự đồng bộ hiển thị 2 chiều.")
 
         # ==================================================================
         # SUB-TAB 1: MÓNG

@@ -47,8 +47,19 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
     story_names = ctx["story_names"]
     ver = ctx["ver"]
 
+    is_ground_dk_level = False
     if active_sub_id in ("col", "beam", "slab", "stair"):
-        _sel_bar = st.columns([1.45, 1.05, 0.75, 1.35, 0.45] if active_sub_id == "col" else [1.65, 1.25, 0.85], gap="small")
+        _dk_z_cur = 0.0
+        _dk_is_preview = False
+        if active_sub_id == "beam":
+            from core.geometry.beam_cad_sync import get_plinth_elevation_m
+            _dk_z_cur = get_plinth_elevation_m(info)
+            _dk_is_preview = int(st.session_state.get(_per_tab_story_key, _valid_opts[0])) == -1
+        _dk_z_txt = "±0.000m" if abs(_dk_z_cur) <= 1e-6 else f"{_dk_z_cur:+.3f}m"
+        _dk_opt_lbl = f"Dầm nắp hầm / Đà kiềng (Cos {_dk_z_txt})" if _has_bm_p1 else f"Đà kiềng (Cos {_dk_z_txt})"
+
+        _bar_spec = [1.45, 1.05, 0.75, 1.35, 0.45] if active_sub_id == "col" else ([1.35, 1.25, 1.05, 0.72] if _dk_is_preview else [1.65, 1.25, 0.85])
+        _sel_bar = st.columns(_bar_spec, gap="small")
         with _sel_bar[0]:
             if active_sub_id == "col":
                 _sel_lbl = "✍️ Chọn đợt cột thiết kế:"
@@ -58,8 +69,8 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
                     else f"Đợt cột {story_names[i]} (H={info.stories[i].height_m}m)"
                 )
             elif active_sub_id == "beam":
-                _sel_lbl = "✍️ Chọn tầng thiết kế Dầm (Tầng 2 → Tầng Mái):"
-                _fmt_fn = lambda i: f"Dầm {get_story_slab_level_name(info.stories, i)}"
+                _sel_lbl = "✍️ Chọn tầng thiết kế Dầm (Đà kiềng → Tầng Mái):"
+                _fmt_fn = lambda i: (_dk_opt_lbl if i == -1 else f"Dầm {get_story_slab_level_name(info.stories, i)}")
             elif active_sub_id == "slab":
                 _sel_lbl = "✍️ Chọn tầng thiết kế Sàn (Sàn Tầng 1 → Sàn Tầng Mái):"
                 _fmt_fn = _fmt_slab_floor_name
@@ -72,18 +83,61 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
                     _sel_lbl,
                     _valid_opts,
                     format_func=_fmt_fn,
-                    key=_per_tab_story_key, help="Chọn tầng mặt bằng kết cấu cần xem bản vẽ 2D và chỉnh sửa tiết diện dầm, sàn, cột."
+                    key=_per_tab_story_key, help="Chọn cao trình mặt bằng kết cấu (gồm Đà kiềng cos chân Tầng 1 và các tầng trên) để vẽ & chỉnh tiết diện."
                 )
             )
         is_ground_floor_slab = (active_sub_id == "slab" and raw_tab_sel == -1)
+        is_ground_dk_level = (active_sub_id == "beam" and raw_tab_sel == -1)
         is_basement_col = (active_sub_id == "col" and raw_tab_sel == -1 and _has_bm_p1)
-        sel_s_idx = 0 if (is_ground_floor_slab or is_basement_col) else raw_tab_sel
+        sel_s_idx = 0 if (is_ground_floor_slab or is_ground_dk_level or is_basement_col) else raw_tab_sel
         col_sel_idx = -1 if is_basement_col else sel_s_idx
         story = info.stories[sel_s_idx]
         col_story_lbl = _bm_lbl_p1 if is_basement_col else story.name
-        slab_lvl_lbl = "Sàn Tầng 1" if is_ground_floor_slab else _fmt_slab_floor_name(sel_s_idx)
+        slab_lvl_lbl = _dk_opt_lbl if is_ground_dk_level else ("Sàn Tầng 1" if is_ground_floor_slab else _fmt_slab_floor_name(sel_s_idx))
 
-        with _sel_bar[1]:
+        if is_ground_dk_level and len(_sel_bar) >= 4:
+            from core.geometry.beam_cad_sync import set_plinth_elevation_m
+            _neck_h_dk = max(0.0, round(float(getattr(getattr(info, "soil", None), "foundation_neck_height_m", 1.0) or 0.0), 3))
+            _cos_presets = [
+                (0.0, "±0.000 m (Cos chân Tầng 1 — mặc định)"),
+                (-0.05, "-0.050 m (Hạ 50mm lớp lát nền)"),
+                (-0.10, "-0.100 m (Hạ 100mm dưới sàn nền)"),
+                (-0.15, "-0.150 m"),
+                (-0.20, "-0.200 m"),
+                (-0.30, "-0.300 m"),
+                (-0.50, "-0.500 m"),
+            ]
+            if _neck_h_dk > 0.05 and all(abs(-_neck_h_dk - v) > 1e-3 for v, _ in _cos_presets):
+                _cos_presets.append((-_neck_h_dk, f"{-_neck_h_dk:+.3f} m (Bằng đỉnh móng -H_cổ)"))
+            _cos_vals = [v for v, _ in _cos_presets]
+            _cos_lbls = [lbl for _, lbl in _cos_presets] + ["✍️ Nhập cos tùy chỉnh..."]
+            _def_c_idx = next((idx_c for idx_c, v in enumerate(_cos_vals) if abs(v - _dk_z_cur) <= 1e-3), len(_cos_vals))
+            with _sel_bar[1]:
+                _pick_cos = st.selectbox(
+                    "✍️ Cos cao độ Đà kiềng:",
+                    range(len(_cos_lbls)),
+                    index=_def_c_idx,
+                    format_func=lambda idx_c: _cos_lbls[idx_c],
+                    key=f"p1_dk_cos_sel_{ver}",
+                    help="Chọn cos cao độ đỉnh Đà kiềng (mặc định ±0.000 m bằng cos chân Tầng 1; tự đồng bộ với Phần ngầm, 3D & FEM).",
+                )
+                if _pick_cos < len(_cos_vals):
+                    if abs(_cos_vals[_pick_cos] - _dk_z_cur) > 1e-4:
+                        set_plinth_elevation_m(info, _cos_vals[_pick_cos])
+                        _invalidate_prelim_cache()
+                        st.session_state.layout_rev = lrev + 1
+                        st.rerun()
+                else:
+                    _cus_z = float(st.number_input("✍️ Nhập cos ĐK (m):", min_value=-3.0, max_value=1.0, value=float(_dk_z_cur), step=0.05, format="%.3f", key=f"p1_dk_cos_num_{ver}", help="Nhập cos cao độ đỉnh Đà kiềng theo mét (ví dụ 0.000 hoặc -0.150)."))
+                    if abs(_cus_z - _dk_z_cur) > 1e-4:
+                        set_plinth_elevation_m(info, _cus_z)
+                        _invalidate_prelim_cache()
+                        st.session_state.layout_rev = lrev + 1
+                        st.rerun()
+
+        _cp_col_i = 2 if (is_ground_dk_level and len(_sel_bar) >= 4) else 1
+        _act_col_i = 3 if (is_ground_dk_level and len(_sel_bar) >= 4) else 2
+        with _sel_bar[_cp_col_i]:
             copy_src_opts = [i for i in _valid_opts if i != raw_tab_sel]
             src_idx = (
                 st.selectbox(
@@ -95,7 +149,7 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
                 if copy_src_opts
                 else None
             )
-        with _sel_bar[2]:
+        with _sel_bar[_act_col_i]:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             bc_a, bc_b = st.columns(2, gap="small")
             with bc_a:
@@ -143,6 +197,23 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
                                 story.column_sections = copy.deepcopy(src_map)
                                 story.column_layout = src_col_lay
                             info.set_column_draw_confirmed(col_sel_idx, True)
+                        elif active_sub_id == "beam" and (is_ground_dk_level or src_idx == -1):
+                            from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
+                            _cfg_dk = get_or_sync_substructure_config(info)
+                            if is_ground_dk_level and src_idx >= 0:
+                                _src_bm = info.stories[src_idx].beams
+                                _def_b = int(_src_bm[0].b_mm) if _src_bm else 200
+                                _def_h = int(_src_bm[0].h_mm) if _src_bm else 350
+                                _cfg_dk.default_plinth_b_mm, _cfg_dk.default_plinth_h_mm = _def_b, _def_h
+                                for _pb in _cfg_dk.plinth_beams:
+                                    _pb.b_mm, _pb.h_mm, _pb.enabled = _def_b, _def_h, True
+                                save_substructure_config(info, _cfg_dk)
+                                info.beam_draw_confirmed["-1"] = True
+                            elif src_idx == -1:
+                                for _bm_t in story.beams:
+                                    _bm_t.b_mm = int(_cfg_dk.default_plinth_b_mm)
+                                    _bm_t.h_mm = int(_cfg_dk.default_plinth_h_mm)
+                                info.beam_draw_confirmed[str(sel_s_idx)] = True
                         elif src_idx >= 0:
                             src_s = info.stories[src_idx]
                             if active_sub_id == "beam":
@@ -180,7 +251,16 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
                         st.session_state[f"gslab_ed_rev_{ver}"] = int(st.session_state.get(f"gslab_ed_rev_{ver}", 0)) + 1
                     else:
                         preset = "roof" if story.is_roof else "typical"
-                        if active_sub_id == "beam":
+                        if active_sub_id == "beam" and is_ground_dk_level:
+                            from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
+                            _cfg_rs = get_or_sync_substructure_config(info)
+                            _cfg_rs.plinth_elevation_m = 0.0
+                            _cfg_rs.default_plinth_b_mm, _cfg_rs.default_plinth_h_mm = 200, 350
+                            _cfg_rs.plinth_beams = [p for p in _cfg_rs.plinth_beams if not str(p.segment_id).startswith("DK-CAD-")]
+                            for _pb in _cfg_rs.plinth_beams:
+                                _pb.enabled, _pb.b_mm, _pb.h_mm, _pb.position_mode, _pb.z_m = True, 200, 350, "auto", 0.0
+                            save_substructure_config(info, _cfg_rs)
+                        elif active_sub_id == "beam":
                             story.beams = generate_default_story_beams(info.grid, info.preliminary)
                         elif active_sub_id == "slab":
                             story.bay_modes = generate_default_bay_modes(info.grid, is_roof=story.is_roof)
@@ -224,7 +304,7 @@ def render_p1_story_toolbar(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "col_story_lbl": col_story_lbl,
         "slab_lvl_lbl": slab_lvl_lbl,
         "k_ecc": k_ecc,
-        "is_ground_floor_slab": is_ground_floor_slab,
+        "is_ground_floor_slab": is_ground_floor_slab, "is_ground_dk_level": is_ground_dk_level,
         "is_basement_col": is_basement_col,
     }
 

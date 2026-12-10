@@ -61,9 +61,11 @@
     const dx = x2 - x1, dy = y2 - y1;
     const l2 = dx * dx + dy * dy;
     if (l2 <= 1e-9) return Math.hypot(px - x1, py - y1);
-    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+    const t = max01(((px - x1) * dx + (py - y1) * dy) / l2);
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
+
+  function max01(v) { return Math.max(0, Math.min(1, v)); }
 
   function classifySupport(bm, g, state, geomById) {
     const cols = state.supportColumns || [];
@@ -102,19 +104,16 @@
 
   function snapBeamPoint(xM, yM, state) {
     if (!state.showSnap) return { xM: Number(xM.toFixed(3)), yM: Number(yM.toFixed(3)) };
-    // 1. Bắt vào tâm Cột đỡ nếu gần <= 0.22m
     for (const c of (state.supportColumns || [])) {
       if (Math.hypot(c.x_center_m - xM, c.y_center_m - yM) <= 0.22) {
         return { xM: Number(c.x_center_m.toFixed(3)), yM: Number(c.y_center_m.toFixed(3)) };
       }
     }
-    // 2. Bắt vào giao lưới trục hoặc đường trục X/Y
     let sx = xM, sy = yM;
     let snappedX = false, snappedY = false;
     for (const gx of (state.gridX || [])) { if (Math.abs(gx - xM) <= 0.16) { sx = gx; snappedX = true; break; } }
     for (const gy of (state.gridY || [])) { if (Math.abs(gy - yM) <= 0.16) { sy = gy; snappedY = true; break; } }
 
-    // 3. Bắt vuông góc vào thân các dầm chính đang bật nếu gần <= 0.16m
     if (!snappedX || !snappedY) {
       let bestP = null, bestD = 0.16;
       for (const bm of (state.beams || [])) {
@@ -122,7 +121,7 @@
         const dx = bm.x2_m - bm.x1_m, dy = bm.y2_m - bm.y1_m;
         const l2 = dx * dx + dy * dy;
         if (l2 < 1e-6) continue;
-        const t = Math.max(0, Math.min(1, ((xM - bm.x1_m) * dx + (yM - bm.y1_m) * dy) / l2));
+        const t = max01(((xM - bm.x1_m) * dx + (yM - bm.y1_m) * dy) / l2);
         const px = bm.x1_m + t * dx, py = bm.y1_m + t * dy;
         const d = Math.hypot(xM - px, yM - py);
         if (d < bestD) { bestD = d; bestP = { xM: px, yM: py }; }
@@ -133,7 +132,6 @@
       }
     }
 
-    // 4. Cuối cùng bắt theo bước lưới (50/100/250mm)
     const stp = state.snapStepM || 0.10;
     if (!snappedX) sx = Math.round(sx / stp) * stp;
     if (!snappedY) sy = Math.round(sy / stp) * stp;
@@ -146,14 +144,16 @@
     const gridCol = dark ? "rgba(148,163,184,0.32)" : "rgba(71,85,105,0.36)";
     const dimCol = dark ? "#94a3b8" : "#334155";
     const txtCol = dark ? "#f1f5f9" : "#0f172a";
-    const pillBg = dark ? "rgba(8,15,28,0.88)" : "rgba(255,255,255,0.92)";
+    const pillBg = dark ? "rgba(8,15,28,0.90)" : "rgba(255,255,255,0.94)";
 
     const W = state.widthM * PX_M;
     const L = state.lengthM * PX_M;
     const spanW = state.landscape ? L : W;
     const spanH = state.landscape ? W : L;
+    const centerSvg = { x: spanW * 0.5, y: spanH * 0.5 };
 
     let parts = [];
+    let labelParts = [];
     parts.push(`<defs>
       <pattern id="cadDotGrid" width="30" height="30" patternUnits="userSpaceOnUse">
         <circle cx="1" cy="1" r="0.9" fill="${dark ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.16)'}"/>
@@ -234,13 +234,20 @@
       }
     }
 
-    // 3. Giải trước hình học tất cả dầm active để kiểm tra gối tựa chéo
+    // 3. Giải trước hình học & tập đầu mút dầm phụ để né va chạm nhãn
     const geomById = new Map();
+    const secEndpointsSvg = [];
     (state.beams || []).forEach(bm => {
-      if (bm.active) geomById.set(bm.beam_id, computeBeamGeom(bm, state));
+      if (!bm.active) return;
+      const g = computeBeamGeom(bm, state);
+      geomById.set(bm.beam_id, g);
+      if (bm.is_secondary) {
+        secEndpointsSvg.push(worldToSvg(g.x1, g.y1));
+        secEndpointsSvg.push(worldToSvg(g.x2, g.y2));
+      }
     });
 
-    // 4. Vẽ các đoạn Dầm (chính, dọc, phụ, console)
+    // 4. Vẽ thân các đoạn Dầm (nhãn tên đưa sang labelParts riêng, nằm ngoài thân dầm)
     let activeCount = 0, floatingCount = 0, smallCount = 0;
     (state.beams || []).forEach(bm => {
       if (!bm.active) return;
@@ -265,6 +272,7 @@
       const wPx = Math.max(8, g.bM * PX_M);
       const angDeg = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
       const isSel = (bm.beam_id === state.selectedId);
+      const isPlinth = (bm.beam_type === "Đà kiềng");
 
       // Auto-Dim khoảng cách cho dầm phụ hoặc dầm đang chọn
       if (state.showDims && (bm.is_secondary || isSel)) {
@@ -275,8 +283,7 @@
             const pMid = worldToSvg(g.mx, g.my);
             parts.push(`<line x1="${pRef.x}" y1="${pRef.y}" x2="${pMid.x}" y2="${pMid.y}" stroke="#4ade80" stroke-width="1.2" stroke-dasharray="4 3"/>`);
             const dxM = 0.5 * (pRef.x + pMid.x), dyM = 0.5 * (pRef.y + pMid.y);
-            parts.push(`<rect x="${dxM - 22}" y="${dyM - 6}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#4ade80" stroke-width="0.7"/>`);
-            parts.push(`<text x="${dxM}" y="${dyM + 3}" text-anchor="middle" fill="#4ade80" font-size="8" font-weight="700">${Math.round(ny.dist * 1000)}</text>`);
+            labelParts.push(`<g pointer-events="none"><rect x="${dxM - 22}" y="${dyM - 6}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#4ade80" stroke-width="0.7"/><text x="${dxM}" y="${dyM + 3}" text-anchor="middle" fill="#4ade80" font-size="8" font-weight="700">${Math.round(ny.dist * 1000)}</text></g>`);
           }
         } else {
           const nx = nearestVal(gx, g.mx);
@@ -285,14 +292,13 @@
             const pMid = worldToSvg(g.mx, g.my);
             parts.push(`<line x1="${pRef.x}" y1="${pRef.y}" x2="${pMid.x}" y2="${pMid.y}" stroke="#f87171" stroke-width="1.2" stroke-dasharray="4 3"/>`);
             const dxM = 0.5 * (pRef.x + pMid.x), dyM = 0.5 * (pRef.y + pMid.y);
-            parts.push(`<rect x="${dxM - 22}" y="${dyM - 6}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#f87171" stroke-width="0.7"/>`);
-            parts.push(`<text x="${dxM}" y="${dyM + 3}" text-anchor="middle" fill="#f87171" font-size="8" font-weight="700">${Math.round(nx.dist * 1000)}</text>`);
+            labelParts.push(`<g pointer-events="none"><rect x="${dxM - 22}" y="${dyM - 6}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#f87171" stroke-width="0.7"/><text x="${dxM}" y="${dyM + 3}" text-anchor="middle" fill="#f87171" font-size="8" font-weight="700">${Math.round(nx.dist * 1000)}</text></g>`);
           }
         }
       }
 
-      let fillCol = dark ? "#0ea5e9" : "#0284c7";
-      let strokeCol = dark ? "#bae6fd" : "#0f172a";
+      let fillCol = isPlinth ? (dark ? "#84cc16" : "#65a30d") : (dark ? "#0ea5e9" : "#0284c7");
+      let strokeCol = isPlinth ? (dark ? "#d9f99d" : "#1a2e05") : (dark ? "#bae6fd" : "#0f172a");
       if (sup.floating) { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
       else if (sz.warn) { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
       else if (sup.console) { fillCol = "#a855f7"; strokeCol = "#e9d5ff"; }
@@ -302,23 +308,63 @@
         ? `<rect x="${-lenPx * 0.5 - 3}" y="${-wPx * 0.5 - 4}" width="${lenPx + 6}" height="${wPx + 8}" rx="3" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 2"/>`
         : "";
 
-      const lbl1 = `${bm.label} (${bm.b_mm}×${bm.h_mm})`;
-      const tagWarn = sup.floating ? "⚠ Không gối" : (sz.warn ? "⚠ < SB" : (sup.console ? "Console" : (isSel ? `L=${Math.round(g.lenM * 1000)}` : "")));
-      const tw = Math.max(lbl1.length * 4.9 + 10, tagWarn ? tagWarn.length * 5.2 + 10 : 0);
-      const pillH = tagWarn ? 22 : 12.5;
-      // Giữ chữ luôn xuôi chiều đọc (không bị lộn ngược)
-      let txtAng = angDeg;
-      if (txtAng > 90) txtAng -= 180;
-      if (txtAng < -90) txtAng += 180;
-
       parts.push(`<g class="beam-node" data-id="${bm.beam_id}" style="cursor:${state.locked ? 'pointer' : (bm.is_secondary ? 'move' : 'pointer')};">
         <g transform="translate(${pm.x},${pm.y}) rotate(${angDeg})">
           ${halo}
           <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${fillCol}" fill-opacity="0.52" stroke="${strokeCol}" stroke-width="${isSel ? 2.2 : 1.3}"/>
           <line x1="${-lenPx * 0.5}" y1="0" x2="${lenPx * 0.5}" y2="0" stroke="${strokeCol}" stroke-opacity="0.65" stroke-width="0.9" stroke-dasharray="6 3"/>
         </g>
-        <g transform="translate(${pm.x},${pm.y}) rotate(${txtAng})">
-          <rect x="${-tw * 0.5}" y="${-pillH * 0.5}" width="${tw}" height="${pillH}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sup.floating ? '#f97316' : (sz.warn ? '#ef4444' : 'none'))}" stroke-width="0.85"/>
+      </g>`);
+
+      // --- ĐẶT NHÃN TÊN DẦM RA NGOÀI MÉP THÂN DẦM (KHÔNG ĐÈ LÊN THÂN DẦM) ---
+      const lbl1 = `${bm.label} (${bm.b_mm}×${bm.h_mm})`;
+      const tagWarn = sup.floating ? "⚠ Không gối" : (sz.warn ? "⚠ < SB" : (sup.console ? "Console" : (isSel ? `L=${Math.round(g.lenM * 1000)}` : "")));
+      const tw = Math.max(lbl1.length * 4.8 + 10, tagWarn ? tagWarn.length * 5.2 + 10 : 0);
+      const pillH = tagWarn ? 22 : 13;
+
+      // Chuẩn hóa hướng đọc xuôi (trái->phải hoặc trên->dưới)
+      let vx = p2.x - p1.x, vy = p2.y - p1.y;
+      if (vx < -1e-3 || (Math.abs(vx) <= 1e-3 && vy < 0)) { vx = -vx; vy = -vy; }
+      const ux = vx / lenPx, uy = vy / lenPx;
+      let txtAng = Math.atan2(vy, vx) * (180.0 / Math.PI);
+      if (txtAng > 90) txtAng -= 180;
+      if (txtAng < -90) txtAng += 180;
+
+      // Vectơ pháp tuyến đẩy nhãn ra ngoài mép thân dầm
+      let nx = uy, ny = -ux; // mặc định: lên trên (dầm ngang) hoặc sang phải (dầm dọc)
+      if (bm.position_role === "Dầm biên" && !bm.is_secondary) {
+        // Dầm biên: đẩy nhãn ra phía ngoài biên khung nhà để hoàn toàn thoáng
+        const dotOut = (pm.x - centerSvg.x) * nx + (pm.y - centerSvg.y) * ny;
+        if (dotOut < -1e-3) { nx = -nx; ny = -ny; }
+      } else if (Math.abs(ux) < 0.35) {
+        // Dầm đứng bên trong: ưu tiên đặt bên trái mép dầm
+        if (nx > 0) { nx = -nx; ny = -ny; }
+      } else {
+        // Dầm ngang bên trong / dầm phụ: đặt phía trên mép dầm
+        if (ny > 0) { nx = -nx; ny = -ny; }
+      }
+
+      // Né điểm giao nếu có đầu dầm phụ đâm gần giữa thân dầm này
+      let anchorX = pm.x, anchorY = pm.y;
+      if (!bm.is_secondary && lenPx > 85) {
+        for (const ep of secEndpointsSvg) {
+          if (Math.hypot(ep.x - anchorX, ep.y - anchorY) < 28) {
+            const shiftDir = ((ep.x - anchorX) * ux + (ep.y - anchorY) * uy) >= 0 ? -1 : 1;
+            const slide = Math.min(lenPx * 0.24, 48);
+            anchorX += ux * slide * shiftDir;
+            anchorY += uy * slide * shiftDir;
+            break;
+          }
+        }
+      }
+
+      const offPx = wPx * 0.5 + pillH * 0.5 + 5.5;
+      const lx = anchorX + nx * offPx;
+      const ly = anchorY + ny * offPx;
+
+      labelParts.push(`<g class="beam-node" data-id="${bm.beam_id}" style="cursor:pointer;">
+        <g transform="translate(${lx},${ly}) rotate(${txtAng})">
+          <rect x="${-tw * 0.5}" y="${-pillH * 0.5}" width="${tw}" height="${pillH}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sup.floating ? '#f97316' : (sz.warn ? '#ef4444' : (isPlinth ? '#84cc16' : 'rgba(148,163,184,0.35)')))}" stroke-width="0.85"/>
           <text x="0" y="${tagWarn ? -1.5 : 3.2}" text-anchor="middle" fill="${txtCol}" font-size="8.0" font-weight="700">${lbl1}</text>
           ${tagWarn ? `<text x="0" y="8.2" text-anchor="middle" fill="${sup.floating ? '#fb923c' : (sz.warn ? '#f87171' : '#c084fc')}" font-size="7.6" font-weight="800">${tagWarn}</text>` : ""}
         </g>
@@ -335,7 +381,10 @@
       });
     }
 
-    // 6. Đường xem trước khi đang vẽ dầm mới (2 điểm click)
+    // 6. Vẽ lớp nhãn dầm trên cùng để không bao giờ bị cột/dầm khác đè chữ
+    parts.push(...labelParts);
+
+    // 7. Đường xem trước khi đang vẽ dầm mới (2 điểm click)
     if (!state.locked && state.tool === "add" && state.beamDrawStart) {
       const pStart = worldToSvg(state.beamDrawStart.xM, state.beamDrawStart.yM);
       parts.push(`<circle cx="${pStart.x}" cy="${pStart.y}" r="5.5" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>`);
@@ -345,8 +394,8 @@
         parts.push(`<line x1="${pStart.x}" y1="${pStart.y}" x2="${pEnd.x}" y2="${pEnd.y}" stroke="#22c55e" stroke-width="3" stroke-dasharray="6 3"/>`);
         parts.push(`<circle cx="${pEnd.x}" cy="${pEnd.y}" r="4.5" fill="#22c55e" stroke="#fff" stroke-width="1.2"/>`);
         const mx = 0.5 * (pStart.x + pEnd.x), my = 0.5 * (pStart.y + pEnd.y);
-        parts.push(`<rect x="${mx - 32}" y="${my - 15}" width="64" height="14" rx="3" fill="${pillBg}" stroke="#22c55e" stroke-width="1"/>`);
-        parts.push(`<text x="${mx}" y="${my - 5}" text-anchor="middle" fill="#4ade80" font-size="8.6" font-weight="800">L=${lMm}mm</text>`);
+        parts.push(`<rect x="${mx - 32}" y="${my - 18}" width="64" height="14" rx="3" fill="${pillBg}" stroke="#22c55e" stroke-width="1"/>`);
+        parts.push(`<text x="${mx}" y="${my - 8}" text-anchor="middle" fill="#4ade80" font-size="8.6" font-weight="800">L=${lMm}mm</text>`);
       }
     }
 

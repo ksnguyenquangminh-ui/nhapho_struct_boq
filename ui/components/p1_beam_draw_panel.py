@@ -1,4 +1,4 @@
-"""Sub-tab Dầm Bước 1 (Đợt 91C): Bảng gộp sơ bộ bên trên → Khung CAD Dầm Tương tác toàn màn hình → Chốt/Sửa & Bảng Dầm Đã Chốt bên dưới."""
+"""Sub-tab Dầm Bước 1 (Đợt 91C -> 95B): Bảng gộp sơ bộ (gồm Đà kiềng cos chân Tầng 1 → Tầng Mái) → Khung CAD Dầm Tương tác → Chốt/Sửa & Bảng Dầm Đã Chốt."""
 
 from __future__ import annotations
 
@@ -10,11 +10,18 @@ import streamlit as st
 
 from core.design.preliminary_sizing import DetailedPreliminaryElement
 from core.geometry.beam_cad_sync import (
+    apply_plinth_beam_cad_commit,
     apply_story_beam_cad_commit,
+    build_confirmed_plinth_beam_rows,
     build_confirmed_story_beam_rows,
+    build_plinth_beam_cad_payload,
     build_story_beam_cad_payload,
     evaluate_beam_size_warning,
+    get_plinth_elevation_m,
+    is_plinth_beam_drawn,
+    is_plinth_beam_locked,
     recommend_beam_section_mm,
+    recommend_plinth_section_mm,
 )
 from core.geometry.layout_resolver import (
     BEAM_POS_OPTIONS,
@@ -22,6 +29,11 @@ from core.geometry.layout_resolver import (
 )
 from core.geometry.topology_validator import validate_story_topology
 from models.project_model import BEAM_TYPES, ProjectInfo, StoryBeam
+from models.substructure_model import (
+    get_or_sync_substructure_config,
+    resolve_substructure_beams,
+    save_substructure_config,
+)
 from ui.components.p1_prelim_helpers import (
     _build_str_options,
     _invalidate_prelim_cache,
@@ -31,8 +43,265 @@ from ui.components.p1_prelim_helpers import (
 from ui.components.struct_cad_editor import render_struct_beam_cad_editor
 
 
+def _render_plinth_beam_subtab(ctx: Dict[str, Any]) -> bool:
+    """Hiển thị không gian CAD toàn chiều rộng cho hệ Đà kiềng (Cos mặc định ±0.000 m) trong Tab Dầm."""
+    info: ProjectInfo = ctx["info"]
+    ver: int = ctx["ver"]
+    lrev: int = ctx["lrev"]
+    prev_rev: int = ctx["prev_rev"]
+    slab_lvl_lbl: str = ctx["slab_lvl_lbl"]
+    plan_dark_bg: bool = bool(ctx.get("plan_dark_bg", st.session_state.get("plan_dark_bg", True)))
+
+    cfg = get_or_sync_substructure_config(info)
+    z_dk = get_plinth_elevation_m(info)
+    z_txt = "±0.000 m" if abs(z_dk) <= 1e-6 else f"{z_dk:+.3f} m"
+    neck_h = max(0.0, round(float(getattr(getattr(info, "soil", None), "foundation_neck_height_m", 1.0) or 0.0), 3))
+    resolved = resolve_substructure_beams(cfg, neck_column_height_m=neck_h)
+
+    if not isinstance(getattr(info, "beam_draw_confirmed", None), dict):
+        info.beam_draw_confirmed = {}
+    dk_is_drawn = is_plinth_beam_drawn(info)
+    dk_is_locked = is_plinth_beam_locked(info)
+
+    b_opts = _build_str_options([150, 180, 200, 220, 250, 300, 350, 400], [int(p.b_mm) for p in cfg.plinth_beams])
+    h_opts = _build_str_options([200, 250, 300, 350, 400, 450, 500, 550, 600, 700], [int(p.h_mm) for p in cfg.plinth_beams])
+
+    # =========================================================================
+    # PHẦN 1 (PHÍA TRÊN): BẢNG GỘP KHỞI TẠO & SƠ BỘ KÍCH THƯỚC ĐÀ KIỀNG
+    # =========================================================================
+    exp_title = (
+        f"1. Bảng Vẽ & Sơ bộ Kích thước {slab_lvl_lbl}"
+        + (" (✅ Đã nạp vào khung CAD — bấm để mở lại bảng khởi tạo)" if dk_is_drawn else " (chọn Đà kiềng biên/giữa, b×h & tích Vẽ rồi nhấn Xác nhận)")
+    )
+    with st.expander(exp_title, expanded=(not dk_is_drawn)):
+        qb1, qb2, qb3, qb4 = st.columns([1.0, 1.0, 1.35, 1.35], gap="small")
+        def_b_s = str(cfg.default_plinth_b_mm) if str(cfg.default_plinth_b_mm) in b_opts else b_opts[0]
+        def_h_s = str(cfg.default_plinth_h_mm) if str(cfg.default_plinth_h_mm) in h_opts else h_opts[0]
+        qb_b = qb1.selectbox("b ĐK (mm)", b_opts, index=b_opts.index(def_b_s), key=f"qb_dk_b_{ver}", help="Bề rộng tiết diện Đà kiềng (mm); nhà phố thường chọn 200–250 mm khớp tường Tầng 1.")
+        qb_h = qb2.selectbox("h ĐK (mm)", h_opts, index=h_opts.index(def_h_s), key=f"qb_dk_h_{ver}", help="Chiều cao tiết diện Đà kiềng (mm); sơ bộ TCVN 5574 chọn 300–450 mm.")
+        qb3.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if qb3.button("⚡ Gán nhanh b×h cho mọi ĐK", width="stretch", key=f"qb_dk_ap_{ver}", help="Áp dụng đồng loạt kích thước b×h đang chọn cho toàn bộ các đoạn Đà kiềng."):
+            cfg.default_plinth_b_mm, cfg.default_plinth_h_mm = int(qb_b), int(qb_h)
+            for pb in cfg.plinth_beams:
+                pb.b_mm, pb.h_mm = int(qb_b), int(qb_h)
+            save_substructure_config(info, cfg)
+            st.session_state.layout_rev = lrev + 1
+            st.rerun()
+        qb4.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if qb4.button("🔄 Về Sơ bộ TCVN Đà kiềng", width="stretch", key=f"qb_dk_rs_{ver}", help="Khôi phục tiết diện sơ bộ khuyến nghị theo TCVN 5574:2018 cho từng đoạn Đà kiềng."):
+            for pb in cfg.plinth_beams:
+                rb_i, rh_i = recommend_plinth_section_mm(info, pb.length_m)
+                pb.b_mm, pb.h_mm = rb_i, rh_i
+            if cfg.plinth_beams:
+                cfg.default_plinth_b_mm, cfg.default_plinth_h_mm = int(cfg.plinth_beams[0].b_mm), int(cfg.plinth_beams[0].h_mm)
+            save_substructure_config(info, cfg)
+            st.session_state.layout_rev = lrev + 1
+            st.rerun()
+
+        if resolved.same_elevation and resolved.suppressed_plinth_beams:
+            st.info(
+                f"📌 Cos Đà kiềng (**{z_txt}**) đang trùng cao độ Giằng móng (**{resolved.z_tie_m:+.3f} m**): "
+                f"hệ thống tự động khử trùng **{len(resolved.suppressed_plinth_beams)}** đoạn trùng với Giằng móng khi tính FEM & BOQ."
+            )
+
+        rows_dk = []
+        for pb in cfg.plinth_beams:
+            rec_b, rec_h = recommend_plinth_section_mm(info, pb.length_m)
+            pm = str(getattr(pb, "position_mode", "auto") or "auto")
+            if pm == "inner":
+                pos_r = "Dầm giữa"
+            elif pm in ("edge", "edge_flip"):
+                pos_r = "Dầm biên"
+            else:
+                pos_r = infer_default_beam_position_role(info, pb.x1_m, pb.y1_m, pb.x2_m, pb.y2_m, is_secondary=str(pb.segment_id).startswith("DK-CAD-"))
+            sz_w = evaluate_beam_size_warning(int(pb.b_mm), int(pb.h_mm), rec_b, rec_h, length_m=pb.length_m, is_secondary=False)
+            rows_dk.append(
+                {
+                    "🤖 ID": pb.segment_id,
+                    "✍️ Ký hiệu": pb.name,
+                    "✍️ Vị trí": pos_r,
+                    "🤖 L(m)": round(float(pb.length_m), 2),
+                    "🤖 Sơ bộ TCVN": f"{rec_b}×{rec_h}",
+                    "✍️ b(mm)": str(int(pb.b_mm)),
+                    "✍️ h(mm)": str(int(pb.h_mm)),
+                    "🤖 Đánh giá": sz_w["badge"],
+                    "✍️ Vẽ ĐK": bool(pb.enabled),
+                }
+            )
+
+        edited_dk = st.data_editor(
+            pd.DataFrame(rows_dk),
+            width="stretch",
+            hide_index=True,
+            disabled=["🤖 ID", "🤖 L(m)", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
+            column_config={
+                "✍️ Vị trí": st.column_config.SelectboxColumn(options=BEAM_POS_OPTIONS, required=True, help="Dầm biên: căn mép ngoài phẳng cột biên; Dầm giữa: đặt đồng tâm trục."),
+                "✍️ b(mm)": st.column_config.SelectboxColumn(options=b_opts, required=True, help="Bề rộng Đà kiềng b (mm)."),
+                "✍️ h(mm)": st.column_config.SelectboxColumn(options=h_opts, required=True, help="Chiều cao Đà kiềng h (mm)."),
+                "✍️ Vẽ ĐK": st.column_config.CheckboxColumn(help="Tích chọn để vẽ & tính đoạn Đà kiềng này."),
+            },
+            key=f"uni_dk_draw_ed_{ver}_{lrev}_{prev_rev}",
+        )
+
+        soil = getattr(info, "soil", None)
+        if soil is not None:
+            soil.tie_beam_wall_load_kN_m = float(
+                st.number_input(
+                    "✍️ Tải tường dự phòng trên Đà kiềng (kN/m, để 0 nếu khai báo chi tiết ở Bước 2):",
+                    min_value=0.0,
+                    max_value=40.0,
+                    value=float(getattr(soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0),
+                    step=0.5,
+                    key=f"p1_dk_wall_load_{ver}",
+                    help="Giá trị dự phòng (mặc định 0.0 vì tải tường tầng 1 được khai báo chi tiết từng trục tại Bước 2 → Tải Tường).",
+                )
+            )
+
+        _dc1, _dc2 = st.columns([1.35, 1.05], gap="small")
+        with _dc1:
+            _do_dk_one = st.button(
+                f"✅ Xác nhận vẽ {slab_lvl_lbl}",
+                type="primary",
+                width="stretch",
+                key=f"btn_confirm_draw_beam_{ver}_-1",
+                help="Nạp toàn bộ hệ Đà kiềng & tiết diện b×h từ bảng trên vào Khung CAD và đồng bộ với Phần ngầm, 3D & FEM.",
+            )
+        with _dc2:
+            _do_dk_all = st.button(
+                "📋 Xác nhận vẽ ĐK & Mọi tầng dầm",
+                width="stretch",
+                key=f"btn_confirm_draw_beam_all_{ver}_0",
+                help="Xác nhận vẽ Đà kiềng và đồng thời kích hoạt xác nhận vẽ hệ dầm cho toàn bộ Tầng 2 → Tầng Mái.",
+            )
+
+        if _do_dk_one or _do_dk_all:
+            pb_by_id = {p.segment_id: p for p in cfg.plinth_beams}
+            for _, row in edited_dk.iterrows():
+                pb = pb_by_id.get(str(row["🤖 ID"]))
+                if pb is None:
+                    continue
+                pb.name = str(row["✍️ Ký hiệu"]).strip() or pb.name
+                pb.position_mode = "edge" if str(row["✍️ Vị trí"]) == "Dầm biên" else "inner"
+                pb.b_mm = _parse_int_opt(row["✍️ b(mm)"], pb.b_mm)
+                pb.h_mm = _parse_int_opt(row["✍️ h(mm)"], pb.h_mm)
+                pb.enabled = bool(row["✍️ Vẽ ĐK"])
+                pb.z_m = z_dk
+            act_pbs = [p for p in cfg.plinth_beams if p.enabled]
+            if act_pbs:
+                cfg.default_plinth_b_mm, cfg.default_plinth_h_mm = int(act_pbs[0].b_mm), int(act_pbs[0].h_mm)
+            save_substructure_config(info, cfg)
+            info.beam_draw_confirmed["-1"] = True
+            info.set_beam_cad_locked(-1, False)
+            if _do_dk_all:
+                for _si_b in range(len(info.stories)):
+                    info.beam_draw_confirmed[str(_si_b)] = True
+                    info.set_beam_cad_locked(_si_b, False)
+            _invalidate_prelim_cache()
+            st.session_state.layout_rev = lrev + 1
+            st.session_state.prelim_reset_rev += 1
+            st.rerun()
+
+    # =========================================================================
+    # PHẦN 2 (TRUNG TÂM TOÀN CHIỀU RỘNG): KHUNG CAD ĐÀ KIỀNG TƯƠNG TÁC
+    # =========================================================================
+    st.markdown(f"**2. Khung Bản vẽ CAD Định vị {slab_lvl_lbl}**")
+    if not dk_is_drawn:
+        st.info(
+            f"📌 Khung bản vẽ đang hiển thị lưới trục & hệ Cột Tầng 1. Hãy kiểm tra bảng phía trên rồi nhấn **✅ Xác nhận vẽ {slab_lvl_lbl}** để vẽ hệ Đà kiềng vào khung CAD."
+        )
+
+    cad_payload = build_plinth_beam_cad_payload(info=info, locked=(dk_is_locked if dk_is_drawn else True))
+    cad_payload["not_drawn"] = (not dk_is_drawn)
+    if not dk_is_drawn:
+        cad_payload["beams"] = []
+
+    cad_event = render_struct_beam_cad_editor(
+        payload=cad_payload,
+        key=f"struct_beam_cad_{ver}_-1",
+        rev=lrev + prev_rev,
+        dark_bg=plan_dark_bg,
+    )
+
+    last_ts_key = f"_p1_beam_cad_last_ts_{ver}_-1"
+    if isinstance(cad_event, dict) and cad_event.get("event_ts"):
+        ev_ts = cad_event.get("event_ts")
+        if ev_ts != st.session_state.get(last_ts_key):
+            st.session_state[last_ts_key] = ev_ts
+            act = str(cad_event.get("action") or "")
+            if act == "commit_lock":
+                res_cm = apply_plinth_beam_cad_commit(info=info, cad_beams=cad_event.get("beams") or [], lock_after_commit=True)
+                _invalidate_prelim_cache()
+                st.session_state.layout_rev = lrev + 1
+                st.session_state.prelim_reset_rev += 1
+                st.toast(f"🔒 Đã chốt bản vẽ {slab_lvl_lbl}: {res_cm['grid_active'] + res_cm['custom_active']} đoạn Đà kiềng.", icon="✅")
+                st.rerun()
+            elif act == "unlock_edit":
+                info.set_beam_cad_locked(-1, False)
+                st.session_state.layout_rev = lrev + 1
+                st.rerun()
+
+    if dk_is_drawn:
+        b1, b2 = st.columns(2, gap="small")
+        with b1:
+            if not dk_is_locked:
+                if st.button(
+                    f"🔒 Chốt bản vẽ {slab_lvl_lbl}",
+                    type="primary",
+                    width="stretch",
+                    key=f"btn_lock_beam_cad_{ver}_-1",
+                    help="Chốt bản vẽ Đà kiềng, tạo Bảng sơ bộ Đà kiềng bên dưới và đồng bộ sang Phần ngầm, 3D, FEM & BOQ.",
+                ):
+                    info.set_beam_cad_locked(-1, True)
+                    _invalidate_prelim_cache()
+                    st.session_state.layout_rev = lrev + 1
+                    st.rerun()
+            else:
+                st.success(f"🔒 Đã chốt bản vẽ {slab_lvl_lbl}")
+        with b2:
+            if st.button(
+                f"✏️ Sửa bản vẽ {slab_lvl_lbl}",
+                disabled=(not dk_is_locked),
+                width="stretch",
+                key=f"btn_unlock_beam_cad_{ver}_-1",
+                help="Mở khóa bản vẽ Đà kiềng để tiếp tục chỉnh tiết diện, vị trí hoặc vẽ thêm đoạn Đà kiềng phụ rồi chốt lại.",
+            ):
+                info.set_beam_cad_locked(-1, False)
+                st.session_state.layout_rev = lrev + 1
+                st.rerun()
+
+    # =========================================================================
+    # PHẦN 3 (BÊN DƯỚI KHUNG BẢN VẼ): BẢNG KÍCH THƯỚC SƠ BỘ ĐÀ KIỀNG ĐÃ CHỐT
+    # =========================================================================
+    if dk_is_drawn and dk_is_locked:
+        st.markdown("---")
+        confirmed_rows = build_confirmed_plinth_beam_rows(info)
+        n_total = len(confirmed_rows)
+        tot_len_m = round(sum(float(r["Chiều dài L (m)"]) for r in confirmed_rows), 2)
+        n_small = sum(1 for r in confirmed_rows if "< Sơ bộ" in str(r["Đánh giá"]))
+
+        st.markdown(f"**3. Bảng Kích thước Sơ bộ {slab_lvl_lbl} Đã Chốt ({n_total} đoạn — đồng bộ Phần ngầm, 3D, FEM & BOQ)**")
+        m1, m2, m3 = st.columns(3, gap="small")
+        m1.metric("Tổng số đoạn Đà kiềng", f"{n_total} đoạn")
+        m2.metric("Tổng chiều dài Đà kiềng", f"{tot_len_m:.2f} m")
+        m3.metric("Đoạn nhỏ hơn Sơ bộ TCVN", f"{n_small} đoạn")
+
+        if n_small > 0:
+            st.warning(f"⚠️ Có **{n_small} đoạn Đà kiềng** đang nhỏ hơn tiết diện sơ bộ TCVN 5574:2018. Nhấn **✏️ Sửa bản vẽ** nếu muốn tăng chiều cao h.")
+        if confirmed_rows:
+            st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)
+    elif dk_is_drawn:
+        st.caption(
+            f"💡 Chỉnh sửa trực tiếp Đà kiềng trên bản vẽ (chọn đổi b×h, vẽ thêm ĐK phụ, Move/Copy), sau đó nhấn **🔒 Chốt bản vẽ {slab_lvl_lbl}** để sinh Bảng sơ bộ & đồng bộ sang Phần ngầm, 3D và FEM."
+        )
+
+    return False
+
+
 def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
-    """Hiển thị Sub-tab Dầm toàn chiều rộng: Bảng gộp khởi tạo (trên) → Khung CAD Dầm (giữa) → Bảng Dầm Đã Chốt (dưới)."""
+    """Hiển thị Sub-tab Dầm toàn chiều rộng: Đà kiềng (-1) hoặc Dầm Tầng 2 → Tầng Mái (0..N-1)."""
+    if bool(ctx.get("is_ground_dk_level", False)):
+        return _render_plinth_beam_subtab(ctx)
+
     info: ProjectInfo = ctx["info"]
     ver: int = ctx["ver"]
     lrev: int = ctx["lrev"]
@@ -141,29 +410,11 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
             hide_index=True,
             disabled=["🤖 ID", "🤖 L(m)", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
             column_config={
-                "✍️ Loại KC": st.column_config.SelectboxColumn(
-                    options=BEAM_TYPES,
-                    required=True,
-                    help="Chọn phân loại Dầm chính, Dầm dọc hoặc Dầm phụ.",
-                ),
-                "✍️ Vị trí": st.column_config.SelectboxColumn(
-                    options=BEAM_POS_OPTIONS,
-                    required=True,
-                    help="Dầm biên: căn mép ngoài phẳng biên ranh đất / cột biên; Dầm giữa: đặt đồng tâm trục.",
-                ),
-                "✍️ b(mm)": st.column_config.SelectboxColumn(
-                    options=b_opts,
-                    required=True,
-                    help="Bề rộng dầm b (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN.",
-                ),
-                "✍️ h(mm)": st.column_config.SelectboxColumn(
-                    options=h_opts,
-                    required=True,
-                    help="Chiều cao dầm h (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN.",
-                ),
-                "✍️ Vẽ dầm": st.column_config.CheckboxColumn(
-                    help="Tích chọn để vẽ đoạn dầm này vào khung bản vẽ; bỏ tích để ẩn/loại khỏi tầng đang chọn.",
-                ),
+                "✍️ Loại KC": st.column_config.SelectboxColumn(options=BEAM_TYPES, required=True, help="Chọn phân loại Dầm chính, Dầm dọc hoặc Dầm phụ."),
+                "✍️ Vị trí": st.column_config.SelectboxColumn(options=BEAM_POS_OPTIONS, required=True, help="Dầm biên: căn mép ngoài phẳng biên ranh đất / cột biên; Dầm giữa: đặt đồng tâm trục."),
+                "✍️ b(mm)": st.column_config.SelectboxColumn(options=b_opts, required=True, help="Bề rộng dầm b (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN."),
+                "✍️ h(mm)": st.column_config.SelectboxColumn(options=h_opts, required=True, help="Chiều cao dầm h (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN."),
+                "✍️ Vẽ dầm": st.column_config.CheckboxColumn(help="Tích chọn để vẽ đoạn dầm này vào khung bản vẽ; bỏ tích để ẩn/loại khỏi tầng đang chọn."),
             },
             key=ed_key,
         )
@@ -286,7 +537,6 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                 st.session_state.layout_rev = lrev + 1
                 st.rerun()
 
-    # Thanh nút Chốt / Sửa bản vẽ & Áp sang các tầng khác ngay dưới khung CAD
     if beam_is_drawn:
         b1, b2, b3 = st.columns([1.25, 1.25, 1.35], gap="small")
         with b1:
@@ -355,7 +605,6 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                 st.session_state.prelim_reset_rev += 1
                 st.rerun()
 
-    # Cảnh báo tô-pô dầm từ lõi topology_validator
     _topo_bm = validate_story_topology(info, sel_s_idx)
     for _te in _topo_bm.errors:
         if "Dầm" in _te:
@@ -395,12 +644,7 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
             st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)
     elif beam_is_drawn:
         st.caption(
-            f"💡 Chỉnh sửa trực tiếp dầm trên bản vẽ (chọn đổi b×h, vẽ thêm dầm phụ/console, Move, xóa), sau đó nhấn **🔒 Chốt bản vẽ {slab_lvl_lbl}** để sinh Bảng kích thước sơ bộ dầm thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
+            f"💡 Chỉnh sửa trực tiếp dầm trên bản vẽ (chọn đổi b×h, vẽ thêm dầm phụ/console, Move/Copy, xóa), sau đó nhấn **🔒 Chốt bản vẽ {slab_lvl_lbl}** để sinh Bảng kích thước sơ bộ dầm thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
         )
-
-    with st.expander("📝 Thuyết minh Căn biên Dầm & Sơ bộ Dầm vượt nhịp (TCVN 5574:2018)", expanded=False):
-        from utils.calc_notes import build_beam_span_and_cantilever_memo
-
-        st.markdown(build_beam_span_and_cantilever_memo(info))
 
     return False

@@ -24,7 +24,7 @@ def render_p1_fullwidth_cad_subtab(active_sub: str, ctx: Dict[str, Any]) -> bool
         from ui.components.p1_beam_draw_panel import render_p1_beam_subtab
 
         render_subtab_header_with_guide(
-            title=f"Thiết lập, Vẽ CAD Tương tác & Chốt Tiết diện Dầm — {ctx['slab_lvl_lbl']}",
+            title=(f"Thiết lập, Vẽ CAD Tương tác & Chốt Tiết diện {ctx['slab_lvl_lbl']}" if ctx.get("is_ground_dk_level") else f"Thiết lập, Vẽ CAD Tương tác & Chốt Tiết diện Dầm — {ctx['slab_lvl_lbl']}"),
             guide_kind="beam",
             ver=ver,
         )

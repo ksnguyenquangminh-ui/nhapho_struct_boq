@@ -410,3 +410,292 @@ def build_confirmed_story_beam_rows(
             }
         )
     return rows
+
+
+# =========================================================================
+# ĐÀ KIỀNG (PLINTH BEAMS — ĐỒNG BỘ 2 CHIỀU TAB DẦM <-> PHẦN NGẦM / FEM / BOQ)
+# =========================================================================
+
+def recommend_plinth_section_mm(info: Any, length_m: float) -> Tuple[int, int]:
+    """Đề xuất tiết diện sơ bộ Đà kiềng (b_mm, h_mm) theo TCVN 5574:2018 (h ≈ L/10..L/14, tối thiểu 200×300 mm)."""
+    span_mm = max(1000.0, float(length_m) * 1000.0)
+    h_calc = _round_up_50(span_mm / 12.0)
+    rec_h = max(300, min(600, h_calc))
+    rec_b = 200 if rec_h < 500 else 220
+    return int(rec_b), int(rec_h)
+
+
+def is_plinth_beam_drawn(info: Any) -> bool:
+    """Kiểm tra hệ Đà kiềng đã được xác nhận vẽ ở Tab Dầm (key '-1') hoặc từ Tab Phần ngầm chưa."""
+    mp = getattr(info, "beam_draw_confirmed", None)
+    if isinstance(mp, dict) and "-1" in mp:
+        return bool(mp["-1"])
+    return False
+
+
+def is_plinth_beam_locked(info: Any) -> bool:
+    """Kiểm tra bản vẽ Đà kiềng đã bấm Chốt khóa ở Tab Dầm chưa."""
+    if hasattr(info, "is_beam_cad_locked"):
+        return bool(info.is_beam_cad_locked(-1))
+    lk = getattr(info, "beam_cad_locked_by_story", None)
+    return bool(isinstance(lk, dict) and lk.get("-1", False))
+
+
+def get_plinth_elevation_m(info: Any) -> float:
+    """Đọc cos cao độ Đà kiềng hiện tại (mặc định 0.000 m bằng cos chân Tầng 1)."""
+    from models.substructure_model import get_or_sync_substructure_config
+
+    cfg = get_or_sync_substructure_config(info)
+    return round(float(getattr(cfg, "plinth_elevation_m", 0.0) or 0.0), 4)
+
+
+def set_plinth_elevation_m(info: Any, elev_m: float) -> float:
+    """Cập nhật cos cao độ Đà kiềng và lưu đồng bộ vào SubstructureBeamConfig."""
+    from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
+
+    cfg = get_or_sync_substructure_config(info)
+    z_val = round(float(elev_m), 4)
+    cfg.plinth_elevation_m = z_val
+    for pb in cfg.plinth_beams:
+        pb.z_m = z_val
+    save_substructure_config(info, cfg)
+    return z_val
+
+
+def _plinth_pos_role(info: Any, pb: Any) -> str:
+    pm = str(getattr(pb, "position_mode", "auto") or "auto")
+    if pm == "inner":
+        return BEAM_POS_INNER
+    if pm in ("edge", "edge_flip"):
+        return "Dầm biên"
+    if abs(float(getattr(pb, "dx_off_m", 0.0) or 0.0)) > 1e-5 or abs(float(getattr(pb, "dy_off_m", 0.0) or 0.0)) > 1e-5:
+        return "Dầm biên"
+    return infer_default_beam_position_role(
+        info, float(pb.x1_m), float(pb.y1_m), float(pb.x2_m), float(pb.y2_m),
+        is_secondary=str(getattr(pb, "segment_id", "")).startswith("DK-CAD-"),
+    )
+
+
+def build_plinth_beam_cad_payload(
+    info: Any,
+    locked: bool = False,
+) -> Dict[str, Any]:
+    """Đóng gói toàn bộ đoạn Đà kiềng (SSOT từ SubstructureBeamConfig) & nền Cột Tầng 1 cho Khung CAD Dầm."""
+    from models.substructure_model import get_or_sync_substructure_config
+
+    cfg = get_or_sync_substructure_config(info)
+    z_dk = round(float(getattr(cfg, "plinth_elevation_m", 0.0) or 0.0), 4)
+    z_lbl = "±0.000 m" if abs(z_dk) <= 1e-6 else f"{z_dk:+.3f} m"
+    has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+    dk_title = f"Dầm nắp hầm / Đà kiềng (Cos {z_lbl})" if has_bm else f"Đà kiềng (Cos {z_lbl})"
+
+    # Nền cột đỡ tại chân Tầng 1 (hoặc Tầng hầm nếu có hầm)
+    active_cols = _get_story_active_bboxes(info, 0)
+    raw_items: List[Dict[str, Any]] = []
+
+    for pb in cfg.plinth_beams:
+        is_cad_extra = str(pb.segment_id).startswith("DK-CAD-")
+        l_m = round(math.hypot(float(pb.x2_m) - float(pb.x1_m), float(pb.y2_m) - float(pb.y1_m)), 3)
+        rec_b, rec_h = recommend_plinth_section_mm(info, l_m)
+        pos_r = _plinth_pos_role(info, pb)
+        pl = resolve_beam_placement(
+            info, float(pb.x1_m), float(pb.y1_m), float(pb.x2_m), float(pb.y2_m),
+            b_mm=int(pb.b_mm), position_role=pos_r, is_secondary=is_cad_extra,
+        )
+        raw_items.append(
+            {
+                "beam_id": str(pb.segment_id),
+                "label": str(pb.name or pb.segment_id),
+                "beam_type": "Đà kiềng",
+                "position_role": pos_r,
+                "is_secondary": is_cad_extra,
+                "active": bool(pb.enabled),
+                "x1_m": round(float(pb.x1_m), 4),
+                "y1_m": round(float(pb.y1_m), 4),
+                "x2_m": round(float(pb.x2_m), 4),
+                "y2_m": round(float(pb.y2_m), 4),
+                "x1_eff_m": pl["x1_m"],
+                "y1_eff_m": pl["y1_m"],
+                "x2_eff_m": pl["x2_m"],
+                "y2_eff_m": pl["y2_m"],
+                "orientation": pl["orientation"],
+                "length_m": round(l_m, 2),
+                "b_mm": int(pb.b_mm),
+                "h_mm": int(pb.h_mm),
+                "rec_b_mm": int(rec_b),
+                "rec_h_mm": int(rec_h),
+            }
+        )
+
+    act_check = [it for it in raw_items if it["active"]]
+    for it in raw_items:
+        sz = evaluate_beam_size_warning(
+            it["b_mm"], it["h_mm"], it["rec_b_mm"], it["rec_h_mm"],
+            length_m=it["length_m"], is_secondary=it["is_secondary"],
+        )
+        sup = classify_beam_support(
+            it["beam_id"], it["x1_eff_m"], it["y1_eff_m"], it["x2_eff_m"], it["y2_eff_m"],
+            active_col_bboxes=active_cols,
+            other_active_beams=act_check,
+        )
+        it["is_smaller_than_prelim"] = sz["is_smaller"]
+        it["size_warning"] = sz["message"] if sz["is_smaller"] else ""
+        it["is_floating"] = sup["is_floating"]
+        it["is_console"] = sup["is_console"]
+        it["support_label"] = sup["support_label"]
+        it["support_note"] = sup["support_note"]
+
+    return {
+        "story_index": -1,
+        "story_label": dk_title,
+        "is_plinth": True,
+        "plinth_elevation_m": z_dk,
+        "locked": bool(locked),
+        "width_m": round(float(info.grid.total_width_m), 3),
+        "length_m": round(float(info.grid.total_length_m), 3),
+        "grid_x_m": [round(float(v), 4) for v in info.grid.x_coords_m],
+        "grid_y_m": [round(float(v), 4) for v in info.grid.y_coords_m],
+        "grid_x_labels": list(info.grid.x_labels),
+        "grid_y_labels": list(info.grid.y_labels),
+        "default_main_b_mm": int(cfg.default_plinth_b_mm),
+        "default_main_h_mm": int(cfg.default_plinth_h_mm),
+        "default_sec_b_mm": int(cfg.default_plinth_b_mm),
+        "default_sec_h_mm": int(cfg.default_plinth_h_mm),
+        "beams": raw_items,
+        "support_columns": [
+            {
+                "id": c["id"],
+                "axis_id": c.get("axis_id", ""),
+                "x0_m": c["x0_m"], "y0_m": c["y0_m"], "x1_m": c["x1_m"], "y1_m": c["y1_m"],
+                "x_center_m": c["x_center_m"], "y_center_m": c["y_center_m"],
+                "b_mm": c["b_mm"], "h_mm": c["h_mm"],
+            }
+            for c in active_cols
+        ],
+    }
+
+
+def apply_plinth_beam_cad_commit(
+    info: Any,
+    cad_beams: List[Dict[str, Any]],
+    lock_after_commit: bool = True,
+) -> Dict[str, int]:
+    """Lưu toàn bộ thay đổi Đà kiềng từ Khung CAD về SubstructureBeamConfig + SoilConfig và chốt bản vẽ."""
+    from models.substructure_model import (
+        PlinthBeamSpec,
+        get_or_sync_substructure_config,
+        save_substructure_config,
+    )
+
+    cfg = get_or_sync_substructure_config(info)
+    z_dk = round(float(getattr(cfg, "plinth_elevation_m", 0.0) or 0.0), 4)
+    existing_grid = {pb.segment_id: pb for pb in cfg.plinth_beams if not str(pb.segment_id).startswith("DK-CAD-")}
+    seen_grid = set()
+    updated_grid: List[PlinthBeamSpec] = []
+    updated_extra: List[PlinthBeamSpec] = []
+
+    for idx_i, raw in enumerate(cad_beams or []):
+        if not isinstance(raw, dict):
+            continue
+        bid = str(raw.get("beam_id") or f"DK-CAD-{idx_i + 1}").strip()
+        b_mm = max(150, min(600, int(raw.get("b_mm", cfg.default_plinth_b_mm) or cfg.default_plinth_b_mm)))
+        h_mm = max(200, min(1000, int(raw.get("h_mm", cfg.default_plinth_h_mm) or cfg.default_plinth_h_mm)))
+        pos_r = str(raw.get("position_role") or BEAM_POS_INNER)
+        pmode = "edge" if pos_r == "Dầm biên" else "inner"
+        lbl = str(raw.get("label") or bid).strip() or bid
+        active = bool(raw.get("active", True))
+
+        if bid in existing_grid:
+            seen_grid.add(bid)
+            pb = existing_grid[bid]
+            pb.name = lbl
+            pb.b_mm = b_mm
+            pb.h_mm = h_mm
+            pb.enabled = active
+            pb.position_mode = pmode
+            pb.z_m = z_dk
+            updated_grid.append(pb)
+        else:
+            if not active:
+                continue
+            x1 = round(float(raw.get("x1_m", 0.0) or 0.0), 3)
+            y1 = round(float(raw.get("y1_m", 0.0) or 0.0), 3)
+            x2 = round(float(raw.get("x2_m", 0.0) or 0.0), 3)
+            y2 = round(float(raw.get("y2_m", 0.0) or 0.0), 3)
+            l_m = round(math.hypot(x2 - x1, y2 - y1), 3)
+            if l_m < 0.20:
+                continue
+            seg_id = bid if bid.startswith("DK-CAD-") else f"DK-CAD-{idx_i + 1}"
+            ax_dir = "X" if abs(y2 - y1) <= abs(x2 - x1) else "Y"
+            updated_extra.append(
+                PlinthBeamSpec(
+                    segment_id=seg_id,
+                    node_start=f"P1({x1:.1f},{y1:.1f})",
+                    node_end=f"P2({x2:.1f},{y2:.1f})",
+                    axis_dir=ax_dir,
+                    axis_line="CAD",
+                    x1_m=x1, y1_m=y1, x2_m=x2, y2_m=y2,
+                    length_m=l_m,
+                    enabled=True,
+                    b_mm=b_mm,
+                    h_mm=h_mm,
+                    name=lbl if lbl.upper().startswith("DK") else f"DKP{len(updated_extra) + 1}",
+                    z_m=z_dk,
+                    position_mode=pmode,
+                )
+            )
+
+    for bid, pb in existing_grid.items():
+        if bid not in seen_grid:
+            if cad_beams:
+                pb.enabled = False
+            updated_grid.append(pb)
+
+    cfg.plinth_beams = updated_grid + updated_extra
+    act_all = [p for p in cfg.plinth_beams if p.enabled]
+    if act_all:
+        cfg.default_plinth_b_mm = int(act_all[0].b_mm)
+        cfg.default_plinth_h_mm = int(act_all[0].h_mm)
+    save_substructure_config(info, cfg)
+
+    if not isinstance(getattr(info, "beam_draw_confirmed", None), dict):
+        info.beam_draw_confirmed = {}
+    info.beam_draw_confirmed["-1"] = True
+    info.set_beam_cad_locked(-1, bool(lock_after_commit))
+
+    verify = build_plinth_beam_cad_payload(info, locked=lock_after_commit)
+    act_v = [b for b in verify["beams"] if b["active"]]
+    return {
+        "grid_active": sum(1 for b in act_v if not b["is_secondary"]),
+        "custom_active": sum(1 for b in act_v if b["is_secondary"]),
+        "floating_count": sum(1 for b in act_v if b["is_floating"]),
+        "small_count": sum(1 for b in act_v if b["is_smaller_than_prelim"]),
+    }
+
+
+def build_confirmed_plinth_beam_rows(info: Any) -> List[Dict[str, Any]]:
+    """Tổng hợp 100% đoạn Đà kiềng thực tế có trong bản vẽ đã chốt (hiển thị dưới CAD & đồng bộ Phần ngầm/Tab Sơ bộ)."""
+    payload = build_plinth_beam_cad_payload(info, locked=True)
+    z_dk = float(payload.get("plinth_elevation_m", 0.0) or 0.0)
+    z_txt = "±0.000 m" if abs(z_dk) <= 1e-6 else f"{z_dk:+.3f} m"
+    rows: List[Dict[str, Any]] = []
+    for b in payload["beams"]:
+        if not b["active"]:
+            continue
+        status = "⚠️ < Sơ bộ" if b["is_smaller_than_prelim"] else "✅ Đạt SB"
+        if b["is_floating"]:
+            status = f"{status} • ⚠️ Không gối"
+        rows.append(
+            {
+                "Cao độ (Cos)": z_txt,
+                "Ký hiệu": b["label"],
+                "Loại": f"Đà kiềng ({'Biên' if b['position_role'] == 'Dầm biên' else 'Giữa'})",
+                "Liên kết gối": b["support_label"],
+                "Tọa độ (m)": f"({b['x1_m']:.2f},{b['y1_m']:.2f})→({b['x2_m']:.2f},{b['y2_m']:.2f})",
+                "Chiều dài L (m)": b["length_m"],
+                "Đề xuất TCVN (mm)": f"{b['rec_b_mm']}×{b['rec_h_mm']}",
+                "Kích thước chốt (mm)": f"{b['b_mm']}×{b['h_mm']}",
+                "Đánh giá": status,
+            }
+        )
+    return rows
