@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Tuple
 BAY_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"]
 
 
-BEAM_TYPES = ["Dầm chính", "Dầm dọc", "Dầm phụ"]
+BEAM_TYPES = ["Dầm chính", "Dầm dọc", "Dầm phụ", "Dầm console", "Dầm môi", "Dầm chuyển (đỡ cột)"]
 
 
 WALL_BRICK_TYPES = [

@@ -831,7 +831,346 @@
     }, { passive: false });
   }
 
+
+  function ptDistSegProj(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const l2 = dx * dx + dy * dy;
+    if (l2 <= 1e-9) return { dist: Math.hypot(px - x1, py - y1), qx: x1, qy: y1 };
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+    const qx = x1 + t * dx, qy = y1 + t * dy;
+    return { dist: Math.hypot(px - qx, py - qy), qx, qy };
+  }
+
+  function hasCollinearBackspanJS(b1, b2, jx, jy) {
+    const tol = 0.22;
+    const d1a = Math.hypot(b1.x1 - jx, b1.y1 - jy);
+    const v1x = (d1a <= tol) ? (b1.x2 - b1.x1) : (b1.x1 - b1.x2);
+    const v1y = (d1a <= tol) ? (b1.y2 - b1.y1) : (b1.y1 - b1.y2);
+    const l1 = Math.hypot(v1x, v1y);
+    if (l1 < 1e-4) return false;
+    const d2a = Math.hypot(b2.x1 - jx, b2.y1 - jy);
+    const d2b = Math.hypot(b2.x2 - jx, b2.y2 - jy);
+    if (Math.min(d2a, d2b) > tol) return false;
+    const v2x = (d2a <= d2b) ? (b2.x2 - b2.x1) : (b2.x1 - b2.x2);
+    const v2y = (d2a <= d2b) ? (b2.y2 - b2.y1) : (b2.y1 - b2.y2);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l2 < 0.30) return false;
+    const dot = (v1x / l1) * (v2x / l2) + (v1y / l1) * (v2y / l2);
+    return dot <= -0.85;
+  }
+
+  function runCadCheckModelJS(state) {
+    const issues = [];
+    const femReasons = [];
+
+    if (state.mode === "columns") {
+      const ghosts = state.ghostColumns || [];
+      (state.columns || []).forEach(c => {
+        if (!c.active || !window.StructColLayer) return;
+        const g = window.StructColLayer.computeColGeom(c, state);
+        const isPlanted = window.StructColLayer.checkPlanted(c, g, state);
+        const fem = window.StructColLayer.analyzeColFemJS(c, g, isPlanted, state);
+        if (fem.severity === "danger") {
+          issues.push({ code: "CHK-COL-FEM", severity: "error", id: c.id, title: `${c.id}: ${fem.badge}`, detail: fem.msg, fixable: false });
+          femReasons.push(`Cột ${c.id} rời trục hoặc cấy giữa sàn — nên dùng FEM 3D.`);
+        } else if (fem.severity === "warn") {
+          issues.push({ code: "CHK-COL-WARN", severity: "warning", id: c.id, title: `${c.id}: ${fem.badge}`, detail: fem.msg, fixable: false });
+        }
+        if (ghosts.length) {
+          const gl = ghosts.find(gh => gh.x0_m <= g.x1 + 0.05 && gh.x1_m >= g.x0 - 0.05 && gh.y0_m <= g.y1 + 0.05 && gh.y1_m >= g.y0 - 0.05);
+          if (gl && ((gl.b_mm && c.b_mm > gl.b_mm) || (gl.h_mm && c.h_mm > gl.h_mm))) {
+            issues.push({
+              code: "CHK-COL-STEP", severity: "error", id: c.id,
+              title: `Cột ${c.id} giật ngược tiết diện lớn hơn tầng dưới`,
+              detail: `Tầng này ${c.b_mm}×${c.h_mm} > tầng dưới ${gl.b_mm}×${gl.h_mm} mm.`,
+              fixable: false
+            });
+          }
+        }
+      });
+    } else if (state.mode === "beams") {
+      const cols = state.supportColumns || [];
+      const activeBeams = (state.beams || []).filter(b => b.active);
+      const geoms = activeBeams.map(b => ({
+        bm: b,
+        g: window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(b, state) : { x1: b.x1_m, y1: b.y1_m, x2: b.x2_m, y2: b.y2_m, lenM: Math.hypot(b.x2_m - b.x1_m, b.y2_m - b.y1_m) }
+      }));
+      const seen = [];
+      const dupIds = new Set();
+      geoms.forEach(({ bm, g }) => {
+        if (g.lenM < 0.15) {
+          dupIds.add(bm.beam_id);
+          issues.push({ code: "CHK-SHORT", severity: "error", id: bm.beam_id, title: `Đoạn dầm ${bm.label} quá ngắn (${Math.round(g.lenM * 1000)}mm)`, detail: "Dễ gây ma trận độ cứng FEM mất ổn định.", fixable: Boolean(bm.is_secondary) });
+          return;
+        }
+        const dup = seen.find(s =>
+          (Math.hypot(g.x1 - s.x1, g.y1 - s.y1) <= 0.08 && Math.hypot(g.x2 - s.x2, g.y2 - s.y2) <= 0.08) ||
+          (Math.hypot(g.x1 - s.x2, g.y1 - s.y2) <= 0.08 && Math.hypot(g.x2 - s.x1, g.y2 - s.y1) <= 0.08)
+        );
+        if (dup) {
+          dupIds.add(bm.beam_id);
+          issues.push({ code: "CHK-DUP", severity: "error", id: bm.beam_id, title: `Dầm ${bm.label} trùng vị trí với ${dup.label}`, detail: "Trùng thanh gây nhân đôi tải bản thân & độ cứng FEM.", fixable: Boolean(bm.is_secondary) });
+        } else {
+          seen.push({ label: bm.label, x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2 });
+        }
+      });
+      geoms.forEach(({ bm, g }) => {
+        if (dupIds.has(bm.beam_id)) return;
+
+        if (Math.abs(g.x2 - g.x1) > 0.12 && Math.abs(g.y2 - g.y1) > 0.12) {
+          femReasons.push(`Dầm xiên ${bm.label} — khuyến nghị dùng FEM 3D (6 DOF).`);
+        }
+
+        const ends = [{ x: g.x1, y: g.y1 }, { x: g.x2, y: g.y2 }].map((ep, idx) => {
+          const hc = cols.find(c => ep.x >= c.x0_m - 0.06 && ep.x <= c.x1_m + 0.06 && ep.y >= c.y0_m - 0.06 && ep.y <= c.y1_m + 0.06);
+          if (hc) return { kind: "col", lbl: hc.id, gap: 0, ep };
+          let bd = 1e9, bl = "";
+          geoms.forEach(({ bm: ob, g: og }) => {
+            if (ob.beam_id === bm.beam_id || dupIds.has(ob.beam_id)) return;
+            const pr = ptDistSegProj(ep.x, ep.y, og.x1, og.y1, og.x2, og.y2);
+            if (pr.dist < bd) { bd = pr.dist; bl = ob.label; }
+          });
+          cols.forEach(c => {
+            const dc = Math.hypot(ep.x - c.x_center_m, ep.y - c.y_center_m);
+            if (dc < bd) { bd = dc; bl = c.id; }
+          });
+          if (bd <= 0.14) return { kind: "beam", lbl: bl, gap: bd, ep };
+          if (bd <= 0.28) return { kind: "gap", lbl: bl, gap: bd, ep, idx: idx + 1 };
+          return { kind: "free", lbl: "", gap: bd, ep };
+        });
+
+        ends.forEach((es, i) => {
+          if (es.kind === "gap") {
+            issues.push({
+              code: "CHK-GAP", severity: "error", id: bm.beam_id,
+              title: `Đầu ${i + 1} dầm ${bm.label} hở gối ${Math.round(es.gap * 1000)}mm (gần ${es.lbl})`,
+              detail: "Bấm 'Tự hàn nút (Auto-Weld)' để nối khít vào gối đỡ trước khi giải FEM.",
+              fixable: Boolean(bm.is_secondary)
+            });
+          }
+        });
+        if (ends[0].kind === "free" && ends[1].kind === "free") {
+          issues.push({ code: "CHK-FLOAT", severity: "error", id: bm.beam_id, title: `Dầm ${bm.label} lơ lửng không gối tựa`, detail: "Cả 2 đầu không chạm cột hay dầm đỡ nào.", fixable: false });
+        }
+
+        const nFree = ends.filter(e => e.kind === "free").length;
+        const isCons = (bm.beam_type === "Dầm console") || (nFree === 1 && ends.some(e => e.kind === "col" || e.kind === "beam"));
+        if (isCons) {
+          femReasons.push(`Dầm console ${bm.label} — kiểm tra mô-men âm & xoắn bằng FEM 3D chính xác hơn.`);
+          const root = (ends[0].kind === "col" || ends[0].kind === "beam") ? ends[0] : (ends[1].kind === "col" || ends[1].kind === "beam" ? ends[1] : null);
+          if (root && root.kind !== "col") {
+            const hasBack = geoms.some(({ bm: ob, g: og }) => ob.beam_id !== bm.beam_id && hasCollinearBackspanJS(g, og, root.ep.x, root.ep.y));
+            if (!hasBack) {
+              issues.push({
+                code: "CHK-CONS", severity: "warning", id: bm.beam_id,
+                title: `Dầm console ${bm.label} thiếu đối trọng phía sau`,
+                detail: "Ngàm vào giữa dầm biên dễ gây xoắn dầm biên đỡ — nên kéo dầm ăn vào nhịp trong hoặc đặt tại cột.",
+                fixable: false
+              });
+            }
+          }
+        }
+        if (bm.beam_type === "Dầm chuyển (đỡ cột)") {
+          const reqH = Math.max(450, Math.ceil((g.lenM * 1000.0 / 8.0) / 50.0) * 50);
+          if (bm.h_mm < reqH) {
+            issues.push({
+              code: "CHK-TRANS", severity: "warning", id: bm.beam_id,
+              title: `Dầm chuyển ${bm.label} (${bm.b_mm}×${bm.h_mm}) mỏng hơn khuyến nghị`,
+              detail: `Đỡ cột trên nhịp L=${g.lenM.toFixed(2)}m nên chọn h ≥ ${reqH} mm.`,
+              fixable: false
+            });
+          }
+          femReasons.push(`Có Dầm chuyển đỡ cột (${bm.label}) — khuyến nghị giải FEM 3D.`);
+        }
+      });
+    } else if (state.mode === "slabs") {
+      const sBeams = state.supportBeams || [];
+      (state.panels || []).forEach(p => {
+        if (!p.active) return;
+        if (p.kind === "custom_slab" && Array.isArray(p.points) && p.points.length >= 3) {
+          let freeEdges = 0;
+          for (let i = 0; i < p.points.length; i++) {
+            const a = p.points[i], b = p.points[(i + 1) % p.points.length];
+            const elen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            if (elen < 0.8) continue;
+            const mx = 0.5 * (a[0] + b[0]), my = 0.5 * (a[1] + b[1]);
+            const sup = sBeams.some(sb => ptDistSegProj(mx, my, sb.x1_m, sb.y1_m, sb.x2_m, sb.y2_m).dist <= 0.25);
+            if (!sup) freeEdges += 1;
+          }
+          if (freeEdges >= 2) {
+            issues.push({
+              code: "CHK-SLAB-FREE", severity: "warning", id: p.id,
+              title: `Sàn 4 điểm ${p.panel_tag} có ${freeEdges} cạnh chưa có dầm đỡ`,
+              detail: "Cạnh tự do không truyền tải đầy đủ về khung dầm FEM — hãy bổ sung dầm ở Tab 2.",
+              fixable: false
+            });
+          }
+        }
+        if (p.is_smaller_than_prelim) {
+          issues.push({
+            code: "CHK-SLAB-H", severity: "warning", id: p.id,
+            title: `${p.panel_tag}: dày h=${p.h_mm}mm < sơ bộ ${p.rec_h_mm}mm`,
+            detail: "Nguy cơ võng vượt giới hạn SLS L/250 theo TCVN 5574:2018.",
+            fixable: false
+          });
+        }
+      });
+    }
+
+    const uniqReasons = Array.from(new Set(femReasons));
+    return {
+      issues,
+      errorCount: issues.filter(i => i.severity === "error").length,
+      warnCount: issues.filter(i => i.severity === "warning").length,
+      fixableCount: issues.filter(i => i.fixable).length,
+      femAdvice: uniqReasons.length ? "3D_RECOMMENDED" : "2D_OK",
+      femReasons: uniqReasons
+    };
+  }
+
+  function autoWeldBeamsJS(state, tolM) {
+    const tol = tolM || 0.28;
+    const cols = state.supportColumns || [];
+    let welded = 0, removed = 0;
+    const beams = state.beams || [];
+    const effMap = new Map();
+    beams.forEach(ob => {
+      if (!ob.active) return;
+      const og = window.StructBeamLayer
+        ? window.StructBeamLayer.computeBeamGeom(ob, state)
+        : { x1: ob.x1_m, y1: ob.y1_m, x2: ob.x2_m, y2: ob.y2_m };
+      effMap.set(ob.beam_id, og);
+    });
+
+    const kept = [];
+    const seen = [];
+    beams.forEach(bm => {
+      if (!bm.is_secondary) {
+        kept.push(bm);
+        if (bm.active) {
+          const og = effMap.get(bm.beam_id) || { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m };
+          seen.push({ x1: og.x1, y1: og.y1, x2: og.x2, y2: og.y2 });
+        }
+        return;
+      }
+      const lenM = Math.hypot(bm.x2_m - bm.x1_m, bm.y2_m - bm.y1_m);
+      if (lenM < 0.15) { removed += 1; return; }
+      const isDup = seen.some(s =>
+        (Math.hypot(bm.x1_m - s.x1, bm.y1_m - s.y1) <= 0.08 && Math.hypot(bm.x2_m - s.x2, bm.y2_m - s.y2) <= 0.08) ||
+        (Math.hypot(bm.x1_m - s.x2, bm.y1_m - s.y2) <= 0.08 && Math.hypot(bm.x2_m - s.x1, bm.y2_m - s.y1) <= 0.08)
+      );
+      if (isDup) { removed += 1; return; }
+      seen.push({ x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m });
+      kept.push(bm);
+    });
+    state.beams = kept;
+
+    kept.forEach(bm => {
+      if (!bm.active || !bm.is_secondary) return;
+      [false, true].forEach(isEnd => {
+        const px = isEnd ? bm.x2_m : bm.x1_m;
+        const py = isEnd ? bm.y2_m : bm.y1_m;
+        const alreadyCol = cols.some(c => px >= c.x0_m - 0.05 && px <= c.x1_m + 0.05 && py >= c.y0_m - 0.05 && py <= c.y1_m + 0.05);
+        if (alreadyCol) return;
+        let bd = tol, snap = null;
+        cols.forEach(c => {
+          const dc = Math.hypot(px - c.x_center_m, py - c.y_center_m);
+          if (dc > 0.01 && dc <= bd) { bd = dc; snap = { x: Number(c.x_center_m.toFixed(3)), y: Number(c.y_center_m.toFixed(3)) }; }
+        });
+        if (!snap) {
+          kept.forEach(ob => {
+            if (!ob.active || ob.beam_id === bm.beam_id) return;
+            const og = effMap.get(ob.beam_id) || { x1: ob.x1_m, y1: ob.y1_m, x2: ob.x2_m, y2: ob.y2_m };
+            const pr = ptDistSegProj(px, py, og.x1, og.y1, og.x2, og.y2);
+            if (pr.dist > 0.01 && pr.dist <= bd) { bd = pr.dist; snap = { x: Number(pr.qx.toFixed(3)), y: Number(pr.qy.toFixed(3)) }; }
+          });
+        }
+        if (snap) {
+          if (isEnd) { bm.x2_m = snap.x; bm.y2_m = snap.y; }
+          else { bm.x1_m = snap.x; bm.y1_m = snap.y; }
+          welded += 1;
+        }
+      });
+    });
+    return { weldedCount: welded, removedCount: removed };
+  }
+
+  function renderAnalyticalOverlaySVG(state, worldToSvg) {
+    if (!state.analyticalView) return "";
+    let out = [`<g class="cad-analytical-overlay" pointer-events="none">`];
+    const lineCol = state.dark ? "#38bdf8" : "#0284c7";
+    const yieldCol = state.dark ? "rgba(250,204,21,0.78)" : "rgba(217,119,6,0.82)";
+
+    if (state.mode === "beams") {
+      (state.beams || []).forEach(bm => {
+        if (!bm.active) return;
+        const g = window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(bm, state) : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m };
+        const p1 = worldToSvg(g.x1, g.y1), p2 = worldToSvg(g.x2, g.y2);
+        const col = bm.is_floating ? "#ef4444" : (bm.beam_type === "Dầm console" ? "#c084fc" : (bm.beam_type === "Dầm chuyển (đỡ cột)" ? "#facc15" : lineCol));
+        out.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${col}" stroke-width="2.4"/>`);
+        out.push(`<circle cx="${p1.x}" cy="${p1.y}" r="4.2" fill="${bm.is_floating ? '#ef4444' : '#22c55e'}" stroke="#0f172a" stroke-width="1.2"/>`);
+        out.push(`<circle cx="${p2.x}" cy="${p2.y}" r="4.2" fill="${bm.is_floating ? '#ef4444' : '#22c55e'}" stroke="#0f172a" stroke-width="1.2"/>`);
+      });
+      (state.supportColumns || []).forEach(c => {
+        const pc = worldToSvg(c.x_center_m, c.y_center_m);
+        out.push(`<circle cx="${pc.x}" cy="${pc.y}" r="6.2" fill="none" stroke="#facc15" stroke-width="1.8"/>`);
+      });
+    } else if (state.mode === "slabs") {
+      (state.panels || []).forEach(p => {
+        if (!p.active || p.mode === "Trống" || p.kind === "custom_slab") return;
+        const x0 = Number(p.x0_m), y0 = Number(p.y0_m), x1 = Number(p.x1_m), y1 = Number(p.y1_m);
+        const lx = Math.abs(x1 - x0), ly = Math.abs(y1 - y0);
+        if (lx < 0.25 || ly < 0.25) return;
+        const c00 = worldToSvg(x0, y0), c10 = worldToSvg(x1, y0), c11 = worldToSvg(x1, y1), c01 = worldToSvg(x0, y1);
+        if (p.kind === "balcony") {
+          const midA = worldToSvg(0.5 * (x0 + x1), 0.5 * (y0 + y1));
+          out.push(`<circle cx="${midA.x}" cy="${midA.y}" r="3.5" fill="${yieldCol}"/>`);
+        } else if (p.work_code === "1_way_x") {
+          const m1 = worldToSvg(0.5 * (x0 + x1), y0), m2 = worldToSvg(0.5 * (x0 + x1), y1);
+          out.push(`<line x1="${m1.x}" y1="${m1.y}" x2="${m2.x}" y2="${m2.y}" stroke="${yieldCol}" stroke-width="1.6" stroke-dasharray="5 3"/>`);
+        } else if (p.work_code === "1_way_y") {
+          const m1 = worldToSvg(x0, 0.5 * (y0 + y1)), m2 = worldToSvg(x1, 0.5 * (y0 + y1));
+          out.push(`<line x1="${m1.x}" y1="${m1.y}" x2="${m2.x}" y2="${m2.y}" stroke="${yieldCol}" stroke-width="1.6" stroke-dasharray="5 3"/>`);
+        } else {
+          if (lx >= ly) {
+            const h = 0.5 * ly;
+            const k1 = worldToSvg(x0 + h, y0 + h), k2 = worldToSvg(x1 - h, y0 + h);
+            out.push(`<line x1="${c00.x}" y1="${c00.y}" x2="${k1.x}" y2="${k1.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${c01.x}" y1="${c01.y}" x2="${k1.x}" y2="${k1.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${c10.x}" y1="${c10.y}" x2="${k2.x}" y2="${k2.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${c11.x}" y1="${c11.y}" x2="${k2.x}" y2="${k2.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${k1.x}" y1="${k1.y}" x2="${k2.x}" y2="${k2.y}" stroke="${yieldCol}" stroke-width="1.7"/>`);
+          } else {
+            const h = 0.5 * lx;
+            const k1 = worldToSvg(x0 + h, y0 + h), k2 = worldToSvg(x0 + h, y1 - h);
+            out.push(`<line x1="${c00.x}" y1="${c00.y}" x2="${k1.x}" y2="${k1.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${c10.x}" y1="${c10.y}" x2="${k1.x}" y2="${k1.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${c01.x}" y1="${c01.y}" x2="${k2.x}" y2="${k2.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${c11.x}" y1="${c11.y}" x2="${k2.x}" y2="${k2.y}" stroke="${yieldCol}" stroke-width="1.5"/>`);
+            out.push(`<line x1="${k1.x}" y1="${k1.y}" x2="${k2.x}" y2="${k2.y}" stroke="${yieldCol}" stroke-width="1.7"/>`);
+          }
+        }
+      });
+    } else if (state.mode === "columns") {
+      (state.columns || []).forEach(c => {
+        if (!c.active || !window.StructColLayer) return;
+        const g = window.StructColLayer.computeColGeom(c, state);
+        const pc = worldToSvg(g.xc, g.yc);
+        const pg = worldToSvg(c.x_grid_m, c.y_grid_m);
+        out.push(`<circle cx="${pc.x}" cy="${pc.y}" r="7" fill="none" stroke="${c.fem_status === 'off_grid_main' || c.fem_status === 'planted_on_slab' ? '#ef4444' : '#22c55e'}" stroke-width="2"/>`);
+        if (Math.hypot(pc.x - pg.x, pc.y - pg.y) > 2) {
+          out.push(`<line x1="${pg.x}" y1="${pg.y}" x2="${pc.x}" y2="${pc.y}" stroke="#facc15" stroke-width="1.8"/>`);
+        }
+      });
+    }
+    out.push(`</g>`);
+    return out.join("");
+  }
+
   window.CadOsnapTools = {
+    runCadCheckModelJS,
+    autoWeldBeamsJS,
+    renderAnalyticalOverlaySVG,
     OSNAP_META,
     computeBeamRectBBox,
     computePlanExtents,

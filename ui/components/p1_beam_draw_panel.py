@@ -27,6 +27,7 @@ from core.geometry.layout_resolver import (
     BEAM_POS_OPTIONS,
     infer_default_beam_position_role,
 )
+from core.geometry.cad_model_checker import auto_weld_story_beams, check_story_cad_model
 from core.geometry.topology_validator import validate_story_topology
 from models.project_model import BEAM_TYPES, ProjectInfo, StoryBeam
 from models.substructure_model import (
@@ -363,7 +364,7 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                     rb_i, rh_i = int(el_b.rec_b_mm), int(el_b.rec_h_mm)
                     draft[el_b.uid] = (rb_i, rh_i)
                 else:
-                    rb_i, rh_i = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary))
+                    rb_i, rh_i = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary), beam_type=str(b.beam_type))
                 b.b_mm = rb_i
                 b.h_mm = rh_i
             st.session_state.prelim_reset_rev += 1
@@ -384,10 +385,10 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                 rec_b, rec_h = int(el_b.rec_b_mm), int(el_b.rec_h_mm)
                 cur_b, cur_h = draft.get(el_b.uid, (int(b.b_mm), int(b.h_mm)))
             else:
-                rec_b, rec_h = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary))
+                rec_b, rec_h = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary), beam_type=str(b.beam_type))
                 cur_b, cur_h = int(b.b_mm), int(b.h_mm)
 
-            sz_w = evaluate_beam_size_warning(cur_b, cur_h, rec_b, rec_h, length_m=b.length_m, is_secondary=bool(b.is_secondary))
+            sz_w = evaluate_beam_size_warning(cur_b, cur_h, rec_b, rec_h, length_m=b.length_m, is_secondary=bool(b.is_secondary), beam_type=str(b.beam_type))
             merged_rows.append(
                 {
                     "🤖 ID": b.beam_id,
@@ -410,7 +411,7 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
             hide_index=True,
             disabled=["🤖 ID", "🤖 L(m)", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
             column_config={
-                "✍️ Loại KC": st.column_config.SelectboxColumn(options=BEAM_TYPES, required=True, help="Chọn phân loại Dầm chính, Dầm dọc hoặc Dầm phụ."),
+                "✍️ Loại KC": st.column_config.SelectboxColumn(options=BEAM_TYPES, required=True, help="Chọn phân loại Dầm chính, Dầm dọc, Dầm phụ, Dầm console, Dầm môi hoặc Dầm chuyển (đỡ cột)."),
                 "✍️ Vị trí": st.column_config.SelectboxColumn(options=BEAM_POS_OPTIONS, required=True, help="Dầm biên: căn mép ngoài phẳng biên ranh đất / cột biên; Dầm giữa: đặt đồng tâm trục."),
                 "✍️ b(mm)": st.column_config.SelectboxColumn(options=b_opts, required=True, help="Bề rộng dầm b (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN."),
                 "✍️ h(mm)": st.column_config.SelectboxColumn(options=h_opts, required=True, help="Chiều cao dầm h (mm) — hệ thống sẽ cảnh báo nếu chọn nhỏ hơn sơ bộ TCVN."),
@@ -612,6 +613,41 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
     for _tw in _topo_bm.warnings:
         if "Dầm" in _tw:
             st.warning(_tw)
+
+    if beam_is_drawn:
+        _chk_m = check_story_cad_model(info, sel_s_idx)
+        _n_err_m = int(_chk_m["error_count"])
+        _n_warn_m = int(_chk_m["warning_count"])
+        _n_fix_m = int(_chk_m["fixable_count"])
+        if _n_err_m > 0 or _n_warn_m > 0 or _chk_m["fem_mode_advice"] == "3D_RECOMMENDED":
+            _chk_hdr = (
+                f"🩺 Check Model FEM ({slab_lvl_lbl}): {_n_err_m} lỗi đỏ • {_n_warn_m} lưu ý"
+                + (" • 🧭 Khuyến nghị FEM 3D" if _chk_m["fem_mode_advice"] == "3D_RECOMMENDED" else "")
+            )
+            with st.expander(_chk_hdr, expanded=(_n_err_m > 0)):
+                for _ci in _chk_m["issues"]:
+                    _c_txt = f"**[{_ci['code']}] {_ci['title']}** — {_ci['detail']} *Gợi ý:* {_ci['fix']}"
+                    if _ci["severity"] == "error":
+                        st.error(_c_txt)
+                    else:
+                        st.warning(_c_txt)
+                if _chk_m["fem_reasons"]:
+                    st.info("🧭 **Khuyến nghị nguồn nội lực Bước 3 (FEM 3D 6-DOF):** " + " • ".join(_chk_m["fem_reasons"]))
+                if _n_fix_m > 0 and not beam_is_locked:
+                    if st.button(
+                        f"🔧 Tự hàn nút dầm hở gối & dọn dầm trùng ({_n_fix_m} lỗi có thể sửa)",
+                        key=f"btn_auto_weld_bm_{ver}_{sel_s_idx}",
+                        type="primary",
+                        help="Tự động bắt khít các đầu dầm phụ/console bị hở gối (≤ 280 mm) vào cột hoặc dầm đỡ gần nhất và xóa đoạn dầm trùng/rác.",
+                    ):
+                        _w_res = auto_weld_story_beams(info, sel_s_idx, tol_m=0.28)
+                        _invalidate_prelim_cache()
+                        st.session_state.layout_rev = lrev + 1
+                        st.toast(
+                            f"🔧 Đã hàn {_w_res['welded_endpoints']} đầu dầm, xóa {_w_res['removed_duplicates']} trùng & {_w_res['removed_micro']} đoạn rác.",
+                            icon="✅",
+                        )
+                        st.rerun()
 
     # =========================================================================
     # PHẦN 3 (BÊN DƯỚI KHUNG BẢN VẼ): BẢNG KÍCH THƯỚC SƠ BỘ DẦM ĐÃ CHỐT

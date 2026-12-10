@@ -205,6 +205,14 @@
     <button class="btn" id="btnToolCopy" title="Lệnh Copy AutoCAD (phím C): sao chép đối tượng theo 2 điểm gốc → đích hoặc ΔX, ΔY">📋 Copy</button>
     <button class="btn" id="btnToolAdd" title="Vẽ thêm cấu kiện mới trực tiếp trên bản vẽ">➕ Vẽ thêm</button>
     <span class="add-bar" id="addSizeBar">
+      <select class="cad-sel" id="selAddBeamType" style="display:none;" title="Loại kết cấu dầm khi vẽ thêm (Dầm phụ / Dầm console / Dầm môi / Dầm chuyển đỡ cột)">
+        <option value="Dầm phụ" selected>Dầm phụ</option>
+        <option value="Dầm console">Dầm console</option>
+        <option value="Dầm môi">Dầm môi</option>
+        <option value="Dầm chuyển (đỡ cột)">Dầm chuyển (đỡ cột)</option>
+        <option value="Dầm chính">Dầm chính</option>
+        <option value="Dầm dọc">Dầm dọc</option>
+      </select>
       <select class="cad-sel" id="selAddB" title="Kích thước b / Rộng (mm)">
         <option value="200" selected>b=200</option>
       </select>
@@ -241,6 +249,8 @@
     <button class="btn active" id="btnGhost" title="Hiện/ẩn lớp tham chiếu (Bóng mờ tầng dưới / Hệ Cột đỡ)">👻 Tầng dưới</button>
     <button class="btn" id="btnToolDim" title="Lệnh DIM AutoCAD (gõ phím D rồi nhấn Enter): đo kích thước trực tiếp giữa 2 điểm trên bản vẽ">📐 Đo Dim (D)</button>
     <button class="btn active" id="btnDims" title="Bật/tắt hiển thị 3 lớp Dim chuẩn TCVN (Chi tiết - Trục - Tổng) &amp; Dim đo tay">📏 3 Lớp Dim</button>
+    <button class="btn" id="btnAnalytical" title="Bật/tắt Sơ đồ tính FEM (tim thanh, nút liên kết, phân tải sàn 45° hình thang/tam giác kiểu ETABS)">🔬 Sơ đồ FEM</button>
+    <button class="btn" id="btnCheckModel" title="Kiểm tra mô hình chuẩn FEM 2D/3D (hở gối, trùng thanh, console thiếu đối trọng, cột giật ngược) &amp; Tự hàn nút">🩺 Check Model</button>
     <span class="sep"></span>
 
     <button class="btn" id="btnUndo" title="Hoàn tác (Ctrl+Z)">↩️</button>
@@ -299,7 +309,7 @@
     { val: "Cột giữa", label: "Cột giữa (tự bắt giao tim trục)" },
     { val: "Cột tự do", label: "Cột tự do (đặt bất kỳ)" }
   ];
-  const BEAM_TYPE_OPTS = ["Dầm chính", "Dầm dọc", "Dầm phụ", "Đà kiềng"];
+  const BEAM_TYPE_OPTS = ["Dầm chính", "Dầm dọc", "Dầm phụ", "Dầm console", "Dầm môi", "Dầm chuyển (đỡ cột)", "Đà kiềng"];
   const BEAM_POS_OPTS = ["Dầm biên", "Dầm giữa"];
 
   let state = {
@@ -357,6 +367,8 @@
     snapStepM: 0.10,
     showGhost: true,
     showDims: true,
+    analyticalView: false,
+    showCheckPanel: false,
     dark: true,
     dirty: false,
     PX_M: 64.0,
@@ -595,6 +607,11 @@
     document.getElementById("btnToolAdd").disabled = disAdd;
     document.getElementById("selAddB").disabled = disAdd;
     document.getElementById("selAddH").disabled = disAdd;
+    const selAddBt = document.getElementById("selAddBeamType");
+    if (selAddBt) {
+      selAddBt.style.display = (isBeam && !state.isPlinth) ? "inline-flex" : "none";
+      selAddBt.disabled = disAdd;
+    }
     const btnDrawSlab = document.getElementById("btnToolDrawSlab");
     if (btnDrawSlab) {
       btnDrawSlab.style.display = isSlab ? "inline-flex" : "none";
@@ -612,6 +629,13 @@
       btnToolDim.disabled = state.notDrawn;
     }
     document.getElementById("btnDims").classList.toggle("active", state.showDims);
+    const btnAn = document.getElementById("btnAnalytical");
+    if (btnAn) btnAn.classList.toggle("active", state.analyticalView);
+    const btnChk = document.getElementById("btnCheckModel");
+    if (btnChk) {
+      btnChk.classList.toggle("active", state.showCheckPanel);
+      btnChk.disabled = state.notDrawn;
+    }
     document.getElementById("btnUndo").disabled = disEdit || state.undoStack.length === 0;
     document.getElementById("btnRedo").disabled = disEdit || state.redoStack.length === 0;
 
@@ -846,7 +870,7 @@
     }
 
     const g = window.StructBeamLayer.computeBeamGeom(sel, state);
-    const sz = window.StructBeamLayer.evalBeamSizeWarn(sel.b_mm, sel.h_mm, sel.rec_b_mm, sel.rec_h_mm, g.lenM, sel.is_secondary);
+    const sz = window.StructBeamLayer.evalBeamSizeWarn(sel.b_mm, sel.h_mm, sel.rec_b_mm, sel.rec_h_mm, g.lenM, sel.is_secondary, sel.beam_type);
     const bOptsHtml = Array.from(new Set([...DIM_OPTS, sel.b_mm])).sort((a, b) => a - b)
       .map(v => `<option value="${v}" ${v === sel.b_mm ? "selected" : ""}>${v} mm</option>`).join("");
     const hOptsHtml = Array.from(new Set([...DIM_OPTS, sel.h_mm])).sort((a, b) => a - b)
@@ -951,18 +975,68 @@
     return true;
   }
 
+  function renderCheckModelInspector() {
+    if (!state.showCheckPanel || !window.CadOsnapTools) return false;
+    const chk = window.CadOsnapTools.runCadCheckModelJS(state);
+    const disFix = (state.locked || state.notDrawn || chk.fixableCount === 0 || state.mode !== "beams") ? "disabled" : "";
+    const femBadge = (chk.femAdvice === "3D_RECOMMENDED")
+      ? `<div class="ins-warn info">🧭 <b>Khuyến nghị FEM 3D (6 DOF):</b><br>${chk.femReasons.map(r => "• " + r).join("<br>")}</div>`
+      : `<div class="ins-ok">✅ <b>Mô hình đều &amp; đối xứng:</b> Phù hợp cho cả FEM 2D &amp; FEM 3D.</div>`;
+    const listHtml = chk.issues.length
+      ? chk.issues.map(it => {
+          const cls = (it.severity === "error") ? "ins-warn" : "ins-warn planted";
+          return `<div class="${cls} chk-item" data-id="${it.id}" style="cursor:pointer;">
+            <b>[${it.code}] ${it.title}</b><br><span style="font-weight:500;">${it.detail}</span>
+          </div>`;
+        }).join("")
+      : `<div class="ins-ok">✅ <b>Check Model: 0 lỗi đỏ • 0 cảnh báo</b> — Sẵn sàng chuyển sang phân tích nội lực FEM!</div>`;
+
+    inspector.innerHTML = `
+      <div class="ins-title">🩺 Check Model FEM — ${state.storyLabel}</div>
+      ${femBadge}
+      <div style="font-size:10.6px;color:var(--muted);">Kết quả: <b style="color:#f87171">${chk.errorCount} lỗi đỏ</b> • <b style="color:#fb923c">${chk.warnCount} lưu ý</b> (click từng mục để chọn cấu kiện)</div>
+      ${state.mode === "beams" ? `<button class="btn active" id="btnAutoWeldCad" ${disFix}>🔧 Tự hàn nút &amp; làm sạch (${chk.fixableCount})</button>` : ""}
+      ${listHtml}
+      <button class="btn" id="btnCloseCheckPanel">← Quay lại Thuộc tính cấu kiện</button>
+    `;
+    const btnW = document.getElementById("btnAutoWeldCad");
+    if (btnW && !disFix) {
+      btnW.onclick = () => {
+        pushUndo();
+        window.CadOsnapTools.autoWeldBeamsJS(state, 0.28);
+        state.dirty = true;
+        renderAll();
+      };
+    }
+    document.getElementById("btnCloseCheckPanel").onclick = () => {
+      state.showCheckPanel = false;
+      renderAll();
+    };
+    inspector.querySelectorAll(".chk-item").forEach(el => {
+      el.onclick = () => {
+        const cid = el.getAttribute("data-id");
+        state.selectedId = cid;
+        if (state.mode === "slabs") state.selectedKind = "panel";
+        state.showCheckPanel = false;
+        renderAll();
+      };
+    });
+    return true;
+  }
+
   function renderAll() {
     updateToolbar();
     const stats = renderSVGOnly();
-    const handledDimIns = (state.selectedKind === "dim") ? renderUserDimInspector() : false;
+    const handledChkIns = state.showCheckPanel ? renderCheckModelInspector() : false;
+    const handledDimIns = (!handledChkIns && state.selectedKind === "dim") ? renderUserDimInspector() : false;
     if (state.mode === "beams") {
-      if (!handledDimIns) renderBeamInspector();
+      if (!handledChkIns && !handledDimIns) renderBeamInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> đoạn dầm • Không gối: <b style="color:#fb923c">${stats.floatingCount}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     } else if (state.mode === "slabs") {
-      if (!handledDimIns) window.StructSlabLayer.renderSlabInspector(inspector, state, { pushUndo, renderAll });
+      if (!handledChkIns && !handledDimIns) window.StructSlabLayer.renderSlabInspector(inspector, state, { pushUndo, renderAll });
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activePanels}</b> ô sàn/BC • S thực: <b>${stats.netArea.toFixed(1)} m²</b> • Lỗ mở: <b>${stats.openingCount}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     } else {
-      if (!handledDimIns) renderColumnInspector();
+      if (!handledChkIns && !handledDimIns) renderColumnInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> cột • Cột cấy: <b style="color:#fb923c">${stats.plantedCount}</b> • Cảnh báo FEM: <b style="color:#f87171">${stats.femWarnCount || 0}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     }
   }
@@ -1122,15 +1196,22 @@
         if (lenM >= 0.30) {
           const bAdd = Number(document.getElementById("selAddB").value || 200);
           const hAdd = Number(document.getElementById("selAddH").value || 350);
+          const selBtEl = document.getElementById("selAddBeamType");
+          const chosenBt = state.isPlinth ? "Đà kiềng" : ((selBtEl && selBtEl.value) ? selBtEl.value : "Dầm phụ");
           const secCount = state.beams.filter(b => b.is_secondary).length + 1;
-          const newBid = state.isPlinth ? `DK-CAD-${secCount}-${Date.now() % 10000}` : `DP-${state.storyIndex}-${secCount}-${Date.now() % 10000}`;
-          const recH = Math.max(state.isPlinth ? 300 : 250, Math.ceil((lenM * 1000.0 / (state.isPlinth ? 12.0 : 14.0)) / 50.0) * 50);
+          const pfx = state.isPlinth ? "DKP" : (chosenBt === "Dầm console" ? "DCX" : (chosenBt === "Dầm môi" ? "DM" : (chosenBt === "Dầm chuyển (đỡ cột)" ? "DCH" : "DP")));
+          const newBid = state.isPlinth ? `DK-CAD-${secCount}-${Date.now() % 10000}` : `${pfx}-${state.storyIndex}-${secCount}-${Date.now() % 10000}`;
+          let recDiv = state.isPlinth ? 12.0 : 14.0, minRecH = state.isPlinth ? 300 : 250, recB = state.defaultSecB;
+          if (chosenBt === "Dầm console") { recDiv = 7.0; minRecH = 250; }
+          else if (chosenBt === "Dầm chuyển (đỡ cột)") { recDiv = 8.0; minRecH = 450; recB = Math.max(250, state.defaultMainB); }
+          else if (chosenBt === "Dầm môi") { recDiv = 15.0; minRecH = 200; recB = 150; }
+          const recH = Math.max(minRecH, Math.ceil((lenM * 1000.0 / recDiv) / 50.0) * 50);
           pushUndo();
           state.beams.push({
-            beam_id: newBid, label: state.isPlinth ? `DKP${secCount}` : `DP${secCount}`, beam_type: state.isPlinth ? "Đà kiềng" : "Dầm phụ", position_role: "Dầm giữa",
+            beam_id: newBid, label: `${pfx}${secCount}`, beam_type: chosenBt, position_role: "Dầm giữa",
             is_secondary: true, active: true,
             x1_m: state.beamDrawStart.xM, y1_m: state.beamDrawStart.yM, x2_m: sn.xM, y2_m: sn.yM,
-            b_mm: bAdd, h_mm: hAdd, rec_b_mm: state.defaultSecB, rec_h_mm: Math.max(state.defaultSecH, recH),
+            b_mm: bAdd, h_mm: hAdd, rec_b_mm: recB, rec_h_mm: recH,
             length_m: Number(lenM.toFixed(2))
           });
           state.selectedId = newBid;
@@ -1648,6 +1729,13 @@
   document.getElementById("btnOrtho").onclick = () => { state.ortho = !state.ortho; updateToolbar(); };
   document.getElementById("btnGhost").onclick = () => { state.showGhost = !state.showGhost; renderAll(); };
   document.getElementById("btnDims").onclick = () => { state.showDims = !state.showDims; renderAll(); };
+  document.getElementById("btnAnalytical").onclick = () => { state.analyticalView = !state.analyticalView; renderAll(); };
+  document.getElementById("btnCheckModel").onclick = () => {
+    if (!state.notDrawn) {
+      state.showCheckPanel = !state.showCheckPanel;
+      renderAll();
+    }
+  };
   document.getElementById("btnZoomFit").onclick = zoomFit;
   document.getElementById("btnTheme").onclick = () => {
     state.dark = !state.dark;

@@ -1,17 +1,21 @@
 (function() {
   "use strict";
 
-  function evalBeamSizeWarn(bMm, hMm, recB, recH, lenM, isSec) {
+  function evalBeamSizeWarn(bMm, hMm, recB, recH, lenM, isSec, beamType) {
+    const bt = String(beamType || "");
     const bi = Math.max(100, Number(bMm || 200));
     const hi = Math.max(150, Number(hMm || 350));
-    const rb = Math.max(150, Number(recB || 200));
+    const rb = Math.max(120, Number(recB || 200));
     const rh = Math.max(200, Number(recH || (isSec ? 300 : 400)));
     const aCur = bi * hi, aRec = rb * rh;
-    const minB = isSec ? 150 : 180;
+    let minB = isSec ? 150 : 180;
+    let ratioLim = isSec ? 18.0 : 16.0;
+    if (bt === "Dầm chuyển (đỡ cột)") { minB = 220; ratioLim = 10.0; }
+    else if (bt === "Dầm console") { minB = 150; ratioLim = 8.0; }
+    else if (bt === "Dầm môi") { minB = 120; ratioLim = 18.0; }
     const tooNarrow = bi < minB;
     const tooShallow = hi < rh;
     const smallerArea = aCur < aRec;
-    const ratioLim = isSec ? 18.0 : 16.0;
     const spanWarn = (lenM > 0.5 && hi < (lenM * 1000.0) / ratioLim);
     if (!tooNarrow && !tooShallow && !smallerArea && !spanWarn) {
       return { warn: false, msg: `Đạt sơ bộ (${bi}×${hi} ≥ ${rb}×${rh} mm)` };
@@ -191,7 +195,7 @@
       if (!bm.active) return;
       activeCount += 1;
       const g = geomById.get(bm.beam_id);
-      const sz = evalBeamSizeWarn(bm.b_mm, bm.h_mm, bm.rec_b_mm, bm.rec_h_mm, g.lenM, bm.is_secondary);
+      const sz = evalBeamSizeWarn(bm.b_mm, bm.h_mm, bm.rec_b_mm, bm.rec_h_mm, g.lenM, bm.is_secondary, bm.beam_type);
       const sup = classifySupport(bm, g, state, geomById);
       bm.is_smaller_than_prelim = sz.warn;
       bm.is_floating = sup.floating;
@@ -240,7 +244,9 @@
       let strokeCol = isPlinth ? (dark ? "#d9f99d" : "#1a2e05") : (dark ? "#bae6fd" : "#0f172a");
       if (sup.floating) { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
       else if (sz.warn) { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
-      else if (sup.console) { fillCol = "#a855f7"; strokeCol = "#e9d5ff"; }
+      else if (bm.beam_type === "Dầm chuyển (đỡ cột)") { fillCol = "#eab308"; strokeCol = "#fef08a"; }
+      else if (bm.beam_type === "Dầm console" || sup.console) { fillCol = "#a855f7"; strokeCol = "#e9d5ff"; }
+      else if (bm.beam_type === "Dầm môi") { fillCol = "#c084fc"; strokeCol = "#f3e8ff"; }
       else if (bm.is_secondary) { fillCol = "#10b981"; strokeCol = "#a7f3d0"; }
 
       const halo = isSel
@@ -250,7 +256,7 @@
       parts.push(`<g class="beam-node" data-id="${bm.beam_id}" style="cursor:${state.locked ? 'pointer' : (bm.is_secondary ? 'move' : 'pointer')};">
         <g transform="translate(${pm.x},${pm.y}) rotate(${angDeg})">
           ${halo}
-          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${fillCol}" fill-opacity="0.52" stroke="${strokeCol}" stroke-width="${isSel ? 2.2 : 1.3}"/>
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${fillCol}" fill-opacity="${state.analyticalView ? 0.16 : 0.52}" stroke="${strokeCol}" stroke-width="${isSel ? 2.2 : 1.3}"/>
           <line x1="${-lenPx * 0.5}" y1="0" x2="${lenPx * 0.5}" y2="0" stroke="${strokeCol}" stroke-opacity="0.65" stroke-width="0.9" stroke-dasharray="6 3"/>
         </g>
       </g>`);
@@ -343,6 +349,7 @@
     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.2" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
 
     if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderAnalyticalOverlaySVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));

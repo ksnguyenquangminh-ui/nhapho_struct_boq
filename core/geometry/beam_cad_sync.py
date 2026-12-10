@@ -18,9 +18,9 @@ from core.geometry.layout_resolver import (
     infer_default_beam_position_role,
     resolve_beam_placement,
 )
-from models.project_submodels import StoryBeam
+from models.project_submodels import BEAM_TYPES, StoryBeam
 
-_VALID_BEAM_TYPES = ("Dầm chính", "Dầm dọc", "Dầm phụ")
+_VALID_BEAM_TYPES = tuple(BEAM_TYPES)
 
 
 def _round_up_50(val_mm: float) -> int:
@@ -31,13 +31,34 @@ def recommend_beam_section_mm(
     info: Any,
     length_m: float,
     is_secondary: bool = False,
+    beam_type: str = "",
 ) -> Tuple[int, int]:
-    """Đề xuất nhanh tiết diện sơ bộ (b_mm, h_mm) theo nhịp L và TCVN 5574:2018 cho dầm chưa có mục sơ bộ riêng."""
+    """Đề xuất nhanh tiết diện sơ bộ (b_mm, h_mm) theo nhịp L, loại kết cấu dầm và TCVN 5574:2018."""
     pre = getattr(info, "preliminary", None)
-    def_b = int(getattr(pre, "sec_beam_b_mm" if is_secondary else "main_beam_b_mm", 200) or 200)
+    def_main_b = int(getattr(pre, "main_beam_b_mm", 200) or 200)
+    def_sec_b = int(getattr(pre, "sec_beam_b_mm", 200) or 200)
+    def_b = def_sec_b if is_secondary else def_main_b
     def_h = int(getattr(pre, "sec_beam_h_mm" if is_secondary else "main_beam_h_mm", 350 if is_secondary else 400) or 350)
-    span_mm = max(1000.0, float(length_m) * 1000.0)
-    h_by_span = _round_up_50(span_mm / (14.0 if is_secondary else 12.0))
+    span_mm = max(600.0, float(length_m) * 1000.0)
+    bt = str(beam_type or "").strip()
+
+    if bt == "Dầm console":
+        h_by_span = _round_up_50(span_mm / 7.0)
+        rec_h = max(250, min(700, h_by_span))
+        rec_b = max(180, def_sec_b)
+        return int(rec_b), int(rec_h)
+    if bt == "Dầm chuyển (đỡ cột)":
+        h_by_span = _round_up_50(max(1200.0, span_mm) / 8.0)
+        rec_h = max(450, min(1000, h_by_span))
+        rec_b = max(250, def_main_b)
+        return int(rec_b), int(rec_h)
+    if bt == "Dầm môi":
+        h_by_span = _round_up_50(max(1000.0, span_mm) / 15.0)
+        rec_h = max(200, min(500, h_by_span))
+        return 150, int(rec_h)
+
+    span_std = max(1000.0, span_mm)
+    h_by_span = _round_up_50(span_std / (14.0 if is_secondary else 12.0))
     rec_h = max(250 if is_secondary else 300, min(800, max(def_h if not is_secondary else 250, h_by_span)))
     rec_b = max(150 if is_secondary else 200, def_b)
     if rec_h >= 550 and rec_b < 220:
@@ -52,16 +73,26 @@ def evaluate_beam_size_warning(
     rec_h_mm: int,
     length_m: float = 0.0,
     is_secondary: bool = False,
+    beam_type: str = "",
 ) -> Dict[str, Any]:
     """Đánh giá cảnh báo khi kích thước dầm chọn nhỏ hơn sơ bộ khuyến nghị TCVN."""
+    bt = str(beam_type or "").strip()
     bi, hi = max(100, int(b_mm)), max(150, int(h_mm))
-    rb, rh = max(150, int(rec_b_mm)), max(200, int(rec_h_mm))
+    rb, rh = max(120, int(rec_b_mm)), max(200, int(rec_h_mm))
     a_cur, a_rec = bi * hi, rb * rh
-    min_b_req = 150 if is_secondary else 180
+    if bt == "Dầm chuyển (đỡ cột)":
+        min_b_req, ratio_lim = 220, 10.0
+    elif bt == "Dầm console":
+        min_b_req, ratio_lim = 150, 8.0
+    elif bt == "Dầm môi":
+        min_b_req, ratio_lim = 120, 18.0
+    else:
+        min_b_req = 150 if is_secondary else 180
+        ratio_lim = 18.0 if is_secondary else 16.0
     too_narrow = bi < min_b_req
     too_shallow = hi < rh
     smaller_area = a_cur < a_rec
-    span_ratio_warn = bool(length_m > 0.5 and hi < (length_m * 1000.0) / (18.0 if is_secondary else 16.0))
+    span_ratio_warn = bool(length_m > 0.5 and hi < (length_m * 1000.0) / ratio_lim)
     is_warn = bool(too_narrow or too_shallow or smaller_area or span_ratio_warn)
 
     if not is_warn:
@@ -82,7 +113,7 @@ def evaluate_beam_size_warning(
     elif smaller_area:
         msg = f"⚠️ {bi}×{hi} có diện tích nhỏ hơn sơ bộ {rb}×{rh} mm (giảm {pct:.0f}%)"
     else:
-        msg = f"⚠️ h={hi}mm nhỏ hơn tỷ lệ nhịp L/{18 if is_secondary else 16} (L={length_m:.2f}m)"
+        msg = f"⚠️ h={hi}mm nhỏ hơn tỷ lệ nhịp L/{int(ratio_lim)} (L={length_m:.2f}m)"
 
     return {
         "is_smaller": True,
@@ -199,7 +230,7 @@ def build_story_beam_cad_payload(
             rec_b, rec_h = int(el.rec_b_mm), int(el.rec_h_mm)
             cur_b, cur_h = draft.get(el.uid, (int(bm.b_mm), int(bm.h_mm)))
         else:
-            rec_b, rec_h = recommend_beam_section_mm(info, l_m, is_secondary=bool(bm.is_secondary))
+            rec_b, rec_h = recommend_beam_section_mm(info, l_m, is_secondary=bool(bm.is_secondary), beam_type=str(bm.beam_type))
             cur_b, cur_h = int(bm.b_mm), int(bm.h_mm)
 
         pos_r = getattr(bm, "position_role", "") or infer_default_beam_position_role(
@@ -240,7 +271,7 @@ def build_story_beam_cad_payload(
     for it in raw_items:
         sz = evaluate_beam_size_warning(
             it["b_mm"], it["h_mm"], it["rec_b_mm"], it["rec_h_mm"],
-            length_m=it["length_m"], is_secondary=it["is_secondary"],
+            length_m=it["length_m"], is_secondary=it["is_secondary"], beam_type=it["beam_type"],
         )
         sup = classify_beam_support(
             it["beam_id"], it["x1_eff_m"], it["y1_eff_m"], it["x2_eff_m"], it["y2_eff_m"],
@@ -531,7 +562,7 @@ def build_plinth_beam_cad_payload(
     for it in raw_items:
         sz = evaluate_beam_size_warning(
             it["b_mm"], it["h_mm"], it["rec_b_mm"], it["rec_h_mm"],
-            length_m=it["length_m"], is_secondary=it["is_secondary"],
+            length_m=it["length_m"], is_secondary=it["is_secondary"], beam_type=it["beam_type"],
         )
         sup = classify_beam_support(
             it["beam_id"], it["x1_eff_m"], it["y1_eff_m"], it["x2_eff_m"], it["y2_eff_m"],

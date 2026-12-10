@@ -394,6 +394,7 @@
     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.5" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
 
     if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderAnalyticalOverlaySVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));

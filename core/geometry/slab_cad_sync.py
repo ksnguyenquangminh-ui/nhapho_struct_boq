@@ -475,7 +475,7 @@ def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
                     StoryBeam(
                         beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-C{k_i}",
                         label=f"DCX-{code_s}{k_i}",
-                        beam_type="Dầm phụ",
+                        beam_type="Dầm console",
                         position_role="Dầm giữa",
                         x1_m=round(x1, 3), y1_m=round(y1, 3),
                         x2_m=round(x2, 3), y2_m=round(y2, 3),
@@ -501,7 +501,7 @@ def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
                 StoryBeam(
                     beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-EDGE",
                     label=f"DM-{code_s}",
-                    beam_type="Dầm phụ",
+                    beam_type="Dầm môi",
                     position_role="Dầm giữa",
                     x1_m=round(x1, 3), y1_m=round(y1, 3),
                     x2_m=round(x2, 3), y2_m=round(y2, 3),

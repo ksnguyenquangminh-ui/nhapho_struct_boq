@@ -583,10 +583,11 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
 
         cur_sec_beams: List[StoryBeam] = []
         if not force_reset:
-            min_bx = -round(max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0)), 3)
-            max_bx = round(max_x + max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0)), 3)
-            min_by = -round(max(0.0, float(getattr(story, "front_cantilever_m", 0.0) or 0.0)), 3)
-            max_by = round(max_y + max(0.0, float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)), 3)
+            # Cho phép dầm vẽ thêm (Dầm console / Dầm môi) vươn tự do ngoài biên lưới tối đa 3.5m kể cả khi chưa bật ban công ở Tab Sàn
+            min_bx = -round(max(3.5, float(getattr(story, "left_cantilever_m", 0.0) or 0.0)), 3)
+            max_bx = round(max_x + max(3.5, float(getattr(story, "right_cantilever_m", 0.0) or 0.0)), 3)
+            min_by = -round(max(3.5, float(getattr(story, "front_cantilever_m", 0.0) or 0.0)), 3)
+            max_by = round(max_y + max(3.5, float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)), 3)
             for sb in story.beams:
                 if not sb.is_secondary:
                     continue
