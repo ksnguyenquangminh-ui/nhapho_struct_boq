@@ -92,6 +92,78 @@
     return { val: best, idx: bi, dist: bd };
   }
 
+  function analyzeColFemJS(col, geom, isPlanted, state) {
+    const gx = state.gridX || [0, state.widthM];
+    const gy = state.gridY || [0, state.lengthM];
+    const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
+    const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
+    const nx = nearestVal(gx, geom.xc);
+    const ny = nearestVal(gy, geom.yc);
+    const distNode = Math.hypot(nx.dist, ny.dist);
+    const onGridLine = (nx.dist <= 0.20 || ny.dist <= 0.20);
+    const nearAxX = gxL[nx.idx] || String(nx.idx + 1);
+    const nearAxY = gyL[ny.idx] || String.fromCharCode(65 + ny.idx);
+
+    if (col.kind === "grid") {
+      const moveDist = Math.hypot(col.move_dx_m || 0, col.move_dy_m || 0);
+      const dxMm = Math.round((col.move_dx_m || 0) * 1000);
+      const dyMm = Math.round((col.move_dy_m || 0) * 1000);
+      if (moveDist <= 0.01) {
+        return {
+          status: "ok",
+          badge: "✅ Nút khung FEM",
+          tag: "",
+          severity: "ok",
+          msg: `Cột chính nằm đúng nút giao trục ${col.axis_id}. FEM 2D/3D liên kết cứng với dầm chính/dọc tại nút khung (đã xét lệch tâm ép biên).`
+        };
+      }
+      if (moveDist <= 0.15) {
+        return {
+          status: "eccentric",
+          badge: "⚠️ Lệch nút lưới",
+          tag: `⚠ Lệch (${dxMm >= 0 ? "+" : ""}${dxMm},${dyMm >= 0 ? "+" : ""}${dyMm})`,
+          severity: "warn",
+          msg: `Cột chính trục ${col.axis_id} dịch (${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm}) mm (≤ 150 mm). FEM vẫn quy về nút khung gốc và cộng mô-men lệch tâm bổ sung M = N·e.`
+        };
+      }
+      return {
+        status: "off_grid_main",
+        badge: "🚨 Rời lưới trục!",
+        tag: "🚨 RỜI LƯỚI!",
+        severity: "danger",
+        msg: `CẢNH BÁO NỘI LỰC: Cột chính trục ${col.axis_id} đã rời nút lưới (${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm} mm > 150 mm)! Khung FEM 2D/3D vẫn liên kết dầm tại nút gốc — kéo lệch quá xa sẽ làm sai nhịp & phân phối mô-men. Hãy đưa về đúng nút trục hoặc chuyển sang Cột cấy/bổ sung!`
+      };
+    }
+
+    if (isPlanted) {
+      if (onGridLine) {
+        const beamAx = (ny.dist <= nx.dist) ? `trục ${nearAxY} (dầm phương X)` : `trục ${nearAxX} (dầm phương Y)`;
+        return {
+          status: "planted_on_beam",
+          badge: "⚠️ Cột cấy / Dầm",
+          tag: "⚠ CỘT CẤY",
+          severity: "warn",
+          msg: `CÁCH TÍNH NỘI LỰC (CỘT CẤY TRÊN DẦM CHUYỂN): Nằm dọc theo ${beamAx}, không có cột dưới đỡ. FEM tự đồng bộ sang PlantedColumnConfig, đặt tải tập trung P lên dầm chuyển tầng dưới & tính cốt treo/vai bò Bước 4.`
+        };
+      }
+      return {
+        status: "planted_on_slab",
+        badge: "🚨 Cấy giữa sàn!",
+        tag: "🚨 CẤY GIỮA SÀN",
+        severity: "danger",
+        msg: `CẢNH BÁO NỘI LỰC (CỘT CẤY GIỮA Ô SÀN — KHÔNG DÍNH TRỤC DẦM): Cách trục gần nhất ${Math.min(nx.dist, ny.dist).toFixed(2)} m. FEM chỉ quy đổi gần đúng về dầm lưới gần nhất (nguy cơ CHỌC THỦNG SÀN!). Bắt buộc vẽ thêm Dầm phụ chuyển ở Tab 2 hoặc dời cột về đường trục dầm!`
+      };
+    }
+
+    return {
+      status: "off_grid_ground",
+      badge: "ℹ️ Cột ngoài lưới",
+      tag: "ℹ NGOÀI LƯỚI",
+      severity: "info",
+      msg: `CÁCH TÍNH NỘI LỰC (CỘT ĐỘC LẬP NGOÀI LƯỚI): Cách nút ${nearAxX}-${nearAxY} ${distNode.toFixed(2)} m. Cột KHÔNG thuộc khung phẳng 2D trục chính; được kiểm tra tải đứng cục bộ & thống kê BOQ nhưng KHÔNG tự sinh đài móng riêng trong lưới trục chính.`
+    };
+  }
+
   function renderColumnsSVG(svg, state, worldToSvg) {
     const dark = state.dark;
     const PX_M = state.PX_M;
@@ -149,9 +221,7 @@
       }
     });
 
-    // Dim bước lưới trục chính
     if (state.showDims) {
-      // Dim theo Y (chiều sâu nhà)
       for (let i = 0; i < gy.length - 1; i++) {
         const a = worldToSvg(0, gy[i]), b = worldToSvg(0, gy[i + 1]);
         const dMm = Math.round((gy[i + 1] - gy[i]) * 1000);
@@ -169,7 +239,6 @@
           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
         }
       }
-      // Dim theo X (mặt tiền)
       for (let i = 0; i < gx.length - 1; i++) {
         const a = worldToSvg(gx[i], 0), b = worldToSvg(gx[i + 1], 0);
         const dMm = Math.round((gx[i + 1] - gx[i]) * 1000);
@@ -199,18 +268,21 @@
       });
     }
 
-    // 4. Vẽ các cột chính + cột vẽ thêm + Auto-Dim + Cảnh báo (< SB / Cột cấy)
-    let activeCount = 0, plantedCount = 0, smallCount = 0;
+    // 4. Vẽ các cột chính + cột vẽ thêm + Dây nối nút gốc khi Move lệch + Cảnh báo FEM & < SB
+    let activeCount = 0, plantedCount = 0, smallCount = 0, femWarnCount = 0;
     (state.columns || []).forEach(col => {
       if (!col.active) return;
       activeCount += 1;
       const g = computeColGeom(col);
       const sz = evalSizeWarn(col.b_mm, col.h_mm, col.rec_b_mm, col.rec_h_mm);
       const isPlanted = checkPlanted(col, g, state);
+      const fem = analyzeColFemJS(col, g, isPlanted, state);
       col.is_planted = isPlanted;
       col.is_smaller_than_prelim = sz.warn;
+      col.fem_status = fem.status;
       if (isPlanted) plantedCount += 1;
       if (sz.warn) smallCount += 1;
+      if (fem.severity !== "ok") femWarnCount += 1;
 
       const pA = worldToSvg(g.x0, g.y0), pB = worldToSvg(g.x1, g.y1);
       const pC = worldToSvg(g.xc, g.yc);
@@ -218,8 +290,16 @@
       const rw = Math.max(10, Math.abs(pB.x - pA.x)), rh = Math.max(10, Math.abs(pB.y - pA.y));
       const isSel = (col.id === state.selectedId);
 
-      // Auto-Dim tới 2 trục lưới gần nhất cho cột vẽ thêm hoặc cột chính bị Move
+      // Dây liên kết về nút lưới gốc nếu cột chính bị kéo/Move lệch khỏi nút trục
       const isMoved = (Math.abs(col.move_dx_m || 0) > 0.005 || Math.abs(col.move_dy_m || 0) > 0.005);
+      if (col.kind === "grid" && isMoved) {
+        const pOrig = worldToSvg(col.x_grid_m, col.y_grid_m);
+        const linkCol = (fem.status === "off_grid_main") ? "#ef4444" : "#f59e0b";
+        parts.push(`<line x1="${pOrig.x}" y1="${pOrig.y}" x2="${pC.x}" y2="${pC.y}" stroke="${linkCol}" stroke-width="1.8" stroke-dasharray="4 2"/>`);
+        parts.push(`<circle cx="${pOrig.x}" cy="${pOrig.y}" r="4.5" fill="none" stroke="${linkCol}" stroke-width="1.8"/>`);
+      }
+
+      // Auto-Dim tới 2 trục lưới gần nhất cho cột vẽ thêm, cột chính bị Move hoặc đang chọn
       if (state.showDims && (col.kind === "custom" || isMoved || isSel)) {
         const nx = nearestVal(gx, g.xc);
         const ny = nearestVal(gy, g.yc);
@@ -241,7 +321,8 @@
 
       let fillCol = dark ? "#38bdf8" : "#0284c7";
       let strokeCol = dark ? "#e0f2fe" : "#0f172a";
-      if (isPlanted) { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
+      if (fem.severity === "danger") { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
+      else if (isPlanted || fem.severity === "warn") { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
       else if (sz.warn) { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
       else if (col.kind === "custom") { fillCol = "#22c55e"; strokeCol = "#bbf7d0"; }
 
@@ -250,17 +331,23 @@
         : "";
 
       const lbl1 = `${col.id} (${col.b_mm}×${col.h_mm})`;
-      const tagWarn = isPlanted ? "⚠ CỘT CẤY" : (sz.warn ? "⚠ < SB" : (isMoved ? `Δ(${g.dxMm >= 0 ? '+' : ''}${g.dxMm},${g.dyMm >= 0 ? '+' : ''}${g.dyMm})` : ""));
+      let tagWarn = "";
+      let tagCol = "#fbbf24";
+      if (fem.severity === "danger") { tagWarn = fem.tag; tagCol = "#f87171"; }
+      else if (isPlanted) { tagWarn = "⚠ CỘT CẤY"; tagCol = "#fb923c"; }
+      else if (sz.warn) { tagWarn = "⚠ < SB"; tagCol = "#f87171"; }
+      else if (fem.tag) { tagWarn = fem.tag; tagCol = (fem.severity === "info") ? "#38bdf8" : "#fbbf24"; }
+
       const tw = Math.max(lbl1.length * 5.0 + 10, tagWarn ? tagWarn.length * 5.4 + 10 : 0);
       const ly = ry - (tagWarn ? 28 : 16);
 
       parts.push(`<g class="col-node" data-id="${col.id}" style="cursor:${state.locked ? 'pointer' : 'move'};">
         ${selHalo}
-        <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${fillCol}" fill-opacity="0.78" stroke="${strokeCol}" stroke-width="${isSel ? 2.4 : 1.5}"/>
+        <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${fillCol}" fill-opacity="0.80" stroke="${strokeCol}" stroke-width="${isSel ? 2.4 : 1.5}"/>
         <circle cx="${pC.x}" cy="${pC.y}" r="2.2" fill="#fff"/>
-        <rect x="${pC.x - tw * 0.5}" y="${ly}" width="${tw}" height="${tagWarn ? 24 : 13}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (isPlanted ? '#f97316' : (sz.warn ? '#ef4444' : 'none'))}" stroke-width="0.9"/>
+        <rect x="${pC.x - tw * 0.5}" y="${ly}" width="${tw}" height="${tagWarn ? 24 : 13}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (tagWarn ? tagCol : 'none')}" stroke-width="0.9"/>
         <text x="${pC.x}" y="${ly + 9.5}" text-anchor="middle" fill="${txtCol}" font-size="8.4" font-weight="700">${lbl1}</text>
-        ${tagWarn ? `<text x="${pC.x}" y="${ly + 20.5}" text-anchor="middle" fill="${isPlanted ? '#fb923c' : (sz.warn ? '#f87171' : '#fbbf24')}" font-size="8" font-weight="800">${tagWarn}</text>` : ""}
+        ${tagWarn ? `<text x="${pC.x}" y="${ly + 20.5}" text-anchor="middle" fill="${tagCol}" font-size="8" font-weight="800">${tagWarn}</text>` : ""}
       </g>`);
     });
 
@@ -268,16 +355,23 @@
     const oP = worldToSvg(0, 0);
     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.5" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
 
+    // 6. Lớp phủ OSNAP & Xem trước Move/Copy 2 điểm AutoCAD
+    if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+    }
+
     parts.push(`</g>`);
     svg.innerHTML = parts.join("");
 
-    return { activeCount, plantedCount, smallCount };
+    return { activeCount, plantedCount, smallCount, femWarnCount };
   }
 
   window.StructColLayer = {
     evalSizeWarn,
     computeColGeom,
     checkPlanted,
+    analyzeColFemJS,
     renderColumnsSVG
   };
 })();

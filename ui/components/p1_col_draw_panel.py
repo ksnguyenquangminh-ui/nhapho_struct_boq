@@ -310,6 +310,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
         draft=draft,
         locked=(col_is_locked if col_is_drawn else True),
     )
+    cad_payload["not_drawn"] = (not col_is_drawn)
     if not col_is_drawn:
         # Chưa bấm Xác nhận vẽ cột -> chỉ hiển thị khung lưới trục trống
         cad_payload["columns"] = []
@@ -434,6 +435,12 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             st.warning(f"⚠️ Có **{n_small} cột** đang chọn tiết diện nhỏ hơn kích thước sơ bộ khuyến nghị TCVN 5574:2018. Nhấn **✏️ Sửa bản vẽ {col_story_lbl}** nếu muốn tăng tiết diện.")
         if n_planted > 0:
             st.warning(f"🏗️ Phát hiện **{n_planted} cột cấy** không liên tục xuống tầng dưới — hệ thống đã tự động đồng bộ sang danh sách cột cấy & dầm chuyển cho FEM và BOQ.")
+        n_fem_off = sum(1 for r in confirmed_rows if any(k in str(r.get("Mô hình nội lực FEM", "")) for k in ("Rời lưới", "Cấy giữa sàn", "Ngoài lưới")))
+        if n_fem_off > 0:
+            st.error(
+                f"🚨 Có **{n_fem_off} cột** đang lệch khỏi lưới trục khung chính hoặc cấy giữa ô sàn. "
+                "Xem cột **Mô hình nội lực FEM** trong bảng dưới (hoặc mở khóa CAD chọn từng cột để xem hướng dẫn cách tính nội lực & nút đưa về đúng nút trục)."
+            )
 
         if confirmed_rows:
             st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)

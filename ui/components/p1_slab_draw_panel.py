@@ -469,6 +469,7 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
         draft=draft,
         locked=(slab_is_locked if slab_is_drawn else True),
     )
+    cad_payload["not_drawn"] = (not slab_is_drawn)
     if not slab_is_drawn:
         cad_payload["panels"] = []
         cad_payload["openings"] = []

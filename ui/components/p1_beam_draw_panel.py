@@ -247,6 +247,7 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
         draft=draft,
         locked=(beam_is_locked if beam_is_drawn else True),
     )
+    cad_payload["not_drawn"] = (not beam_is_drawn)
     if not beam_is_drawn:
         cad_payload["beams"] = []
 

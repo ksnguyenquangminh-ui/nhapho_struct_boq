@@ -1,15 +1,18 @@
-"""Lõi dữ liệu & đồng bộ 2 chiều cho Khung CAD Cột Tương tác (Đợt 90A).
+"""Lõi dữ liệu & đồng bộ 2 chiều cho Khung CAD Cột Tương tác (Đợt 90A -> 93A).
 
 Thuần Python (0 import streamlit).
 - Quản lý thống nhất Cột chính trên lưới trục (`column_layout` + `column_sections`) và Cột vẽ thêm (`custom_columns`).
 - Tự động kiểm tra tính liên tục theo phương đứng với tầng dưới để nhận diện `Cột liên tục`,
   `Cột độc lập (xuống móng)` và `⚠️ Cột cấy` (đồng bộ ngược sang `info.planted_columns` cho FEM & BOQ).
+- Phân tích & cảnh báo rõ nguyên tắc mô hình nội lực FEM khi cột chính bị kéo rời khỏi lưới trục
+  hoặc cột vẽ mới/copy không dính lưới trục (nêu rõ cách hệ thống quy đổi nội lực & rủi ro kết cấu).
 - Tự động đánh giá cảnh báo tiết diện nhỏ hơn Sơ bộ TCVN (`< Sơ bộ`) khi kỹ sư giảm `b×h` trên CAD.
 """
 
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.geometry.layout_resolver import (
@@ -90,6 +93,133 @@ def evaluate_column_size_warning(
         "badge": "⚠️ < Sơ bộ",
         "message": msg,
         "pct_diff": -pct,
+    }
+
+
+def analyze_column_fem_modeling(
+    info: Any,
+    kind: str,
+    axis_id: str,
+    x_center_m: float,
+    y_center_m: float,
+    move_dx_m: float,
+    move_dy_m: float,
+    is_planted: bool,
+    story_index: int,
+) -> Dict[str, Any]:
+    """Phân tích vị trí cột so với lưới trục và giải thích chính xác cách mô hình nội lực FEM tính toán."""
+    xs = [float(v) for v in (getattr(info.grid, "x_coords_m", None) or [0.0])]
+    ys = [float(v) for v in (getattr(info.grid, "y_coords_m", None) or [0.0])]
+    x_lbls = list(getattr(info.grid, "x_labels", None) or [str(i + 1) for i in range(len(xs))])
+    y_lbls = list(getattr(info.grid, "y_labels", None) or [chr(65 + i) for i in range(len(ys))])
+
+    min_x_i = min(range(len(xs)), key=lambda i: abs(xs[i] - x_center_m))
+    min_y_i = min(range(len(ys)), key=lambda i: abs(ys[i] - y_center_m))
+    dx_line = abs(xs[min_x_i] - x_center_m)
+    dy_line = abs(ys[min_y_i] - y_center_m)
+    dist_node = math.hypot(dx_line, dy_line)
+    on_x_line = dx_line <= 0.20
+    on_y_line = dy_line <= 0.20
+    on_grid_line = bool(on_x_line or on_y_line)
+    near_ax_x = str(x_lbls[min_x_i]) if min_x_i < len(x_lbls) else str(min_x_i + 1)
+    near_ax_y = str(y_lbls[min_y_i]) if min_y_i < len(y_lbls) else chr(65 + min_y_i)
+
+    # 1. Cột chính lưới trục (grid)
+    if kind == "grid":
+        move_dist = math.hypot(float(move_dx_m or 0.0), float(move_dy_m or 0.0))
+        dx_mm = round(float(move_dx_m or 0.0) * 1000.0)
+        dy_mm = round(float(move_dy_m or 0.0) * 1000.0)
+        if move_dist <= 0.01:
+            return {
+                "fem_status": "ok",
+                "fem_badge": "✅ Nút khung FEM",
+                "fem_warning": (
+                    f"Cột chính nằm đúng nút giao trục {axis_id}. Trong FEM 2D/3D, phần tử cột liên kết cứng "
+                    "với hệ dầm chính/dọc tại nút khung (đã xét lệch tâm ép biên tiêu chuẩn)."
+                ),
+                "needs_fem_warning": False,
+                "on_grid_line": True,
+                "grid_snap_dist_m": round(dist_node, 3),
+            }
+        if move_dist <= 0.15:
+            return {
+                "fem_status": "eccentric",
+                "fem_badge": "⚠️ Lệch nút lưới",
+                "fem_warning": (
+                    f"Cột chính trục {axis_id} đang dịch ({dx_mm:+d}, {dy_mm:+d}) mm so với nút lưới (≤ 150 mm). "
+                    "Trong mô hình nội lực FEM, cột vẫn quy về nút khung gốc và tự động cộng mô-men lệch tâm bổ sung M = N·e."
+                ),
+                "needs_fem_warning": True,
+                "on_grid_line": True,
+                "grid_snap_dist_m": round(move_dist, 3),
+            }
+        return {
+            "fem_status": "off_grid_main",
+            "fem_badge": "🚨 Rời lưới trục!",
+            "fem_warning": (
+                f"CẢNH BÁO NỘI LỰC: Cột chính trục {axis_id} đã bị kéo rời khỏi nút lưới ({dx_mm:+d}, {dy_mm:+d} mm > 150 mm)! "
+                "Mô hình khung trục 2D/3D vẫn liên kết dầm tại nút lưới gốc — kéo lệch quá xa sẽ làm sai nhịp tính toán & phân phối mô-men. "
+                "Hãy bấm 'Đưa về đúng nút trục' hoặc xóa cột trục này và vẽ mới thành Cột cấy/bổ sung (hoặc điều chỉnh bước lưới ở Bước 0)."
+            ),
+            "needs_fem_warning": True,
+            "on_grid_line": on_grid_line,
+            "grid_snap_dist_m": round(move_dist, 3),
+        }
+
+    # 2. Cột vẽ mới / Copy (custom) — nằm ngoài lưới trục
+    if is_planted:
+        if on_grid_line:
+            beam_ax = f"trục {near_ax_y} (dầm phương X)" if dy_line <= dx_line else f"trục {near_ax_x} (dầm phương Y)"
+            return {
+                "fem_status": "planted_on_beam",
+                "fem_badge": "⚠️ Cột cấy / Dầm",
+                "fem_warning": (
+                    f"CÁCH TÍNH NỘI LỰC (CỘT CẤY TRÊN DẦM CHUYỂN): Cột không có cột đỡ ở tầng dưới và nằm dọc theo {beam_ax}. "
+                    "Hệ thống tự đồng bộ sang `PlantedColumnConfig` (CAD-CC), quy đổi phản lực chân cột thành lực tập trung P "
+                    "đặt trực tiếp lên dầm chuyển tầng dưới trong FEM 2D/3D và tính cốt treo/vai bò ở Bước 4."
+                ),
+                "needs_fem_warning": True,
+                "on_grid_line": True,
+                "grid_snap_dist_m": round(min(dx_line, dy_line), 3),
+            }
+        return {
+            "fem_status": "planted_on_slab",
+            "fem_badge": "🚨 Cấy giữa sàn!",
+            "fem_warning": (
+                f"CẢNH BÁO NỘI LỰC (CỘT CẤY GIỮA Ô SÀN — KHÔNG DÍNH TRỤC DẦM): Cột cách trục gần nhất {min(dx_line, dy_line):.2f} m "
+                "và không có cột đỡ ở tầng dưới. FEM hiện quy đổi gần đúng lực tập trung về dầm lưới gần nhất (nguy cơ CHỌC THỦNG SÀN & sai nội lực). "
+                "Bắt buộc phải vẽ thêm Dầm phụ chuyển đỡ chân cột tại Tab 2. Dầm hoặc Move cột về đúng đường trục dầm!"
+            ),
+            "needs_fem_warning": True,
+            "on_grid_line": False,
+            "grid_snap_dist_m": round(min(dx_line, dy_line), 3),
+        }
+
+    if dist_node <= 0.12:
+        return {
+            "fem_status": "off_grid_ground",
+            "fem_badge": "ℹ️ Ngoài lưới (gần trục)",
+            "fem_warning": (
+                f"CÁCH TÍNH NỘI LỰC: Cột bổ sung đang trùng vùng giao trục {near_ax_x}-{near_ax_y}. "
+                "Nếu muốn cột tham gia trực tiếp khung phẳng 2D/3D và tự động sinh móng tại nút này, hãy bật lại cột chính tại bảng trên."
+            ),
+            "needs_fem_warning": True,
+            "on_grid_line": True,
+            "grid_snap_dist_m": round(dist_node, 3),
+        }
+
+    st_txt = "Tầng hầm" if int(story_index) == -1 else f"Tầng {int(story_index) + 1}"
+    return {
+        "fem_status": "off_grid_ground",
+        "fem_badge": "ℹ️ Cột ngoài lưới",
+        "fem_warning": (
+            f"CÁCH TÍNH NỘI LỰC (CỘT ĐỘC LẬP NGOÀI LƯỚI — {st_txt}): Cột đi thẳng xuống móng nhưng KHÔNG nằm trên giao lưới khung chính "
+            f"(cách nút {near_ax_x}-{near_ax_y} {dist_node:.2f} m). Hệ thống tính tải đứng quy đổi để kiểm tra tiết diện & thống kê BOQ, "
+            "nhưng KHÔNG nằm trong khung phẳng 2D trục chính và KHÔNG tự sinh đài móng riêng — khuyến nghị bổ sung trục lưới tại Bước 0 nếu là cột chịu lực chính."
+        ),
+        "needs_fem_warning": True,
+        "on_grid_line": on_grid_line,
+        "grid_snap_dist_m": round(dist_node, 3),
     }
 
 
@@ -193,7 +323,6 @@ def classify_column_continuity(
             "support_note": "Cột lưới trục truyền thẳng xuống móng",
         }
 
-    # Tầng >= 2 (hoặc Tầng 1 khi có Tầng hầm): kiểm tra giao với cột tầng k-1
     for lb in lower_bboxes:
         if _bboxes_overlap(col_bbox, lb, tol_m=0.02):
             dx_mm = round((col_bbox["x_center_m"] - lb["x_center_m"]) * 1000.0)
@@ -221,7 +350,6 @@ def sync_cad_planted_columns_to_project(info: Any) -> int:
     y_lbls = list(info.grid.y_labels)
     n_st = len(info.stories)
 
-    # Giữ lại các cột cấy thủ công/legacy không do CAD sinh
     kept = [pc for pc in (getattr(info, "planted_columns", None) or []) if not str(getattr(pc, "col_id", "")).startswith("CAD-CC-")]
     generated: List[PlantedColumnConfig] = []
 
@@ -238,7 +366,6 @@ def sync_cad_planted_columns_to_project(info: Any) -> int:
                 continue
 
             xc, yc = bb["x_center_m"], bb["y_center_m"]
-            # Tìm dầm lưới gần nhất theo X hoặc Y để gắn chân cột cấy cho FEM
             best_y_i = min(range(len(ys)), key=lambda i: abs(ys[i] - yc))
             best_x_i = min(range(len(xs)), key=lambda i: abs(xs[i] - xc))
             if abs(ys[best_y_i] - yc) <= abs(xs[best_x_i] - xc):
@@ -283,7 +410,7 @@ def build_story_column_cad_payload(
     draft: Dict[str, Tuple[int, int]],
     locked: bool = False,
 ) -> Dict[str, Any]:
-    """Đóng gói toàn bộ dữ liệu cột của 1 tầng (cột lưới, cột vẽ thêm, bóng mờ tầng dưới, sơ bộ) cho khung CAD."""
+    """Đóng gói toàn bộ dữ liệu cột của 1 tầng (cột lưới, cột vẽ thêm, bóng mờ tầng dưới, sơ bộ, phân tích FEM) cho khung CAD."""
     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
     cont = _get_story_container(info, story_index)
     cmap = sync_story_column_layout(info, story_index, mutate=False)
@@ -291,7 +418,6 @@ def build_story_column_cad_payload(
     lower_idx = (story_index - 1) if (story_index > 0 or (story_index == 0 and has_bm)) else None
     ghost_cols = _get_story_active_bboxes(info, lower_idx) if lower_idx is not None else []
 
-    # Map sơ bộ theo trục
     el_by_ax: Dict[str, Any] = {}
     for el in story_col_els:
         loc = str(getattr(el, "location_desc", "") or "")
@@ -324,6 +450,12 @@ def build_story_column_cad_payload(
             pl = resolve_column_placement(info, ax, cur_b, cur_h, use_eccentric=True, story_index=story_index)
             cont_info = classify_column_continuity(pl, story_index, has_bm, ghost_cols, kind="grid")
             sz_warn = evaluate_column_size_warning(cur_b, cur_h, rec_b, rec_h)
+            mdx = round(float(rec.get("move_dx_m", 0.0) or 0.0), 4)
+            mdy = round(float(rec.get("move_dy_m", 0.0) or 0.0), 4)
+            fem_info = analyze_column_fem_modeling(
+                info, "grid", ax, pl["x_center_m"], pl["y_center_m"], mdx, mdy,
+                bool(cont_info["is_planted"]), story_index,
+            )
 
             columns_payload.append(
                 {
@@ -338,8 +470,8 @@ def build_story_column_cad_payload(
                     "orientation_deg": 90 if int(rec.get("orientation_deg", 0) or 0) == 90 else 0,
                     "x_grid_m": pl["x_grid_m"],
                     "y_grid_m": pl["y_grid_m"],
-                    "move_dx_m": round(float(rec.get("move_dx_m", 0.0) or 0.0), 4),
-                    "move_dy_m": round(float(rec.get("move_dy_m", 0.0) or 0.0), 4),
+                    "move_dx_m": mdx,
+                    "move_dy_m": mdy,
                     "x_center_m": pl["x_center_m"],
                     "y_center_m": pl["y_center_m"],
                     "b_mm": cur_b,
@@ -351,6 +483,10 @@ def build_story_column_cad_payload(
                     "is_planted": cont_info["is_planted"],
                     "continuity_label": cont_info["continuity_label"],
                     "support_note": cont_info["support_note"],
+                    "fem_status": fem_info["fem_status"],
+                    "fem_badge": fem_info["fem_badge"],
+                    "fem_warning": fem_info["fem_warning"],
+                    "needs_fem_warning": fem_info["needs_fem_warning"],
                 }
             )
 
@@ -362,6 +498,10 @@ def build_story_column_cad_payload(
         bb = _resolve_custom_col_bbox(cc)
         cont_info = classify_column_continuity(bb, story_index, has_bm, ghost_cols, kind="custom")
         sz_warn = evaluate_column_size_warning(cur_b, cur_h, default_rec_b, default_rec_h)
+        fem_info = analyze_column_fem_modeling(
+            info, "custom", "", bb["x_center_m"], bb["y_center_m"], 0.0, 0.0,
+            bool(cont_info["is_planted"]), story_index,
+        )
         columns_payload.append(
             {
                 "id": str(cc.get("col_id") or f"CT-{idx_c + 1}"),
@@ -388,6 +528,10 @@ def build_story_column_cad_payload(
                 "is_planted": cont_info["is_planted"],
                 "continuity_label": cont_info["continuity_label"],
                 "support_note": cont_info["support_note"],
+                "fem_status": fem_info["fem_status"],
+                "fem_badge": fem_info["fem_badge"],
+                "fem_warning": fem_info["fem_warning"],
+                "needs_fem_warning": fem_info["needs_fem_warning"],
             }
         )
 
@@ -499,7 +643,6 @@ def apply_story_column_cad_commit(
                 }
             )
 
-    # Cột lưới trục bị xóa trên CAD (không có trong cad_columns) -> đánh dấu active=False
     for ax in list(cmap.keys()):
         if ax not in grid_seen and cad_columns:
             cmap[ax]["active"] = False
@@ -549,6 +692,7 @@ def build_confirmed_story_column_rows(
                 "Phương": f"{c['orientation_deg']}°",
                 "Đề xuất TCVN (mm)": f"{c['rec_b_mm']}×{c['rec_h_mm']}",
                 "Kích thước chốt (mm)": f"{c['b_mm']}×{c['h_mm']}",
+                "Mô hình nội lực FEM": c["fem_badge"],
                 "Đánh giá": status,
             }
         )

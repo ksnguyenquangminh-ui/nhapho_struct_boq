@@ -173,6 +173,18 @@ def build_default_column_layout(info: Any) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def _preserve_move_offsets(fresh: Dict[str, Dict[str, Any]], src_map: Any) -> None:
+    if not isinstance(src_map, dict):
+        return
+    for ax_k, frec in fresh.items():
+        orec = src_map.get(ax_k)
+        if isinstance(orec, dict):
+            if "move_dx_m" in orec:
+                frec["move_dx_m"] = round(float(orec.get("move_dx_m", 0.0) or 0.0), 4)
+            if "move_dy_m" in orec:
+                frec["move_dy_m"] = round(float(orec.get("move_dy_m", 0.0) or 0.0), 4)
+
+
 def sync_column_layout_with_grid(info: Any, mutate: bool = True) -> Dict[str, Dict[str, Any]]:
     """Đồng bộ bảng bố trí cột theo lưới trục hiện tại, giữ nguyên lựa chọn active/role của người dùng."""
     fresh = build_default_column_layout(info)
@@ -208,6 +220,7 @@ def sync_column_layout_with_grid(info: Any, mutate: bool = True) -> Dict[str, Di
                     if prev.get("custom_edges"):
                         rec["custom_edges"] = True
 
+    _preserve_move_offsets(fresh, old_map)
     if mutate:
         info.column_layout = fresh
     return fresh
@@ -264,6 +277,7 @@ def sync_story_column_layout(info: Any, story_index: int, mutate: bool = True) -
                 if prev.get("custom_edges"):
                     rec["custom_edges"] = True
 
+    _preserve_move_offsets(fresh, raw_map if (isinstance(raw_map, dict) and raw_map) else base_map)
     if mutate:
         container.column_layout = fresh
     return fresh
