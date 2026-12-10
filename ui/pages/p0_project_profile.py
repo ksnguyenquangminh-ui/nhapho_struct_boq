@@ -1,18 +1,20 @@
-"""Trang Hồ sơ Dự án Chung (nguồn dữ liệu gốc duy nhất) & Chọn 1 trong 2 nhánh làm việc."""
+"""Trang Hồ sơ Dự án Chung (nguồn dữ liệu gốc duy nhất) & Chọn phân hệ làm việc."""
 
 from __future__ import annotations
 
 import streamlit as st
 
 from core.project_profile import (
-    PROJECT_TYPE_OPTIONS,
     MEP_DOMAIN_INDUSTRIAL,
     MEP_DOMAIN_TOWNHOUSE,
     PROJECT_DOMAIN_INDUSTRIAL,
     PROJECT_DOMAIN_TOWNHOUSE,
+    PROJECT_TYPE_OPTIONS,
     WORKSPACE_BRANCH_MEP,
     WORKSPACE_BRANCH_STEEL,
     WORKSPACE_BRANCH_TOWNHOUSE,
+    calc_max_building_density_qcvn01,
+    calc_prelim_total_floor_area_m2,
     hydrate_shared_profile_from_legacy,
 )
 from models.project_model import (
@@ -21,9 +23,9 @@ from models.project_model import (
     classify_building_grade_tt34,
     resolve_effective_building_grade,
 )
+from ui.components.p0_quick_compare_panel import render_quick_btct_vs_steel_expander
 from ui.components.sidebar import STEPS, request_scroll_to_top
 from ui.ui_helpers import render_zone_header
-from ui.components.p0_quick_compare_panel import render_quick_btct_vs_steel_expander
 
 
 def _resize_stories_quick(info: ProjectInfo, target_n: int) -> None:
@@ -36,6 +38,30 @@ def _resize_stories_quick(info: ProjectInfo, target_n: int) -> None:
         info.ensure_story_layouts(force_reset=False)
 
 
+def _render_density_qcvn01_guide(land_area_m2: float, max_dens_pct: float) -> None:
+    """Hiển thị hướng dẫn tính Mật độ xây dựng thuần tối đa theo Bảng 2.8 — QCVN 01:2021/BXD."""
+    st.markdown(
+        f"""
+#### 📖 Hướng dẫn tính Mật độ xây dựng theo QCVN 01:2021/BXD (Bảng 2.8)
+
+**1. Công thức xác định Mật độ xây dựng thuần ($MĐXD$):**
+$$MĐXD\\,(\\%) = \\frac{{S_{{\\text{{chiếm đất của công trình}}}}}}{{S_{{\\text{{lô đất}}}}}} \\times 100\\%$$
+*(Không tính phần diện tích chiếm đất của tiểu cảnh, bể bơi ngoài trời, sân thể thao ngoài trời, bậc thềm không mái che).*
+
+**2. Mật độ xây dựng thuần tối đa đối với lô đất xây dựng nhà ở riêng lẻ (Bảng 2.8 — QCVN 01:2021/BXD):**
+
+| Diện tích lô đất ($m^2$) | $\\le 90$ | $100$ | $200$ | $300$ | $500$ | $\\ge 1.000$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Mật độ XD tối đa (%)** | **100%** | **90%** | **70%** | **60%** | **50%** | **40%** |
+
+- **Nội suy tuyến tính giữa hai mốc:** Với lô đất có diện tích nằm giữa hai giá trị bảng trên ($S_1 < S < S_2$):
+$$MĐXD_{{\\max}} = M_1 - \\frac{{S - S_1}}{{S_2 - S_1}} \\times (M_1 - M_2)$$
+- **Kết quả tra cứu cho lô đất hiện tại ({land_area_m2:,.2f} m²):** Mật độ xây dựng thuần tối đa cho phép là **`{max_dens_pct:.1f}%`** *(lưu ý kiểm tra thêm quy chế quản lý kiến trúc, chỉ giới xây dựng & khoảng lùi địa phương nếu có quy định chặt hơn)*.
+- **Tổng diện tích sàn sơ bộ tự tính:** $S_{{\\text{{sàn}}}} = S_{{\\text{{đất}}}} \\times MĐXD \\times (N_{{\\text{{tầng nổi}}}} + N_{{\\text{{tầng hầm}}}})$.
+"""
+    )
+
+
 def render() -> None:
     info: ProjectInfo = st.session_state.project_info
     ver: int = int(st.session_state.get("project_version", 0))
@@ -43,20 +69,21 @@ def render() -> None:
 
     st.title("🏠 Hồ sơ Dự án Chung")
     st.caption(
-        "Nhập thông tin hành chính, các bên tham gia và quy mô sơ bộ **1 lần duy nhất** tại đây. "
-        "Cả hai nhánh **Thiết kế Nhà Phố** và **Thiết kế Nhà Thép** phía sau đều tự động dùng chung nguồn dữ liệu này."
+        "Nhập thông tin hành chính, các bên tham gia và quy mô khu đất **1 lần duy nhất** tại đây. "
+        "Cả hai phân hệ **Thiết kế Nhà Phố** và **Thiết kế Nhà Công Nghiệp** phía sau đều tự động dùng chung nguồn dữ liệu này."
     )
 
     # ==========================================================================
-    # KHU VỰC 1: THÔNG TIN HÀNH CHÍNH & CÁC BÊN THAM GIA
+    # KHU VỰC 1: HỒ SƠ DỰ ÁN (GỘP THÔNG TIN HÀNH CHÍNH + QUY MÔ KHU ĐẤT & SÀN)
     # ==========================================================================
     render_zone_header(
-        "1. Thông tin Hành chính & Các bên tham gia (Nguồn dữ liệu gốc duy nhất)",
-        "input",
-        "Tự động điền đồng bộ vào khung tên bản vẽ AutoCAD (.dxf), thuyết minh tính toán Word (.docx), báo cáo PDF và bảng khối lượng BOQ/BBS Excel.",
+        "1. Hồ sơ dự án",
+        "mixed",
+        "Nguồn dữ liệu gốc duy nhất cho khung tên bản vẽ AutoCAD (.dxf), thuyết minh Word (.docx), báo cáo PDF, BOQ/BBS và quy mô sàn sơ bộ.",
     )
 
     with st.container(border=True):
+        # --- Phần A: Thông tin hành chính & Các bên tham gia ---
         r1c1, r1c2, r1c3 = st.columns([1.5, 1.0, 1.0], gap="medium")
         with r1c1:
             info.project_name = st.text_input(
@@ -142,30 +169,81 @@ def render() -> None:
                 help="Tên đơn vị hoặc kỹ sư Tư vấn giám sát (để trống nếu Chủ đầu tư tự giám sát).",
             )
 
-        gpxd_col, _ = st.columns([1.5, 2.0])
-        with gpxd_col:
-            info.permit_number = st.text_input(
-                "Số Giấy phép xây dựng (GPXD — tùy chọn)",
-                value=str(getattr(info, "permit_number", "") or ""),
-                placeholder="VD: 123/GPXD-UBND",
-                key=f"home_proj_permit_{ver}",
-                help="Số GPXD làm căn cứ định vị tim trục và nghiệm thu hoàn thành công trình (NĐ 06/2021).",
+        st.divider()
+
+        # --- Phần B: Quy mô khu đất, Mật độ xây dựng & Tổng diện tích sàn sơ bộ tự tính ---
+        default_land = round(float(info.grid.total_width_m) * float(info.grid.total_length_m), 2)
+        cur_land = float(getattr(info, "land_area_m2", 0.0) or 0.0)
+        if cur_land <= 0.0:
+            cur_land = default_land if default_land > 0.0 else 75.0
+            info.land_area_m2 = cur_land
+
+        dens_rev_key = f"home_dens_rev_{ver}"
+        dens_rev = int(st.session_state.get(dens_rev_key, 0))
+        cur_dens = float(getattr(info, "building_density_pct", 0.0) or 0.0)
+        if cur_dens <= 0.0:
+            cur_dens = calc_max_building_density_qcvn01(cur_land)
+            info.building_density_pct = cur_dens
+
+        cur_n_stories = max(1, min(7, len(info.stories) or 4))
+
+        q1, q2, q3, q4 = st.columns([1.05, 1.0, 1.15, 1.1], gap="medium")
+        with q1:
+            info.land_area_m2 = float(
+                st.number_input(
+                    "Diện tích khu đất (m²)",
+                    min_value=15.0,
+                    max_value=50000.0,
+                    value=round(cur_land, 2),
+                    step=5.0,
+                    format="%.2f",
+                    key=f"home_land_area_{ver}",
+                    help="Tổng diện tích lô đất xây dựng (m²) theo sổ đỏ / hiện trạng để tra mật độ xây dựng QCVN 01:2021/BXD và tính diện tích sàn sơ bộ.",
+                )
+            )
+            max_dens_qcvn = calc_max_building_density_qcvn01(info.land_area_m2)
+
+        with q2:
+            info.building_density_pct = float(
+                st.number_input(
+                    "Mật độ xây dựng (%)",
+                    min_value=10.0,
+                    max_value=100.0,
+                    value=round(min(100.0, max(10.0, cur_dens)), 1),
+                    step=1.0,
+                    format="%.1f",
+                    key=f"home_building_density_{ver}_{dens_rev}",
+                    help=f"Tỷ lệ diện tích chiếm đất công trình / diện tích lô đất (%). Theo Bảng 2.8 QCVN 01:2021/BXD, lô đất {info.land_area_m2:,.2f} m² có mật độ tối đa {max_dens_qcvn:.1f}%.",
+                )
             )
 
-    # ==========================================================================
-    # KHU VỰC 2: QUY MÔ SƠ BỘ & THÔNG SỐ NỀN CHUNG
-    # ==========================================================================
-    render_zone_header(
-        "2. Quy mô sơ bộ & Thông số kết cấu nền",
-        "mixed",
-        "Định hình nhanh số tầng, diện tích sàn, cấp công trình (TT 34/2026), loại móng & vật liệu dùng chung cho cả hai nhánh.",
-    )
+        with q3:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            _pop_fn = getattr(st, "popover", None)
+            if _pop_fn is not None:
+                with _pop_fn("📖 Hướng dẫn MĐXD (QCVN 01)", width="stretch"):
+                    _render_density_qcvn01_guide(info.land_area_m2, max_dens_qcvn)
+                    if st.button(
+                        f"⚡ Áp mật độ tối đa QCVN ({max_dens_qcvn:.1f}%)",
+                        key=f"btn_apply_qcvn_dens_{ver}",
+                        width="stretch",
+                        help="Tự động điền đúng mức mật độ xây dựng thuần tối đa theo Bảng 2.8 QCVN 01:2021/BXD cho diện tích khu đất hiện tại.",
+                    ):
+                        info.building_density_pct = float(max_dens_qcvn)
+                        st.session_state[dens_rev_key] = dens_rev + 1
+                        st.rerun()
+            else:
+                if st.button(
+                    f"⚡ Áp MĐXD QCVN ({max_dens_qcvn:.1f}%)",
+                    key=f"btn_apply_qcvn_dens_{ver}",
+                    width="stretch",
+                    help="Áp dụng mức mật độ xây dựng thuần tối đa theo Bảng 2.8 QCVN 01:2021/BXD.",
+                ):
+                    info.building_density_pct = float(max_dens_qcvn)
+                    st.session_state[dens_rev_key] = dens_rev + 1
+                    st.rerun()
 
-    with st.container(border=True):
-        auto_grade, _, _ = classify_building_grade_tt34(info)
-        cur_n_stories = max(1, min(7, len(info.stories) or 4))
-        s1, s2, s3, s4 = st.columns(4, gap="medium")
-        with s1:
+        with q4:
             new_n = int(
                 st.number_input(
                     "Số tầng nổi (1–7)",
@@ -181,23 +259,48 @@ def render() -> None:
                 _resize_stories_quick(info, new_n)
                 st.rerun()
 
-        with s2:
-            cur_area_val = float(getattr(info, "prelim_area_m2", 0.0) or 0.0)
-            if cur_area_val <= 0.0:
-                cur_area_val = float(info.total_floor_area_m2 or 250.0)
-            info.prelim_area_m2 = float(
-                st.number_input(
-                    "Tổng diện tích sàn sơ bộ (m²)",
-                    min_value=20.0,
-                    max_value=5000.0,
-                    value=round(cur_area_val, 1),
-                    step=10.0,
-                    key=f"home_prelim_area_{ver}",
-                    help="Diện tích sàn xây dựng sơ bộ của công trình (ở nhánh Thiết kế Nhà Phố, hệ thống tự tính chính xác theo lưới trục Bước 1).",
-                )
+        s1, s2, s3, s4 = st.columns([1.05, 1.0, 1.15, 1.1], gap="medium")
+        with s3:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            info.basement.enabled = st.checkbox(
+                "Có Tầng hầm / Bán hầm",
+                value=bool(getattr(info.basement, "enabled", False)),
+                key=f"home_has_basement_{ver}",
+                help="Bật nếu công trình có tầng hầm hoặc bán hầm (tự cộng thêm 1 sàn hầm vào tổng diện tích sàn sơ bộ và mở cấu hình vách hầm, ram dốc ở Bước 1).",
+            )
+        with s4:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            info.elevator.enabled = st.checkbox(
+                "Có Thang máy",
+                value=bool(getattr(info.elevator, "enabled", False)),
+                key=f"home_has_elevator_{ver}",
+                help="Bật nếu công trình có hố thang máy gia đình để mở cấu hình giếng thang và dầm treo phòng máy ở Bước 1.",
             )
 
-        with s3:
+        area_calc = calc_prelim_total_floor_area_m2(
+            land_area_m2=info.land_area_m2,
+            building_density_pct=info.building_density_pct,
+            num_stories=cur_n_stories,
+            has_basement=bool(info.basement.enabled),
+        )
+        info.prelim_area_m2 = float(area_calc["total_floor_area_m2"])
+        auto_grade, _, _ = classify_building_grade_tt34(info)
+
+        with s1:
+            st.text_input(
+                "🤖 Tổng diện tích sàn sơ bộ (m²)",
+                value=f"{area_calc['total_floor_area_m2']:,.2f}",
+                disabled=True,
+                key=f"home_prelim_area_auto_{ver}_{area_calc['total_floor_area_m2']:.2f}",
+                help=(
+                    f"Tự động tính: Diện tích XD trệt {area_calc['footprint_area_m2']:,.2f} m² "
+                    f"({info.land_area_m2:,.2f} × {info.building_density_pct:.1f}%) × "
+                    f"{cur_n_stories} tầng nổi"
+                    + (f" + {area_calc['basement_area_m2']:,.2f} m² hầm" if info.basement.enabled else "")
+                    + "."
+                ),
+            )
+        with s2:
             cur_grade = str(getattr(info, "building_grade", "Tự động theo quy mô") or "Tự động theo quy mô")
             if cur_grade not in BUILDING_GRADE_OPTIONS:
                 cur_grade = "Tự động theo quy mô"
@@ -210,60 +313,34 @@ def render() -> None:
                 help="Phân cấp công trình theo TT 34/2026/TT-BXD (tự xác định hệ số γn và thời hạn bảo hành tối thiểu 12/24 tháng).",
             )
 
-        with s4:
-            fnd_opts = ["Móng đơn", "Móng băng", "Móng cọc ép"]
-            cur_fnd = str(getattr(info.soil, "foundation_type", "Móng cọc ép") or "Móng cọc ép")
-            info.soil.foundation_type = st.selectbox(
-                "Loại móng dự kiến",
-                fnd_opts,
-                index=fnd_opts.index(cur_fnd) if cur_fnd in fnd_opts else 2,
-                key=f"home_fnd_type_{ver}",
-                help="Loại móng chính của công trình (có thể điều chỉnh chi tiết thêm ở Bước 1 Phần ngầm).",
+        gpxd_col, dens_note_col = st.columns([1.2, 2.2], gap="medium")
+        with gpxd_col:
+            info.permit_number = st.text_input(
+                "Số Giấy phép xây dựng (GPXD — tùy chọn)",
+                value=str(getattr(info, "permit_number", "") or ""),
+                placeholder="VD: 123/GPXD-UBND",
+                key=f"home_proj_permit_{ver}",
+                help="Số GPXD làm căn cứ định vị tim trục và nghiệm thu hoàn thành công trình (NĐ 06/2021).",
             )
-
-        m1, m2, m3, m4 = st.columns(4, gap="medium")
-        conc_opts = ["B20", "B22.5", "B25", "B30", "B35"]
-        reb_opts = ["CB300-V", "CB400-V", "CB500-V"]
-        with m1:
-            cur_conc = str(getattr(info.materials, "concrete_grade", "B25") or "B25")
-            info.materials.concrete_grade = st.selectbox(
-                "Cấp bê tông thiết kế",
-                conc_opts,
-                index=conc_opts.index(cur_conc) if cur_conc in conc_opts else 2,
-                key=f"home_conc_grade_{ver}",
-                help="Cấp độ bền chịu nén của bê tông kết cấu theo TCVN 5574:2018 (nhà phố thường dùng B20–B25).",
-            )
-        with m2:
-            cur_reb = str(getattr(info.materials, "main_rebar_grade", "CB400-V") or "CB400-V")
-            info.materials.main_rebar_grade = st.selectbox(
-                "Mác thép chủ",
-                reb_opts,
-                index=reb_opts.index(cur_reb) if cur_reb in reb_opts else 1,
-                key=f"home_reb_grade_{ver}",
-                help="Nhóm thép cốt chịu lực chính theo TCVN 1651-2:2018 (phổ biến CB400-V).",
-            )
-        with m3:
+        with dens_note_col:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            info.basement.enabled = st.checkbox(
-                "Có Tầng hầm / Bán hầm",
-                value=bool(getattr(info.basement, "enabled", False)),
-                key=f"home_has_basement_{ver}",
-                help="Bật nếu công trình có tầng hầm hoặc bán hầm để mở cấu hình vách hầm, ram dốc và áp lực đất – nước.",
-            )
-        with m4:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            info.elevator.enabled = st.checkbox(
-                "Có Thang máy",
-                value=bool(getattr(info.elevator, "enabled", False)),
-                key=f"home_has_elevator_{ver}",
-                help="Bật nếu công trình có hố thang máy gia đình để mở cấu hình giếng thang và dầm treo phòng máy.",
-            )
+            if info.building_density_pct > max_dens_qcvn + 0.05:
+                st.warning(
+                    f"⚠️ Mật độ xây dựng đang nhập (**{info.building_density_pct:.1f}%**) vượt trần tối đa Bảng 2.8 QCVN 01:2021/BXD "
+                    f"cho lô đất {info.land_area_m2:,.2f} m² (**{max_dens_qcvn:.1f}%**)."
+                )
+            else:
+                st.caption(
+                    f"✅ Diện tích xây dựng trệt: **{area_calc['footprint_area_m2']:,.2f} m²** "
+                    f"(MĐXD **{info.building_density_pct:.1f}%** ≤ trần QCVN 01:2021/BXD **{max_dens_qcvn:.1f}%**) • "
+                    f"Tổng sàn sơ bộ: **{area_calc['total_floor_area_m2']:,.2f} m²**."
+                )
 
     # ==========================================================================
-    # KHU VỰC 3: CHỌN 1 TRONG 2 PHÂN HỆ CÔNG TRÌNH (MỖI PHÂN HỆ ĐỦ KẾT CẤU + MEP)
+    # KHU VỰC 2: CHỌN 1 TRONG 2 PHÂN HỆ CÔNG TRÌNH (MỖI PHÂN HỆ ĐỦ KẾT CẤU + MEP)
     # ==========================================================================
     render_zone_header(
-        "3. Chọn Phân hệ Công trình (Mỗi phân hệ tích hợp trọn gói Kết cấu + MEP đồng bộ)",
+        "2. Chọn Phân hệ Công trình (Mỗi phân hệ tích hợp trọn gói Kết cấu + MEP đồng bộ)",
         "auto",
         "Tách biệt rõ Nhà Phố và Nhà Công Nghiệp; chuyển qua lại giữa Kết cấu và MEP trên cùng 1 nguồn dữ liệu mô hình (SSOT).",
     )
@@ -275,10 +352,10 @@ def render() -> None:
         with st.container(border=True):
             st.subheader("🏠 Phân hệ 1 — Thiết kế Nhà Phố (Kết cấu + MEP)")
             st.caption(
-                f"Dự án: **{info.project_name}** • {info.num_stories} tầng ({eff_grade}) • {info.project_type}"
+                f"Dự án: **{info.project_name}** • {info.num_stories} tầng ({eff_grade}) • ~{info.prelim_area_m2:,.1f} m² • {info.project_type}"
             )
             st.markdown(
-                "- **Kết cấu Nhà Phố BTCT (TCVN 5574:2018 & 2737:2023):** Mô hình Lưới trục → Cột → Dầm → Sàn & Công năng phòng → Tường → Cầu thang → Phần ngầm → Sơ bộ toàn nhà, giải FEM 2D/3D, thiết kế thép, BOQ & AutoCAD `.dxf`.\n"
+                "- **Kết cấu Nhà Phố BTCT (TCVN 5574:2018 & 2737:2023):** Mô hình Lưới trục → Cột → Dầm & Đà kiềng → Sàn & Công năng phòng → Tường → Cầu thang → Phần ngầm → Sơ bộ toàn nhà, giải FEM 2D/3D, thiết kế thép, BOQ & AutoCAD `.dxf`.\n"
                 "- **Kết cấu Nhà Phố Khung thép + Sàn Deck (TCVN 5575:2024):** Khung thép nhiều tầng, sàn Deck liên hợp, nút khung & dự toán.\n"
                 "- **MEP Nhà Phố đồng bộ (QCVN 12 / TCVN 9206 / 4513 / 4474):** Nạp trực tiếp mô hình tầng, công năng phòng & tường từ Sơ bộ toàn nhà để thiết kế Điện – Cấp thoát nước, đấu nối tủ điện, 2D/3D & DXF."
             )

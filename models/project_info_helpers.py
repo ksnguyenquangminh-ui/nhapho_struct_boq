@@ -731,6 +731,8 @@ def _pi_from_dict(cls, data: Dict[str, Any]) -> "ProjectInfo":
         supervisor_name=str(data.get("supervisor_name", "") or ""),
         permit_number=str(data.get("permit_number", "") or ""),
         prelim_area_m2=max(0.0, float(data.get("prelim_area_m2", 0.0) or 0.0)),
+        land_area_m2=round(float(data.get("land_area_m2", 0.0) or 0.0), 2),
+        building_density_pct=round(float(data.get("building_density_pct", 100.0) or 100.0), 1),
         wind_zone=data.get("wind_zone", "II"),
         terrain_category=data.get("terrain_category", "C"),
         importance_class=data.get("importance_class", "C2 (Nhà ở dân dụng tiêu chuẩn < 7 tầng)"),

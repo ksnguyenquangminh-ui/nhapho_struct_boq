@@ -86,3 +86,54 @@ def get_effective_display_area_m2(info: ProjectInfo, branch: str = WORKSPACE_BRA
     if branch == WORKSPACE_BRANCH_STEEL and prelim > 0.0:
         return round(prelim, 1)
     return round(model_area if model_area > 0.0 else prelim, 1)
+
+
+# Bảng 2.8 — QCVN 01:2021/BXD: Mật độ xây dựng thuần tối đa của lô đất xây dựng nhà ở riêng lẻ
+QCVN01_DENSITY_TABLE = (
+    (90.0, 100.0),
+    (100.0, 90.0),
+    (200.0, 70.0),
+    (300.0, 60.0),
+    (500.0, 50.0),
+    (1000.0, 40.0),
+)
+
+
+def calc_max_building_density_qcvn01(land_area_m2: float) -> float:
+    """Tính mật độ xây dựng thuần tối đa (%) cho nhà ở riêng lẻ theo Bảng 2.8 — QCVN 01:2021/BXD (có nội suy tuyến tính)."""
+    area = max(0.0, float(land_area_m2 or 0.0))
+    if area <= 90.0:
+        return 100.0
+    if area >= 1000.0:
+        return 40.0
+    for idx in range(len(QCVN01_DENSITY_TABLE) - 1):
+        a0, d0 = QCVN01_DENSITY_TABLE[idx]
+        a1, d1 = QCVN01_DENSITY_TABLE[idx + 1]
+        if a0 <= area <= a1:
+            val = d0 + (area - a0) * (d1 - d0) / (a1 - a0)
+            return round(val, 1)
+    return 40.0
+
+
+def calc_prelim_total_floor_area_m2(
+    land_area_m2: float,
+    building_density_pct: float,
+    num_stories: int,
+    has_basement: bool = False,
+) -> Dict[str, float]:
+    """Tự động tính diện tích xây dựng tầng trệt & tổng diện tích sàn sơ bộ từ Diện tích khu đất, Mật độ xây dựng và Số tầng."""
+    land = max(0.0, float(land_area_m2 or 0.0))
+    dens = max(10.0, min(100.0, float(building_density_pct or 100.0)))
+    n_st = max(1, int(num_stories or 1))
+    footprint = round(land * (dens / 100.0), 2)
+    above = round(footprint * n_st, 2)
+    bm_area = footprint if bool(has_basement) else 0.0
+    total = round(above + bm_area, 2)
+    return {
+        "land_area_m2": round(land, 2),
+        "building_density_pct": round(dens, 1),
+        "footprint_area_m2": footprint,
+        "above_ground_area_m2": above,
+        "basement_area_m2": bm_area,
+        "total_floor_area_m2": total,
+    }

@@ -88,6 +88,8 @@ class ProjectInfo:
     permit_number: str = ""
 
     prelim_area_m2: float = 0.0
+    land_area_m2: float = 0.0                                          # Diện tích khu đất (m²)
+    building_density_pct: float = 100.0                                # Mật độ xây dựng thuần (%)
 
     wind_zone: str = "II"
 
