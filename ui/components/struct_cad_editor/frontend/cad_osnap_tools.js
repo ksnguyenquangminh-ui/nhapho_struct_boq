@@ -10,13 +10,431 @@
     grid: { color: "#94a3b8", label: "Lưới (GRID)" }
   };
 
+  function dedupCoords(arr, tol) {
+    const t = tol || 0.03;
+    const sorted = (arr || [])
+      .map(v => Number(v))
+      .filter(v => Number.isFinite(v))
+      .sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i < sorted.length; i++) {
+      if (out.length === 0 || Math.abs(sorted[i] - out[out.length - 1]) >= t) {
+        out.push(Number(sorted[i].toFixed(3)));
+      }
+    }
+    return out;
+  }
+
+  function computePlanExtents(state) {
+    let minX = 0, maxX = Number(state.widthM || 4.5);
+    let minY = 0, maxY = Number(state.lengthM || 16.5);
+    const gx = state.gridX || [0, maxX];
+    const gy = state.gridY || [0, maxY];
+    gx.forEach(v => { minX = Math.min(minX, Number(v)); maxX = Math.max(maxX, Number(v)); });
+    gy.forEach(v => { minY = Math.min(minY, Number(v)); maxY = Math.max(maxY, Number(v)); });
+
+    if (state.mode === "slabs") {
+      (state.panels || []).forEach(p => {
+        if (!p.active) return;
+        if (p.kind === "balcony" && window.StructSlabLayer) window.StructSlabLayer.recomputeBalconyGeom(p, state);
+        if (p.kind === "custom_slab" && Array.isArray(p.points) && p.points.length >= 3) {
+          p.points.forEach(pt => {
+            minX = Math.min(minX, Number(pt[0])); maxX = Math.max(maxX, Number(pt[0]));
+            minY = Math.min(minY, Number(pt[1])); maxY = Math.max(maxY, Number(pt[1]));
+          });
+        } else {
+          minX = Math.min(minX, Number(p.x0_m || 0)); maxX = Math.max(maxX, Number(p.x1_m || 0));
+          minY = Math.min(minY, Number(p.y0_m || 0)); maxY = Math.max(maxY, Number(p.y1_m || 0));
+        }
+      });
+    } else if (state.mode === "beams") {
+      (state.beams || []).forEach(bm => {
+        if (!bm.active) return;
+        const g = window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(bm, state) : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, halfB: 0.1 };
+        const hb = Number(g.halfB || 0.1);
+        minX = Math.min(minX, g.x1 - hb, g.x2 - hb);
+        maxX = Math.max(maxX, g.x1 + hb, g.x2 + hb);
+        minY = Math.min(minY, g.y1 - hb, g.y2 - hb);
+        maxY = Math.max(maxY, g.y1 + hb, g.y2 + hb);
+      });
+    } else if (state.mode === "columns") {
+      (state.columns || []).forEach(c => {
+        if (!c.active) return;
+        if (window.StructColLayer) {
+          const g = window.StructColLayer.computeColGeom(c, state);
+          minX = Math.min(minX, g.x0); maxX = Math.max(maxX, g.x1);
+          minY = Math.min(minY, g.y0); maxY = Math.max(maxY, g.y1);
+        }
+      });
+    }
+
+    (state.userDims || []).forEach(d => {
+      [d.p1, d.p2, d.p3].forEach(pt => {
+        if (!pt) return;
+        minX = Math.min(minX, Number(pt.xM)); maxX = Math.max(maxX, Number(pt.xM));
+        minY = Math.min(minY, Number(pt.yM)); maxY = Math.max(maxY, Number(pt.yM));
+      });
+    });
+
+    return {
+      minX: Number(minX.toFixed(3)),
+      maxX: Number(maxX.toFixed(3)),
+      minY: Number(minY.toFixed(3)),
+      maxY: Number(maxY.toFixed(3))
+    };
+  }
+
+  function collectDetailStations(state, ext) {
+    const gx = (state.gridX || [0, state.widthM]).map(Number);
+    const gy = (state.gridY || [0, state.lengthM]).map(Number);
+    const detX = gx.slice();
+    const detY = gy.slice();
+
+    if (ext.minX < gx[0] - 0.04) detX.push(ext.minX);
+    if (ext.maxX > gx[gx.length - 1] + 0.04) detX.push(ext.maxX);
+    if (ext.minY < gy[0] - 0.04) detY.push(ext.minY);
+    if (ext.maxY > gy[gy.length - 1] + 0.04) detY.push(ext.maxY);
+
+    if (state.mode === "columns") {
+      (state.columns || []).forEach(c => {
+        if (!c.active || !window.StructColLayer) return;
+        const g = window.StructColLayer.computeColGeom(c, state);
+        if (c.kind === "custom" || Math.abs(c.move_dx_m || 0) > 0.03 || Math.abs(c.move_dy_m || 0) > 0.03) {
+          detX.push(g.xc);
+          detY.push(g.yc);
+        } else {
+          // Mặt cột biên & thông thủy giữa các cột chính
+          detX.push(g.x0, g.x1);
+          detY.push(g.y0, g.y1);
+        }
+      });
+    } else if (state.mode === "beams") {
+      let hasInternalSecX = false, hasInternalSecY = false;
+      (state.beams || []).forEach(bm => {
+        if (!bm.active) return;
+        const g = window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(bm, state) : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, isHoriz: true };
+        if (bm.is_secondary) {
+          if (g.isHoriz) {
+            detY.push(0.5 * (g.y1 + g.y2));
+            detX.push(g.x1, g.x2);
+            hasInternalSecY = true;
+          } else {
+            detX.push(0.5 * (g.x1 + g.x2));
+            detY.push(g.y1, g.y2);
+            hasInternalSecX = true;
+          }
+        }
+      });
+      if (!hasInternalSecX || !hasInternalSecY) {
+        (state.supportColumns || []).forEach(c => {
+          if (!hasInternalSecX) detX.push(c.x0_m, c.x1_m);
+          if (!hasInternalSecY) detY.push(c.y0_m, c.y1_m);
+        });
+      }
+    } else if (state.mode === "slabs") {
+      let hasExtraX = false, hasExtraY = false;
+      (state.panels || []).forEach(p => {
+        if (!p.active) return;
+        if (p.kind === "balcony") {
+          detX.push(p.x0_m, p.x1_m);
+          detY.push(p.y0_m, p.y1_m);
+          hasExtraX = true; hasExtraY = true;
+        } else if (p.is_subpanel || p.kind === "custom_slab") {
+          detX.push(p.x0_m, p.x1_m);
+          detY.push(p.y0_m, p.y1_m);
+          hasExtraX = true; hasExtraY = true;
+        }
+      });
+      (state.openings || []).forEach(op => {
+        detX.push(op.x0_m, op.x1_m);
+        detY.push(op.y0_m, op.y1_m);
+        hasExtraX = true; hasExtraY = true;
+      });
+      if (!hasExtraX || !hasExtraY) {
+        (state.supportColumns || []).forEach(c => {
+          if (!hasExtraX) detX.push(c.x0_m, c.x1_m);
+          if (!hasExtraY) detY.push(c.y0_m, c.y1_m);
+        });
+      }
+    }
+
+    return {
+      detX: dedupCoords(detX, 0.06),
+      detY: dedupCoords(detY, 0.06)
+    };
+  }
+
+  function renderDimChainSVG(stations, axisCoordFn, linePosSvg, isHorizontalChain, col, fontSize, tickLen, pillBg, extStartSvg, extSign) {
+    if (!stations || stations.length < 2) return "";
+    let out = [];
+    const pts = stations.map(v => axisCoordFn(v));
+    const first = pts[0], last = pts[pts.length - 1];
+
+    if (isHorizontalChain) {
+      out.push(`<line x1="${first.x}" y1="${linePosSvg}" x2="${last.x}" y2="${linePosSvg}" stroke="${col}" stroke-width="1.0"/>`);
+      pts.forEach(p => {
+        out.push(`<line x1="${p.x}" y1="${extStartSvg}" x2="${p.x}" y2="${linePosSvg + extSign * 4}" stroke="${col}" stroke-opacity="0.32" stroke-width="0.75"/>`);
+        out.push(`<line x1="${p.x - tickLen}" y1="${linePosSvg + tickLen}" x2="${p.x + tickLen}" y2="${linePosSvg - tickLen}" stroke="${col}" stroke-width="1.35"/>`);
+      });
+      for (let i = 0; i < stations.length - 1; i++) {
+        const dMm = Math.round(Math.abs(stations[i + 1] - stations[i]) * 1000);
+        if (dMm < 50) continue;
+        const segPx = Math.abs(pts[i + 1].x - pts[i].x);
+        const mx = 0.5 * (pts[i].x + pts[i + 1].x);
+        const txt = String(dMm);
+        const ty = linePosSvg - 3.5;
+        if (segPx < 20) {
+          out.push(`<text x="${mx}" y="${ty - (i % 2 === 0 ? 0 : 8)}" text-anchor="middle" fill="${col}" font-size="${Math.max(7.2, fontSize - 1.2)}" font-weight="700">${txt}</text>`);
+        } else {
+          out.push(`<text x="${mx}" y="${ty}" text-anchor="middle" fill="${col}" font-size="${fontSize}" font-weight="700">${txt}</text>`);
+        }
+      }
+    } else {
+      out.push(`<line x1="${linePosSvg}" y1="${first.y}" x2="${linePosSvg}" y2="${last.y}" stroke="${col}" stroke-width="1.0"/>`);
+      pts.forEach(p => {
+        out.push(`<line x1="${extStartSvg}" y1="${p.y}" x2="${linePosSvg + extSign * 4}" y2="${p.y}" stroke="${col}" stroke-opacity="0.32" stroke-width="0.75"/>`);
+        out.push(`<line x1="${linePosSvg - tickLen}" y1="${p.y + tickLen}" x2="${linePosSvg + tickLen}" y2="${p.y - tickLen}" stroke="${col}" stroke-width="1.35"/>`);
+      });
+      for (let i = 0; i < stations.length - 1; i++) {
+        const dMm = Math.round(Math.abs(stations[i + 1] - stations[i]) * 1000);
+        if (dMm < 50) continue;
+        const segPx = Math.abs(pts[i + 1].y - pts[i].y);
+        const my = 0.5 * (pts[i].y + pts[i + 1].y);
+        const txt = String(dMm);
+        const tx = linePosSvg - 4.2;
+        if (segPx < 20) {
+          out.push(`<text x="${tx - (i % 2 === 0 ? 0 : 8)}" y="${my}" text-anchor="middle" fill="${col}" font-size="${Math.max(7.2, fontSize - 1.2)}" font-weight="700" transform="rotate(-90 ${tx - (i % 2 === 0 ? 0 : 8)} ${my})">${txt}</text>`);
+        } else {
+          out.push(`<text x="${tx}" y="${my}" text-anchor="middle" fill="${col}" font-size="${fontSize}" font-weight="700" transform="rotate(-90 ${tx} ${my})">${txt}</text>`);
+        }
+      }
+    }
+    return out.join("");
+  }
+
+  function renderGridAnd3LayerDimsSVG(state, worldToSvg) {
+    const dark = state.dark;
+    const gridCol = dark ? "rgba(148,163,184,0.32)" : "rgba(71,85,105,0.36)";
+    const detCol = dark ? "#38bdf8" : "#0284c7";
+    const axisCol = dark ? "#cbd5e1" : "#334155";
+    const totCol = dark ? "#fbbf24" : "#b45309";
+    const txtCol = dark ? "#f1f5f9" : "#0f172a";
+    const pillBg = dark ? "rgba(8,15,28,0.88)" : "rgba(255,255,255,0.92)";
+
+    const gx = state.gridX || [0, state.widthM];
+    const gy = state.gridY || [0, state.lengthM];
+    const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
+    const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
+
+    const ext = computePlanExtents(state);
+    const pMin = worldToSvg(ext.minX, ext.minY);
+    const pMax = worldToSvg(ext.maxX, ext.maxY);
+    const svgMinX = Math.min(pMin.x, pMax.x);
+    const svgMaxX = Math.max(pMin.x, pMax.x);
+    const svgMinY = Math.min(pMin.y, pMax.y);
+    const svgMaxY = Math.max(pMin.y, pMax.y);
+
+    const hasDims = Boolean(state.showDims);
+    const padL1 = 24, padL2 = 46, padL3 = 68;
+    const bubbleOff = hasDims ? 100 : 38;
+    const lineEndOff = bubbleOff - 14;
+    const farOff = 24;
+
+    let parts = [];
+
+    // 1. Lưới trục & bong bóng trục TCVN (tự né ban công & nằm ngoài 3 lớp Dim)
+    gx.forEach((xM, i) => {
+      const p0 = worldToSvg(xM, 0);
+      if (!state.landscape) {
+        parts.push(`<line x1="${p0.x}" y1="${svgMinY - farOff}" x2="${p0.x}" y2="${svgMaxY + lineEndOff}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+        parts.push(`<circle cx="${p0.x}" cy="${svgMaxY + bubbleOff}" r="13.5" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+        parts.push(`<text x="${p0.x}" y="${svgMaxY + bubbleOff + 4}" text-anchor="middle" fill="${txtCol}" font-size="10.8" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+      } else {
+        parts.push(`<line x1="${svgMinX - lineEndOff}" y1="${p0.y}" x2="${svgMaxX + farOff}" y2="${p0.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+        parts.push(`<circle cx="${svgMinX - bubbleOff}" cy="${p0.y}" r="13.5" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+        parts.push(`<text x="${svgMinX - bubbleOff}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="10.8" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+      }
+    });
+
+    gy.forEach((yM, i) => {
+      const p0 = worldToSvg(0, yM);
+      if (!state.landscape) {
+        parts.push(`<line x1="${svgMinX - lineEndOff}" y1="${p0.y}" x2="${svgMaxX + farOff}" y2="${p0.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+        parts.push(`<circle cx="${svgMinX - bubbleOff}" cy="${p0.y}" r="13.5" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+        parts.push(`<text x="${svgMinX - bubbleOff}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="10.8" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+      } else {
+        parts.push(`<line x1="${p0.x}" y1="${svgMinY - farOff}" x2="${p0.x}" y2="${svgMaxY + lineEndOff}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+        parts.push(`<circle cx="${p0.x}" cy="${svgMaxY + bubbleOff}" r="13.5" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+        parts.push(`<text x="${p0.x}" y="${svgMaxY + bubbleOff + 4}" text-anchor="middle" fill="${txtCol}" font-size="10.8" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+      }
+    });
+
+    // 2. 3 lớp Dim chuẩn TCVN (Lớp 1: Chi tiết -> Lớp 2: Dim trục -> Lớp 3: Dim tổng phủ bì)
+    if (hasDims) {
+      const det = collectDetailStations(state, ext);
+      const totX = dedupCoords([ext.minX, ext.maxX], 0.05);
+      const totY = dedupCoords([ext.minY, ext.maxY], 0.05);
+      const axX = dedupCoords(gx, 0.05);
+      const axY = dedupCoords(gy, 0.05);
+
+      const xFn = v => worldToSvg(v, 0);
+      const yFn = v => worldToSvg(0, v);
+
+      if (!state.landscape) {
+        // Phương X nằm phía DƯỚI (ngang)
+        parts.push(`<g class="cad-dim-3layer" pointer-events="none">`);
+        parts.push(renderDimChainSVG(det.detX, xFn, svgMaxY + padL1, true, detCol, 8.4, 3.0, pillBg, svgMaxY + 4, 1));
+        parts.push(renderDimChainSVG(axX, xFn, svgMaxY + padL2, true, axisCol, 9.2, 3.6, pillBg, svgMaxY + 4, 1));
+        parts.push(renderDimChainSVG(totX, xFn, svgMaxY + padL3, true, totCol, 9.8, 4.0, pillBg, svgMaxY + 4, 1));
+        // Phương Y nằm phía TRÁI (đứng)
+        parts.push(renderDimChainSVG(det.detY, yFn, svgMinX - padL1, false, detCol, 8.4, 3.0, pillBg, svgMinX - 4, -1));
+        parts.push(renderDimChainSVG(axY, yFn, svgMinX - padL2, false, axisCol, 9.2, 3.6, pillBg, svgMinX - 4, -1));
+        parts.push(renderDimChainSVG(totY, yFn, svgMinX - padL3, false, totCol, 9.8, 4.0, pillBg, svgMinX - 4, -1));
+        parts.push(`</g>`);
+      } else {
+        // Phương Y nằm phía DƯỚI (ngang)
+        parts.push(`<g class="cad-dim-3layer" pointer-events="none">`);
+        parts.push(renderDimChainSVG(det.detY, yFn, svgMaxY + padL1, true, detCol, 8.4, 3.0, pillBg, svgMaxY + 4, 1));
+        parts.push(renderDimChainSVG(axY, yFn, svgMaxY + padL2, true, axisCol, 9.2, 3.6, pillBg, svgMaxY + 4, 1));
+        parts.push(renderDimChainSVG(totY, yFn, svgMaxY + padL3, true, totCol, 9.8, 4.0, pillBg, svgMaxY + 4, 1));
+        // Phương X nằm phía TRÁI (đứng)
+        parts.push(renderDimChainSVG(det.detX, xFn, svgMinX - padL1, false, detCol, 8.4, 3.0, pillBg, svgMinX - 4, -1));
+        parts.push(renderDimChainSVG(axX, xFn, svgMinX - padL2, false, axisCol, 9.2, 3.6, pillBg, svgMinX - 4, -1));
+        parts.push(renderDimChainSVG(totX, xFn, svgMinX - padL3, false, totCol, 9.8, 4.0, pillBg, svgMinX - 4, -1));
+        parts.push(`</g>`);
+      }
+    }
+
+    return parts.join("");
+  }
+
+  function computeUserDimGeometry(p1, p2, p3, forceAlign) {
+    const dx = p2.xM - p1.xM;
+    const dy = p2.yM - p1.yM;
+    const minX = Math.min(p1.xM, p2.xM), maxX = Math.max(p1.xM, p2.xM);
+    const minY = Math.min(p1.yM, p2.yM), maxY = Math.max(p1.yM, p2.yM);
+
+    let mode = "aligned";
+    if (!forceAlign) {
+      if (Math.abs(dy) <= 0.025) mode = "horiz_x";
+      else if (Math.abs(dx) <= 0.025) mode = "vert_y";
+      else if (p3) {
+        const outY = (p3.yM < minY - 0.08 || p3.yM > maxY + 0.08);
+        const outX = (p3.xM < minX - 0.08 || p3.xM > maxX + 0.08);
+        if (outY && !outX) mode = "horiz_x";
+        else if (outX && !outY) mode = "vert_y";
+        else mode = "aligned";
+      }
+    }
+
+    if (mode === "horiz_x") {
+      const yLine = p3 ? p3.yM : (0.5 * (p1.yM + p2.yM) - 0.5);
+      return {
+        mode,
+        d1: { xM: p1.xM, yM: yLine },
+        d2: { xM: p2.xM, yM: yLine },
+        distMm: Math.round(Math.abs(dx) * 1000)
+      };
+    }
+    if (mode === "vert_y") {
+      const xLine = p3 ? p3.xM : (0.5 * (p1.xM + p2.xM) - 0.5);
+      return {
+        mode,
+        d1: { xM: xLine, yM: p1.yM },
+        d2: { xM: xLine, yM: p2.yM },
+        distMm: Math.round(Math.abs(dy) * 1000)
+      };
+    }
+
+    // Aligned dim song song P1->P2
+    const len = Math.max(1e-6, Math.hypot(dx, dy));
+    const nx = -dy / len, ny = dx / len;
+    const off = p3 ? ((p3.xM - p1.xM) * nx + (p3.yM - p1.yM) * ny) : 0.45;
+    return {
+      mode: "aligned",
+      d1: { xM: p1.xM + nx * off, yM: p1.yM + ny * off },
+      d2: { xM: p2.xM + nx * off, yM: p2.yM + ny * off },
+      distMm: Math.round(len * 1000)
+    };
+  }
+
+  function renderSingleUserDimSVG(dim, worldToSvg, dark, isSel, isPreview) {
+    const geom = computeUserDimGeometry(dim.p1, dim.p2, dim.p3, Boolean(dim.forceAlign));
+    if (geom.distMm < 1) return "";
+    const sP1 = worldToSvg(dim.p1.xM, dim.p1.yM);
+    const sP2 = worldToSvg(dim.p2.xM, dim.p2.yM);
+    const sD1 = worldToSvg(geom.d1.xM, geom.d1.yM);
+    const sD2 = worldToSvg(geom.d2.xM, geom.d2.yM);
+
+    const col = isSel ? "#38bdf8" : (isPreview ? "#facc15" : (dark ? "#4ade80" : "#15803d"));
+    const pillBg = dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.95)";
+    const vx = sD2.x - sD1.x, vy = sD2.y - sD1.y;
+    const lenPx = Math.max(1, Math.hypot(vx, vy));
+    const ux = vx / lenPx, uy = vy / lenPx;
+    let ang = Math.atan2(vy, vx) * (180.0 / Math.PI);
+    if (ang > 90) ang -= 180;
+    if (ang < -90) ang += 180;
+
+    // Tick 45 độ chuẩn AutoCAD
+    const tdx = (ux - uy) * 3.8, tdy = (uy + ux) * 3.8;
+    const mx = 0.5 * (sD1.x + sD2.x), my = 0.5 * (sD1.y + sD2.y);
+    const txt = String(geom.distMm);
+    const tw = Math.max(30, txt.length * 5.6 + 10);
+    const dash = isPreview ? ' stroke-dasharray="5 3"' : "";
+    const cls = isPreview ? "" : ` class="user-dim-node" data-id="${dim.id}" style="cursor:pointer;"`;
+
+    return `<g${cls}${isPreview ? ' pointer-events="none"' : ""}>
+      <line x1="${sP1.x}" y1="${sP1.y}" x2="${sD1.x}" y2="${sD1.y}" stroke="${col}" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2"/>
+      <line x1="${sP2.x}" y1="${sP2.y}" x2="${sD2.x}" y2="${sD2.y}" stroke="${col}" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2"/>
+      <line x1="${sD1.x}" y1="${sD1.y}" x2="${sD2.x}" y2="${sD2.y}" stroke="${col}" stroke-width="${isSel ? 2.4 : 1.5}"${dash}/>
+      <line x1="${sD1.x}" y1="${sD1.y}" x2="${sD2.x}" y2="${sD2.y}" stroke="transparent" stroke-width="12"/>
+      <line x1="${sD1.x - tdx}" y1="${sD1.y - tdy}" x2="${sD1.x + tdx}" y2="${sD1.y + tdy}" stroke="${col}" stroke-width="1.8"/>
+      <line x1="${sD2.x - tdx}" y1="${sD2.y - tdy}" x2="${sD2.x + tdx}" y2="${sD2.y + tdy}" stroke="${col}" stroke-width="1.8"/>
+      <g transform="translate(${mx},${my}) rotate(${ang})">
+        <rect x="${-tw * 0.5}" y="-14" width="${tw}" height="13" rx="3" fill="${pillBg}" stroke="${col}" stroke-width="${isSel ? 1.4 : 0.9}"/>
+        <text x="0" y="-4.8" text-anchor="middle" fill="${col}" font-size="8.8" font-weight="800">${txt}</text>
+      </g>
+    </g>`;
+  }
+
+  function renderUserDimsSVG(state, worldToSvg) {
+    const dark = state.dark;
+    let parts = [];
+    if (state.showDims && Array.isArray(state.userDims) && state.userDims.length > 0) {
+      state.userDims.forEach(d => {
+        const isSel = (state.selectedKind === "dim" && state.selectedId === d.id);
+        parts.push(renderSingleUserDimSVG(d, worldToSvg, dark, isSel, false));
+      });
+    }
+    if (!state.notDrawn && state.tool === "dim" && Array.isArray(state.dimPts) && state.dimPts.length > 0 && state.dimHover) {
+      if (state.dimPts.length === 1) {
+        const p1 = worldToSvg(state.dimPts[0].xM, state.dimPts[0].yM);
+        const p2 = worldToSvg(state.dimHover.xM, state.dimHover.yM);
+        const dMm = Math.round(Math.hypot(state.dimHover.xM - state.dimPts[0].xM, state.dimHover.yM - state.dimPts[0].yM) * 1000);
+        const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+        const pillBg = dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.95)";
+        parts.push(`<g pointer-events="none">
+          <circle cx="${p1.x}" cy="${p1.y}" r="4.5" fill="#facc15" stroke="#0f172a" stroke-width="1.2"/>
+          <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#facc15" stroke-width="1.6" stroke-dasharray="5 3"/>
+          <rect x="${mx - 28}" y="${my - 15}" width="56" height="14" rx="3" fill="${pillBg}" stroke="#facc15" stroke-width="0.9"/>
+          <text x="${mx}" y="${my - 5}" text-anchor="middle" fill="#facc15" font-size="8.6" font-weight="800">${dMm}mm</text>
+        </g>`);
+      } else if (state.dimPts.length >= 2) {
+        parts.push(renderSingleUserDimSVG(
+          { id: "_prev", p1: state.dimPts[0], p2: state.dimPts[1], p3: state.dimHover, forceAlign: Boolean(state.dimShift) },
+          worldToSvg, dark, false, true
+        ));
+      }
+    }
+    return parts.join("");
+  }
+
   function collectSnapCandidates(state, excludeId) {
     const pts = [];
     const gx = state.gridX || [0, state.widthM];
     const gy = state.gridY || [0, state.lengthM];
     const os = state.osnap || { int: true, end: true, mid: true, cen: true, per: true, grid: true };
 
-    // 1. Giao trục (INT) & Trung điểm bước lưới (MID)
     if (os.int) {
       for (let i = 0; i < gx.length; i++) {
         for (let j = 0; j < gy.length; j++) {
@@ -35,7 +453,6 @@
       }
     }
 
-    // 2. Cột & Bóng mờ (Tâm CEN, 4 Góc END, 4 Trung điểm cạnh MID)
     function pushBoxSnaps(x0, y0, x1, y1) {
       const cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
       if (os.cen) pts.push({ xM: cx, yM: cy, type: "cen", prio: 2 });
@@ -56,7 +473,7 @@
     if (state.mode === "columns") {
       (state.columns || []).forEach(c => {
         if (!c.active || c.id === excludeId) return;
-        const g = window.StructColLayer.computeColGeom(c);
+        const g = window.StructColLayer.computeColGeom(c, state);
         pushBoxSnaps(g.x0, g.y0, g.x1, g.y1);
       });
       (state.ghostColumns || []).forEach(g => pushBoxSnaps(g.x0_m, g.y0_m, g.x1_m, g.y1_m));
@@ -64,21 +481,30 @@
       (state.supportColumns || []).forEach(c => pushBoxSnaps(c.x0_m, c.y0_m, c.x1_m, c.y1_m));
     }
 
-    // 3. Dầm (Đầu mút END, Trung điểm MID)
     const bmList = (state.mode === "beams") ? (state.beams || []) : (state.supportBeams || []);
     bmList.forEach(bm => {
       if (bm.active === false || bm.beam_id === excludeId) return;
+      const g = (state.mode === "beams" && window.StructBeamLayer)
+        ? window.StructBeamLayer.computeBeamGeom(bm, state)
+        : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, halfB: Number(bm.b_mm || 200) / 2000.0, isHoriz: Math.abs(bm.y2_m - bm.y1_m) <= Math.abs(bm.x2_m - bm.x1_m) };
       if (os.end) {
-        pts.push({ xM: bm.x1_m, yM: bm.y1_m, type: "end", prio: 2 });
-        pts.push({ xM: bm.x2_m, yM: bm.y2_m, type: "end", prio: 2 });
+        pts.push({ xM: g.x1, yM: g.y1, type: "end", prio: 2 });
+        pts.push({ xM: g.x2, yM: g.y2, type: "end", prio: 2 });
       }
       if (os.mid) {
-        pts.push({ xM: 0.5 * (bm.x1_m + bm.x2_m), yM: 0.5 * (bm.y1_m + bm.y2_m), type: "mid", prio: 3 });
+        pts.push({ xM: 0.5 * (g.x1 + g.x2), yM: 0.5 * (g.y1 + g.y2), type: "mid", prio: 3 });
       }
     });
 
-    // 4. Lỗ mở sàn (Tâm CEN, 4 Góc END)
     if (state.mode === "slabs") {
+      (state.panels || []).forEach(p => {
+        if (!p.active) return;
+        if (p.kind === "custom_slab" && Array.isArray(p.points)) {
+          p.points.forEach(pt => { if (os.end) pts.push({ xM: Number(pt[0]), yM: Number(pt[1]), type: "end", prio: 2 }); });
+        } else if (p.kind === "balcony" || p.is_subpanel) {
+          pushBoxSnaps(p.x0_m, p.y0_m, p.x1_m, p.y1_m);
+        }
+      });
       (state.openings || []).forEach(op => {
         if (op.id === excludeId) return;
         pushBoxSnaps(op.x0_m, op.y0_m, op.x1_m, op.y1_m);
@@ -120,7 +546,6 @@
       };
     }
 
-    // Bắt vuông góc / bám thân trục lưới hoặc thân dầm (PER)
     if (os.per) {
       const gx = state.gridX || [0, state.widthM];
       const gy = state.gridY || [0, state.lengthM];
@@ -161,7 +586,6 @@
       }
     }
 
-    // Bắt theo bước lưới (GRID)
     if (os.grid) {
       const stp = state.snapStepM || 0.10;
       return {
@@ -233,7 +657,7 @@
     if (state.mode === "columns") {
       const sel = (state.columns || []).find(c => c.id === state.selectedId && c.active);
       if (sel) {
-        const g = window.StructColLayer.computeColGeom(sel);
+        const g = window.StructColLayer.computeColGeom(sel, state);
         const gA = worldToSvg(g.x0 + dxM, g.y0 + dyM);
         const gB = worldToSvg(g.x1 + dxM, g.y1 + dyM);
         const rx = Math.min(gA.x, gB.x), ry = Math.min(gA.y, gB.y);
@@ -358,6 +782,10 @@
 
   window.CadOsnapTools = {
     OSNAP_META,
+    computePlanExtents,
+    renderGridAnd3LayerDimsSVG,
+    computeUserDimGeometry,
+    renderUserDimsSVG,
     computeOsnap,
     applyOrtho,
     renderOsnapMarkerSVG,

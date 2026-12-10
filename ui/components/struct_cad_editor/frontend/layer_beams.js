@@ -165,73 +165,11 @@
     // 1. Khung biên khu đất
     parts.push(`<rect x="0" y="0" width="${spanW}" height="${spanH}" fill="${dark ? 'rgba(15,23,42,0.42)' : 'rgba(248,250,252,0.72)'}" stroke="${dark ? '#334155' : '#94a3b8'}" stroke-width="1.3"/>`);
 
-    // 2. Lưới trục, bong bóng trục TCVN & Dim bước nhịp bên ngoài
+    // 2. Lưới trục, bong bóng trục TCVN & 3 lớp Dim (Chi tiết - Trục - Tổng)
     const gx = state.gridX || [0, state.widthM];
     const gy = state.gridY || [0, state.lengthM];
-    const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
-    const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
-
-    gx.forEach((xM, i) => {
-      const p0 = worldToSvg(xM, 0), p1 = worldToSvg(xM, state.lengthM);
-      if (!state.landscape) {
-        parts.push(`<line x1="${p0.x}" y1="${-40}" x2="${p0.x}" y2="${spanH + 56}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${p0.x}" cy="${spanH + 72}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${p0.x}" y="${spanH + 76}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
-      } else {
-        parts.push(`<line x1="${-40}" y1="${p0.y}" x2="${spanW + 56}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${-58}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${-58}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
-      }
-    });
-
-    gy.forEach((yM, i) => {
-      const p0 = worldToSvg(0, yM), p1 = worldToSvg(state.widthM, yM);
-      if (!state.landscape) {
-        parts.push(`<line x1="${-56}" y1="${p0.y}" x2="${spanW + 40}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${-72}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${-72}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
-      } else {
-        parts.push(`<line x1="${p0.x}" y1="${-40}" x2="${p1.x}" y2="${spanH + 56}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${p0.x}" cy="${spanH + 72}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${p0.x}" y="${spanH + 76}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
-      }
-    });
-
-    if (state.showDims) {
-      for (let i = 0; i < gy.length - 1; i++) {
-        const a = worldToSvg(0, gy[i]), b = worldToSvg(0, gy[i + 1]);
-        const dMm = Math.round((gy[i + 1] - gy[i]) * 1000);
-        if (!state.landscape) {
-          const dx = -34;
-          parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<line x1="${dx - 5}" y1="${a.y}" x2="${dx + 5}" y2="${a.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<line x1="${dx - 5}" y1="${b.y}" x2="${dx + 5}" y2="${b.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
-        } else {
-          const dy = spanH + 34;
-          parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<line x1="${a.x}" y1="${dy - 5}" x2="${a.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<line x1="${b.x}" y1="${dy - 5}" x2="${b.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
-        }
-      }
-      for (let i = 0; i < gx.length - 1; i++) {
-        const a = worldToSvg(gx[i], 0), b = worldToSvg(gx[i + 1], 0);
-        const dMm = Math.round((gx[i + 1] - gx[i]) * 1000);
-        if (!state.landscape) {
-          const dy = spanH + 34;
-          parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<line x1="${a.x}" y1="${dy - 5}" x2="${a.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<line x1="${b.x}" y1="${dy - 5}" x2="${b.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
-        } else {
-          const dx = -34;
-          parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<line x1="${dx - 5}" y1="${a.y}" x2="${dx + 5}" y2="${a.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<line x1="${dx - 5}" y1="${b.y}" x2="${dx + 5}" y2="${b.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
-          parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
-        }
-      }
+    if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
     }
 
     // 3. Giải trước hình học & tập đầu mút dầm phụ để né va chạm nhãn
@@ -332,8 +270,9 @@
 
       // Vectơ pháp tuyến đẩy nhãn ra ngoài mép thân dầm
       let nx = uy, ny = -ux; // mặc định: lên trên (dầm ngang) hoặc sang phải (dầm dọc)
-      if (bm.position_role === "Dầm biên" && !bm.is_secondary) {
-        // Dầm biên: đẩy nhãn ra phía ngoài biên khung nhà để hoàn toàn thoáng
+      const isBcBm = String(bm.beam_id || "").startsWith("BCBM-");
+      if ((bm.position_role === "Dầm biên" && !bm.is_secondary) || isBcBm) {
+        // Dầm biên & dầm ban công BCBM: đẩy nhãn ra phía ngoài biên để không chồng lên dầm trong nhà
         const dotOut = (pm.x - centerSvg.x) * nx + (pm.y - centerSvg.y) * ny;
         if (dotOut < -1e-3) { nx = -nx; ny = -ny; }
       } else if (Math.abs(ux) < 0.35) {
@@ -403,6 +342,7 @@
     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.2" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
 
     if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
     }

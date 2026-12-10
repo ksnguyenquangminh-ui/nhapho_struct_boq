@@ -450,20 +450,27 @@ def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
         if s1 - s0 < 0.30:
             continue
 
-        # 1. Dầm console vươn ra tại 2 đầu ban công + các trục cột đi qua đoạn ban công
+        # 1. Dầm console vươn ra tại 2 đầu ban công (ép phẳng mép ngoài vào trong b/2 trùng dầm biên) + các trục cột giữa
         if bcfg["has_console_beams"]:
             raw_pos = [s0, s1] + [ax for ax in axis_coords if (s0 + 0.35) < ax < (s1 - 0.35)]
             c_pos = _dedup_sorted_coords(raw_pos, tol=0.25)
             cb, ch = bcfg["console_b_mm"], bcfg["console_h_mm"]
+            half_cb = (float(cb) / 1000.0) * 0.5
             for k_i, cp in enumerate(c_pos, start=1):
-                if bc_id == "BC-FRONT":
-                    x1, y1, x2, y2 = cp, 0.0, cp, -v
-                elif bc_id == "BC-REAR":
-                    x1, y1, x2, y2 = cp, length_m, cp, length_m + v
-                elif bc_id == "BC-LEFT":
-                    x1, y1, x2, y2 = 0.0, cp, -v, cp
+                if abs(cp - s0) <= 0.05 and (s1 - s0) >= (2.0 * half_cb + 0.05):
+                    cp_eff = cp + half_cb
+                elif abs(cp - s1) <= 0.05 and (s1 - s0) >= (2.0 * half_cb + 0.05):
+                    cp_eff = cp - half_cb
                 else:
-                    x1, y1, x2, y2 = width_m, cp, width_m + v, cp
+                    cp_eff = cp
+                if bc_id == "BC-FRONT":
+                    x1, y1, x2, y2 = cp_eff, 0.0, cp_eff, -v
+                elif bc_id == "BC-REAR":
+                    x1, y1, x2, y2 = cp_eff, length_m, cp_eff, length_m + v
+                elif bc_id == "BC-LEFT":
+                    x1, y1, x2, y2 = 0.0, cp_eff, -v, cp_eff
+                else:
+                    x1, y1, x2, y2 = width_m, cp_eff, width_m + v, cp_eff
                 generated.append(
                     StoryBeam(
                         beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-C{k_i}",
@@ -478,23 +485,24 @@ def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
                     )
                 )
 
-        # 2. Dầm môi (viền đầu mút ban công)
+        # 2. Dầm môi (viền đầu mút ban công — lùi tim vào trong b_môi/2 để mép ngoài phẳng ranh ban công, không bị dịch 2 lần)
         if bcfg["has_edge_beam"]:
             eb, eh = bcfg["edge_b_mm"], bcfg["edge_h_mm"]
+            half_eb = min(v * 0.45, (float(eb) / 1000.0) * 0.5)
             if bc_id == "BC-FRONT":
-                x1, y1, x2, y2 = s0, -v, s1, -v
+                x1, y1, x2, y2 = s0, -v + half_eb, s1, -v + half_eb
             elif bc_id == "BC-REAR":
-                x1, y1, x2, y2 = s0, length_m + v, s1, length_m + v
+                x1, y1, x2, y2 = s0, length_m + v - half_eb, s1, length_m + v - half_eb
             elif bc_id == "BC-LEFT":
-                x1, y1, x2, y2 = -v, s0, -v, s1
+                x1, y1, x2, y2 = -v + half_eb, s0, -v + half_eb, s1
             else:
-                x1, y1, x2, y2 = width_m + v, s0, width_m + v, s1
+                x1, y1, x2, y2 = width_m + v - half_eb, s0, width_m + v - half_eb, s1
             generated.append(
                 StoryBeam(
                     beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-EDGE",
                     label=f"DM-{code_s}",
                     beam_type="Dầm phụ",
-                    position_role="Dầm biên",
+                    position_role="Dầm giữa",
                     x1_m=round(x1, 3), y1_m=round(y1, 3),
                     x2_m=round(x2, 3), y2_m=round(y2, 3),
                     b_mm=eb, h_mm=eh,

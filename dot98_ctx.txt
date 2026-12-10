@@ -1,0 +1,2159 @@
+=== FILE: core\geometry\beam_cad_sync.py (701 lines) ===
+1: """Lõi dữ liệu & đồng bộ 2 chiều cho Khung CAD Dầm Tương tác (Đợt 91A).
+2: 
+3: Thuần Python (0 import streamlit, 0 import ui).
+4: - Quản lý thống nhất Dầm chính (BX), Dầm dọc (BY), Dầm phụ (DP) & Dầm vẽ thêm trên `story.beams`.
+5: - Lấy hệ Cột đang bật của đúng tầng (`_get_story_active_bboxes`) làm nền bắt điểm & kiểm tra liên kết gối tựa.
+6: - Đánh giá tức thì cảnh báo tiết diện nhỏ hơn Sơ bộ TCVN (`< Sơ bộ`) & cảnh báo dầm không có gối tựa.
+7: """
+8: 
+9: from __future__ import annotations
+10: 
+11: import math
+12: from typing import Any, Dict, List, Optional, Tuple
+13: 
+14: from core.geometry.column_cad_sync import _get_story_active_bboxes
+15: from core.geometry.layout_resolver import (
+16:     BEAM_POS_INNER,
+17:     BEAM_POS_OPTIONS,
+18:     infer_default_beam_position_role,
+19:     resolve_beam_placement,
+20: )
+21: from models.project_submodels import StoryBeam
+22: 
+23: _VALID_BEAM_TYPES = ("Dầm chính", "Dầm dọc", "Dầm phụ")
+24: 
+25: 
+26: def _round_up_50(val_mm: float) -> int:
+27:     return int(math.ceil(max(200.0, float(val_mm)) / 50.0) * 50)
+28: 
+29: 
+30: def recommend_beam_section_mm(
+31:     info: Any,
+32:     length_m: float,
+33:     is_secondary: bool = False,
+34: ) -> Tuple[int, int]:
+35:     """Đề xuất nhanh tiết diện sơ bộ (b_mm, h_mm) theo nhịp L và TCVN 5574:2018 cho dầm chưa có mục sơ bộ riêng."""
+36:     pre = getattr(info, "preliminary", None)
+37:     def_b = int(getattr(pre, "sec_beam_b_mm" if is_secondary else "main_beam_b_mm", 200) or 200)
+38:     def_h = int(getattr(pre, "sec_beam_h_mm" if is_secondary else "main_beam_h_mm", 350 if is_secondary else 400) or 350)
+39:     span_mm = max(1000.0, float(length_m) * 1000.0)
+40:     h_by_span = _round_up_50(span_mm / (14.0 if is_secondary else 12.0))
+41:     rec_h = max(250 if is_secondary else 300, min(800, max(def_h if not is_secondary else 250, h_by_span)))
+42:     rec_b = max(150 if is_secondary else 200, def_b)
+43:     if rec_h >= 550 and rec_b < 220:
+44:         rec_b = 220
+45:     return int(rec_b), int(rec_h)
+46: 
+47: 
+48: def evaluate_beam_size_warning(
+49:     b_mm: int,
+50:     h_mm: int,
+51:     rec_b_mm: int,
+52:     rec_h_mm: int,
+53:     length_m: float = 0.0,
+54:     is_secondary: bool = False,
+55: ) -> Dict[str, Any]:
+56:     """Đánh giá cảnh báo khi kích thước dầm chọn nhỏ hơn sơ bộ khuyến nghị TCVN."""
+57:     bi, hi = max(100, int(b_mm)), max(150, int(h_mm))
+58:     rb, rh = max(150, int(rec_b_mm)), max(200, int(rec_h_mm))
+59:     a_cur, a_rec = bi * hi, rb * rh
+60:     min_b_req = 150 if is_secondary else 180
+61:     too_narrow = bi < min_b_req
+62:     too_shallow = hi < rh
+63:     smaller_area = a_cur < a_rec
+64:     span_ratio_warn = bool(length_m > 0.5 and hi < (length_m * 1000.0) / (18.0 if is_secondary else 16.0))
+65:     is_warn = bool(too_narrow or too_shallow or smaller_area or span_ratio_warn)
+66: 
+67:     if not is_warn:
+68:         return {
+69:             "is_smaller": False,
+70:             "badge": "✅ Đạt SB",
+71:             "message": f"Đạt sơ bộ ({bi}×{hi} ≥ {rb}×{rh} mm)",
+72:             "pct_diff": round(((a_cur - a_rec) / max(1, a_rec)) * 100.0, 1),
+73:         }
+74: 
+75:     pct = round(((a_rec - a_cur) / max(1, a_rec)) * 100.0, 1)
+76:     if too_narrow:
+77:         msg = f"⚠️ Bề rộng b={bi}mm < {min_b_req}mm & nhỏ hơn sơ bộ {rb}×{rh} mm"
+78:     elif too_shallow and smaller_area:
+79:         msg = f"⚠️ {bi}×{hi} nhỏ hơn sơ bộ {rb}×{rh} mm (giảm {pct:.0f}% tiết diện, h thiếu {rh - hi}mm)"
+80:     elif too_shallow:
+81:         msg = f"⚠️ Chiều cao h={hi}mm nhỏ hơn sơ bộ h={rh}mm (nguy cơ võng vượt L/250)"
+82:     elif smaller_area:
+83:         msg = f"⚠️ {bi}×{hi} có diện tích nhỏ hơn sơ bộ {rb}×{rh} mm (giảm {pct:.0f}%)"
+84:     else:
+85:         msg = f"⚠️ h={hi}mm nhỏ hơn tỷ lệ nhịp L/{18 if is_secondary else 16} (L={length_m:.2f}m)"
+86: 
+87:     return {
+88:         "is_smaller": True,
+89:         "badge": "⚠️ < Sơ bộ",
+90:         "message": msg,
+91:         "pct_diff": -max(0.0, pct),
+92:     }
+93: 
+94: 
+95: def _pt_hits_column(px: float, py: float, col_bb: Dict[str, Any], tol_m: float = 0.22) -> bool:
+96:     return (
+97:         col_bb["x0_m"] - tol_m <= px <= col_bb["x1_m"] + tol_m
+98:         and col_bb["y0_m"] - tol_m <= py <= col_bb["y1_m"] + tol_m
+99:     )
+100: 
+101: 
+102: def _pt_dist_to_segment(px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
+103:     dx, dy = x2 - x1, y2 - y1
+104:     l2 = dx * dx + dy * dy
+105:     if l2 <= 1e-9:
+106:         return math.hypot(px - x1, py - y1)
+107:     t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / l2))
+108:     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+109: 
+110: 
+111: def classify_beam_support(
+112:     beam_id: str,
+113:     x1_m: float,
+114:     y1_m: float,
+115:     x2_m: float,
+116:     y2_m: float,
+117:     active_col_bboxes: List[Dict[str, Any]],
+118:     other_active_beams: List[Dict[str, Any]],
+119:     tol_m: float = 0.22,
+120: ) -> Dict[str, Any]:
+121:     """Phân loại điều kiện gối tựa 2 đầu dầm: Cột–Cột, Cột–Dầm, Dầm–Dầm, Console hoặc Không gối tựa."""
+122:     def _endpoint_support(px: float, py: float) -> Tuple[str, str]:
+123:         for c in active_col_bboxes:
+124:             if _pt_hits_column(px, py, c, tol_m=tol_m):
+125:                 return "col", str(c.get("id", "C"))
+126:         for ob in other_active_beams:
+127:             if ob["beam_id"] == beam_id:
+128:                 continue
+129:             d = _pt_dist_to_segment(px, py, ob["x1_m"], ob["y1_m"], ob["x2_m"], ob["y2_m"])
+130:             if d <= tol_m:
+131:                 return "beam", str(ob.get("label", ob["beam_id"]))
+132:         return "free", ""
+133: 
+134:     s1_kind, s1_id = _endpoint_support(x1_m, y1_m)
+135:     s2_kind, s2_id = _endpoint_support(x2_m, y2_m)
+136: 
+137:     if s1_kind == "col" and s2_kind == "col":
+138:         return {"is_floating": False, "is_console": False, "support_label": "Gối Cột–Cột", "support_note": f"Gối lên {s1_id} & {s2_id}"}
+139:     if (s1_kind == "col" and s2_kind == "beam") or (s1_kind == "beam" and s2_kind == "col"):
+140:         return {"is_floating": False, "is_console": False, "support_label": "Gối Cột–Dầm", "support_note": f"Gối lên {s1_id} & {s2_id}"}
+141:     if s1_kind == "beam" and s2_kind == "beam":
+142:         return {"is_floating": False, "is_console": False, "support_label": "Dầm phụ (Dầm–Dầm)", "support_note": f"Gối lên {s1_id} & {s2_id}"}
+143:     if s1_kind != "free" or s2_kind != "free":
+144:         sup_id = s1_id or s2_id
+145:         return {"is_floating": False, "is_console": True, "support_label": "Dầm Console (1 đầu ngàm)", "support_note": f"Ngàm vào {sup_id}, 1 đầu tự do"}
+146:     return {
+147:         "is_floating": True,
+148:         "is_console": False,
+149:         "support_label": "⚠️ Không có gối tựa",
+150:         "support_note": "Cả 2 đầu dầm chưa chạm cột hay dầm đỡ nào — kiểm tra lại vị trí!",
+151:     }
+152: 
+153: 
+154: def _match_beam_el_pure(bm: StoryBeam, story_beam_els: List[Any]) -> Optional[Any]:
+155:     """Khớp StoryBeam với DetailedPreliminaryElement thuần Python (không phụ thuộc ui/)."""
+156:     bid = str(getattr(bm, "beam_id", "") or "")
+157:     lbl = str(getattr(bm, "label", "") or "")
+158:     for el in story_beam_els or []:
+159:         eid = str(getattr(el, "element_id", "") or "")
+160:         loc = str(getattr(el, "location_desc", "") or "")
+161:         uid = str(getattr(el, "uid", "") or "")
+162:         if bid and (bid == eid or bid in uid or f"[{bid}]" in loc):
+163:             return el
+164:     for el in story_beam_els or []:
+165:         eid = str(getattr(el, "element_id", "") or "")
+166:         loc = str(getattr(el, "location_desc", "") or "")
+167:         if lbl and (eid == lbl or eid.startswith(f"{lbl}-") or f"({lbl})" in loc or lbl in loc):
+168:             return el
+169:     return None
+170: 
+171: 
+172: def build_story_beam_cad_payload(
+173:     info: Any,
+174:     story_index: int,
+175:     slab_lvl_lbl: str,
+176:     story_beam_els: List[Any],
+177:     draft: Dict[str, Tuple[int, int]],
+178:     locked: bool = False,
+179: ) -> Dict[str, Any]:
+180:     """Đóng gói toàn bộ dữ liệu Dầm & nền Cột của tầng `story_index` cho Khung CAD Tương tác."""
+181:     stories = getattr(info, "stories", None) or []
+182:     if not (0 <= int(story_index) < len(stories)):
+183:         return {"story_index": int(story_index), "story_label": slab_lvl_lbl, "locked": bool(locked), "beams": [], "support_columns": []}
+184: 
+185:     story = stories[int(story_index)]
+186:     active_cols = _get_story_active_bboxes(info, int(story_index))
+187:     pre = getattr(info, "preliminary", None)
+188:     def_main_b = int(getattr(pre, "main_beam_b_mm", 200) or 200)
+189:     def_main_h = int(getattr(pre, "main_beam_h_mm", 400) or 400)
+190:     def_sec_b = int(getattr(pre, "sec_beam_b_mm", 200) or 200)
+191:     def_sec_h = int(getattr(pre, "sec_beam_h_mm", 350) or 350)
+192: 
+193:     # Bước 1: Giải tọa độ thực của mọi dầm trong tầng để phục vụ kiểm tra gối tựa chéo
+194:     raw_items: List[Dict[str, Any]] = []
+195:     for bm in getattr(story, "beams", None) or []:
+196:         el = _match_beam_el_pure(bm, story_beam_els)
+197:         l_m = round(math.hypot(float(bm.x2_m) - float(bm.x1_m), float(bm.y2_m) - float(bm.y1_m)), 3)
+198:         if el is not None:
+199:             rec_b, rec_h = int(el.rec_b_mm), int(el.rec_h_mm)
+200:             cur_b, cur_h = draft.get(el.uid, (int(bm.b_mm), int(bm.h_mm)))
+201:         else:
+202:             rec_b, rec_h = recommend_beam_section_mm(info, l_m, is_secondary=bool(bm.is_secondary))
+203:             cur_b, cur_h = int(bm.b_mm), int(bm.h_mm)
+204: 
+205:         pos_r = getattr(bm, "position_role", "") or infer_default_beam_position_role(
+206:             info, bm.x1_m, bm.y1_m, bm.x2_m, bm.y2_m, is_secondary=bool(bm.is_secondary)
+207:         )
+208:         if pos_r not in BEAM_POS_OPTIONS:
+209:             pos_r = BEAM_POS_INNER
+210:         pl = resolve_beam_placement(
+211:             info, float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
+212:             b_mm=int(cur_b), position_role=pos_r, is_secondary=bool(bm.is_secondary),
+213:         )
+214:         raw_items.append(
+215:             {
+216:                 "beam_id": str(bm.beam_id),
+217:                 "label": str(bm.label),
+218:                 "beam_type": str(bm.beam_type) if str(bm.beam_type) in _VALID_BEAM_TYPES else ("Dầm phụ" if bm.is_secondary else "Dầm chính"),
+219:                 "position_role": pos_r,
+220:                 "is_secondary": bool(bm.is_secondary),
+221:                 "active": bool(bm.active),
+222:                 "x1_m": round(float(bm.x1_m), 4),
+223:                 "y1_m": round(float(bm.y1_m), 4),
+224:                 "x2_m": round(float(bm.x2_m), 4),
+225:                 "y2_m": round(float(bm.y2_m), 4),
+226:                 "x1_eff_m": pl["x1_m"],
+227:                 "y1_eff_m": pl["y1_m"],
+228:                 "x2_eff_m": pl["x2_m"],
+229:                 "y2_eff_m": pl["y2_m"],
+230:                 "orientation": pl["orientation"],
+231:                 "length_m": round(l_m, 2),
+232:                 "b_mm": int(cur_b),
+233:                 "h_mm": int(cur_h),
+234:                 "rec_b_mm": int(rec_b),
+235:                 "rec_h_mm": int(rec_h),
+236:             }
+237:         )
+238: 
+239:     active_beams_for_check = [it for it in raw_items if it["active"]]
+240:     for it in raw_items:
+241:         sz = evaluate_beam_size_warning(
+242:             it["b_mm"], it["h_mm"], it["rec_b_mm"], it["rec_h_mm"],
+243:             length_m=it["length_m"], is_secondary=it["is_secondary"],
+244:         )
+245:         sup = classify_beam_support(
+246:             it["beam_id"], it["x1_eff_m"], it["y1_eff_m"], it["x2_eff_m"], it["y2_eff_m"],
+247:             active_col_bboxes=active_cols,
+248:             other_active_beams=active_beams_for_check,
+249:         )
+250:         it["is_smaller_than_prelim"] = sz["is_smaller"]
+251:         it["size_warning"] = sz["message"] if sz["is_smaller"] else ""
+252:         it["is_floating"] = sup["is_floating"]
+253:         it["is_console"] = sup["is_console"]
+254:         it["support_label"] = sup["support_label"]
+255:         it["support_note"] = sup["support_note"]
+256: 
+257:     return {
+258:         "story_index": int(story_index),
+259:         "story_label": str(slab_lvl_lbl),
+260:         "locked": bool(locked),
+261:         "width_m": round(float(info.grid.total_width_m), 3),
+262:         "length_m": round(float(info.grid.total_length_m), 3),
+263:         "grid_x_m": [round(float(v), 4) for v in info.grid.x_coords_m],
+264:         "grid_y_m": [round(float(v), 4) for v in info.grid.y_coords_m],
+265:         "grid_x_labels": list(info.grid.x_labels),
+266:         "grid_y_labels": list(info.grid.y_labels),
+267:         "default_main_b_mm": def_main_b,
+268:         "default_main_h_mm": def_main_h,
+269:         "default_sec_b_mm": def_sec_b,
+270:         "default_sec_h_mm": def_sec_h,
+271:         "beams": raw_items,
+272:         "support_columns": [
+273:             {
+274:                 "id": c["id"],
+275:                 "axis_id": c.get("axis_id", ""),
+276:                 "x0_m": c["x0_m"], "y0_m": c["y0_m"], "x1_m": c["x1_m"], "y1_m": c["y1_m"],
+277:                 "x_center_m": c["x_center_m"], "y_center_m": c["y_center_m"],
+278:                 "b_mm": c["b_mm"], "h_mm": c["h_mm"],
+279:             }
+280:             for c in active_cols
+281:         ],
+282:     }
+283: 
+284: 
+285: def apply_story_beam_cad_commit(
+286:     info: Any,
+287:     story_index: int,
+288:     cad_beams: List[Dict[str, Any]],
+289:     story_beam_els: List[Any],
+290:     draft: Dict[str, Tuple[int, int]],
+291:     lock_after_commit: bool = True,
+292: ) -> Dict[str, int]:
+293:     """Lưu toàn bộ thay đổi Dầm từ Khung CAD về `story.beams` + `draft` và chốt bản vẽ tầng."""
+294:     stories = getattr(info, "stories", None) or []
+295:     if not (0 <= int(story_index) < len(stories)):
+296:         return {"grid_active": 0, "custom_active": 0, "floating_count": 0, "small_count": 0}
+297: 
+298:     story = stories[int(story_index)]
+299:     existing_grid = {b.beam_id: b for b in story.beams if not b.is_secondary}
+300:     grid_seen = set()
+301:     updated_grid: List[StoryBeam] = []
+302:     updated_custom: List[StoryBeam] = []
+303: 
+304:     for idx_i, raw in enumerate(cad_beams or []):
+305:         if not isinstance(raw, dict):
+306:             continue
+307:         bid = str(raw.get("beam_id") or f"DP-{story_index}-{idx_i + 1}").strip()
+308:         is_sec = bool(raw.get("is_secondary", False)) or (bid not in existing_grid)
+309:         b_mm = max(120, min(800, int(raw.get("b_mm", 200) or 200)))
+310:         h_mm = max(150, min(1200, int(raw.get("h_mm", 350) or 350)))
+311:         b_type = str(raw.get("beam_type") or ("Dầm phụ" if is_sec else "Dầm chính"))
+312:         if b_type not in _VALID_BEAM_TYPES:
+313:             b_type = "Dầm phụ" if is_sec else "Dầm chính"
+314:         pos_r = str(raw.get("position_role") or BEAM_POS_INNER)
+315:         if pos_r not in BEAM_POS_OPTIONS:
+316:             pos_r = BEAM_POS_INNER
+317:         lbl = str(raw.get("label") or bid).strip() or bid
+318:         active = bool(raw.get("active", True))
+319: 
+320:         if not is_sec and bid in existing_grid:
+321:             grid_seen.add(bid)
+322:             bm = existing_grid[bid]
+323:             bm.label = lbl
+324:             bm.beam_type = b_type
+325:             bm.position_role = pos_r
+326:             bm.b_mm = b_mm
+327:             bm.h_mm = h_mm
+328:             bm.active = active
+329:             updated_grid.append(bm)
+330:             el = _match_beam_el_pure(bm, story_beam_els)
+331:             if el is not None:
+332:                 draft[el.uid] = (b_mm, h_mm)
+333:         else:
+334:             if not active:
+335:                 continue
+336:             x1 = round(float(raw.get("x1_m", 0.0) or 0.0), 3)
+337:             y1 = round(float(raw.get("y1_m", 0.0) or 0.0), 3)
+338:             x2 = round(float(raw.get("x2_m", 0.0) or 0.0), 3)
+339:             y2 = round(float(raw.get("y2_m", 0.0) or 0.0), 3)
+340:             if math.hypot(x2 - x1, y2 - y1) < 0.20:
+341:                 continue
+342:             nbm = StoryBeam(
+343:                 beam_id=bid,
+344:                 label=lbl,
+345:                 beam_type=b_type,
+346:                 x1_m=x1, y1_m=y1, x2_m=x2, y2_m=y2,
+347:                 b_mm=b_mm, h_mm=h_mm,
+348:                 active=True,
+349:                 is_secondary=True,
+350:                 position_role=pos_r,
+351:             )
+352:             updated_custom.append(nbm)
+353:             el = _match_beam_el_pure(nbm, story_beam_els)
+354:             if el is not None:
+355:                 draft[el.uid] = (b_mm, h_mm)
+356: 
+357:     # Giữ lại dầm lưới không có trong cad_beams ở trạng thái active=False để có thể bật lại từ bảng trên
+358:     for bid, bm in existing_grid.items():
+359:         if bid not in grid_seen:
+360:             if cad_beams:
+361:                 bm.active = False
+362:             updated_grid.append(bm)
+363: 
+364:     story.beams = updated_grid + updated_custom
+365:     if not isinstance(getattr(info, "beam_draw_confirmed", None), dict):
+366:         info.beam_draw_confirmed = {}
+367:     info.beam_draw_confirmed[str(int(story_index))] = True
+368:     info.set_beam_cad_locked(int(story_index), bool(lock_after_commit))
+369: 
+370:     # Đánh giá lại số lượng dầm lơ lửng & dầm < Sơ bộ sau khi lưu
+371:     verify = build_story_beam_cad_payload(info, story_index, story.name, story_beam_els, draft, locked=lock_after_commit)
+372:     act_list = [b for b in verify["beams"] if b["active"]]
+373:     return {
+374:         "grid_active": sum(1 for b in act_list if not b["is_secondary"]),
+375:         "custom_active": sum(1 for b in act_list if b["is_secondary"]),
+376:         "floating_count": sum(1 for b in act_list if b["is_floating"]),
+377:         "small_count": sum(1 for b in act_list if b["is_smaller_than_prelim"]),
+378:     }
+379: 
+380: 
+381: def build_confirmed_story_beam_rows(
+382:     info: Any,
+383:     story_index: int,
+384:     slab_lvl_lbl: str,
+385:     story_beam_els: List[Any],
+386:     draft: Dict[str, Tuple[int, int]],
+387: ) -> List[Dict[str, Any]]:
+388:     """Tổng hợp 100% đoạn dầm thực tế có trong bản vẽ đã chốt của 1 tầng (hiển thị dưới CAD & ánh xạ sang Tab Sơ bộ toàn nhà)."""
+389:     payload = build_story_beam_cad_payload(info, story_index, slab_lvl_lbl, story_beam_els, draft, locked=True)
+390:     rows: List[Dict[str, Any]] = []
+391:     for b in payload["beams"]:
+392:         if not b["active"]:
+393:             continue
+394:         status = "⚠️ < Sơ bộ" if b["is_smaller_than_prelim"] else "✅ Đạt SB"
+395:         if b["is_floating"]:
+396:             status = f"{status} • ⚠️ Không gối"
+397:         elif b["is_console"]:
+398:             status = f"{status} • Console"
+399:         rows.append(
+400:             {
+401:                 "Tầng / Sàn": slab_lvl_lbl,
+402:                 "Ký hiệu": b["label"],
+403:                 "Loại dầm": f"{b['beam_type']} ({b['position_role']})",
+404:                 "Liên kết gối": b["support_label"],
+405:                 "Tọa độ (m)": f"({b['x1_m']:.2f},{b['y1_m']:.2f})→({b['x2_m']:.2f},{b['y2_m']:.2f})",
+406:                 "Chiều dài L (m)": b["length_m"],
+407:                 "Đề xuất TCVN (mm)": f"{b['rec_b_mm']}×{b['rec_h_mm']}",
+408:                 "Kích thước chốt (mm)": f"{b['b_mm']}×{b['h_mm']}",
+409:                 "Đánh giá": status,
+410:             }
+411:         )
+412:     return rows
+413: 
+414: 
+415: # =========================================================================
+416: # ĐÀ KIỀNG (PLINTH BEAMS — ĐỒNG BỘ 2 CHIỀU TAB DẦM <-> PHẦN NGẦM / FEM / BOQ)
+417: # =========================================================================
+418: 
+419: def recommend_plinth_section_mm(info: Any, length_m: float) -> Tuple[int, int]:
+420:     """Đề xuất tiết diện sơ bộ Đà kiềng (b_mm, h_mm) theo TCVN 5574:2018 (h ≈ L/10..L/14, tối thiểu 200×300 mm)."""
+421:     span_mm = max(1000.0, float(length_m) * 1000.0)
+422:     h_calc = _round_up_50(span_mm / 12.0)
+423:     rec_h = max(300, min(600, h_calc))
+424:     rec_b = 200 if rec_h < 500 else 220
+425:     return int(rec_b), int(rec_h)
+426: 
+427: 
+428: def is_plinth_beam_drawn(info: Any) -> bool:
+429:     """Kiểm tra hệ Đà kiềng đã được xác nhận vẽ ở Tab Dầm (key '-1') hoặc từ Tab Phần ngầm chưa."""
+430:     mp = getattr(info, "beam_draw_confirmed", None)
+431:     if isinstance(mp, dict) and "-1" in mp:
+432:         return bool(mp["-1"])
+433:     return False
+434: 
+435: 
+436: def is_plinth_beam_locked(info: Any) -> bool:
+437:     """Kiểm tra bản vẽ Đà kiềng đã bấm Chốt khóa ở Tab Dầm chưa."""
+438:     if hasattr(info, "is_beam_cad_locked"):
+439:         return bool(info.is_beam_cad_locked(-1))
+440:     lk = getattr(info, "beam_cad_locked_by_story", None)
+441:     return bool(isinstance(lk, dict) and lk.get("-1", False))
+442: 
+443: 
+444: def get_plinth_elevation_m(info: Any) -> float:
+445:     """Đọc cos cao độ Đà kiềng hiện tại (mặc định 0.000 m bằng cos chân Tầng 1)."""
+446:     from models.substructure_model import get_or_sync_substructure_config
+447: 
+448:     cfg = get_or_sync_substructure_config(info)
+449:     return round(float(getattr(cfg, "plinth_elevation_m", 0.0) or 0.0), 4)
+450: 
+451: 
+452: def set_plinth_elevation_m(info: Any, elev_m: float) -> float:
+453:     """Cập nhật cos cao độ Đà kiềng và lưu đồng bộ vào SubstructureBeamConfig."""
+454:     from models.substructure_model import get_or_sync_substructure_config, save_substructure_config
+455: 
+456:     cfg = get_or_sync_substructure_config(info)
+457:     z_val = round(float(elev_m), 4)
+458:     cfg.plinth_elevation_m = z_val
+459:     for pb in cfg.plinth_beams:
+460:         pb.z_m = z_val
+461:     save_substructure_config(info, cfg)
+462:     return z_val
+463: 
+464: 
+465: def _plinth_pos_role(info: Any, pb: Any) -> str:
+466:     pm = str(getattr(pb, "position_mode", "auto") or "auto")
+467:     if pm == "inner":
+468:         return BEAM_POS_INNER
+469:     if pm in ("edge", "edge_flip"):
+470:         return "Dầm biên"
+471:     if abs(float(getattr(pb, "dx_off_m", 0.0) or 0.0)) > 1e-5 or abs(float(getattr(pb, "dy_off_m", 0.0) or 0.0)) > 1e-5:
+472:         return "Dầm biên"
+473:     return infer_default_beam_position_role(
+474:         info, float(pb.x1_m), float(pb.y1_m), float(pb.x2_m), float(pb.y2_m),
+475:         is_secondary=str(getattr(pb, "segment_id", "")).startswith("DK-CAD-"),
+476:     )
+477: 
+478: 
+479: def build_plinth_beam_cad_payload(
+480:     info: Any,
+481:     locked: bool = False,
+482: ) -> Dict[str, Any]:
+483:     """Đóng gói toàn bộ đoạn Đà kiềng (SSOT từ SubstructureBeamConfig) & nền Cột Tầng 1 cho Khung CAD Dầm."""
+484:     from models.substructure_model import get_or_sync_substructure_config
+485: 
+486:     cfg = get_or_sync_substructure_config(info)
+487:     z_dk = round(float(getattr(cfg, "plinth_elevation_m", 0.0) or 0.0), 4)
+488:     z_lbl = "±0.000 m" if abs(z_dk) <= 1e-6 else f"{z_dk:+.3f} m"
+489:     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+490:     dk_title = f"Dầm nắp hầm / Đà kiềng (Cos {z_lbl})" if has_bm else f"Đà kiềng (Cos {z_lbl})"
+491: 
+492:     # Nền cột đỡ tại chân Tầng 1 (hoặc Tầng hầm nếu có hầm)
+493:     active_cols = _get_story_active_bboxes(info, 0)
+494:     raw_items: List[Dict[str, Any]] = []
+495: 
+496:     for pb in cfg.plinth_beams:
+497:         is_cad_extra = str(pb.segment_id).startswith("DK-CAD-")
+498:         l_m = round(math.hypot(float(pb.x2_m) - float(pb.x1_m), float(pb.y2_m) - float(pb.y1_m)), 3)
+499:         rec_b, rec_h = recommend_plinth_section_mm(info, l_m)
+500:         pos_r = _plinth_pos_role(info, pb)
+501:         pl = resolve_beam_placement(
+502:             info, float(pb.x1_m), float(pb.y1_m), float(pb.x2_m), float(pb.y2_m),
+503:             b_mm=int(pb.b_mm), position_role=pos_r, is_secondary=is_cad_extra,
+504:         )
+505:         raw_items.append(
+506:             {
+507:                 "beam_id": str(pb.segment_id),
+508:                 "label": str(pb.name or pb.segment_id),
+509:                 "beam_type": "Đà kiềng",
+510:                 "position_role": pos_r,
+511:                 "is_secondary": is_cad_extra,
+512:                 "active": bool(pb.enabled),
+513:                 "x1_m": round(float(pb.x1_m), 4),
+514:                 "y1_m": round(float(pb.y1_m), 4),
+515:                 "x2_m": round(float(pb.x2_m), 4),
+516:                 "y2_m": round(float(pb.y2_m), 4),
+517:                 "x1_eff_m": pl["x1_m"],
+518:                 "y1_eff_m": pl["y1_m"],
+519:                 "x2_eff_m": pl["x2_m"],
+520:                 "y2_eff_m": pl["y2_m"],
+521:                 "orientation": pl["orientation"],
+522:                 "length_m": round(l_m, 2),
+523:                 "b_mm": int(pb.b_mm),
+524:                 "h_mm": int(pb.h_mm),
+525:                 "rec_b_mm": int(rec_b),
+526:                 "rec_h_mm": int(rec_h),
+527:             }
+528:         )
+529: 
+530:     act_check = [it for it in raw_items if it["active"]]
+531:     for it in raw_items:
+532:         sz = evaluate_beam_size_warning(
+533:             it["b_mm"], it["h_mm"], it["rec_b_mm"], it["rec_h_mm"],
+534:             length_m=it["length_m"], is_secondary=it["is_secondary"],
+535:         )
+536:         sup = classify_beam_support(
+537:             it["beam_id"], it["x1_eff_m"], it["y1_eff_m"], it["x2_eff_m"], it["y2_eff_m"],
+538:             active_col_bboxes=active_cols,
+539:             other_active_beams=act_check,
+540:         )
+541:         it["is_smaller_than_prelim"] = sz["is_smaller"]
+542:         it["size_warning"] = sz["message"] if sz["is_smaller"] else ""
+543:         it["is_floating"] = sup["is_floating"]
+544:         it["is_console"] = sup["is_console"]
+545:         it["support_label"] = sup["support_label"]
+546:         it["support_note"] = sup["support_note"]
+547: 
+548:     return {
+549:         "story_index": -1,
+550:         "story_label": dk_title,
+551:         "is_plinth": True,
+552:         "plinth_elevation_m": z_dk,
+553:         "locked": bool(locked),
+554:         "width_m": round(float(info.grid.total_width_m), 3),
+555:         "length_m": round(float(info.grid.total_length_m), 3),
+556:         "grid_x_m": [round(float(v), 4) for v in info.grid.x_coords_m],
+557:         "grid_y_m": [round(float(v), 4) for v in info.grid.y_coords_m],
+558:         "grid_x_labels": list(info.grid.x_labels),
+559:         "grid_y_labels": list(info.grid.y_labels),
+560:         "default_main_b_mm": int(cfg.default_plinth_b_mm),
+561:         "default_main_h_mm": int(cfg.default_plinth_h_mm),
+562:         "default_sec_b_mm": int(cfg.default_plinth_b_mm),
+563:         "default_sec_h_mm": int(cfg.default_plinth_h_mm),
+564:         "beams": raw_items,
+565:         "support_columns": [
+566:             {
+567:                 "id": c["id"],
+568:                 "axis_id": c.get("axis_id", ""),
+569:                 "x0_m": c["x0_m"], "y0_m": c["y0_m"], "x1_m": c["x1_m"], "y1_m": c["y1_m"],
+570:                 "x_center_m": c["x_center_m"], "y_center_m": c["y_center_m"],
+571:                 "b_mm": c["b_mm"], "h_mm": c["h_mm"],
+572:             }
+573:             for c in active_cols
+574:         ],
+575:     }
+576: 
+577: 
+578: def apply_plinth_beam_cad_commit(
+579:     info: Any,
+580:     cad_beams: List[Dict[str, Any]],
+581:     lock_after_commit: bool = True,
+582: ) -> Dict[str, int]:
+583:     """Lưu toàn bộ thay đổi Đà kiềng từ Khung CAD về SubstructureBeamConfig + SoilConfig và chốt bản vẽ."""
+584:     from models.substructure_model import (
+585:         PlinthBeamSpec,
+586:         get_or_sync_substructure_config,
+587:         save_substructure_config,
+588:     )
+589: 
+590:     cfg = get_or_sync_substructure_config(info)
+591:     z_dk = round(float(getattr(cfg, "plinth_elevation_m", 0.0) or 0.0), 4)
+592:     existing_grid = {pb.segment_id: pb for pb in cfg.plinth_beams if not str(pb.segment_id).startswith("DK-CAD-")}
+593:     seen_grid = set()
+594:     updated_grid: List[PlinthBeamSpec] = []
+595:     updated_extra: List[PlinthBeamSpec] = []
+596: 
+597:     for idx_i, raw in enumerate(cad_beams or []):
+598:         if not isinstance(raw, dict):
+599:             continue
+600:         bid = str(raw.get("beam_id") or f"DK-CAD-{idx_i + 1}").strip()
+601:         b_mm = max(150, min(600, int(raw.get("b_mm", cfg.default_plinth_b_mm) or cfg.default_plinth_b_mm)))
+602:         h_mm = max(200, min(1000, int(raw.get("h_mm", cfg.default_plinth_h_mm) or cfg.default_plinth_h_mm)))
+603:         pos_r = str(raw.get("position_role") or BEAM_POS_INNER)
+604:         pmode = "edge" if pos_r == "Dầm biên" else "inner"
+605:         lbl = str(raw.get("label") or bid).strip() or bid
+606:         active = bool(raw.get("active", True))
+607: 
+608:         if bid in existing_grid:
+609:             seen_grid.add(bid)
+610:             pb = existing_grid[bid]
+611:             pb.name = lbl
+612:             pb.b_mm = b_mm
+613:             pb.h_mm = h_mm
+614:             pb.enabled = active
+615:             pb.position_mode = pmode
+616:             pb.z_m = z_dk
+617:             updated_grid.append(pb)
+618:         else:
+619:             if not active:
+620:                 continue
+621:             x1 = round(float(raw.get("x1_m", 0.0) or 0.0), 3)
+622:             y1 = round(float(raw.get("y1_m", 0.0) or 0.0), 3)
+623:             x2 = round(float(raw.get("x2_m", 0.0) or 0.0), 3)
+624:             y2 = round(float(raw.get("y2_m", 0.0) or 0.0), 3)
+625:             l_m = round(math.hypot(x2 - x1, y2 - y1), 3)
+626:             if l_m < 0.20:
+627:                 continue
+628:             seg_id = bid if bid.startswith("DK-CAD-") else f"DK-CAD-{idx_i + 1}"
+629:             ax_dir = "X" if abs(y2 - y1) <= abs(x2 - x1) else "Y"
+630:             updated_extra.append(
+631:                 PlinthBeamSpec(
+632:                     segment_id=seg_id,
+633:                     node_start=f"P1({x1:.1f},{y1:.1f})",
+634:                     node_end=f"P2({x2:.1f},{y2:.1f})",
+635:                     axis_dir=ax_dir,
+636:                     axis_line="CAD",
+637:                     x1_m=x1, y1_m=y1, x2_m=x2, y2_m=y2,
+638:                     length_m=l_m,
+639:                     enabled=True,
+640:                     b_mm=b_mm,
+641:                     h_mm=h_mm,
+642:                     name=lbl if lbl.upper().startswith("DK") else f"DKP{len(updated_extra) + 1}",
+643:                     z_m=z_dk,
+644:                     position_mode=pmode,
+645:                 )
+646:             )
+647: 
+648:     for bid, pb in existing_grid.items():
+649:         if bid not in seen_grid:
+650:             if cad_beams:
+651:                 pb.enabled = False
+652:             updated_grid.append(pb)
+653: 
+654:     cfg.plinth_beams = updated_grid + updated_extra
+655:     act_all = [p for p in cfg.plinth_beams if p.enabled]
+656:     if act_all:
+657:         cfg.default_plinth_b_mm = int(act_all[0].b_mm)
+658:         cfg.default_plinth_h_mm = int(act_all[0].h_mm)
+659:     save_substructure_config(info, cfg)
+660: 
+661:     if not isinstance(getattr(info, "beam_draw_confirmed", None), dict):
+662:         info.beam_draw_confirmed = {}
+663:     info.beam_draw_confirmed["-1"] = True
+664:     info.set_beam_cad_locked(-1, bool(lock_after_commit))
+665: 
+666:     verify = build_plinth_beam_cad_payload(info, locked=lock_after_commit)
+667:     act_v = [b for b in verify["beams"] if b["active"]]
+668:     return {
+669:         "grid_active": sum(1 for b in act_v if not b["is_secondary"]),
+670:         "custom_active": sum(1 for b in act_v if b["is_secondary"]),
+671:         "floating_count": sum(1 for b in act_v if b["is_floating"]),
+672:         "small_count": sum(1 for b in act_v if b["is_smaller_than_prelim"]),
+673:     }
+674: 
+675: 
+676: def build_confirmed_plinth_beam_rows(info: Any) -> List[Dict[str, Any]]:
+677:     """Tổng hợp 100% đoạn Đà kiềng thực tế có trong bản vẽ đã chốt (hiển thị dưới CAD & đồng bộ Phần ngầm/Tab Sơ bộ)."""
+678:     payload = build_plinth_beam_cad_payload(info, locked=True)
+679:     z_dk = float(payload.get("plinth_elevation_m", 0.0) or 0.0)
+680:     z_txt = "±0.000 m" if abs(z_dk) <= 1e-6 else f"{z_dk:+.3f} m"
+681:     rows: List[Dict[str, Any]] = []
+682:     for b in payload["beams"]:
+683:         if not b["active"]:
+684:             continue
+685:         status = "⚠️ < Sơ bộ" if b["is_smaller_than_prelim"] else "✅ Đạt SB"
+686:         if b["is_floating"]:
+687:             status = f"{status} • ⚠️ Không gối"
+688:         rows.append(
+689:             {
+690:                 "Cao độ (Cos)": z_txt,
+691:                 "Ký hiệu": b["label"],
+692:                 "Loại": f"Đà kiềng ({'Biên' if b['position_role'] == 'Dầm biên' else 'Giữa'})",
+693:                 "Liên kết gối": b["support_label"],
+694:                 "Tọa độ (m)": f"({b['x1_m']:.2f},{b['y1_m']:.2f})→({b['x2_m']:.2f},{b['y2_m']:.2f})",
+695:                 "Chiều dài L (m)": b["length_m"],
+696:                 "Đề xuất TCVN (mm)": f"{b['rec_b_mm']}×{b['rec_h_mm']}",
+697:                 "Kích thước chốt (mm)": f"{b['b_mm']}×{b['h_mm']}",
+698:                 "Đánh giá": status,
+699:             }
+700:         )
+701:     return rows
+
+=== DEF: core\geometry\layout_resolver.py :: resolve_column_placement (L324-L397) ===
+324: def resolve_column_placement(
+325:     info: Any,
+326:     axis_id: str,
+327:     b_mm: int,
+328:     h_mm: int,
+329:     use_eccentric: bool = True,
+330:     story_index: Optional[int] = None,
+331: ) -> Dict[str, Any]:
+332:     """
+333:     Giải mã vị trí hình học thực của cột tại nút axis_id:
+334:     Quy ước thống nhất toàn hệ thống (FEM 2D/3D, 3D BIM, DXF, 2D CAD):
+335:     - Cạnh theo phương X: dim_x_m = h_mm / 1000.0
+336:     - Cạnh theo phương Y: dim_y_m = b_mm / 1000.0
+337:     """
+338:     cmap = sync_story_column_layout(info, story_index, mutate=False) if story_index is not None else sync_column_layout_with_grid(info, mutate=False)
+339:     rec = _lookup_column_rec(info, axis_id, story_index=story_index) or cmap.get(axis_id)
+340:     if rec is None:
+341:         return {
+342:             "axis_id": axis_id,
+343:             "active": True,
+344:             "role": COLUMN_ROLE_INNER,
+345:             "edge_x": 0,
+346:             "edge_y": 0,
+347:             "x_grid_m": 0.0,
+348:             "y_grid_m": 0.0,
+349:             "x_center_m": 0.0,
+350:             "y_center_m": 0.0,
+351:             "dx_m": 0.0,
+352:             "dy_m": 0.0,
+353:             "dim_x_m": round(max(0.10, float(h_mm) / 1000.0), 4),
+354:             "dim_y_m": round(max(0.10, float(b_mm) / 1000.0), 4),
+355:             "x0_m": -round(max(0.10, float(h_mm) / 1000.0) / 2.0, 4),
+356:             "x1_m": round(max(0.10, float(h_mm) / 1000.0) / 2.0, 4),
+357:             "y0_m": -round(max(0.10, float(b_mm) / 1000.0) / 2.0, 4),
+358:             "y1_m": round(max(0.10, float(b_mm) / 1000.0) / 2.0, 4),
+359:         }
+360: 
+361:     orient_deg = 90 if int(rec.get("orientation_deg", 0) or 0) == 90 else 0
+362:     if orient_deg == 90:
+363:         dim_x = max(0.10, float(b_mm) / 1000.0)
+364:         dim_y = max(0.10, float(h_mm) / 1000.0)
+365:     else:
+366:         dim_x = max(0.10, float(h_mm) / 1000.0)
+367:         dim_y = max(0.10, float(b_mm) / 1000.0)
+368:     xg = float(rec["x_grid_m"])
+369:     yg = float(rec["y_grid_m"])
+370:     ex = int(rec.get("edge_x", 0)) if use_eccentric else 0
+371:     ey = int(rec.get("edge_y", 0)) if use_eccentric else 0
+372: 
+373:     move_dx = float(rec.get("move_dx_m", 0.0) or 0.0)
+374:     move_dy = float(rec.get("move_dy_m", 0.0) or 0.0)
+375:     dx = ex * (0.5 * dim_x) + move_dx
+376:     dy = ey * (0.5 * dim_y) + move_dy
+377:     xc = round(xg + dx, 4)
+378:     yc = round(yg + dy, 4)
+379:     return {
+380:         "axis_id": axis_id,
+381:         "active": bool(rec.get("active", True)),
+382:         "role": str(rec.get("role", COLUMN_ROLE_INNER)),
+383:         "edge_x": ex,
+384:         "edge_y": ey,
+385:         "x_grid_m": round(xg, 4),
+386:         "y_grid_m": round(yg, 4),
+387:         "x_center_m": xc,
+388:         "y_center_m": yc,
+389:         "dx_m": round(dx, 4),
+390:         "dy_m": round(dy, 4),
+391:         "dim_x_m": round(dim_x, 4),
+392:         "dim_y_m": round(dim_y, 4),
+393:         "x0_m": round(xc - 0.5 * dim_x, 4),
+394:         "x1_m": round(xc + 0.5 * dim_x, 4),
+395:         "y0_m": round(yc - 0.5 * dim_y, 4),
+396:         "y1_m": round(yc + 0.5 * dim_y, 4),
+397:     }
+
+=== DEF: core\geometry\layout_resolver.py :: resolve_beam_placement (L432-L497) ===
+432: def resolve_beam_placement(
+433:     info: Any,
+434:     x1_m: float,
+435:     y1_m: float,
+436:     x2_m: float,
+437:     y2_m: float,
+438:     b_mm: int,
+439:     position_role: str = "",
+440:     is_secondary: bool = False,
+441: ) -> Dict[str, Any]:
+442:     """
+443:     Giải tọa độ tim dầm thực tế (x1_eff, y1_eff) -> (x2_eff, y2_eff) và hộp bao mặt bằng:
+444:     - Dầm biên: dịch tim dầm vào phía trong công trình một khoảng ±b_mm/2 để mép ngoài dầm
+445:       phẳng hoàn toàn với mép ngoài cột biên/góc và đường biên lưới.
+446:     - Dầm giữa / Dầm phụ: giữ nguyên tim trùng trục.
+447:     """
+448:     role = position_role if position_role in BEAM_POS_OPTIONS else infer_default_beam_position_role(
+449:         info, x1_m, y1_m, x2_m, y2_m, is_secondary=is_secondary
+450:     )
+451:     b_m = max(0.10, float(b_mm) / 1000.0)
+452:     half_b = 0.5 * b_m
+453:     xs = info.grid.x_coords_m
+454:     ys = info.grid.y_coords_m
+455:     mid_x = 0.5 * (float(xs[0]) + float(xs[-1])) if xs else 0.0
+456:     mid_y = 0.5 * (float(ys[0]) + float(ys[-1])) if ys else 0.0
+457: 
+458:     is_horiz = abs(y2_m - y1_m) <= abs(x2_m - x1_m)
+459:     dx_off = 0.0
+460:     dy_off = 0.0
+461:     edge_sign = 0
+462: 
+463:     if role == BEAM_POS_EDGE:
+464:         if is_horiz:
+465:             ym = 0.5 * (y1_m + y2_m)
+466:             edge_sign = 1 if ym <= mid_y + 1e-6 else -1
+467:             dy_off = edge_sign * half_b
+468:         else:
+469:             xm = 0.5 * (x1_m + x2_m)
+470:             edge_sign = 1 if xm <= mid_x + 1e-6 else -1
+471:             dx_off = edge_sign * half_b
+472: 
+473:     ex1 = round(float(x1_m) + dx_off, 4)
+474:     ey1 = round(float(y1_m) + dy_off, 4)
+475:     ex2 = round(float(x2_m) + dx_off, 4)
+476:     ey2 = round(float(y2_m) + dy_off, 4)
+477: 
+478:     if is_horiz:
+479:         bx0, bx1 = min(ex1, ex2), max(ex1, ex2)
+480:         by0, by1 = round(0.5 * (ey1 + ey2) - half_b, 4), round(0.5 * (ey1 + ey2) + half_b, 4)
+481:     else:
+482:         bx0, bx1 = round(0.5 * (ex1 + ex2) - half_b, 4), round(0.5 * (ex1 + ex2) + half_b, 4)
+483:         by0, by1 = min(ey1, ey2), max(ey1, ey2)
+484: 
+485:     return {
+486:         "position_role": role,
+487:         "orientation": "X" if is_horiz else "Y",
+488:         "edge_sign": edge_sign,
+489:         "dx_off_m": round(dx_off, 4),
+490:         "dy_off_m": round(dy_off, 4),
+491:         "x1_m": ex1,
+492:         "y1_m": ey1,
+493:         "x2_m": ex2,
+494:         "y2_m": ey2,
+495:         "bbox_2d": (bx0, by0, bx1, by1),
+496:         "b_m": round(b_m, 4),
+497:     }
+
+=== BEAM COORD / BCBM REFERENCES ===
+models\project_info_helpers.py: [471, 589, 591]
+models\project_model.py: [59, 606, 607]
+models\project_submodels.py: [294, 295, 306, 413, 414, 432, 433]
+models\substructure_model.py: [70, 71, 86, 87, 123, 124, 270, 271, 297, 298, 349, 350, 370, 371, 535, 536]
+ui\components\foundation_plan_plot.py: [475, 476]
+ui\components\mep_3d_scene_payload.py: [54, 55]
+ui\components\mep_cad_editor\__init__.py: [87, 88]
+ui\components\mep_diagrams_elec.py: [166, 167, 173, 174]
+ui\components\mep_diagrams_plumb.py: [24, 70, 71]
+ui\components\mep_special_wiring_diagrams.py: [103, 104, 108, 109, 137, 138, 140, 141]
+ui\components\model_3d_scene.py: [39, 118, 165, 194, 195, 203, 208, 244, 277]
+ui\components\p1_beam_draw_panel.py: [116, 376, 380]
+ui\components\p1_body_subtabs.py: [65, 69, 156, 162, 171, 278]
+ui\components\p1_ground_slab.py: [143, 333, 334]
+ui\components\p1_input_workspace.py: [560]
+ui\components\p1_layered_adapter.py: [152, 153, 167, 168, 171, 212, 213, 231, 232, 249, 250, 267, 268, 285, 286, 342, 343, 444, 445]
+ui\components\p1_overview_helpers.py: [263]
+ui\components\p1_slab_draw_panel.py: [19, 100, 468, 579]
+ui\components\p1_wall_editor.py: [95, 104]
+ui\components\p1_workspace_panels.py: [240, 273, 509]
+ui\components\p2_ground_loads.py: [240]
+ui\components\p2_ground_loads_calc.py: [79, 80, 99, 100, 330, 339, 370, 383]
+ui\components\rebar_drawings_beam_col.py: [49]
+ui\components\rebar_drawings_common.py: [206, 207]
+ui\components\rebar_drawings_slab_plan.py: [643, 663]
+ui\components\rebar_drawings_sub.py: [735, 741, 742, 746]
+ui\components\step4_failure_actions.py: [26]
+core\geometry\column_cad_sync.py: [382, 384, 436, 437, 438, 439, 698]
+core\geometry\layout_resolver.py: [356, 358, 394, 396, 402, 403, 419, 421, 426, 434, 435, 449, 458, 465, 469, 473, 474, 491, 492, 599, 601, 706, 707]
+core\geometry\topology_validator.py: [80, 106, 363]
+
+=== MODEL DEF: models\project_model.py :: ensure_story_layouts (L606-L607) ===
+606:     def ensure_story_layouts(self, force_reset: bool = False) -> None:
+607:         return _pi_ensure_story_layouts(self, force_reset)
+
+=== FILE: ui/components/struct_cad_editor/frontend/cad_osnap_tools.js (367 lines) ===
+1: (function() {
+2:   "use strict";
+3: 
+4:   const OSNAP_META = {
+5:     int:  { color: "#facc15", label: "Giao trục (INT)" },
+6:     end:  { color: "#22c55e", label: "Góc / Đầu mút (END)" },
+7:     mid:  { color: "#38bdf8", label: "Trung điểm (MID)" },
+8:     cen:  { color: "#e879f9", label: "Tâm (CEN)" },
+9:     per:  { color: "#fb923c", label: "Vuông góc / Trục (PER)" },
+10:     grid: { color: "#94a3b8", label: "Lưới (GRID)" }
+11:   };
+12: 
+13:   function collectSnapCandidates(state, excludeId) {
+14:     const pts = [];
+15:     const gx = state.gridX || [0, state.widthM];
+16:     const gy = state.gridY || [0, state.lengthM];
+17:     const os = state.osnap || { int: true, end: true, mid: true, cen: true, per: true, grid: true };
+18: 
+19:     // 1. Giao trục (INT) & Trung điểm bước lưới (MID)
+20:     if (os.int) {
+21:       for (let i = 0; i < gx.length; i++) {
+22:         for (let j = 0; j < gy.length; j++) {
+23:           pts.push({ xM: gx[i], yM: gy[j], type: "int", prio: 1 });
+24:         }
+25:       }
+26:     }
+27:     if (os.mid) {
+28:       for (let i = 0; i < gx.length - 1; i++) {
+29:         const mx = 0.5 * (gx[i] + gx[i + 1]);
+30:         for (let j = 0; j < gy.length; j++) pts.push({ xM: mx, yM: gy[j], type: "mid", prio: 3 });
+31:       }
+32:       for (let j = 0; j < gy.length - 1; j++) {
+33:         const my = 0.5 * (gy[j] + gy[j + 1]);
+34:         for (let i = 0; i < gx.length; i++) pts.push({ xM: gx[i], yM: my, type: "mid", prio: 3 });
+35:       }
+36:     }
+37: 
+38:     // 2. Cột & Bóng mờ (Tâm CEN, 4 Góc END, 4 Trung điểm cạnh MID)
+39:     function pushBoxSnaps(x0, y0, x1, y1) {
+40:       const cx = 0.5 * (x0 + x1), cy = 0.5 * (y0 + y1);
+41:       if (os.cen) pts.push({ xM: cx, yM: cy, type: "cen", prio: 2 });
+42:       if (os.end) {
+43:         pts.push({ xM: x0, yM: y0, type: "end", prio: 2 });
+44:         pts.push({ xM: x1, yM: y0, type: "end", prio: 2 });
+45:         pts.push({ xM: x0, yM: y1, type: "end", prio: 2 });
+46:         pts.push({ xM: x1, yM: y1, type: "end", prio: 2 });
+47:       }
+48:       if (os.mid) {
+49:         pts.push({ xM: cx, yM: y0, type: "mid", prio: 3 });
+50:         pts.push({ xM: cx, yM: y1, type: "mid", prio: 3 });
+51:         pts.push({ xM: x0, yM: cy, type: "mid", prio: 3 });
+52:         pts.push({ xM: x1, yM: cy, type: "mid", prio: 3 });
+53:       }
+54:     }
+55: 
+56:     if (state.mode === "columns") {
+57:       (state.columns || []).forEach(c => {
+58:         if (!c.active || c.id === excludeId) return;
+59:         const g = window.StructColLayer.computeColGeom(c);
+60:         pushBoxSnaps(g.x0, g.y0, g.x1, g.y1);
+61:       });
+62:       (state.ghostColumns || []).forEach(g => pushBoxSnaps(g.x0_m, g.y0_m, g.x1_m, g.y1_m));
+63:     } else {
+64:       (state.supportColumns || []).forEach(c => pushBoxSnaps(c.x0_m, c.y0_m, c.x1_m, c.y1_m));
+65:     }
+66: 
+67:     // 3. Dầm (Đầu mút END, Trung điểm MID)
+68:     const bmList = (state.mode === "beams") ? (state.beams || []) : (state.supportBeams || []);
+69:     bmList.forEach(bm => {
+70:       if (bm.active === false || bm.beam_id === excludeId) return;
+71:       if (os.end) {
+72:         pts.push({ xM: bm.x1_m, yM: bm.y1_m, type: "end", prio: 2 });
+73:         pts.push({ xM: bm.x2_m, yM: bm.y2_m, type: "end", prio: 2 });
+74:       }
+75:       if (os.mid) {
+76:         pts.push({ xM: 0.5 * (bm.x1_m + bm.x2_m), yM: 0.5 * (bm.y1_m + bm.y2_m), type: "mid", prio: 3 });
+77:       }
+78:     });
+79: 
+80:     // 4. Lỗ mở sàn (Tâm CEN, 4 Góc END)
+81:     if (state.mode === "slabs") {
+82:       (state.openings || []).forEach(op => {
+83:         if (op.id === excludeId) return;
+84:         pushBoxSnaps(op.x0_m, op.y0_m, op.x1_m, op.y1_m);
+85:       });
+86:     }
+87: 
+88:     return pts;
+89:   }
+90: 
+91:   function computeOsnap(rawX, rawY, state, excludeId) {
+92:     if (!state.showSnap) {
+93:       return { xM: Number(rawX.toFixed(3)), yM: Number(rawY.toFixed(3)), type: null, label: "", snapped: false };
+94:     }
+95:     const os = state.osnap || { int: true, end: true, mid: true, cen: true, per: true, grid: true };
+96:     const pxPerM = Math.max(12.0, (state.PX_M || 64.0) * Math.max(0.32, state.scale || 1.0));
+97:     const tolM = Math.max(0.14, Math.min(0.45, 16.0 / pxPerM));
+98: 
+99:     const candidates = collectSnapCandidates(state, excludeId);
+100:     let best = null;
+101:     let bestScore = 1e9;
+102:     for (let i = 0; i < candidates.length; i++) {
+103:       const c = candidates[i];
+104:       const d = Math.hypot(c.xM - rawX, c.yM - rawY);
+105:       if (d <= tolM) {
+106:         const score = d + (c.prio - 1) * 0.015;
+107:         if (score < bestScore) {
+108:           bestScore = score;
+109:           best = c;
+110:         }
+111:       }
+112:     }
+113:     if (best) {
+114:       return {
+115:         xM: Number(best.xM.toFixed(3)),
+116:         yM: Number(best.yM.toFixed(3)),
+117:         type: best.type,
+118:         label: (OSNAP_META[best.type] || {}).label || best.type,
+119:         snapped: true
+120:       };
+121:     }
+122: 
+123:     // Bắt vuông góc / bám thân trục lưới hoặc thân dầm (PER)
+124:     if (os.per) {
+125:       const gx = state.gridX || [0, state.widthM];
+126:       const gy = state.gridY || [0, state.lengthM];
+127:       let perBest = null, perD = tolM * 0.85;
+128:       for (const xLine of gx) {
+129:         const d = Math.abs(rawX - xLine);
+130:         if (d < perD) { perD = d; perBest = { xM: xLine, yM: rawY }; }
+131:       }
+132:       for (const yLine of gy) {
+133:         const d = Math.abs(rawY - yLine);
+134:         if (d < perD) { perD = d; perBest = { xM: rawX, yM: yLine }; }
+135:       }
+136:       const bmList = (state.mode === "beams") ? (state.beams || []) : (state.supportBeams || []);
+137:       for (const bm of bmList) {
+138:         if (bm.active === false || bm.beam_id === excludeId) continue;
+139:         const dx = bm.x2_m - bm.x1_m, dy = bm.y2_m - bm.y1_m;
+140:         const l2 = dx * dx + dy * dy;
+141:         if (l2 < 1e-6) continue;
+142:         const t = Math.max(0, Math.min(1, ((rawX - bm.x1_m) * dx + (rawY - bm.y1_m) * dy) / l2));
+143:         const px = bm.x1_m + t * dx, py = bm.y1_m + t * dy;
+144:         const d = Math.hypot(rawX - px, rawY - py);
+145:         if (d < perD) { perD = d; perBest = { xM: px, yM: py }; }
+146:       }
+147:       if (perBest) {
+148:         const stp = state.snapStepM || 0.10;
+149:         let sx = perBest.xM, sy = perBest.yM;
+150:         if (os.grid) {
+151:           if (Math.abs(sx - rawX) < 1e-5) sx = Math.round(sx / stp) * stp;
+152:           if (Math.abs(sy - rawY) < 1e-5) sy = Math.round(sy / stp) * stp;
+153:         }
+154:         return {
+155:           xM: Number(sx.toFixed(3)),
+156:           yM: Number(sy.toFixed(3)),
+157:           type: "per",
+158:           label: OSNAP_META.per.label,
+159:           snapped: true
+160:         };
+161:       }
+162:     }
+163: 
+164:     // Bắt theo bước lưới (GRID)
+165:     if (os.grid) {
+166:       const stp = state.snapStepM || 0.10;
+167:       return {
+168:         xM: Number((Math.round(rawX / stp) * stp).toFixed(3)),
+169:         yM: Number((Math.round(rawY / stp) * stp).toFixed(3)),
+170:         type: "grid",
+171:         label: OSNAP_META.grid.label,
+172:         snapped: true
+173:       };
+174:     }
+175: 
+176:     return { xM: Number(rawX.toFixed(3)), yM: Number(rawY.toFixed(3)), type: null, label: "", snapped: false };
+177:   }
+178: 
+179:   function applyOrtho(basePt, targetPt, orthoOn) {
+180:     if (!orthoOn || !basePt || !targetPt) return targetPt;
+181:     const dx = targetPt.xM - basePt.xM;
+182:     const dy = targetPt.yM - basePt.yM;
+183:     if (Math.abs(dx) >= Math.abs(dy)) {
+184:       return Object.assign({}, targetPt, { yM: Number(basePt.yM.toFixed(3)) });
+185:     }
+186:     return Object.assign({}, targetPt, { xM: Number(basePt.xM.toFixed(3)) });
+187:   }
+188: 
+189:   function renderOsnapMarkerSVG(snap, worldToSvg, dark) {
+190:     if (!snap || !snap.snapped || !snap.type || snap.type === "grid") return "";
+191:     const p = worldToSvg(snap.xM, snap.yM);
+192:     const meta = OSNAP_META[snap.type] || { color: "#facc15", label: snap.type };
+193:     const c = meta.color;
+194:     const pillBg = dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+195:     let shape = "";
+196:     if (snap.type === "int") {
+197:       shape = `<line x1="${p.x - 7}" y1="${p.y - 7}" x2="${p.x + 7}" y2="${p.y + 7}" stroke="${c}" stroke-width="2.2"/>
+198:                <line x1="${p.x + 7}" y1="${p.y - 7}" x2="${p.x - 7}" y2="${p.y + 7}" stroke="${c}" stroke-width="2.2"/>`;
+199:     } else if (snap.type === "end") {
+200:       shape = `<rect x="${p.x - 6}" y="${p.y - 6}" width="12" height="12" fill="none" stroke="${c}" stroke-width="2.2"/>`;
+201:     } else if (snap.type === "mid") {
+202:       shape = `<polygon points="${p.x},${p.y - 8} ${p.x - 7},${p.y + 6} ${p.x + 7},${p.y + 6}" fill="none" stroke="${c}" stroke-width="2.2"/>`;
+203:     } else if (snap.type === "cen") {
+204:       shape = `<circle cx="${p.x}" cy="${p.y}" r="7" fill="none" stroke="${c}" stroke-width="2.2"/>
+205:                <circle cx="${p.x}" cy="${p.y}" r="2" fill="${c}"/>`;
+206:     } else if (snap.type === "per") {
+207:       shape = `<polyline points="${p.x - 7},${p.y + 5} ${p.x + 7},${p.y + 5}" fill="none" stroke="${c}" stroke-width="2"/>
+208:                <line x1="${p.x}" y1="${p.y - 7}" x2="${p.x}" y2="${p.y + 5}" stroke="${c}" stroke-width="2"/>
+209:                <rect x="${p.x}" y="${p.y}" width="5" height="5" fill="none" stroke="${c}" stroke-width="1.4"/>`;
+210:     }
+211:     const wLbl = meta.label.length * 4.9 + 12;
+212:     return `<g pointer-events="none">
+213:       ${shape}
+214:       <rect x="${p.x + 10}" y="${p.y - 18}" width="${wLbl}" height="15" rx="3" fill="${pillBg}" stroke="${c}" stroke-width="0.9"/>
+215:       <text x="${p.x + 10 + wLbl * 0.5}" y="${p.y - 7.5}" text-anchor="middle" fill="${c}" font-size="8.4" font-weight="700">${meta.label}</text>
+216:     </g>`;
+217:   }
+218: 
+219:   function renderTransformPreviewSVG(state, worldToSvg) {
+220:     if (state.locked || (state.tool !== "move" && state.tool !== "copy")) return "";
+221:     if (!state.xformBase || !state.xformHover) return "";
+222:     const isCopy = (state.tool === "copy");
+223:     const col = isCopy ? "#22c55e" : "#38bdf8";
+224:     const pillBg = state.dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+225:     const p0 = worldToSvg(state.xformBase.xM, state.xformBase.yM);
+226:     const p1 = worldToSvg(state.xformHover.xM, state.xformHover.yM);
+227:     const dxM = state.xformHover.xM - state.xformBase.xM;
+228:     const dyM = state.xformHover.yM - state.xformBase.yM;
+229:     const distMm = Math.round(Math.hypot(dxM, dyM) * 1000);
+230:     const dxMm = Math.round(dxM * 1000), dyMm = Math.round(dyM * 1000);
+231: 
+232:     let ghost = "";
+233:     if (state.mode === "columns") {
+234:       const sel = (state.columns || []).find(c => c.id === state.selectedId && c.active);
+235:       if (sel) {
+236:         const g = window.StructColLayer.computeColGeom(sel);
+237:         const gA = worldToSvg(g.x0 + dxM, g.y0 + dyM);
+238:         const gB = worldToSvg(g.x1 + dxM, g.y1 + dyM);
+239:         const rx = Math.min(gA.x, gB.x), ry = Math.min(gA.y, gB.y);
+240:         const rw = Math.max(10, Math.abs(gB.x - gA.x)), rh = Math.max(10, Math.abs(gB.y - gA.y));
+241:         ghost = `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${col}" fill-opacity="0.28" stroke="${col}" stroke-width="2" stroke-dasharray="4 2"/>`;
+242:       }
+243:     } else if (state.mode === "beams") {
+244:       const sel = (state.beams || []).find(b => b.beam_id === state.selectedId && b.active);
+245:       if (sel) {
+246:         const gA = worldToSvg(sel.x1_m + dxM, sel.y1_m + dyM);
+247:         const gB = worldToSvg(sel.x2_m + dxM, sel.y2_m + dyM);
+248:         ghost = `<line x1="${gA.x}" y1="${gA.y}" x2="${gB.x}" y2="${gB.y}" stroke="${col}" stroke-width="6" stroke-opacity="0.48" stroke-dasharray="6 3"/>`;
+249:       }
+250:     } else if (state.mode === "slabs" && state.selectedKind === "opening") {
+251:       const sel = (state.openings || []).find(o => o.id === state.selectedId);
+252:       if (sel) {
+253:         const gA = worldToSvg(sel.x0_m + dxM, sel.y0_m + dyM);
+254:         const gB = worldToSvg(sel.x1_m + dxM, sel.y1_m + dyM);
+255:         const rx = Math.min(gA.x, gB.x), ry = Math.min(gA.y, gB.y);
+256:         ghost = `<rect x="${rx}" y="${ry}" width="${Math.abs(gB.x - gA.x)}" height="${Math.abs(gB.y - gA.y)}" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="2" stroke-dasharray="4 2"/>`;
+257:       }
+258:     }
+259: 
+260:     const mx = 0.5 * (p0.x + p1.x), my = 0.5 * (p0.y + p1.y);
+261:     const txt = `${isCopy ? "COPY" : "MOVE"} Δ(${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm}) • D=${distMm}mm`;
+262:     const tw = txt.length * 4.8 + 14;
+263:     return `<g pointer-events="none">
+264:       ${ghost}
+265:       <line x1="${p0.x}" y1="${p0.y}" x2="${p1.x}" y2="${p1.y}" stroke="${col}" stroke-width="1.8" stroke-dasharray="6 3"/>
+266:       <circle cx="${p0.x}" cy="${p0.y}" r="4.5" fill="${col}" stroke="#fff" stroke-width="1.2"/>
+267:       <circle cx="${p1.x}" cy="${p1.y}" r="4.5" fill="none" stroke="${col}" stroke-width="1.8"/>
+268:       <rect x="${mx - tw * 0.5}" y="${my - 18}" width="${tw}" height="16" rx="4" fill="${pillBg}" stroke="${col}" stroke-width="1"/>
+269:       <text x="${mx}" y="${my - 7}" text-anchor="middle" fill="${col}" font-size="8.6" font-weight="800">${txt}</text>
+270:     </g>`;
+271:   }
+272: 
+273:   function bindTouchHandlers(svg, state, api) {
+274:     let pinch = null;
+275:     let oneTouch = null;
+276:     let lastTapTs = 0;
+277: 
+278:     function touchDist(t0, t1) {
+279:       return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+280:     }
+281:     function touchMid(t0, t1, rect) {
+282:       return { x: 0.5 * (t0.clientX + t1.clientX) - rect.left, y: 0.5 * (t0.clientY + t1.clientY) - rect.top };
+283:     }
+284: 
+285:     svg.addEventListener("touchstart", e => {
+286:       if (!state.viewportUnlocked) return;
+287:       e.preventDefault();
+288:       const rect = svg.getBoundingClientRect();
+289:       if (e.touches.length === 2) {
+290:         oneTouch = null;
+291:         const t0 = e.touches[0], t1 = e.touches[1];
+292:         pinch = {
+293:           dist: Math.max(10, touchDist(t0, t1)),
+294:           mid: touchMid(t0, t1, rect),
+295:           scale: state.scale,
+296:           tx: state.tx,
+297:           ty: state.ty
+298:         };
+299:         return;
+300:       }
+301:       if (e.touches.length === 1) {
+302:         pinch = null;
+303:         const t = e.touches[0];
+304:         const now = Date.now();
+305:         if (now - lastTapTs < 280 && state.tool === "select") {
+306:           lastTapTs = 0;
+307:           api.zoomFit();
+308:           return;
+309:         }
+310:         lastTapTs = now;
+311:         oneTouch = {
+312:           startX: t.clientX,
+313:           startY: t.clientY,
+314:           tx: state.tx,
+315:           ty: state.ty,
+316:           moved: false,
+317:           target: e.target
+318:         };
+319:         api.onSingleTouchStart(t, e.target);
+320:       }
+321:     }, { passive: false });
+322: 
+323:     svg.addEventListener("touchmove", e => {
+324:       if (!state.viewportUnlocked) return;
+325:       e.preventDefault();
+326:       const rect = svg.getBoundingClientRect();
+327:       if (e.touches.length === 2 && pinch) {
+328:         const t0 = e.touches[0], t1 = e.touches[1];
+329:         const newDist = Math.max(10, touchDist(t0, t1));
+330:         const newMid = touchMid(t0, t1, rect);
+331:         const factor = newDist / pinch.dist;
+332:         const ns = Math.max(0.30, Math.min(8.0, pinch.scale * factor));
+333:         const ratio = ns / pinch.scale;
+334:         state.scale = ns;
+335:         state.tx = newMid.x - (pinch.mid.x - pinch.tx) * ratio;
+336:         state.ty = newMid.y - (pinch.mid.y - pinch.ty) * ratio;
+337:         api.renderSVGOnly();
+338:         return;
+339:       }
+340:       if (e.touches.length === 1 && oneTouch) {
+341:         const t = e.touches[0];
+342:         if (Math.hypot(t.clientX - oneTouch.startX, t.clientY - oneTouch.startY) > 6) {
+343:           oneTouch.moved = true;
+344:         }
+345:         api.onSingleTouchMove(t, oneTouch);
+346:       }
+347:     }, { passive: false });
+348: 
+349:     svg.addEventListener("touchend", e => {
+350:       if (!state.viewportUnlocked) return;
+351:       if (e.touches.length < 2) pinch = null;
+352:       if (e.touches.length === 0) {
+353:         api.onSingleTouchEnd(oneTouch);
+354:         oneTouch = null;
+355:       }
+356:     }, { passive: false });
+357:   }
+358: 
+359:   window.CadOsnapTools = {
+360:     OSNAP_META,
+361:     computeOsnap,
+362:     applyOrtho,
+363:     renderOsnapMarkerSVG,
+364:     renderTransformPreviewSVG,
+365:     bindTouchHandlers
+366:   };
+367: })();
+
+=== FILE: ui/components/struct_cad_editor/frontend/layer_columns.js (482 lines) ===
+1: (function() {
+2:   "use strict";
+3: 
+4:   const VALID_MODES = ["Cột biên", "Cột giữa", "Cột tự do"];
+5: 
+6:   function getGridBounds(state) {
+7:     const gx = (state && state.gridX && state.gridX.length) ? state.gridX : [0, (state && state.widthM) || 4.5];
+8:     const gy = (state && state.gridY && state.gridY.length) ? state.gridY : [0, (state && state.lengthM) || 16.5];
+9:     return {
+10:       gx, gy,
+11:       xMin: Math.min(...gx), xMax: Math.max(...gx),
+12:       yMin: Math.min(...gy), yMax: Math.max(...gy)
+13:     };
+14:   }
+15: 
+16:   function computeOuterBoundarySnap(xM, yM, state, snapIfInside, tolM) {
+17:     const tol = (tolM !== undefined) ? tolM : 0.25;
+18:     const b = getGridBounds(state);
+19:     let sx = Number(xM || 0), sy = Number(yM || 0);
+20:     let ex = 0, ey = 0;
+21:     const dL = Math.abs(sx - b.xMin), dR = Math.abs(sx - b.xMax);
+22:     const dF = Math.abs(sy - b.yMin), dB = Math.abs(sy - b.yMax);
+23: 
+24:     if (dL <= tol && dL <= dR) { sx = b.xMin; ex = 1; }
+25:     else if (dR <= tol) { sx = b.xMax; ex = -1; }
+26: 
+27:     if (dF <= tol && dF <= dB) { sy = b.yMin; ey = 1; }
+28:     else if (dB <= tol) { sy = b.yMax; ey = -1; }
+29: 
+30:     if (snapIfInside && ex === 0 && ey === 0) {
+31:       const m = Math.min(dL, dR, dF, dB);
+32:       if (m === dL) { sx = b.xMin; ex = 1; }
+33:       else if (m === dR) { sx = b.xMax; ex = -1; }
+34:       else if (m === dF) { sy = b.yMin; ey = 1; }
+35:       else { sy = b.yMax; ey = -1; }
+36:     }
+37:     return { xM: Number(sx.toFixed(4)), yM: Number(sy.toFixed(4)), ex, ey };
+38:   }
+39: 
+40:   function snapToNearestIntersection(xM, yM, state) {
+41:     const b = getGridBounds(state);
+42:     let bx = b.gx[0], dx = 1e9;
+43:     for (const v of b.gx) { const d = Math.abs(v - xM); if (d < dx) { dx = d; bx = v; } }
+44:     let by = b.gy[0], dy = 1e9;
+45:     for (const v of b.gy) { const d = Math.abs(v - yM); if (d < dy) { dy = d; by = v; } }
+46:     return { xM: Number(bx.toFixed(4)), yM: Number(by.toFixed(4)), dist: Math.hypot(dx, dy) };
+47:   }
+48: 
+49:   function getPlacementMode(col) {
+50:     if (col && VALID_MODES.includes(col.placement_mode)) return col.placement_mode;
+51:     if (col && VALID_MODES.includes(col.edge_align)) return col.edge_align;
+52:     if (col && col.kind === "grid") {
+53:       if (Math.hypot(col.move_dx_m || 0, col.move_dy_m || 0) > 0.01) return "Cột tự do";
+54:       if ((col.edge_x || 0) !== 0 || (col.edge_y || 0) !== 0) return "Cột biên";
+55:       return "Cột giữa";
+56:     }
+57:     if (col && ((col.edge_x || 0) !== 0 || (col.edge_y || 0) !== 0)) return "Cột biên";
+58:     return "Cột tự do";
+59:   }
+60: 
+61:   function inferInitialCustomMode(xM, yM, state) {
+62:     const ob = computeOuterBoundarySnap(xM, yM, state, false, 0.18);
+63:     if (ob.ex !== 0 || ob.ey !== 0) {
+64:       return { mode: "Cột biên", xM: ob.xM, yM: ob.yM, ex: ob.ex, ey: ob.ey };
+65:     }
+66:     const gi = snapToNearestIntersection(xM, yM, state);
+67:     if (gi.dist <= 0.15) {
+68:       return { mode: "Cột giữa", xM: gi.xM, yM: gi.yM, ex: 0, ey: 0 };
+69:     }
+70:     return { mode: "Cột tự do", xM: Number(xM.toFixed(3)), yM: Number(yM.toFixed(3)), ex: 0, ey: 0 };
+71:   }
+72: 
+73:   function applyPlacementModeToCol(col, newMode, state) {
+74:     const mode = VALID_MODES.includes(newMode) ? newMode : "Cột tự do";
+75:     const curG = computeColGeom(col, state);
+76:     col.placement_mode = mode;
+77:     col.edge_align = mode;
+78: 
+79:     if (mode === "Cột biên") {
+80:       if (col.kind === "grid") {
+81:         col.move_dx_m = 0;
+82:         col.move_dy_m = 0;
+83:         const ob = computeOuterBoundarySnap(col.x_grid_m, col.y_grid_m, state, false, 0.25);
+84:         col.edge_x = ob.ex;
+85:         col.edge_y = ob.ey;
+86:       } else {
+87:         const ob = computeOuterBoundarySnap(curG.xc, curG.yc, state, true, 0.25);
+88:         col.x_grid_m = ob.xM;
+89:         col.y_grid_m = ob.yM;
+90:         col.edge_x = ob.ex;
+91:         col.edge_y = ob.ey;
+92:       }
+93:     } else if (mode === "Cột giữa") {
+94:       col.edge_x = 0;
+95:       col.edge_y = 0;
+96:       if (col.kind === "grid") {
+97:         col.move_dx_m = 0;
+98:         col.move_dy_m = 0;
+99:       } else {
+100:         const gi = snapToNearestIntersection(curG.xc, curG.yc, state);
+101:         col.x_grid_m = gi.xM;
+102:         col.y_grid_m = gi.yM;
+103:       }
+104:     } else {
+105:       // Cột tự do: giữ nguyên tâm hiện tại (không giật nhảy) để kéo thả/Move tự do
+106:       col.edge_x = 0;
+107:       col.edge_y = 0;
+108:       if (col.kind === "grid") {
+109:         col.move_dx_m = Number((curG.xc - col.x_grid_m).toFixed(4));
+110:         col.move_dy_m = Number((curG.yc - col.y_grid_m).toFixed(4));
+111:       } else {
+112:         col.x_grid_m = Number(curG.xc.toFixed(4));
+113:         col.y_grid_m = Number(curG.yc.toFixed(4));
+114:       }
+115:     }
+116:   }
+117: 
+118:   function evalSizeWarn(bMm, hMm, recB, recH) {
+119:     const bi = Math.max(100, Number(bMm || 200));
+120:     const hi = Math.max(100, Number(hMm || 300));
+121:     const rb = Math.max(200, Number(recB || 200));
+122:     const rh = Math.max(200, Number(recH || 300));
+123:     const aCur = bi * hi, aRec = rb * rh;
+124:     const tooThin = Math.min(bi, hi) < 200;
+125:     const smallerArea = aCur < aRec;
+126:     const smallerSide = Math.min(bi, hi) < Math.min(rb, rh) || Math.max(bi, hi) < Math.max(rb, rh);
+127:     if (!tooThin && !smallerArea && !smallerSide) {
+128:       return { warn: false, msg: `Đạt sơ bộ (${bi}×${hi} ≥ ${rb}×${rh} mm)` };
+129:     }
+130:     const pct = Math.round(((aRec - aCur) / Math.max(1, aRec)) * 100);
+131:     if (tooThin) return { warn: true, msg: `⚠️ Cạnh nhỏ ${Math.min(bi, hi)}mm < 200mm & nhỏ hơn sơ bộ ${rb}×${rh}mm` };
+132:     if (smallerArea) return { warn: true, msg: `⚠️ ${bi}×${hi} nhỏ hơn sơ bộ ${rb}×${rh}mm (giảm ${pct}% tiết diện)` };
+133:     return { warn: true, msg: `⚠️ ${bi}×${hi} có cạnh nhỏ hơn sơ bộ ${rb}×${rh}mm` };
+134:   }
+135: 
+136:   function computeColGeom(col, state) {
+137:     const bMm = Math.max(100, Number(col.b_mm || 200));
+138:     const hMm = Math.max(100, Number(col.h_mm || 300));
+139:     const ori = (Number(col.orientation_deg || 0) === 90) ? 90 : 0;
+140:     const dimX = (ori === 90 ? bMm : hMm) / 1000.0;
+141:     const dimY = (ori === 90 ? hMm : bMm) / 1000.0;
+142: 
+143:     const xg = Number(col.x_grid_m || 0);
+144:     const yg = Number(col.y_grid_m || 0);
+145:     const mdx = Number(col.move_dx_m || 0);
+146:     const mdy = Number(col.move_dy_m || 0);
+147:     const mode = getPlacementMode(col);
+148: 
+149:     let ex = Number(col.edge_x || 0);
+150:     let ey = Number(col.edge_y || 0);
+151:     if (mode === "Cột biên") {
+152:       if (state) {
+153:         const ob = computeOuterBoundarySnap(xg + mdx, yg + mdy, state, col.kind === "custom", 0.25);
+154:         ex = ob.ex;
+155:         ey = ob.ey;
+156:         col.edge_x = ex;
+157:         col.edge_y = ey;
+158:       }
+159:     } else {
+160:       ex = 0;
+161:       ey = 0;
+162:     }
+163: 
+164:     const xc = xg + ex * 0.5 * dimX + mdx;
+165:     const yc = yg + ey * 0.5 * dimY + mdy;
+166:     return {
+167:       dimX, dimY, xc, yc, ex, ey, mode,
+168:       x0: xc - 0.5 * dimX, x1: xc + 0.5 * dimX,
+169:       y0: yc - 0.5 * dimY, y1: yc + 0.5 * dimY,
+170:       dxMm: Math.round((xc - xg) * 1000),
+171:       dyMm: Math.round((yc - yg) * 1000)
+172:     };
+173:   }
+174: 
+175:   function checkPlanted(col, geom, state) {
+176:     const isBottom = (state.storyIndex === -1) || (state.storyIndex === 0 && !state.hasBasement);
+177:     if (isBottom) return false;
+178:     const ghosts = state.ghostColumns || [];
+179:     if (!ghosts.length) return (col.kind === "custom");
+180:     const tol = 0.02;
+181:     for (const g of ghosts) {
+182:       if (geom.x0 <= g.x1_m + tol && geom.x1 >= g.x0_m - tol && geom.y0 <= g.y1_m + tol && geom.y1 >= g.y0_m - tol) {
+183:         return false;
+184:       }
+185:     }
+186:     return true;
+187:   }
+188: 
+189:   function nearestVal(arr, val) {
+190:     let best = arr[0] || 0, bd = 1e9, bi = 0;
+191:     for (let i = 0; i < arr.length; i++) {
+192:       const d = Math.abs(arr[i] - val);
+193:       if (d < bd) { bd = d; best = arr[i]; bi = i; }
+194:     }
+195:     return { val: best, idx: bi, dist: bd };
+196:   }
+197: 
+198:   function analyzeColFemJS(col, geom, isPlanted, state) {
+199:     const gx = state.gridX || [0, state.widthM];
+200:     const gy = state.gridY || [0, state.lengthM];
+201:     const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
+202:     const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
+203:     const nx = nearestVal(gx, geom.xc);
+204:     const ny = nearestVal(gy, geom.yc);
+205:     const distNode = Math.hypot(nx.dist, ny.dist);
+206:     const onGridLine = (nx.dist <= 0.20 || ny.dist <= 0.20);
+207:     const nearAxX = gxL[nx.idx] || String(nx.idx + 1);
+208:     const nearAxY = gyL[ny.idx] || String.fromCharCode(65 + ny.idx);
+209: 
+210:     if (col.kind === "grid") {
+211:       const moveDist = Math.hypot(col.move_dx_m || 0, col.move_dy_m || 0);
+212:       const dxMm = Math.round((col.move_dx_m || 0) * 1000);
+213:       const dyMm = Math.round((col.move_dy_m || 0) * 1000);
+214:       if (moveDist <= 0.01) {
+215:         return {
+216:           status: "ok",
+217:           badge: "✅ Nút khung FEM",
+218:           tag: "",
+219:           severity: "ok",
+220:           msg: `Cột chính nằm đúng nút giao trục ${col.axis_id}. FEM 2D/3D liên kết cứng với dầm chính/dọc tại nút khung (đã xét lệch tâm ép biên).`
+221:         };
+222:       }
+223:       if (moveDist <= 0.15) {
+224:         return {
+225:           status: "eccentric",
+226:           badge: "⚠️ Lệch nút lưới",
+227:           tag: `⚠ Lệch (${dxMm >= 0 ? "+" : ""}${dxMm},${dyMm >= 0 ? "+" : ""}${dyMm})`,
+228:           severity: "warn",
+229:           msg: `Cột chính trục ${col.axis_id} dịch (${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm}) mm (≤ 150 mm). FEM vẫn quy về nút khung gốc và cộng mô-men lệch tâm bổ sung M = N·e.`
+230:         };
+231:       }
+232:       return {
+233:         status: "off_grid_main",
+234:         badge: "🚨 Rời lưới trục!",
+235:         tag: "🚨 RỜI LƯỚI!",
+236:         severity: "danger",
+237:         msg: `CẢNH BÁO NỘI LỰC: Cột chính trục ${col.axis_id} đã rời nút lưới (${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm} mm > 150 mm)! Khung FEM 2D/3D vẫn liên kết dầm tại nút gốc — kéo lệch quá xa sẽ làm sai nhịp & phân phối mô-men. Hãy đưa về đúng nút trục hoặc chuyển sang Cột cấy/bổ sung!`
+238:       };
+239:     }
+240: 
+241:     if (isPlanted) {
+242:       if (onGridLine) {
+243:         const beamAx = (ny.dist <= nx.dist) ? `trục ${nearAxY} (dầm phương X)` : `trục ${nearAxX} (dầm phương Y)`;
+244:         return {
+245:           status: "planted_on_beam",
+246:           badge: "⚠️ Cột cấy / Dầm",
+247:           tag: "⚠ CỘT CẤY",
+248:           severity: "warn",
+249:           msg: `CÁCH TÍNH NỘI LỰC (CỘT CẤY TRÊN DẦM CHUYỂN): Nằm dọc theo ${beamAx}, không có cột dưới đỡ. FEM tự đồng bộ sang PlantedColumnConfig, đặt tải tập trung P lên dầm chuyển tầng dưới & tính cốt treo/vai bò Bước 4.`
+250:         };
+251:       }
+252:       return {
+253:         status: "planted_on_slab",
+254:         badge: "🚨 Cấy giữa sàn!",
+255:         tag: "🚨 CẤY GIỮA SÀN",
+256:         severity: "danger",
+257:         msg: `CẢNH BÁO NỘI LỰC (CỘT CẤY GIỮA Ô SÀN — KHÔNG DÍNH TRỤC DẦM): Cách trục gần nhất ${Math.min(nx.dist, ny.dist).toFixed(2)} m. FEM chỉ quy đổi gần đúng về dầm lưới gần nhất (nguy cơ CHỌC THỦNG SÀN!). Bắt buộc vẽ thêm Dầm phụ chuyển ở Tab 2 hoặc dời cột về đường trục dầm!`
+258:       };
+259:     }
+260: 
+261:     return {
+262:       status: "off_grid_ground",
+263:       badge: "ℹ️ Cột ngoài lưới",
+264:       tag: "ℹ NGOÀI LƯỚI",
+265:       severity: "info",
+266:       msg: `CÁCH TÍNH NỘI LỰC (CỘT ĐỘC LẬP NGOÀI LƯỚI): Cách nút ${nearAxX}-${nearAxY} ${distNode.toFixed(2)} m. Cột KHÔNG thuộc khung phẳng 2D trục chính; được kiểm tra tải đứng cục bộ & thống kê BOQ nhưng KHÔNG tự sinh đài móng riêng trong lưới trục chính.`
+267:     };
+268:   }
+269: 
+270:   function renderColumnsSVG(svg, state, worldToSvg) {
+271:     const dark = state.dark;
+272:     const PX_M = state.PX_M;
+273:     const gridCol = dark ? "rgba(148,163,184,0.34)" : "rgba(71,85,105,0.38)";
+274:     const dimCol = dark ? "#94a3b8" : "#334155";
+275:     const txtCol = dark ? "#f1f5f9" : "#0f172a";
+276:     const pillBg = dark ? "rgba(8,15,28,0.88)" : "rgba(255,255,255,0.92)";
+277: 
+278:     const W = state.widthM * PX_M;
+279:     const L = state.lengthM * PX_M;
+280:     const spanW = state.landscape ? L : W;
+281:     const spanH = state.landscape ? W : L;
+282: 
+283:     let parts = [];
+284:     parts.push(`<defs>
+285:       <pattern id="cadDotGrid" width="30" height="30" patternUnits="userSpaceOnUse">
+286:         <circle cx="1" cy="1" r="0.9" fill="${dark ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.16)'}"/>
+287:       </pattern>
+288:     </defs>`);
+289:     parts.push(`<rect x="0" y="0" width="100%" height="100%" fill="url(#cadDotGrid)"/>`);
+290:     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+291: 
+292:     // 1. Khung biên khu đất
+293:     parts.push(`<rect x="0" y="0" width="${spanW}" height="${spanH}" fill="${dark ? 'rgba(15,23,42,0.45)' : 'rgba(248,250,252,0.75)'}" stroke="${dark ? '#334155' : '#94a3b8'}" stroke-width="1.4"/>`);
+294: 
+295:     // 2. Lưới trục, bong bóng trục TCVN & chuỗi Dim bước cột bên ngoài
+296:     const gx = state.gridX || [0, state.widthM];
+297:     const gy = state.gridY || [0, state.lengthM];
+298:     const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
+299:     const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
+300: 
+301:     gx.forEach((xM, i) => {
+302:       const p0 = worldToSvg(xM, 0), p1 = worldToSvg(xM, state.lengthM);
+303:       if (!state.landscape) {
+304:         parts.push(`<line x1="${p0.x}" y1="${-40}" x2="${p0.x}" y2="${spanH + 56}" stroke="${gridCol}" stroke-width="1.1" stroke-dasharray="9 4 2 4"/>`);
+305:         parts.push(`<circle cx="${p0.x}" cy="${spanH + 72}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+306:         parts.push(`<text x="${p0.x}" y="${spanH + 76}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+307:       } else {
+308:         parts.push(`<line x1="${-40}" y1="${p0.y}" x2="${spanW + 56}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.1" stroke-dasharray="9 4 2 4"/>`);
+309:         parts.push(`<circle cx="${-58}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+310:         parts.push(`<text x="${-58}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+311:       }
+312:     });
+313: 
+314:     gy.forEach((yM, i) => {
+315:       const p0 = worldToSvg(0, yM), p1 = worldToSvg(state.widthM, yM);
+316:       if (!state.landscape) {
+317:         parts.push(`<line x1="${-56}" y1="${p0.y}" x2="${spanW + 40}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.1" stroke-dasharray="9 4 2 4"/>`);
+318:         parts.push(`<circle cx="${-72}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+319:         parts.push(`<text x="${-72}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+320:       } else {
+321:         parts.push(`<line x1="${p0.x}" y1="${-40}" x2="${p1.x}" y2="${spanH + 56}" stroke="${gridCol}" stroke-width="1.1" stroke-dasharray="9 4 2 4"/>`);
+322:         parts.push(`<circle cx="${p0.x}" cy="${spanH + 72}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+323:         parts.push(`<text x="${p0.x}" y="${spanH + 76}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+324:       }
+325:     });
+326: 
+327:     if (state.showDims) {
+328:       for (let i = 0; i < gy.length - 1; i++) {
+329:         const a = worldToSvg(0, gy[i]), b = worldToSvg(0, gy[i + 1]);
+330:         const dMm = Math.round((gy[i + 1] - gy[i]) * 1000);
+331:         if (!state.landscape) {
+332:           const dx = -34;
+333:           parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
+334:           parts.push(`<line x1="${dx - 5}" y1="${a.y}" x2="${dx + 5}" y2="${a.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+335:           parts.push(`<line x1="${dx - 5}" y1="${b.y}" x2="${dx + 5}" y2="${b.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+336:           parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
+337:         } else {
+338:           const dy = spanH + 34;
+339:           parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
+340:           parts.push(`<line x1="${a.x}" y1="${dy - 5}" x2="${a.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+341:           parts.push(`<line x1="${b.x}" y1="${dy - 5}" x2="${b.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+342:           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
+343:         }
+344:       }
+345:       for (let i = 0; i < gx.length - 1; i++) {
+346:         const a = worldToSvg(gx[i], 0), b = worldToSvg(gx[i + 1], 0);
+347:         const dMm = Math.round((gx[i + 1] - gx[i]) * 1000);
+348:         if (!state.landscape) {
+349:           const dy = spanH + 34;
+350:           parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
+351:           parts.push(`<line x1="${a.x}" y1="${dy - 5}" x2="${a.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+352:           parts.push(`<line x1="${b.x}" y1="${dy - 5}" x2="${b.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+353:           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
+354:         } else {
+355:           const dx = -34;
+356:           parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
+357:           parts.push(`<line x1="${dx - 5}" y1="${a.y}" x2="${dx + 5}" y2="${a.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+358:           parts.push(`<line x1="${dx - 5}" y1="${b.y}" x2="${dx + 5}" y2="${b.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+359:           parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
+360:         }
+361:       }
+362:     }
+363: 
+364:     // 3. Bóng mờ cột tầng dưới (Ghost Underlay)
+365:     if (state.showGhost && (state.ghostColumns || []).length > 0) {
+366:       state.ghostColumns.forEach(g => {
+367:         const pA = worldToSvg(g.x0_m, g.y0_m), pB = worldToSvg(g.x1_m, g.y1_m);
+368:         const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+369:         const rw = Math.max(8, Math.abs(pB.x - pA.x)), rh = Math.max(8, Math.abs(pB.y - pA.y));
+370:         parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(148,163,184,0.10)" stroke="#94a3b8" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3 2"/>`);
+371:       });
+372:     }
+373: 
+374:     // 4. Vẽ các cột chính + cột vẽ thêm + Dây nối nút gốc + Cảnh báo FEM & < SB
+375:     let activeCount = 0, plantedCount = 0, smallCount = 0, femWarnCount = 0;
+376:     (state.columns || []).forEach(col => {
+377:       if (!col.active) return;
+378:       activeCount += 1;
+379:       const g = computeColGeom(col, state);
+380:       const sz = evalSizeWarn(col.b_mm, col.h_mm, col.rec_b_mm, col.rec_h_mm);
+381:       const isPlanted = checkPlanted(col, g, state);
+382:       const fem = analyzeColFemJS(col, g, isPlanted, state);
+383:       col.is_planted = isPlanted;
+384:       col.is_smaller_than_prelim = sz.warn;
+385:       col.fem_status = fem.status;
+386:       if (isPlanted) plantedCount += 1;
+387:       if (sz.warn) smallCount += 1;
+388:       if (fem.severity !== "ok") femWarnCount += 1;
+389: 
+390:       const pA = worldToSvg(g.x0, g.y0), pB = worldToSvg(g.x1, g.y1);
+391:       const pC = worldToSvg(g.xc, g.yc);
+392:       const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+393:       const rw = Math.max(10, Math.abs(pB.x - pA.x)), rh = Math.max(10, Math.abs(pB.y - pA.y));
+394:       const isSel = (col.id === state.selectedId);
+395: 
+396:       const isMoved = (Math.abs(col.move_dx_m || 0) > 0.005 || Math.abs(col.move_dy_m || 0) > 0.005);
+397:       if (col.kind === "grid" && isMoved) {
+398:         const pOrig = worldToSvg(col.x_grid_m, col.y_grid_m);
+399:         const linkCol = (fem.status === "off_grid_main") ? "#ef4444" : "#f59e0b";
+400:         parts.push(`<line x1="${pOrig.x}" y1="${pOrig.y}" x2="${pC.x}" y2="${pC.y}" stroke="${linkCol}" stroke-width="1.8" stroke-dasharray="4 2"/>`);
+401:         parts.push(`<circle cx="${pOrig.x}" cy="${pOrig.y}" r="4.5" fill="none" stroke="${linkCol}" stroke-width="1.8"/>`);
+402:       }
+403: 
+404:       if (state.showDims && (col.kind === "custom" || isMoved || isSel)) {
+405:         const nx = nearestVal(gx, g.xc);
+406:         const ny = nearestVal(gy, g.yc);
+407:         if (nx.dist > 0.03) {
+408:           const pRefX = worldToSvg(nx.val, g.yc);
+409:           parts.push(`<line x1="${pRefX.x}" y1="${pRefX.y}" x2="${pC.x}" y2="${pC.y}" stroke="#f87171" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+410:           const mx = (pRefX.x + pC.x) * 0.5, my = (pRefX.y + pC.y) * 0.5;
+411:           parts.push(`<rect x="${mx - 24}" y="${my - 13}" width="48" height="12" rx="3" fill="${pillBg}" stroke="#f87171" stroke-width="0.7"/>`);
+412:           parts.push(`<text x="${mx}" y="${my - 4}" text-anchor="middle" fill="#f87171" font-size="8.2" font-weight="700">${Math.round(nx.dist * 1000)}</text>`);
+413:         }
+414:         if (ny.dist > 0.03) {
+415:           const pRefY = worldToSvg(g.xc, ny.val);
+416:           parts.push(`<line x1="${pRefY.x}" y1="${pRefY.y}" x2="${pC.x}" y2="${pC.y}" stroke="#4ade80" stroke-width="1.3" stroke-dasharray="4 3"/>`);
+417:           const mx = (pRefY.x + pC.x) * 0.5, my = (pRefY.y + pC.y) * 0.5;
+418:           parts.push(`<rect x="${mx - 24}" y="${my + 2}" width="48" height="12" rx="3" fill="${pillBg}" stroke="#4ade80" stroke-width="0.7"/>`);
+419:           parts.push(`<text x="${mx}" y="${my + 11}" text-anchor="middle" fill="#4ade80" font-size="8.2" font-weight="700">${Math.round(ny.dist * 1000)}</text>`);
+420:         }
+421:       }
+422: 
+423:       let fillCol = dark ? "#38bdf8" : "#0284c7";
+424:       let strokeCol = dark ? "#e0f2fe" : "#0f172a";
+425:       if (fem.severity === "danger") { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
+426:       else if (isPlanted || fem.severity === "warn") { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
+427:       else if (sz.warn) { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
+428:       else if (col.kind === "custom") { fillCol = "#22c55e"; strokeCol = "#bbf7d0"; }
+429: 
+430:       const selHalo = isSel
+431:         ? `<rect x="${rx - 5}" y="${ry - 5}" width="${rw + 10}" height="${rh + 10}" rx="3" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 2"/>`
+432:         : "";
+433: 
+434:       const lbl1 = `${col.id} (${col.b_mm}×${col.h_mm})`;
+435:       let tagWarn = "";
+436:       let tagCol = "#fbbf24";
+437:       if (fem.severity === "danger") { tagWarn = fem.tag; tagCol = "#f87171"; }
+438:       else if (isPlanted) { tagWarn = "⚠ CỘT CẤY"; tagCol = "#fb923c"; }
+439:       else if (sz.warn) { tagWarn = "⚠ < SB"; tagCol = "#f87171"; }
+440:       else if (fem.tag) { tagWarn = fem.tag; tagCol = (fem.severity === "info") ? "#38bdf8" : "#fbbf24"; }
+441: 
+442:       const tw = Math.max(lbl1.length * 5.0 + 10, tagWarn ? tagWarn.length * 5.4 + 10 : 0);
+443:       const ly = ry - (tagWarn ? 28 : 16);
+444: 
+445:       parts.push(`<g class="col-node" data-id="${col.id}" style="cursor:${state.locked ? 'pointer' : 'move'};">
+446:         ${selHalo}
+447:         <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${fillCol}" fill-opacity="0.80" stroke="${strokeCol}" stroke-width="${isSel ? 2.4 : 1.5}"/>
+448:         <circle cx="${pC.x}" cy="${pC.y}" r="2.2" fill="#fff"/>
+449:         <rect x="${pC.x - tw * 0.5}" y="${ly}" width="${tw}" height="${tagWarn ? 24 : 13}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (tagWarn ? tagCol : 'none')}" stroke-width="0.9"/>
+450:         <text x="${pC.x}" y="${ly + 9.5}" text-anchor="middle" fill="${txtCol}" font-size="8.4" font-weight="700">${lbl1}</text>
+451:         ${tagWarn ? `<text x="${pC.x}" y="${ly + 20.5}" text-anchor="middle" fill="${tagCol}" font-size="8" font-weight="800">${tagWarn}</text>` : ""}
+452:       </g>`);
+453:     });
+454: 
+455:     const oP = worldToSvg(0, 0);
+456:     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.5" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
+457: 
+458:     if (window.CadOsnapTools) {
+459:       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
+460:       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+461:     }
+462: 
+463:     parts.push(`</g>`);
+464:     svg.innerHTML = parts.join("");
+465: 
+466:     return { activeCount, plantedCount, smallCount, femWarnCount };
+467:   }
+468: 
+469:   window.StructColLayer = {
+470:     VALID_MODES,
+471:     computeOuterBoundarySnap,
+472:     snapToNearestIntersection,
+473:     getPlacementMode,
+474:     inferInitialCustomMode,
+475:     applyPlacementModeToCol,
+476:     evalSizeWarn,
+477:     computeColGeom,
+478:     checkPlanted,
+479:     analyzeColFemJS,
+480:     renderColumnsSVG
+481:   };
+482: })();
+
+=== FILE: ui/components/struct_cad_editor/frontend/layer_beams.js (422 lines) ===
+1: (function() {
+2:   "use strict";
+3: 
+4:   function evalBeamSizeWarn(bMm, hMm, recB, recH, lenM, isSec) {
+5:     const bi = Math.max(100, Number(bMm || 200));
+6:     const hi = Math.max(150, Number(hMm || 350));
+7:     const rb = Math.max(150, Number(recB || 200));
+8:     const rh = Math.max(200, Number(recH || (isSec ? 300 : 400)));
+9:     const aCur = bi * hi, aRec = rb * rh;
+10:     const minB = isSec ? 150 : 180;
+11:     const tooNarrow = bi < minB;
+12:     const tooShallow = hi < rh;
+13:     const smallerArea = aCur < aRec;
+14:     const ratioLim = isSec ? 18.0 : 16.0;
+15:     const spanWarn = (lenM > 0.5 && hi < (lenM * 1000.0) / ratioLim);
+16:     if (!tooNarrow && !tooShallow && !smallerArea && !spanWarn) {
+17:       return { warn: false, msg: `Đạt sơ bộ (${bi}×${hi} ≥ ${rb}×${rh} mm)` };
+18:     }
+19:     const pct = Math.max(0, Math.round(((aRec - aCur) / Math.max(1, aRec)) * 100));
+20:     if (tooNarrow) return { warn: true, msg: `⚠️ Bề rộng b=${bi}mm < ${minB}mm & nhỏ hơn sơ bộ ${rb}×${rh}mm` };
+21:     if (tooShallow && smallerArea) return { warn: true, msg: `⚠️ ${bi}×${hi} nhỏ hơn sơ bộ ${rb}×${rh}mm (giảm ${pct}% tiết diện, h thiếu ${rh - hi}mm)` };
+22:     if (tooShallow) return { warn: true, msg: `⚠️ Chiều cao h=${hi}mm nhỏ hơn sơ bộ h=${rh}mm` };
+23:     if (smallerArea) return { warn: true, msg: `⚠️ ${bi}×${hi} nhỏ hơn sơ bộ ${rb}×${rh}mm (giảm ${pct}%)` };
+24:     return { warn: true, msg: `⚠️ h=${hi}mm nhỏ hơn tỷ lệ nhịp L/${ratioLim} (L=${lenM.toFixed(2)}m)` };
+25:   }
+26: 
+27:   function computeBeamGeom(bm, state) {
+28:     const bM = Math.max(0.10, Number(bm.b_mm || 200) / 1000.0);
+29:     const halfB = 0.5 * bM;
+30:     const x1 = Number(bm.x1_m || 0), y1 = Number(bm.y1_m || 0);
+31:     const x2 = Number(bm.x2_m || 0), y2 = Number(bm.y2_m || 0);
+32:     const lenM = Math.hypot(x2 - x1, y2 - y1);
+33:     const isHoriz = Math.abs(y2 - y1) <= Math.abs(x2 - x1);
+34:     const midX = state.widthM * 0.5;
+35:     const midY = state.lengthM * 0.5;
+36:     let dxOff = 0, dyOff = 0;
+37: 
+38:     if (bm.position_role === "Dầm biên" && !bm.is_secondary) {
+39:       if (isHoriz) {
+40:         const ym = 0.5 * (y1 + y2);
+41:         dyOff = (ym <= midY + 1e-6 ? 1 : -1) * halfB;
+42:       } else {
+43:         const xm = 0.5 * (x1 + x2);
+44:         dxOff = (xm <= midX + 1e-6 ? 1 : -1) * halfB;
+45:       }
+46:     }
+47:     const ex1 = x1 + dxOff, ey1 = y1 + dyOff;
+48:     const ex2 = x2 + dxOff, ey2 = y2 + dyOff;
+49:     return {
+50:       bM, halfB, lenM, isHoriz,
+51:       x1: ex1, y1: ey1, x2: ex2, y2: ey2,
+52:       mx: 0.5 * (ex1 + ex2), my: 0.5 * (ey1 + ey2)
+53:     };
+54:   }
+55: 
+56:   function ptHitsCol(px, py, c, tol) {
+57:     return (px >= c.x0_m - tol && px <= c.x1_m + tol && py >= c.y0_m - tol && py <= c.y1_m + tol);
+58:   }
+59: 
+60:   function ptDistSeg(px, py, x1, y1, x2, y2) {
+61:     const dx = x2 - x1, dy = y2 - y1;
+62:     const l2 = dx * dx + dy * dy;
+63:     if (l2 <= 1e-9) return Math.hypot(px - x1, py - y1);
+64:     const t = max01(((px - x1) * dx + (py - y1) * dy) / l2);
+65:     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+66:   }
+67: 
+68:   function max01(v) { return Math.max(0, Math.min(1, v)); }
+69: 
+70:   function classifySupport(bm, g, state, geomById) {
+71:     const cols = state.supportColumns || [];
+72:     const tol = 0.22;
+73:     function endSup(px, py) {
+74:       for (const c of cols) {
+75:         if (ptHitsCol(px, py, c, tol)) return { kind: "col", id: c.id };
+76:       }
+77:       for (const ob of (state.beams || [])) {
+78:         if (!ob.active || ob.beam_id === bm.beam_id) continue;
+79:         const og = geomById.get(ob.beam_id);
+80:         if (!og) continue;
+81:         if (ptDistSeg(px, py, og.x1, og.y1, og.x2, og.y2) <= tol) {
+82:           return { kind: "beam", id: ob.label || ob.beam_id };
+83:         }
+84:       }
+85:       return { kind: "free", id: "" };
+86:     }
+87:     const s1 = endSup(g.x1, g.y1);
+88:     const s2 = endSup(g.x2, g.y2);
+89:     if (s1.kind === "col" && s2.kind === "col") return { floating: false, console: false, label: "Gối Cột–Cột", note: `Gối lên ${s1.id} & ${s2.id}` };
+90:     if ((s1.kind === "col" && s2.kind === "beam") || (s1.kind === "beam" && s2.kind === "col")) return { floating: false, console: false, label: "Gối Cột–Dầm", note: `Gối lên ${s1.id} & ${s2.id}` };
+91:     if (s1.kind === "beam" && s2.kind === "beam") return { floating: false, console: false, label: "Dầm phụ (Dầm–Dầm)", note: `Gối lên ${s1.id} & ${s2.id}` };
+92:     if (s1.kind !== "free" || s2.kind !== "free") return { floating: false, console: true, label: "Dầm Console (1 đầu ngàm)", note: `Ngàm vào ${s1.id || s2.id}, 1 đầu tự do` };
+93:     return { floating: true, console: false, label: "⚠️ Không có gối tựa", note: "Cả 2 đầu dầm chưa chạm cột hoặc dầm đỡ nào!" };
+94:   }
+95: 
+96:   function nearestVal(arr, val) {
+97:     let best = arr[0] || 0, bd = 1e9;
+98:     for (let i = 0; i < arr.length; i++) {
+99:       const d = Math.abs(arr[i] - val);
+100:       if (d < bd) { bd = d; best = arr[i]; }
+101:     }
+102:     return { val: best, dist: bd };
+103:   }
+104: 
+105:   function snapBeamPoint(xM, yM, state) {
+106:     if (!state.showSnap) return { xM: Number(xM.toFixed(3)), yM: Number(yM.toFixed(3)) };
+107:     for (const c of (state.supportColumns || [])) {
+108:       if (Math.hypot(c.x_center_m - xM, c.y_center_m - yM) <= 0.22) {
+109:         return { xM: Number(c.x_center_m.toFixed(3)), yM: Number(c.y_center_m.toFixed(3)) };
+110:       }
+111:     }
+112:     let sx = xM, sy = yM;
+113:     let snappedX = false, snappedY = false;
+114:     for (const gx of (state.gridX || [])) { if (Math.abs(gx - xM) <= 0.16) { sx = gx; snappedX = true; break; } }
+115:     for (const gy of (state.gridY || [])) { if (Math.abs(gy - yM) <= 0.16) { sy = gy; snappedY = true; break; } }
+116: 
+117:     if (!snappedX || !snappedY) {
+118:       let bestP = null, bestD = 0.16;
+119:       for (const bm of (state.beams || [])) {
+120:         if (!bm.active) continue;
+121:         const dx = bm.x2_m - bm.x1_m, dy = bm.y2_m - bm.y1_m;
+122:         const l2 = dx * dx + dy * dy;
+123:         if (l2 < 1e-6) continue;
+124:         const t = max01(((xM - bm.x1_m) * dx + (yM - bm.y1_m) * dy) / l2);
+125:         const px = bm.x1_m + t * dx, py = bm.y1_m + t * dy;
+126:         const d = Math.hypot(xM - px, yM - py);
+127:         if (d < bestD) { bestD = d; bestP = { xM: px, yM: py }; }
+128:       }
+129:       if (bestP) {
+130:         if (!snappedX) sx = bestP.xM;
+131:         if (!snappedY) sy = bestP.yM;
+132:       }
+133:     }
+134: 
+135:     const stp = state.snapStepM || 0.10;
+136:     if (!snappedX) sx = Math.round(sx / stp) * stp;
+137:     if (!snappedY) sy = Math.round(sy / stp) * stp;
+138:     return { xM: Number(sx.toFixed(3)), yM: Number(sy.toFixed(3)) };
+139:   }
+140: 
+141:   function renderBeamsSVG(svg, state, worldToSvg) {
+142:     const dark = state.dark;
+143:     const PX_M = state.PX_M;
+144:     const gridCol = dark ? "rgba(148,163,184,0.32)" : "rgba(71,85,105,0.36)";
+145:     const dimCol = dark ? "#94a3b8" : "#334155";
+146:     const txtCol = dark ? "#f1f5f9" : "#0f172a";
+147:     const pillBg = dark ? "rgba(8,15,28,0.90)" : "rgba(255,255,255,0.94)";
+148: 
+149:     const W = state.widthM * PX_M;
+150:     const L = state.lengthM * PX_M;
+151:     const spanW = state.landscape ? L : W;
+152:     const spanH = state.landscape ? W : L;
+153:     const centerSvg = { x: spanW * 0.5, y: spanH * 0.5 };
+154: 
+155:     let parts = [];
+156:     let labelParts = [];
+157:     parts.push(`<defs>
+158:       <pattern id="cadDotGrid" width="30" height="30" patternUnits="userSpaceOnUse">
+159:         <circle cx="1" cy="1" r="0.9" fill="${dark ? 'rgba(148,163,184,0.14)' : 'rgba(100,116,139,0.16)'}"/>
+160:       </pattern>
+161:     </defs>`);
+162:     parts.push(`<rect x="0" y="0" width="100%" height="100%" fill="url(#cadDotGrid)"/>`);
+163:     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+164: 
+165:     // 1. Khung biên khu đất
+166:     parts.push(`<rect x="0" y="0" width="${spanW}" height="${spanH}" fill="${dark ? 'rgba(15,23,42,0.42)' : 'rgba(248,250,252,0.72)'}" stroke="${dark ? '#334155' : '#94a3b8'}" stroke-width="1.3"/>`);
+167: 
+168:     // 2. Lưới trục, bong bóng trục TCVN & Dim bước nhịp bên ngoài
+169:     const gx = state.gridX || [0, state.widthM];
+170:     const gy = state.gridY || [0, state.lengthM];
+171:     const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
+172:     const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
+173: 
+174:     gx.forEach((xM, i) => {
+175:       const p0 = worldToSvg(xM, 0), p1 = worldToSvg(xM, state.lengthM);
+176:       if (!state.landscape) {
+177:         parts.push(`<line x1="${p0.x}" y1="${-40}" x2="${p0.x}" y2="${spanH + 56}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+178:         parts.push(`<circle cx="${p0.x}" cy="${spanH + 72}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+179:         parts.push(`<text x="${p0.x}" y="${spanH + 76}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+180:       } else {
+181:         parts.push(`<line x1="${-40}" y1="${p0.y}" x2="${spanW + 56}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+182:         parts.push(`<circle cx="${-58}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+183:         parts.push(`<text x="${-58}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
+184:       }
+185:     });
+186: 
+187:     gy.forEach((yM, i) => {
+188:       const p0 = worldToSvg(0, yM), p1 = worldToSvg(state.widthM, yM);
+189:       if (!state.landscape) {
+190:         parts.push(`<line x1="${-56}" y1="${p0.y}" x2="${spanW + 40}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+191:         parts.push(`<circle cx="${-72}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+192:         parts.push(`<text x="${-72}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+193:       } else {
+194:         parts.push(`<line x1="${p0.x}" y1="${-40}" x2="${p1.x}" y2="${spanH + 56}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
+195:         parts.push(`<circle cx="${p0.x}" cy="${spanH + 72}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
+196:         parts.push(`<text x="${p0.x}" y="${spanH + 76}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
+197:       }
+198:     });
+199: 
+200:     if (state.showDims) {
+201:       for (let i = 0; i < gy.length - 1; i++) {
+202:         const a = worldToSvg(0, gy[i]), b = worldToSvg(0, gy[i + 1]);
+203:         const dMm = Math.round((gy[i + 1] - gy[i]) * 1000);
+204:         if (!state.landscape) {
+205:           const dx = -34;
+206:           parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
+207:           parts.push(`<line x1="${dx - 5}" y1="${a.y}" x2="${dx + 5}" y2="${a.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+208:           parts.push(`<line x1="${dx - 5}" y1="${b.y}" x2="${dx + 5}" y2="${b.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+209:           parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
+210:         } else {
+211:           const dy = spanH + 34;
+212:           parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
+213:           parts.push(`<line x1="${a.x}" y1="${dy - 5}" x2="${a.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+214:           parts.push(`<line x1="${b.x}" y1="${dy - 5}" x2="${b.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+215:           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
+216:         }
+217:       }
+218:       for (let i = 0; i < gx.length - 1; i++) {
+219:         const a = worldToSvg(gx[i], 0), b = worldToSvg(gx[i + 1], 0);
+220:         const dMm = Math.round((gx[i + 1] - gx[i]) * 1000);
+221:         if (!state.landscape) {
+222:           const dy = spanH + 34;
+223:           parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
+224:           parts.push(`<line x1="${a.x}" y1="${dy - 5}" x2="${a.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+225:           parts.push(`<line x1="${b.x}" y1="${dy - 5}" x2="${b.x}" y2="${dy + 5}" stroke="${dimCol}" stroke-width="1.2"/>`);
+226:           parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600">${dMm}</text>`);
+227:         } else {
+228:           const dx = -34;
+229:           parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
+230:           parts.push(`<line x1="${dx - 5}" y1="${a.y}" x2="${dx + 5}" y2="${a.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+231:           parts.push(`<line x1="${dx - 5}" y1="${b.y}" x2="${dx + 5}" y2="${b.y}" stroke="${dimCol}" stroke-width="1.2"/>`);
+232:           parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.5" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
+233:         }
+234:       }
+235:     }
+236: 
+237:     // 3. Giải trước hình học & tập đầu mút dầm phụ để né va chạm nhãn
+238:     const geomById = new Map();
+239:     const secEndpointsSvg = [];
+240:     (state.beams || []).forEach(bm => {
+241:       if (!bm.active) return;
+242:       const g = computeBeamGeom(bm, state);
+243:       geomById.set(bm.beam_id, g);
+244:       if (bm.is_secondary) {
+245:         secEndpointsSvg.push(worldToSvg(g.x1, g.y1));
+246:         secEndpointsSvg.push(worldToSvg(g.x2, g.y2));
+247:       }
+248:     });
+249: 
+250:     // 4. Vẽ thân các đoạn Dầm (nhãn tên đưa sang labelParts riêng, nằm ngoài thân dầm)
+251:     let activeCount = 0, floatingCount = 0, smallCount = 0;
+252:     (state.beams || []).forEach(bm => {
+253:       if (!bm.active) return;
+254:       activeCount += 1;
+255:       const g = geomById.get(bm.beam_id);
+256:       const sz = evalBeamSizeWarn(bm.b_mm, bm.h_mm, bm.rec_b_mm, bm.rec_h_mm, g.lenM, bm.is_secondary);
+257:       const sup = classifySupport(bm, g, state, geomById);
+258:       bm.is_smaller_than_prelim = sz.warn;
+259:       bm.is_floating = sup.floating;
+260:       bm.is_console = sup.console;
+261:       bm.support_label = sup.label;
+262:       bm.support_note = sup.note;
+263:       bm.length_m = Number(g.lenM.toFixed(2));
+264:       if (sup.floating) floatingCount += 1;
+265:       if (sz.warn) smallCount += 1;
+266: 
+267:       const p1 = worldToSvg(g.x1, g.y1);
+268:       const p2 = worldToSvg(g.x2, g.y2);
+269:       const pm = { x: 0.5 * (p1.x + p2.x), y: 0.5 * (p1.y + p2.y) };
+270:       const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+271:       if (lenPx < 2) return;
+272:       const wPx = Math.max(8, g.bM * PX_M);
+273:       const angDeg = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+274:       const isSel = (bm.beam_id === state.selectedId);
+275:       const isPlinth = (bm.beam_type === "Đà kiềng");
+276: 
+277:       // Auto-Dim khoảng cách cho dầm phụ hoặc dầm đang chọn
+278:       if (state.showDims && (bm.is_secondary || isSel)) {
+279:         if (g.isHoriz) {
+280:           const ny = nearestVal(gy, g.my);
+281:           if (ny.dist > 0.04) {
+282:             const pRef = worldToSvg(g.mx, ny.val);
+283:             const pMid = worldToSvg(g.mx, g.my);
+284:             parts.push(`<line x1="${pRef.x}" y1="${pRef.y}" x2="${pMid.x}" y2="${pMid.y}" stroke="#4ade80" stroke-width="1.2" stroke-dasharray="4 3"/>`);
+285:             const dxM = 0.5 * (pRef.x + pMid.x), dyM = 0.5 * (pRef.y + pMid.y);
+286:             labelParts.push(`<g pointer-events="none"><rect x="${dxM - 22}" y="${dyM - 6}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#4ade80" stroke-width="0.7"/><text x="${dxM}" y="${dyM + 3}" text-anchor="middle" fill="#4ade80" font-size="8" font-weight="700">${Math.round(ny.dist * 1000)}</text></g>`);
+287:           }
+288:         } else {
+289:           const nx = nearestVal(gx, g.mx);
+290:           if (nx.dist > 0.04) {
+291:             const pRef = worldToSvg(nx.val, g.my);
+292:             const pMid = worldToSvg(g.mx, g.my);
+293:             parts.push(`<line x1="${pRef.x}" y1="${pRef.y}" x2="${pMid.x}" y2="${pMid.y}" stroke="#f87171" stroke-width="1.2" stroke-dasharray="4 3"/>`);
+294:             const dxM = 0.5 * (pRef.x + pMid.x), dyM = 0.5 * (pRef.y + pMid.y);
+295:             labelParts.push(`<g pointer-events="none"><rect x="${dxM - 22}" y="${dyM - 6}" width="44" height="12" rx="3" fill="${pillBg}" stroke="#f87171" stroke-width="0.7"/><text x="${dxM}" y="${dyM + 3}" text-anchor="middle" fill="#f87171" font-size="8" font-weight="700">${Math.round(nx.dist * 1000)}</text></g>`);
+296:           }
+297:         }
+298:       }
+299: 
+300:       let fillCol = isPlinth ? (dark ? "#84cc16" : "#65a30d") : (dark ? "#0ea5e9" : "#0284c7");
+301:       let strokeCol = isPlinth ? (dark ? "#d9f99d" : "#1a2e05") : (dark ? "#bae6fd" : "#0f172a");
+302:       if (sup.floating) { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
+303:       else if (sz.warn) { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
+304:       else if (sup.console) { fillCol = "#a855f7"; strokeCol = "#e9d5ff"; }
+305:       else if (bm.is_secondary) { fillCol = "#10b981"; strokeCol = "#a7f3d0"; }
+306: 
+307:       const halo = isSel
+308:         ? `<rect x="${-lenPx * 0.5 - 3}" y="${-wPx * 0.5 - 4}" width="${lenPx + 6}" height="${wPx + 8}" rx="3" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 2"/>`
+309:         : "";
+310: 
+311:       parts.push(`<g class="beam-node" data-id="${bm.beam_id}" style="cursor:${state.locked ? 'pointer' : (bm.is_secondary ? 'move' : 'pointer')};">
+312:         <g transform="translate(${pm.x},${pm.y}) rotate(${angDeg})">
+313:           ${halo}
+314:           <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${fillCol}" fill-opacity="0.52" stroke="${strokeCol}" stroke-width="${isSel ? 2.2 : 1.3}"/>
+315:           <line x1="${-lenPx * 0.5}" y1="0" x2="${lenPx * 0.5}" y2="0" stroke="${strokeCol}" stroke-opacity="0.65" stroke-width="0.9" stroke-dasharray="6 3"/>
+316:         </g>
+317:       </g>`);
+318: 
+319:       // --- ĐẶT NHÃN TÊN DẦM RA NGOÀI MÉP THÂN DẦM (KHÔNG ĐÈ LÊN THÂN DẦM) ---
+320:       const lbl1 = `${bm.label} (${bm.b_mm}×${bm.h_mm})`;
+321:       const tagWarn = sup.floating ? "⚠ Không gối" : (sz.warn ? "⚠ < SB" : (sup.console ? "Console" : (isSel ? `L=${Math.round(g.lenM * 1000)}` : "")));
+322:       const tw = Math.max(lbl1.length * 4.8 + 10, tagWarn ? tagWarn.length * 5.2 + 10 : 0);
+323:       const pillH = tagWarn ? 22 : 13;
+324: 
+325:       // Chuẩn hóa hướng đọc xuôi (trái->phải hoặc trên->dưới)
+326:       let vx = p2.x - p1.x, vy = p2.y - p1.y;
+327:       if (vx < -1e-3 || (Math.abs(vx) <= 1e-3 && vy < 0)) { vx = -vx; vy = -vy; }
+328:       const ux = vx / lenPx, uy = vy / lenPx;
+329:       let txtAng = Math.atan2(vy, vx) * (180.0 / Math.PI);
+330:       if (txtAng > 90) txtAng -= 180;
+331:       if (txtAng < -90) txtAng += 180;
+332: 
+333:       // Vectơ pháp tuyến đẩy nhãn ra ngoài mép thân dầm
+334:       let nx = uy, ny = -ux; // mặc định: lên trên (dầm ngang) hoặc sang phải (dầm dọc)
+335:       if (bm.position_role === "Dầm biên" && !bm.is_secondary) {
+336:         // Dầm biên: đẩy nhãn ra phía ngoài biên khung nhà để hoàn toàn thoáng
+337:         const dotOut = (pm.x - centerSvg.x) * nx + (pm.y - centerSvg.y) * ny;
+338:         if (dotOut < -1e-3) { nx = -nx; ny = -ny; }
+339:       } else if (Math.abs(ux) < 0.35) {
+340:         // Dầm đứng bên trong: ưu tiên đặt bên trái mép dầm
+341:         if (nx > 0) { nx = -nx; ny = -ny; }
+342:       } else {
+343:         // Dầm ngang bên trong / dầm phụ: đặt phía trên mép dầm
+344:         if (ny > 0) { nx = -nx; ny = -ny; }
+345:       }
+346: 
+347:       // Né điểm giao nếu có đầu dầm phụ đâm gần giữa thân dầm này
+348:       let anchorX = pm.x, anchorY = pm.y;
+349:       if (!bm.is_secondary && lenPx > 85) {
+350:         for (const ep of secEndpointsSvg) {
+351:           if (Math.hypot(ep.x - anchorX, ep.y - anchorY) < 28) {
+352:             const shiftDir = ((ep.x - anchorX) * ux + (ep.y - anchorY) * uy) >= 0 ? -1 : 1;
+353:             const slide = Math.min(lenPx * 0.24, 48);
+354:             anchorX += ux * slide * shiftDir;
+355:             anchorY += uy * slide * shiftDir;
+356:             break;
+357:           }
+358:         }
+359:       }
+360: 
+361:       const offPx = wPx * 0.5 + pillH * 0.5 + 5.5;
+362:       const lx = anchorX + nx * offPx;
+363:       const ly = anchorY + ny * offPx;
+364: 
+365:       labelParts.push(`<g class="beam-node" data-id="${bm.beam_id}" style="cursor:pointer;">
+366:         <g transform="translate(${lx},${ly}) rotate(${txtAng})">
+367:           <rect x="${-tw * 0.5}" y="${-pillH * 0.5}" width="${tw}" height="${pillH}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sup.floating ? '#f97316' : (sz.warn ? '#ef4444' : (isPlinth ? '#84cc16' : 'rgba(148,163,184,0.35)')))}" stroke-width="0.85"/>
+368:           <text x="0" y="${tagWarn ? -1.5 : 3.2}" text-anchor="middle" fill="${txtCol}" font-size="8.0" font-weight="700">${lbl1}</text>
+369:           ${tagWarn ? `<text x="0" y="8.2" text-anchor="middle" fill="${sup.floating ? '#fb923c' : (sz.warn ? '#f87171' : '#c084fc')}" font-size="7.6" font-weight="800">${tagWarn}</text>` : ""}
+370:         </g>
+371:       </g>`);
+372:     });
+373: 
+374:     // 5. Vẽ nền Cột đỡ của tầng (trên dầm để nhìn rõ đầu ngàm & bắt điểm)
+375:     if (state.showGhost && (state.supportColumns || []).length > 0) {
+376:       state.supportColumns.forEach(c => {
+377:         const pA = worldToSvg(c.x0_m, c.y0_m), pB = worldToSvg(c.x1_m, c.y1_m);
+378:         const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+379:         const rw = Math.max(9, Math.abs(pB.x - pA.x)), rh = Math.max(9, Math.abs(pB.y - pA.y));
+380:         parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? '#64748b' : '#475569'}" fill-opacity="0.82" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1.3"/>`);
+381:       });
+382:     }
+383: 
+384:     // 6. Vẽ lớp nhãn dầm trên cùng để không bao giờ bị cột/dầm khác đè chữ
+385:     parts.push(...labelParts);
+386: 
+387:     // 7. Đường xem trước khi đang vẽ dầm mới (2 điểm click)
+388:     if (!state.locked && state.tool === "add" && state.beamDrawStart) {
+389:       const pStart = worldToSvg(state.beamDrawStart.xM, state.beamDrawStart.yM);
+390:       parts.push(`<circle cx="${pStart.x}" cy="${pStart.y}" r="5.5" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>`);
+391:       if (state.beamDrawHover) {
+392:         const pEnd = worldToSvg(state.beamDrawHover.xM, state.beamDrawHover.yM);
+393:         const lMm = Math.round(Math.hypot(state.beamDrawHover.xM - state.beamDrawStart.xM, state.beamDrawHover.yM - state.beamDrawStart.yM) * 1000);
+394:         parts.push(`<line x1="${pStart.x}" y1="${pStart.y}" x2="${pEnd.x}" y2="${pEnd.y}" stroke="#22c55e" stroke-width="3" stroke-dasharray="6 3"/>`);
+395:         parts.push(`<circle cx="${pEnd.x}" cy="${pEnd.y}" r="4.5" fill="#22c55e" stroke="#fff" stroke-width="1.2"/>`);
+396:         const mx = 0.5 * (pStart.x + pEnd.x), my = 0.5 * (pStart.y + pEnd.y);
+397:         parts.push(`<rect x="${mx - 32}" y="${my - 18}" width="64" height="14" rx="3" fill="${pillBg}" stroke="#22c55e" stroke-width="1"/>`);
+398:         parts.push(`<text x="${mx}" y="${my - 8}" text-anchor="middle" fill="#4ade80" font-size="8.6" font-weight="800">L=${lMm}mm</text>`);
+399:       }
+400:     }
+401: 
+402:     const oP = worldToSvg(0, 0);
+403:     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.2" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
+404: 
+405:     if (window.CadOsnapTools) {
+406:       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
+407:       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+408:     }
+409:     parts.push(`</g>`);
+410:     svg.innerHTML = parts.join("");
+411: 
+412:     return { activeCount, floatingCount, smallCount };
+413:   }
+414: 
+415:   window.StructBeamLayer = {
+416:     evalBeamSizeWarn,
+417:     computeBeamGeom,
+418:     classifySupport,
+419:     snapBeamPoint,
+420:     renderBeamsSVG
+421:   };
+422: })();

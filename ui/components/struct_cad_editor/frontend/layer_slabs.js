@@ -166,33 +166,42 @@
         if (ax > s0 + 0.35 && ax < s1 - 0.35) rawPos.push(ax);
       });
       const cPos = dedupSortedCoords(rawPos, 0.25);
+      const cbMm = Number(p.console_b_mm || 200);
+      const halfCb = (cbMm / 1000.0) * 0.5;
       cPos.forEach((cp, idx) => {
+        let cpEff = cp;
+        if (Math.abs(cp - s0) <= 0.05 && (s1 - s0) >= (2.0 * halfCb + 0.05)) cpEff = cp + halfCb;
+        else if (Math.abs(cp - s1) <= 0.05 && (s1 - s0) >= (2.0 * halfCb + 0.05)) cpEff = cp - halfCb;
         let x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-        if (p.bay_key === "BC-FRONT") { x1 = cp; y1 = 0; x2 = cp; y2 = -v; }
-        else if (p.bay_key === "BC-REAR") { x1 = cp; y1 = L; x2 = cp; y2 = L + v; }
-        else if (p.bay_key === "BC-LEFT") { x1 = 0; y1 = cp; x2 = -v; y2 = cp; }
-        else { x1 = W; y1 = cp; x2 = W + v; y2 = cp; }
+        if (p.bay_key === "BC-FRONT") { x1 = cpEff; y1 = 0; x2 = cpEff; y2 = -v; }
+        else if (p.bay_key === "BC-REAR") { x1 = cpEff; y1 = L; x2 = cpEff; y2 = L + v; }
+        else if (p.bay_key === "BC-LEFT") { x1 = 0; y1 = cpEff; x2 = -v; y2 = cpEff; }
+        else { x1 = W; y1 = cpEff; x2 = W + v; y2 = cpEff; }
         segs.push({
           role: "console",
           label: `DCX${idx + 1}`,
-          x1_m: x1, y1_m: y1, x2_m: x2, y2_m: y2,
-          b_mm: Number(p.console_b_mm || 200),
+          x1_m: Number(x1.toFixed(3)), y1_m: Number(y1.toFixed(3)),
+          x2_m: Number(x2.toFixed(3)), y2_m: Number(y2.toFixed(3)),
+          b_mm: cbMm,
           h_mm: Number(p.console_h_mm || 350)
         });
       });
     }
 
     if (p.has_edge_beam) {
+      const ebMm = Number(p.edge_b_mm || 150);
+      const halfEb = Math.min(v * 0.45, (ebMm / 1000.0) * 0.5);
       let x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-      if (p.bay_key === "BC-FRONT") { x1 = s0; y1 = -v; x2 = s1; y2 = -v; }
-      else if (p.bay_key === "BC-REAR") { x1 = s0; y1 = L + v; x2 = s1; y2 = L + v; }
-      else if (p.bay_key === "BC-LEFT") { x1 = -v; y1 = s0; x2 = -v; y2 = s1; }
-      else { x1 = W + v; y1 = s0; x2 = W + v; y2 = s1; }
+      if (p.bay_key === "BC-FRONT") { x1 = s0; y1 = -v + halfEb; x2 = s1; y2 = -v + halfEb; }
+      else if (p.bay_key === "BC-REAR") { x1 = s0; y1 = L + v - halfEb; x2 = s1; y2 = L + v - halfEb; }
+      else if (p.bay_key === "BC-LEFT") { x1 = -v + halfEb; y1 = s0; x2 = -v + halfEb; y2 = s1; }
+      else { x1 = W + v - halfEb; y1 = s0; x2 = W + v - halfEb; y2 = s1; }
       segs.push({
         role: "edge",
         label: "DM",
-        x1_m: x1, y1_m: y1, x2_m: x2, y2_m: y2,
-        b_mm: Number(p.edge_b_mm || 150),
+        x1_m: Number(x1.toFixed(3)), y1_m: Number(y1.toFixed(3)),
+        x2_m: Number(x2.toFixed(3)), y2_m: Number(y2.toFixed(3)),
+        b_mm: ebMm,
         h_mm: Number(p.edge_h_mm || 250)
       });
     }
@@ -310,65 +319,11 @@
     parts.push(`<rect x="0" y="0" width="100%" height="100%" fill="url(#cadDotGrid)"/>`);
     parts.push(`<g id="viewport" transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
 
-    // 1. Lưới trục & bong bóng trục TCVN + Dim bước nhịp
+    // 1. Lưới trục, bong bóng trục TCVN & 3 lớp Dim (Chi tiết - Trục - Tổng)
     const gx = state.gridX || [0, state.widthM];
     const gy = state.gridY || [0, state.lengthM];
-    const gxL = state.gridXLabels || gx.map((_, i) => String(i + 1));
-    const gyL = state.gridYLabels || gy.map((_, i) => String.fromCharCode(65 + i));
-
-    gx.forEach((xM, i) => {
-      const p0 = worldToSvg(xM, 0), p1 = worldToSvg(xM, state.lengthM);
-      if (!state.landscape) {
-        parts.push(`<line x1="${p0.x}" y1="${-48}" x2="${p0.x}" y2="${spanH + 64}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${p0.x}" cy="${spanH + 80}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${p0.x}" y="${spanH + 84}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
-      } else {
-        parts.push(`<line x1="${-48}" y1="${p0.y}" x2="${spanW + 64}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${-66}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${-66}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gxL[i] || (i + 1)}</text>`);
-      }
-    });
-
-    gy.forEach((yM, i) => {
-      const p0 = worldToSvg(0, yM), p1 = worldToSvg(state.widthM, yM);
-      if (!state.landscape) {
-        parts.push(`<line x1="${-64}" y1="${p0.y}" x2="${spanW + 48}" y2="${p1.y}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${-80}" cy="${p0.y}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${-80}" y="${p0.y + 4}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
-      } else {
-        parts.push(`<line x1="${p0.x}" y1="${-48}" x2="${p1.x}" y2="${spanH + 64}" stroke="${gridCol}" stroke-width="1.05" stroke-dasharray="9 4 2 4"/>`);
-        parts.push(`<circle cx="${p0.x}" cy="${spanH + 80}" r="14" fill="${dark ? '#1e293b' : '#fff'}" stroke="#38bdf8" stroke-width="1.5"/>`);
-        parts.push(`<text x="${p0.x}" y="${spanH + 84}" text-anchor="middle" fill="${txtCol}" font-size="11" font-weight="700">${gyL[i] || String.fromCharCode(65 + i)}</text>`);
-      }
-    });
-
-    if (state.showDims) {
-      for (let i = 0; i < gy.length - 1; i++) {
-        const a = worldToSvg(0, gy[i]), b = worldToSvg(0, gy[i + 1]);
-        const dMm = Math.round((gy[i + 1] - gy[i]) * 1000);
-        if (!state.landscape) {
-          const dx = -40;
-          parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
-        } else {
-          const dy = spanH + 42;
-          parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600">${dMm}</text>`);
-        }
-      }
-      for (let i = 0; i < gx.length - 1; i++) {
-        const a = worldToSvg(gx[i], 0), b = worldToSvg(gx[i + 1], 0);
-        const dMm = Math.round((gx[i + 1] - gx[i]) * 1000);
-        if (!state.landscape) {
-          const dy = spanH + 42;
-          parts.push(`<line x1="${a.x}" y1="${dy}" x2="${b.x}" y2="${dy}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<text x="${(a.x + b.x) * 0.5}" y="${dy - 5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600">${dMm}</text>`);
-        } else {
-          const dx = -40;
-          parts.push(`<line x1="${dx}" y1="${a.y}" x2="${dx}" y2="${b.y}" stroke="${dimCol}" stroke-width="1"/>`);
-          parts.push(`<text x="${dx - 6}" y="${(a.y + b.y) * 0.5}" text-anchor="middle" fill="${dimCol}" font-size="9.2" font-weight="600" transform="rotate(-90 ${dx - 6} ${(a.y + b.y) * 0.5})">${dMm}</text>`);
-        }
-      }
+    if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
     }
 
     // 2. Vẽ các Ô sàn (kể cả ô con tự tách), Sàn vẽ thêm 4 điểm (<polygon>) & Ban công 4 phía
@@ -508,7 +463,7 @@
         const prevBeams = buildBalconyPreviewBeams(p, state);
         prevBeams.forEach(bm => {
           const bp1 = worldToSvg(bm.x1_m, bm.y1_m), bp2 = worldToSvg(bm.x2_m, bm.y2_m);
-          const wPx = Math.max(4.0, (bm.b_mm / 1000.0) * PX_M * 0.85);
+          const wPx = Math.max(4.5, (bm.b_mm / 1000.0) * PX_M);
           const colBm = (bm.role === "console") ? "#f59e0b" : "#c084fc";
           bcBeamPreviewParts.push(
             `<line class="bc-beam-preview" x1="${bp1.x}" y1="${bp1.y}" x2="${bp2.x}" y2="${bp2.y}" stroke="${colBm}" stroke-opacity="0.88" stroke-width="${wPx}" stroke-linecap="butt" pointer-events="none"/>`
@@ -522,7 +477,7 @@
       (state.supportBeams || []).forEach(bm => {
         if (bm.is_balcony_beam) return;
         const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
-        const wPx = Math.max(3.5, (Number(bm.b_mm || 200) / 1000.0) * PX_M * 0.65);
+        const wPx = Math.max(4.5, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
         parts.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${dark ? '#64748b' : '#475569'}" stroke-opacity="0.55" stroke-width="${wPx}" pointer-events="none"/>`);
       });
       (state.supportColumns || []).forEach(c => {
@@ -616,6 +571,7 @@
     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.2" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
 
     if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
     }

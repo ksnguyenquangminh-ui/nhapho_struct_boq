@@ -1,0 +1,780 @@
+=== FILE: ui\components\btct_sanity_opt_ui.py (65 lines) | hits=[1, 13, 19, 20, 21, 25, 28] ===
+--- L1-L58 ---
+>>    1: """Giao diện Sanity Guard Bước 1 & Thẻ Tối ưu Tiết diện 1 chạm Bước 4 cho Nhà phố BTCT."""
+      2: 
+      3: from __future__ import annotations
+      4: 
+      5: from typing import Any
+      6: 
+      7: import pandas as pd
+      8: import streamlit as st
+      9: 
+     10: from core.design.btct_sanity_and_optimizer import (
+     11:     apply_btct_one_click_optimization,
+     12:     build_btct_one_click_optimization_plan,
+>>   13:     check_btct_sanity_guard,
+     14: )
+     15: from models.project_model import ProjectInfo
+     16: from models.result_model import ProjectResults
+     17: 
+     18: 
+>>   19: def render_btct_sanity_guard_banner(info: ProjectInfo, ver: int) -> None:
+>>   20:     """Hiển thị cảnh báo Sanity Guard cấu tạo Bước 1 cho Nhà phố BTCT."""
+>>   21:     alerts = check_btct_sanity_guard(info)
+     22:     n_err = sum(1 for a in alerts if a["severity"] == "error")
+     23:     n_warn = sum(1 for a in alerts if a["severity"] == "warning")
+     24:     if not alerts:
+>>   25:         st.success("✅ **Sanity Guard Bước 1 (BTCT):** 0 lỗi cấu tạo / độ mảnh sàn–dầm–cột–móng.")
+     26:         return
+     27: 
+>>   28:     header = f"🛡️ Sanity Guard Bước 1 (BTCT): {n_err} lỗi đỏ • {n_warn} lưu ý cần rà soát"
+     29:     with st.expander(header, expanded=(n_err > 0)):
+     30:         for a in alerts:
+     31:             msg = f"**[{a['code']}] {a['title']}** — {a['detail']} *Gợi ý:* {a['fix']}"
+     32:             if a["severity"] == "error":
+     33:                 st.error(msg)
+     34:             else:
+     35:                 st.warning(msg)
+     36: 
+     37: 
+     38: def render_btct_one_click_optimizer_card(info: ProjectInfo, results: ProjectResults, ver: int) -> None:
+     39:     """Thẻ Tối ưu Tiết diện 1 chạm Bước 4 Nhà phố BTCT (gom Chuyển vị + Cột lỗi + Dầm lỗi)."""
+     40:     full_res = st.session_state.get("full_building_result") or st.session_state.get("p3_full_res")
+     41:     opt = build_btct_one_click_optimization_plan(info, results, full_res=full_res)
+     42:     if not opt["has_changes"] and not opt["extra_notes"]:
+     43:         return
+     44: 
+     45:     with st.expander(
+     46:         f"⚡ Tối ưu Tiết diện 1 chạm (BTCT): {opt['column_changes']} cột • {opt['beam_changes']} dầm cần nâng",
+     47:         expanded=opt["has_changes"],
+     48:     ):
+     49:         st.caption(opt["summary"])
+     50:         if opt["rows"]:
+     51:             st.dataframe(pd.DataFrame(opt["rows"]), width="stretch", hide_index=True)
+     52:         for note in opt["extra_notes"]:
+     53:             st.warning(f"⚠️ {note}")
+     54:         if opt["has_changes"]:
+     55:             if st.button(
+     56:                 "⚡ Áp dụng Tối ưu Tiết diện 1 chạm & Mở khóa tính lại Bước 3–4",
+     57:                 key=f"btct_one_click_opt_btn_{ver}",
+     58:                 type="primary",
+=== FILE: ui\pages\p1_project_setup.py (955 lines) | hits=[735, 736] ===
+--- L705-L766 ---
+    705:                         usage=usage_val,
+    706:                         is_roof=(st_idx == len(old_stories) - 1),
+    707:                         front_cantilever_m=prev.front_cantilever_m if prev else 0.0,
+    708:                         rear_cantilever_m=prev.rear_cantilever_m if prev else 0.0,
+    709:                         front_cantilever_h_mm=prev.front_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
+    710:                         rear_cantilever_h_mm=prev.rear_cantilever_h_mm if prev else info.preliminary.slab_h_mm,
+    711:                         bay_modes=dict(prev.bay_modes) if prev else {},
+    712:                         bay_thickness_mm=dict(prev.bay_thickness_mm) if prev else {},
+    713:                         column_sections=copy.deepcopy(prev.column_sections) if prev else {},
+    714:                         column_layout=copy.deepcopy(getattr(prev, "column_layout", {})) if prev else {},
+    715:                         left_cantilever_m=float(getattr(prev, "left_cantilever_m", 0.0) or 0.0) if prev else 0.0,
+    716:                         right_cantilever_m=float(getattr(prev, "right_cantilever_m", 0.0) or 0.0) if prev else 0.0,
+    717:                         left_cantilever_h_mm=int(getattr(prev, "left_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm) if prev else info.preliminary.slab_h_mm,
+    718:                         right_cantilever_h_mm=int(getattr(prev, "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm) if prev else info.preliminary.slab_h_mm,
+    719:                         slab_openings=copy.deepcopy(getattr(prev, "slab_openings", [])) if prev else [],
+    720:                         beams=list(prev.beams) if prev else [],
+    721:                         walls=list(prev.walls) if prev else [],
+    722:                         bay_loads=copy.deepcopy(prev.bay_loads) if prev else {},
+    723:                         slab_partition_walls=copy.deepcopy(prev.slab_partition_walls) if prev else [],
+    724:                     )
+    725:                 )
+    726: 
+    727:             if new_stories:
+    728:                 n_changed = len(new_stories) != len(old_stories)
+    729:                 info.stories = new_stories
+    730:                 info.ensure_story_layouts()
+    731:                 if n_changed or neck_changed or names_changed or heights_changed:
+    732:                     _invalidate_prelim_cache()
+    733:                     st.rerun()
+    734: 
+>>  735:             from ui.components.btct_sanity_opt_ui import render_btct_sanity_guard_banner
+>>  736:             render_btct_sanity_guard_banner(info, ver)
+    737: 
+    738:             render_zone_header("Tổng hợp cao độ, diện tích sàn & số lượng dầm", "auto")
+    739:             summary_rows = []
+    740:             _neck_sum = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 2))
+    741:             _bm_sum = getattr(info, "basement", None)
+    742:             if _bm_sum is not None and bool(_bm_sum.enabled):
+    743:                 _bm_ch_s = float(_bm_sum.clear_height_m or 2.4)
+    744:                 _bm_tb_s = int(_bm_sum.bottom_slab_mm or 300) / 1000.0
+    745:                 _bm_lbl_s = "Bán hầm" if str(_bm_sum.mode) == "ban_ham" else "Tầng hầm"
+    746:                 summary_rows.append(
+    747:                     {
+    748:                         "🤖 Tầng / Mặt bằng": f"{_bm_lbl_s} (Vách {_bm_sum.wall_thick_mm} / Đáy {_bm_sum.bottom_slab_mm})",
+    749:                         "🤖 Cao độ (m)": f"-{_bm_ch_s:.2f} → ±0.00 (đáy -{_bm_ch_s + _bm_tb_s:.2f})",
+    750:                         "🤖 S sàn (m²)": f"{info.grid.footprint_area_m2:.2f}",
+    751:                         "🤖 Số dầm": "Vách + Bản đáy",
+    752:                     }
+    753:                 )
+    754:             if _neck_sum > 1e-4:
+    755:                 summary_rows.append(
+    756:                     {
+    757:                         "🤖 Tầng / Mặt bằng": "Cổ móng",
+    758:                         "🤖 Cao độ (m)": f"-{_neck_sum:.2f} → ±0.00",
+    759:                         "🤖 S sàn (m²)": "—",
+    760:                         "🤖 Số dầm": "—",
+    761:                     }
+    762:                 )
+    763:             _first_nm = info.stories[0].name if info.stories else "Tầng 1"
+    764:             _n_dk_x = len(info.grid.y_labels) * len(info.grid.x_spans_m)
+    765:             _n_dk_y = len(info.grid.x_labels) * len(info.grid.y_spans_m)
+    766:             summary_rows.append(
+=== FILE: ui\pages\p_steel_design.py (496 lines) | hits=[39, 40, 45, 46, 203, 363] ===
+--- L9-L76 ---
+      9:     STEEL_WORKFLOW_MODULES,
+     10: )
+     11: from core.steel.zamil_geometry import build_zamil_geometry_summary
+     12: from models.project_model import ProjectInfo, resolve_effective_building_grade
+     13: from ui.components.sidebar import request_scroll_to_top
+     14: from ui.components.steel_townhouse_step1_2 import (
+     15:     render_steel_townhouse_step1_geometry,
+     16:     render_steel_townhouse_step2_loads,
+     17: )
+     18: from ui.components.steel_townhouse_step3_4 import (
+     19:     render_steel_townhouse_step3_fem,
+     20:     render_steel_townhouse_step4_design,
+     21: )
+     22: from ui.components.steel_townhouse_step5_6 import (
+     23:     render_steel_townhouse_step5_connections_boq,
+     24:     render_steel_townhouse_step6_export,
+     25: )
+     26: from ui.components.steel_zamil_step1_2 import (
+     27:     render_zamil_step1_geometry,
+     28:     render_zamil_step2_loads,
+     29: )
+     30: from ui.components.steel_zamil_step3_4 import (
+     31:     render_zamil_step3_fem,
+     32:     render_zamil_step4_design,
+     33: )
+     34: from ui.components.steel_zamil_step5_6 import (
+     35:     render_zamil_step5_connections_boq,
+     36:     render_zamil_step6_export,
+     37: )
+     38: from core.steel.steel_modal_and_optimizer import (
+>>   39:     check_townhouse_sanity_guard,
+>>   40:     check_zamil_sanity_guard,
+     41: )
+     42: from ui.ui_helpers import render_zone_header
+     43: 
+     44: 
+>>   45: def _render_sanity_guard_panel(items: list[dict[str, str]], header_title: str) -> None:
+>>   46:     """Hiển thị bảng cảnh báo thông số bất hợp lý tức thời (Sanity Guard) ngay tại Bước 1."""
+     47:     n_err = sum(1 for it in items if it["severity"] == "error")
+     48:     n_warn = sum(1 for it in items if it["severity"] == "warning")
+     49:     if n_err > 0:
+     50:         badge = f"🛑 {header_title}: Phát hiện {n_err} lỗi hình học & {n_warn} lưu ý cần soát ngay"
+     51:         expanded_def = True
+     52:     elif n_warn > 0:
+     53:         badge = f"⚠️ {header_title}: Có {n_warn} lưu ý tối ưu thông số TCVN trước khi giải FEM"
+     54:         expanded_def = False
+     55:     else:
+     56:         badge = f"✅ {header_title}: Thông số đầu vào hợp lý chuẩn TCVN 5575:2024"
+     57:         expanded_def = False
+     58: 
+     59:     with st.expander(badge, expanded=expanded_def):
+     60:         for it in items:
+     61:             line = f"**[{it['code']}] {it['title']}:** {it['detail']} *→ Gợi ý: {it['fix']}*"
+     62:             if it["severity"] == "error":
+     63:                 st.error(line)
+     64:             elif it["severity"] == "warning":
+     65:                 st.warning(line)
+     66:             else:
+     67:                 st.success(line)
+     68: 
+     69: STEEL_SUBMODE_SELECT = "select"
+     70: STEEL_SUBMODE_ZAMIL = "zamil"
+     71: STEEL_SUBMODE_MULTI = "townhouse_steel"
+     72: 
+     73: _ZAMIL_SHORT_STEPS = [
+     74:     "1. Hình học",
+     75:     "2. Tải trọng",
+     76:     "3. Nội lực FEM",
+--- L173-L233 ---
+    173:     with h1:
+    174:         st.title("🏭 Thiết kế Khung Zamil (Nhà xưởng Thép tiền chế)")
+    175:     with h2:
+    176:         st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+    177:         st.button(
+    178:             "🔀 Đổi loại hình Thép",
+    179:             width="stretch",
+    180:             key=f"zamil_back_portal_{ver}",
+    181:             help="Quay lại cổng chọn giữa Khung Zamil và Nhà phố Khung thép nhiều tầng.",
+    182:             on_click=_set_steel_submode,
+    183:             args=(ver, STEEL_SUBMODE_SELECT, None),
+    184:         )
+    185: 
+    186:     # Thanh điều hướng 6 bước ngang của Khung Zamil
+    187:     step_cols = st.columns(len(STEEL_WORKFLOW_MODULES), gap="small")
+    188:     for idx, (full_lbl, short_lbl) in enumerate(zip(STEEL_WORKFLOW_MODULES, _ZAMIL_SHORT_STEPS)):
+    189:         with step_cols[idx]:
+    190:             icon = "🔵" if idx == cur_idx else "✅"
+    191:             st.button(
+    192:                 f"{icon} {short_lbl}",
+    193:                 key=f"zamil_top_step_{idx}_{ver}",
+    194:                 type="primary" if idx == cur_idx else "secondary",
+    195:                 width="stretch",
+    196:                 help=f"Chuyển tới {full_lbl} của phân hệ Khung Zamil.",
+    197:                 on_click=_set_steel_submode,
+    198:                 args=(ver, STEEL_SUBMODE_ZAMIL, idx),
+    199:             )
+    200: 
+    201:     if cur_idx == 0:
+    202:         render_zamil_step1_geometry(info, ver)
+>>  203:         _render_sanity_guard_panel(check_zamil_sanity_guard(info.steel_zamil), "Kiểm soát Thông số Khung Zamil (Sanity Guard)")
+    204:         n1, n2 = st.columns([3.0, 1.2], gap="small")
+    205:         with n2:
+    206:             st.button(
+    207:                 "▶ Tiếp tục: Bước 2 — Tải trọng",
+    208:                 type="primary",
+    209:                 width="stretch",
+    210:                 key=f"zamil_next_to_step2_{ver}",
+    211:                 help="Chuyển sang Bước 2 để tính tải trọng mái, gió TCVN 2737:2023 và cầu trục cho khung Zamil vừa thiết lập.",
+    212:                 on_click=_set_steel_submode,
+    213:                 args=(ver, STEEL_SUBMODE_ZAMIL, 1),
+    214:             )
+    215:     elif cur_idx == 1:
+    216:         render_zamil_step2_loads(info, ver)
+    217:         b1, _, b3 = st.columns([1.2, 1.8, 1.3], gap="small")
+    218:         with b1:
+    219:             st.button(
+    220:                 "◀ Quay lại: Bước 1 — Hình học",
+    221:                 width="stretch",
+    222:                 key=f"zamil_back_to_step1_{ver}",
+    223:                 help="Quay lại Bước 1 để điều chỉnh hình học hoặc tiết diện vát khung Zamil.",
+    224:                 on_click=_set_steel_submode,
+    225:                 args=(ver, STEEL_SUBMODE_ZAMIL, 0),
+    226:             )
+    227:         with b3:
+    228:             st.button(
+    229:                 "▶ Tiếp tục: Bước 3 — Nội lực FEM",
+    230:                 type="primary",
+    231:                 width="stretch",
+    232:                 key=f"zamil_next_to_step3_{ver}",
+    233:                 help="Chuyển sang Bước 3 để chạy giải FEM 2D khung vát và xem biểu đồ nội lực M/V/N & chuyển vị SLS.",
+--- L333-L393 ---
+    333:     h1, h2 = st.columns([3.2, 1.1], gap="small")
+    334:     with h1:
+    335:         st.title("🏢 Thiết kế Nhà phố Khung thép nhiều tầng (Sàn Deck)")
+    336:     with h2:
+    337:         st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+    338:         st.button(
+    339:             "🔀 Đổi loại hình Thép",
+    340:             width="stretch",
+    341:             key=f"multi_back_portal_{ver}",
+    342:             help="Quay lại cổng chọn giữa Khung Zamil và Nhà phố Khung thép nhiều tầng.",
+    343:             on_click=_set_steel_submode,
+    344:             args=(ver, STEEL_SUBMODE_SELECT, None),
+    345:         )
+    346: 
+    347:     step_cols = st.columns(len(STEEL_MULTI_WORKFLOW_MODULES), gap="small")
+    348:     for idx, (full_lbl, short_lbl) in enumerate(zip(STEEL_MULTI_WORKFLOW_MODULES, _MULTI_SHORT_STEPS)):
+    349:         with step_cols[idx]:
+    350:             icon = "🔵" if idx == cur_idx else "✅"
+    351:             st.button(
+    352:                 f"{icon} {short_lbl}",
+    353:                 key=f"multi_top_step_{idx}_{ver}",
+    354:                 type="primary" if idx == cur_idx else "secondary",
+    355:                 width="stretch",
+    356:                 help=f"Chuyển tới {full_lbl} của phân hệ Nhà phố Khung thép.",
+    357:                 on_click=_set_steel_submode,
+    358:                 args=(ver, STEEL_SUBMODE_MULTI, idx),
+    359:             )
+    360: 
+    361:     if cur_idx == 0:
+    362:         render_steel_townhouse_step1_geometry(info, ver)
+>>  363:         _render_sanity_guard_panel(check_townhouse_sanity_guard(info.steel_townhouse), "Kiểm soát Thông số Nhà phố Khung thép (Sanity Guard)")
+    364:         _, n2 = st.columns([3.0, 1.3], gap="small")
+    365:         with n2:
+    366:             st.button(
+    367:                 "▶ Tiếp tục: Bước 2 — Tải & Gió",
+    368:                 type="primary",
+    369:                 width="stretch",
+    370:                 key=f"multi_next_to_step2_{ver}",
+    371:                 help="Chuyển sang Bước 2 để tính tải trọng sàn Deck, tường và gió tầng 2 phương X–Y.",
+    372:                 on_click=_set_steel_submode,
+    373:                 args=(ver, STEEL_SUBMODE_MULTI, 1),
+    374:             )
+    375:     elif cur_idx == 1:
+    376:         render_steel_townhouse_step2_loads(info, ver)
+    377:         b1, _, b3 = st.columns([1.3, 1.7, 1.4], gap="small")
+    378:         with b1:
+    379:             st.button(
+    380:                 "◀ Quay lại: Bước 1 — Hình học",
+    381:                 width="stretch",
+    382:                 key=f"multi_back_to_step1_{ver}",
+    383:                 help="Quay lại Bước 1 để chỉnh quy mô tầng, thép hình hoặc cấu tạo sàn Deck.",
+    384:                 on_click=_set_steel_submode,
+    385:                 args=(ver, STEEL_SUBMODE_MULTI, 0),
+    386:             )
+    387:         with b3:
+    388:             st.button(
+    389:                 "▶ Tiếp tục: Bước 3 — FEM 2 phương",
+    390:                 type="primary",
+    391:                 width="stretch",
+    392:                 key=f"multi_next_to_step3_{ver}",
+    393:                 help="Chuyển sang Bước 3 để chạy giải FEM 2 phương X–Y và kiểm tra chuyển vị/lệch tầng.",
+=== FILE: core\design\btct_sanity_and_optimizer.py (344 lines) | hits=[1, 55] ===
+--- L1-L13 ---
+>>    1: """Sanity Guard Bước 1 & Trợ lý Tối ưu Tiết diện 1 chạm cho nhánh Nhà phố BTCT (TCVN 5574:2018 / 9362 / 9386)."""
+      2: 
+      3: from __future__ import annotations
+      4: 
+      5: import dataclasses
+      6: import logging
+      7: from typing import Any, Dict, List, Optional, Tuple
+      8: 
+      9: from core.design.section_upsizer import (
+     10:     SectionUpsizeChange,
+     11:     SectionUpsizePlan,
+     12:     apply_section_upsize_plan,
+     13:     suggest_drift_upsize_plan,
+--- L43-L67 ---
+     43:         try:
+     44:             return int(val[0]), int(val[1])
+     45:         except Exception:
+     46:             return None
+     47:     if isinstance(val, dict):
+     48:         b = val.get("b_mm", val.get("b", 0))
+     49:         h = val.get("h_mm", val.get("h", 0))
+     50:         if b and h:
+     51:             return int(b), int(h)
+     52:     return None
+     53: 
+     54: 
+>>   55: def check_btct_sanity_guard(info: ProjectInfo) -> List[Dict[str, str]]:
+     56:     """Kiểm tra nhanh 7 nhóm cấu tạo & hợp lý kỹ thuật ở Bước 1 Nhà phố BTCT (trả về danh sách cảnh báo error/warning)."""
+     57:     alerts: List[Dict[str, str]] = []
+     58:     grid = getattr(info, "grid", None)
+     59:     stories = list(getattr(info, "stories", None) or [])
+     60:     n_st = len(stories)
+     61:     x_spans = [float(s) for s in (getattr(grid, "x_spans_m", None) or [4.5]) if float(s) > 0]
+     62:     y_spans = [float(s) for s in (getattr(grid, "y_spans_m", None) or [4.0]) if float(s) > 0]
+     63:     W_x = sum(x_spans) if x_spans else 4.5
+     64:     L_y = sum(y_spans) if y_spans else 12.0
+     65:     H_tot = sum(float(getattr(st, "height_m", 3.4) or 3.4) for st in stories) or 10.0
+     66: 
+     67:     # SG-BT-01: Độ mảnh tổng thể H / W_x
+=== FILE: core\steel\steel_modal_and_optimizer.py (686 lines) | hits=[1, 309, 311, 353] ===
+--- L1-L13 ---
+>>    1: """Phân tích Dao động riêng (Modal Analysis T1..T3), Cảnh báo Thông số Bất hợp lý (Sanity Guard)
+      2: và Bộ Gợi ý Tối ưu Tiết diện 1 chạm cho nhánh Thiết kế Nhà Thép (Khung Zamil & Nhà phố Khung thép)."""
+      3: 
+      4: from __future__ import annotations
+      5: 
+      6: import copy
+      7: import math
+      8: from typing import Any, Dict, List, Optional, Tuple
+      9: 
+     10: import numpy as np
+     11: 
+     12: from core.steel.townhouse_design import run_steel_townhouse_design
+     13: from core.steel.townhouse_fem import run_steel_townhouse_fem
+--- L297-L323 ---
+    297:         "T1_emp_tcvn9386_s": T1_emp,
+    298:         "is_rigid_wind": is_rigid_wind,
+    299:         "recommended_Gf": recommended_Gf,
+    300:         "gf_applied": gf_applied,
+    301:         "gf_ok": gf_ok,
+    302:         "gust_dynamic_detail": gf_dyn,
+    303:         "wind_dyn_note": wind_dyn_note,
+    304:         "total_mass_ton": res_x["total_mass_ton"],
+    305:     }
+    306: 
+    307: 
+    308: # ==============================================================================
+>>  309: # B. CẢNH BÁO THÔNG SỐ BẤT HỢP LÝ TỨC THỜI (SANITY GUARD — BƯỚC 1)
+    310: # ==============================================================================
+>>  311: def check_zamil_sanity_guard(cfg: SteelZamilConfig, geom: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
+    312:     """Rà soát tức thời các thông số hình học & tiết diện Khung Zamil theo TCVN 5575:2024 & TCVN 2737:2023."""
+    313:     g = geom or build_zamil_geometry_summary(cfg)
+    314:     mat = get_steel_material_params(cfg.steel_grade)
+    315:     E, f = float(mat["E_MPa"]), float(mat["f_MPa"])
+    316:     lim_flange = 0.5 * math.sqrt(E / f)
+    317:     lim_web_nos = 3.2 * math.sqrt(E / f)
+    318:     items: List[Dict[str, str]] = []
+    319: 
+    320:     if cfg.col_h_top_mm < cfg.col_h_bot_mm:
+    321:         items.append({"severity": "error", "code": "ZM-01", "title": "Vát ngược chiều cao cột biên", "detail": f"Chiều cao vai cột ({cfg.col_h_top_mm} mm) nhỏ hơn chân cột ({cfg.col_h_bot_mm} mm) trái quy luật mô-men nách khung.", "fix": "Đặt h_vai ≥ h_chân (ví dụ chân 350–450 mm → vai 650–800 mm)."})
+    322:     if cfg.rafter_h_eave_mm < cfg.rafter_h_mid_mm or cfg.rafter_h_mid_mm < cfg.rafter_h_ridge_mm:
+    323:         items.append({"severity": "error", "code": "ZM-02", "title": "Vát ngược chiều cao kèo mái", "detail": f"Kèo hiện tại {cfg.rafter_h_eave_mm} → {cfg.rafter_h_mid_mm} → {cfg.rafter_h_ridge_mm} mm không giảm dần về đỉnh.", "fix": "Bố trí h_nách ≥ h_giữa ≥ h_đỉnh bám sát biểu đồ mô-men âm gối."})
+--- L341-L365 ---
+    341:         items.append({"severity": "warning", "code": "ZM-07", "title": "Chân cột Khớp với nhà cao / có cầu trục", "detail": f"He = {cfg.eave_height_m:.1f} m, cầu trục={'Có' if cfg.crane_enabled else 'Không'} dễ trượt chuyển vị vai cột [H/100–H/180].", "fix": "Chuyển liên kết chân cột sang NGÀM để giảm ~45% chuyển vị ngang."})
+    342: 
+    343:     if float(cfg.roof_slope_pct) < 8.0:
+    344:         items.append({"severity": "warning", "code": "ZM-08", "title": "Độ dốc mái nhỏ hơn 8%", "detail": f"i = {cfg.roof_slope_pct:.1f}% dễ đọng nước và dột mí tôn công nghiệp.", "fix": "Nâng độ dốc mái lên 10% – 15% theo thực tế nhà xưởng."})
+    345:     if float(cfg.purlin_spacing_m) > 1.65:
+    346:         items.append({"severity": "warning", "code": "ZM-09", "title": "Bước xà gồ lớn (> 1.65 m)", "detail": f"Bước xà gồ {cfg.purlin_spacing_m:.2f} m dễ gây võng tôn lợp 0.45–0.50 mm khi bảo dưỡng.", "fix": "Giữ bước xà gồ trong khoảng 1.20 – 1.50 m."})
+    347: 
+    348:     if not items:
+    349:         items.append({"severity": "ok", "code": "ZM-OK", "title": "Thông số đầu vào hợp lý theo TCVN 5575:2024", "detail": f"Khẩu độ {cfg.span_m:.1f} m, độ mảnh cánh {max(bo_col, bo_raf):.1f} ≤ {lim_flange:.1f}, bụng {hw_max:.1f} ≤ {lim_web_nos:.1f}.", "fix": "Sẵn sàng sang Bước 2–3 để giải FEM."})
+    350:     return items
+    351: 
+    352: 
+>>  353: def check_townhouse_sanity_guard(cfg: SteelTownhouseConfig, geom: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
+    354:     """Rà soát tức thời các thông số hình học, thép hình & sàn Deck Nhà phố Khung thép tại Bước 1."""
+    355:     g = geom or build_townhouse_geometry(cfg)
+    356:     items: List[Dict[str, str]] = []
+    357: 
+    358:     ld = float(g["deck_span_m"])
+    359:     if ld > 2.85:
+    360:         items.append({"severity": "warning", "code": "TH-01", "title": "Nhịp tôn Sàn Deck vượt 2.85 m", "detail": f"Ld = {ld:.2f} m dễ trượt võng / bền Giai đoạn 1 (đổ bê tông ướt) nếu không chống giáo tạm.", "fix": "Tăng thêm 1 dầm phụ mỗi gian để đưa Ld ≤ 2.4–2.6 m, hoặc dùng tôn H75 dày 0.95–1.15 mm."})
+    361: 
+    362:     h_wave = 75 if "75" in str(cfg.deck_profile) else 50
+    363:     h_above = float(g["slab_total_h_mm"]) - h_wave
+    364:     if h_above < 50.0:
+    365:         items.append({"severity": "error", "code": "TH-02", "title": "Lớp bê tông trên đỉnh sóng Deck quá mỏng", "detail": f"Chiều dày BT trên đỉnh sóng = {h_above:.0f} mm < 50 mm tối thiểu (TCVN 5574 & chống cháy).", "fix": f"Tăng tổng dày sàn lên ít nhất {h_wave + 60} mm."})
+=== FILE: core\steel\steel_qa_qc.py (210 lines) | hits=[9, 10, 40, 53, 120, 134] ===
+--- L1-L22 ---
+      1: """Cổng Kiểm toán Chất lượng Hồ sơ (QA/QC Gatekeeper) cho 2 phân hệ Kết cấu Thép:
+      2: Khung Zamil (Nhà xưởng) và Nhà phố Khung thép + Sàn Deck."""
+      3: 
+      4: from __future__ import annotations
+      5: 
+      6: from typing import Any, Dict, List
+      7: 
+      8: from core.steel.steel_modal_and_optimizer import (
+>>    9:     check_townhouse_sanity_guard,
+>>   10:     check_zamil_sanity_guard,
+     11: )
+     12: from models.project_model import ProjectInfo
+     13: 
+     14: 
+     15: def _summarize_qa_checks(checks: List[Dict[str, Any]]) -> Dict[str, Any]:
+     16:     fail_n = sum(1 for c in checks if c["status"] == "FAIL")
+     17:     warn_n = sum(1 for c in checks if c["status"] == "WARN")
+     18:     pass_n = sum(1 for c in checks if c["status"] == "PASS")
+     19:     return {
+     20:         "checks": checks,
+     21:         "pass_count": pass_n,
+     22:         "warn_count": warn_n,
+--- L28-L65 ---
+     28: 
+     29: 
+     30: def evaluate_zamil_qa_qc(
+     31:     info: ProjectInfo,
+     32:     fem: Dict[str, Any],
+     33:     fem_3d: Dict[str, Any],
+     34:     design: Dict[str, Any],
+     35:     conn_boq: Dict[str, Any],
+     36:     shop_data: Dict[str, Any],
+     37: ) -> Dict[str, Any]:
+     38:     """Đánh giá 6 chốt kiểm toán QA/QC bắt buộc trước khi phát hành hồ sơ Khung Zamil."""
+     39:     cfg = info.steel_zamil
+>>   40:     alerts = check_zamil_sanity_guard(cfg)
+     41:     err_alerts = [a for a in alerts if a["severity"] == "error"]
+     42:     warn_alerts = [a for a in alerts if a["severity"] == "warning"]
+     43: 
+     44:     srv = fem["serviceability"]
+     45:     pd_info = design.get("p_delta") or {}
+     46:     des_src = str(design.get("force_source", "2D")).upper()
+     47:     cb_src = str(conn_boq.get("force_source", des_src)).upper()
+     48:     cnc_ok = all(p.get("spacing_ok", True) for p in shop_data.get("plates", []))
+     49: 
+     50:     checks = [
+     51:         {
+     52:             "code": "QC-ZM-01",
+>>   53:             "title": "Sanity Guard Hình học & Cấu tạo Bước 1",
+     54:             "status": "FAIL" if err_alerts else ("WARN" if warn_alerts else "PASS"),
+     55:             "detail": (
+     56:                 f"{len(err_alerts)} lỗi đỏ: {', '.join(a['code'] for a in err_alerts)}"
+     57:                 if err_alerts
+     58:                 else (f"{len(warn_alerts)} lưu ý: {', '.join(a['code'] for a in warn_alerts)}" if warn_alerts else "0 lỗi hình học / độ mảnh cấu tạo.")
+     59:             ),
+     60:         },
+     61:         {
+     62:             "code": "QC-ZM-02",
+     63:             "title": "Cân bằng tĩnh học FEM 2D & 3D (ΣF = 0)",
+     64:             "status": "PASS" if (fem.get("equilibrium_ok") and fem_3d.get("equilibrium_ok")) else "FAIL",
+     65:             "detail": f"2D={'ĐẠT' if fem.get('equilibrium_ok') else 'LỆCH'} • 3D Tension-Only={'ĐẠT' if fem_3d.get('equilibrium_ok') else 'LỆCH'}",
+--- L108-L146 ---
+    108: 
+    109: def evaluate_townhouse_steel_qa_qc(
+    110:     info: ProjectInfo,
+    111:     fem: Dict[str, Any],
+    112:     fem_3d: Dict[str, Any],
+    113:     design: Dict[str, Any],
+    114:     conn_boq: Dict[str, Any],
+    115:     modal: Dict[str, Any],
+    116:     shop_data: Dict[str, Any],
+    117: ) -> Dict[str, Any]:
+    118:     """Đánh giá 7 chốt kiểm toán QA/QC bắt buộc trước khi phát hành hồ sơ Nhà phố Khung thép + Sàn Deck."""
+    119:     cfg = info.steel_townhouse
+>>  120:     alerts = check_townhouse_sanity_guard(cfg)
+    121:     err_alerts = [a for a in alerts if a["severity"] == "error"]
+    122:     warn_alerts = [a for a in alerts if a["severity"] == "warning"]
+    123: 
+    124:     srv = fem["serviceability"]
+    125:     pd_info = design.get("p_delta") or {}
+    126:     des_src = str(design.get("force_source", "2D")).upper()
+    127:     cb_src = str(conn_boq.get("force_source", des_src)).upper()
+    128:     cnc_ok = all(p.get("spacing_ok", True) for p in shop_data.get("plates", []))
+    129:     deck_ok = bool((design.get("deck") or {}).get("ok", True))
+    130: 
+    131:     checks = [
+    132:         {
+    133:             "code": "QC-TH-01",
+>>  134:             "title": "Sanity Guard Hình học, Sàn Deck & Cột Bước 1",
+    135:             "status": "FAIL" if err_alerts else ("WARN" if warn_alerts else "PASS"),
+    136:             "detail": (
+    137:                 f"{len(err_alerts)} lỗi đỏ: {', '.join(a['code'] for a in err_alerts)}"
+    138:                 if err_alerts
+    139:                 else (f"{len(warn_alerts)} lưu ý: {', '.join(a['code'] for a in warn_alerts)}" if warn_alerts else "0 lỗi cấu tạo / nhịp sàn Deck.")
+    140:             ),
+    141:         },
+    142:         {
+    143:             "code": "QC-TH-02",
+    144:             "title": "Cân bằng tĩnh học FEM 2 phương & 3D (ΣF = 0)",
+    145:             "status": "PASS" if (fem.get("equilibrium_ok") and fem_3d.get("equilibrium_ok")) else "FAIL",
+    146:             "detail": f"2D X/Y={'ĐẠT' if fem.get('equilibrium_ok') else 'LỆCH'} • 3D 6-DOF={'ĐẠT' if fem_3d.get('equilibrium_ok') else 'LỆCH'}",
+=== FILE: core\technical_scope.py (52 lines) | hits=[12] ===
+--- L1-L24 ---
+      1: """Nội dung Sổ tay Hướng dẫn 6 bước (kèm Động đất/Modal) & Tuyên bố Phạm vi áp dụng / Miễn trừ trách nhiệm kỹ thuật."""
+      2: 
+      3: from __future__ import annotations
+      4: 
+      5: GUIDE_6_STEPS_MD: str = r"""
+      6: ### 📘 HƯỚNG DẪN SỬ DỤNG QUY TRÌNH 6 BƯỚC (PHIÊN BẢN HOÀN CHỈNH — NHÀ PHỐ BTCT & NHÀ THÉP)
+      7: 
+      8: Ứng dụng **nhapho_struct_boq** hoạt động theo kiến trúc **1 Hồ sơ Dự án Chung → 2 Phân hệ Thiết kế khép kín 6 bước** (Nhà Phố BTCT & Nhà Thép: Khung Zamil / Nhà phố Khung thép + Sàn Deck).
+      9: 
+     10: | Bước | Phân hệ Nhà Phố BTCT (`TCVN 5574:2018`, `9386:2012`) | Phân hệ Nhà Thép (`TCVN 5575:2024`, `QCVN 06:2022`) | Đầu ra & Kiểm soát tự động |
+     11: | :--- | :--- | :--- | :--- |
+>>   12: | **Bước 1 — Hình học & Vật liệu** | Lập lưới trục, quy mô tầng (có **Tầng hầm / Bán hầm**, ô thang, thang máy), chọn vật liệu B20–B40 / CB300-V..500-V và bảng **Sơ bộ tiết diện toàn nhà**. | Khai báo **Khung Zamil** (1–2 nhịp, tiết diện vát chữ I, xà gồ Z/C, cầu trục) hoặc **Nhà phố Khung thép + Sàn Deck** (2–7 tầng, thép H/SHS/I, tôn Deck, đinh Stud). | Mô hình **3D Three.js khóa chống trôi cuộn**, **Sanity Guard** bắt lỗi cấu tạo ngay khi nhập, Cẩm nang TCVN 4 lớp có trích lục tiêu chuẩn. |
+     13: | **Bước 2 — Tải trọng & Gió / Động đất** | Tĩnh tải từng ô sàn, tải tường trên dầm/sàn, hoạt tải **TCVN 2737:2023**, tải gió 2 phương X–Y, áp lực đất tầng hầm & phổ thiết kế **Động đất TCVN 9386:2012** (cấp dẻo **DCM**). | Tĩnh tải mái/sàn Deck, gió 2 mái dốc $C_{pe}/C_{pi}$ (nhổ mái `0.9DL+W` & đẩy tường), tải cầu trục hoặc gió tầng 2 phương nhà phố thép ($\gamma_f = 2.1$). | Tự động sinh đầy đủ các tổ hợp **ULS & SLS**, bảng đối chiếu tải truyền 1 phương / 2 phương và biểu đồ tải trọng. |
+     14: | **Bước 3 — Phân tích Nội lực 2D / 3D & Modal** | Giải đồng thời **Khung phẳng 2D**, **Khung Không gian 3D (6 DOF)**, **Modal Eigenvalue 3D** ($T_1..T_3$, tâm khối lượng **CM – Tâm cứng CR**), đối chiếu 2D vs 3D để chọn nguồn thiết kế. | Giải **FEM 2D & Không gian 3D (6 DOF)** có thanh giằng chữ X phi tuyến **Tension-Only**, **Modal Analysis ($T_1, T_2, T_3$ & Mode Shapes 1–3)** và kiểm tra độ lệch tầng $[H/300]$. | Biểu đồ nội lực **$M, V, N$ hiển thị trị số trực tiếp** (chống chồng chữ), cân bằng tĩnh học $\Sigma F = 0$, chuyển vị SLS. |
+     15: | **Bước 4 — Thiết kế Kết cấu & Tối ưu** | Tính cốt thép Sàn, Dầm, Cột nén lệch tâm 2 phương, Vách lõi, Cầu thang, Móng đơn/băng/cọc (**TCVN 10304:2025**, **TCVN 9362**), kiểm tra nứt & võng SLS (§8.2.3). | Kiểm tra bền–ổn định cột/kèo vát, xà gồ, **Sàn Deck 2 giai đoạn**, dầm liên hợp Stud & cột 2P (Phụ lục E $\mu$, Bảng D.3 $\varphi_e$, $\varphi_{exy}$, bậc 2 **P-Δ** $B_2$). | Bản đồ màu tỷ số ứng suất **D/C** trực tiếp trên 2D/3D + nút **⚡ Gợi ý & Áp dụng Tiết diện Tối ưu 1 chạm**. |
+     16: | **Bước 5 — Liên kết, BOQ/BBS & Báo giá** | Bóc tách bê tông, ván khuôn, thép chi tiết **BBS cắt tối ưu cây 11,7 m** và liên thông **Dự toán G8 (15 sheet)** / Báo giá đơn giá. | Thiết kế liên kết **Component Method** (Prying 3 chế độ, Panel Zone $t_{dp}$, hình nón bê tông), bóc tách thép/Deck/Stud, sơn chống cháy PCCC ($A_p/V$, DFT) & **Báo giá nhanh (.xlsx)**. | Bảng chỉnh đơn giá VNĐ trực tiếp (`st.data_editor`), tính VAT & suất đầu tư/m² sàn, xuất Excel công thức sống. |
+     17: | **Bước 6 — Xuất Hồ sơ, CNC & Thẩm tra** | Xuất đồng bộ **Word 12pt**, **PDF A4**, **Excel BOQ/BBS**, **AutoCAD `.dxf` (phông Tahoma)** & chạy bảng kiểm toán **QA/QC**. | Xuất trọn bộ **5 tệp `.zip`**: Word 12pt, PDF A4 (nhúng sẵn biểu đồ $M$ & D/C), Excel BOQ, **DXF Thiết kế (KT-01..03)** & **Shop Drawing CNC (SH-01..03)**. | Tích hợp **Chứng chỉ Kiểm chuẩn Độ chính xác 19/19 tiêu chí** (sai số $\le 0,04\%$, đối chuẩn SAP2000/ETABS) tải `.docx` kẹp thẩm tra. |
+     18: 
+     19: ---
+     20: 
+     21: ### ⚖️ PHẠM VI ÁP DỤNG, GIẢ ĐỊNH MÔ HÌNH & MIỄN TRỪ TRÁCH NHIỆM KỸ THUẬT
+     22: 
+     23: * **Phạm vi áp dụng:** Phù hợp cho thiết kế kết cấu **nhà ở riêng lẻ / nhà phố BTCT ($< 7$ tầng)**, **nhà xưởng thép tiền chế Khung Zamil (1–2 nhịp)** và **nhà phố khung thép + sàn Deck (2–7 tầng)** theo hệ thống quy chuẩn, tiêu chuẩn Việt Nam hiện hành (`TCVN 2737:2023`, `TCVN 5574:2018`, `TCVN 5575:2024`, `TCVN 9386:2012`, `TCVN 9362:2012`, `TCVN 10304:2025`, `QCVN 06:2022/BXD`).
+     24: * **Giả định mô hình cần lưu ý:** Các cấu kiện đặc biệt có hình học bất đối xứng phức tạp, vách cứng BTCT (`vach_btct`) chịu xoắn lớn, sàn phẳng không dầm dự ứng lực, nhà siêu cao tầng hoặc công trình cấp I/đặc biệt cần được mô hình kiểm chứng bổ sung bằng phần mềm phần tử hữu hạn chuyên dụng (ETABS / SAP2000 / SAFE).
+=== FILE: tests\test_dot66_modal_sanity_and_optimizer.py (126 lines) | hits=[1, 13, 14, 58, 59, 60, 62, 66, 68, 96, 97, 103, 110] ===
+--- L1-L26 ---
+>>    1: """Kiểm thử hồi quy Đợt 66: Phân tích Dao động riêng (Modal Analysis), Sanity Guard Bước 1 & Tối ưu Tiết diện 1 chạm Bước 4."""
+      2: 
+      3: from __future__ import annotations
+      4: 
+      5: import ast
+      6: import math
+      7: from pathlib import Path
+      8: 
+      9: import numpy as np
+     10: from streamlit.testing.v1 import AppTest
+     11: 
+     12: from core.steel.steel_modal_and_optimizer import (
+>>   13:     check_townhouse_sanity_guard,
+>>   14:     check_zamil_sanity_guard,
+     15:     optimize_townhouse_sections,
+     16:     optimize_zamil_sections,
+     17:     run_townhouse_modal_analysis,
+     18:     solve_shear_modal_eigen,
+     19: )
+     20: from core.steel.townhouse_design import run_steel_townhouse_design
+     21: from core.steel.zamil_design import run_zamil_design_checks
+     22: from models.project_model import ProjectInfo
+     23: from models.steel_townhouse_model import SteelTownhouseConfig
+     24: from models.steel_zamil_model import SteelZamilConfig
+     25: 
+     26: APP_FILE = Path(__file__).resolve().parents[1] / "app.py"
+--- L46-L80 ---
+     46:     info_soft.steel_townhouse = SteelTownhouseConfig(col_profile="H200x200x8x12")
+     47:     info_stiff = ProjectInfo(project_name="Modal Stiff", wind_zone="II", terrain_category="C")
+     48:     info_stiff.steel_townhouse = SteelTownhouseConfig(col_profile="H300x300x10x15")
+     49: 
+     50:     m_soft = run_townhouse_modal_analysis(info_soft)
+     51:     m_stiff = run_townhouse_modal_analysis(info_stiff)
+     52:     assert m_soft["T1_X_s"] > m_stiff["T1_X_s"] > 0.05
+     53:     assert m_soft["T1_Y_s"] > m_stiff["T1_Y_s"] > 0.05
+     54:     assert m_soft["X"]["modes"][0]["period_s"] > m_soft["X"]["modes"][1]["period_s"] > m_soft["X"]["modes"][2]["period_s"]
+     55:     assert abs(m_soft["X"]["modes"][-1]["cum_mass_pct"] - 100.0) < 0.1
+     56: 
+     57: 
+>>   58: def test_dot66_sanity_guard_and_one_click_optimizers():
+>>   59:     """Sanity Guard bắt đúng lỗi cấu tạo & Bộ tối ưu 1 chạm tự cứu khung thiếu bền về ĐẠT."""
+>>   60:     # 1. Sanity Guard Zamil phát hiện vát ngược & độ dốc nhỏ
+     61:     bad_z = SteelZamilConfig(col_h_bot_mm=700, col_h_top_mm=400, roof_slope_pct=5.0)
+>>   62:     z_alerts = check_zamil_sanity_guard(bad_z)
+     63:     assert any(a["severity"] == "error" and a["code"] == "ZM-01" for a in z_alerts)
+     64:     assert any(a["code"] == "ZM-08" for a in z_alerts)
+     65: 
+>>   66:     # 2. Sanity Guard Nhà phố Thép phát hiện chân Khớp ở nhà nhiều tầng
+     67:     bad_t = SteelTownhouseConfig(base_support="Khớp", main_beam_profile="I200x100x5.5x8")
+>>   68:     t_alerts = check_townhouse_sanity_guard(bad_t)
+     69:     assert any(a["code"] == "TH-04" for a in t_alerts)
+     70: 
+     71:     # 3. Auto-Optimizer Zamil cứu khung quá mảnh (h_nách=350, tw=5, tf=6) về ĐẠT 100%
+     72:     info_z = ProjectInfo(project_name="Opt Zamil", wind_zone="II", terrain_category="B")
+     73:     info_z.steel_zamil = SteelZamilConfig(
+     74:         span_m=24.0, eave_height_m=8.0, col_h_bot_mm=250, col_h_top_mm=350, col_bf_mm=150, col_tw_mm=5, col_tf_mm=6,
+     75:         rafter_h_eave_mm=350, rafter_h_mid_mm=250, rafter_h_ridge_mm=250, rafter_bf_mm=150, rafter_tw_mm=5, rafter_tf_mm=6,
+     76:     )
+     77:     opt_z = optimize_zamil_sections(info_z)
+     78:     assert opt_z["cur_ok"] is False and opt_z["found_passing"] is True
+     79:     for k, v in opt_z["opt_params"].items():
+     80:         setattr(info_z.steel_zamil, k, v)
+--- L84-L122 ---
+     84:     # 4. Auto-Optimizer Nhà phố Thép cứu khung cột/dầm nhỏ về ĐẠT
+     85:     info_t = ProjectInfo(project_name="Opt Townhouse", wind_zone="II", terrain_category="C")
+     86:     info_t.steel_townhouse = SteelTownhouseConfig(col_profile="H200x200x8x12", main_beam_profile="I200x100x5.5x8", tie_beam_profile="I200x100x5.5x8")
+     87:     opt_t = optimize_townhouse_sections(info_t)
+     88:     assert opt_t["found_passing"] is True
+     89:     for k, v in opt_t["opt_params"].items():
+     90:         setattr(info_t.steel_townhouse, k, v)
+     91:     des_after_t = run_steel_townhouse_design(info_t)
+     92:     assert all(r["ok"] for r in des_after_t["column_checks"])
+     93:     assert all(r["ok"] for r in des_after_t["beam_checks"])
+     94: 
+     95: 
+>>   96: def test_dot66_e2e_sanity_guard_modal_and_optimizer_ui_and_help():
+>>   97:     """E2E: Bước 1 có Sanity Guard, Bước 3 Nhà phố Thép có Modal Analysis, Bước 4 cả 2 nhánh có Tối ưu 1 chạm & đủ help=."""
+     98:     at = AppTest.from_file(str(APP_FILE), default_timeout=90.0).run(timeout=90.0)
+     99:     assert not at.exception
+    100: 
+    101:     next(b for b in at.button if b.key == "home_enter_steel_btn_0").click().run(timeout=90.0)
+    102:     next(b for b in at.button if b.key == "steel_enter_zamil_0").click().run(timeout=90.0)
+>>  103:     assert any("Sanity Guard" in e.label for e in at.expander)
+    104: 
+    105:     next(b for b in at.button if b.key == "zamil_top_step_3_0").click().run(timeout=90.0)
+    106:     assert not at.exception
+    107:     assert any("Tối ưu 1 chạm" in e.label for e in at.expander)
+    108: 
+    109:     next(b for b in at.button if b.key == "sb_steel_sub_multi").click().run(timeout=90.0)
+>>  110:     assert any("Sanity Guard" in e.label for e in at.expander)
+    111: 
+    112:     next(b for b in at.button if b.key == "multi_top_step_2_0").click().run(timeout=90.0)
+    113:     assert not at.exception
+    114:     assert any("Chu kỳ Mode 1–3" in e.label for e in at.expander)
+    115: 
+    116:     next(b for b in at.button if b.key == "multi_top_step_3_0").click().run(timeout=90.0)
+    117:     assert not at.exception
+    118:     assert any("Tối ưu 1 chạm" in e.label for e in at.expander)
+    119: 
+    120:     widget_names = {"button", "download_button", "selectbox", "radio", "number_input", "text_input", "checkbox"}
+    121:     for rel in ("ui/pages/p_steel_design.py", "ui/components/steel_zamil_step3_4.py", "ui/components/steel_townhouse_step3_4.py"):
+    122:         tree = ast.parse(Path(rel).read_text(encoding="utf-8"))
+=== FILE: tests\test_dot68_3d_lock_zamil_suggest_guides.py (59 lines) | hits=[1, 7, 25, 34] ===
+--- L1-L46 ---
+>>    1: """Kiểm thử hồi quy Đợt 68: Khóa 3D Three.js Thép, Gợi ý tiết diện Zamil sạch Sanity Guard, Hướng dẫn 6 bước gộp Miễn trừ & Trích lục TCVN."""
+      2: 
+      3: from __future__ import annotations
+      4: 
+      5: from pathlib import Path
+      6: 
+>>    7: from core.steel.steel_modal_and_optimizer import check_zamil_sanity_guard
+      8: from core.steel.zamil_geometry import suggest_preliminary_zamil_sections
+      9: from core.technical_scope import GUIDE_6_STEPS_MD
+     10: from models.steel_zamil_model import SteelZamilConfig
+     11: from ui.components.steel_3d_threejs import build_steel_threejs_html, build_zamil_3d_payload
+     12: 
+     13: 
+     14: def test_dot68_steel_3d_threejs_has_click_to_activate_lock_shield():
+     15:     """Trình xem 3D Three.js Kết cấu Thép có lớp phủ khóa click-to-activate, nút Khóa (Esc) và chuyển tiếp cuộn trang."""
+     16:     cfg = SteelZamilConfig()
+     17:     html = build_steel_threejs_html(build_zamil_3d_payload(cfg), dark_bg=True, height=480)
+     18:     assert 'id="steel-3d-shield"' in html
+     19:     assert 'id="steel-3d-exit"' in html
+     20:     assert "Click chuột trái để xem / xoay 3D" in html
+     21:     assert "Khóa 3D (Esc)" in html
+     22:     assert "if (!viewerActive3d) return;" in html
+     23: 
+     24: 
+>>   25: def test_dot68_zamil_suggest_preliminary_sections_passes_sanity_guard_zero_errors():
+     26:     """Nút Gợi ý tiết diện sơ bộ Khung Zamil không còn tạo vát ngược (ZM-02) hay bản bụng quá mảnh (ZM-05)."""
+     27:     for span in (18.0, 24.0, 30.0):
+     28:         for crane in (False, True):
+     29:             cfg = SteelZamilConfig(span_m=span, eave_height_m=8.0, crane_enabled=crane, crane_capacity_ton=10.0 if crane else 5.0)
+     30:             sug = suggest_preliminary_zamil_sections(cfg)
+     31:             for k, v in sug.items():
+     32:                 setattr(cfg, k, v)
+     33:             assert cfg.rafter_h_eave_mm >= cfg.rafter_h_mid_mm >= cfg.rafter_h_ridge_mm
+>>   34:             alerts = check_zamil_sanity_guard(cfg)
+     35:             codes = {a["code"] for a in alerts}
+     36:             assert "ZM-01" not in codes and "ZM-02" not in codes
+     37:             assert "ZM-04" not in codes and "ZM-05" not in codes
+     38: 
+     39: 
+     40: def test_dot68_unified_6step_guide_merges_disclaimer_and_sidebar_removed_duplicate():
+     41:     """Hướng dẫn 6 bước mới đã gộp Phạm vi áp dụng & Miễn trừ; Sidebar đã bỏ 2 mục Miễn trừ rời."""
+     42:     assert "PHẠM VI ÁP DỤNG, GIẢ ĐỊNH MÔ HÌNH & MIỄN TRỪ TRÁCH NHIỆM" in GUIDE_6_STEPS_MD
+     43:     assert "Shop Drawing CNC" in GUIDE_6_STEPS_MD
+     44:     assert "TCVN 5575:2024" in GUIDE_6_STEPS_MD
+     45:     assert "TCVN 9386:2012" in GUIDE_6_STEPS_MD
+     46: 
+=== FILE: tests\test_dot70b_sync_seismic_vib_btct_opt.py (161 lines) | hits=[4, 15, 102, 103, 107, 118] ===
+--- L1-L27 ---
+      1: """Kiểm thử hồi quy Đợt 70B:
+      2: - Nhà phố Khung thép: Động đất TCVN 9386:2012, Dao động bước chân Sàn Deck (AISC DG11 / SCI P354),
+      3:   Lỗ mở cầu thang / Hố thang máy (trừ BOQ Deck & cộng thép khung hố thang), cổng QC-TH-09 và Word/PDF.
+>>    4: - Nhà phố BTCT: Sanity Guard Bước 1 (7 nhóm kiểm tra cấu tạo) & Tối ưu Tiết diện 1 chạm Bước 4."""
+      5: 
+      6: from __future__ import annotations
+      7: 
+      8: import io
+      9: from types import SimpleNamespace
+     10: from docx import Document
+     11: 
+     12: from core.design.btct_sanity_and_optimizer import (
+     13:     apply_btct_one_click_optimization,
+     14:     build_btct_one_click_optimization_plan,
+>>   15:     check_btct_sanity_guard,
+     16: )
+     17: from core.steel.steel_modal_and_optimizer import run_townhouse_modal_analysis
+     18: from core.steel.steel_qa_qc import evaluate_townhouse_steel_qa_qc
+     19: from core.steel.steel_space_frame_3d import run_steel_townhouse_space_frame_3d
+     20: from core.steel.townhouse_connections_boq import build_steel_townhouse_connections_and_boq
+     21: from core.steel.townhouse_design import run_steel_townhouse_design
+     22: from core.steel.townhouse_fem import run_steel_townhouse_fem
+     23: from core.steel.townhouse_seismic_vibration import check_townhouse_deck_footfall_vibration
+     24: from exporters.steel_pdf_exporter import export_steel_townhouse_pdf_bytes
+     25: from exporters.steel_shop_drawing_dxf import build_townhouse_shop_drawing_data
+     26: from exporters.steel_townhouse_exporters import export_steel_townhouse_word_bytes
+     27: from models.geometry_model import BuildingGeometry
+--- L90-L130 ---
+     90: 
+     91:     raw = serialize_project_bytes(p0, BuildingGeometry(), ProjectResults())
+     92:     loaded = load_project_with_meta(raw)
+     93:     p1 = loaded[0] if isinstance(loaded, tuple) else loaded
+     94:     assert abs(p1.steel_townhouse.seismic_ag_g - 0.11) < 1e-6
+     95:     assert p1.steel_townhouse.seismic_ground_type == "C"
+     96:     assert abs(p1.steel_townhouse.floor_damping_beta - 0.04) < 1e-6
+     97:     assert p1.steel_townhouse.stair_opening_enabled is True
+     98:     assert p1.steel_townhouse.elevator_enabled is True
+     99:     assert p1.steel_townhouse.elevator_capacity_kg == 630
+    100: 
+    101: 
+>>  102: def test_dot70b_btct_sanity_guard_and_one_click_optimizer():
+>>  103:     """Sanity Guard BTCT phát hiện đúng lỗi cấu tạo; Tối ưu 1 chạm gom và áp dụng được nâng tiết diện cột/dầm."""
+    104:     # 1. Mặc định không có lỗi đỏ
+    105:     p_ok = ProjectInfo(project_name="BTCT OK 70B")
+    106:     p_ok.ensure_story_layouts()
+>>  107:     alerts_ok = check_btct_sanity_guard(p_ok)
+    108:     assert all(a["severity"] != "error" for a in alerts_ok)
+    109: 
+    110:     # 2. Cố tình tạo lỗi: cột 150x150, Df=0.5m, vách hầm 150mm -> bắt đủ 3 lỗi đỏ
+    111:     p_bad = ProjectInfo(project_name="BTCT Bad 70B")
+    112:     p_bad.ensure_story_layouts()
+    113:     p_bad.soil.foundation_depth_m = 0.50
+    114:     p_bad.basement.enabled = True
+    115:     p_bad.basement.wall_thick_mm = 150
+    116:     first_col_key = next(iter(p_bad.stories[0].column_sections.keys()), "A1")
+    117:     p_bad.stories[0].column_sections[first_col_key] = (150, 150)
+>>  118:     alerts_bad = check_btct_sanity_guard(p_bad)
+    119:     err_codes = {a["code"] for a in alerts_bad if a["severity"] == "error"}
+    120:     assert {"SG-BT-04", "SG-BT-05", "SG-BT-06"}.issubset(err_codes)
+    121: 
+    122:     # 3. Tối ưu 1 chạm gom lỗi cột & dầm và áp dụng nâng tiết diện thành công
+    123:     p_opt = ProjectInfo(project_name="BTCT Opt 70B")
+    124:     p_opt.ensure_story_layouts()
+    125:     st0 = p_opt.stories[0]
+    126:     col_key = next(iter(st0.column_sections.keys()))
+    127:     st0.column_sections[col_key] = (200, 200)
+    128:     bm0 = st0.beams[0]
+    129:     bm0.b_mm, bm0.h_mm = 200, 300
+    130: 

@@ -114,6 +114,15 @@
   }
   body.light-cad .xform-bar { background: rgba(255,255,255,0.96); color: #0f172a; }
   .xform-bar.visible { display: flex; }
+  .cmd-bar {
+    position: absolute; left: 10px; top: 44px; z-index: 24;
+    display: none; align-items: center; gap: 7px; flex-wrap: wrap;
+    padding: 5px 10px; border-radius: 7px;
+    background: rgba(15, 26, 46, 0.95); border: 1.4px solid #22c55e; color: #f8fafc;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.42); font-size: 11px;
+  }
+  body.light-cad .cmd-bar { background: rgba(255,255,255,0.96); color: #0f172a; }
+  .cmd-bar.visible { display: flex; }
   .xform-bar input {
     width: 66px; padding: 3px 5px; border-radius: 4px; border: 1px solid #64748b;
     background: #0b1220; color: #f8fafc; font-size: 11px; font-weight: 700; user-select: text;
@@ -230,7 +239,8 @@
     </div>
     <button class="btn" id="btnOrtho" title="Bật/tắt chế độ Vuông góc (F8) khi Move, Copy hoặc vẽ dầm">📐 F8</button>
     <button class="btn active" id="btnGhost" title="Hiện/ẩn lớp tham chiếu (Bóng mờ tầng dưới / Hệ Cột đỡ)">👻 Tầng dưới</button>
-    <button class="btn active" id="btnDims" title="Bật/tắt kích thước Dim tự động">📏 Dim</button>
+    <button class="btn" id="btnToolDim" title="Lệnh DIM AutoCAD (gõ phím D rồi nhấn Enter): đo kích thước trực tiếp giữa 2 điểm trên bản vẽ">📐 Đo Dim (D)</button>
+    <button class="btn active" id="btnDims" title="Bật/tắt hiển thị 3 lớp Dim chuẩn TCVN (Chi tiết - Trục - Tổng) &amp; Dim đo tay">📏 3 Lớp Dim</button>
     <span class="sep"></span>
 
     <button class="btn" id="btnUndo" title="Hoàn tác (Ctrl+Z)">↩️</button>
@@ -250,6 +260,11 @@
         <div class="shield-pill">🔒 Khung nhìn đang khóa (cuộn trang bình thường)<br><span style="font-size:11px;font-weight:500;opacity:0.9;">👆 Click chuột hoặc Chạm vào bản vẽ để Zoom / Pan / Chỉnh sửa</span></div>
       </div>
       <div class="lock-banner" id="lockBanner">🔒 ĐÃ CHỐT BẢN VẼ — Nhấn "✏️ Sửa bản vẽ" để mở khóa chỉnh sửa</div>
+      <div class="cmd-bar" id="cmdBar">
+        <b id="cmdPrompt">⌨️ Lệnh CAD:</b>
+        <span id="cmdHint">Gõ D + Enter để đo kích thước (Esc hủy)</span>
+        <button class="btn" id="btnClearUserDims" style="display:none;min-height:22px;padding:2px 7px;" title="Xóa toàn bộ đường Dim đo tay trên bản vẽ">🧹 Xóa Dim tay</button>
+      </div>
       <div class="xform-bar" id="xformBar">
         <b id="xformTitle">↔️ MOVE:</b>
         <span id="xformHint">Chọn điểm gốc → đích hoặc nhập nhanh:</span>
@@ -324,6 +339,12 @@
     defaultSlabH: 120,
     slabPolyPts: [],
     slabPolyHover: null,
+    userDims: [],
+    dimPts: [],
+    dimHover: null,
+    dimShift: false,
+    cmdBuffer: "",
+    cmdTimer: null,
     landscape: true,
     tool: "select",
     selectedId: null,
@@ -359,6 +380,7 @@
   const lockBanner = document.getElementById("lockBanner");
   const viewportShield = document.getElementById("viewportShield");
   const xformBar = document.getElementById("xformBar");
+  const cmdBar = document.getElementById("cmdBar");
   const osnapMenu = document.getElementById("osnapMenu");
   const btnCommitLock = document.getElementById("btnCommitLock");
   const btnUnlockEdit = document.getElementById("btnUnlockEdit");
@@ -584,6 +606,11 @@
     document.getElementById("btnOrtho").classList.toggle("active", state.ortho);
     document.getElementById("btnGhost").classList.toggle("active", state.showGhost);
     document.getElementById("btnGhost").textContent = isSlab ? "🏛️ Cột/Dầm" : (isBeam ? "🏛️ Cột đỡ" : "👻 Tầng dưới");
+    const btnToolDim = document.getElementById("btnToolDim");
+    if (btnToolDim) {
+      btnToolDim.classList.toggle("add-active", state.tool === "dim");
+      btnToolDim.disabled = state.notDrawn;
+    }
     document.getElementById("btnDims").classList.toggle("active", state.showDims);
     document.getElementById("btnUndo").disabled = disEdit || state.undoStack.length === 0;
     document.getElementById("btnRedo").disabled = disEdit || state.redoStack.length === 0;
@@ -623,18 +650,36 @@
       }
     }
 
+    const showCmd = (!state.notDrawn && (Boolean(state.cmdBuffer) || state.tool === "dim"));
+    if (cmdBar) {
+      cmdBar.classList.toggle("visible", showCmd);
+      if (state.cmdBuffer) {
+        document.getElementById("cmdPrompt").textContent = `⌨️ Command: ${state.cmdBuffer}`;
+        document.getElementById("cmdHint").textContent = "Nhấn [Enter] để chạy lệnh DIM (Esc hủy)";
+      } else if (state.tool === "dim") {
+        const nD = (state.dimPts || []).length;
+        document.getElementById("cmdPrompt").textContent = "📐 DIM (AutoCAD):";
+        document.getElementById("cmdHint").textContent =
+          nD === 0 ? "Bước 1/3 — Click điểm đầu P1 (OSNAP)" :
+          (nD === 1 ? "Bước 2/3 — Click điểm cuối P2 (OSNAP / F8)" : "Bước 3/3 — Kéo vị trí đặt đường Dim & Click (giữ Shift = Dim xiên, Esc thoát)");
+      }
+      const btnClr = document.getElementById("btnClearUserDims");
+      if (btnClr) btnClr.style.display = ((state.userDims || []).length > 0 && state.tool === "dim") ? "inline-flex" : "none";
+    }
+
     if (state.tool === "pan") svg.style.cursor = "grab";
+    else if (!state.notDrawn && state.tool === "dim") svg.style.cursor = "crosshair";
     else if (!disEdit && (state.tool === "add" || state.tool === "draw_slab" || state.tool === "move" || state.tool === "copy")) svg.style.cursor = "crosshair";
     else svg.style.cursor = "default";
 
     if (!state.viewportUnlocked) {
       statusLeft.innerHTML = `🔒 <b>Khung nhìn đang khóa</b> (cuộn trang bình thường) — Click/Chạm vào bản vẽ để thao tác`;
     } else if (isSlab) {
-      statusLeft.innerHTML = `🖱️ <b>Cuộn/2 ngón:</b> Zoom • <b>Click ô/BC:</b> Đổi h/Dầm BC • <b>📐 Vẽ sàn 4 điểm</b> • <b>Delete:</b> Xóa ô sàn • <b>OSNAP/F8</b>`;
+      statusLeft.innerHTML = `🖱️ <b>Cuộn:</b> Zoom • <b>D+Enter:</b> Đo Dim AutoCAD • <b>📐 Vẽ sàn 4 điểm</b> • <b>Delete:</b> Xóa ô/Dim • <b>OSNAP/F8</b>`;
     } else if (isBeam) {
-      statusLeft.innerHTML = `🖱️ <b>Cuộn/2 ngón:</b> Zoom • <b>Vẽ dầm:</b> Click 2 điểm • <b>Move(M)/Copy(C):</b> Sao chép/dời dầm • <b>OSNAP/F8</b>`;
+      statusLeft.innerHTML = `🖱️ <b>Cuộn:</b> Zoom • <b>D+Enter:</b> Đo Dim AutoCAD • <b>Vẽ dầm:</b> 2 điểm • <b>Move(M)/Copy(C)</b> • <b>OSNAP/F8</b>`;
     } else {
-      statusLeft.innerHTML = `🖱️ <b>Cuộn/2 ngón:</b> Zoom • <b>Move(M)/Copy(C):</b> 2 điểm gốc→đích • <b>OSNAP/F8</b> • Tự cảnh báo nội lực FEM`;
+      statusLeft.innerHTML = `🖱️ <b>Cuộn:</b> Zoom • <b>D+Enter:</b> Đo Dim AutoCAD • <b>Move(M)/Copy(C)</b> • <b>OSNAP/F8</b> • Tự cảnh báo FEM`;
     }
   }
 
@@ -642,18 +687,21 @@
     const rect = svg.getBoundingClientRect();
     const cw = Math.max(300, rect.width || 720);
     const ch = Math.max(300, rect.height || 580);
-    let minX = 0, maxX = state.widthM, minY = 0, maxY = state.lengthM;
-    if (state.mode === "slabs" && window.StructSlabLayer) {
-      const ex = window.StructSlabLayer.getSlabExtents(state);
-      minX = ex.minX; maxX = ex.maxX; minY = ex.minY; maxY = ex.maxY;
-    }
-    const spanX = state.landscape ? (maxY - minY) : (maxX - minX);
-    const spanY = state.landscape ? (maxX - minX) : (maxY - minY);
-    const worldW = (spanX + 3.8) * state.PX_M;
-    const worldH = (spanY + 3.8) * state.PX_M;
-    state.scale = Math.max(0.30, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.86));
-    const pMin = worldToSvg(minX, minY), pMax = worldToSvg(maxX, maxY);
-    const cxW = 0.5 * (pMin.x + pMax.x), cyW = 0.5 * (pMin.y + pMax.y);
+    const ex = window.CadOsnapTools
+      ? window.CadOsnapTools.computePlanExtents(state)
+      : { minX: 0, maxX: state.widthM, minY: 0, maxY: state.lengthM };
+    const pMin = worldToSvg(ex.minX, ex.minY), pMax = worldToSvg(ex.maxX, ex.maxY);
+    const leftPad = state.showDims ? 132 : 68;
+    const botPad = state.showDims ? 132 : 68;
+    const topPad = 48, rightPad = 48;
+    const svgMinX = Math.min(pMin.x, pMax.x) - leftPad;
+    const svgMaxX = Math.max(pMin.x, pMax.x) + rightPad;
+    const svgMinY = Math.min(pMin.y, pMax.y) - topPad;
+    const svgMaxY = Math.max(pMin.y, pMax.y) + botPad;
+    const worldW = Math.max(120, svgMaxX - svgMinX);
+    const worldH = Math.max(120, svgMaxY - svgMinY);
+    state.scale = Math.max(0.26, Math.min(3.5, Math.min(cw / worldW, ch / worldH) * 0.90));
+    const cxW = 0.5 * (svgMinX + svgMaxX), cyW = 0.5 * (svgMinY + svgMaxY);
     state.tx = cw * 0.5 - cxW * state.scale;
     state.ty = ch * 0.5 - cyW * state.scale;
     renderAll();
@@ -872,17 +920,49 @@
     return window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
   }
 
+  function renderUserDimInspector() {
+    const d = (state.userDims || []).find(it => it.id === state.selectedId);
+    if (!d || !window.CadOsnapTools) return false;
+    const g = window.CadOsnapTools.computeUserDimGeometry(d.p1, d.p2, d.p3, Boolean(d.forceAlign));
+    const dxMm = Math.round(Math.abs(d.p2.xM - d.p1.xM) * 1000);
+    const dyMm = Math.round(Math.abs(d.p2.yM - d.p1.yM) * 1000);
+    const diagMm = Math.round(Math.hypot(d.p2.xM - d.p1.xM, d.p2.yM - d.p1.yM) * 1000);
+    inspector.innerHTML = `
+      <div class="ins-title">📐 Kích thước đo tay (AutoCAD DIM)</div>
+      <div class="ins-ok">📏 Trị số hiển thị: <b>${g.distMm} mm</b> (${(g.distMm / 1000).toFixed(3)} m)</div>
+      <div style="font-size:10.6px;color:var(--muted);padding:6px 8px;border:1px solid var(--border);border-radius:5px;line-height:1.5;">
+        Điểm P1: <b>(${d.p1.xM.toFixed(2)}, ${d.p1.yM.toFixed(2)}) m</b><br>
+        Điểm P2: <b>(${d.p2.xM.toFixed(2)}, ${d.p2.yM.toFixed(2)}) m</b><br>
+        ΔX = <b>${dxMm} mm</b> • ΔY = <b>${dyMm} mm</b> • Xiên = <b>${diagMm} mm</b>
+      </div>
+      <button class="btn danger" id="btnDelOneUserDim">🗑️ Xóa đường Dim này (Delete)</button>
+      <button class="btn" id="btnDelAllUserDims">🧹 Xóa toàn bộ Dim đo tay (${state.userDims.length})</button>
+    `;
+    document.getElementById("btnDelOneUserDim").onclick = () => {
+      state.userDims = state.userDims.filter(it => it.id !== d.id);
+      state.selectedId = null; state.selectedKind = null;
+      renderAll();
+    };
+    document.getElementById("btnDelAllUserDims").onclick = () => {
+      state.userDims = [];
+      state.selectedId = null; state.selectedKind = null;
+      renderAll();
+    };
+    return true;
+  }
+
   function renderAll() {
     updateToolbar();
     const stats = renderSVGOnly();
+    const handledDimIns = (state.selectedKind === "dim") ? renderUserDimInspector() : false;
     if (state.mode === "beams") {
-      renderBeamInspector();
+      if (!handledDimIns) renderBeamInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> đoạn dầm • Không gối: <b style="color:#fb923c">${stats.floatingCount}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     } else if (state.mode === "slabs") {
-      window.StructSlabLayer.renderSlabInspector(inspector, state, { pushUndo, renderAll });
+      if (!handledDimIns) window.StructSlabLayer.renderSlabInspector(inspector, state, { pushUndo, renderAll });
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activePanels}</b> ô sàn/BC • S thực: <b>${stats.netArea.toFixed(1)} m²</b> • Lỗ mở: <b>${stats.openingCount}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     } else {
-      renderColumnInspector();
+      if (!handledDimIns) renderColumnInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> cột • Cột cấy: <b style="color:#fb923c">${stats.plantedCount}</b> • Cảnh báo FEM: <b style="color:#f87171">${stats.femWarnCount || 0}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
     }
   }
@@ -894,6 +974,40 @@
       state.panning = true;
       state.panStart = { x: clientX, y: clientY, tx: state.tx, ty: state.ty };
       svg.style.cursor = "grabbing";
+      return;
+    }
+
+    if (!state.notDrawn && state.tool === "dim") {
+      let sn = snapWorld(wPt.xM, wPt.yM, null);
+      if (state.dimPts.length === 0) {
+        state.dimPts = [{ xM: sn.xM, yM: sn.yM }];
+        state.dimHover = { xM: sn.xM, yM: sn.yM };
+        renderAll();
+        return;
+      }
+      if (state.dimPts.length === 1) {
+        if ((state.ortho || shiftKey) && window.CadOsnapTools) {
+          sn = window.CadOsnapTools.applyOrtho(state.dimPts[0], sn, true);
+        }
+        if (Math.hypot(sn.xM - state.dimPts[0].xM, sn.yM - state.dimPts[0].yM) < 0.02) return;
+        state.dimPts.push({ xM: sn.xM, yM: sn.yM });
+        state.dimHover = { xM: sn.xM, yM: sn.yM };
+        renderAll();
+        return;
+      }
+      const p3 = { xM: Number(wPt.xM.toFixed(3)), yM: Number(wPt.yM.toFixed(3)) };
+      const dimId = `UDIM-${Date.now() % 100000}-${state.userDims.length + 1}`;
+      state.showDims = true;
+      state.userDims.push({
+        id: dimId,
+        p1: state.dimPts[0],
+        p2: state.dimPts[1],
+        p3: p3,
+        forceAlign: Boolean(shiftKey)
+      });
+      state.dimPts = [];
+      state.dimHover = null;
+      renderAll();
       return;
     }
 
@@ -1029,6 +1143,14 @@
       }
     }
 
+    const udG = targetEl.closest && targetEl.closest(".user-dim-node");
+    if (udG) {
+      state.selectedKind = "dim";
+      state.selectedId = udG.getAttribute("data-id");
+      renderAll();
+      return;
+    }
+
     if (state.mode === "columns") {
       const colG = targetEl.closest && targetEl.closest(".col-node");
       if (colG) {
@@ -1111,11 +1233,23 @@
     }
 
     const wPt = clientToWorldPt(clientX, clientY);
-    const needOsnap = (!state.locked && !state.notDrawn && (state.tool === "add" || state.tool === "draw_slab" || state.tool === "move" || state.tool === "copy" || state.draggingId));
+    const needOsnap = (!state.notDrawn && (state.tool === "dim" || (!state.locked && (state.tool === "add" || state.tool === "draw_slab" || state.tool === "move" || state.tool === "copy" || state.draggingId))));
     const excludeId = state.draggingId || (state.tool === "move" ? state.selectedId : null);
     let sn = needOsnap ? snapWorld(wPt.xM, wPt.yM, excludeId) : { xM: Number(wPt.xM.toFixed(3)), yM: Number(wPt.yM.toFixed(3)), type: null, snapped: false };
     state.activeSnap = needOsnap ? sn : null;
     statusCoords.textContent = `X=${sn.xM.toFixed(2)}m, Y=${sn.yM.toFixed(2)}m${sn.label ? " • " + sn.label : ""}`;
+
+    if (!state.notDrawn && state.tool === "dim") {
+      state.dimShift = Boolean(shiftKey);
+      if (state.dimPts.length === 1) {
+        if ((state.ortho || shiftKey) && window.CadOsnapTools) sn = window.CadOsnapTools.applyOrtho(state.dimPts[0], sn, true);
+        state.dimHover = { xM: sn.xM, yM: sn.yM };
+      } else if (state.dimPts.length >= 2) {
+        state.dimHover = { xM: Number(wPt.xM.toFixed(3)), yM: Number(wPt.yM.toFixed(3)) };
+      }
+      renderSVGOnly();
+      return;
+    }
 
     if (!state.locked && !state.notDrawn && (state.tool === "move" || state.tool === "copy") && state.xformBase) {
       if (state.ortho || shiftKey) sn = window.CadOsnapTools.applyOrtho(state.xformBase, sn, true);
@@ -1229,9 +1363,11 @@
 
   svg.addEventListener("contextmenu", e => {
     e.preventDefault();
-    if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0)) {
+    if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool === "dim" || state.cmdBuffer) {
       state.beamDrawStart = null; state.beamDrawHover = null;
       state.slabPolyPts = []; state.slabPolyHover = null;
+      state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
+      if (state.tool === "dim") state.tool = "select";
       state.xformBase = null; state.xformHover = null;
       renderAll();
     }
@@ -1254,9 +1390,11 @@
     if (!state.viewportUnlocked) { setViewportUnlocked(true); return; }
     osnapMenu.classList.remove("open");
     if (e.button === 1 || e.button === 2) {
-      if (e.button === 2 && (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0))) {
+      if (e.button === 2 && (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool === "dim" || state.cmdBuffer)) {
         state.beamDrawStart = null; state.beamDrawHover = null;
         state.slabPolyPts = []; state.slabPolyHover = null;
+        state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
+        if (state.tool === "dim") state.tool = "select";
         state.xformBase = null; state.xformHover = null;
         renderAll();
         return;
@@ -1315,9 +1453,11 @@
       return;
     }
     if (e.key === "Escape") {
-      if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool !== "select") {
+      if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || (state.dimPts && state.dimPts.length > 0) || state.cmdBuffer || state.tool !== "select") {
         state.beamDrawStart = null; state.beamDrawHover = null;
         state.slabPolyPts = []; state.slabPolyHover = null;
+        state.dimPts = []; state.dimHover = null;
+        state.cmdBuffer = "";
         state.xformBase = null; state.xformHover = null;
         state.tool = "select";
         renderAll();
@@ -1326,7 +1466,61 @@
       }
       return;
     }
-    if (state.locked || state.notDrawn) return;
+    if (state.notDrawn) return;
+
+    // Lệnh tắt AutoCAD: gõ D (hoặc DIM) rồi nhấn Enter / Space để kích hoạt đo kích thước trực tiếp
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const kLow = e.key.toLowerCase();
+      if (kLow === "d" && !state.cmdBuffer) {
+        e.preventDefault();
+        state.cmdBuffer = "D";
+        if (state.cmdTimer) clearTimeout(state.cmdTimer);
+        state.cmdTimer = setTimeout(() => { state.cmdBuffer = ""; updateToolbar(); }, 4000);
+        updateToolbar();
+        return;
+      }
+      if (state.cmdBuffer) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          const cmd = state.cmdBuffer.trim().toUpperCase();
+          state.cmdBuffer = "";
+          if (state.cmdTimer) { clearTimeout(state.cmdTimer); state.cmdTimer = null; }
+          if (cmd === "D" || cmd === "DIM" || cmd === "DLI" || cmd === "DAL") {
+            state.tool = "dim";
+            state.showDims = true;
+            state.dimPts = []; state.dimHover = null;
+            state.beamDrawStart = null; state.slabPolyPts = []; state.xformBase = null;
+            renderAll();
+          } else {
+            updateToolbar();
+          }
+          return;
+        }
+        if (e.key === "Backspace") {
+          e.preventDefault();
+          state.cmdBuffer = state.cmdBuffer.slice(0, -1);
+          updateToolbar();
+          return;
+        }
+        if (/^[a-z]$/i.test(e.key) && state.cmdBuffer.length < 6) {
+          e.preventDefault();
+          state.cmdBuffer += e.key.toUpperCase();
+          updateToolbar();
+          return;
+        }
+      }
+    }
+
+    // Xóa đường Dim đo tay bằng phím Delete / Backspace (hoạt động cả khi đã khóa bản vẽ)
+    if ((e.key === "Delete" || e.key === "Backspace") && state.selectedKind === "dim" && state.selectedId) {
+      e.preventDefault();
+      state.userDims = (state.userDims || []).filter(it => it.id !== state.selectedId);
+      state.selectedId = null; state.selectedKind = null;
+      renderAll();
+      return;
+    }
+
+    if (state.locked) return;
     if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
       state.tool = "move"; state.xformBase = null; state.xformHover = null; renderAll(); return;
     }
@@ -1383,7 +1577,22 @@
 
   document.getElementById("btnOrientH").onclick = () => { state.landscape = true; zoomFit(); };
   document.getElementById("btnOrientV").onclick = () => { state.landscape = false; zoomFit(); };
-  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.slabPolyPts = []; state.slabPolyHover = null; state.xformBase = null; renderAll(); };
+  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.slabPolyPts = []; state.slabPolyHover = null; state.dimPts = []; state.dimHover = null; state.cmdBuffer = ""; state.xformBase = null; renderAll(); };
+  document.getElementById("btnToolDim").onclick = () => {
+    if (!state.notDrawn) {
+      setViewportUnlocked(true);
+      state.tool = (state.tool === "dim") ? "select" : "dim";
+      if (state.tool === "dim") state.showDims = true;
+      state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
+      state.beamDrawStart = null; state.slabPolyPts = []; state.xformBase = null;
+      renderAll();
+    }
+  };
+  document.getElementById("btnClearUserDims").onclick = () => {
+    state.userDims = [];
+    if (state.selectedKind === "dim") { state.selectedKind = null; state.selectedId = null; }
+    renderAll();
+  };
   document.getElementById("btnToolPan").onclick = () => { setViewportUnlocked(true); state.tool = (state.tool === "pan") ? "select" : "pan"; renderAll(); };
   document.getElementById("btnToolMove").onclick = () => {
     if (!state.locked && !state.notDrawn) {
@@ -1466,6 +1675,7 @@
     state.tool = "select";
     state.beamDrawStart = null; state.beamDrawHover = null;
     state.slabPolyPts = []; state.slabPolyHover = null;
+    state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
     state.xformBase = null; state.xformHover = null;
     updateToolbar();
     const outPayload = {
@@ -1497,11 +1707,16 @@
     const newSig = String(args.sig || "");
     if (newSig !== state.sig) {
       const pl = args.payload || {};
+      const nextMode = (args.mode === "beams" || args.mode === "slabs") ? args.mode : "columns";
+      const nextStoryIdx = Number(pl.story_index || 0);
+      if (nextMode !== state.mode || nextStoryIdx !== state.storyIndex) {
+        state.userDims = [];
+      }
       state.sig = newSig;
-      state.mode = (args.mode === "beams" || args.mode === "slabs") ? args.mode : "columns";
+      state.mode = nextMode;
       state.dark = (args.dark_bg !== undefined) ? Boolean(args.dark_bg) : true;
       document.body.classList.toggle("light-cad", !state.dark);
-      state.storyIndex = Number(pl.story_index || 0);
+      state.storyIndex = nextStoryIdx;
       state.storyLabel = String(pl.story_label || "Tầng 1");
       state.notDrawn = Boolean(pl.not_drawn);
       state.locked = Boolean(pl.locked);
@@ -1540,6 +1755,7 @@
       state.landscape = (state.lengthM >= state.widthM);
       state.beamDrawStart = null; state.beamDrawHover = null;
       state.slabPolyPts = []; state.slabPolyHover = null;
+      state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
       state.xformBase = null; state.xformHover = null;
       state.dirty = false;
       state.undoStack = [];

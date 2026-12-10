@@ -732,9 +732,6 @@ def render() -> None:
                     _invalidate_prelim_cache()
                     st.rerun()
 
-            from ui.components.btct_sanity_opt_ui import render_btct_sanity_guard_banner
-            render_btct_sanity_guard_banner(info, ver)
-
             render_zone_header("Tổng hợp cao độ, diện tích sàn & số lượng dầm", "auto")
             summary_rows = []
             _neck_sum = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 1.0) or 0.0), 2))

@@ -583,13 +583,17 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
 
         cur_sec_beams: List[StoryBeam] = []
         if not force_reset:
+            min_bx = -round(max(0.0, float(getattr(story, "left_cantilever_m", 0.0) or 0.0)), 3)
+            max_bx = round(max_x + max(0.0, float(getattr(story, "right_cantilever_m", 0.0) or 0.0)), 3)
+            min_by = -round(max(0.0, float(getattr(story, "front_cantilever_m", 0.0) or 0.0)), 3)
+            max_by = round(max_y + max(0.0, float(getattr(story, "rear_cantilever_m", 0.0) or 0.0)), 3)
             for sb in story.beams:
                 if not sb.is_secondary:
                     continue
-                sb.x1_m = round(min(max(0.0, sb.x1_m), max_x), 3)
-                sb.x2_m = round(min(max(0.0, sb.x2_m), max_x), 3)
-                sb.y1_m = round(min(max(0.0, sb.y1_m), max_y), 3)
-                sb.y2_m = round(min(max(0.0, sb.y2_m), max_y), 3)
+                sb.x1_m = round(min(max(min_bx, sb.x1_m), max_bx), 3)
+                sb.x2_m = round(min(max(min_bx, sb.x2_m), max_bx), 3)
+                sb.y1_m = round(min(max(min_by, sb.y1_m), max_by), 3)
+                sb.y2_m = round(min(max(min_by, sb.y2_m), max_by), 3)
                 if sb.length_m > 0.05:
                     cur_sec_beams.append(sb)
         story.beams = fresh_beams + cur_sec_beams
