@@ -1,27 +1,119 @@
 (function() {
   "use strict";
 
-  const ANCHOR_EDGE = {
-    "Tự động": null,
-    "center": [0, 0],
-    "Đồng tâm": [0, 0],
-    "left": [1, 0],
-    "Ép Trái": [1, 0],
-    "right": [-1, 0],
-    "Ép Phải": [-1, 0],
-    "bottom": [0, 1],
-    "Ép Trước": [0, 1],
-    "top": [0, -1],
-    "Ép Sau": [0, -1],
-    "bl": [1, 1],
-    "Góc Trái-Trước": [1, 1],
-    "br": [-1, 1],
-    "Góc Phải-Trước": [-1, 1],
-    "tl": [1, -1],
-    "Góc Trái-Sau": [1, -1],
-    "tr": [-1, -1],
-    "Góc Phải-Sau": [-1, -1]
-  };
+  const VALID_MODES = ["Cột biên", "Cột giữa", "Cột tự do"];
+
+  function getGridBounds(state) {
+    const gx = (state && state.gridX && state.gridX.length) ? state.gridX : [0, (state && state.widthM) || 4.5];
+    const gy = (state && state.gridY && state.gridY.length) ? state.gridY : [0, (state && state.lengthM) || 16.5];
+    return {
+      gx, gy,
+      xMin: Math.min(...gx), xMax: Math.max(...gx),
+      yMin: Math.min(...gy), yMax: Math.max(...gy)
+    };
+  }
+
+  function computeOuterBoundarySnap(xM, yM, state, snapIfInside, tolM) {
+    const tol = (tolM !== undefined) ? tolM : 0.25;
+    const b = getGridBounds(state);
+    let sx = Number(xM || 0), sy = Number(yM || 0);
+    let ex = 0, ey = 0;
+    const dL = Math.abs(sx - b.xMin), dR = Math.abs(sx - b.xMax);
+    const dF = Math.abs(sy - b.yMin), dB = Math.abs(sy - b.yMax);
+
+    if (dL <= tol && dL <= dR) { sx = b.xMin; ex = 1; }
+    else if (dR <= tol) { sx = b.xMax; ex = -1; }
+
+    if (dF <= tol && dF <= dB) { sy = b.yMin; ey = 1; }
+    else if (dB <= tol) { sy = b.yMax; ey = -1; }
+
+    if (snapIfInside && ex === 0 && ey === 0) {
+      const m = Math.min(dL, dR, dF, dB);
+      if (m === dL) { sx = b.xMin; ex = 1; }
+      else if (m === dR) { sx = b.xMax; ex = -1; }
+      else if (m === dF) { sy = b.yMin; ey = 1; }
+      else { sy = b.yMax; ey = -1; }
+    }
+    return { xM: Number(sx.toFixed(4)), yM: Number(sy.toFixed(4)), ex, ey };
+  }
+
+  function snapToNearestIntersection(xM, yM, state) {
+    const b = getGridBounds(state);
+    let bx = b.gx[0], dx = 1e9;
+    for (const v of b.gx) { const d = Math.abs(v - xM); if (d < dx) { dx = d; bx = v; } }
+    let by = b.gy[0], dy = 1e9;
+    for (const v of b.gy) { const d = Math.abs(v - yM); if (d < dy) { dy = d; by = v; } }
+    return { xM: Number(bx.toFixed(4)), yM: Number(by.toFixed(4)), dist: Math.hypot(dx, dy) };
+  }
+
+  function getPlacementMode(col) {
+    if (col && VALID_MODES.includes(col.placement_mode)) return col.placement_mode;
+    if (col && VALID_MODES.includes(col.edge_align)) return col.edge_align;
+    if (col && col.kind === "grid") {
+      if (Math.hypot(col.move_dx_m || 0, col.move_dy_m || 0) > 0.01) return "Cột tự do";
+      if ((col.edge_x || 0) !== 0 || (col.edge_y || 0) !== 0) return "Cột biên";
+      return "Cột giữa";
+    }
+    if (col && ((col.edge_x || 0) !== 0 || (col.edge_y || 0) !== 0)) return "Cột biên";
+    return "Cột tự do";
+  }
+
+  function inferInitialCustomMode(xM, yM, state) {
+    const ob = computeOuterBoundarySnap(xM, yM, state, false, 0.18);
+    if (ob.ex !== 0 || ob.ey !== 0) {
+      return { mode: "Cột biên", xM: ob.xM, yM: ob.yM, ex: ob.ex, ey: ob.ey };
+    }
+    const gi = snapToNearestIntersection(xM, yM, state);
+    if (gi.dist <= 0.15) {
+      return { mode: "Cột giữa", xM: gi.xM, yM: gi.yM, ex: 0, ey: 0 };
+    }
+    return { mode: "Cột tự do", xM: Number(xM.toFixed(3)), yM: Number(yM.toFixed(3)), ex: 0, ey: 0 };
+  }
+
+  function applyPlacementModeToCol(col, newMode, state) {
+    const mode = VALID_MODES.includes(newMode) ? newMode : "Cột tự do";
+    const curG = computeColGeom(col, state);
+    col.placement_mode = mode;
+    col.edge_align = mode;
+
+    if (mode === "Cột biên") {
+      if (col.kind === "grid") {
+        col.move_dx_m = 0;
+        col.move_dy_m = 0;
+        const ob = computeOuterBoundarySnap(col.x_grid_m, col.y_grid_m, state, false, 0.25);
+        col.edge_x = ob.ex;
+        col.edge_y = ob.ey;
+      } else {
+        const ob = computeOuterBoundarySnap(curG.xc, curG.yc, state, true, 0.25);
+        col.x_grid_m = ob.xM;
+        col.y_grid_m = ob.yM;
+        col.edge_x = ob.ex;
+        col.edge_y = ob.ey;
+      }
+    } else if (mode === "Cột giữa") {
+      col.edge_x = 0;
+      col.edge_y = 0;
+      if (col.kind === "grid") {
+        col.move_dx_m = 0;
+        col.move_dy_m = 0;
+      } else {
+        const gi = snapToNearestIntersection(curG.xc, curG.yc, state);
+        col.x_grid_m = gi.xM;
+        col.y_grid_m = gi.yM;
+      }
+    } else {
+      // Cột tự do: giữ nguyên tâm hiện tại (không giật nhảy) để kéo thả/Move tự do
+      col.edge_x = 0;
+      col.edge_y = 0;
+      if (col.kind === "grid") {
+        col.move_dx_m = Number((curG.xc - col.x_grid_m).toFixed(4));
+        col.move_dy_m = Number((curG.yc - col.y_grid_m).toFixed(4));
+      } else {
+        col.x_grid_m = Number(curG.xc.toFixed(4));
+        col.y_grid_m = Number(curG.yc.toFixed(4));
+      }
+    }
+  }
 
   function evalSizeWarn(bMm, hMm, recB, recH) {
     const bi = Math.max(100, Number(bMm || 200));
@@ -41,27 +133,38 @@
     return { warn: true, msg: `⚠️ ${bi}×${hi} có cạnh nhỏ hơn sơ bộ ${rb}×${rh}mm` };
   }
 
-  function computeColGeom(col) {
+  function computeColGeom(col, state) {
     const bMm = Math.max(100, Number(col.b_mm || 200));
     const hMm = Math.max(100, Number(col.h_mm || 300));
     const ori = (Number(col.orientation_deg || 0) === 90) ? 90 : 0;
     const dimX = (ori === 90 ? bMm : hMm) / 1000.0;
     const dimY = (ori === 90 ? hMm : bMm) / 1000.0;
-    let ex = Number(col.edge_x || 0);
-    let ey = Number(col.edge_y || 0);
-    const mapped = ANCHOR_EDGE[col.edge_align];
-    if (Array.isArray(mapped)) {
-      ex = mapped[0];
-      ey = mapped[1];
-    }
+
     const xg = Number(col.x_grid_m || 0);
     const yg = Number(col.y_grid_m || 0);
     const mdx = Number(col.move_dx_m || 0);
     const mdy = Number(col.move_dy_m || 0);
+    const mode = getPlacementMode(col);
+
+    let ex = Number(col.edge_x || 0);
+    let ey = Number(col.edge_y || 0);
+    if (mode === "Cột biên") {
+      if (state) {
+        const ob = computeOuterBoundarySnap(xg + mdx, yg + mdy, state, col.kind === "custom", 0.25);
+        ex = ob.ex;
+        ey = ob.ey;
+        col.edge_x = ex;
+        col.edge_y = ey;
+      }
+    } else {
+      ex = 0;
+      ey = 0;
+    }
+
     const xc = xg + ex * 0.5 * dimX + mdx;
     const yc = yg + ey * 0.5 * dimY + mdy;
     return {
-      dimX, dimY, xc, yc,
+      dimX, dimY, xc, yc, ex, ey, mode,
       x0: xc - 0.5 * dimX, x1: xc + 0.5 * dimX,
       y0: yc - 0.5 * dimY, y1: yc + 0.5 * dimY,
       dxMm: Math.round((xc - xg) * 1000),
@@ -268,12 +371,12 @@
       });
     }
 
-    // 4. Vẽ các cột chính + cột vẽ thêm + Dây nối nút gốc khi Move lệch + Cảnh báo FEM & < SB
+    // 4. Vẽ các cột chính + cột vẽ thêm + Dây nối nút gốc + Cảnh báo FEM & < SB
     let activeCount = 0, plantedCount = 0, smallCount = 0, femWarnCount = 0;
     (state.columns || []).forEach(col => {
       if (!col.active) return;
       activeCount += 1;
-      const g = computeColGeom(col);
+      const g = computeColGeom(col, state);
       const sz = evalSizeWarn(col.b_mm, col.h_mm, col.rec_b_mm, col.rec_h_mm);
       const isPlanted = checkPlanted(col, g, state);
       const fem = analyzeColFemJS(col, g, isPlanted, state);
@@ -290,7 +393,6 @@
       const rw = Math.max(10, Math.abs(pB.x - pA.x)), rh = Math.max(10, Math.abs(pB.y - pA.y));
       const isSel = (col.id === state.selectedId);
 
-      // Dây liên kết về nút lưới gốc nếu cột chính bị kéo/Move lệch khỏi nút trục
       const isMoved = (Math.abs(col.move_dx_m || 0) > 0.005 || Math.abs(col.move_dy_m || 0) > 0.005);
       if (col.kind === "grid" && isMoved) {
         const pOrig = worldToSvg(col.x_grid_m, col.y_grid_m);
@@ -299,7 +401,6 @@
         parts.push(`<circle cx="${pOrig.x}" cy="${pOrig.y}" r="4.5" fill="none" stroke="${linkCol}" stroke-width="1.8"/>`);
       }
 
-      // Auto-Dim tới 2 trục lưới gần nhất cho cột vẽ thêm, cột chính bị Move hoặc đang chọn
       if (state.showDims && (col.kind === "custom" || isMoved || isSel)) {
         const nx = nearestVal(gx, g.xc);
         const ny = nearestVal(gy, g.yc);
@@ -351,11 +452,9 @@
       </g>`);
     });
 
-    // 5. Gốc O(0,0)
     const oP = worldToSvg(0, 0);
     parts.push(`<circle cx="${oP.x}" cy="${oP.y}" r="4.5" fill="#fbbf24" stroke="#0f172a" stroke-width="1.2"/>`);
 
-    // 6. Lớp phủ OSNAP & Xem trước Move/Copy 2 điểm AutoCAD
     if (window.CadOsnapTools) {
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
@@ -368,6 +467,12 @@
   }
 
   window.StructColLayer = {
+    VALID_MODES,
+    computeOuterBoundarySnap,
+    snapToNearestIntersection,
+    getPlacementMode,
+    inferInitialCustomMode,
+    applyPlacementModeToCol,
     evalSizeWarn,
     computeColGeom,
     checkPlanted,

@@ -278,9 +278,10 @@
 <script>
 (function() {
   const DIM_OPTS = [150, 180, 200, 220, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 800];
-  const ANCHOR_OPTS = [
-    "Tự động", "Đồng tâm", "Ép Trái", "Ép Phải", "Ép Trước", "Ép Sau",
-    "Góc Trái-Trước", "Góc Phải-Trước", "Góc Trái-Sau", "Góc Phải-Sau"
+  const COL_MODE_OPTS = [
+    { val: "Cột biên", label: "Cột biên (tự bắt biên trục ngoài)" },
+    { val: "Cột giữa", label: "Cột giữa (tự bắt giao tim trục)" },
+    { val: "Cột tự do", label: "Cột tự do (đặt bất kỳ)" }
   ];
   const BEAM_TYPE_OPTS = ["Dầm chính", "Dầm dọc", "Dầm phụ"];
   const BEAM_POS_OPTS = ["Dầm biên", "Dầm giữa"];
@@ -447,15 +448,15 @@
       if (!sel) return;
       pushUndo();
       if (isCopy) {
-        const g = window.StructColLayer.computeColGeom(sel);
+        const g = window.StructColLayer.computeColGeom(sel, state);
         const nextNo = state.columns.filter(c => c.kind === "custom").length + 1;
         const newId = `CT-${nextNo}`;
+        const inf = window.StructColLayer.inferInitialCustomMode(g.xc + dxM, g.yc + dyM, state);
         state.columns.push({
           id: newId, kind: "custom", axis_id: "", active: true,
-          role: "Cột bổ sung", edge_align: "Đồng tâm", edge_x: 0, edge_y: 0,
+          role: "Cột bổ sung", placement_mode: inf.mode, edge_align: inf.mode, edge_x: inf.ex, edge_y: inf.ey,
           orientation_deg: sel.orientation_deg || 0,
-          x_grid_m: Number((g.xc + dxM).toFixed(3)),
-          y_grid_m: Number((g.yc + dyM).toFixed(3)),
+          x_grid_m: inf.xM, y_grid_m: inf.yM,
           move_dx_m: 0, move_dy_m: 0,
           b_mm: sel.b_mm, h_mm: sel.h_mm,
           rec_b_mm: state.defaultRecB, rec_h_mm: state.defaultRecH
@@ -465,9 +466,24 @@
         if (sel.kind === "grid") {
           sel.move_dx_m = Number(((sel.move_dx_m || 0) + dxM).toFixed(3));
           sel.move_dy_m = Number(((sel.move_dy_m || 0) + dyM).toFixed(3));
+          if (Math.hypot(sel.move_dx_m, sel.move_dy_m) > 0.01) {
+            sel.placement_mode = "Cột tự do"; sel.edge_align = "Cột tự do"; sel.edge_x = 0; sel.edge_y = 0;
+          }
         } else {
-          sel.x_grid_m = Number((sel.x_grid_m + dxM).toFixed(3));
-          sel.y_grid_m = Number((sel.y_grid_m + dyM).toFixed(3));
+          const nx = Number((sel.x_grid_m + dxM).toFixed(3));
+          const ny = Number((sel.y_grid_m + dyM).toFixed(3));
+          const curPm = window.StructColLayer.getPlacementMode(sel);
+          if (curPm === "Cột biên") {
+            const ob = window.StructColLayer.computeOuterBoundarySnap(nx, ny, state, false, 0.30);
+            if (ob.ex !== 0 || ob.ey !== 0) {
+              sel.x_grid_m = ob.xM; sel.y_grid_m = ob.yM; sel.edge_x = ob.ex; sel.edge_y = ob.ey;
+            } else {
+              sel.x_grid_m = nx; sel.y_grid_m = ny; sel.placement_mode = "Cột tự do"; sel.edge_align = "Cột tự do"; sel.edge_x = 0; sel.edge_y = 0;
+            }
+          } else {
+            sel.x_grid_m = nx; sel.y_grid_m = ny;
+            if (curPm === "Cột giữa") { sel.placement_mode = "Cột tự do"; sel.edge_align = "Cột tự do"; }
+          }
         }
       }
       state.dirty = true;
@@ -657,7 +673,8 @@
       return;
     }
 
-    const g = window.StructColLayer.computeColGeom(sel);
+    const g = window.StructColLayer.computeColGeom(sel, state);
+    const curMode = window.StructColLayer.getPlacementMode(sel);
     const sz = window.StructColLayer.evalSizeWarn(sel.b_mm, sel.h_mm, sel.rec_b_mm, sel.rec_h_mm);
     const isPlanted = window.StructColLayer.checkPlanted(sel, g, state);
     const fem = window.StructColLayer.analyzeColFemJS(sel, g, isPlanted, state);
@@ -667,7 +684,7 @@
       .map(v => `<option value="${v}" ${v === sel.b_mm ? "selected" : ""}>${v} mm</option>`).join("");
     const hOptsHtml = Array.from(new Set([...DIM_OPTS, sel.h_mm])).sort((a, b) => a - b)
       .map(v => `<option value="${v}" ${v === sel.h_mm ? "selected" : ""}>${v} mm</option>`).join("");
-    const ancHtml = ANCHOR_OPTS.map(a => `<option value="${a}" ${a === sel.edge_align ? "selected" : ""}>${a}</option>`).join("");
+    const modeHtml = COL_MODE_OPTS.map(m => `<option value="${m.val}" ${m.val === curMode ? "selected" : ""}>${m.label}</option>`).join("");
 
     const femCls = (fem.severity === "ok") ? "ins-ok" : (fem.severity === "danger" ? "ins-warn" : (fem.severity === "info" ? "ins-warn info" : "ins-warn planted"));
 
@@ -688,7 +705,7 @@
             <option value="90" ${sel.orientation_deg === 90 ? "selected" : ""}>90° (Cạnh dài Y)</option>
           </select>
         </label>
-        <label class="ins-field">Điểm bám / Ép biên<select id="insAnc" ${dis}>${ancHtml}</select></label>
+        <label class="ins-field">Kiểu định vị<select id="insColMode" ${dis}>${modeHtml}</select></label>
       </div>
 
       <div class="ins-title" style="margin-top:2px;font-size:11.2px;">↔️ Move / 📋 Copy chính xác (mm)</div>
@@ -715,13 +732,21 @@
     if (state.locked || state.notDrawn) return;
     if (isMovedMain && document.getElementById("btnSnapBackGrid")) {
       document.getElementById("btnSnapBackGrid").onclick = () => {
-        pushUndo(); sel.move_dx_m = 0; sel.move_dy_m = 0; state.dirty = true; renderAll();
+        pushUndo();
+        sel.move_dx_m = 0; sel.move_dy_m = 0;
+        const ob = window.StructColLayer.computeOuterBoundarySnap(sel.x_grid_m, sel.y_grid_m, state, false, 0.25);
+        window.StructColLayer.applyPlacementModeToCol(sel, (ob.ex !== 0 || ob.ey !== 0) ? "Cột biên" : "Cột giữa", state);
+        state.dirty = true; renderAll();
       };
     }
     document.getElementById("insB").onchange = e => { pushUndo(); sel.b_mm = Number(e.target.value); state.dirty = true; renderAll(); };
     document.getElementById("insH").onchange = e => { pushUndo(); sel.h_mm = Number(e.target.value); state.dirty = true; renderAll(); };
     document.getElementById("insOri").onchange = e => { pushUndo(); sel.orientation_deg = Number(e.target.value); state.dirty = true; renderAll(); };
-    document.getElementById("insAnc").onchange = e => { pushUndo(); sel.edge_align = e.target.value; state.dirty = true; renderAll(); };
+    document.getElementById("insColMode").onchange = e => {
+      pushUndo();
+      window.StructColLayer.applyPlacementModeToCol(sel, e.target.value, state);
+      state.dirty = true; renderAll();
+    };
     document.getElementById("btnInsRot").onclick = () => { pushUndo(); sel.orientation_deg = (sel.orientation_deg === 90) ? 0 : 90; state.dirty = true; renderAll(); };
     document.getElementById("btnApplyMove").onclick = () => {
       const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
@@ -895,10 +920,11 @@
         const nextNo = state.columns.filter(c => c.kind === "custom").length + 1;
         const newId = `CT-${nextNo}`;
         pushUndo();
+        const inf = window.StructColLayer.inferInitialCustomMode(sn.xM, sn.yM, state);
         state.columns.push({
           id: newId, kind: "custom", axis_id: "", active: true,
-          role: "Cột bổ sung", edge_align: "Đồng tâm", edge_x: 0, edge_y: 0,
-          orientation_deg: 0, x_grid_m: sn.xM, y_grid_m: sn.yM, move_dx_m: 0, move_dy_m: 0,
+          role: "Cột bổ sung", placement_mode: inf.mode, edge_align: inf.mode, edge_x: inf.ex, edge_y: inf.ey,
+          orientation_deg: 0, x_grid_m: inf.xM, y_grid_m: inf.yM, move_dx_m: 0, move_dy_m: 0,
           b_mm: bAdd, h_mm: hAdd, rec_b_mm: state.defaultRecB, rec_h_mm: state.defaultRecH
         });
         state.selectedId = newId;
@@ -1084,14 +1110,39 @@
         if (state.ortho || shiftKey) {
           if (Math.abs(mdx) >= Math.abs(mdy)) mdy = 0; else mdx = 0;
         }
-        if (Math.hypot(mdx, mdy) <= 0.04) { mdx = 0; mdy = 0; }
-        else { mdx = Math.round(mdx / stp) * stp; mdy = Math.round(mdy / stp) * stp; }
-        it.move_dx_m = Number(mdx.toFixed(3));
-        it.move_dy_m = Number(mdy.toFixed(3));
+        if (Math.hypot(mdx, mdy) <= 0.04) {
+          it.move_dx_m = 0; it.move_dy_m = 0;
+          const ob0 = window.StructColLayer.computeOuterBoundarySnap(it.x_grid_m, it.y_grid_m, state, false, 0.25);
+          it.placement_mode = (ob0.ex !== 0 || ob0.ey !== 0) ? "Cột biên" : "Cột giữa";
+          it.edge_align = it.placement_mode;
+          it.edge_x = ob0.ex; it.edge_y = ob0.ey;
+        } else {
+          it.move_dx_m = Number((Math.round(mdx / stp) * stp).toFixed(3));
+          it.move_dy_m = Number((Math.round(mdy / stp) * stp).toFixed(3));
+          it.placement_mode = "Cột tự do"; it.edge_align = "Cột tự do"; it.edge_x = 0; it.edge_y = 0;
+        }
       } else {
         const snC = snapWorld(state.dragOrig.xg + dx, state.dragOrig.yg + dy, it.id);
-        it.x_grid_m = snC.xM;
-        it.y_grid_m = snC.yM;
+        const curPm = window.StructColLayer.getPlacementMode(it);
+        if (curPm === "Cột biên") {
+          const ob = window.StructColLayer.computeOuterBoundarySnap(snC.xM, snC.yM, state, false, 0.35);
+          if (ob.ex !== 0 || ob.ey !== 0) {
+            it.x_grid_m = ob.xM; it.y_grid_m = ob.yM; it.edge_x = ob.ex; it.edge_y = ob.ey;
+          } else {
+            it.x_grid_m = snC.xM; it.y_grid_m = snC.yM;
+            it.placement_mode = "Cột tự do"; it.edge_align = "Cột tự do"; it.edge_x = 0; it.edge_y = 0;
+          }
+        } else if (curPm === "Cột giữa") {
+          const gi = window.StructColLayer.snapToNearestIntersection(snC.xM, snC.yM, state);
+          if (gi.dist <= 0.30) {
+            it.x_grid_m = gi.xM; it.y_grid_m = gi.yM; it.edge_x = 0; it.edge_y = 0;
+          } else {
+            it.x_grid_m = snC.xM; it.y_grid_m = snC.yM;
+            it.placement_mode = "Cột tự do"; it.edge_align = "Cột tự do"; it.edge_x = 0; it.edge_y = 0;
+          }
+        } else {
+          it.x_grid_m = snC.xM; it.y_grid_m = snC.yM; it.edge_x = 0; it.edge_y = 0;
+        }
       }
     } else if (state.mode === "slabs") {
       const it = state.openings.find(o => o.id === state.draggingId);

@@ -1,12 +1,12 @@
-"""Lõi dữ liệu & đồng bộ 2 chiều cho Khung CAD Cột Tương tác (Đợt 90A -> 93A).
+"""Lõi dữ liệu & đồng bộ 2 chiều cho Khung CAD Cột Tương tác (Đợt 90A -> 94).
 
 Thuần Python (0 import streamlit).
-- Quản lý thống nhất Cột chính trên lưới trục (`column_layout` + `column_sections`) và Cột vẽ thêm (`custom_columns`).
-- Tự động kiểm tra tính liên tục theo phương đứng với tầng dưới để nhận diện `Cột liên tục`,
-  `Cột độc lập (xuống móng)` và `⚠️ Cột cấy` (đồng bộ ngược sang `info.planted_columns` cho FEM & BOQ).
-- Phân tích & cảnh báo rõ nguyên tắc mô hình nội lực FEM khi cột chính bị kéo rời khỏi lưới trục
-  hoặc cột vẽ mới/copy không dính lưới trục (nêu rõ cách hệ thống quy đổi nội lực & rủi ro kết cấu).
-- Tự động đánh giá cảnh báo tiết diện nhỏ hơn Sơ bộ TCVN (`< Sơ bộ`) khi kỹ sư giảm `b×h` trên CAD.
+- Quản lý thống nhất 3 kiểu định vị cột trực quan:
+  1) `Cột biên`: tự động bắt biên phẳng các trục ngoài (góc tự ép 2 trục, cạnh tự ép 1 trục vào lòng nhà).
+  2) `Cột giữa`: tự động bắt đồng tâm (0, 0) vào giao tim trục lưới.
+  3) `Cột tự do`: đặt tự do tại bất kỳ tọa độ nào trên mặt bằng.
+- Đồng bộ chuẩn xác vị trí & bóng mờ Tầng dưới (`ghost_columns`) giữa các tầng, nhận diện `⚠️ Cột cấy`
+  và phân tích 6 trường hợp mô hình nội lực FEM + cảnh báo tiết diện `< Sơ bộ`.
 """
 
 from __future__ import annotations
@@ -16,25 +16,143 @@ import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.geometry.layout_resolver import (
+    COLUMN_ROLE_CORNER,
+    COLUMN_ROLE_EDGE,
     COLUMN_ROLE_INNER,
-    infer_edges_for_role,
     resolve_column_placement,
     resolve_explicit_edge_align,
     sync_story_column_layout,
 )
 from models.project_model import PlantedColumnConfig, make_column_axis_id
 
+COLUMN_PLACEMENT_MODES: Tuple[str, str, str] = ("Cột biên", "Cột giữa", "Cột tự do")
+
+# Giữ tương thích ngược cho các tệp dự án cũ & bài kiểm thử legacy
 _ANCHOR_TO_EDGE: Dict[str, Tuple[int, int]] = {
     "center": (0, 0),
+    "Đồng tâm": (0, 0),
+    "Cột giữa": (0, 0),
+    "Cột tự do": (0, 0),
     "left": (1, 0),
+    "Ép Trái": (1, 0),
     "right": (-1, 0),
+    "Ép Phải": (-1, 0),
     "bottom": (0, 1),
+    "Ép Trước": (0, 1),
     "top": (0, -1),
+    "Ép Sau": (0, -1),
     "bl": (1, 1),
+    "Góc Trái-Trước": (1, 1),
     "br": (-1, 1),
+    "Góc Phải-Trước": (-1, 1),
     "tl": (1, -1),
+    "Góc Trái-Sau": (1, -1),
     "tr": (-1, -1),
+    "Góc Phải-Sau": (-1, -1),
 }
+
+
+def _resolve_anchor_edge(anchor: Any) -> Optional[Tuple[int, int]]:
+    """Giải mã hướng ép biên (ex, ey) cho cả khóa cũ (Ép Trái/Phải...) lẫn kiểu định vị mới."""
+    raw = str(anchor or "").strip()
+    if not raw or raw in ("Tự động", "Cột biên"):
+        return None
+    exp = resolve_explicit_edge_align(raw)
+    if exp is not None:
+        return (int(exp[0]), int(exp[1]))
+    if raw in _ANCHOR_TO_EDGE:
+        return _ANCHOR_TO_EDGE[raw]
+    low = raw.lower()
+    if low in _ANCHOR_TO_EDGE:
+        return _ANCHOR_TO_EDGE[low]
+    return None
+
+
+def compute_outer_boundary_snap(
+    info: Any,
+    x_m: float,
+    y_m: float,
+    snap_to_nearest_if_inside: bool = False,
+    tol_m: float = 0.25,
+) -> Tuple[float, float, int, int]:
+    """Tự động bắt biên theo các trục ngoài (x_min/x_max/y_min/y_max), trả về (x_snapped, y_snapped, edge_x, edge_y)."""
+    xs = [float(v) for v in (getattr(info.grid, "x_coords_m", None) or [0.0])]
+    ys = [float(v) for v in (getattr(info.grid, "y_coords_m", None) or [0.0])]
+    x_min, x_max = min(xs), max(xs)
+    y_min, y_max = min(ys), max(ys)
+
+    sx, sy = float(x_m), float(y_m)
+    ex, ey = 0, 0
+    d_left, d_right = abs(sx - x_min), abs(sx - x_max)
+    d_front, d_rear = abs(sy - y_min), abs(sy - y_max)
+
+    if d_left <= tol_m and d_left <= d_right:
+        sx, ex = x_min, 1
+    elif d_right <= tol_m:
+        sx, ex = x_max, -1
+
+    if d_front <= tol_m and d_front <= d_rear:
+        sy, ey = y_min, 1
+    elif d_rear <= tol_m:
+        sy, ey = y_max, -1
+
+    if snap_to_nearest_if_inside and ex == 0 and ey == 0:
+        best = min(
+            (d_left, "left"),
+            (d_right, "right"),
+            (d_front, "front"),
+            (d_rear, "rear"),
+            key=lambda t: t[0],
+        )[1]
+        if best == "left":
+            sx, ex = x_min, 1
+        elif best == "right":
+            sx, ex = x_max, -1
+        elif best == "front":
+            sy, ey = y_min, 1
+        else:
+            sy, ey = y_max, -1
+
+    return round(sx, 4), round(sy, 4), ex, ey
+
+
+def snap_to_nearest_grid_intersection(info: Any, x_m: float, y_m: float) -> Tuple[float, float]:
+    """Bắt điểm về nút giao tim trục lưới gần nhất cho kiểu `Cột giữa`."""
+    xs = [float(v) for v in (getattr(info.grid, "x_coords_m", None) or [0.0])]
+    ys = [float(v) for v in (getattr(info.grid, "y_coords_m", None) or [0.0])]
+    bx = min(xs, key=lambda v: abs(v - float(x_m)))
+    by = min(ys, key=lambda v: abs(v - float(y_m)))
+    return round(bx, 4), round(by, 4)
+
+
+def infer_column_placement_mode(rec: Dict[str, Any], kind: str = "grid") -> str:
+    """Suy luận kiểu định vị chuẩn (`Cột biên` / `Cột giữa` / `Cột tự do`) từ bản ghi hiện tại hoặc dữ liệu cũ."""
+    pm = str(rec.get("placement_mode") or "").strip()
+    if pm in COLUMN_PLACEMENT_MODES:
+        return pm
+    if kind == "grid":
+        move_dist = math.hypot(float(rec.get("move_dx_m", 0.0) or 0.0), float(rec.get("move_dy_m", 0.0) or 0.0))
+        if move_dist > 0.01:
+            return "Cột tự do"
+        ex = int(rec.get("edge_x", 0) or 0)
+        ey = int(rec.get("edge_y", 0) or 0)
+        role = str(rec.get("role", "") or "")
+        e_al = str(rec.get("edge_align", "") or "")
+        if e_al == "Cột tự do":
+            return "Cột tự do"
+        if e_al in ("Đồng tâm", "Cột giữa") or (ex == 0 and ey == 0 and role == COLUMN_ROLE_INNER):
+            return "Cột giữa"
+        if ex != 0 or ey != 0 or role in (COLUMN_ROLE_CORNER, COLUMN_ROLE_EDGE):
+            return "Cột biên"
+        return "Cột giữa"
+
+    # Cột vẽ thêm (`custom`)
+    anc = str(rec.get("anchor", "") or "").strip()
+    if anc in COLUMN_PLACEMENT_MODES:
+        return anc
+    if anc and anc not in ("center", "Đồng tâm"):
+        return "Cột biên"
+    return "Cột tự do"
 
 
 def _get_story_container(info: Any, story_index: int) -> Optional[Any]:
@@ -118,13 +236,10 @@ def analyze_column_fem_modeling(
     dx_line = abs(xs[min_x_i] - x_center_m)
     dy_line = abs(ys[min_y_i] - y_center_m)
     dist_node = math.hypot(dx_line, dy_line)
-    on_x_line = dx_line <= 0.20
-    on_y_line = dy_line <= 0.20
-    on_grid_line = bool(on_x_line or on_y_line)
+    on_grid_line = bool(dx_line <= 0.20 or dy_line <= 0.20)
     near_ax_x = str(x_lbls[min_x_i]) if min_x_i < len(x_lbls) else str(min_x_i + 1)
     near_ax_y = str(y_lbls[min_y_i]) if min_y_i < len(y_lbls) else chr(65 + min_y_i)
 
-    # 1. Cột chính lưới trục (grid)
     if kind == "grid":
         move_dist = math.hypot(float(move_dx_m or 0.0), float(move_dy_m or 0.0))
         dx_mm = round(float(move_dx_m or 0.0) * 1000.0)
@@ -166,7 +281,6 @@ def analyze_column_fem_modeling(
             "grid_snap_dist_m": round(move_dist, 3),
         }
 
-    # 2. Cột vẽ mới / Copy (custom) — nằm ngoài lưới trục
     if is_planted:
         if on_grid_line:
             beam_ax = f"trục {near_ax_y} (dầm phương X)" if dy_line <= dx_line else f"trục {near_ax_x} (dầm phương Y)"
@@ -223,7 +337,8 @@ def analyze_column_fem_modeling(
     }
 
 
-def _resolve_custom_col_bbox(col: Dict[str, Any]) -> Dict[str, float]:
+def _resolve_custom_col_bbox(col: Dict[str, Any], info: Any = None) -> Dict[str, Any]:
+    """Giải mã bbox thực của cột vẽ thêm (hỗ trợ 3 kiểu định vị mới lẫn khóa ép biên cũ)."""
     b_mm = max(100, int(col.get("b_mm", 200) or 200))
     h_mm = max(100, int(col.get("h_mm", 300) or 300))
     ori = 90 if int(col.get("orientation_deg", 0) or 0) == 90 else 0
@@ -231,10 +346,34 @@ def _resolve_custom_col_bbox(col: Dict[str, Any]) -> Dict[str, float]:
     dim_y = (h_mm if ori == 90 else b_mm) / 1000.0
     x_ref = float(col.get("x_m", 0.0) or 0.0)
     y_ref = float(col.get("y_m", 0.0) or 0.0)
-    ex, ey = _ANCHOR_TO_EDGE.get(str(col.get("anchor", "center") or "center"), (0, 0))
+
+    pm = str(col.get("placement_mode") or "").strip()
+    anc = str(col.get("anchor", "") or "").strip()
+    ex, ey = 0, 0
+
+    if pm == "Cột biên" or anc == "Cột biên":
+        if info is not None:
+            x_ref, y_ref, ex, ey = compute_outer_boundary_snap(info, x_ref, y_ref, snap_to_nearest_if_inside=True)
+        elif "edge_x" in col or "edge_y" in col:
+            ex, ey = int(col.get("edge_x", 0) or 0), int(col.get("edge_y", 0) or 0)
+    elif pm in ("Cột giữa", "Cột tự do") or anc in ("Cột giữa", "Cột tự do"):
+        if pm == "Cột giữa" and info is not None:
+            x_ref, y_ref = snap_to_nearest_grid_intersection(info, x_ref, y_ref)
+        ex, ey = 0, 0
+    else:
+        exp = _resolve_anchor_edge(anc)
+        if exp is not None:
+            ex, ey = exp
+        elif "edge_x" in col or "edge_y" in col:
+            ex, ey = int(col.get("edge_x", 0) or 0), int(col.get("edge_y", 0) or 0)
+
     xc = round(x_ref + ex * 0.5 * dim_x, 4)
     yc = round(y_ref + ey * 0.5 * dim_y, 4)
     return {
+        "x_ref_m": round(x_ref, 4),
+        "y_ref_m": round(y_ref, 4),
+        "edge_x": int(ex),
+        "edge_y": int(ey),
         "x_center_m": xc,
         "y_center_m": yc,
         "dim_x_m": round(dim_x, 4),
@@ -277,7 +416,7 @@ def _get_story_active_bboxes(info: Any, story_index: int) -> List[Dict[str, Any]
     for cc in get_story_custom_columns(info, story_index):
         if not bool(cc.get("active", True)):
             continue
-        bb = _resolve_custom_col_bbox(cc)
+        bb = _resolve_custom_col_bbox(cc, info=info)
         out.append(
             {
                 "id": str(cc.get("col_id") or "CT-1"),
@@ -359,7 +498,7 @@ def sync_cad_planted_columns_to_project(info: Any) -> int:
         for idx_c, cc in enumerate(cur_customs):
             if not bool(cc.get("active", True)):
                 continue
-            bb = _resolve_custom_col_bbox(cc)
+            bb = _resolve_custom_col_bbox(cc, info=info)
             cont_info = classify_column_continuity(bb, s_idx, has_bm, lower_bbs, kind="custom")
             cc["is_planted"] = bool(cont_info["is_planted"])
             if not cont_info["is_planted"]:
@@ -452,6 +591,7 @@ def build_story_column_cad_payload(
             sz_warn = evaluate_column_size_warning(cur_b, cur_h, rec_b, rec_h)
             mdx = round(float(rec.get("move_dx_m", 0.0) or 0.0), 4)
             mdy = round(float(rec.get("move_dy_m", 0.0) or 0.0), 4)
+            pmode = infer_column_placement_mode(rec, kind="grid")
             fem_info = analyze_column_fem_modeling(
                 info, "grid", ax, pl["x_center_m"], pl["y_center_m"], mdx, mdy,
                 bool(cont_info["is_planted"]), story_index,
@@ -464,7 +604,8 @@ def build_story_column_cad_payload(
                     "axis_id": ax,
                     "active": bool(rec.get("active", True)),
                     "role": str(rec.get("role", COLUMN_ROLE_INNER)),
-                    "edge_align": str(rec.get("edge_align", "Tự động") or "Tự động"),
+                    "placement_mode": pmode,
+                    "edge_align": pmode,
                     "edge_x": int(rec.get("edge_x", 0)),
                     "edge_y": int(rec.get("edge_y", 0)),
                     "orientation_deg": 90 if int(rec.get("orientation_deg", 0) or 0) == 90 else 0,
@@ -495,7 +636,8 @@ def build_story_column_cad_payload(
             continue
         cur_b = int(cc.get("b_mm", default_rec_b) or default_rec_b)
         cur_h = int(cc.get("h_mm", default_rec_h) or default_rec_h)
-        bb = _resolve_custom_col_bbox(cc)
+        bb = _resolve_custom_col_bbox(cc, info=info)
+        pmode = infer_column_placement_mode(cc, kind="custom")
         cont_info = classify_column_continuity(bb, story_index, has_bm, ghost_cols, kind="custom")
         sz_warn = evaluate_column_size_warning(cur_b, cur_h, default_rec_b, default_rec_h)
         fem_info = analyze_column_fem_modeling(
@@ -509,12 +651,13 @@ def build_story_column_cad_payload(
                 "axis_id": "",
                 "active": True,
                 "role": "Cột bổ sung",
-                "edge_align": str(cc.get("anchor", "center") or "center"),
-                "edge_x": _ANCHOR_TO_EDGE.get(str(cc.get("anchor", "center") or "center"), (0, 0))[0],
-                "edge_y": _ANCHOR_TO_EDGE.get(str(cc.get("anchor", "center") or "center"), (0, 0))[1],
+                "placement_mode": pmode,
+                "edge_align": pmode,
+                "edge_x": int(bb["edge_x"]),
+                "edge_y": int(bb["edge_y"]),
                 "orientation_deg": 90 if int(cc.get("orientation_deg", 0) or 0) == 90 else 0,
-                "x_grid_m": round(float(cc.get("x_m", bb["x_center_m"])), 4),
-                "y_grid_m": round(float(cc.get("y_m", bb["y_center_m"])), 4),
+                "x_grid_m": bb["x_ref_m"],
+                "y_grid_m": bb["y_ref_m"],
                 "move_dx_m": 0.0,
                 "move_dy_m": 0.0,
                 "x_center_m": bb["x_center_m"],
@@ -574,8 +717,6 @@ def apply_story_column_cad_commit(
         return {"grid_active": 0, "custom_active": 0, "planted_count": 0}
 
     cmap = sync_story_column_layout(info, story_index, mutate=True)
-    xs_g, ys_g = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
-    nx_g, ny_g = len(xs_g), len(ys_g)
 
     el_by_ax: Dict[str, Any] = {}
     for el in story_col_els:
@@ -600,6 +741,8 @@ def apply_story_column_cad_commit(
         b_mm = max(150, min(1200, int(item.get("b_mm", 200) or 200)))
         h_mm = max(150, min(1200, int(item.get("h_mm", 300) or 300)))
         ori = 90 if int(item.get("orientation_deg", 0) or 0) == 90 else 0
+        raw_pm = str(item.get("placement_mode") or "").strip()
+        raw_ea = str(item.get("edge_align") or "").strip()
 
         if kind == "grid":
             ax = str(item.get("axis_id") or "").strip()
@@ -609,36 +752,89 @@ def apply_story_column_cad_commit(
             active = bool(item.get("active", True))
             if active:
                 n_grid_active += 1
-            e_al = str(item.get("edge_align") or cmap[ax].get("edge_align", "Tự động"))
-            exp = resolve_explicit_edge_align(e_al)
-            if exp is not None:
-                ex, ey = exp
-                cmap[ax]["custom_edges"] = True
+
+            mdx = round(float(item.get("move_dx_m", 0.0) or 0.0), 4)
+            mdy = round(float(item.get("move_dy_m", 0.0) or 0.0), 4)
+            xg, yg = float(cmap[ax]["x_grid_m"]), float(cmap[ax]["y_grid_m"])
+
+            if raw_pm in COLUMN_PLACEMENT_MODES:
+                pmode = raw_pm
+            elif raw_ea in COLUMN_PLACEMENT_MODES:
+                pmode = raw_ea
+            elif math.hypot(mdx, mdy) > 0.01:
+                pmode = "Cột tự do"
             else:
-                ex, ey = infer_edges_for_role(cmap[ax]["role"], cmap[ax]["ix"], cmap[ax]["iy"], nx_g, ny_g, xs_g, ys_g)
+                pmode = infer_column_placement_mode(cmap[ax], kind="grid")
+
+            if pmode == "Cột biên":
+                _, _, ex, ey = compute_outer_boundary_snap(info, xg + mdx, yg + mdy, snap_to_nearest_if_inside=False)
+                cmap[ax]["role"] = COLUMN_ROLE_CORNER if (ex != 0 and ey != 0) else (COLUMN_ROLE_EDGE if (ex != 0 or ey != 0) else COLUMN_ROLE_INNER)
+                cmap[ax]["edge_align"] = "Tự động"
+                cmap[ax]["edge_x"], cmap[ax]["edge_y"] = ex, ey
                 cmap[ax].pop("custom_edges", None)
+            elif pmode == "Cột giữa":
+                cmap[ax]["role"] = COLUMN_ROLE_INNER
+                cmap[ax]["edge_align"] = "Đồng tâm"
+                cmap[ax]["edge_x"], cmap[ax]["edge_y"] = 0, 0
+                cmap[ax]["custom_edges"] = True
+                mdx, mdy = 0.0, 0.0
+            else:
+                # Cột tự do: đặt tự do tại bất kỳ vị trí nào (giữ nguyên move_dx_m / move_dy_m)
+                cmap[ax]["role"] = COLUMN_ROLE_INNER
+                cmap[ax]["edge_align"] = "Cột tự do"
+                cmap[ax]["edge_x"], cmap[ax]["edge_y"] = 0, 0
+                cmap[ax]["custom_edges"] = True
+
+            cmap[ax]["placement_mode"] = pmode
             cmap[ax]["active"] = active
-            cmap[ax]["edge_align"] = e_al
-            cmap[ax]["edge_x"] = ex
-            cmap[ax]["edge_y"] = ey
             cmap[ax]["orientation_deg"] = ori
-            cmap[ax]["move_dx_m"] = round(float(item.get("move_dx_m", 0.0) or 0.0), 4)
-            cmap[ax]["move_dy_m"] = round(float(item.get("move_dy_m", 0.0) or 0.0), 4)
+            cmap[ax]["move_dx_m"] = mdx
+            cmap[ax]["move_dy_m"] = mdy
             cont.column_sections[ax] = [b_mm, h_mm]
             if ax in el_by_ax:
                 draft[el_by_ax[ax].uid] = (b_mm, h_mm)
         else:
             if not bool(item.get("active", True)):
                 continue
+            xr = round(float(item.get("x_grid_m", item.get("x_center_m", 0.0)) or 0.0), 4)
+            yr = round(float(item.get("y_grid_m", item.get("y_center_m", 0.0)) or 0.0), 4)
+
+            if raw_pm in COLUMN_PLACEMENT_MODES:
+                pmode = raw_pm
+            elif raw_ea in COLUMN_PLACEMENT_MODES:
+                pmode = raw_ea
+            else:
+                pmode = ""
+
+            if pmode == "Cột biên":
+                xr, yr, ex, ey = compute_outer_boundary_snap(info, xr, yr, snap_to_nearest_if_inside=True)
+                anc_save = "Cột biên"
+            elif pmode == "Cột giữa":
+                xr, yr = snap_to_nearest_grid_intersection(info, xr, yr)
+                ex, ey = 0, 0
+                anc_save = "Cột giữa"
+            elif pmode == "Cột tự do":
+                ex, ey = 0, 0
+                anc_save = "Cột tự do"
+            else:
+                # Tương thích ngược với các bài test gửi edge_align="Ép Trái" / "center"
+                exp_old = _resolve_anchor_edge(raw_ea)
+                ex, ey = exp_old if exp_old is not None else (0, 0)
+                pmode = "Cột biên" if (ex != 0 or ey != 0) else "Cột tự do"
+                anc_save = raw_ea or pmode
+
             new_customs.append(
                 {
                     "col_id": str(item.get("id") or f"CT-{len(new_customs) + 1}"),
-                    "x_m": round(float(item.get("x_grid_m", item.get("x_center_m", 0.0)) or 0.0), 4),
-                    "y_m": round(float(item.get("y_grid_m", item.get("y_center_m", 0.0)) or 0.0), 4),
+                    "x_m": xr,
+                    "y_m": yr,
                     "b_mm": b_mm,
                     "h_mm": h_mm,
                     "orientation_deg": ori,
-                    "anchor": str(item.get("edge_align") or "center"),
+                    "placement_mode": pmode,
+                    "anchor": anc_save,
+                    "edge_x": int(ex),
+                    "edge_y": int(ey),
                     "active": True,
                 }
             )
@@ -669,7 +865,7 @@ def build_confirmed_story_column_rows(
     story_col_els: List[Any],
     draft: Dict[str, Tuple[int, int]],
 ) -> List[Dict[str, Any]]:
-    """Tổng hợp 100% cấu kiện cột thực tế có trong bản vẽ đã chốt của 1 tầng (dùng hiển thị dưới CAD & ánh xạ sang Tab Sơ bộ toàn nhà)."""
+    """Tổng hợp 100% cấu kiện cột thực tế có trong bản vẽ đã chốt của 1 tầng (hiển thị dưới CAD & đồng bộ Tab Sơ bộ toàn nhà)."""
     payload = build_story_column_cad_payload(info, story_index, story_label, story_col_els, draft, locked=True)
     rows: List[Dict[str, Any]] = []
     for c in payload["columns"]:
@@ -685,6 +881,7 @@ def build_confirmed_story_column_rows(
             {
                 "Tầng / Đợt": story_label,
                 "Ký hiệu": c["id"],
+                "Kiểu định vị": c["placement_mode"],
                 "Loại cột": c["continuity_label"],
                 "Vị trí": pos_txt,
                 "Tọa độ tâm (m)": f"({c['x_center_m']:.2f}, {c['y_center_m']:.2f})",

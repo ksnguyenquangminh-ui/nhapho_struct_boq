@@ -183,6 +183,8 @@ def _preserve_move_offsets(fresh: Dict[str, Dict[str, Any]], src_map: Any) -> No
                 frec["move_dx_m"] = round(float(orec.get("move_dx_m", 0.0) or 0.0), 4)
             if "move_dy_m" in orec:
                 frec["move_dy_m"] = round(float(orec.get("move_dy_m", 0.0) or 0.0), 4)
+            if "placement_mode" in orec:
+                frec["placement_mode"] = str(orec.get("placement_mode") or "")
 
 
 def sync_column_layout_with_grid(info: Any, mutate: bool = True) -> Dict[str, Dict[str, Any]]:

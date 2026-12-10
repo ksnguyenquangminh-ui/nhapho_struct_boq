@@ -1,4 +1,4 @@
-"""Sub-tab Cột Bước 1 (Đợt 90C): Bảng gộp sơ bộ bên trên → Khung CAD Tương tác toàn màn hình → Chốt/Sửa & Bảng Cột Đã Chốt bên dưới."""
+"""Sub-tab Cột Bước 1 (Đợt 90C -> 94): Bảng gộp sơ bộ (3 kiểu định vị Cột biên / Cột giữa / Cột tự do) → Khung CAD Tương tác → Chốt/Sửa & Bảng Cột Đã Chốt."""
 
 from __future__ import annotations
 
@@ -10,20 +10,21 @@ import streamlit as st
 
 from core.design.preliminary_sizing import DetailedPreliminaryElement
 from core.geometry.column_cad_sync import (
+    COLUMN_PLACEMENT_MODES,
     apply_story_column_cad_commit,
     build_confirmed_story_column_rows,
     build_story_column_cad_payload,
+    compute_outer_boundary_snap,
     evaluate_column_size_warning,
     get_story_custom_columns,
+    infer_column_placement_mode,
     sync_cad_planted_columns_to_project,
 )
 from core.geometry.layout_resolver import (
-    COLUMN_EDGE_ALIGN_OPTIONS,
     COLUMN_ORIENT_OPTIONS,
+    COLUMN_ROLE_CORNER,
+    COLUMN_ROLE_EDGE,
     COLUMN_ROLE_INNER,
-    COLUMN_ROLE_OPTIONS,
-    infer_edges_for_role,
-    resolve_explicit_edge_align,
     sync_story_column_layout,
 )
 from models.project_model import ProjectInfo, make_column_axis_id
@@ -86,10 +87,9 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
     # =========================================================================
     exp_title = (
         f"1. Bảng Vẽ & Sơ bộ Kích thước Cột — Đợt cột {col_story_lbl}"
-        + (" (✅ Đã nạp vào khung CAD — bấm để mở lại bảng khởi tạo)" if col_is_drawn else " (chọn vị trí, tiết diện b×h & tích Vẽ cột rồi nhấn Xác nhận)")
+        + (" (✅ Đã nạp vào khung CAD — bấm để mở lại bảng khởi tạo)" if col_is_drawn else " (chọn Kiểu định vị, tiết diện b×h & tích Vẽ cột rồi nhấn Xác nhận)")
     )
     with st.expander(exp_title, expanded=(not col_is_drawn)):
-        # Thanh gán nhanh tiết diện cho cả tầng
         qc1, qc2, qc3, qc4 = st.columns([1.0, 1.0, 1.35, 1.35], gap="small")
         def_cb_s = str(def_rec_b) if str(def_rec_b) in cb_opts else cb_opts[0]
         def_ch_s = str(def_rec_h) if str(def_rec_h) in ch_opts else ch_opts[0]
@@ -126,11 +126,8 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
         merged_rows = []
         for ax in ordered_axes:
             rec = cmap_story[ax]
-            role_r = str(rec.get("role", COLUMN_ROLE_INNER))
+            pmode_lbl = infer_column_placement_mode(rec, kind="grid")
             ori_lbl = COLUMN_ORIENT_OPTIONS[1] if int(rec.get("orientation_deg", 0) or 0) == 90 else COLUMN_ORIENT_OPTIONS[0]
-            e_al_lbl = str(rec.get("edge_align", "Tự động") or "Tự động")
-            if e_al_lbl not in COLUMN_EDGE_ALIGN_OPTIONS:
-                e_al_lbl = "Tự động"
 
             el_c = el_by_ax.get(ax)
             rec_b = int(el_c.rec_b_mm) if el_c is not None else def_rec_b
@@ -148,8 +145,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             merged_rows.append(
                 {
                     "🤖 Trục": ax,
-                    "✍️ Vị trí cột": role_r,
-                    "✍️ Hướng ép biên": e_al_lbl,
+                    "✍️ Kiểu định vị": pmode_lbl,
                     "✍️ Phương cột": ori_lbl,
                     "🤖 Sơ bộ TCVN": f"{rec_b}×{rec_h}",
                     "✍️ b(mm)": str(cur_b),
@@ -166,15 +162,10 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             hide_index=True,
             disabled=["🤖 Trục", "🤖 Sơ bộ TCVN", "🤖 Đánh giá"],
             column_config={
-                "✍️ Vị trí cột": st.column_config.SelectboxColumn(
-                    options=COLUMN_ROLE_OPTIONS,
+                "✍️ Kiểu định vị": st.column_config.SelectboxColumn(
+                    options=list(COLUMN_PLACEMENT_MODES),
                     required=True,
-                    help="Cột góc: căn biên 2 trục; Cột biên: căn biên 1 trục; Cột giữa: đồng tâm trục.",
-                ),
-                "✍️ Hướng ép biên": st.column_config.SelectboxColumn(
-                    options=COLUMN_EDGE_ALIGN_OPTIONS,
-                    required=True,
-                    help="Chọn 'Tự động' theo biên lưới hoặc ép mép cột theo hướng mong muốn.",
+                    help="Cột biên: tự động bắt biên phẳng các trục ngoài (cột góc tự ép 2 trục); Cột giữa: tự động bắt đồng tâm giao tim trục; Cột tự do: cho phép đặt/di dời tự do bất kỳ vị trí nào trên mặt bằng.",
                 ),
                 "✍️ Phương cột": st.column_config.SelectboxColumn(
                     options=COLUMN_ORIENT_OPTIONS,
@@ -198,31 +189,46 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             key=ed_key,
         )
 
-        xs_g, ys_g = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
-        nx_g, ny_g = len(xs_g), len(ys_g)
         live_col_map: Dict[str, Dict[str, Any]] = {}
         live_sec_map: Dict[str, Tuple[int, int]] = {}
         for _, r in edited_col_draw.iterrows():
             ax_k = str(r["🤖 Trục"])
             if ax_k not in cmap_story:
                 continue
-            new_role = str(r["✍️ Vị trí cột"])
-            if new_role not in COLUMN_ROLE_OPTIONS:
-                new_role = COLUMN_ROLE_INNER
-            new_e_al = str(r["✍️ Hướng ép biên"])
+            new_pm = str(r["✍️ Kiểu định vị"])
+            if new_pm not in COLUMN_PLACEMENT_MODES:
+                new_pm = "Cột biên"
             new_ori_deg = 90 if "90°" in str(r["✍️ Phương cột"]) else 0
-            exp_pair = resolve_explicit_edge_align(new_e_al)
-            if exp_pair is not None:
-                ex, ey = exp_pair
+            xg = float(cmap_story[ax_k]["x_grid_m"])
+            yg = float(cmap_story[ax_k]["y_grid_m"])
+
+            if new_pm == "Cột biên":
+                _, _, ex, ey = compute_outer_boundary_snap(info, xg, yg, snap_to_nearest_if_inside=False)
+                new_role = COLUMN_ROLE_CORNER if (ex != 0 and ey != 0) else (COLUMN_ROLE_EDGE if (ex != 0 or ey != 0) else COLUMN_ROLE_INNER)
+                new_e_al = "Tự động"
+                mdx, mdy = 0.0, 0.0
+            elif new_pm == "Cột giữa":
+                ex, ey = 0, 0
+                new_role = COLUMN_ROLE_INNER
+                new_e_al = "Đồng tâm"
+                mdx, mdy = 0.0, 0.0
             else:
-                ex, ey = infer_edges_for_role(new_role, cmap_story[ax_k]["ix"], cmap_story[ax_k]["iy"], nx_g, ny_g, xs_g, ys_g)
+                ex, ey = 0, 0
+                new_role = COLUMN_ROLE_INNER
+                new_e_al = "Cột tự do"
+                mdx = round(float(cmap_story[ax_k].get("move_dx_m", 0.0) or 0.0), 4)
+                mdy = round(float(cmap_story[ax_k].get("move_dy_m", 0.0) or 0.0), 4)
+
             live_col_map[ax_k] = {
                 **cmap_story[ax_k],
                 "role": new_role,
+                "placement_mode": new_pm,
                 "edge_align": new_e_al,
                 "orientation_deg": new_ori_deg,
                 "edge_x": ex,
                 "edge_y": ey,
+                "move_dx_m": mdx,
+                "move_dy_m": mdy,
                 "active": bool(r["✍️ Vẽ cột"]),
             }
             nb = _parse_int_opt(r["✍️ b(mm)"], def_rec_b)
@@ -253,10 +259,10 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             else:
                 for ax_k, lrec in live_col_map.items():
                     cmap_story[ax_k] = copy.deepcopy(lrec)
-                    if resolve_explicit_edge_align(lrec["edge_align"]) is not None:
-                        cmap_story[ax_k]["custom_edges"] = True
-                    else:
+                    if lrec["placement_mode"] == "Cột biên":
                         cmap_story[ax_k].pop("custom_edges", None)
+                    else:
+                        cmap_story[ax_k]["custom_edges"] = True
 
                 if cont_story is not None:
                     if not isinstance(getattr(cont_story, "column_sections", None), dict):
@@ -312,7 +318,6 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
     )
     cad_payload["not_drawn"] = (not col_is_drawn)
     if not col_is_drawn:
-        # Chưa bấm Xác nhận vẽ cột -> chỉ hiển thị khung lưới trục trống
         cad_payload["columns"] = []
 
     cad_event = render_struct_column_cad_editor(
@@ -350,7 +355,6 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                 st.session_state.layout_rev = lrev + 1
                 st.rerun()
 
-    # Thanh nút Chốt / Sửa bản vẽ & Áp sang các tầng khác ngay dưới khung bản vẽ
     if col_is_drawn:
         b1, b2, b3 = st.columns([1.25, 1.25, 1.35], gap="small")
         with b1:
@@ -385,7 +389,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                 "📋 Áp bản vẽ cột này cho mọi tầng",
                 width="stretch",
                 key=f"btn_copy_col_cad_all_{ver}_{col_sel_idx}",
-                help="Sao chép toàn bộ bố trí cột (gồm cả cột vẽ thêm, hướng xoay, lệch biên & b×h) từ tầng này áp cho các tầng còn lại.",
+                help="Sao chép toàn bộ bố trí cột (gồm cả cột vẽ thêm, kiểu định vị, hướng xoay & b×h) từ tầng này áp cho các tầng còn lại.",
             ):
                 cur_lay = copy.deepcopy(sync_story_column_layout(info, col_sel_idx, mutate=False))
                 cur_sec = copy.deepcopy(getattr(cont_story, "column_sections", {}) or {})
@@ -446,7 +450,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
             st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)
     elif col_is_drawn:
         st.caption(
-            f"💡 Chỉnh sửa trực tiếp cột trên bản vẽ (chọn/xoay/xóa/đổi b×h/Move/vẽ thêm cột), sau đó nhấn **🔒 Chốt bản vẽ {col_story_lbl}** để sinh Bảng kích thước sơ bộ cột thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
+            f"💡 Chỉnh sửa trực tiếp cột trên bản vẽ (chọn kiểu Cột biên / Cột giữa / Cột tự do, xoay, xóa, đổi b×h, Move/Copy), sau đó nhấn **🔒 Chốt bản vẽ {col_story_lbl}** để sinh Bảng sơ bộ cột thực tế và đồng bộ sang Tab Sơ bộ toàn nhà."
         )
 
     with st.expander("📝 Thuyết minh Định vị Cột lệch biên & Xoay tiết diện (TCVN 5574:2018)", expanded=False):
