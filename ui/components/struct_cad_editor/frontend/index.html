@@ -688,7 +688,7 @@
     const cw = Math.max(300, rect.width || 720);
     const ch = Math.max(300, rect.height || 580);
     const ex = window.CadOsnapTools
-      ? window.CadOsnapTools.computePlanExtents(state)
+      ? window.CadOsnapTools.computePlanExtents(state, true)
       : { minX: 0, maxX: state.widthM, minY: 0, maxY: state.lengthM };
     const pMin = worldToSvg(ex.minX, ex.minY), pMax = worldToSvg(ex.maxX, ex.maxY);
     const leftPad = state.showDims ? 132 : 68;

@@ -212,8 +212,9 @@
       const isSel = (bm.beam_id === state.selectedId);
       const isPlinth = (bm.beam_type === "Đà kiềng");
 
-      // Auto-Dim khoảng cách cho dầm phụ hoặc dầm đang chọn
-      if (state.showDims && (bm.is_secondary || isSel)) {
+      // Auto-Dim khoảng cách cho dầm phụ bên trong ô hoặc dầm đang chọn (bỏ qua dầm ban công BCBM-* đã có 3 lớp Dim chuẩn)
+      const isBcBmForDim = String(bm.beam_id || "").startsWith("BCBM-");
+      if (state.showDims && !isBcBmForDim && (bm.is_secondary || isSel)) {
         if (g.isHoriz) {
           const ny = nearestVal(gy, g.my);
           if (ny.dist > 0.04) {

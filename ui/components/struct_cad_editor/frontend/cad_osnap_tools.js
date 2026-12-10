@@ -25,7 +25,36 @@
     return out;
   }
 
-  function computePlanExtents(state) {
+  function computeBeamRectBBox(g) {
+    const hb = Number(g.halfB || 0.1);
+    const dx = Number(g.x2) - Number(g.x1);
+    const dy = Number(g.y2) - Number(g.y1);
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) {
+      return {
+        x0: Number((g.x1 - hb).toFixed(3)), x1: Number((g.x1 + hb).toFixed(3)),
+        y0: Number((g.y1 - hb).toFixed(3)), y1: Number((g.y1 + hb).toFixed(3)),
+        corners: []
+      };
+    }
+    const nx = (-dy / len) * hb;
+    const ny = (dx / len) * hb;
+    const c1 = { xM: Number((g.x1 + nx).toFixed(3)), yM: Number((g.y1 + ny).toFixed(3)) };
+    const c2 = { xM: Number((g.x1 - nx).toFixed(3)), yM: Number((g.y1 - ny).toFixed(3)) };
+    const c3 = { xM: Number((g.x2 + nx).toFixed(3)), yM: Number((g.y2 + ny).toFixed(3)) };
+    const c4 = { xM: Number((g.x2 - nx).toFixed(3)), yM: Number((g.y2 - ny).toFixed(3)) };
+    const xs = [c1.xM, c2.xM, c3.xM, c4.xM];
+    const ys = [c1.yM, c2.yM, c3.yM, c4.yM];
+    return {
+      x0: Math.min(...xs),
+      x1: Math.max(...xs),
+      y0: Math.min(...ys),
+      y1: Math.max(...ys),
+      corners: [c1, c2, c3, c4]
+    };
+  }
+
+  function computePlanExtents(state, includeUserDims) {
     let minX = 0, maxX = Number(state.widthM || 4.5);
     let minY = 0, maxY = Number(state.lengthM || 16.5);
     const gx = state.gridX || [0, maxX];
@@ -50,12 +79,16 @@
     } else if (state.mode === "beams") {
       (state.beams || []).forEach(bm => {
         if (!bm.active) return;
-        const g = window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(bm, state) : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, halfB: 0.1 };
-        const hb = Number(g.halfB || 0.1);
-        minX = Math.min(minX, g.x1 - hb, g.x2 - hb);
-        maxX = Math.max(maxX, g.x1 + hb, g.x2 + hb);
-        minY = Math.min(minY, g.y1 - hb, g.y2 - hb);
-        maxY = Math.max(maxY, g.y1 + hb, g.y2 + hb);
+        const g = window.StructBeamLayer
+          ? window.StructBeamLayer.computeBeamGeom(bm, state)
+          : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, halfB: Number(bm.b_mm || 200) / 2000.0 };
+        const bb = computeBeamRectBBox(g);
+        minX = Math.min(minX, bb.x0); maxX = Math.max(maxX, bb.x1);
+        minY = Math.min(minY, bb.y0); maxY = Math.max(maxY, bb.y1);
+      });
+      (state.supportColumns || []).forEach(c => {
+        minX = Math.min(minX, Number(c.x0_m || 0)); maxX = Math.max(maxX, Number(c.x1_m || 0));
+        minY = Math.min(minY, Number(c.y0_m || 0)); maxY = Math.max(maxY, Number(c.y1_m || 0));
       });
     } else if (state.mode === "columns") {
       (state.columns || []).forEach(c => {
@@ -68,13 +101,15 @@
       });
     }
 
-    (state.userDims || []).forEach(d => {
-      [d.p1, d.p2, d.p3].forEach(pt => {
-        if (!pt) return;
-        minX = Math.min(minX, Number(pt.xM)); maxX = Math.max(maxX, Number(pt.xM));
-        minY = Math.min(minY, Number(pt.yM)); maxY = Math.max(maxY, Number(pt.yM));
+    if (includeUserDims) {
+      (state.userDims || []).forEach(d => {
+        [d.p1, d.p2, d.p3].forEach(pt => {
+          if (!pt) return;
+          minX = Math.min(minX, Number(pt.xM)); maxX = Math.max(maxX, Number(pt.xM));
+          minY = Math.min(minY, Number(pt.yM)); maxY = Math.max(maxY, Number(pt.yM));
+        });
       });
-    });
+    }
 
     return {
       minX: Number(minX.toFixed(3)),
@@ -87,75 +122,89 @@
   function collectDetailStations(state, ext) {
     const gx = (state.gridX || [0, state.widthM]).map(Number);
     const gy = (state.gridY || [0, state.lengthM]).map(Number);
-    const detX = gx.slice();
-    const detY = gy.slice();
-
-    if (ext.minX < gx[0] - 0.04) detX.push(ext.minX);
-    if (ext.maxX > gx[gx.length - 1] + 0.04) detX.push(ext.maxX);
-    if (ext.minY < gy[0] - 0.04) detY.push(ext.minY);
-    if (ext.maxY > gy[gy.length - 1] + 0.04) detY.push(ext.maxY);
+    const gxMin = gx[0], gxMax = gx[gx.length - 1];
+    const gyMin = gy[0], gyMax = gy[gy.length - 1];
 
     if (state.mode === "columns") {
+      // Lớp 1 (Chi tiết cột): bề rộng cột & khoảng thông thủy giữa mặt các cột (không bị trục giữa cắt đôi cột)
+      const colDetX = [ext.minX, ext.maxX];
+      const colDetY = [ext.minY, ext.maxY];
       (state.columns || []).forEach(c => {
         if (!c.active || !window.StructColLayer) return;
         const g = window.StructColLayer.computeColGeom(c, state);
-        if (c.kind === "custom" || Math.abs(c.move_dx_m || 0) > 0.03 || Math.abs(c.move_dy_m || 0) > 0.03) {
-          detX.push(g.xc);
-          detY.push(g.yc);
-        } else {
-          // Mặt cột biên & thông thủy giữa các cột chính
-          detX.push(g.x0, g.x1);
-          detY.push(g.y0, g.y1);
-        }
+        colDetX.push(g.x0, g.x1);
+        colDetY.push(g.y0, g.y1);
       });
-    } else if (state.mode === "beams") {
-      let hasInternalSecX = false, hasInternalSecY = false;
+      return {
+        detX: dedupCoords(colDetX, 0.04),
+        detY: dedupCoords(colDetY, 0.04)
+      };
+    }
+
+    const detX = gx.slice();
+    const detY = gy.slice();
+    if (ext.minX < gxMin - 0.04) detX.push(ext.minX);
+    if (ext.maxX > gxMax + 0.04) detX.push(ext.maxX);
+    if (ext.minY < gyMin - 0.04) detY.push(ext.minY);
+    if (ext.maxY > gyMax + 0.04) detY.push(ext.maxY);
+
+    if (state.mode === "beams") {
+      const nearGrid = (arr, v) => arr.some(a => Math.abs(a - v) <= 0.15);
       (state.beams || []).forEach(bm => {
-        if (!bm.active) return;
-        const g = window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(bm, state) : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, isHoriz: true };
-        if (bm.is_secondary) {
-          if (g.isHoriz) {
-            detY.push(0.5 * (g.y1 + g.y2));
-            detX.push(g.x1, g.x2);
-            hasInternalSecY = true;
+        if (!bm.active || !bm.is_secondary) return;
+        const g = window.StructBeamLayer
+          ? window.StructBeamLayer.computeBeamGeom(bm, state)
+          : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m, halfB: Number(bm.b_mm || 200) / 2000.0, isHoriz: Math.abs(bm.y2_m - bm.y1_m) <= Math.abs(bm.x2_m - bm.x1_m) };
+        const bb = computeBeamRectBBox(g);
+        const bid = String(bm.beam_id || "");
+        const isBcBm = bid.startsWith("BCBM-");
+        if (isBcBm) {
+          if (bid.endsWith("-EDGE")) {
+            // Dầm môi ban công: chỉ lấy mặt ngoài cùng (đúng 1200mm) & 2 đầu dọc chiều dài ban công
+            if (g.isHoriz) {
+              detX.push(bb.x0, bb.x1);
+              if (bb.y0 < gyMin - 0.04) detY.push(bb.y0);
+              if (bb.y1 > gyMax + 0.04) detY.push(bb.y1);
+            } else {
+              detY.push(bb.y0, bb.y1);
+              if (bb.x0 < gxMin - 0.04) detX.push(bb.x0);
+              if (bb.x1 > gxMax + 0.04) detX.push(bb.x1);
+            }
           } else {
-            detX.push(0.5 * (g.x1 + g.x2));
-            detY.push(g.y1, g.y2);
-            hasInternalSecX = true;
+            // Dầm console: chỉ lấy 2 đầu vươn (trục biên -> mép ngoài ban công), không lấy tim lệch b/2
+            if (g.isHoriz) {
+              detX.push(bb.x0, bb.x1);
+            } else {
+              detY.push(bb.y0, bb.y1);
+            }
+          }
+        } else {
+          // Dầm phụ bên trong ô sàn: lấy tim dầm khi nằm tách khỏi đường trục lưới (> 150mm)
+          if (g.isHoriz) {
+            const ym = 0.5 * (g.y1 + g.y2);
+            if (!nearGrid(gy, ym)) detY.push(ym);
+            if (!nearGrid(gx, g.x1)) detX.push(g.x1);
+            if (!nearGrid(gx, g.x2)) detX.push(g.x2);
+          } else {
+            const xm = 0.5 * (g.x1 + g.x2);
+            if (!nearGrid(gx, xm)) detX.push(xm);
+            if (!nearGrid(gy, g.y1)) detY.push(g.y1);
+            if (!nearGrid(gy, g.y2)) detY.push(g.y2);
           }
         }
       });
-      if (!hasInternalSecX || !hasInternalSecY) {
-        (state.supportColumns || []).forEach(c => {
-          if (!hasInternalSecX) detX.push(c.x0_m, c.x1_m);
-          if (!hasInternalSecY) detY.push(c.y0_m, c.y1_m);
-        });
-      }
     } else if (state.mode === "slabs") {
-      let hasExtraX = false, hasExtraY = false;
       (state.panels || []).forEach(p => {
         if (!p.active) return;
-        if (p.kind === "balcony") {
+        if (p.kind === "balcony" || p.is_subpanel || p.kind === "custom_slab") {
           detX.push(p.x0_m, p.x1_m);
           detY.push(p.y0_m, p.y1_m);
-          hasExtraX = true; hasExtraY = true;
-        } else if (p.is_subpanel || p.kind === "custom_slab") {
-          detX.push(p.x0_m, p.x1_m);
-          detY.push(p.y0_m, p.y1_m);
-          hasExtraX = true; hasExtraY = true;
         }
       });
       (state.openings || []).forEach(op => {
         detX.push(op.x0_m, op.x1_m);
         detY.push(op.y0_m, op.y1_m);
-        hasExtraX = true; hasExtraY = true;
       });
-      if (!hasExtraX || !hasExtraY) {
-        (state.supportColumns || []).forEach(c => {
-          if (!hasExtraX) detX.push(c.x0_m, c.x1_m);
-          if (!hasExtraY) detY.push(c.y0_m, c.y1_m);
-        });
-      }
     }
 
     return {
@@ -490,6 +539,8 @@
       if (os.end) {
         pts.push({ xM: g.x1, yM: g.y1, type: "end", prio: 2 });
         pts.push({ xM: g.x2, yM: g.y2, type: "end", prio: 2 });
+        const bbSnap = computeBeamRectBBox(g);
+        (bbSnap.corners || []).forEach(cn => pts.push({ xM: cn.xM, yM: cn.yM, type: "end", prio: 2.2 }));
       }
       if (os.mid) {
         pts.push({ xM: 0.5 * (g.x1 + g.x2), yM: 0.5 * (g.y1 + g.y2), type: "mid", prio: 3 });
@@ -782,6 +833,7 @@
 
   window.CadOsnapTools = {
     OSNAP_META,
+    computeBeamRectBBox,
     computePlanExtents,
     renderGridAnd3LayerDimsSVG,
     computeUserDimGeometry,

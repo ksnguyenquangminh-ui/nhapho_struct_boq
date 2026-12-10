@@ -87,8 +87,9 @@ def test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool() -> None:
     slab_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_slabs.js").read_text(encoding="utf-8")
     index_html = (ROOT / "ui/components/struct_cad_editor/frontend/index.html").read_text(encoding="utf-8")
 
-    for tok in ("computePlanExtents", "renderGridAnd3LayerDimsSVG", "computeUserDimGeometry", "renderUserDimsSVG", "cad-dim-3layer", "user-dim-node"):
+    for tok in ("computeBeamRectBBox", "computePlanExtents", "renderGridAnd3LayerDimsSVG", "computeUserDimGeometry", "renderUserDimsSVG", "cad-dim-3layer", "user-dim-node", "if (includeUserDims)", 'bid.endsWith("-EDGE")'):
         assert tok in osnap_js, f"Thiếu '{tok}' trong cad_osnap_tools.js"
+    assert "isBcBmForDim" in beam_js, "layer_beams.js phải bỏ hộp auto-dim lệch b/2 trên dầm ban công BCBM-*"
 
     for name, src in (("layer_columns.js", col_js), ("layer_beams.js", beam_js), ("layer_slabs.js", slab_js)):
         assert "renderGridAnd3LayerDimsSVG" in src, f"{name} chưa dùng 3 lớp Dim"
