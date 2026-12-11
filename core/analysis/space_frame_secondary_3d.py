@@ -9,6 +9,7 @@ Thuần Python (0 import streamlit, 0 import ui).
 from __future__ import annotations
 
 import math
+import re
 from collections import deque
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -68,7 +69,9 @@ def apply_orthogonal_rigid_offsets_3d(
     xs = list(info.grid.x_coords_m)
     ys = list(info.grid.y_coords_m)
 
-    # 1. Cột tầng & cổ móng: lấy đúng tâm cột thực từng tầng (bắt cả cột góc, cột biên & bước giật tiết diện tầng trên)
+    valid_axes = {make_column_axis_id(xl, yl) for xl in x_labels for yl in y_labels}
+
+    # 1. Cột tầng & cổ móng: lấy đúng tâm cột thực từng tầng (tránh cắt nhầm dấu '-' ở mức âm L-1-2-E)
     for m in members:
         if m.custom_props is not None:
             continue
@@ -77,8 +80,14 @@ def apply_orthogonal_rigid_offsets_3d(
         if ni is None or nj is None:
             continue
         if m.member_type == "column":
-            ax_lbl = ni.label.split("-", 1)[-1] if "-" in ni.label else ""
-            if not ax_lbl:
+            ax_lbl = re.sub(r"^L-?\d+-", "", str(ni.label or "").strip())
+            if ax_lbl not in valid_axes:
+                mid_s = str(m.id or "").strip()
+                if mid_s.startswith(("CM-", "CH-")):
+                    cand_ax = mid_s.split("-", 1)[1]
+                    if cand_ax in valid_axes:
+                        ax_lbl = cand_ax
+            if ax_lbl not in valid_axes:
                 ix = min(range(len(xs)), key=lambda k: abs(xs[k] - ni.x_m))
                 iy = min(range(len(ys)), key=lambda k: abs(ys[k] - ni.y_m))
                 ax_lbl = make_column_axis_id(x_labels[ix], y_labels[iy])
@@ -164,6 +173,7 @@ def integrate_secondary_beams_into_3d_model(
     nodal_ht: Dict[int, Tuple[float, float, float, float, float, float]],
     nodal_ht_std: Dict[int, Tuple[float, float, float, float, float, float]],
     beam_meta_map: Dict[str, Dict[str, Any]],
+    finishing_layers: Any = None,
 ) -> Dict[str, Any]:
     """Lắp trực tiếp mọi dầm phụ / dầm console / dầm môi (is_secondary=True, active=True) vào hệ 3D 6-DOF."""
     xs = list(info.grid.x_coords_m)
@@ -183,6 +193,7 @@ def integrate_secondary_beams_into_3d_model(
     beam_split_map: Dict[str, List[str]] = {}
     beam_split_ranges: Dict[str, List[Tuple[str, float, float]]] = {}
     sec_bay_map: Dict[str, Tuple[int, int, int]] = {}  # sec_mid -> (story_index, bay_ix, bay_iy)
+    balcony_live_adjustments: List[Dict[str, Any]] = []
 
     # Nhóm các dầm khung hiện có theo từng level (s_idx + 1) để phục vụ chiếu điểm & sub-meshing
     grid_beams_by_lvl: Dict[int, List[FrameMember3D]] = {}
@@ -335,6 +346,114 @@ def integrate_secondary_beams_into_3d_model(
         if not valid_cands:
             continue
 
+        # Đợt 106: Khử trùng tải & mô-men lật ban công trên dầm khung biên & nút cột biên khi có DCX/DM trực tiếp 3D
+        from core.analysis.balcony_beam_load_transfer import compute_story_balcony_beam_loads
+
+        bc_plan_3d = compute_story_balcony_beam_loads(info, story, s_idx, finishing_layers=finishing_layers)
+        valid_full_ids_lvl = {make_beam_full_id(c_v["bm"].label, s_idx) for c_v in valid_cands}
+        perim_removed_tt = 0.0
+        perim_removed_tts = 0.0
+        perim_removed_ht = 0.0
+        perim_removed_hts = 0.0
+
+        for sd in bc_plan_3d["side_deductions"]:
+            if not any(fid in valid_full_ids_lvl for fid in sd["sec_full_ids"]):
+                continue
+            h_dir = sd["host_dir"]
+            ax_i = int(sd["edge_axis_idx"])
+            edge_nids_set = (
+                {node_grid[(lvl, ix_e, ax_i)] for ix_e in range(nx) if (lvl, ix_e, ax_i) in node_grid}
+                if h_dir == "X"
+                else {node_grid[(lvl, ax_i, iy_e)] for iy_e in range(ny) if (lvl, ax_i, iy_e) in node_grid}
+            )
+            edge_g_beams = [
+                gm for gm in lvl_grid_beams
+                if str(gm.axis_dir).upper() == h_dir and gm.node_i in edge_nids_set and gm.node_j in edge_nids_set
+            ]
+            tot_edge_L = sum(
+                math.hypot(node_by_id[gm.node_j].x_m - node_by_id[gm.node_i].x_m, node_by_id[gm.node_j].y_m - node_by_id[gm.node_i].y_m)
+                for gm in edge_g_beams
+            )
+            adj_edge_udl_ht: Dict[str, float] = {}
+            if tot_edge_L > 1e-4:
+                for u_map_k, moved_k, acc_tag in (
+                    (udl_tt, float(sd["moved_dead_des_kN"]), "tt"),
+                    (udl_tt_std, float(sd["moved_dead_std_kN"]), "tts"),
+                    (udl_ht, float(sd["moved_live_des_kN"]), "ht"),
+                    (udl_ht_std, float(sd["moved_live_std_kN"]), "hts"),
+                ):
+                    if moved_k <= 1e-6:
+                        continue
+                    dw = moved_k / tot_edge_L
+                    for gm in edge_g_beams:
+                        gm_L = math.hypot(node_by_id[gm.node_j].x_m - node_by_id[gm.node_i].x_m, node_by_id[gm.node_j].y_m - node_by_id[gm.node_i].y_m)
+                        cur_w = float(u_map_k.get(gm.id, 0.0))
+                        take_w = min(cur_w, dw)
+                        if take_w > 1e-9:
+                            u_map_k[gm.id] = max(0.0, cur_w - take_w)
+                            if acc_tag == "tt":
+                                perim_removed_tt += take_w * gm_L
+                            elif acc_tag == "tts":
+                                perim_removed_tts += take_w * gm_L
+                            elif acc_tag == "ht":
+                                perim_removed_ht += take_w * gm_L
+                                adj_edge_udl_ht[gm.id] = adj_edge_udl_ht.get(gm.id, 0.0) + take_w
+                            else:
+                                perim_removed_hts += take_w * gm_L
+
+            # Trừ phần mô-men công-xôn tương ứng tại các nút cột biên (vì DCX 3D tự truyền mô-men thực)
+            m_slot = int(sd["mom_slot"])
+            m_sign = float(sd["mom_sign"])
+            edge_nids_sorted = sorted(edge_nids_set)
+            adj_node_mom_ht: Dict[int, float] = {}
+            if edge_nids_sorted:
+                for nmap_k, mom_k, is_ht_des in (
+                    (nodal_tt, float(sd["moved_mom_dead_des_kNm"]), False),
+                    (nodal_tt_std, float(sd["moved_mom_dead_std_kNm"]), False),
+                    (nodal_ht, float(sd["moved_mom_live_des_kNm"]), True),
+                    (nodal_ht_std, float(sd["moved_mom_live_std_kNm"]), False),
+                ):
+                    if mom_k <= 1e-6:
+                        continue
+                    # Trừ tỷ lệ vào các nút có mô-men cùng dấu với m_sign
+                    cand_ns = [nid_e for nid_e in edge_nids_sorted if nmap_k[nid_e][m_slot] * m_sign > 1e-6]
+                    tot_m_avail = sum(abs(nmap_k[nid_e][m_slot]) for nid_e in cand_ns)
+                    if tot_m_avail > 1e-6:
+                        take_m_tot = min(mom_k, tot_m_avail)
+                        for nid_e in cand_ns:
+                            cur_vec = list(nmap_k[nid_e])
+                            dm_e = take_m_tot * (abs(cur_vec[m_slot]) / tot_m_avail)
+                            cur_vec[m_slot] = cur_vec[m_slot] - m_sign * dm_e
+                            nmap_k[nid_e] = tuple(cur_vec)  # type: ignore[assignment]
+                            if is_ht_des:
+                                adj_node_mom_ht[nid_e] = adj_node_mom_ht.get(nid_e, 0.0) + m_sign * dm_e
+
+            balcony_live_adjustments.append(
+                {
+                    "story_index": s_idx,
+                    "bc_key": sd["bc_key"],
+                    "mom_slot": m_slot,
+                    "edge_udl_ht_deduct": adj_edge_udl_ht,
+                    "node_mom_ht_deduct": adj_node_mom_ht,
+                    "sec_full_ids": list(sd["sec_full_ids"]),
+                }
+            )
+
+        # Tổng tải đứng của toàn bộ thanh ban công trên tầng để phân bổ phần khử trùng dầm biên
+        bc_sec_cands_tot_tt = 0.0
+        bc_sec_cands_tot_tts = 0.0
+        bc_sec_cands_tot_ht = 0.0
+        bc_sec_cands_tot_hts = 0.0
+        for c_pre in valid_cands:
+            fid_pre = make_beam_full_id(c_pre["bm"].label, s_idx)
+            rec_pre = bc_plan_3d["by_full_id"].get(fid_pre)
+            if rec_pre is not None:
+                sl_pre = c_pre["len_m"]
+                bc_sec_cands_tot_tt += (float(rec_pre["g_slab_des_kN_m"]) + float(rec_pre["g_rail_des_kN_m"])) * sl_pre + float(rec_pre["tip_p_dead_des_kN"])
+                bc_sec_cands_tot_tts += (float(rec_pre["g_slab_std_kN_m"]) + float(rec_pre["g_rail_std_kN_m"])) * sl_pre + float(rec_pre["tip_p_dead_std_kN"])
+                bc_sec_cands_tot_ht += float(rec_pre["q_slab_des_kN_m"]) * sl_pre + float(rec_pre["tip_p_live_des_kN"])
+                bc_sec_cands_tot_hts += float(rec_pre["q_slab_std_kN_m"]) * sl_pre + float(rec_pre["tip_p_live_std_kN"])
+
         # Bổ sung thành phần tử FrameMember3D + tải trọng UDL đồng bộ Bước 2 (không đếm trùng)
         for k_c, c in enumerate(valid_cands, start=1):
             bm = c["bm"]
@@ -376,21 +495,54 @@ def integrate_secondary_beams_into_3d_model(
             bay_iy = max(0, min(len(ys) - 2, next((j for j in range(len(ys) - 1) if ys[j] - 0.05 <= my <= ys[j + 1] + 0.05), 0)))
             sec_bay_map[sec_mid] = (s_idx, bay_ix, bay_iy)
 
-            # Trích tải trọng tính toán & tiêu chuẩn của thanh từ Bước 2 / res2d_ref.secondary_beam_loads
+            # Trích tải trọng tính toán & tiêu chuẩn của thanh từ Bước 2 / res2d_ref.secondary_beam_loads + tải ban công Đợt 106
             det = sec_load_by_id.get(base_full_id)
+            bc_rec_m = bc_plan_3d["by_full_id"].get(base_full_id)
+            tip_p_tt = tip_p_tts = tip_p_ht = tip_p_hts = 0.0
             if det is not None:
                 g_des_u = max(0.0, float(det.get("g_total_TT_kN_m", 0.0) or 0.0))
                 q_des_u = max(0.0, float(det.get("q_total_HT_kN_m", 0.0) or 0.0))
                 g_self_d = float(det.get("g_self_kN_m", 0.0) or 0.0)
                 g_wall_d = float(det.get("g_wall_kN_m", 0.0) or 0.0)
                 g_slab_d = float(det.get("g_slab_kN_m", 0.0) or 0.0)
-                g_std_u = round(g_self_d / 1.1 + g_wall_d / 1.1 + g_slab_d / 1.15, 4)
-                q_std_u = round(q_des_u / 1.3, 4)
+                g_rail_d = float(det.get("g_rail_kN_m", 0.0) or 0.0)
+                if det.get("is_balcony_beam_loaded") and bc_rec_m is not None:
+                    g_std_u = round(
+                        g_self_d / 1.1
+                        + g_wall_d / 1.1
+                        + float(bc_rec_m["g_slab_std_kN_m"])
+                        + float(bc_rec_m["g_rail_std_kN_m"]),
+                        4,
+                    )
+                    q_std_u = round(float(bc_rec_m["q_slab_std_kN_m"]), 4)
+                else:
+                    g_std_u = round(g_self_d / 1.1 + g_wall_d / 1.1 + g_rail_d / 1.1 + g_slab_d / 1.15, 4)
+                    q_std_u = round(q_des_u / 1.3, 4)
             else:
                 g_std_u = round((bm.b_mm / 1000.0) * (bm.h_mm / 1000.0) * 25.0, 4)
                 g_des_u = round(g_std_u * 1.1, 4)
                 q_des_u = 0.0
                 q_std_u = 0.0
+                if bc_rec_m is not None:
+                    g_des_u = round(g_des_u + float(bc_rec_m["g_slab_des_kN_m"]) + float(bc_rec_m["g_rail_des_kN_m"]), 4)
+                    g_std_u = round(g_std_u + float(bc_rec_m["g_slab_std_kN_m"]) + float(bc_rec_m["g_rail_std_kN_m"]), 4)
+                    q_des_u = round(float(bc_rec_m["q_slab_des_kN_m"]), 4)
+                    q_std_u = round(float(bc_rec_m["q_slab_std_kN_m"]), 4)
+
+            if bc_rec_m is not None:
+                tip_p_tt = float(bc_rec_m.get("tip_p_dead_des_kN", 0.0) or 0.0)
+                tip_p_tts = float(bc_rec_m.get("tip_p_dead_std_kN", 0.0) or 0.0)
+                tip_p_ht = float(bc_rec_m.get("tip_p_live_des_kN", 0.0) or 0.0)
+                tip_p_hts = float(bc_rec_m.get("tip_p_live_std_kN", 0.0) or 0.0)
+                if tip_p_tt > 1e-6 or tip_p_ht > 1e-6:
+                    # Đặt tải tập trung lan can tại đầu mút tự do của DCX (nút không thuộc lưới khung)
+                    a_tip = seg_l if (ni_id in anchored_roots and nj_id not in anchored_roots) else (0.0 if (nj_id in anchored_roots and ni_id not in anchored_roots) else seg_l)
+                    if tip_p_tt > 1e-6:
+                        pt_tt.setdefault(sec_mid, []).append((round(a_tip, 4), tip_p_tt))
+                        pt_tt_std.setdefault(sec_mid, []).append((round(a_tip, 4), tip_p_tts))
+                    if tip_p_ht > 1e-6:
+                        pt_ht.setdefault(sec_mid, []).append((round(a_tip, 4), tip_p_ht))
+                        pt_ht_std.setdefault(sec_mid, []).append((round(a_tip, 4), tip_p_hts))
 
             udl_tt[sec_mid] = g_des_u
             udl_ht[sec_mid] = q_des_u
@@ -438,20 +590,66 @@ def integrate_secondary_beams_into_3d_model(
                 c2 = min(lvl_grid_nids, key=lambda gn: math.hypot(node_by_id[gn].x_m - nj_nd.x_m, node_by_id[gn].y_m - nj_nd.y_m))
                 anchor_cols = list(dict.fromkeys([c1, c2]))
 
-            net_add_tt = g_des_u * seg_l - removed_tt
-            net_add_tts = g_std_u * seg_l - removed_tts
-            if anchor_cols and abs(net_add_tt) > 1e-4:
-                share_d = net_add_tt / len(anchor_cols)
-                share_s = net_add_tts / len(anchor_cols)
-                for an_nid in anchor_cols:
-                    fx, fy, fz, mx_n, my_n, mz_n = nodal_tt[an_nid]
-                    # Chỉ trừ vào phần lực nút hướng xuống (fz < 0) để không sinh lực nhổ giả tạo
-                    adj_d = min(share_d, max(0.0, -fz)) if share_d > 0.0 else share_d
-                    nodal_tt[an_nid] = (fx, fy, fz + adj_d, mx_n, my_n, mz_n)
+            def _balance_lvl_nodal(
+                nmap_v: Dict[int, Tuple[float, float, float, float, float, float]],
+                delta_kN: float,
+            ) -> None:
+                """Bù chính xác phần chênh tải đứng vào tải nút cùng tầng để bảo toàn 100% ΣRz Bước 2 ↔ FEM 3D."""
+                if not anchor_cols or abs(delta_kN) <= 1e-5:
+                    return
+                if delta_kN < 0.0:
+                    sh = delta_kN / len(anchor_cols)
+                    for nid_a in anchor_cols:
+                        fx, fy, fz, mx_n, my_n, mz_n = nmap_v[nid_a]
+                        nmap_v[nid_a] = (fx, fy, fz + sh, mx_n, my_n, mz_n)
+                    return
+                rem = float(delta_kN)
+                # Pass 1: ưu tiên trừ vào lực hướng xuống tại các nút cột neo
+                sh1 = rem / len(anchor_cols)
+                for nid_a in anchor_cols:
+                    fx, fy, fz, mx_n, my_n, mz_n = nmap_v[nid_a]
+                    take = min(sh1, max(0.0, -fz))
+                    if take > 0.0:
+                        nmap_v[nid_a] = (fx, fy, fz + take, mx_n, my_n, mz_n)
+                        rem -= take
+                # Pass 2: phần dư (nếu có) trừ tỷ lệ vào các nút cột khác trên cùng tầng có fz < 0
+                if rem > 1e-5:
+                    pool = [gn for gn in lvl_grid_nids if nmap_v[gn][2] < -1e-6]
+                    tot_avail = sum(-nmap_v[gn][2] for gn in pool)
+                    if tot_avail > 1e-6:
+                        take_tot = min(rem, tot_avail)
+                        for gn in pool:
+                            fx, fy, fz, mx_n, my_n, mz_n = nmap_v[gn]
+                            tk = take_tot * ((-fz) / tot_avail)
+                            nmap_v[gn] = (fx, fy, fz + tk, mx_n, my_n, mz_n)
+                        rem -= take_tot
+                # Pass 3: phần dư nhỏ còn lại bù đều vào các nút cột neo (bảo toàn 100% tổng tải đứng tầng)
+                if rem > 1e-5:
+                    sh3 = rem / len(anchor_cols)
+                    for nid_a in anchor_cols:
+                        fx, fy, fz, mx_n, my_n, mz_n = nmap_v[nid_a]
+                        nmap_v[nid_a] = (fx, fy, fz + sh3, mx_n, my_n, mz_n)
 
-                    fxs, fys, fzs, mxs, mys, mzs = nodal_tt_std[an_nid]
-                    adj_s = min(share_s, max(0.0, -fzs)) if share_s > 0.0 else share_s
-                    nodal_tt_std[an_nid] = (fxs, fys, fzs + adj_s, mxs, mys, mzs)
+            # Trừ phần tải đã khử trùng trực tiếp trên dầm biên (theo tỷ trọng tải ban công của thanh này)
+            ded_tt = ded_tts = ded_ht = ded_hts = 0.0
+            if bc_rec_m is not None:
+                my_bc_tt = (float(bc_rec_m["g_slab_des_kN_m"]) + float(bc_rec_m["g_rail_des_kN_m"])) * seg_l + tip_p_tt
+                my_bc_tts = (float(bc_rec_m["g_slab_std_kN_m"]) + float(bc_rec_m["g_rail_std_kN_m"])) * seg_l + tip_p_tts
+                my_bc_ht = float(bc_rec_m["q_slab_des_kN_m"]) * seg_l + tip_p_ht
+                my_bc_hts = float(bc_rec_m["q_slab_std_kN_m"]) * seg_l + tip_p_hts
+                if bc_sec_cands_tot_tt > 1e-6:
+                    ded_tt = perim_removed_tt * (my_bc_tt / bc_sec_cands_tot_tt)
+                if bc_sec_cands_tot_tts > 1e-6:
+                    ded_tts = perim_removed_tts * (my_bc_tts / bc_sec_cands_tot_tts)
+                if bc_sec_cands_tot_ht > 1e-6:
+                    ded_ht = perim_removed_ht * (my_bc_ht / bc_sec_cands_tot_ht)
+                if bc_sec_cands_tot_hts > 1e-6:
+                    ded_hts = perim_removed_hts * (my_bc_hts / bc_sec_cands_tot_hts)
+
+            _balance_lvl_nodal(nodal_tt, g_des_u * seg_l + tip_p_tt - removed_tt - ded_tt)
+            _balance_lvl_nodal(nodal_tt_std, g_std_u * seg_l + tip_p_tts - removed_tts - ded_tts)
+            _balance_lvl_nodal(nodal_ht, q_des_u * seg_l + tip_p_ht - removed_ht - ded_ht)
+            _balance_lvl_nodal(nodal_ht_std, q_std_u * seg_l + tip_p_hts - removed_hts - ded_hts)
 
     # Thực hiện chia nhỏ (Sub-Meshing) các dầm khung đỡ có nút chia nội bộ
     if grid_splits:
@@ -535,6 +733,7 @@ def integrate_secondary_beams_into_3d_model(
         "beam_split_map": beam_split_map,
         "beam_split_ranges": beam_split_ranges,
         "sec_bay_map": sec_bay_map,
+        "balcony_live_adjustments": balcony_live_adjustments,
     }
 
 
@@ -543,23 +742,56 @@ def map_live_patterns_for_split_and_secondary_3d(
     beam_split_ranges: Dict[str, List[Tuple[str, float, float]]],
     sec_bay_map: Dict[str, Tuple[int, int, int]],
     udl_ht: Dict[str, float],
+    balcony_live_adjustments: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
-    """Đồng bộ 7 sơ đồ chất hoạt tải ô sàn 3D sang các đoạn dầm khung đã sub-mesh và các dầm phụ 3D."""
-    if not beam_split_ranges and not sec_bay_map:
+    """Đồng bộ 7 sơ đồ chất hoạt tải ô sàn 3D sang các đoạn dầm khung đã sub-mesh, dầm phụ 3D & dầm ban công DCX/DM."""
+    if not beam_split_ranges and not sec_bay_map and not balcony_live_adjustments:
         return
+    bc_sec_set = {
+        fid for adj in (balcony_live_adjustments or []) for fid in (adj.get("sec_full_ids") or [])
+    }
     for lp_case in (live_pattern_cases or {}).values():
         u_p = lp_case.get("udls") or {}
         p_p = lp_case.get("points") or {}
+        n_p = lp_case.get("nodal") or {}
         act_panels = lp_case.get("active_panels") or []
-        act_bay_keys = {
-            (int(getattr(p, "story_index", -1)), int(getattr(p, "ix", -1)), int(getattr(p, "iy", -1)))
-            for p in act_panels
-        }
+        act_bay_keys = set()
+        act_bc_sides = set()
+        for p in act_panels:
+            if isinstance(p, dict):
+                si_p = int(p.get("story_index", -1))
+                ix_p = int(p.get("ix", -1))
+                iy_p = int(p.get("iy", -1))
+                bk_p = str(p.get("bay_key", "") or "")
+            else:
+                si_p = int(getattr(p, "story_index", -1))
+                ix_p = int(getattr(p, "ix", -1))
+                iy_p = int(getattr(p, "iy", -1))
+                bk_p = str(getattr(p, "bay_key", "") or "")
+            act_bay_keys.add((si_p, ix_p, iy_p))
+            for bc_pref in ("BC-FRONT", "BC-REAR", "BC-LEFT", "BC-RIGHT"):
+                if bk_p.startswith(bc_pref):
+                    act_bc_sides.add((si_p, bc_pref))
+
+        # Khử trùng hoạt tải ban công trên dầm khung biên & nút cột biên trước khi nhân xuống đoạn sub-mesh
+        for adj in balcony_live_adjustments or []:
+            is_bc_on = (int(adj["story_index"]), str(adj["bc_key"])) in act_bc_sides
+            if is_bc_on:
+                for gm_id, dw in (adj.get("edge_udl_ht_deduct") or {}).items():
+                    if gm_id in u_p:
+                        u_p[gm_id] = max(0.0, float(u_p[gm_id]) - float(dw))
+                m_slot = int(adj["mom_slot"])
+                for nid_e, dm_signed in (adj.get("node_mom_ht_deduct") or {}).items():
+                    if nid_e in n_p:
+                        vec = list(n_p[nid_e])
+                        vec[m_slot] = float(vec[m_slot]) - float(dm_signed)
+                        n_p[nid_e] = tuple(vec)  # type: ignore[assignment]
+            for sec_fid in adj.get("sec_full_ids") or []:
+                u_p[sec_fid] = float(udl_ht.get(sec_fid, 0.0)) if is_bc_on else 0.0
 
         for parent_id, ranges in beam_split_ranges.items():
             pw = float(u_p.get(parent_id, 0.0))
             p_pts = list(p_p.get(parent_id, []))
-            # Loại tải tập trung quy đổi cũ của dầm phụ tại đúng nút chia nội bộ để tránh đếm trùng hoạt tải
             split_pos_list = [s_b for _, _, s_b in ranges[:-1]]
             for sp_a in split_pos_list:
                 p_pts, _ = _remove_matching_point_load(p_pts, sp_a)
@@ -574,6 +806,8 @@ def map_live_patterns_for_split_and_secondary_3d(
                     p_p[s_id] = sub_pts
 
         for sec_mid, bay_key in sec_bay_map.items():
+            if sec_mid in bc_sec_set:
+                continue
             u_p[sec_mid] = float(udl_ht.get(sec_mid, 0.0)) if (bay_key in act_bay_keys) else 0.0
 
 

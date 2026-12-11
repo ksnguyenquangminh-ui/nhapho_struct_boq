@@ -258,10 +258,43 @@ def _analyze_secondary_beam(
             g_wall_des = round(wl["gd_kN_m"], 3)
             wall_dp_note = f" + Tường {dp_w_seg.thickness_mm}mm (H={h_w:.2f}m, cửa {int(dp_w_seg.opening_ratio * 100)}%)"
 
+    # Đợt 106: Nếu thanh là Dầm console (DCX) hoặc Dầm môi (DM) thuộc ban công -> nhận đúng tải bản sàn & lan can
+    from core.analysis.balcony_beam_load_transfer import compute_story_balcony_beam_loads
+
+    bc_plan = compute_story_balcony_beam_loads(info, story, s_idx, finishing_layers=finishing_layers)
+    bc_rec = bc_plan["by_beam_id"].get(beam.beam_id)
+    g_rail_des = 0.0
+    g_rail_std = 0.0
+    g_slab_std_bc = 0.0
+    q_slab_std_bc = 0.0
+    bc_tip_p_des_3d = 0.0
+    bc_tip_p_std_3d = 0.0
+    bc_tip_p_2d_tot = 0.0
+    if bc_rec is not None:
+        g_slab_u += float(bc_rec["g_slab_des_kN_m"])
+        q_slab_u += float(bc_rec["q_slab_des_kN_m"])
+        g_rail_des = round(float(bc_rec["g_rail_des_kN_m"]), 3)
+        g_rail_std = round(float(bc_rec["g_rail_std_kN_m"]), 3)
+        g_slab_std_bc = round(float(bc_rec["g_slab_std_kN_m"]), 3)
+        q_slab_std_bc = round(float(bc_rec["q_slab_std_kN_m"]), 3)
+        bc_tip_p_des_3d = round(float(bc_rec["tip_p_dead_des_kN"]), 3)
+        bc_tip_p_std_3d = round(float(bc_rec["tip_p_dead_std_kN"]), 3)
+        bc_tip_p_2d_tot = round(
+            (
+                float(bc_rec["tip_p_dead_des_kN"])
+                + float(bc_rec["tip_p_live_des_kN"])
+                + float(bc_rec["dm_2d_tip_dead_des_kN"])
+                + float(bc_rec["dm_2d_tip_live_des_kN"])
+            ) * gamma_n,
+            3,
+        )
+        if bc_rec.get("desc"):
+            sub_desc_parts.append(str(bc_rec["desc"]))
+
     g_slab_u = round(g_slab_u, 3)
     q_slab_u = round(q_slab_u, 3)
     g_self = round((beam.b_mm / 1000.0) * (beam.h_mm / 1000.0) * 25.0 * 1.1, 3)
-    w_tot = round((g_self + g_wall_des + g_slab_u + q_slab_u) * gamma_n, 3)
+    w_tot = round((g_self + g_wall_des + g_slab_u + g_rail_des + q_slab_u) * gamma_n, 3)
 
     # Đối chiếu lực cắt tối thiểu với phản lực đầu dầm phụ từ Tab 2 (bảo đảm không nhỏ hơn tải hình học)
     v_lt_end = 0.0
@@ -275,10 +308,10 @@ def _analyze_secondary_beam(
     end_rel = str(getattr(beam, "end_release", "semi_fixed") or "semi_fixed")
     b_type_raw = str(getattr(beam, "beam_type", "Dầm phụ") or "Dầm phụ")
     if end_rel == "cantilever" or b_type_raw == "Dầm console":
-        m_left_neg = round(w_tot * (L ** 2) / 2.0, 2)
+        m_left_neg = round(w_tot * (L ** 2) / 2.0 + bc_tip_p_2d_tot * L, 2)
         m_right_neg = 0.0
         m_mid = 0.0
-        v_max = round(max(w_tot * L, v_lt_end), 2)
+        v_max = round(max(w_tot * L + bc_tip_p_2d_tot, v_lt_end), 2)
         gov_combo = "ULS-1 (Dầm console — 1 đầu ngàm)"
         rel_note = "Console (1 đầu ngàm)"
     elif end_rel == "pin_pin":
@@ -339,7 +372,14 @@ def _analyze_secondary_beam(
         "g_wall_kN_m": g_wall_des,
         "wall_desc": f"{b_type_raw} [{rel_note}] trong {bay_lbl} (dải sàn: {strip_txt}){wall_dp_note}",
         "g_slab_kN_m": g_slab_u,
-        "g_total_TT_kN_m": round(g_self + g_wall_des + g_slab_u, 3),
+        "g_rail_kN_m": g_rail_des,
+        "g_rail_std_kN_m": g_rail_std,
+        "g_slab_std_bc_kN_m": g_slab_std_bc,
+        "q_slab_std_bc_kN_m": q_slab_std_bc,
+        "bc_tip_p_des_kN": bc_tip_p_des_3d,
+        "bc_tip_p_std_kN": bc_tip_p_std_3d,
+        "is_balcony_beam_loaded": bool(bc_rec is not None),
+        "g_total_TT_kN_m": round(g_self + g_wall_des + g_slab_u + g_rail_des, 3),
         "q_total_HT_kN_m": q_slab_u,
         "q_ULS1_kN_m": w_tot,
     }

@@ -411,9 +411,9 @@ def _build_space_frame_3d_envelopes(env_ctx: Dict[str, Any]) -> FullBuildingAnal
 
     space_summary = {
         "rigid_diaphragm": bool(rigid_diaphragm),
-        "n_nodes": len(nodes),
-        "n_members": len(members),
-        "n_dofs": 6 * len(nodes),
+        "n_nodes": len(solve_nodes),
+        "n_members": len(solve_members),
+        "n_dofs": 6 * len(solve_nodes),
         "n_combos": len(combo_solutions),
         "max_equilibrium_err_kN": max_eq_err,
         "total_base_Rz_uls1_kN": tot_3d_uls1,

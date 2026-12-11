@@ -259,9 +259,23 @@ def build_3d_beam_hand_check(sf_model: Dict[str, Any], beam_id: str, combo_code:
         else:
             f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
 
+    _end_rel_b = str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed")
+    if _end_rel_b in ("pin_pin", "semi_fixed"):
+        from core.analysis.eccentricity_and_release_3d import (
+            condense_local_stiffness_and_fef_3d,
+            resolve_release_dofs_from_mode,
+        )
+        _rd_b, _ra_b = resolve_release_dofs_from_mode(_end_rel_b)
+        k_loc, f_fix = condense_local_stiffness_and_fef_3d(k_loc, f_fix, _rd_b, _ra_b)
+
     ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
     uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
     u_elem = np.concatenate([ui_g, uj_g])
+    _ecc_bi = tuple(getattr(m, "ecc_i_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+    _ecc_bj = tuple(getattr(m, "ecc_j_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+    if any(abs(float(v)) > 1e-6 for v in (*_ecc_bi, *_ecc_bj)):
+        from core.analysis.eccentricity_and_release_3d import build_rigid_offset_transform_3d
+        u_elem = build_rigid_offset_transform_3d(_ecc_bi, _ecc_bj) @ u_elem
     u_loc = T @ u_elem
     f_el = k_loc @ u_loc
     f_loc = f_el + f_fix
@@ -377,6 +391,11 @@ def build_3d_column_hand_check(sf_model: Dict[str, Any], col_id: str, combo_code
     ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
     uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
     u_elem = np.concatenate([ui_g, uj_g])
+    _ecc_ci = tuple(getattr(m, "ecc_i_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+    _ecc_cj = tuple(getattr(m, "ecc_j_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+    if any(abs(float(v)) > 1e-6 for v in (*_ecc_ci, *_ecc_cj)):
+        from core.analysis.eccentricity_and_release_3d import build_rigid_offset_transform_3d
+        u_elem = build_rigid_offset_transform_3d(_ecc_ci, _ecc_cj) @ u_elem
     u_loc = T @ u_elem
     f_loc = k_loc @ u_loc
 
@@ -515,11 +534,30 @@ def build_3d_joint_equilibrium_check(sf_model: Dict[str, Any], combo_code: str) 
                 else:
                     f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
 
+        _end_rel_j = str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed")
+        if m.member_type == "beam" and _end_rel_j in ("pin_pin", "semi_fixed"):
+            from core.analysis.eccentricity_and_release_3d import (
+                condense_local_stiffness_and_fef_3d,
+                resolve_release_dofs_from_mode,
+            )
+            _rd_j, _ra_j = resolve_release_dofs_from_mode(_end_rel_j)
+            k_loc, f_fix = condense_local_stiffness_and_fef_3d(k_loc, f_fix, _rd_j, _ra_j)
+
         ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
         uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
-        u_loc = T @ np.concatenate([ui_g, uj_g])
+        u_elem_j = np.concatenate([ui_g, uj_g])
+        _ecc_ji = tuple(getattr(m, "ecc_i_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+        _ecc_jj = tuple(getattr(m, "ecc_j_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+        T_off_j = None
+        if any(abs(float(v)) > 1e-6 for v in (*_ecc_ji, *_ecc_jj)):
+            from core.analysis.eccentricity_and_release_3d import build_rigid_offset_transform_3d
+            T_off_j = build_rigid_offset_transform_3d(_ecc_ji, _ecc_jj)
+            u_elem_j = T_off_j @ u_elem_j
+        u_loc = T @ u_elem_j
         f_loc = k_loc @ u_loc + f_fix
         f_glob = T.T @ f_loc
+        if T_off_j is not None:
+            f_glob = T_off_j.T @ f_glob
 
         end_vec = f_glob[:6] if m.node_i == target.id else f_glob[6:]
         end_tag = "Đầu i" if m.node_i == target.id else "Đầu j"

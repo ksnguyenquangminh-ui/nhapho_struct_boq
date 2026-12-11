@@ -100,6 +100,7 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
     short_col_dcn_ids = ctx.get("short_col_dcn_ids") or []
     beam_split_ranges = ctx.get("beam_split_ranges") or {}
     sec_bay_map = ctx.get("sec_bay_map") or {}
+    balcony_live_adjustments = ctx.get("balcony_live_adjustments") or []
 
     # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
     def _combine_nodal(
@@ -193,9 +194,12 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
             "active_panels": panels_p,
         }
 
-    if beam_split_ranges or sec_bay_map:
+    if beam_split_ranges or sec_bay_map or balcony_live_adjustments:
         from core.analysis.space_frame_secondary_3d import map_live_patterns_for_split_and_secondary_3d
-        map_live_patterns_for_split_and_secondary_3d(live_pattern_cases, beam_split_ranges, sec_bay_map, udl_ht)
+        map_live_patterns_for_split_and_secondary_3d(
+            live_pattern_cases, beam_split_ranges, sec_bay_map, udl_ht,
+            balcony_live_adjustments=balcony_live_adjustments,
+        )
 
     combo_defs: List[Tuple[str, float, float, float, float, Optional[str]]] = [
         ("ULS-1", gamma_n, gamma_n, 0.0, 0.0, None),

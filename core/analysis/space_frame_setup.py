@@ -602,9 +602,11 @@ def _prepare_space_frame_3d_context(
         info, res2d_ref, nodes, node_by_id, node_grid, members, level_z, E_MPa, gamma_n,
         udl_tt, udl_ht, udl_tt_std, udl_ht_std, pt_tt, pt_ht, pt_tt_std, pt_ht_std,
         nodal_tt, nodal_tt_std, nodal_ht, nodal_ht_std, beam_meta_map,
+        finishing_layers=finishing_layers,
     )
     sec_3d_ids, beam_split_map = _sec3d_res["sec_3d_ids"], _sec3d_res["beam_split_map"]
     beam_split_ranges, sec_bay_map = _sec3d_res["beam_split_ranges"], _sec3d_res["sec_bay_map"]
+    balcony_live_adjustments = _sec3d_res.get("balcony_live_adjustments") or []
 
     from core.analysis.space_frame_lateral_setup import populate_space_frame_lateral_and_seismic_3d
 
@@ -694,5 +696,6 @@ def _prepare_space_frame_3d_context(
         "beam_split_map": beam_split_map,
         "beam_split_ranges": beam_split_ranges,
         "sec_bay_map": sec_bay_map,
+        "balcony_live_adjustments": balcony_live_adjustments,
         "ecc_3d_applied_count": ecc_3d_applied_count,
     }
