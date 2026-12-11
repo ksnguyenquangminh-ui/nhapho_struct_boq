@@ -98,5 +98,5 @@ def test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool() -> None:
     assert "const halfCb = (cbMm / 1000.0) * 0.5;" in slab_js
     assert "const halfEb = Math.min(" in slab_js
 
-    for tok in ("btnToolDim", "3 Lớp Dim", 'state.cmdBuffer = "D"', 'cmd === "D"', 'state.tool === "dim"', "renderUserDimInspector", "computePlanExtents"):
+    for tok in ("btnToolDim", "3 Lớp Dim", 'state.cmdBuffer = kLow.toUpperCase()', 'cmd === "D"', 'state.tool === "dim"', "renderUserDimInspector", "computePlanExtents"):
         assert tok in index_html, f"Thiếu '{tok}' trong index.html"

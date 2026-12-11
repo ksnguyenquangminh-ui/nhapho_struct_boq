@@ -1,0 +1,657 @@
+=== CORE/ANALYSIS SECONDARY & RELEASE REFERENCES ===
+--- core\analysis\beam_analysis.py (2 hits) ---
+L69: for r_dp in lt_report.secondary_beam_support_reactions:
+L82: for r_dp in lt_report.secondary_beam_support_reactions:
+--- core\analysis\building_analysis.py (7 hits) ---
+L43: secondary_beam_loads: List[Dict[str, Any]] = field(default_factory=list)
+L83: def _analyze_secondary_beam(
+L123: active_all_edges = {b.beam_id for b in story.beams if b.active}
+L560: for bm in story.beams:
+L561: if bm.is_secondary and bm.active:
+L562: env_dp, det_dp = _analyze_secondary_beam(
+L654: secondary_beam_loads=sec_loads,
+--- core\analysis\frame_assembly_superstructure.py (1 hits) ---
+L80: active_all_edges: Set[str] = {b.beam_id for b in story.beams if b.active}
+--- core\analysis\load_transfer_geometry.py (4 hits) ---
+L217: Cắt 1 ô sàn lưới (ix, iy) theo các dầm phụ đang bật (is_secondary=True, active=True) nằm bên trong ô.
+L232: for bm in story.beams:
+L233: if not bm.is_secondary or not bm.active:
+L441: secondary_beam_support_reactions: List[Dict[str, Any]] = field(default_factory=list)
+--- core\analysis\load_transfer_rollup.py (1 hits) ---
+L319: secondary_beam_support_reactions=dp_support_reactions,
+--- core\analysis\load_transfer_story_pass.py (4 hits) ---
+L47: b.beam_id: b for b in story.beams if not b.is_secondary
+L53: b.beam_id for b in story.beams if b.is_secondary and b.active
+L697: for bm in story.beams:
+L698: if not bm.is_secondary or not bm.active:
+--- core\analysis\space_frame_envelopes_builder.py (1 hits) ---
+L626: secondary_beam_loads=res2d_ref.secondary_beam_loads,
+--- core\analysis\space_frame_slab_loads.py (2 hits) ---
+L157: grid_beam_by_id = {b.beam_id: b for b in story.beams if not b.is_secondary}
+L158: dp_by_id = {b.beam_id: b for b in story.beams if b.is_secondary and b.active}
+
+=== models/project_submodels.py (L285-L330 / 522) ===
+285:     gamma_f_q: float = 1.3
+286: 
+287: 
+288: @dataclass
+289: class StoryBeam:
+290:     """Định nghĩa 1 đoạn dầm (dầm chính, dầm dọc hoặc dầm phụ) trên mặt bằng kết cấu của 1 tầng."""
+291:     beam_id: str
+292:     label: str               # Ví dụ: "DC-A(1-2)", "DD-1(A-B)", "DP1"
+293:     beam_type: str           # "Dầm chính" | "Dầm dọc" | "Dầm phụ"
+294:     x1_m: float
+295:     y1_m: float
+296:     x2_m: float
+297:     y2_m: float
+298:     b_mm: int = 200
+299:     h_mm: int = 400
+300:     active: bool = True
+301:     is_secondary: bool = False  # True nếu là dầm phụ do người dùng thêm vào ô sàn
+302:     position_role: str = ""     # "Dầm biên" | "Dầm giữa" ("" = tự suy theo biên lưới trục)
+303: 
+304:     @property
+305:     def length_m(self) -> float:
+306:         return round(((self.x2_m - self.x1_m) ** 2 + (self.y2_m - self.y1_m) ** 2) ** 0.5, 2)
+307: 
+308: 
+309: @dataclass
+310: class PreliminarySizingConfig:
+311:     slab_h_mm: int = 120
+312:     main_beam_b_mm: int = 200
+313:     main_beam_h_mm: int = 400
+314:     sec_beam_b_mm: int = 200
+315:     sec_beam_h_mm: int = 350
+316:     col_b_mm: int = 200
+317:     col_h_mm: int = 300
+318: 
+319: 
+320: @dataclass
+321: class StoryConfig:
+322:     name: str
+323:     height_m: float
+324:     usage: str = "A1_PHONG_O"
+325:     is_roof: bool = False
+326:     front_cantilever_m: float = 0.0
+327:     rear_cantilever_m: float = 0.0
+328:     front_cantilever_h_mm: int = 120
+329:     rear_cantilever_h_mm: int = 120
+330:     left_cantilever_m: float = 0.0
+
+=== core/analysis/space_frame_setup.py (L1-L220 / 695) ===
+1: """Khởi tạo lưới nút 3D, phần tử thanh, tải trọng đứng/gió/động đất, vách hầm & dao động riêng Modal 3D."""
+2: 
+3: from __future__ import annotations
+4: 
+5: import math
+6: from typing import Any, Dict, List, Optional, Tuple
+7: from config.load_standards import IMPORTANCE_FACTORS, WIND_GAMMA_F
+8: from config.materials import get_concrete
+9: from core.analysis.beam_analysis import (
+10:     BeamEnvelope,
+11:     ColumnEnvelope,
+12:     StoryDriftCheck,
+13:     SupportReactionEnvelope,
+14:     _merge_member_point_loads,
+15:     _rebalance_non_negative_nodal,
+16: )
+17: from core.analysis.building_analysis import FullBuildingAnalysis, analyze_full_building
+18: from core.analysis.load_transfer import (
+19:     BuildingLoadTransferReport,
+20:     build_full_load_transfer_report,
+21:     ensure_layouts_preserving_walls,
+22: )
+23: from core.analysis.space_frame_slab_loads import (
+24:     assemble_3d_live_pattern,
+25:     build_3d_slab_live_panels,
+26: )
+27: from core.analysis.space_frame_solver_3d import (
+28:     FrameMember3D,
+29:     FrameNode3D,
+30:     FrameSolution3D,
+31:     solve_space_frame_3d,
+32: )
+33: from core.loads.dead_live_load import SlabLayer
+34: from core.loads.seismic_load import (
+35:     calc_seismic_loads_by_story,
+36:     calc_seismic_story_masses,
+37:     evaluate_seismic_drift_and_pdelta,
+38:     solve_building_modal_3d,
+39: )
+40: from core.loads.wind_load import calc_semi_basement_wind_load, calc_wind_loads_by_story
+41: from models.project_model import (
+42:     ProjectInfo,
+43:     get_effective_tie_beam_dims,
+44:     make_column_axis_id,
+45:     make_column_full_id,
+46: )
+47: 
+48: 
+49: def _scale_pts(pts: List[Tuple[float, float]], factor: float) -> List[Tuple[float, float]]:
+50:     if abs(factor) <= 1e-12 or not pts:
+51:         return []
+52:     return [(float(a), float(p) * factor) for a, p in pts]
+53: 
+54: 
+55: def _extract_beam_loads_from_2d(
+56:     res2d: FullBuildingAnalysis,
+57: ) -> Tuple[
+58:     Dict[str, float],
+59:     Dict[str, float],
+60:     Dict[str, float],
+61:     Dict[str, float],
+62:     Dict[str, List[Tuple[float, float]]],
+63:     Dict[str, List[Tuple[float, float]]],
+64:     Dict[str, List[Tuple[float, float]]],
+65:     Dict[str, List[Tuple[float, float]]],
+66:     Dict[str, Dict[str, Any]],
+67: ]:
+68:     """
+69:     Trích xuất tải UDL và tải tập trung trên từng thanh dầm chính (DC), dầm dọc (DD), đà kiềng (DK)
+70:     từ bộ khung 2D đã đồng bộ Bước 1–2 để bảo toàn nhất quán 100% nguồn tải giữa 2D và 3D.
+71:     """
+72:     udl_tt: Dict[str, float] = {}
+73:     udl_ht: Dict[str, float] = {}
+74:     udl_tt_std: Dict[str, float] = {}
+75:     udl_ht_std: Dict[str, float] = {}
+76:     pt_tt: Dict[str, List[Tuple[float, float]]] = {}
+77:     pt_ht: Dict[str, List[Tuple[float, float]]] = {}
+78:     pt_tt_std: Dict[str, List[Tuple[float, float]]] = {}
+79:     pt_ht_std: Dict[str, List[Tuple[float, float]]] = {}
+80:     beam_meta_map: Dict[str, Dict[str, Any]] = {}
+81: 
+82:     for b_key, bundle in (res2d.frame_bundles or {}).items():
+83:         blc = bundle.basic_load_cases or {}
+84:         d_tt = (blc.get("TT") or {}).get("udls") or {}
+85:         d_ht = (blc.get("HT") or {}).get("udls") or {}
+86:         d_tts = (blc.get("TT_STD") or {}).get("udls") or {}
+87:         d_hts = (blc.get("HT_STD") or {}).get("udls") or {}
+88: 
+89:         p_tt = (blc.get("TT") or {}).get("points") or {}
+90:         p_ht = (blc.get("HT") or {}).get("points") or {}
+91:         p_tts = (blc.get("TT_STD") or {}).get("points") or {}
+92:         p_hts = (blc.get("HT_STD") or {}).get("points") or {}
+93: 
+94:         for bm_env in list(bundle.beam_envelopes or []) + list(bundle.tie_beam_envelopes or []):
+95:             mid = bm_env.member_id
+96:             beam_meta_map[mid] = {
+97:                 "story_name": bm_env.story_name,
+98:                 "span_m": bm_env.span_m,
+99:                 "b_mm": bm_env.b_mm,
+100:                 "h_mm": bm_env.h_mm,
+101:                 "beam_type": bm_env.beam_type,
+102:                 "axis_label": bm_env.axis_label,
+103:                 "base_label": bm_env.base_label,
+104:                 "active": bm_env.active,
+105:                 "dir": bundle.config.direction.upper(),
+106:             }
+107:             if mid in d_tt:
+108:                 udl_tt[mid] = float(d_tt[mid])
+109:             if mid in d_ht:
+110:                 udl_ht[mid] = float(d_ht[mid])
+111:             if mid in d_tts:
+112:                 udl_tt_std[mid] = float(d_tts[mid])
+113:             if mid in d_hts:
+114:                 udl_ht_std[mid] = float(d_hts[mid])
+115:             if mid in p_tt:
+116:                 pt_tt[mid] = list(p_tt[mid])
+117:             if mid in p_ht:
+118:                 pt_ht[mid] = list(p_ht[mid])
+119:             if mid in p_tts:
+120:                 pt_tt_std[mid] = list(p_tts[mid])
+121:             if mid in p_hts:
+122:                 pt_ht_std[mid] = list(p_hts[mid])
+123: 
+124:     return udl_tt, udl_ht, udl_tt_std, udl_ht_std, pt_tt, pt_ht, pt_tt_std, pt_ht_std, beam_meta_map
+125: 
+126: 
+127: def _prepare_space_frame_3d_context(
+128:     info: ProjectInfo,
+129:     finishing_layers: List[SlabLayer] | None = None,
+130:     include_wind: bool = True,
+131:     use_wall_layout: bool = True,
+132:     rigid_diaphragm: bool = True,
+133:     res2d_ref: Optional[FullBuildingAnalysis] = None,
+134:     include_seismic: bool = False,
+135: ) -> Dict[str, Any]:
+136:     """
+137:     Phân tích toàn bộ hệ kết cấu bằng mô hình FEM Khung không gian 3D (6 bậc tự do/nút):
+138:     - Toàn bộ hệ cột, cổ móng, đà kiềng, dầm chính X, dầm dọc Y liên kết đồng thời trong 1 ma trận độ cứng 3D.
+139:     - Bảo toàn 100% tổng tải đứng công trình theo Báo cáo Truyền tải 4 cấp (Tab 2) — không đếm trùng tải nút giữa phương X & Y.
+140:     - Xét đồng thời uốn 2 phương (Mx, My), lực cắt 2 phương (Vx, Vy), mô-men xoắn thanh dầm (T) và xoắn tổng thể mặt bằng (Rigid Diaphragm).
+141:     - Trả về đúng kiểu FullBuildingAnalysis để truyền thẳng sang Bước 4 (Thiết kế Cốt thép), Bước 5 (BOQ), Bước 6 (Xuất Hồ sơ).
+142:     """
+143:     ensure_layouts_preserving_walls(info)
+144:     conc = get_concrete(info.materials.concrete_grade)
+145:     E_MPa = float(conc.Eb)
+146:     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+147: 
+148:     # Tái sử dụng kết quả 2D làm tham chiếu hình học/tải dầm/dầm phụ DP để tránh tính lại dư thừa
+149:     if res2d_ref is None:
+150:         res2d_ref = analyze_full_building(
+151:             info=info,
+152:             finishing_layers=finishing_layers,
+153:             include_wind=include_wind,
+154:             use_wall_layout=use_wall_layout,
+155:             include_seismic=include_seismic,
+156:         )
+157: 
+158:     lt_report: BuildingLoadTransferReport | None = (
+159:         build_full_load_transfer_report(info, finishing_layers=finishing_layers)
+160:         if use_wall_layout
+161:         else None
+162:     )
+163: 
+164:     xs = list(info.grid.x_coords_m)
+165:     ys = list(info.grid.y_coords_m)
+166:     x_labels = list(info.grid.x_labels)
+167:     y_labels = list(info.grid.y_labels)
+168:     nx = len(xs)
+169:     ny = len(ys)
+170:     n_stories = len(info.stories)
+171: 
+172:     _bm_sf = getattr(info, "basement", None)
+173:     _has_bm_sf = bool(_bm_sf is not None and getattr(_bm_sf, "enabled", False))
+174:     _bm_story_sf = ("Bán hầm" if str(getattr(_bm_sf, "mode", "ban_ham") or "ban_ham") == "ban_ham" else "Tầng hầm") if _has_bm_sf else "Cổ móng"
+175:     if _has_bm_sf:
+176:         neck_h = max(1.80, round(float(getattr(_bm_sf, "clear_height_m", 2.40) or 2.40), 3))
+177:     else:
+178:         neck_h = max(0.0, round(float(getattr(info.soil, "foundation_neck_height_m", 0.0) or 0.0), 3))
+179:     has_neck = neck_h > 1e-4
+180: 
+181:     # Cao độ từng tầng nút: level -1 (đáy cổ móng, nếu có), level 0 (cốt ±0.00), level 1..n_stories (mái)
+182:     level_z: Dict[int, float] = {}
+183:     if has_neck:
+184:         level_z[-1] = -neck_h
+185:     level_z[0] = 0.0
+186:     z_acc = 0.0
+187:     for s_idx, st_cfg in enumerate(info.stories):
+188:         z_acc += float(st_cfg.height_m)
+189:         level_z[s_idx + 1] = round(z_acc, 4)
+190: 
+191:     base_level = -1 if has_neck else 0
+192:     all_levels = sorted(level_z.keys())
+193: 
+194:     use_ecc_fem_3d = bool(getattr(info, "use_eccentric_fem_coords", False))
+195:     col_active_3d: Dict[Tuple[int, int], bool] = {
+196:         (ix, iy): (
+197:             bool(info.is_column_active(make_column_axis_id(x_labels[ix], y_labels[iy])))
+198:             if hasattr(info, "is_column_active")
+199:             else True
+200:         )
+201:         for ix in range(nx)
+202:         for iy in range(ny)
+203:     }
+204:     col_xy_3d: Dict[Tuple[int, int], Tuple[float, float]] = {}
+205:     if use_ecc_fem_3d and info.stories:
+206:         from core.geometry.layout_resolver import resolve_column_placement
+207: 
+208:         t1_3d = info.stories[0]
+209:         for ix in range(nx):
+210:             for iy in range(ny):
+211:                 ax_lbl = make_column_axis_id(x_labels[ix], y_labels[iy])
+212:                 cb_c, ch_c = info.get_column_section_mm(t1_3d, ax_lbl)
+213:                 pl_c = resolve_column_placement(info, ax_lbl, cb_c, ch_c, use_eccentric=True)
+214:                 col_xy_3d[(ix, iy)] = (float(pl_c["x_center_m"]), float(pl_c["y_center_m"]))
+215:     else:
+216:         for ix in range(nx):
+217:             for iy in range(ny):
+218:                 col_xy_3d[(ix, iy)] = (float(xs[ix]), float(ys[iy]))
+219: 
+220:     # 1. Tạo lưới nút 3D (chỉ đặt ngàm đáy tại các giao trục có cột hoạt động)
+
+=== core/analysis/frame_assembly_superstructure.py (L380-L620 / 779) ===
+380:             return calc_slab_loads(
+381:                 bc_h,
+382:                 bc_usage,
+383:                 bc_fin,
+384:                 partition_load_kN_m2=bc_cfg.partition_equiv_kN_m2,
+385:                 extra_dead_kN_m2=bc_cfg.extra_dead_kN_m2,
+386:                 qk_override_kN_m2=bc_qk_ov,
+387:             )
+388: 
+389:         bc_g_des_line, bc_q_des_line, bc_g_std_line, bc_q_std_line = 0.0, 0.0, 0.0, 0.0
+390:         if dir_u == "X":
+391:             tot_w_x = max(info.grid.total_width_m, 1e-6)
+392:             if ax_idx == 0 and story.front_cantilever_m > 0:
+393:                 bc_len = float(story.front_cantilever_m)
+394:                 bc_h = int(getattr(story, "front_cantilever_h_mm", info.preliminary.slab_h_mm))
+395:                 sl_bc = _calc_balcony_unit_loads("BC-FRONT", bc_h)
+396:                 sp_bc = special_by_story_bay.get((s_idx, "BC-FRONT"))
+397:                 bc_g_des_line += sl_bc["total_gd"] * bc_len + balcony_rail_std * 1.1 + ((sp_bc["gd"] / tot_w_x) if sp_bc else 0.0)
+398:                 bc_q_des_line += sl_bc["qd"] * bc_len + ((sp_bc["qd"] / tot_w_x) if sp_bc else 0.0)
+399:                 bc_g_std_line += sl_bc["total_gk"] * bc_len + balcony_rail_std + ((sp_bc["gk"] / tot_w_x) if sp_bc else 0.0)
+400:                 bc_q_std_line += sl_bc["qk"] * bc_len + ((sp_bc["qk"] / tot_w_x) if sp_bc else 0.0)
+401:             if ax_idx == n_perp_axes - 1 and story.rear_cantilever_m > 0:
+402:                 bc_len = float(story.rear_cantilever_m)
+403:                 bc_h = int(getattr(story, "rear_cantilever_h_mm", info.preliminary.slab_h_mm))
+404:                 sl_bc = _calc_balcony_unit_loads("BC-REAR", bc_h)
+405:                 sp_bc = special_by_story_bay.get((s_idx, "BC-REAR"))
+406:                 bc_g_des_line += sl_bc["total_gd"] * bc_len + balcony_rail_std * 1.1 + ((sp_bc["gd"] / tot_w_x) if sp_bc else 0.0)
+407:                 bc_q_des_line += sl_bc["qd"] * bc_len + ((sp_bc["qd"] / tot_w_x) if sp_bc else 0.0)
+408:                 bc_g_std_line += sl_bc["total_gk"] * bc_len + balcony_rail_std + ((sp_bc["gk"] / tot_w_x) if sp_bc else 0.0)
+409:                 bc_q_std_line += sl_bc["qk"] * bc_len + ((sp_bc["qk"] / tot_w_x) if sp_bc else 0.0)
+410:         elif dir_u == "Y":
+411:             tot_l_y = max(info.grid.total_length_m, 1e-6)
+412:             _lc_y = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+413:             _rc_y = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+414:             if ax_idx == 0 and _lc_y > 1e-4:
+415:                 bc_h = int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm))
+416:                 sl_bc = _calc_balcony_unit_loads("BC-LEFT", bc_h)
+417:                 sp_bc = special_by_story_bay.get((s_idx, "BC-LEFT"))
+418:                 bc_g_des_line += sl_bc["total_gd"] * _lc_y + balcony_rail_std * 1.1 + ((sp_bc["gd"] / tot_l_y) if sp_bc else 0.0)
+419:                 bc_q_des_line += sl_bc["qd"] * _lc_y + ((sp_bc["qd"] / tot_l_y) if sp_bc else 0.0)
+420:                 bc_g_std_line += sl_bc["total_gk"] * _lc_y + balcony_rail_std + ((sp_bc["gk"] / tot_l_y) if sp_bc else 0.0)
+421:                 bc_q_std_line += sl_bc["qk"] * _lc_y + ((sp_bc["qk"] / tot_l_y) if sp_bc else 0.0)
+422:             if ax_idx == n_perp_axes - 1 and _rc_y > 1e-4:
+423:                 bc_h = int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm))
+424:                 sl_bc = _calc_balcony_unit_loads("BC-RIGHT", bc_h)
+425:                 sp_bc = special_by_story_bay.get((s_idx, "BC-RIGHT"))
+426:                 bc_g_des_line += sl_bc["total_gd"] * _rc_y + balcony_rail_std * 1.1 + ((sp_bc["gd"] / tot_l_y) if sp_bc else 0.0)
+427:                 bc_q_des_line += sl_bc["qd"] * _rc_y + ((sp_bc["qd"] / tot_l_y) if sp_bc else 0.0)
+428:                 bc_g_std_line += sl_bc["total_gk"] * _rc_y + balcony_rail_std + ((sp_bc["gk"] / tot_l_y) if sp_bc else 0.0)
+429:                 bc_q_std_line += sl_bc["qk"] * _rc_y + ((sp_bc["qk"] / tot_l_y) if sp_bc else 0.0)
+430: 
+431:         for b_idx, span_m in enumerate(spans):
+432:             n_left = node_grid[(top_level, b_idx)]
+433:             n_right = node_grid[(top_level, b_idx + 1)]
+434:             grid_eid = f"B{dir_u}-{frame_axis_label}-{b_idx}"
+435: 
+436:             st_beam = info.find_grid_beam(story, dir_u, frame_axis_label, b_idx)
+437:             if st_beam is not None:
+438:                 base_lbl = st_beam.label
+439:                 b_type = st_beam.beam_type
+440:                 b_active = bool(st_beam.active)
+441:                 bm_b = st_beam.b_mm if cfg.use_story_sections else cfg.beam_b_mm
+442:                 bm_h = st_beam.h_mm if cfg.use_story_sections else cfg.beam_h_mm
+443:             else:
+444:                 prefix = "DC" if dir_u == "X" else "DD"
+445:                 base_lbl = f"{prefix}-{frame_axis_label}({axis_labels[b_idx]}-{axis_labels[b_idx + 1]})"
+446:                 b_type = "Dầm chính" if dir_u == "X" else "Dầm dọc"
+447:                 b_active = True
+448:                 bm_b, bm_h = cfg.beam_b_mm, cfg.beam_h_mm
+449: 
+450:             if not b_active:
+451:                 if not use_lt_sync:
+452:                     if bc_g_des_line > 0 or bc_q_des_line > 0:
+453:                         for n_end in (n_left, n_right):
+454:                             fx, fy, mz = nodal_TT[n_end]
+455:                             nodal_TT[n_end] = (fx, fy - 0.5 * bc_g_des_line * span_m, mz)
+456:                             fxq, fyq, mzq = nodal_HT[n_end]
+457:                             nodal_HT[n_end] = (fxq, fyq - 0.5 * bc_q_des_line * span_m, mzq)
+458:                             fxs, fys, mzs = nodal_TT_std[n_end]
+459:                             nodal_TT_std[n_end] = (fxs, fys - 0.5 * bc_g_std_line * span_m, mzs)
+460:                             fxqs, fyqs, mzqs = nodal_HT_std[n_end]
+461:                             nodal_HT_std[n_end] = (fxqs, fyqs - 0.5 * bc_q_std_line * span_m, mzqs)
+462:                 continue
+463: 
+464:             beam_id = make_beam_full_id(base_lbl, s_idx)
+465:             beam_loc_map[beam_id] = (s_idx, b_idx)
+466:             beam_meta[beam_id] = {
+467:                 "beam_type": b_type,
+468:                 "axis_label": f"Trục {frame_axis_label}",
+469:                 "base_label": base_lbl,
+470:                 "active": True,
+471:             }
+472: 
+473:             if dir_u == "X":
+474:                 l_res = _calc_bay_load_on_grid_edge(b_idx, ax_idx - 1, grid_eid, span_m, left_perp) if ax_idx > 0 else (0.0,) * 8
+475:                 r_res = _calc_bay_load_on_grid_edge(b_idx, ax_idx, grid_eid, span_m, right_perp) if ax_idx < len(perp_spans) else (0.0,) * 8
+476:             else:
+477:                 l_res = _calc_bay_load_on_grid_edge(ax_idx - 1, b_idx, grid_eid, span_m, left_perp) if ax_idx > 0 else (0.0,) * 8
+478:                 r_res = _calc_bay_load_on_grid_edge(ax_idx, b_idx, grid_eid, span_m, right_perp) if ax_idx < len(perp_spans) else (0.0,) * 8
+479: 
+480:             dp_pts_raw = dp_pts_by_beam.get((s_idx, grid_eid), [])
+481:             beam_pt_tt: List[Tuple[float, float]] = []
+482:             beam_pt_ht: List[Tuple[float, float]] = []
+483:             beam_pt_tt_std: List[Tuple[float, float]] = []
+484:             beam_pt_ht_std: List[Tuple[float, float]] = []
+485:             dp_end_dd_l = dp_end_dd_r = dp_end_ld_l = dp_end_ld_r = 0.0
+486:             dp_end_ds_l = dp_end_ds_r = dp_end_ls_l = dp_end_ls_r = 0.0
+487:             dp_g_des_line = dp_q_des_line = dp_g_std_line = dp_q_std_line = 0.0
+488:             for item_dp in dp_pts_raw:
+489:                 a_dp = float(item_dp["a_m"])
+490:                 dd_p, ld_p = float(item_dp["dead_des"]), float(item_dp["live_des"])
+491:                 ds_p, ls_p = float(item_dp["dead_std"]), float(item_dp["live_std"])
+492:                 if 0.02 < a_dp < (span_m - 0.02):
+493:                     if dd_p > 1e-9:
+494:                         beam_pt_tt.append((a_dp, dd_p))
+495:                     if ld_p > 1e-9:
+496:                         beam_pt_ht.append((a_dp, ld_p))
+497:                     if ds_p > 1e-9:
+498:                         beam_pt_tt_std.append((a_dp, ds_p))
+499:                     if ls_p > 1e-9:
+500:                         beam_pt_ht_std.append((a_dp, ls_p))
+501:                     w_l = (span_m - a_dp) / max(span_m, 1e-6)
+502:                     w_r = a_dp / max(span_m, 1e-6)
+503:                     dp_end_dd_l += dd_p * w_l
+504:                     dp_end_dd_r += dd_p * w_r
+505:                     dp_end_ld_l += ld_p * w_l
+506:                     dp_end_ld_r += ld_p * w_r
+507:                     dp_end_ds_l += ds_p * w_l
+508:                     dp_end_ds_r += ds_p * w_r
+509:                     dp_end_ls_l += ls_p * w_l
+510:                     dp_end_ls_r += ls_p * w_r
+511:                 else:
+512:                     dp_g_des_line += dd_p / max(span_m, 1e-6)
+513:                     dp_q_des_line += ld_p / max(span_m, 1e-6)
+514:                     dp_g_std_line += ds_p / max(span_m, 1e-6)
+515:                     dp_q_std_line += ls_p / max(span_m, 1e-6)
+516: 
+517:             h_wall_this = max(0.0, story.height_m - bm_h / 1000.0)
+518:             wall_desc = f"Mặc định {cfg.wall_thickness_mm}mm"
+519:             if wall_by_eid:
+520:                 w_seg = wall_by_eid.get(grid_eid)
+521:                 if w_seg and w_seg.thickness_mm > 0 and (not story.is_roof or is_frame_edge or bool(story.walls)):
+522:                     h_w = get_wall_height_on_story_beam_m(info, s_idx, bm_h, is_frame_edge, w_seg.custom_height_m)
+523:                     op_r = 0.0 if (story.is_roof and is_frame_edge and w_seg.custom_height_m <= 0.0) else w_seg.opening_ratio
+524:                     wl = calc_wall_line_load(
+525:                         h_w, w_seg.thickness_mm, brick_type=w_seg.brick_type, opening_ratio=op_r
+526:                     )
+527:                     wall_des_beam = wl["gd_kN_m"]
+528:                     wall_std_beam = wl["gk_kN_m"]
+529:                     wall_desc = f"Tường {w_seg.thickness_mm}mm, H={h_w:.2f}m, cửa {int(op_r * 100)}%"
+530:                 else:
+531:                     wall_des_beam, wall_std_beam = 0.0, 0.0
+532:                     wall_desc = "Không tường"
+533:             else:
+534:                 wall_des_beam = fallback_wall_beam["gd_kN_m"]
+535:                 wall_std_beam = fallback_wall_beam["gk_kN_m"]
+536: 
+537:             beam_sw_std = (bm_b / 1000.0) * (bm_h / 1000.0) * 25.0
+538:             beam_sw_des = beam_sw_std * 1.1
+539: 
+540:             members.append(
+541:                 FrameMember(
+542:                     id=beam_id,
+543:                     node_i=n_left,
+544:                     node_j=n_right,
+545:                     member_type="beam",
+546:                     story_name=story.name,
+547:                     b_mm=bm_b,
+548:                     h_mm=bm_h,
+549:                     E_MPa=conc.Eb,
+550:                 )
+551:             )
+552: 
+553:             g_slab_beam_des = round(l_res[0] + r_res[0] + bc_g_des_line + dp_g_des_line, 4)
+554:             q_slab_beam_des = round(l_res[1] + r_res[1] + bc_q_des_line + dp_q_des_line, 4)
+555:             g_slab_beam_std = round(l_res[2] + r_res[2] + bc_g_std_line + dp_g_std_line, 4)
+556:             q_slab_beam_std = round(l_res[3] + r_res[3] + bc_q_std_line + dp_q_std_line, 4)
+557: 
+558:             g_tot_beam_des = round(beam_sw_des + wall_des_beam + g_slab_beam_des, 4)
+559:             g_tot_beam_std = round(beam_sw_std + wall_std_beam + g_slab_beam_std, 4)
+560: 
+561:             udl_TT[beam_id] = g_tot_beam_des
+562:             udl_HT[beam_id] = q_slab_beam_des
+563:             udl_TT_std[beam_id] = g_tot_beam_std
+564:             udl_HT_std[beam_id] = q_slab_beam_std
+565:             udl_HT_odd[beam_id] = q_slab_beam_des if (b_idx % 2 == 0) else 0.0
+566:             udl_HT_even[beam_id] = q_slab_beam_des if (b_idx % 2 == 1) else 0.0
+567: 
+568:             pt_TT[beam_id] = beam_pt_tt
+569:             pt_HT[beam_id] = beam_pt_ht
+570:             pt_TT_std[beam_id] = beam_pt_tt_std
+571:             pt_HT_std[beam_id] = beam_pt_ht_std
+572:             pt_HT_odd[beam_id] = beam_pt_ht if (b_idx % 2 == 0) else []
+573:             pt_HT_even[beam_id] = beam_pt_ht if (b_idx % 2 == 1) else []
+574: 
+575:             for end_c_idx in (b_idx, b_idx + 1):
+576:                 frame_beam_half_dead_des[end_c_idx] += 0.5 * g_tot_beam_des * span_m
+577:                 frame_beam_half_live_des[end_c_idx] += 0.5 * q_slab_beam_des * span_m
+578:                 frame_beam_half_dead_std[end_c_idx] += 0.5 * g_tot_beam_std * span_m
+579:                 frame_beam_half_live_std[end_c_idx] += 0.5 * q_slab_beam_std * span_m
+580:             frame_beam_half_dead_des[b_idx] += dp_end_dd_l
+581:             frame_beam_half_dead_des[b_idx + 1] += dp_end_dd_r
+582:             frame_beam_half_live_des[b_idx] += dp_end_ld_l
+583:             frame_beam_half_live_des[b_idx + 1] += dp_end_ld_r
+584:             frame_beam_half_dead_std[b_idx] += dp_end_ds_l
+585:             frame_beam_half_dead_std[b_idx + 1] += dp_end_ds_r
+586:             frame_beam_half_live_std[b_idx] += dp_end_ls_l
+587:             frame_beam_half_live_std[b_idx + 1] += dp_end_ls_r
+588: 
+589:             beam_load_details.append(
+590:                 {
+591:                     "beam_id": beam_id,
+592:                     "beam_type": b_type,
+593:                     "story_name": story.name,
+594:                     "span_m": span_m,
+595:                     "section": f"{bm_b}×{bm_h}",
+596:                     "g_self_kN_m": round(beam_sw_des, 3),
+597:                     "g_wall_kN_m": round(wall_des_beam, 3),
+598:                     "wall_desc": wall_desc,
+599:                     "g_slab_kN_m": round(g_slab_beam_des, 3),
+600:                     "g_total_TT_kN_m": round(g_tot_beam_des, 3),
+601:                     "q_total_HT_kN_m": round(q_slab_beam_des, 3),
+602:                     "q_ULS1_kN_m": round((g_tot_beam_des + q_slab_beam_des) * gamma_n, 3),
+603:                 }
+604:             )
+605: 
+606:             if not use_lt_sync:
+607:                 for n_end in (n_left, n_right):
+608:                     fx, fy, mz = nodal_TT[n_end]
+609:                     nodal_TT[n_end] = (fx, fy - (l_res[4] + r_res[4]), mz)
+610:                     fxq, fyq, mzq = nodal_HT[n_end]
+611:                     nodal_HT[n_end] = (fxq, fyq - (l_res[5] + r_res[5]), mzq)
+612:                     fxs, fys, mzs = nodal_TT_std[n_end]
+613:                     nodal_TT_std[n_end] = (fxs, fys - (l_res[6] + r_res[6]), mzs)
+614:                     fxqs, fyqs, mzqs = nodal_HT_std[n_end]
+615:                     nodal_HT_std[n_end] = (fxqs, fyqs - (l_res[7] + r_res[7]), mzqs)
+616: 
+617:         # ---------------------------------------------------------------------
+618:         # 3. ĐỒNG BỘ TẢI NÚT ĐẦU CỘT TỪ BÁO CÁO TRUYỀN TẢI 4 CẤP (TAB 2)
+619:         #    + MÔ-MEN CÔNG-XÔN BAN CÔNG (+ LAN CAN) TẠI NÚT BIÊN KHUNG DỌC Y
+620:         # ---------------------------------------------------------------------
+
+=== core/analysis/building_analysis.py (L240-L350 / 691) ===
+240: 
+241:             if got_load:
+242:                 sp_perp = sp["ly_m"] if is_horiz else sp["lx_m"]
+243:                 sub_desc_parts.append(f"{sp_perp:.2f}m")
+244: 
+245:     # Tường xây trực tiếp trên dầm phụ DP (nếu có khai báo ở Bước 2)
+246:     g_wall_des = 0.0
+247:     wall_dp_note = ""
+248:     if use_wall_layout:
+249:         dp_w_seg = _find_dp_wall_segment(info, story, beam)
+250:         if dp_w_seg is not None and dp_w_seg.thickness_mm > 0:
+251:             h_w = get_wall_height_on_story_beam_m(info, s_idx, beam.h_mm, False, dp_w_seg.custom_height_m)
+252:             wl = calc_wall_line_load(
+253:                 h_w,
+254:                 dp_w_seg.thickness_mm,
+255:                 brick_type=dp_w_seg.brick_type,
+256:                 opening_ratio=dp_w_seg.opening_ratio,
+257:             )
+258:             g_wall_des = round(wl["gd_kN_m"], 3)
+259:             wall_dp_note = f" + Tường {dp_w_seg.thickness_mm}mm (H={h_w:.2f}m, cửa {int(dp_w_seg.opening_ratio * 100)}%)"
+260: 
+261:     g_slab_u = round(g_slab_u, 3)
+262:     q_slab_u = round(q_slab_u, 3)
+263:     g_self = round((beam.b_mm / 1000.0) * (beam.h_mm / 1000.0) * 25.0 * 1.1, 3)
+264:     w_tot = round((g_self + g_wall_des + g_slab_u + q_slab_u) * gamma_n, 3)
+265: 
+266:     # Đối chiếu lực cắt tối thiểu với phản lực đầu dầm phụ từ Tab 2 (bảo đảm không nhỏ hơn tải hình học)
+267:     v_lt_end = 0.0
+268:     if lt_report is not None:
+269:         for b_lt in lt_report.beam_items:
+270:             if b_lt.story_index == s_idx and b_lt.beam_id == beam.beam_id:
+271:                 v_lt_end = float(b_lt.reaction_each_end_des_kN)
+272:                 break
+273: 
+274:     # Dầm phụ 1 nhịp gác lên dầm chính b=200mm làm việc gần như tựa khớp đàn hồi (M_nhịp = wL²/8.5)
+275:     m_mid = round(w_tot * (L ** 2) / 8.5, 2)
+276:     m_sup = round(w_tot * (L ** 2) / 16.0, 2)
+277:     v_max = round(max(w_tot * L / 2.0, v_lt_end), 2)
+278: 
+279:     full_id = make_beam_full_id(beam.label, s_idx)
+280:     bay_lbl = (
+281:         f"Ô ({info.grid.x_labels[bay_ix]}-{info.grid.x_labels[bay_ix + 1]})"
+282:         f"×({info.grid.y_labels[bay_iy]}-{info.grid.y_labels[bay_iy + 1]})"
+283:     )
+284:     env = BeamEnvelope(
+285:         member_id=full_id,
+286:         story_name=story.name,
+287:         span_m=L,
+288:         b_mm=beam.b_mm,
+289:         h_mm=beam.h_mm,
+290:         M_left_neg_kNm=m_sup,
+291:         M_right_neg_kNm=m_sup,
+292:         M_mid_pos_kNm=m_mid,
+293:         V_max_kN=v_max,
+294:         governing_combo="ULS-1 (Dầm phụ)",
+295:         beam_type="Dầm phụ",
+296:         axis_label=bay_lbl,
+297:         base_label=beam.label,
+298:         active=beam.active,
+299:     )
+300:     strip_txt = ", ".join(sub_desc_parts) if sub_desc_parts else "Ô trống"
+301:     detail = {
+302:         "beam_id": full_id,
+303:         "beam_type": "Dầm phụ",
+304:         "story_name": story.name,
+305:         "span_m": L,
+306:         "section": f"{beam.b_mm}×{beam.h_mm}",
+307:         "g_self_kN_m": g_self,
+308:         "g_wall_kN_m": g_wall_des,
+309:         "wall_desc": f"Dầm phụ trong {bay_lbl} (dải sàn: {strip_txt}){wall_dp_note}",
+310:         "g_slab_kN_m": g_slab_u,
+311:         "g_total_TT_kN_m": round(g_self + g_wall_des + g_slab_u, 3),
+312:         "q_total_HT_kN_m": q_slab_u,
+313:         "q_ULS1_kN_m": w_tot,
+314:     }
+315:     return env, detail
+316: 
+317: 
+318: def _sum_frame_base_ry_uls1(bundle: FrameAnalysisBundle) -> float:
+319:     """Tổng phản lực đứng tại các nút chân cột của 1 khung trong tổ hợp ULS-1."""
+320:     sol = bundle.combo_solutions.get("ULS-1")
+321:     if sol is None:
+322:         return 0.0
+323:     base_nids = [n.id for n in bundle.nodes if any(n.restraints)]
+324:     return sum(sol.reactions[nid][1] for nid in base_nids if nid in sol.reactions)
+325: 
+326: 
+327: def analyze_full_building(
+328:     info: ProjectInfo,
+329:     finishing_layers: List[SlabLayer] | None = None,
+330:     include_wind: bool = True,
+331:     use_wall_layout: bool = True,
+332:     include_seismic: bool = False,
+333: ) -> FullBuildingAnalysis:
+334:     """
+335:     Phân tích toàn bộ hệ kết cấu công trình đồng bộ 100% với Tab 1 & Tab 2:
+336:     - Tính 1 lần báo cáo truyền tải 4 cấp (`build_full_load_transfer_report`) làm nguồn tải chung.
+337:     - Giải FEM 2D toàn bộ khung ngang phương X (trục A, B, C...) -> Toàn bộ Dầm chính (DC-...)
+338:     - Giải FEM 2D toàn bộ khung dọc phương Y (trục 1, 2...) -> Toàn bộ Dầm dọc (DD-...)
+339:     - Giải toàn bộ Dầm phụ (DP...) đồng bộ theo ô con, cầu thang, tải riêng & tường trên DP.
+340:     - Hợp nhất nội lực bao 2 phương (Mx, My, Vx, Vy, N_std, N_max) cho Cột & Móng + đối chiếu bảo toàn Tab 2 ↔ Tab 3.
+341:     """
+342:     ensure_layouts_preserving_walls(info)
+343:     pre = info.preliminary
+344:     gamma_n = float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0))
+345: 
+346:     lt_report = build_full_load_transfer_report(info, finishing_layers=finishing_layers) if use_wall_layout else None
+347: 
+348:     frame_bundles: Dict[str, FrameAnalysisBundle] = {}
+349:     all_beams: List[BeamEnvelope] = []
+350:     col_merged: Dict[str, ColumnEnvelope] = {}

@@ -580,6 +580,8 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
                     nb.label = ob.label
                     if getattr(ob, "position_role", ""):
                         nb.position_role = ob.position_role
+                    if getattr(ob, "end_release", ""):
+                        nb.end_release = ob.end_release
 
         cur_sec_beams: List[StoryBeam] = []
         if not force_reset:

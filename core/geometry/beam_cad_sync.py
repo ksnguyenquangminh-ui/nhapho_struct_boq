@@ -18,9 +18,16 @@ from core.geometry.layout_resolver import (
     infer_default_beam_position_role,
     resolve_beam_placement,
 )
-from models.project_submodels import BEAM_TYPES, StoryBeam
+from models.project_submodels import BEAM_END_RELEASES, BEAM_TYPES, StoryBeam
 
 _VALID_BEAM_TYPES = tuple(BEAM_TYPES)
+_VALID_END_RELEASES = tuple(BEAM_END_RELEASES)
+_RELEASE_SHORT_TAG = {
+    "semi_fixed": "",
+    "pin_pin": "Khớp 2 đầu",
+    "fixed_fixed": "Ngàm 2 đầu",
+    "cantilever": "Console",
+}
 
 
 def _round_up_50(val_mm: float) -> int:
@@ -248,6 +255,11 @@ def build_story_beam_cad_payload(
                 "label": str(bm.label),
                 "beam_type": str(bm.beam_type) if str(bm.beam_type) in _VALID_BEAM_TYPES else ("Dầm phụ" if bm.is_secondary else "Dầm chính"),
                 "position_role": pos_r,
+                "end_release": (
+                    str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed")
+                    if str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed") in _VALID_END_RELEASES
+                    else ("cantilever" if str(bm.beam_type) == "Dầm console" else "semi_fixed")
+                ),
                 "is_secondary": bool(bm.is_secondary),
                 "active": bool(bm.active),
                 "x1_m": round(float(bm.x1_m), 4),
@@ -345,6 +357,9 @@ def apply_story_beam_cad_commit(
         pos_r = str(raw.get("position_role") or BEAM_POS_INNER)
         if pos_r not in BEAM_POS_OPTIONS:
             pos_r = BEAM_POS_INNER
+        end_rel = str(raw.get("end_release") or ("cantilever" if b_type == "Dầm console" else "semi_fixed"))
+        if end_rel not in _VALID_END_RELEASES:
+            end_rel = "semi_fixed"
         lbl = str(raw.get("label") or bid).strip() or bid
         active = bool(raw.get("active", True))
 
@@ -354,6 +369,7 @@ def apply_story_beam_cad_commit(
             bm.label = lbl
             bm.beam_type = b_type
             bm.position_role = pos_r
+            bm.end_release = end_rel
             bm.b_mm = b_mm
             bm.h_mm = h_mm
             bm.active = active
@@ -379,6 +395,7 @@ def apply_story_beam_cad_commit(
                 active=True,
                 is_secondary=True,
                 position_role=pos_r,
+                end_release=end_rel,
             )
             updated_custom.append(nbm)
             el = _match_beam_el_pure(nbm, story_beam_els)
@@ -432,7 +449,11 @@ def build_confirmed_story_beam_rows(
                 "Tầng / Sàn": slab_lvl_lbl,
                 "Ký hiệu": b["label"],
                 "Loại dầm": f"{b['beam_type']} ({b['position_role']})",
-                "Liên kết gối": b["support_label"],
+                "Liên kết gối": (
+                    f"{b['support_label']} • {_RELEASE_SHORT_TAG.get(str(b.get('end_release', 'semi_fixed')), '')}"
+                    if _RELEASE_SHORT_TAG.get(str(b.get("end_release", "semi_fixed")), "")
+                    else b["support_label"]
+                ),
                 "Tọa độ (m)": f"({b['x1_m']:.2f},{b['y1_m']:.2f})→({b['x2_m']:.2f},{b['y2_m']:.2f})",
                 "Chiều dài L (m)": b["length_m"],
                 "Đề xuất TCVN (mm)": f"{b['rec_b_mm']}×{b['rec_h_mm']}",
@@ -721,7 +742,11 @@ def build_confirmed_plinth_beam_rows(info: Any) -> List[Dict[str, Any]]:
                 "Cao độ (Cos)": z_txt,
                 "Ký hiệu": b["label"],
                 "Loại": f"Đà kiềng ({'Biên' if b['position_role'] == 'Dầm biên' else 'Giữa'})",
-                "Liên kết gối": b["support_label"],
+                "Liên kết gối": (
+                    f"{b['support_label']} • {_RELEASE_SHORT_TAG.get(str(b.get('end_release', 'semi_fixed')), '')}"
+                    if _RELEASE_SHORT_TAG.get(str(b.get("end_release", "semi_fixed")), "")
+                    else b["support_label"]
+                ),
                 "Tọa độ (m)": f"({b['x1_m']:.2f},{b['y1_m']:.2f})→({b['x2_m']:.2f},{b['y2_m']:.2f})",
                 "Chiều dài L (m)": b["length_m"],
                 "Đề xuất TCVN (mm)": f"{b['rec_b_mm']}×{b['rec_h_mm']}",

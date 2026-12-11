@@ -1,0 +1,90 @@
+=== [1] JS DELIMITER & LINE BUDGET CHECK ===
+
+  [OK] cad_autocad_pro.js: delimiters balanced (614 lines)
+
+  [OK] layer_columns.js: delimiters balanced (424 lines)
+
+  [OK] layer_beams.js: delimiters balanced (372 lines)
+
+  [OK] layer_slabs.js: delimiters balanced (916 lines)
+
+  [OK] index.html <script>: delimiters balanced (1764 lines)
+
+  core/geometry/cad_edit_ops.py: 197 lines
+
+  ui/components/p1_input_workspace.py: 803 lines
+
+  ui/components/p1_workspace_panels.py: 587 lines
+
+
+=== [2] STANDALONE IMPORT CHECK ===
+
+  exit=0 | IMPORT_OK True 
+
+
+=== [3] TARGET PYTEST (98 + 99 + 100) ===
+
+.F.....                                                                  [100%]
+================================== FAILURES ===================================
+______ test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool _______
+
+    def test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool() -> None:
+        osnap_js = (ROOT / "ui/components/struct_cad_editor/frontend/cad_osnap_tools.js").read_text(encoding="utf-8")
+        col_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_columns.js").read_text(encoding="utf-8")
+        beam_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_beams.js").read_text(encoding="utf-8")
+        slab_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_slabs.js").read_text(encoding="utf-8")
+        index_html = (ROOT / "ui/components/struct_cad_editor/frontend/index.html").read_text(encoding="utf-8")
+    
+        for tok in ("computeBeamRectBBox", "computePlanExtents", "renderGridAnd3LayerDimsSVG", "computeUserDimGeometry", "renderUserDimsSVG", "cad-dim-3layer", "user-dim-node", "if (includeUserDims)", 'bid.endsWith("-EDGE")'):
+            assert tok in osnap_js, f"Thi\u1ebfu '{tok}' trong cad_osnap_tools.js"
+        assert "isBcBmForDim" in beam_js, "layer_beams.js ph\u1ea3i b\u1ecf h\u1ed9p auto-dim l\u1ec7ch b/2 tr\xean d\u1ea7m ban c\xf4ng BCBM-*"
+    
+        for name, src in (("layer_columns.js", col_js), ("layer_beams.js", beam_js), ("layer_slabs.js", slab_js)):
+            assert "renderGridAnd3LayerDimsSVG" in src, f"{name} ch\u01b0a d\xf9ng 3 l\u1edbp Dim"
+            assert "renderUserDimsSVG" in src, f"{name} ch\u01b0a v\u1ebd Dim tay AutoCAD"
+    
+        assert "const halfCb = (cbMm / 1000.0) * 0.5;" in slab_js
+        assert "const halfEb = Math.min(" in slab_js
+    
+        for tok in ("btnToolDim", "3 L\u1edbp Dim", 'state.cmdBuffer = "D"', 'cmd === "D"', 'state.tool === "dim"', "renderUserDimInspector", "computePlanExtents"):
+>           assert tok in index_html, f"Thi\u1ebfu '{tok}' trong index.html"
+E           AssertionError: Thi\u1ebfu 'state.cmdBuffer = "D"' trong index.html
+E           assert 'state.cmdBuffer = "D"' in '<!DOCTYPE html>\n<html lang="vi">\n<head>\n<meta charset="UTF-8" />\n<meta name="viewport" content="width=device-widt...iVersion: 1 });\n  postToStreamlit("streamlit:setFrameHeight", { height: 686 });\n})();\n</script>\n</body>\n</html>\n'
+
+tests\test_dot98_balcony_beam_align_3layer_and_interactive_dim.py:102: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_dot98_balcony_beam_align_3layer_and_interactive_dim.py::test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool
+1 failed, 6 passed in 0.36s
+
+TARGET_EXIT=1
+
+
+=== [4] FULL REGRESSION (run_tests_fast.ps1) ===
+
+        col_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_columns.js").read_text(encoding="utf-8")
+        beam_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_beams.js").read_text(encoding="utf-8")
+        slab_js = (ROOT / "ui/components/struct_cad_editor/frontend/layer_slabs.js").read_text(encoding="utf-8")
+        index_html = (ROOT / "ui/components/struct_cad_editor/frontend/index.html").read_text(encoding="utf-8")
+    
+        for tok in ("computeBeamRectBBox", "computePlanExtents", "renderGridAnd3LayerDimsSVG", "computeUserDimGeometry", "renderUserDimsSVG", "cad-dim-3layer", "user-dim-node", "if (includeUserDims)", 'bid.endsWith("-EDGE")'):
+            assert tok in osnap_js, f"Thi\u1ebfu '{tok}' trong cad_osnap_tools.js"
+        assert "isBcBmForDim" in beam_js, "layer_beams.js ph\u1ea3i b\u1ecf h\u1ed9p auto-dim l\u1ec7ch b/2 tr\xean d\u1ea7m ban c\xf4ng BCBM-*"
+    
+        for name, src in (("layer_columns.js", col_js), ("layer_beams.js", beam_js), ("layer_slabs.js", slab_js)):
+            assert "renderGridAnd3LayerDimsSVG" in src, f"{name} ch\u01b0a d\xf9ng 3 l\u1edbp Dim"
+            assert "renderUserDimsSVG" in src, f"{name} ch\u01b0a v\u1ebd Dim tay AutoCAD"
+    
+        assert "const halfCb = (cbMm / 1000.0) * 0.5;" in slab_js
+        assert "const halfEb = Math.min(" in slab_js
+    
+        for tok in ("btnToolDim", "3 L\u1edbp Dim", 'state.cmdBuffer = "D"', 'cmd === "D"', 'state.tool === "dim"', "renderUserDimInspector", "computePlanExtents"):
+>           assert tok in index_html, f"Thi\u1ebfu '{tok}' trong index.html"
+E           AssertionError: Thi\u1ebfu 'state.cmdBuffer = "D"' trong index.html
+E           assert 'state.cmdBuffer = "D"' in '<!DOCTYPE html>\n<html lang="vi">\n<head>\n<meta charset="UTF-8" />\n<meta name="viewport" content="width=device-widt...iVersion: 1 });\n  postToStreamlit("streamlit:setFrameHeight", { height: 686 });\n})();\n</script>\n</body>\n</html>\n'
+
+tests\test_dot98_balcony_beam_align_3layer_and_interactive_dim.py:102: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_dot98_balcony_beam_align_3layer_and_interactive_dim.py::test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool
+1 failed, 603 passed in 137.94s (0:02:17)
+
+FULL_SUITE_EXIT=1

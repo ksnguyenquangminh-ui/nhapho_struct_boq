@@ -213,7 +213,7 @@
       if (lenPx < 2) return;
       const wPx = Math.max(8, g.bM * PX_M);
       const angDeg = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
-      const isSel = (bm.beam_id === state.selectedId);
+      const isSel = (bm.beam_id === state.selectedId) || (Array.isArray(state.multiSelectedIds) && state.multiSelectedIds.includes(bm.beam_id)) || (state.tool === 'match' && state.matchSourceId === bm.beam_id) || (state.tool === 'offset' && state.offsetSrcId === bm.beam_id);
       const isPlinth = (bm.beam_type === "Đà kiềng");
 
       // Auto-Dim khoảng cách cho dầm phụ bên trong ô hoặc dầm đang chọn (bỏ qua dầm ban công BCBM-* đã có 3 lớp Dim chuẩn)
@@ -353,6 +353,7 @@
       parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+      if (window.CadAutoCadPro) parts.push(window.CadAutoCadPro.renderProOverlaySVG(state, worldToSvg));
     }
     parts.push(`</g>`);
     svg.innerHTML = parts.join("");

@@ -330,7 +330,7 @@
     let activePanels = 0, smallCount = 0, totalAreaM2 = 0;
     (state.panels || []).forEach(p => {
       if (p.kind === "balcony") recomputeBalconyGeom(p, state);
-      const isSel = (state.selectedKind === "panel" && state.selectedId === p.id);
+      const isSel = (state.selectedKind === "panel" && state.selectedId === p.id) || (Array.isArray(state.multiSelectedIds) && state.multiSelectedIds.includes(p.id)) || (state.tool === "match" && state.matchSourceId === p.id);
 
       // Ban công chưa bật -> vẽ nút mờ nhẹ bên ngoài khi đang mở khóa để click bật nhanh
       if (p.kind === "balcony" && !p.active) {
@@ -575,6 +575,7 @@
       parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+      if (window.CadAutoCadPro) parts.push(window.CadAutoCadPro.renderProOverlaySVG(state, worldToSvg));
     }
     parts.push(`</g>`);
     svg.innerHTML = parts.join("");

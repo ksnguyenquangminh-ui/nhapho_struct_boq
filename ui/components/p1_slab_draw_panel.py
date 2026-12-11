@@ -18,6 +18,7 @@ from core.geometry.slab_cad_sync import (
     recommend_slab_thickness_mm,
     sync_balcony_beams_to_story,
 )
+from core.geometry.cad_story_scope import EDIT_SCOPE_LABELS, propagate_slab_commit_by_scope
 from core.geometry.topology_validator import validate_story_topology
 from core.room_function_catalog import (
     SLAB_UI_ROOM_FUNCTION_LABELS,
@@ -555,7 +556,11 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
+                _ev_scope = str(cad_event.get("edit_scope") or "one")
+                _synced_st, _extra_bc = ([], 0) if is_ground else propagate_slab_commit_by_scope(info, sel_s_idx, _ev_scope, lock_state=True)
                 _commit_msg = format_slab_commit_notice(slab_lvl_lbl, res_cm)
+                if _synced_st:
+                    _commit_msg += f" (Đồng bộ {len(_synced_st)} tầng — {EDIT_SCOPE_LABELS.get(_ev_scope, _ev_scope)})"
                 st.session_state.tab4_flash = _commit_msg
                 st.toast(_commit_msg, icon="✅")
                 st.rerun()

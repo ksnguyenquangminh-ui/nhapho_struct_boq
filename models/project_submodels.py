@@ -11,6 +11,14 @@ BAY_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"]
 
 BEAM_TYPES = ["Dầm chính", "Dầm dọc", "Dầm phụ", "Dầm console", "Dầm môi", "Dầm chuyển (đỡ cột)"]
 
+BEAM_END_RELEASES = ["semi_fixed", "pin_pin", "fixed_fixed", "cantilever"]
+BEAM_END_RELEASE_LABELS = {
+    "semi_fixed": "Bán ngàm mặc định (M=wL²/8.5 | wL²/16)",
+    "pin_pin": "Khớp 2 đầu — Pin-Pin (M=wL²/8, chống xoắn dầm đỡ)",
+    "fixed_fixed": "Ngàm 2 đầu — Fixed-Fixed (M_gối=wL²/12, M_nhịp=wL²/24)",
+    "cantilever": "Console — 1 đầu ngàm, 1 đầu tự do (M_ngàm=wL²/2)",
+}
+
 
 WALL_BRICK_TYPES = [
     "tuong_gach_ong_xay_vua",
@@ -300,6 +308,7 @@ class StoryBeam:
     active: bool = True
     is_secondary: bool = False  # True nếu là dầm phụ do người dùng thêm vào ô sàn
     position_role: str = ""     # "Dầm biên" | "Dầm giữa" ("" = tự suy theo biên lưới trục)
+    end_release: str = "semi_fixed"  # "semi_fixed" | "pin_pin" | "fixed_fixed" | "cantilever"
 
     @property
     def length_m(self) -> float:

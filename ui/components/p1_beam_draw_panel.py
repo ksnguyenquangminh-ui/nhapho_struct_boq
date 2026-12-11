@@ -28,6 +28,7 @@ from core.geometry.layout_resolver import (
     infer_default_beam_position_role,
 )
 from core.geometry.cad_model_checker import auto_weld_story_beams, check_story_cad_model
+from core.geometry.cad_story_scope import EDIT_SCOPE_LABELS, propagate_beam_commit_by_scope
 from core.geometry.topology_validator import validate_story_topology
 from models.project_model import BEAM_TYPES, ProjectInfo, StoryBeam
 from models.substructure_model import (
@@ -525,11 +526,14 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                     draft=draft,
                     lock_after_commit=True,
                 )
+                _ev_scope = str(cad_event.get("edit_scope") or "one")
+                _synced_st = propagate_beam_commit_by_scope(info, sel_s_idx, _ev_scope, lock_state=True)
+                _scope_tail = f" + đồng bộ {len(_synced_st)} tầng ({EDIT_SCOPE_LABELS.get(_ev_scope, _ev_scope)})" if _synced_st else ""
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
                 st.toast(
-                    f"🔒 Đã chốt bản vẽ dầm {slab_lvl_lbl}: {res_cm['grid_active'] + res_cm['custom_active']} đoạn dầm (Dầm phụ: {res_cm['custom_active']}).",
+                    f"🔒 Đã chốt bản vẽ dầm {slab_lvl_lbl}: {res_cm['grid_active'] + res_cm['custom_active']} đoạn dầm (Dầm phụ: {res_cm['custom_active']}){_scope_tail}.",
                     icon="✅",
                 )
                 st.rerun()

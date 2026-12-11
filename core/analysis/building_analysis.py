@@ -271,10 +271,40 @@ def _analyze_secondary_beam(
                 v_lt_end = float(b_lt.reaction_each_end_des_kN)
                 break
 
-    # Dầm phụ 1 nhịp gác lên dầm chính b=200mm làm việc gần như tựa khớp đàn hồi (M_nhịp = wL²/8.5)
-    m_mid = round(w_tot * (L ** 2) / 8.5, 2)
-    m_sup = round(w_tot * (L ** 2) / 16.0, 2)
-    v_max = round(max(w_tot * L / 2.0, v_lt_end), 2)
+    # Giải phóng liên kết đầu dầm (End Releases — Đợt 101): đồng bộ trực tiếp từ CAD sang nội lực Bước 3
+    end_rel = str(getattr(beam, "end_release", "semi_fixed") or "semi_fixed")
+    b_type_raw = str(getattr(beam, "beam_type", "Dầm phụ") or "Dầm phụ")
+    if end_rel == "cantilever" or b_type_raw == "Dầm console":
+        m_left_neg = round(w_tot * (L ** 2) / 2.0, 2)
+        m_right_neg = 0.0
+        m_mid = 0.0
+        v_max = round(max(w_tot * L, v_lt_end), 2)
+        gov_combo = "ULS-1 (Dầm console — 1 đầu ngàm)"
+        rel_note = "Console (1 đầu ngàm)"
+    elif end_rel == "pin_pin":
+        m_left_neg = 0.0
+        m_right_neg = 0.0
+        m_mid = round(w_tot * (L ** 2) / 8.0, 2)
+        v_max = round(max(w_tot * L / 2.0, v_lt_end), 2)
+        gov_combo = "ULS-1 (Dầm phụ — Khớp 2 đầu)"
+        rel_note = "Khớp 2 đầu (Pin-Pin)"
+    elif end_rel == "fixed_fixed":
+        m_sup_fx = round(w_tot * (L ** 2) / 12.0, 2)
+        m_left_neg = m_sup_fx
+        m_right_neg = m_sup_fx
+        m_mid = round(w_tot * (L ** 2) / 24.0, 2)
+        v_max = round(max(w_tot * L / 2.0, v_lt_end), 2)
+        gov_combo = "ULS-1 (Dầm phụ — Ngàm 2 đầu)"
+        rel_note = "Ngàm 2 đầu (Fixed-Fixed)"
+    else:
+        # Dầm phụ 1 nhịp gác lên dầm chính b=200mm làm việc gần như tựa khớp đàn hồi (M_nhịp = wL²/8.5)
+        m_sup_sf = round(w_tot * (L ** 2) / 16.0, 2)
+        m_left_neg = m_sup_sf
+        m_right_neg = m_sup_sf
+        m_mid = round(w_tot * (L ** 2) / 8.5, 2)
+        v_max = round(max(w_tot * L / 2.0, v_lt_end), 2)
+        gov_combo = "ULS-1 (Dầm phụ)"
+        rel_note = "Bán ngàm mặc định"
 
     full_id = make_beam_full_id(beam.label, s_idx)
     bay_lbl = (
@@ -287,11 +317,11 @@ def _analyze_secondary_beam(
         span_m=L,
         b_mm=beam.b_mm,
         h_mm=beam.h_mm,
-        M_left_neg_kNm=m_sup,
-        M_right_neg_kNm=m_sup,
+        M_left_neg_kNm=m_left_neg,
+        M_right_neg_kNm=m_right_neg,
         M_mid_pos_kNm=m_mid,
         V_max_kN=v_max,
-        governing_combo="ULS-1 (Dầm phụ)",
+        governing_combo=gov_combo,
         beam_type="Dầm phụ",
         axis_label=bay_lbl,
         base_label=beam.label,
@@ -301,12 +331,13 @@ def _analyze_secondary_beam(
     detail = {
         "beam_id": full_id,
         "beam_type": "Dầm phụ",
+        "end_release": end_rel,
         "story_name": story.name,
         "span_m": L,
         "section": f"{beam.b_mm}×{beam.h_mm}",
         "g_self_kN_m": g_self,
         "g_wall_kN_m": g_wall_des,
-        "wall_desc": f"Dầm phụ trong {bay_lbl} (dải sàn: {strip_txt}){wall_dp_note}",
+        "wall_desc": f"{b_type_raw} [{rel_note}] trong {bay_lbl} (dải sàn: {strip_txt}){wall_dp_note}",
         "g_slab_kN_m": g_slab_u,
         "g_total_TT_kN_m": round(g_self + g_wall_des + g_slab_u, 3),
         "q_total_HT_kN_m": q_slab_u,

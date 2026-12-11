@@ -100,6 +100,7 @@ def check_story_cad_model(info: Any, story_index: int) -> Dict[str, Any]:
                 "beam_id": str(bm.beam_id),
                 "label": str(bm.label),
                 "beam_type": str(getattr(bm, "beam_type", "Dầm phụ") or "Dầm phụ"),
+                "end_release": str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed"),
                 "is_secondary": bool(bm.is_secondary),
                 "b_mm": int(bm.b_mm),
                 "h_mm": int(bm.h_mm),
@@ -233,6 +234,35 @@ def check_story_cad_model(info: Any, story_index: int) -> Dict[str, Any]:
                             "fixable": False,
                         }
                     )
+
+        bm_rel = str(bm.get("end_release", "semi_fixed") or "semi_fixed")
+        if is_console_like and bm_rel == "pin_pin":
+            issues.append(
+                {
+                    "code": "CHK-REL-INSTAB",
+                    "severity": "error",
+                    "scope": "beam",
+                    "element_id": bm["beam_id"],
+                    "title": f"Dầm console {bm['label']} đang gán Khớp 2 đầu (biến hình cơ cấu!)",
+                    "detail": "Dầm 1 đầu tự do không thể giải phóng mô-men tại gối ngàm trong ma trận độ cứng FEM.",
+                    "fix": "Đổi Liên kết 2 đầu về 'Console — 1 đầu ngàm' trong Inspector CAD.",
+                    "fixable": False,
+                }
+            )
+        elif bm["is_secondary"] and not is_console_like and bm_rel == "fixed_fixed":
+            if all(s[0] == "beam" for s in end_status):
+                issues.append(
+                    {
+                        "code": "CHK-REL-TORSION",
+                        "severity": "warning",
+                        "scope": "beam",
+                        "element_id": bm["beam_id"],
+                        "title": f"Dầm phụ {bm['label']} gán Ngàm 2 đầu vào thân dầm đỡ (nguy cơ xoắn)",
+                        "detail": "Mô-men âm đầu dầm phụ gán Ngàm cứng truyền thành xoắn lên dầm biên/dầm đỡ.",
+                        "fix": "Khuyến nghị chuyển sang 'Khớp 2 đầu (Pin-Pin)' hoặc 'Bán ngàm mặc định'.",
+                        "fixable": False,
+                    }
+                )
 
         if bm["beam_type"] == "Dầm chuyển (đỡ cột)":
             req_h = max(450, int(math.ceil((bm["length_m"] * 1000.0 / 8.0) / 50.0) * 50))

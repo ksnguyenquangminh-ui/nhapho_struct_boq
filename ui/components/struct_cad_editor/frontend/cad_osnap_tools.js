@@ -970,6 +970,22 @@
             }
           }
         }
+        const bmRel = String(bm.end_release || "semi_fixed");
+        if (isCons && bmRel === "pin_pin") {
+          issues.push({
+            code: "CHK-REL-INSTAB", severity: "error", id: bm.beam_id,
+            title: `Dầm console ${bm.label} gán Khớp 2 đầu (biến hình cơ cấu!)`,
+            detail: "Không thể giải phóng mô-men gối ngàm của dầm 1 đầu tự do — đổi về Console trong Inspector.",
+            fixable: false
+          });
+        } else if (bm.is_secondary && !isCons && bmRel === "fixed_fixed" && ends[0].kind === "beam" && ends[1].kind === "beam") {
+          issues.push({
+            code: "CHK-REL-TORSION", severity: "warning", id: bm.beam_id,
+            title: `Dầm phụ ${bm.label} gán Ngàm 2 đầu vào dầm đỡ (nguy cơ xoắn)`,
+            detail: "Khuyến nghị chuyển sang Khớp 2 đầu (Pin-Pin) để tránh gây xoắn dầm biên.",
+            fixable: false
+          });
+        }
         if (bm.beam_type === "Dầm chuyển (đỡ cột)") {
           const reqH = Math.max(450, Math.ceil((g.lenM * 1000.0 / 8.0) / 50.0) * 50);
           if (bm.h_mm < reqH) {
@@ -1095,6 +1111,57 @@
     return { weldedCount: welded, removedCount: removed };
   }
 
+
+  function resolveAnalyticalBeamEndpoints(bm, g, cols, rawGeoms) {
+    const snapCol = (x, y, maxD) => {
+      let best = null, bd = maxD;
+      for (const c of (cols || [])) {
+        const d = Math.hypot(x - c.x_center_m, y - c.y_center_m);
+        if (d <= bd) { bd = d; best = c; }
+      }
+      return best;
+    };
+
+    if (!bm.is_secondary) {
+      // Dầm khung chính/dọc lưới trục: hội tụ trực tiếp vào đúng nút tâm cột (hoặc giao trục gốc), không tách 100mm
+      const c1 = snapCol(bm.x1_m, bm.y1_m, 0.35);
+      const c2 = snapCol(bm.x2_m, bm.y2_m, 0.35);
+      return {
+        x1: c1 ? Number(c1.x_center_m) : Number(bm.x1_m),
+        y1: c1 ? Number(c1.y_center_m) : Number(bm.y1_m),
+        x2: c2 ? Number(c2.x_center_m) : Number(bm.x2_m),
+        y2: c2 ? Number(c2.y_center_m) : Number(bm.y2_m),
+        c1: Boolean(c1),
+        c2: Boolean(c2)
+      };
+    }
+
+    // Dầm phụ / Console / Dầm môi: hội tụ vào tâm cột gần nhất hoặc chiếu gọn lên tim dầm giao cắt (tránh đầu thừa 100mm)
+    const snapSecEnd = (x, y) => {
+      const cHit = snapCol(x, y, 0.28);
+      if (cHit) return { x: Number(cHit.x_center_m), y: Number(cHit.y_center_m), isCol: true };
+      let bestD = 0.18, bestP = null;
+      for (const item of (rawGeoms || [])) {
+        if (item.bm.beam_id === bm.beam_id) continue;
+        const ob = item.bm;
+        const ox1 = ob.is_secondary ? item.g.x1 : ob.x1_m;
+        const oy1 = ob.is_secondary ? item.g.y1 : ob.y1_m;
+        const ox2 = ob.is_secondary ? item.g.x2 : ob.x2_m;
+        const oy2 = ob.is_secondary ? item.g.y2 : ob.y2_m;
+        const pr = ptDistSegProj(x, y, ox1, oy1, ox2, oy2);
+        if (pr.dist <= bestD) {
+          bestD = pr.dist;
+          bestP = { x: Number(pr.qx.toFixed(3)), y: Number(pr.qy.toFixed(3)), isCol: false };
+        }
+      }
+      return bestP || { x: Number(x), y: Number(y), isCol: false };
+    };
+
+    const e1 = snapSecEnd(g.x1, g.y1);
+    const e2 = snapSecEnd(g.x2, g.y2);
+    return { x1: e1.x, y1: e1.y, x2: e2.x, y2: e2.y, c1: e1.isCol, c2: e2.isCol };
+  }
+
   function renderAnalyticalOverlaySVG(state, worldToSvg) {
     if (!state.analyticalView) return "";
     let out = [`<g class="cad-analytical-overlay" pointer-events="none">`];
@@ -1102,18 +1169,75 @@
     const yieldCol = state.dark ? "rgba(250,204,21,0.78)" : "rgba(217,119,6,0.82)";
 
     if (state.mode === "beams") {
-      (state.beams || []).forEach(bm => {
-        if (!bm.active) return;
-        const g = window.StructBeamLayer ? window.StructBeamLayer.computeBeamGeom(bm, state) : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m };
-        const p1 = worldToSvg(g.x1, g.y1), p2 = worldToSvg(g.x2, g.y2);
+      const cols = state.supportColumns || [];
+      const activeBms = (state.beams || []).filter(b => b.active);
+      const rawGeoms = activeBms.map(bm => ({
+        bm,
+        g: window.StructBeamLayer
+          ? window.StructBeamLayer.computeBeamGeom(bm, state)
+          : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m }
+      }));
+
+      // 1. Tính nút giải tích hội tụ chuẩn ETABS (dầm biên hội tụ tâm cột, đầu console chụm đúng tim dầm môi)
+      const resolvedList = rawGeoms.map(({ bm, g }) => ({
+        bm,
+        g,
+        an: resolveAnalyticalBeamEndpoints(bm, g, cols, rawGeoms)
+      }));
+
+      const jointMap = new Map();
+      const registerJoint = (xM, yM, isFloating, isColJoint) => {
+        const key = `${Math.round(xM * 20)}_${Math.round(yM * 20)}`;
+        const prev = jointMap.get(key);
+        if (!prev) {
+          jointMap.set(key, { xM, yM, floating: Boolean(isFloating), col: Boolean(isColJoint) });
+        } else {
+          if (isColJoint) prev.col = true;
+          if (!isFloating) prev.floating = false;
+        }
+      };
+
+      resolvedList.forEach(({ bm, g, an }) => {
+        const p1 = worldToSvg(an.x1, an.y1), p2 = worldToSvg(an.x2, an.y2);
+        const gp1 = worldToSvg(g.x1, g.y1), gp2 = worldToSvg(g.x2, g.y2);
         const col = bm.is_floating ? "#ef4444" : (bm.beam_type === "Dầm console" ? "#c084fc" : (bm.beam_type === "Dầm chuyển (đỡ cột)" ? "#facc15" : lineCol));
-        out.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${col}" stroke-width="2.4"/>`);
-        out.push(`<circle cx="${p1.x}" cy="${p1.y}" r="4.2" fill="${bm.is_floating ? '#ef4444' : '#22c55e'}" stroke="#0f172a" stroke-width="1.2"/>`);
-        out.push(`<circle cx="${p2.x}" cy="${p2.y}" r="4.2" fill="${bm.is_floating ? '#ef4444' : '#22c55e'}" stroke="#0f172a" stroke-width="1.2"/>`);
+
+        // Vẽ nét Rigid End Offset mờ khi tim giải tích dịch về nút hội tụ
+        if (Math.hypot(p1.x - gp1.x, p1.y - gp1.y) > 2.5) {
+          out.push(`<line x1="${gp1.x}" y1="${gp1.y}" x2="${p1.x}" y2="${p1.y}" stroke="#facc15" stroke-opacity="0.55" stroke-width="1.3" stroke-dasharray="3 2"/>`);
+        }
+        if (Math.hypot(p2.x - gp2.x, p2.y - gp2.y) > 2.5) {
+          out.push(`<line x1="${gp2.x}" y1="${gp2.y}" x2="${p2.x}" y2="${p2.y}" stroke="#facc15" stroke-opacity="0.55" stroke-width="1.3" stroke-dasharray="3 2"/>`);
+        }
+
+        // Đường tim thanh giải tích FEM hội tụ
+        out.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${col}" stroke-width="2.5"/>`);
+
+        // Ký hiệu giải phóng mô-men Khớp (○) chuẩn ETABS/SAP2000 cho dầm gán Pin-Pin
+        const rel = String(bm.end_release || "semi_fixed");
+        const segPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (rel === "pin_pin" && segPx >= 26) {
+          const ux = (p2.x - p1.x) / segPx, uy = (p2.y - p1.y) / segPx;
+          const offR = Math.min(13, segPx * 0.16);
+          const h1x = p1.x + ux * offR, h1y = p1.y + uy * offR;
+          const h2x = p2.x - ux * offR, h2y = p2.y - uy * offR;
+          out.push(`<circle class="fem-release-dot" cx="${h1x}" cy="${h1y}" r="4.0" fill="${state.dark ? '#080f1c' : '#ffffff'}" stroke="#22c55e" stroke-width="1.8"/>`);
+          out.push(`<circle class="fem-release-dot" cx="${h2x}" cy="${h2y}" r="4.0" fill="${state.dark ? '#080f1c' : '#ffffff'}" stroke="#22c55e" stroke-width="1.8"/>`);
+        }
+
+        registerJoint(an.x1, an.y1, bm.is_floating, an.c1);
+        registerJoint(an.x2, an.y2, bm.is_floating, an.c2);
       });
-      (state.supportColumns || []).forEach(c => {
-        const pc = worldToSvg(c.x_center_m, c.y_center_m);
-        out.push(`<circle cx="${pc.x}" cy="${pc.y}" r="6.2" fill="none" stroke="#facc15" stroke-width="1.8"/>`);
+
+      cols.forEach(c => registerJoint(c.x_center_m, c.y_center_m, false, true));
+
+      // Vẽ duy nhất 1 nút hội tụ FEM tại mỗi giao điểm (không trùng lặp chấm)
+      jointMap.forEach(j => {
+        const pj = worldToSvg(j.xM, j.yM);
+        if (j.col) {
+          out.push(`<circle cx="${pj.x}" cy="${pj.y}" r="6.6" fill="none" stroke="#facc15" stroke-width="2.0"/>`);
+        }
+        out.push(`<circle class="fem-converged-joint" cx="${pj.x}" cy="${pj.y}" r="4.0" fill="${j.floating ? '#ef4444' : '#22c55e'}" stroke="#0f172a" stroke-width="1.2"/>`);
       });
     } else if (state.mode === "slabs") {
       (state.panels || []).forEach(p => {
@@ -1170,6 +1294,7 @@
   window.CadOsnapTools = {
     runCadCheckModelJS,
     autoWeldBeamsJS,
+    resolveAnalyticalBeamEndpoints,
     renderAnalyticalOverlaySVG,
     OSNAP_META,
     computeBeamRectBBox,

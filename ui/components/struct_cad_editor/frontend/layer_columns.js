@@ -329,7 +329,7 @@
       const pC = worldToSvg(g.xc, g.yc);
       const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
       const rw = Math.max(10, Math.abs(pB.x - pA.x)), rh = Math.max(10, Math.abs(pB.y - pA.y));
-      const isSel = (col.id === state.selectedId);
+      const isSel = (col.id === state.selectedId) || (Array.isArray(state.multiSelectedIds) && state.multiSelectedIds.includes(col.id)) || (state.tool === 'match' && state.matchSourceId === col.id);
 
       const isMoved = (Math.abs(col.move_dx_m || 0) > 0.005 || Math.abs(col.move_dy_m || 0) > 0.005);
       if (col.kind === "grid" && isMoved) {
@@ -398,6 +398,7 @@
       parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderTransformPreviewSVG(state, worldToSvg));
       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+      if (window.CadAutoCadPro) parts.push(window.CadAutoCadPro.renderProOverlaySVG(state, worldToSvg));
     }
 
     parts.push(`</g>`);

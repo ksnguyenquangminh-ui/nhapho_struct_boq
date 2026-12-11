@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from core.design.preliminary_sizing import DetailedPreliminaryElement
+from core.geometry.cad_story_scope import EDIT_SCOPE_LABELS, propagate_column_commit_by_scope
 from core.geometry.column_cad_sync import (
     COLUMN_PLACEMENT_MODES,
     apply_story_column_cad_commit,
@@ -342,11 +343,14 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                     draft=draft,
                     lock_after_commit=True,
                 )
+                _ev_scope = str(cad_event.get("edit_scope") or "one")
+                _synced_st = propagate_column_commit_by_scope(info, col_sel_idx, _ev_scope, lock_state=True)
+                _scope_tail = f" + đồng bộ {len(_synced_st)} tầng ({EDIT_SCOPE_LABELS.get(_ev_scope, _ev_scope)})" if _synced_st else ""
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
                 st.toast(
-                    f"🔒 Đã chốt bản vẽ cột {col_story_lbl}: {res_cm['grid_active'] + res_cm['custom_active']} cột (Cột cấy: {res_cm['planted_count']}).",
+                    f"🔒 Đã chốt bản vẽ cột {col_story_lbl}: {res_cm['grid_active'] + res_cm['custom_active']} cột (Cột cấy: {res_cm['planted_count']}){_scope_tail}.",
                     icon="✅",
                 )
                 st.rerun()
