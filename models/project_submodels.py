@@ -25,6 +25,10 @@ WALL_BRICK_TYPES = [
     "tuong_gach_dac",
     "tuong_gach_nhe_aac",
     "vach_thach_cao_kinh",
+    "tuong_gach_block_bt",
+    "vach_thach_cao_khung_xuong",
+    "vach_tam_cemboard_panel",
+    "vach_kinh_cuong_luc",
 ]
 
 

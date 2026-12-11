@@ -13,7 +13,12 @@ from core.design.stair_design import STAIR_TYPE_OPTIONS
 from core.geometry.cad_story_scope import resolve_target_story_indices
 from core.geometry.column_cad_sync import _get_story_active_bboxes
 from core.geometry.layout_resolver import resolve_beam_placement
-from core.loads.dead_live_load import WALL_MATERIAL_LABELS, calc_wall_line_load
+from core.loads.dead_live_load import (
+    WALL_DRAW_PRESETS,
+    WALL_MATERIAL_LABELS,
+    calc_wall_line_load,
+    get_wall_material_physics_map,
+)
 from models.project_submodels import (
     STAIR_ANCHORS,
     WALL_BRICK_TYPES,
@@ -109,80 +114,244 @@ def _partition_wall_coords(info: Any, pw: Any) -> Tuple[float, float, float, flo
     return round(xm, 3), round(ym - 0.5 * eff_l, 3), round(xm, 3), round(ym + 0.5 * eff_l, 3)
 
 
+def _default_partition_height_m(info: Any, story_index: int) -> float:
+    """Chiều cao mặc định vách ngăn trên sàn (H tầng tương ứng trừ chiều dày sàn)."""
+    stories = getattr(info, "stories", None) or []
+    if not stories:
+        return 3.0
+    if int(story_index) == -1:
+        st0 = stories[0]
+        h_s = float(getattr(st0, "height_m", 3.6) or 3.6)
+        h_sl = float(getattr(info.preliminary, "slab_h_mm", 120) or 120) / 1000.0
+        return round(max(1.0, h_s - h_sl), 2)
+    s_idx = max(0, min(int(story_index), len(stories) - 1))
+    st = stories[s_idx]
+    h_room = float(stories[s_idx + 1].height_m) if (not st.is_roof and s_idx + 1 < len(stories)) else float(st.height_m)
+    h_sl = float(getattr(info.preliminary, "slab_h_mm", 120) or 120) / 1000.0
+    return round(max(1.0, h_room - h_sl), 2)
+
+
+def _wall_align_label(align_mode: str) -> str:
+    m = str(align_mode or "center").strip().lower()
+    if m == "edge_left":
+        return "Biên trái"
+    if m == "edge_right":
+        return "Biên phải"
+    return "Tim tường"
+
+
 def build_story_wall_cad_payload(
     info: Any,
     story_index: int,
     story_label: str,
     locked: bool = False,
 ) -> Dict[str, Any]:
-    """Đóng gói dữ liệu CAD Tương tác cho Tab 4. Tường (Tường trên dầm + Tường ngăn trên sàn)."""
+    """Đóng gói dữ liệu CAD Tương tác cho Tab 4. Tường — thống nhất cả Tầng 1 Đà kiềng (-1) & các tầng trên (0..N-1)."""
     info.ensure_story_layouts()
-    s_idx = max(0, min(int(story_index), len(info.stories) - 1))
-    story = info.stories[s_idx]
     xs = [round(float(v), 4) for v in info.grid.x_coords_m]
     ys = [round(float(v), 4) for v in info.grid.y_coords_m]
     xl = list(info.grid.x_labels)
     yl = list(info.grid.y_labels)
+    is_ground = (int(story_index) == -1)
 
     walls_out: List[Dict[str, Any]] = []
-    for w in getattr(story, "walls", None) or []:
-        x1, y1, x2, y2, bm_act, h_bm_mm = _wall_segment_coords(info, story, w)
-        is_perim = (
-            (str(w.direction).upper() == "X" and w.axis_label in (yl[0], yl[-1]))
-            or (str(w.direction).upper() == "Y" and w.axis_label in (xl[0], xl[-1]))
-        )
-        eff_h = get_wall_height_on_story_beam_m(info, s_idx, h_bm_mm, is_perim, float(getattr(w, "custom_height_m", 0.0) or 0.0))
-        op_r = 0.0 if (story.is_roof and is_perim and float(getattr(w, "custom_height_m", 0.0) or 0.0) <= 0.0) else float(w.opening_ratio)
-        wl = calc_wall_line_load(eff_h, int(w.thickness_mm), brick_type=str(w.brick_type), opening_ratio=op_r) if bm_act else {"gd_kN_m": 0.0, "gk_kN_m": 0.0}
-        walls_out.append(
-            {
-                "segment_id": str(w.segment_id),
-                "span_name": str(w.span_name),
-                "direction": str(w.direction),
-                "beam_id": str(getattr(w, "beam_id", "") or ""),
-                "beam_active": bool(bm_act),
-                "x1_m": x1, "y1_m": y1, "x2_m": x2, "y2_m": y2,
-                "length_m": round(math.hypot(x2 - x1, y2 - y1), 2),
-                "thickness_mm": int(w.thickness_mm),
-                "opening_ratio": round(float(w.opening_ratio), 3),
-                "brick_type": str(w.brick_type) if str(w.brick_type) in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0],
-                "custom_height_m": round(float(getattr(w, "custom_height_m", 0.0) or 0.0), 2),
-                "eff_height_m": round(float(eff_h), 2),
-                "gd_kN_m": round(float(wl["gd_kN_m"]), 2),
-            }
-        )
-
     part_out: List[Dict[str, Any]] = []
-    for pw in getattr(story, "slab_partition_walls", None) or []:
-        px1, py1, px2, py2 = _partition_wall_coords(info, pw)
-        wl_p = calc_wall_line_load(float(pw.height_m), int(pw.thickness_mm), str(pw.brick_type), opening_ratio=float(pw.opening_ratio))
-        part_out.append(
-            {
-                "wall_id": str(pw.wall_id),
-                "bay_key": str(pw.bay_key),
-                "name": str(pw.name),
-                "orientation": str(pw.orientation),
-                "offset_ratio": round(float(getattr(pw, "offset_ratio", 0.5) or 0.5), 3),
-                "length_m": round(float(pw.length_m), 2),
-                "height_m": round(float(pw.height_m), 2),
-                "thickness_mm": int(pw.thickness_mm),
-                "opening_ratio": round(float(pw.opening_ratio), 3),
-                "brick_type": str(pw.brick_type) if str(pw.brick_type) in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0],
-                "x1_m": px1, "y1_m": py1, "x2_m": px2, "y2_m": py2,
-                "gd_kN_m": round(float(wl_p["gd_kN_m"]), 2),
-                "bay_mode": str((story.bay_modes or {}).get(str(pw.bay_key), "Sàn chính")),
-            }
+
+    if is_ground:
+        from ui.components.p2_ground_loads_calc import (
+            _default_t1_wall_height_m,
+            _get_datum_wall_support_segments,
+            get_or_sync_ground_wall_configs,
         )
 
-    bay_modes = {
-        f"{ix}-{iy}": str(info.get_bay_mode(story, ix, iy))
-        for ix in range(len(info.grid.x_spans_m))
-        for iy in range(len(info.grid.y_spans_m))
-    }
+        segs = _get_datum_wall_support_segments(info)
+        w_cfgs = get_or_sync_ground_wall_configs(info)
+        support_beams: List[Dict[str, Any]] = []
+        for seg in segs:
+            sk = str(seg["seg_key"])
+            wc = w_cfgs.get(sk, {})
+            th = int(wc.get("thickness_mm", 0) or 0)
+            op_r = round(float(wc.get("opening_ratio", 0.0) or 0.0), 3)
+            bt = str(wc.get("brick_type", WALL_BRICK_TYPES[0]))
+            bt = bt if bt in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0]
+            cust_h = round(float(wc.get("custom_height_m", 0.0) or 0.0), 2)
+            auto_h = round(float(_default_t1_wall_height_m(info, seg)), 2)
+            eff_h = cust_h if cust_h > 0.05 else auto_h
+            align_m = str(wc.get("align_mode", "center") or "center")
+            wl = calc_wall_line_load(eff_h, th, brick_type=bt, opening_ratio=op_r) if th > 0 else {"gk_kN_m": 0.0, "gd_kN_m": 0.0}
+            x1, y1, x2, y2 = round(float(seg["x1_m"]), 3), round(float(seg["y1_m"]), 3), round(float(seg["x2_m"]), 3), round(float(seg["y2_m"]), 3)
+            bm_b = int(seg.get("b_mm", 200) or 200)
+            bm_h = int(seg.get("h_mm", 350) or 350)
+            support_beams.append(
+                {
+                    "beam_id": sk,
+                    "label": str(seg.get("beam_name", sk)),
+                    "beam_type": str(seg.get("kind", "Đà kiềng")),
+                    "is_secondary": False,
+                    "b_mm": bm_b,
+                    "h_mm": bm_h,
+                    "x1_m": x1, "y1_m": y1, "x2_m": x2, "y2_m": y2,
+                }
+            )
+            walls_out.append(
+                {
+                    "segment_id": sk,
+                    "span_name": f"{seg.get('beam_name', sk)} ({seg.get('node_start', '')}–{seg.get('node_end', '')})",
+                    "direction": str(seg.get("axis_dir", "X")),
+                    "beam_id": sk,
+                    "beam_b_mm": bm_b,
+                    "beam_h_mm": bm_h,
+                    "beam_active": True,
+                    "x1_m": x1, "y1_m": y1, "x2_m": x2, "y2_m": y2,
+                    "length_m": round(math.hypot(x2 - x1, y2 - y1), 2),
+                    "thickness_mm": th,
+                    "opening_ratio": op_r,
+                    "brick_type": bt,
+                    "align_mode": align_m,
+                    "height_mode": "custom" if cust_h > 0.05 else "auto",
+                    "custom_height_m": cust_h,
+                    "auto_height_m": auto_h,
+                    "eff_height_m": round(float(eff_h), 2),
+                    "gk_kN_m": round(float(wl["gk_kN_m"]), 2),
+                    "gd_kN_m": round(float(wl["gd_kN_m"]), 2),
+                }
+            )
+
+        lay = getattr(info.soil, "foundation_layout", None) or {}
+        raw_pws = lay.get("substructure_v2_partition_walls") if isinstance(lay.get("substructure_v2_partition_walls"), list) else []
+        def_pw_h = _default_partition_height_m(info, -1)
+        for k_p, pw in enumerate(raw_pws, start=1):
+            if not isinstance(pw, dict):
+                continue
+            th_p = int(pw.get("thickness_mm", 100) or 100)
+            op_p = round(float(pw.get("opening_ratio", 0.0) or 0.0), 3)
+            bt_p = str(pw.get("brick_type", WALL_BRICK_TYPES[0]))
+            bt_p = bt_p if bt_p in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0]
+            h_mode_p = str(pw.get("height_mode", "auto") or "auto")
+            h_val_p = round(float(pw.get("height_m", def_pw_h) or def_pw_h), 2)
+            eff_hp = def_pw_h if h_mode_p == "auto" else max(0.5, h_val_p)
+            wl_p = calc_wall_line_load(eff_hp, th_p, brick_type=bt_p, opening_ratio=op_p)
+            part_out.append(
+                {
+                    "wall_id": str(pw.get("wall_id") or f"SPW-T1-{k_p}"),
+                    "bay_key": str(pw.get("bay_key") or "0-0"),
+                    "name": str(pw.get("name") or f"Vách ngăn T1-{k_p}"),
+                    "orientation": str(pw.get("orientation") or "X"),
+                    "offset_ratio": round(float(pw.get("offset_ratio", 0.5) or 0.5), 3),
+                    "length_m": round(float(pw.get("length_m", 2.0) or 2.0), 2),
+                    "height_mode": h_mode_p,
+                    "auto_height_m": def_pw_h,
+                    "height_m": eff_hp,
+                    "thickness_mm": th_p,
+                    "opening_ratio": op_p,
+                    "brick_type": bt_p,
+                    "align_mode": str(pw.get("align_mode") or "center"),
+                    "x1_m": round(float(pw.get("x1_m", 0.0) or 0.0), 3),
+                    "y1_m": round(float(pw.get("y1_m", 0.0) or 0.0), 3),
+                    "x2_m": round(float(pw.get("x2_m", 1.0) or 1.0), 3),
+                    "y2_m": round(float(pw.get("y2_m", 0.0) or 0.0), 3),
+                    "gk_kN_m": round(float(wl_p["gk_kN_m"]), 2),
+                    "gd_kN_m": round(float(wl_p["gd_kN_m"]), 2),
+                    "bay_mode": "Sàn Tầng 1",
+                }
+            )
+        story_h_m = round(float(info.stories[0].height_m), 2) if info.stories else 3.6
+        support_cols = _get_story_active_bboxes(info, 0)
+        bay_modes = {f"{ix}-{iy}": "Sàn Tầng 1" for ix in range(len(info.grid.x_spans_m)) for iy in range(len(info.grid.y_spans_m))}
+        s_idx_out = -1
+    else:
+        s_idx = max(0, min(int(story_index), len(info.stories) - 1))
+        story = info.stories[s_idx]
+        s_idx_out = s_idx
+        support_beams = _resolve_story_support_beams(info, story)
+        support_cols = _get_story_active_bboxes(info, s_idx)
+        bm_b_map = {str(b.beam_id): int(b.b_mm) for b in getattr(story, "beams", None) or []}
+        align_store = (getattr(info.soil, "foundation_layout", None) or {}).get(f"wall_align_s{s_idx}", {})
+        if not isinstance(align_store, dict):
+            align_store = {}
+
+        for w in getattr(story, "walls", None) or []:
+            x1, y1, x2, y2, bm_act, h_bm_mm = _wall_segment_coords(info, story, w)
+            is_perim = (
+                (str(w.direction).upper() == "X" and w.axis_label in (yl[0], yl[-1]))
+                or (str(w.direction).upper() == "Y" and w.axis_label in (xl[0], xl[-1]))
+            )
+            auto_h = get_wall_height_on_story_beam_m(info, s_idx, h_bm_mm, is_perim, 0.0)
+            cust_h = round(float(getattr(w, "custom_height_m", 0.0) or 0.0), 2)
+            eff_h = get_wall_height_on_story_beam_m(info, s_idx, h_bm_mm, is_perim, cust_h)
+            op_r = 0.0 if (story.is_roof and is_perim and cust_h <= 0.0) else float(w.opening_ratio)
+            bt = str(w.brick_type) if str(w.brick_type) in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0]
+            wl = calc_wall_line_load(eff_h, int(w.thickness_mm), brick_type=bt, opening_ratio=op_r) if bm_act else {"gd_kN_m": 0.0, "gk_kN_m": 0.0}
+            bid = str(getattr(w, "beam_id", "") or f"B{str(w.direction).upper()}-{w.axis_label}-{w.span_index}")
+            walls_out.append(
+                {
+                    "segment_id": str(w.segment_id),
+                    "span_name": str(w.span_name),
+                    "direction": str(w.direction),
+                    "beam_id": bid,
+                    "beam_b_mm": bm_b_map.get(bid, int(info.preliminary.main_beam_b_mm)),
+                    "beam_h_mm": int(h_bm_mm),
+                    "beam_active": bool(bm_act),
+                    "x1_m": x1, "y1_m": y1, "x2_m": x2, "y2_m": y2,
+                    "length_m": round(math.hypot(x2 - x1, y2 - y1), 2),
+                    "thickness_mm": int(w.thickness_mm),
+                    "opening_ratio": round(float(w.opening_ratio), 3),
+                    "brick_type": bt,
+                    "align_mode": str(align_store.get(str(w.segment_id), "center") or "center"),
+                    "height_mode": "custom" if cust_h > 0.05 else "auto",
+                    "custom_height_m": cust_h,
+                    "auto_height_m": round(float(auto_h), 2),
+                    "eff_height_m": round(float(eff_h), 2),
+                    "gk_kN_m": round(float(wl["gk_kN_m"]), 2),
+                    "gd_kN_m": round(float(wl["gd_kN_m"]), 2),
+                }
+            )
+
+        def_pw_h = _default_partition_height_m(info, s_idx)
+        pw_meta_store = (getattr(info.soil, "foundation_layout", None) or {}).get(f"pwall_meta_s{s_idx}", {})
+        if not isinstance(pw_meta_store, dict):
+            pw_meta_store = {}
+        for pw in getattr(story, "slab_partition_walls", None) or []:
+            pm = pw_meta_store.get(str(pw.wall_id), {}) if isinstance(pw_meta_store.get(str(pw.wall_id)), dict) else {}
+            if all(k in pm for k in ("x1_m", "y1_m", "x2_m", "y2_m")):
+                px1, py1, px2, py2 = float(pm["x1_m"]), float(pm["y1_m"]), float(pm["x2_m"]), float(pm["y2_m"])
+            else:
+                px1, py1, px2, py2 = _partition_wall_coords(info, pw)
+            bt_p = str(pw.brick_type) if str(pw.brick_type) in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0]
+            h_mode_p = str(pm.get("height_mode") or ("auto" if abs(float(pw.height_m) - def_pw_h) < 0.06 else "custom"))
+            wl_p = calc_wall_line_load(float(pw.height_m), int(pw.thickness_mm), bt_p, opening_ratio=float(pw.opening_ratio))
+            part_out.append(
+                {
+                    "wall_id": str(pw.wall_id),
+                    "bay_key": str(pw.bay_key),
+                    "name": str(pw.name),
+                    "orientation": str(pw.orientation),
+                    "offset_ratio": round(float(getattr(pw, "offset_ratio", 0.5) or 0.5), 3),
+                    "length_m": round(float(pw.length_m), 2),
+                    "height_mode": h_mode_p,
+                    "auto_height_m": def_pw_h,
+                    "height_m": round(float(pw.height_m), 2),
+                    "thickness_mm": int(pw.thickness_mm),
+                    "opening_ratio": round(float(pw.opening_ratio), 3),
+                    "brick_type": bt_p,
+                    "align_mode": str(pm.get("align_mode") or "center"),
+                    "x1_m": round(px1, 3), "y1_m": round(py1, 3), "x2_m": round(px2, 3), "y2_m": round(py2, 3),
+                    "gk_kN_m": round(float(wl_p["gk_kN_m"]), 2),
+                    "gd_kN_m": round(float(wl_p["gd_kN_m"]), 2),
+                    "bay_mode": str((story.bay_modes or {}).get(str(pw.bay_key), "Sàn chính")),
+                }
+            )
+        story_h_m = round(float(story.height_m), 2)
+        bay_modes = {
+            f"{ix}-{iy}": str(info.get_bay_mode(story, ix, iy))
+            for ix in range(len(info.grid.x_spans_m))
+            for iy in range(len(info.grid.y_spans_m))
+        }
 
     return {
-        "story_index": s_idx,
+        "story_index": s_idx_out,
         "story_label": str(story_label),
+        "is_ground": is_ground,
         "locked": bool(locked),
         "not_drawn": False,
         "width_m": round(float(info.grid.total_width_m), 3),
@@ -191,14 +360,17 @@ def build_story_wall_cad_payload(
         "grid_y_m": ys,
         "grid_x_labels": xl,
         "grid_y_labels": yl,
-        "story_height_m": round(float(story.height_m), 2),
-        "support_columns": _get_story_active_bboxes(info, s_idx),
-        "support_beams": _resolve_story_support_beams(info, story),
+        "story_height_m": story_h_m,
+        "default_partition_height_m": _default_partition_height_m(info, story_index),
+        "support_columns": support_cols,
+        "support_beams": support_beams,
         "bay_modes": bay_modes,
         "walls": walls_out,
         "partition_walls": part_out,
         "brick_types": list(WALL_BRICK_TYPES),
         "brick_labels": dict(WALL_MATERIAL_LABELS),
+        "wall_presets": list(WALL_DRAW_PRESETS),
+        "wall_physics": get_wall_material_physics_map(),
     }
 
 
@@ -209,22 +381,95 @@ def apply_story_wall_cad_commit(
     cad_partition_walls: List[Dict[str, Any]],
     edit_scope: str = "one",
 ) -> Dict[str, Any]:
-    """Ghi ngược thay đổi Tường trên dầm & Tường ngăn trên sàn từ CAD Tương tác vào ProjectInfo (hỗ trợ phạm vi ETABS)."""
+    """Ghi ngược thay đổi Tường từ CAD Tương tác (cả Tầng 1 Đà kiềng -1 & Tầng trên 0..N-1) vào ProjectInfo."""
+    xs, ys = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
+    if getattr(info, "soil", None) is not None and not isinstance(getattr(info.soil, "foundation_layout", None), dict):
+        info.soil.foundation_layout = {}
+    flay = info.soil.foundation_layout if getattr(info, "soil", None) is not None else {}
+
+    if int(story_index) == -1:
+        from ui.components.p2_ground_loads_calc import get_or_sync_ground_wall_configs
+
+        w_cfgs = get_or_sync_ground_wall_configs(info)
+        for raw in cad_walls or []:
+            sk = str(raw.get("segment_id") or "")
+            if sk not in w_cfgs:
+                continue
+            bt = str(raw.get("brick_type") or w_cfgs[sk].get("brick_type") or WALL_BRICK_TYPES[0])
+            h_mode = str(raw.get("height_mode") or ("custom" if float(raw.get("custom_height_m", 0.0) or 0.0) > 0.05 else "auto"))
+            cust_h = 0.0 if h_mode == "auto" else max(0.5, round(float(raw.get("custom_height_m", 0.0) or 0.0), 2))
+            w_cfgs[sk] = {
+                "thickness_mm": max(0, int(raw.get("thickness_mm", 0) or 0)),
+                "opening_ratio": max(0.0, min(0.7, round(float(raw.get("opening_ratio", 0.0) or 0.0), 3))),
+                "brick_type": bt if bt in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0],
+                "custom_height_m": cust_h,
+                "align_mode": str(raw.get("align_mode") or "center"),
+            }
+        flay["substructure_v2_walls"] = w_cfgs
+
+        def_h_t1 = _default_partition_height_m(info, -1)
+        new_t1_pws: List[Dict[str, Any]] = []
+        for k_i, raw_p in enumerate(cad_partition_walls or [], start=1):
+            x1 = float(raw_p.get("x1_m", 0.0) or 0.0)
+            y1 = float(raw_p.get("y1_m", 0.0) or 0.0)
+            x2 = float(raw_p.get("x2_m", 0.0) or 0.0)
+            y2 = float(raw_p.get("y2_m", 0.0) or 0.0)
+            mx, my = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
+            ix = next((i for i in range(len(xs) - 1) if xs[i] - 0.05 <= mx <= xs[i + 1] + 0.05), 0)
+            iy = next((j for j in range(len(ys) - 1) if ys[j] - 0.05 <= my <= ys[j + 1] + 0.05), 0)
+            seg_len = math.hypot(x2 - x1, y2 - y1)
+            length_m = round(max(0.35, float(raw_p.get("length_m") or seg_len or 2.0)), 2)
+            orient = "X" if abs(x2 - x1) >= abs(y2 - y1) else "Y"
+            off_r = ((my - ys[iy]) / max(ys[iy + 1] - ys[iy], 0.2)) if orient == "X" else ((mx - xs[ix]) / max(xs[ix + 1] - xs[ix], 0.2))
+            bt_p = str(raw_p.get("brick_type") or WALL_BRICK_TYPES[0])
+            h_mode_p = str(raw_p.get("height_mode") or "auto")
+            h_p = def_h_t1 if h_mode_p == "auto" else round(max(0.5, float(raw_p.get("height_m", def_h_t1) or def_h_t1)), 2)
+            new_t1_pws.append(
+                {
+                    "wall_id": str(raw_p.get("wall_id") or f"SPW-T1-{k_i}"),
+                    "bay_key": f"{ix}-{iy}",
+                    "name": str(raw_p.get("name") or f"Vách ngăn T1-{k_i}").strip() or f"Vách ngăn T1-{k_i}",
+                    "orientation": orient,
+                    "offset_ratio": round(max(0.05, min(0.95, off_r)), 3),
+                    "length_m": length_m,
+                    "height_mode": h_mode_p,
+                    "height_m": h_p,
+                    "thickness_mm": max(50, int(raw_p.get("thickness_mm", 100) or 100)),
+                    "opening_ratio": max(0.0, min(0.7, round(float(raw_p.get("opening_ratio", 0.0) or 0.0), 3))),
+                    "brick_type": bt_p if bt_p in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0],
+                    "align_mode": str(raw_p.get("align_mode") or "center"),
+                    "x1_m": round(x1, 3), "y1_m": round(y1, 3), "x2_m": round(x2, 3), "y2_m": round(y2, 3),
+                }
+            )
+        flay["substructure_v2_partition_walls"] = new_t1_pws
+        flay["t1_wall_cad_confirmed"] = True
+        return {
+            "active_walls": sum(1 for v in w_cfgs.values() if int(v.get("thickness_mm", 0) or 0) > 0),
+            "partition_walls": len(new_t1_pws),
+            "synced_stories": [],
+        }
+
     s_idx = max(0, min(int(story_index), len(info.stories) - 1))
     story = info.stories[s_idx]
     w_by_id = {str(w.segment_id): w for w in story.walls}
+    align_store: Dict[str, str] = {}
     for raw in cad_walls or []:
-        seg = w_by_id.get(str(raw.get("segment_id") or ""))
+        wid = str(raw.get("segment_id") or "")
+        seg = w_by_id.get(wid)
         if seg is None:
             continue
         seg.thickness_mm = max(0, int(raw.get("thickness_mm", seg.thickness_mm) or 0))
         seg.opening_ratio = max(0.0, min(0.7, round(float(raw.get("opening_ratio", seg.opening_ratio) or 0.0), 3)))
         bt = str(raw.get("brick_type") or seg.brick_type)
         seg.brick_type = bt if bt in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0]
-        seg.custom_height_m = max(0.0, round(float(raw.get("custom_height_m", seg.custom_height_m) or 0.0), 2))
+        h_mode = str(raw.get("height_mode") or ("custom" if float(raw.get("custom_height_m", 0.0) or 0.0) > 0.05 else "auto"))
+        seg.custom_height_m = 0.0 if h_mode == "auto" else max(0.5, round(float(raw.get("custom_height_m", seg.custom_height_m) or 0.0), 2))
+        align_store[wid] = str(raw.get("align_mode") or "center")
+    flay[f"wall_align_s{s_idx}"] = align_store
 
-    xs, ys = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
+    def_pw_h = _default_partition_height_m(info, s_idx)
     new_pws: List[SlabPartitionWall] = []
+    pw_meta_store: Dict[str, Dict[str, Any]] = {}
     for k_i, raw_p in enumerate(cad_partition_walls or [], start=1):
         x1 = float(raw_p.get("x1_m", 0.0) or 0.0)
         y1 = float(raw_p.get("y1_m", 0.0) or 0.0)
@@ -241,23 +486,23 @@ def apply_story_wall_cad_commit(
         if seg_len >= 0.35:
             orient = "X" if abs(x2 - x1) >= abs(y2 - y1) else "Y"
             length_m = round(seg_len, 2)
-            if orient == "X":
-                off_r = (my - ys[iy]) / max(ys[iy + 1] - ys[iy], 0.2)
-            else:
-                off_r = (mx - xs[ix]) / max(xs[ix + 1] - xs[ix], 0.2)
-            off_r = round(max(0.08, min(0.92, off_r)), 3)
+            off_r = ((my - ys[iy]) / max(ys[iy + 1] - ys[iy], 0.2)) if orient == "X" else ((mx - xs[ix]) / max(xs[ix + 1] - xs[ix], 0.2))
+            off_r = round(max(0.05, min(0.95, off_r)), 3)
             bk = f"{ix}-{iy}"
         else:
             orient = str(raw_p.get("orientation") or "X").upper()
-            off_r = round(max(0.08, min(0.92, float(raw_p.get("offset_ratio", 0.5) or 0.5))), 3)
+            off_r = round(max(0.05, min(0.95, float(raw_p.get("offset_ratio", 0.5) or 0.5))), 3)
         bt_p = str(raw_p.get("brick_type") or WALL_BRICK_TYPES[0])
+        h_mode_p = str(raw_p.get("height_mode") or "auto")
+        h_p = def_pw_h if h_mode_p == "auto" else round(max(0.5, float(raw_p.get("height_m", def_pw_h) or def_pw_h)), 2)
+        pw_id = str(raw_p.get("wall_id") or f"SPW-{s_idx}-{k_i}")
         new_pws.append(
             SlabPartitionWall(
-                wall_id=str(raw_p.get("wall_id") or f"SPW-{s_idx}-{k_i}"),
+                wall_id=pw_id,
                 bay_key=bk,
                 name=str(raw_p.get("name") or "Tường ngăn trên sàn").strip() or "Tường ngăn trên sàn",
                 length_m=length_m,
-                height_m=round(max(0.5, float(raw_p.get("height_m", max(1.0, story.height_m - 0.12)) or 2.8)), 2),
+                height_m=h_p,
                 thickness_mm=max(50, int(raw_p.get("thickness_mm", 100) or 100)),
                 opening_ratio=max(0.0, min(0.7, round(float(raw_p.get("opening_ratio", 0.15) or 0.0), 3))),
                 brick_type=bt_p if bt_p in WALL_BRICK_TYPES else WALL_BRICK_TYPES[0],
@@ -265,7 +510,14 @@ def apply_story_wall_cad_commit(
                 offset_ratio=off_r,
             )
         )
+        if seg_len >= 0.35:
+            pw_meta_store[pw_id] = {
+                "x1_m": round(x1, 3), "y1_m": round(y1, 3), "x2_m": round(x2, 3), "y2_m": round(y2, 3),
+                "align_mode": str(raw_p.get("align_mode") or "center"),
+                "height_mode": h_mode_p,
+            }
     story.slab_partition_walls = new_pws
+    flay[f"pwall_meta_s{s_idx}"] = pw_meta_store
 
     targets = resolve_target_story_indices(info, s_idx, edit_scope, include_basement_in_all=False)
     others = [t for t in targets if t != s_idx and 0 <= t < len(info.stories)]
@@ -273,6 +525,8 @@ def apply_story_wall_cad_commit(
         st_t = info.stories[t_idx]
         st_t.walls = copy.deepcopy(story.walls)
         st_t.slab_partition_walls = copy.deepcopy(story.slab_partition_walls)
+        flay[f"wall_align_s{t_idx}"] = dict(align_store)
+        flay[f"pwall_meta_s{t_idx}"] = copy.deepcopy(pw_meta_store)
     info.ensure_story_layouts()
     return {
         "active_walls": sum(1 for w in story.walls if w.thickness_mm > 0),
@@ -281,36 +535,127 @@ def apply_story_wall_cad_commit(
     }
 
 
-def _compute_elevator_rect(info: Any, story_index: int) -> Optional[Tuple[float, float, float, float]]:
+def build_confirmed_story_wall_load_rows(
+    info: Any,
+    story_index: int,
+    story_label: str,
+) -> Dict[str, Any]:
+    """Tổng hợp Bảng Tải trọng Tường Đã Chốt từ hệ tường trên CAD (cả Tầng 1 Đà kiềng & tầng trên) để nạp Bước 2-3."""
+    pl = build_story_wall_cad_payload(info, story_index, story_label, locked=True)
+    is_ground = bool(pl.get("is_ground", False))
+    rows: List[Dict[str, Any]] = []
+    tot_len = 0.0
+    tot_gk = 0.0
+    tot_gd = 0.0
+
+    for w in pl.get("walls") or []:
+        th = int(w.get("thickness_mm", 0) or 0)
+        if th <= 0 or not bool(w.get("beam_active", True)):
+            continue
+        L_m = float(w.get("length_m", 0.0) or 0.0)
+        gk_m = float(w.get("gk_kN_m", 0.0) or 0.0)
+        gd_m = float(w.get("gd_kN_m", 0.0) or 0.0)
+        tot_len += L_m
+        tot_gk += gk_m * L_m
+        tot_gd += gd_m * L_m
+        h_mode_lbl = "Mặc định (H tầng − h dầm)" if str(w.get("height_mode", "auto")) == "auto" else "Tùy chọn (nhập tay)"
+        rows.append(
+            {
+                "Mã tường": str(w.get("segment_id", "")),
+                "Vị trí": f"{'Trên đà kiềng' if is_ground else 'Trên dầm'} • {w.get('span_name', '')}",
+                "Loại tường": WALL_MATERIAL_LABELS.get(str(w.get("brick_type", "")), str(w.get("brick_type", ""))),
+                "Định vị": _wall_align_label(str(w.get("align_mode", "center"))),
+                "Dày (mm)": th,
+                "Dài L (m)": round(L_m, 2),
+                "Cửa (%)": int(round(float(w.get("opening_ratio", 0.0) or 0.0) * 100)),
+                "Chế độ cao": h_mode_lbl,
+                "Cao H (m)": round(float(w.get("eff_height_m", 0.0) or 0.0), 2),
+                "g_tc (kN/m)": round(gk_m, 2),
+                "g_tt (kN/m)": round(gd_m, 2),
+                "Tổng G_tt (kN)": round(gd_m * L_m, 2),
+            }
+        )
+
+    for pw in pl.get("partition_walls") or []:
+        th = int(pw.get("thickness_mm", 0) or 0)
+        L_m = float(pw.get("length_m", 0.0) or 0.0)
+        if th <= 0 or L_m <= 0.05:
+            continue
+        gk_m = float(pw.get("gk_kN_m", 0.0) or 0.0)
+        gd_m = float(pw.get("gd_kN_m", 0.0) or 0.0)
+        tot_len += L_m
+        tot_gk += gk_m * L_m
+        tot_gd += gd_m * L_m
+        h_mode_lbl = "Mặc định (H tầng − h sàn)" if str(pw.get("height_mode", "auto")) == "auto" else "Tùy chọn (nhập tay)"
+        rows.append(
+            {
+                "Mã tường": str(pw.get("wall_id", "")),
+                "Vị trí": f"Vách ngăn trên sàn (Ô {pw.get('bay_key', '')}) • {pw.get('name', '')}",
+                "Loại tường": WALL_MATERIAL_LABELS.get(str(pw.get("brick_type", "")), str(pw.get("brick_type", ""))),
+                "Định vị": _wall_align_label(str(pw.get("align_mode", "center"))),
+                "Dày (mm)": th,
+                "Dài L (m)": round(L_m, 2),
+                "Cửa (%)": int(round(float(pw.get("opening_ratio", 0.0) or 0.0) * 100)),
+                "Chế độ cao": h_mode_lbl,
+                "Cao H (m)": round(float(pw.get("height_m", 0.0) or 0.0), 2),
+                "g_tc (kN/m)": round(gk_m, 2),
+                "g_tt (kN/m)": round(gd_m, 2),
+                "Tổng G_tt (kN)": round(gd_m * L_m, 2),
+            }
+        )
+
+    return {
+        "rows": rows,
+        "count": len(rows),
+        "total_length_m": round(tot_len, 2),
+        "total_gk_kN": round(tot_gk, 2),
+        "total_gd_kN": round(tot_gd, 2),
+    }
+
+
+def _compute_elevator_rect(info: Any, story_index: int) -> Optional[List[float]]:
     ev = getattr(info, "elevator", None)
-    if ev is None or not bool(getattr(ev, "enabled", False)):
+    if ev is None or not getattr(ev, "enabled", False):
         return None
+    xs, ys = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
     sw = getattr(info, "stairwell", None)
+    sw_rect = (
+        info.get_stairwell_rect_in_bay(story_index, int(sw.bay_ix), int(sw.bay_iy))
+        if (sw is not None and getattr(sw, "enabled", False))
+        else None
+    )
     w_m = max(0.8, float(getattr(ev, "shaft_w_m", 1.6) or 1.6))
     l_m = max(0.8, float(getattr(ev, "shaft_l_m", 1.6) or 1.6))
-    if bool(getattr(ev, "inside_stair_u3", False)) and sw is not None and bool(getattr(sw, "enabled", False)):
-        sr = info.get_stairwell_rect_in_bay(story_index, int(sw.bay_ix), int(sw.bay_iy))
-        if sr is not None:
-            cx, cy = 0.5 * (sr[0] + sr[2]), 0.5 * (sr[1] + sr[3])
-            return (round(cx - 0.5 * w_m, 3), round(cy - 0.5 * l_m, 3), round(cx + 0.5 * w_m, 3), round(cy + 0.5 * l_m, 3))
-    xs, ys = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
+    if bool(getattr(ev, "inside_stair_u3", False)) and sw_rect is not None:
+        cx = 0.5 * (float(sw_rect[0]) + float(sw_rect[2]))
+        cy = 0.5 * (float(sw_rect[1]) + float(sw_rect[3]))
+        return [round(cx - 0.5 * w_m, 3), round(cy - 0.5 * l_m, 3), round(cx + 0.5 * w_m, 3), round(cy + 0.5 * l_m, 3)]
     ix = max(0, min(int(getattr(ev, "bay_ix", 0) or 0), len(xs) - 2))
     iy = max(0, min(int(getattr(ev, "bay_iy", 0) or 0), len(ys) - 2))
-    bx0, bx1, by0, by1 = float(xs[ix]), float(xs[ix + 1]), float(ys[iy]), float(ys[iy + 1])
-    w_e = min(w_m, bx1 - bx0)
-    l_e = min(l_m, by1 - by0)
+    bx0, bx1 = float(xs[ix]), float(xs[ix + 1])
+    by0, by1 = float(ys[iy]), float(ys[iy + 1])
     anc = str(getattr(ev, "anchor", "Giữa ô") or "Giữa ô")
     if anc == "Trái":
-        x0, y0 = bx0, 0.5 * (by0 + by1) - 0.5 * l_e
+        x0, x1 = bx0, min(bx1, bx0 + w_m)
+        cy = 0.5 * (by0 + by1)
+        y0, y1 = cy - 0.5 * l_m, cy + 0.5 * l_m
     elif anc == "Phải":
-        x0, y0 = bx1 - w_e, 0.5 * (by0 + by1) - 0.5 * l_e
+        x0, x1 = max(bx0, bx1 - w_m), bx1
+        cy = 0.5 * (by0 + by1)
+        y0, y1 = cy - 0.5 * l_m, cy + 0.5 * l_m
     elif anc == "Trước":
-        x0, y0 = 0.5 * (bx0 + bx1) - 0.5 * w_e, by0
+        cx = 0.5 * (bx0 + bx1)
+        x0, x1 = cx - 0.5 * w_m, cx + 0.5 * w_m
+        y0, y1 = by0, min(by1, by0 + l_m)
     elif anc == "Sau":
-        x0, y0 = 0.5 * (bx0 + bx1) - 0.5 * w_e, by1 - l_e
+        cx = 0.5 * (bx0 + bx1)
+        x0, x1 = cx - 0.5 * w_m, cx + 0.5 * w_m
+        y0, y1 = max(by0, by1 - l_m), by1
     else:
-        x0, y0 = 0.5 * (bx0 + bx1) - 0.5 * w_e, 0.5 * (by0 + by1) - 0.5 * l_e
-    return (round(x0, 3), round(y0, 3), round(x0 + w_e, 3), round(y0 + l_e, 3))
+        cx, cy = 0.5 * (bx0 + bx1), 0.5 * (by0 + by1)
+        x0, x1 = cx - 0.5 * w_m, cx + 0.5 * w_m
+        y0, y1 = cy - 0.5 * l_m, cy + 0.5 * l_m
+    return [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)]
 
 
 def build_story_stair_cad_payload(

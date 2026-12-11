@@ -162,6 +162,7 @@ def get_or_sync_ground_wall_configs(info: ProjectInfo) -> Dict[str, Dict[str, An
             if str(old.get("brick_type", "")) in WALL_BRICK_TYPES
             else WALL_BRICK_TYPES[0],
             "custom_height_m": float(old.get("custom_height_m", 0.0) or 0.0),
+            "align_mode": str(old.get("align_mode", "center") or "center"),
         }
 
     if soil is not None:
@@ -343,12 +344,14 @@ def compute_substructure_nodal_loads(
                 neck_sw_std[ax] += 0.5 * w_std
                 neck_sw_des[ax] += 0.5 * w_std * 1.1 * gamma_n
 
-    # 3. Tường xây Tầng 1 trên Đà kiềng / Giằng móng cốt ±0.000
+    # 3. Tường xây Tầng 1 trên Đà kiềng / Giằng móng cốt ±0.000 (+ vách ngăn trên sàn T1 vẽ CAD Đợt 107)
     datum_segs = _get_datum_wall_support_segments(info)
     soil_lay = getattr(info.soil, "foundation_layout", None) or {}
-    has_v2_walls = isinstance(soil_lay.get("substructure_v2_walls"), dict) and any(
-        int((v or {}).get("thickness_mm", 0) or 0) > 0 for v in soil_lay["substructure_v2_walls"].values()
-    )
+    t1_pws = soil_lay.get("substructure_v2_partition_walls") if isinstance(soil_lay.get("substructure_v2_partition_walls"), list) else []
+    has_v2_walls = (
+        isinstance(soil_lay.get("substructure_v2_walls"), dict)
+        and any(int((v or {}).get("thickness_mm", 0) or 0) > 0 for v in soil_lay["substructure_v2_walls"].values())
+    ) or bool(t1_pws)
 
     if has_v2_walls:
         w_cfgs = get_or_sync_ground_wall_configs(info)
@@ -373,6 +376,40 @@ def compute_substructure_nodal_loads(
                 if ax in t1_wall_std:
                     t1_wall_std[ax] += 0.5 * p_std
                     t1_wall_des[ax] += 0.5 * p_des
+        # Cộng thêm tải vách ngăn chia phòng đặt trên mặt bằng Tầng 1 (vẽ từ CAD Tường T1)
+        for pw in t1_pws:
+            if not isinstance(pw, dict):
+                continue
+            th_p = int(pw.get("thickness_mm", 0) or 0)
+            len_p = float(pw.get("length_m", 0.0) or 0.0)
+            h_p = float(pw.get("height_m", 0.0) or 0.0)
+            if th_p <= 0 or len_p <= 0.05 or h_p <= 0.05:
+                continue
+            wl_p = calc_wall_line_load(
+                h_p,
+                th_p,
+                brick_type=str(pw.get("brick_type", WALL_BRICK_TYPES[0])),
+                opening_ratio=float(pw.get("opening_ratio", 0.0) or 0.0),
+            )
+            p_std = float(wl_p["gk_kN_m"]) * len_p
+            p_des = float(wl_p["gd_kN_m"]) * len_p * gamma_n
+            bk_p = str(pw.get("bay_key") or "0-0")
+            try:
+                ix_p, iy_p = (int(v) for v in bk_p.split("-"))
+            except Exception:
+                ix_p, iy_p = 0, 0
+            ix_p = max(0, min(ix_p, len(x_labels) - 2))
+            iy_p = max(0, min(iy_p, len(y_labels) - 2))
+            corners_p = [
+                make_column_axis_id(x_labels[ix_p], y_labels[iy_p]),
+                make_column_axis_id(x_labels[ix_p + 1], y_labels[iy_p]),
+                make_column_axis_id(x_labels[ix_p], y_labels[iy_p + 1]),
+                make_column_axis_id(x_labels[ix_p + 1], y_labels[iy_p + 1]),
+            ]
+            for ax_p in corners_p:
+                if ax_p in t1_wall_std:
+                    t1_wall_std[ax_p] += 0.25 * p_std
+                    t1_wall_des[ax_p] += 0.25 * p_des
     else:
         # Fallback tương thích ngược nếu dự án cũ có khai báo tie_beam_wall_load_kN_m
         legacy_w_std = max(0.0, float(getattr(info.soil, "tie_beam_wall_load_kN_m", 0.0) or 0.0))
@@ -557,6 +594,7 @@ def build_step2_payload(info: ProjectInfo, layers: List[SlabLayer]) -> Dict[str,
             "bay_loads": gcfg.get("bay_loads") or {},
         },
         "ground_walls": gwalls,
+        "ground_partition_walls": (getattr(info.soil, "foundation_layout", None) or {}).get("substructure_v2_partition_walls", []),
         "substructure_summary": resolved.boq_summary(),
         "basement": {
             "enabled": bool(getattr(getattr(info, "basement", None), "enabled", False)),

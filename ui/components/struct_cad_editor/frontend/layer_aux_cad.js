@@ -28,6 +28,88 @@
     return out.join("");
   }
 
+  function calcWallLoadJS(state, hM, thMm, brickType, openingRatio) {
+    const h = Number(hM || 0), th = Number(thMm || 0);
+    if (h <= 0 || th <= 0) return { gk: 0, gd: 0 };
+    const phys = (state.wallPhysics || {})[brickType] || { gamma_kN_m3: 18.0, gamma_f: 1.1, plaster_mm: 30.0 };
+    const red = Math.max(0, Math.min(1, 1.0 - Number(openingRatio || 0)));
+    const bGk = (th / 1000.0) * phys.gamma_kN_m3 * h * red;
+    const pGk = (phys.plaster_mm / 1000.0) * 18.0 * h * red;
+    const bGd = bGk * phys.gamma_f;
+    const pGd = pGk * 1.3;
+    return { gk: Number((bGk + pGk).toFixed(2)), gd: Number((bGd + pGd).toFixed(2)) };
+  }
+
+  function getSelectedWallPreset(state) {
+    const list = state.wallPresets || [];
+    return list.find(p => p.key === state.wallPresetKey) || list[0] || {
+      key: "gach_ong_200", label: "Tường 200 — Gạch ống", thickness_mm: 200,
+      brick_type: "tuong_gach_ong_xay_vua", color: "#f97316", default_opening: 0.0
+    };
+  }
+
+  function wallColorBySpec(th, brickType, dark) {
+    if (th <= 0) return dark ? "#475569" : "#94a3b8";
+    if (brickType === "vach_thach_cao_khung_xuong" || brickType === "vach_thach_cao_kinh") return "#e879f9";
+    if (brickType === "vach_tam_cemboard_panel") return "#a78bfa";
+    if (brickType === "vach_kinh_cuong_luc") return "#38bdf8";
+    if (brickType === "tuong_gach_nhe_aac") return th >= 200 ? "#10b981" : "#34d399";
+    if (brickType === "tuong_gach_dac") return th >= 200 ? "#ef4444" : "#fb7185";
+    if (brickType === "tuong_gach_block_bt") return th >= 200 ? "#f59e0b" : "#fbbf24";
+    return th >= 200 ? "#f97316" : "#22d3ee";
+  }
+
+  function wallShortTag(th, brickType, opRatio) {
+    if (th <= 0) return "0mm";
+    let pfx = `T${th}`;
+    if (brickType === "vach_thach_cao_khung_xuong" || brickType === "vach_thach_cao_kinh") pfx = `TC${th}`;
+    else if (brickType === "vach_tam_cemboard_panel") pfx = `CB${th}`;
+    else if (brickType === "vach_kinh_cuong_luc") pfx = `Kính`;
+    else if (brickType === "tuong_gach_nhe_aac") pfx = `AAC${th}`;
+    else if (brickType === "tuong_gach_block_bt") pfx = `BLK${th}`;
+    return pfx + (opRatio > 0 ? ` (${Math.round(opRatio * 100)}%)` : "");
+  }
+
+  function computeRevitWallCenterline(pStart, pEnd, thMm, alignMode) {
+    const dx = pEnd.xM - pStart.xM, dy = pEnd.yM - pStart.yM;
+    const L = Math.hypot(dx, dy);
+    if (L < 1e-4) return { x1: pStart.xM, y1: pStart.yM, x2: pEnd.xM, y2: pEnd.yM, lenM: 0 };
+    const nx = -dy / L, ny = dx / L;
+    const halfTh = (Number(thMm || 100) / 1000.0) * 0.5;
+    let off = 0.0;
+    if (alignMode === "edge_left") off = -halfTh;
+    else if (alignMode === "edge_right") off = +halfTh;
+    return {
+      x1: Number((pStart.xM + nx * off).toFixed(3)),
+      y1: Number((pStart.yM + ny * off).toFixed(3)),
+      x2: Number((pEnd.xM + nx * off).toFixed(3)),
+      y2: Number((pEnd.yM + ny * off).toFixed(3)),
+      lenM: Number(L.toFixed(2))
+    };
+  }
+
+  function deleteSelectedWall(state, helpers) {
+    if (state.locked || !state.selectedId) return false;
+    if (state.selectedKind === "wall") {
+      const w = (state.walls || []).find(it => it.segment_id === state.selectedId);
+      if (w && Number(w.thickness_mm || 0) > 0) {
+        helpers.pushUndo();
+        w.thickness_mm = 0; w.gk_kN_m = 0; w.gd_kN_m = 0;
+        state.dirty = true; helpers.renderAll();
+        return true;
+      }
+    } else if (state.selectedKind === "pwall") {
+      const before = (state.partitionWalls || []).length;
+      if (before > 0) {
+        helpers.pushUndo();
+        state.partitionWalls = state.partitionWalls.filter(x => x.wall_id !== state.selectedId);
+        state.selectedId = null; state.selectedKind = null; state.dirty = true; helpers.renderAll();
+        return true;
+      }
+    }
+    return false;
+  }
+
   function renderWallsSVG(svg, state, worldToSvg) {
     const dark = state.dark;
     const PX_M = state.PX_M || 64.0;
@@ -39,10 +121,26 @@
 
     let cnt200 = 0, cnt100 = 0, totLen = 0;
     (state.walls || []).forEach(w => {
-      const p1 = worldToSvg(w.x1_m, w.y1_m), p2 = worldToSvg(w.x2_m, w.y2_m);
+      const th = Number(w.thickness_mm || 0);
+      const effH = (w.height_mode === "custom" && Number(w.custom_height_m || 0) > 0.05) ? Number(w.custom_height_m) : Number(w.auto_height_m || w.eff_height_m || 3.0);
+      w.eff_height_m = Number(effH.toFixed(2));
+      const ld = w.beam_active ? calcWallLoadJS(state, effH, th, w.brick_type, w.opening_ratio) : { gk: 0, gd: 0 };
+      w.gk_kN_m = ld.gk; w.gd_kN_m = ld.gd;
+
+      let wx1 = w.x1_m, wy1 = w.y1_m, wx2 = w.x2_m, wy2 = w.y2_m;
+      if (th > 0 && (w.align_mode === "edge_left" || w.align_mode === "edge_right")) {
+        const dx = wx2 - wx1, dy = wy2 - wy1, L = Math.hypot(dx, dy);
+        if (L > 1e-4) {
+          const bMm = Number(w.beam_b_mm || 200);
+          const shiftM = Math.max(0.02, Math.abs(bMm - th) * 0.5 / 1000.0);
+          const sgn = (w.align_mode === "edge_left") ? -1.0 : 1.0;
+          wx1 += (-dy / L) * shiftM * sgn; wy1 += (dx / L) * shiftM * sgn;
+          wx2 += (-dy / L) * shiftM * sgn; wy2 += (dx / L) * shiftM * sgn;
+        }
+      }
+      const p1 = worldToSvg(wx1, wy1), p2 = worldToSvg(wx2, wy2);
       const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       if (lenPx < 2) return;
-      const th = Number(w.thickness_mm || 0);
       if (th >= 200) cnt200 += 1;
       else if (th > 0) cnt100 += 1;
       if (th > 0) totLen += Number(w.length_m || 0);
@@ -51,27 +149,33 @@
       const wPx = th > 0 ? Math.max(4.5, (th / 1000.0) * PX_M * 1.15) : 4.0;
       const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
       let ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
-      const col = th >= 200 ? "#f97316" : (th > 0 ? "#22d3ee" : (dark ? "#475569" : "#94a3b8"));
-      const fillOp = th > 0 ? (w.beam_active ? 0.62 : 0.35) : 0.08;
+      const col = wallColorBySpec(th, w.brick_type, dark);
+      const fillOp = th > 0 ? (w.beam_active ? 0.65 : 0.35) : 0.08;
       const dash = th === 0 ? ' stroke-dasharray="5 4"' : (!w.beam_active ? ' stroke-dasharray="3 2"' : "");
       let lblAng = ang;
       if (lblAng > 90) lblAng -= 180;
       if (lblAng < -90) lblAng += 180;
-      const lbl = th > 0 ? `T${th}${w.opening_ratio > 0 ? " (" + Math.round(w.opening_ratio * 100) + "%)" : ""}` : "0mm";
+      const lbl = wallShortTag(th, w.brick_type, w.opening_ratio);
 
-      parts.push(`<g class="wall-node" data-id="${w.segment_id}" style="cursor:pointer;">
+      parts.push(`<g class="wall-node" data-id="${w.segment_id}" style="cursor:${state.tool === 'erase' ? 'crosshair' : 'pointer'};">
         <g transform="translate(${mx},${my}) rotate(${ang})">
           <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${col}" fill-opacity="${fillOp}" stroke="${isSel ? '#facc15' : col}" stroke-width="${isSel ? 2.4 : 1.2}"${dash}/>
           <rect x="${-lenPx * 0.5}" y="-11" width="${lenPx}" height="22" fill="transparent"/>
         </g>
         ${(th > 0 || isSel) && lenPx > 36 ? `<g transform="translate(${mx},${my}) rotate(${lblAng})" pointer-events="none">
-          <rect x="-28" y="-8" width="56" height="14" rx="3" fill="${pillBg}" stroke="${isSel ? '#facc15' : col}" stroke-width="0.8"/>
-          <text x="0" y="2" text-anchor="middle" fill="${isSel ? '#facc15' : col}" font-size="8.0" font-weight="800">${lbl}</text>
+          <rect x="-32" y="-8" width="64" height="14" rx="3" fill="${pillBg}" stroke="${isSel ? '#facc15' : col}" stroke-width="0.8"/>
+          <text x="0" y="2" text-anchor="middle" fill="${isSel ? '#facc15' : col}" font-size="7.8" font-weight="800">${lbl}</text>
         </g>` : ""}
       </g>`);
     });
 
     (state.partitionWalls || []).forEach(pw => {
+      const effHp = (pw.height_mode === "auto") ? Number(pw.auto_height_m || state.defaultPartH || 3.0) : Number(pw.height_m || 2.8);
+      pw.height_m = Number(effHp.toFixed(2));
+      const ldp = calcWallLoadJS(state, effHp, pw.thickness_mm, pw.brick_type, pw.opening_ratio);
+      pw.gk_kN_m = ldp.gk; pw.gd_kN_m = ldp.gd;
+      totLen += Number(pw.length_m || 0);
+
       const p1 = worldToSvg(pw.x1_m, pw.y1_m), p2 = worldToSvg(pw.x2_m, pw.y2_m);
       const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       if (lenPx < 2) return;
@@ -79,22 +183,34 @@
       const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
       const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
       const wPx = Math.max(4.5, (Number(pw.thickness_mm || 100) / 1000.0) * PX_M * 1.15);
-      parts.push(`<g class="pwall-node" data-id="${pw.wall_id}" style="cursor:pointer;">
+      const pCol = wallColorBySpec(Number(pw.thickness_mm || 100), pw.brick_type, dark);
+      parts.push(`<g class="pwall-node" data-id="${pw.wall_id}" style="cursor:${state.tool === 'erase' ? 'crosshair' : 'pointer'};">
         <g transform="translate(${mx},${my}) rotate(${ang})">
-          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="#e879f9" fill-opacity="0.65" stroke="${isSel ? '#facc15' : '#f5d0fe'}" stroke-width="${isSel ? 2.4 : 1.3}"/>
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${pCol}" fill-opacity="0.68" stroke="${isSel ? '#facc15' : '#f8fafc'}" stroke-width="${isSel ? 2.4 : 1.2}"/>
           <rect x="${-lenPx * 0.5}" y="-10" width="${lenPx}" height="20" fill="transparent"/>
         </g>
-        <text x="${mx}" y="${my - 6}" text-anchor="middle" fill="#f0abfc" font-size="8.0" font-weight="800" pointer-events="none">${pw.name} (${pw.thickness_mm})</text>
+        <text x="${mx}" y="${my - 6}" text-anchor="middle" fill="${pCol}" font-size="8.0" font-weight="800" pointer-events="none">${pw.name} (${wallShortTag(pw.thickness_mm, pw.brick_type, 0)})</text>
       </g>`);
     });
 
     if (!state.locked && state.tool === "add" && state.wallDrawStart && state.wallDrawHover) {
-      const p1 = worldToSvg(state.wallDrawStart.xM, state.wallDrawStart.yM);
-      const p2 = worldToSvg(state.wallDrawHover.xM, state.wallDrawHover.yM);
-      const dMm = Math.round(Math.hypot(state.wallDrawHover.xM - state.wallDrawStart.xM, state.wallDrawHover.yM - state.wallDrawStart.yM) * 1000);
+      const preset = getSelectedWallPreset(state);
+      const cl = computeRevitWallCenterline(state.wallDrawStart, state.wallDrawHover, preset.thickness_mm, state.wallAlignMode);
+      const loc1 = worldToSvg(state.wallDrawStart.xM, state.wallDrawStart.yM);
+      const loc2 = worldToSvg(state.wallDrawHover.xM, state.wallDrawHover.yM);
+      const c1 = worldToSvg(cl.x1, cl.y1), c2 = worldToSvg(cl.x2, cl.y2);
+      const lenPx = Math.hypot(c2.x - c1.x, c2.y - c1.y);
+      const mx = 0.5 * (c1.x + c2.x), my = 0.5 * (c1.y + c2.y);
+      const ang = Math.atan2(c2.y - c1.y, c2.x - c1.x) * (180.0 / Math.PI);
+      const wPx = Math.max(5.0, (preset.thickness_mm / 1000.0) * PX_M * 1.15);
+      const dMm = Math.round(cl.lenM * 1000);
+      const alTag = state.wallAlignMode === "edge_left" ? "Biên trái" : (state.wallAlignMode === "edge_right" ? "Biên phải" : "Tim");
       parts.push(`<g pointer-events="none">
-        <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#e879f9" stroke-width="5" stroke-dasharray="6 3"/>
-        <text x="${0.5 * (p1.x + p2.x)}" y="${0.5 * (p1.y + p2.y) - 8}" text-anchor="middle" fill="#facc15" font-size="9" font-weight="800">L=${dMm}mm</text>
+        <g transform="translate(${mx},${my}) rotate(${ang})">
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${preset.color || '#f97316'}" fill-opacity="0.48" stroke="${preset.color || '#f97316'}" stroke-width="1.5"/>
+        </g>
+        <line x1="${loc1.x}" y1="${loc1.y}" x2="${loc2.x}" y2="${loc2.y}" stroke="#facc15" stroke-width="1.8" stroke-dasharray="5 3"/>
+        <text x="${mx}" y="${my - 10}" text-anchor="middle" fill="#facc15" font-size="9" font-weight="800">L=${dMm}mm • ${wallShortTag(preset.thickness_mm, preset.brick_type, 0)} • ${alTag} (Space đổi bên)</text>
       </g>`);
     }
 
@@ -330,24 +446,59 @@
   function renderAuxInspector(inspector, state, helpers) {
     const dis = state.locked ? "disabled" : "";
     if (state.mode === "walls") {
+      const presetOptsHtml = `<option value="">— Chọn nhanh mẫu tường —</option>` + (state.wallPresets || []).map(p => `<option value="${p.key}">${p.label}</option>`).join("");
+      const alignOptsHtml = (cur) => [
+        ["center", "⎯ Vẽ tim tường"],
+        ["edge_left", "◧ Vẽ biên trái"],
+        ["edge_right", "◨ Vẽ biên phải"]
+      ].map(([k, l]) => `<option value="${k}" ${k === (cur || "center") ? "selected" : ""}>${l}</option>`).join("");
+
       if (state.selectedKind === "wall" && state.selectedId) {
         const w = (state.walls || []).find(it => it.segment_id === state.selectedId);
         if (w) {
           const thOpts = [0, 100, 110, 150, 200, 220, 250].map(v => `<option value="${v}" ${v === Number(w.thickness_mm) ? "selected" : ""}>${v === 0 ? "0 mm (Không xây)" : v + " mm"}</option>`).join("");
           const matOpts = (state.brickTypes || []).map(k => `<option value="${k}" ${k === w.brick_type ? "selected" : ""}>${(state.brickLabels || {})[k] || k}</option>`).join("");
+          const isCustH = (w.height_mode === "custom");
+          const totGd = Number(((w.gd_kN_m || 0) * (w.length_m || 0)).toFixed(1));
           inspector.innerHTML = `
-            <div class="ins-title">🧱 Tường trên dầm — ${w.span_name}</div>
-            ${!w.beam_active ? `<div class="ins-warn">⚠️ Đoạn dầm mang tường này đang TẮT ở Tab 2!</div>` : `<div class="ins-ok">📏 Dài L=${w.length_m}m • H=${w.eff_height_m}m • gd≈<b>${w.gd_kN_m} kN/m</b></div>`}
-            <label class="ins-field">Chiều dày tường (mm)<select id="insWTh" ${dis}>${thOpts}</select></label>
+            <div class="ins-title">🧱 Tường ${state.isGround ? "Đà kiềng" : "trên dầm"} — ${w.span_name}</div>
+            ${!w.beam_active ? `<div class="ins-warn">⚠️ Đoạn dầm mang tường này đang TẮT ở Tab 2!</div>` : `<div class="ins-ok">📏 L=${w.length_m}m • H=${w.eff_height_m}m<br>⚖️ g_tc=<b>${w.gk_kN_m || 0}</b> • g_tt=<b>${w.gd_kN_m || 0} kN/m</b> (Σ=${totGd} kN)</div>`}
+            <label class="ins-field">Chọn nhanh loại tường<select id="insWPreset" ${dis}>${presetOptsHtml}</select></label>
+            <div class="ins-row">
+              <label class="ins-field">Chiều dày (mm)<select id="insWTh" ${dis}>${thOpts}</select></label>
+              <label class="ins-field">Định vị<select id="insWAlign" ${dis}>${alignOptsHtml(w.align_mode)}</select></label>
+            </div>
+            <label class="ins-field">Vật liệu tường<select id="insWMat" ${dis}>${matOpts}</select></label>
             <label class="ins-field">Tỷ lệ cửa / lỗ mở (%)<input id="insWOp" type="number" min="0" max="60" step="5" value="${Math.round((w.opening_ratio || 0) * 100)}" ${dis}/></label>
-            <label class="ins-field">Vật liệu gạch<select id="insWMat" ${dis}>${matOpts}</select></label>
-            <label class="ins-field">Chiều cao riêng H (m, 0=Tự tính)<input id="insWH" type="number" min="0" max="6" step="0.1" value="${w.custom_height_m || 0}" ${dis}/></label>
+            <label class="ins-field">Chế độ chiều cao tường<select id="insWHMode" ${dis}>
+              <option value="auto" ${!isCustH ? "selected" : ""}>📏 Mặc định (Tự trừ dầm: H=${w.auto_height_m || w.eff_height_m}m)</option>
+              <option value="custom" ${isCustH ? "selected" : ""}>✏️ Tùy chọn (nhập chiều cao H)</option>
+            </select></label>
+            ${isCustH ? `<label class="ins-field">Chiều cao tùy chọn H (m)<input id="insWH" type="number" min="0.5" max="6" step="0.1" value="${w.custom_height_m || w.auto_height_m || 2.8}" ${dis}/></label>` : ""}
+            <button class="btn danger" id="btnDelWallSeg" ${dis}>🗑️ Xóa tường đoạn này (→ 0mm)</button>
           `;
           if (!state.locked) {
+            document.getElementById("insWPreset").onchange = e => {
+              const pr = (state.wallPresets || []).find(p => p.key === e.target.value);
+              if (!pr) return;
+              helpers.pushUndo();
+              w.thickness_mm = pr.thickness_mm; w.brick_type = pr.brick_type;
+              state.dirty = true; helpers.renderAll();
+            };
             document.getElementById("insWTh").onchange = e => { helpers.pushUndo(); w.thickness_mm = Number(e.target.value); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insWAlign").onchange = e => { helpers.pushUndo(); w.align_mode = e.target.value; state.dirty = true; helpers.renderAll(); };
             document.getElementById("insWOp").onchange = e => { helpers.pushUndo(); w.opening_ratio = Math.max(0, Math.min(0.6, Number(e.target.value) / 100.0)); state.dirty = true; helpers.renderAll(); };
             document.getElementById("insWMat").onchange = e => { helpers.pushUndo(); w.brick_type = e.target.value; state.dirty = true; helpers.renderAll(); };
-            document.getElementById("insWH").onchange = e => { helpers.pushUndo(); w.custom_height_m = Math.max(0, Number(e.target.value) || 0); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insWHMode").onchange = e => {
+              helpers.pushUndo();
+              w.height_mode = e.target.value;
+              if (w.height_mode === "auto") w.custom_height_m = 0;
+              else if (!w.custom_height_m || w.custom_height_m <= 0.05) w.custom_height_m = Number(w.auto_height_m || 2.8);
+              state.dirty = true; helpers.renderAll();
+            };
+            const elWh = document.getElementById("insWH");
+            if (elWh) elWh.onchange = e => { helpers.pushUndo(); w.custom_height_m = Math.max(0.5, Number(e.target.value) || 2.8); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("btnDelWallSeg").onclick = () => deleteSelectedWall(state, helpers);
           }
           return true;
         }
@@ -355,33 +506,63 @@
       if (state.selectedKind === "pwall" && state.selectedId) {
         const pw = (state.partitionWalls || []).find(it => it.wall_id === state.selectedId);
         if (pw) {
-          const thOpts = [100, 150, 200].map(v => `<option value="${v}" ${v === Number(pw.thickness_mm) ? "selected" : ""}>${v} mm</option>`).join("");
+          const thOpts = [75, 100, 110, 150, 200, 220].map(v => `<option value="${v}" ${v === Number(pw.thickness_mm) ? "selected" : ""}>${v} mm</option>`).join("");
+          const matOpts = (state.brickTypes || []).map(k => `<option value="${k}" ${k === pw.brick_type ? "selected" : ""}>${(state.brickLabels || {})[k] || k}</option>`).join("");
+          const isCustH = (pw.height_mode === "custom");
+          const totGd = Number(((pw.gd_kN_m || 0) * (pw.length_m || 0)).toFixed(1));
           inspector.innerHTML = `
-            <div class="ins-title">🏠 Tường ngăn trên sàn — ${pw.name}</div>
-            <div class="ins-ok">Ô ${pw.bay_key} • Dài L=${pw.length_m}m • H=${pw.height_m}m</div>
+            <div class="ins-title">🏠 Vách / Tường ngăn trên sàn — ${pw.name}</div>
+            <div class="ins-ok">Ô ${pw.bay_key || "Tự động"} • L=${pw.length_m}m • H=${pw.height_m}m<br>⚖️ g_tc=<b>${pw.gk_kN_m || 0}</b> • g_tt=<b>${pw.gd_kN_m || 0} kN/m</b> (Σ=${totGd} kN)</div>
             <label class="ins-field">Tên đoạn tường<input id="insPwName" type="text" value="${pw.name}" ${dis}/></label>
+            <label class="ins-field">Chọn nhanh loại tường<select id="insPwPreset" ${dis}>${presetOptsHtml}</select></label>
             <div class="ins-row">
               <label class="ins-field">Dày (mm)<select id="insPwTh" ${dis}>${thOpts}</select></label>
-              <label class="ins-field">Cao H (m)<input id="insPwH" type="number" min="0.5" max="5" step="0.1" value="${pw.height_m}" ${dis}/></label>
+              <label class="ins-field">Cửa (%)<input id="insPwOp" type="number" min="0" max="60" step="5" value="${Math.round((pw.opening_ratio || 0) * 100)}" ${dis}/></label>
             </div>
+            <label class="ins-field">Vật liệu tường<select id="insPwMat" ${dis}>${matOpts}</select></label>
+            <label class="ins-field">Chế độ chiều cao tường<select id="insPwHMode" ${dis}>
+              <option value="auto" ${!isCustH ? "selected" : ""}>📏 Mặc định (Tự trừ sàn: H=${pw.auto_height_m || state.defaultPartH || 3.0}m)</option>
+              <option value="custom" ${isCustH ? "selected" : ""}>✏️ Tùy chọn (nhập chiều cao H)</option>
+            </select></label>
+            ${isCustH ? `<label class="ins-field">Chiều cao tùy chọn H (m)<input id="insPwH" type="number" min="0.5" max="6" step="0.1" value="${pw.height_m}" ${dis}/></label>` : ""}
             <button class="btn danger" id="btnDelPwall" ${dis}>🗑️ Xóa tường ngăn này</button>
           `;
           if (!state.locked) {
             document.getElementById("insPwName").onchange = e => { helpers.pushUndo(); pw.name = e.target.value || "Tường ngăn"; state.dirty = true; helpers.renderAll(); };
-            document.getElementById("insPwTh").onchange = e => { helpers.pushUndo(); pw.thickness_mm = Number(e.target.value); state.dirty = true; helpers.renderAll(); };
-            document.getElementById("insPwH").onchange = e => { helpers.pushUndo(); pw.height_m = Math.max(0.5, Number(e.target.value) || 2.8); state.dirty = true; helpers.renderAll(); };
-            document.getElementById("btnDelPwall").onclick = () => {
+            document.getElementById("insPwPreset").onchange = e => {
+              const pr = (state.wallPresets || []).find(p => p.key === e.target.value);
+              if (!pr) return;
               helpers.pushUndo();
-              state.partitionWalls = state.partitionWalls.filter(x => x.wall_id !== pw.wall_id);
-              state.selectedId = null; state.selectedKind = null; state.dirty = true; helpers.renderAll();
+              pw.thickness_mm = pr.thickness_mm; pw.brick_type = pr.brick_type;
+              state.dirty = true; helpers.renderAll();
             };
+            document.getElementById("insPwTh").onchange = e => { helpers.pushUndo(); pw.thickness_mm = Number(e.target.value); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insPwOp").onchange = e => { helpers.pushUndo(); pw.opening_ratio = Math.max(0, Math.min(0.6, Number(e.target.value) / 100.0)); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insPwMat").onchange = e => { helpers.pushUndo(); pw.brick_type = e.target.value; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insPwHMode").onchange = e => {
+              helpers.pushUndo();
+              pw.height_mode = e.target.value;
+              if (pw.height_mode === "auto") pw.height_m = Number(pw.auto_height_m || state.defaultPartH || 3.0);
+              state.dirty = true; helpers.renderAll();
+            };
+            const elPwh = document.getElementById("insPwH");
+            if (elPwh) elPwh.onchange = e => { helpers.pushUndo(); pw.height_m = Math.max(0.5, Number(e.target.value) || 2.8); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("btnDelPwall").onclick = () => deleteSelectedWall(state, helpers);
           }
           return true;
         }
       }
+      const preset = getSelectedWallPreset(state);
+      const demoH = (state.wallHeightMode === "custom") ? Number(state.wallCustomH || 2.8) : Number(state.defaultPartH || 3.0);
+      const demoLd = calcWallLoadJS(state, demoH, preset.thickness_mm, preset.brick_type, preset.default_opening || 0);
       inspector.innerHTML = `
-        <div class="ins-title">🧱 Thuộc tính Tường — ${state.storyLabel}</div>
-        <div class="ins-empty">• Click vào <b>bất kỳ đoạn tường trên dầm</b> để đổi chiều dày (0 / 100 / 200 mm), tỷ lệ cửa hoặc loại gạch.<br><br>• Dùng <b>➕ Vẽ tường ngăn</b> (click 2 điểm + OSNAP/F8) để vẽ trực tiếp vách ngăn phòng trên ô sàn.<br><br>• Dùng <b>🖌️ MA</b> chép nhanh thuộc tính tường &amp; chọn <b>🏢 Tầng điển hình</b> rồi bấm <b>🔒 Chốt bản vẽ</b>.</div>
+        <div class="ins-title">🧱 Công cụ Vẽ Tường — ${state.storyLabel}</div>
+        <div class="ins-ok">Mẫu đang chọn: <b>${preset.label}</b><br>Tải quy đổi (H=${demoH}m): g_tc=<b>${demoLd.gk}</b> • g_tt=<b>${demoLd.gd} kN/m</b></div>
+        <div class="ins-empty">
+          • <b>🧱 Vẽ tường:</b> chọn chế độ <b>Vẽ tim / Biên trái / Biên phải</b> (nhấn <b>Space</b> để đảo bên kiểu Revit), chọn <b>Loại tường</b> &amp; <b>Chiều cao</b> (Mặc định / Tùy chọn), click 2 điểm để vẽ lên dầm hoặc chia phòng trên sàn.<br><br>
+          • <b>🗑️ Xóa tường:</b> chọn đoạn tường rồi bấm <b>🗑️ Xóa tường</b> (hoặc phím <b>Delete</b>), hoặc bật chế độ tẩy để click xóa nhanh.<br><br>
+          • Nhấn <b>🔒 Chốt bản vẽ</b> để xuất <b>Bảng Tải trọng Tường</b> và đưa vào tính nội lực.
+        </div>
       `;
       return true;
     }
@@ -510,6 +691,21 @@
         }
         return true;
       }
+      if (!state.locked && state.tool === "erase") {
+        const pwgE = targetEl.closest && targetEl.closest(".pwall-node");
+        if (pwgE) {
+          state.selectedKind = "pwall"; state.selectedId = pwgE.getAttribute("data-id");
+          deleteSelectedWall(state, helpers);
+          return true;
+        }
+        const wgE = targetEl.closest && targetEl.closest(".wall-node");
+        if (wgE) {
+          state.selectedKind = "wall"; state.selectedId = wgE.getAttribute("data-id");
+          deleteSelectedWall(state, helpers);
+          return true;
+        }
+        return true;
+      }
       if (!state.locked && state.tool === "add") {
         let sn = snapWorld(wPt.xM, wPt.yM, null);
         if (!state.wallDrawStart) {
@@ -519,25 +715,63 @@
           return true;
         }
         if ((state.ortho || shiftKey) && window.CadOsnapTools) sn = window.CadOsnapTools.applyOrtho(state.wallDrawStart, sn, true);
-        const lenM = Math.hypot(sn.xM - state.wallDrawStart.xM, sn.yM - state.wallDrawStart.yM);
-        if (lenM >= 0.40) {
-          const wid = `SPW-${state.storyIndex}-${(state.partitionWalls || []).length + 1}-${Date.now() % 10000}`;
-          helpers.pushUndo();
-          state.partitionWalls.push({
-            wall_id: wid,
-            bay_key: "",
-            name: `Vách ngăn ${(state.partitionWalls || []).length + 1}`,
-            orientation: Math.abs(sn.xM - state.wallDrawStart.xM) >= Math.abs(sn.yM - state.wallDrawStart.yM) ? "X" : "Y",
-            offset_ratio: 0.5,
-            length_m: Number(lenM.toFixed(2)),
-            height_m: Number(Math.max(1.0, (state.storyHeightM || 3.3) - 0.12).toFixed(2)),
-            thickness_mm: 100,
-            opening_ratio: 0.15,
-            brick_type: (state.brickTypes || ["tuong_gach_ong_xay_vua"])[0],
-            x1_m: state.wallDrawStart.xM, y1_m: state.wallDrawStart.yM,
-            x2_m: sn.xM, y2_m: sn.yM
+        const preset = getSelectedWallPreset(state);
+        const cl = computeRevitWallCenterline(state.wallDrawStart, sn, preset.thickness_mm, state.wallAlignMode);
+        if (cl.lenM >= 0.35) {
+          const isCust = (state.wallHeightMode === "custom");
+          const custH = isCust ? Math.max(0.5, Number(state.wallCustomH || 2.8)) : 0.0;
+          const dx = cl.x2 - cl.x1, dy = cl.y2 - cl.y1, L = Math.hypot(dx, dy);
+          const ux = dx / L, uy = dy / L;
+          // Kiểm tra đa nhiệm: nếu vẽ dọc theo 1 hoặc nhiều đoạn dầm khung/đà kiềng -> gán trực tiếp lên tường trên dầm!
+          const matchedBeams = [];
+          (state.walls || []).forEach(w => {
+            const wdx = w.x2_m - w.x1_m, wdy = w.y2_m - w.y1_m, wL = Math.hypot(wdx, wdy);
+            if (wL < 0.2) return;
+            const dot = Math.abs((wdx / wL) * ux + (wdy / wL) * uy);
+            if (dot < 0.96) return;
+            const mx = 0.5 * (w.x1_m + w.x2_m), my = 0.5 * (w.y1_m + w.y2_m);
+            const perp = Math.abs((mx - cl.x1) * (-uy) + (my - cl.y1) * ux);
+            if (perp > 0.28) return;
+            const t1 = (w.x1_m - cl.x1) * ux + (w.y1_m - cl.y1) * uy;
+            const t2 = (w.x2_m - cl.x1) * ux + (w.y2_m - cl.y1) * uy;
+            const ov = Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+            if (ov >= Math.min(0.45, 0.45 * wL)) matchedBeams.push(w);
           });
-          state.selectedKind = "pwall"; state.selectedId = wid; state.dirty = true;
+
+          helpers.pushUndo();
+          if (matchedBeams.length > 0) {
+            matchedBeams.forEach(w => {
+              w.thickness_mm = preset.thickness_mm;
+              w.brick_type = preset.brick_type;
+              w.opening_ratio = Number(preset.default_opening || 0);
+              w.align_mode = state.wallAlignMode || "center";
+              w.height_mode = isCust ? "custom" : "auto";
+              w.custom_height_m = custH;
+            });
+            const lastW = matchedBeams[matchedBeams.length - 1];
+            state.selectedKind = "wall"; state.selectedId = lastW.segment_id; state.dirty = true;
+          } else {
+            const wid = `SPW-${state.storyIndex}-${(state.partitionWalls || []).length + 1}-${Date.now() % 10000}`;
+            const defH = Number(state.defaultPartH || Math.max(1.0, (state.storyHeightM || 3.3) - 0.12));
+            state.partitionWalls.push({
+              wall_id: wid,
+              bay_key: "",
+              name: `Vách ${(state.partitionWalls || []).length + 1}`,
+              orientation: Math.abs(dx) >= Math.abs(dy) ? "X" : "Y",
+              offset_ratio: 0.5,
+              length_m: cl.lenM,
+              height_mode: isCust ? "custom" : "auto",
+              auto_height_m: defH,
+              height_m: isCust ? custH : defH,
+              thickness_mm: preset.thickness_mm,
+              opening_ratio: Number(preset.default_opening || 0),
+              brick_type: preset.brick_type,
+              align_mode: state.wallAlignMode || "center",
+              x1_m: cl.x1, y1_m: cl.y1,
+              x2_m: cl.x2, y2_m: cl.y2
+            });
+            state.selectedKind = "pwall"; state.selectedId = wid; state.dirty = true;
+          }
         }
         state.wallDrawStart = null; state.wallDrawHover = null;
         helpers.renderAll();
@@ -686,6 +920,9 @@
   }
 
   window.StructAuxCadLayer = {
+    calcWallLoadJS,
+    computeRevitWallCenterline,
+    deleteSelectedWall,
     renderWallsSVG,
     renderStairsSVG,
     renderSubstructureSVG,

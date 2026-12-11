@@ -230,6 +230,20 @@
       </select>
     </span>
     <button class="btn" id="btnToolDrawSlab" style="display:none;" title="Vẽ thêm ô sàn mới qua 4 đỉnh (hỗ trợ OSNAP &amp; F8 vuông góc)">📐 Vẽ sàn 4 điểm</button>
+    <button class="btn" id="btnToolEraseWall" style="display:none;" title="Xóa tường đang chọn hoặc bấm rồi click vào các đoạn tường cần xóa trên bản vẽ (phím Delete)">🗑️ Xóa tường</button>
+    <span class="add-bar" id="wallDrawBar" style="display:none;">
+      <select class="cad-sel" id="selWallAlign" title="Chế độ đường định vị khi vẽ tường kiểu Revit (nhấn Space khi đang vẽ để lật biên trái/phải)">
+        <option value="center" selected>⎯ Vẽ tim</option>
+        <option value="edge_left">◧ Vẽ biên trái</option>
+        <option value="edge_right">◨ Vẽ biên phải</option>
+      </select>
+      <select class="cad-sel" id="selWallPreset" title="Chọn nhanh loại tường (100/200 gạch ống, gạch đặc, AAC, Block, thạch cao, Cemboard, kính) — tự tính tải tương đương"></select>
+      <select class="cad-sel" id="selWallHMode" title="Chế độ chiều cao tường: Mặc định tự tính theo chiều cao tầng trừ dầm/sàn, hoặc Tùy chọn nhập tay">
+        <option value="auto" selected>📏 Cao: Mặc định (H tầng−dầm)</option>
+        <option value="custom">✏️ Cao: Tùy chọn</option>
+      </select>
+      <input class="cad-sel" id="inpWallCustomH" type="number" step="0.1" min="0.5" max="6.0" value="2.8" style="display:none;width:62px;" title="Nhập chiều cao tường tùy chọn (m)"/>
+    </span>
     <span class="sep"></span>
 
     <div class="osnap-wrap">
@@ -383,7 +397,7 @@
     offsetHover: null,
     dynInput: "",
     editScope: "one",
-    walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, storyHeightM: 3.3, wallDrawStart: null, wallDrawHover: null,
+    walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, wallPresets: [], wallPhysics: {}, storyHeightM: 3.3, defaultPartH: 3.0, wallDrawStart: null, wallDrawHover: null, wallAlignMode: "center", wallPresetKey: "gach_ong_200", wallHeightMode: "auto", wallCustomH: 2.8,
     bays: [], stair: null, elevator: null, stairTypeOptions: {}, anchorOptions: [],
     foundations: [], strips: [], tieBeams: [], plinthBeams: [], foundationType: "", showFnd: true, showTie: true, showDk: true,
     landscape: true,
@@ -646,9 +660,30 @@
     if (btnSp) { btnSp.style.display = isBeam ? "inline-flex" : "none"; btnSp.classList.toggle("xform-active", state.tool === "split"); btnSp.disabled = disEdit; }
 
     document.getElementById("btnToolAdd").classList.toggle("add-active", state.tool === "add");
-    document.getElementById("btnToolAdd").textContent = isWall ? "➕ Vẽ tường ngăn" : (isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ dầm" : "➕ Vẽ cột"));
+    document.getElementById("btnToolAdd").textContent = isWall ? "🧱 Vẽ tường" : (isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ dầm" : "➕ Vẽ cột"));
     document.getElementById("btnToolAdd").style.display = (isStair || isSub) ? "none" : "inline-flex";
     document.getElementById("btnToolAdd").disabled = disAdd;
+    const btnErW = document.getElementById("btnToolEraseWall");
+    if (btnErW) {
+      btnErW.style.display = isWall ? "inline-flex" : "none";
+      btnErW.classList.toggle("xform-active", state.tool === "erase");
+      btnErW.disabled = disEdit;
+    }
+    const wallBarEl = document.getElementById("wallDrawBar");
+    if (wallBarEl) {
+      wallBarEl.style.display = isWall ? "inline-flex" : "none";
+      const sAl = document.getElementById("selWallAlign");
+      const sPr = document.getElementById("selWallPreset");
+      const sHm = document.getElementById("selWallHMode");
+      const iCh = document.getElementById("inpWallCustomH");
+      if (sAl) { sAl.value = state.wallAlignMode || "center"; sAl.disabled = disEdit; }
+      if (sPr) { sPr.value = state.wallPresetKey || "gach_ong_200"; sPr.disabled = disEdit; }
+      if (sHm) { sHm.value = state.wallHeightMode || "auto"; sHm.disabled = disEdit; }
+      if (iCh) {
+        iCh.style.display = (state.wallHeightMode === "custom") ? "inline-flex" : "none";
+        iCh.disabled = disEdit;
+      }
+    }
     const addBarEl = document.getElementById("addSizeBar");
     if (addBarEl) addBarEl.style.display = isAux ? "none" : "inline-flex";
     document.getElementById("selAddB").disabled = disAdd;
@@ -684,7 +719,7 @@
     }
     const selSc = document.getElementById("selEditScope");
     if (selSc) {
-      const hideScope = state.notDrawn || state.locked || (isSlab && state.isGround) || (isBeam && state.isPlinth) || isStair || isSub;
+      const hideScope = state.notDrawn || state.locked || ((isSlab || isWall) && state.isGround) || (isBeam && state.isPlinth) || isStair || isSub;
       selSc.style.display = hideScope ? "none" : "inline-flex";
       selSc.value = state.editScope || "one";
     }
@@ -1830,6 +1865,13 @@
     }
 
     if (state.locked) return;
+    if (state.mode === "walls" && state.tool === "add" && e.key === " ") {
+      e.preventDefault();
+      state.wallAlignMode = (state.wallAlignMode === "edge_left") ? "edge_right" : (state.wallAlignMode === "edge_right" ? "edge_left" : "edge_left");
+      updateToolbar();
+      renderSVGOnly();
+      return;
+    }
     if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m") {
       state.tool = "move"; state.xformBase = null; state.xformHover = null;
       state.cmdBuffer = "M";
@@ -1880,6 +1922,8 @@
           else state.beams = state.beams.filter(b => b.beam_id !== sel.beam_id);
           state.selectedId = null; state.dirty = true; renderAll();
         }
+      } else if (state.mode === "walls" && window.StructAuxCadLayer && window.StructAuxCadLayer.deleteSelectedWall) {
+        window.StructAuxCadLayer.deleteSelectedWall(state, { pushUndo, renderAll });
       }
     }
   });
@@ -1893,7 +1937,29 @@
 
   document.getElementById("btnOrientH").onclick = () => { state.landscape = true; zoomFit(); };
   document.getElementById("btnOrientV").onclick = () => { state.landscape = false; zoomFit(); };
-  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.slabPolyPts = []; state.slabPolyHover = null; state.dimPts = []; state.dimHover = null; state.cmdBuffer = ""; state.xformBase = null; renderAll(); };
+  document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.wallDrawStart = null; state.wallDrawHover = null; state.slabPolyPts = []; state.slabPolyHover = null; state.dimPts = []; state.dimHover = null; state.cmdBuffer = ""; state.xformBase = null; renderAll(); };
+  const btnErWBind = document.getElementById("btnToolEraseWall");
+  if (btnErWBind) {
+    btnErWBind.onclick = () => {
+      if (state.locked || state.notDrawn || state.mode !== "walls") return;
+      setViewportUnlocked(true);
+      if (state.selectedId && window.StructAuxCadLayer && window.StructAuxCadLayer.deleteSelectedWall) {
+        window.StructAuxCadLayer.deleteSelectedWall(state, { pushUndo, renderAll });
+      } else {
+        state.tool = (state.tool === "erase") ? "select" : "erase";
+        state.wallDrawStart = null; state.wallDrawHover = null;
+        renderAll();
+      }
+    };
+  }
+  const selWAlBind = document.getElementById("selWallAlign");
+  if (selWAlBind) selWAlBind.onchange = e => { state.wallAlignMode = e.target.value || "center"; renderAll(); };
+  const selWPrBind = document.getElementById("selWallPreset");
+  if (selWPrBind) selWPrBind.onchange = e => { state.wallPresetKey = e.target.value || "gach_ong_200"; renderAll(); };
+  const selWHmBind = document.getElementById("selWallHMode");
+  if (selWHmBind) selWHmBind.onchange = e => { state.wallHeightMode = e.target.value || "auto"; updateToolbar(); renderAll(); };
+  const inpWChBind = document.getElementById("inpWallCustomH");
+  if (inpWChBind) inpWChBind.onchange = e => { state.wallCustomH = Math.max(0.5, Math.min(6.0, Number(e.target.value) || 2.8)); renderAll(); };
   document.getElementById("btnToolDim").onclick = () => {
     if (!state.notDrawn) {
       setViewportUnlocked(true);
@@ -2113,13 +2179,23 @@
         state.selectedKind = null;
         state.selectedId = null;
       } else if (state.mode === "walls") {
+        state.isGround = Boolean(pl.is_ground);
         state.walls = JSON.parse(JSON.stringify(pl.walls || []));
         state.partitionWalls = JSON.parse(JSON.stringify(pl.partition_walls || []));
         state.supportBeams = pl.support_beams || [];
         state.supportColumns = pl.support_columns || [];
         state.brickTypes = pl.brick_types || [];
         state.brickLabels = pl.brick_labels || {};
+        state.wallPresets = pl.wall_presets || [];
+        state.wallPhysics = pl.wall_physics || {};
         state.storyHeightM = Number(pl.story_height_m || 3.3);
+        state.defaultPartH = Number(pl.default_partition_height_m || 3.0);
+        const selPr = document.getElementById("selWallPreset");
+        if (selPr && state.wallPresets.length) {
+          selPr.innerHTML = state.wallPresets.map(p => `<option value="${p.key}">${p.label}</option>`).join("");
+          if (!state.wallPresets.some(p => p.key === state.wallPresetKey)) state.wallPresetKey = state.wallPresets[0].key;
+          selPr.value = state.wallPresetKey;
+        }
         state.wallDrawStart = null; state.wallDrawHover = null;
         state.selectedKind = null; state.selectedId = null;
       } else if (state.mode === "stairs") {

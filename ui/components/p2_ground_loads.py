@@ -425,13 +425,20 @@ def render_ground_walls_editor(
             sk = seg_keys[idx_r]
             if bool(r["✨ Soi"]):
                 new_hl.add(sk)
+            old_wc = w_cfgs[sk]
             new_wc = {
                 "thickness_mm": int(r["✍️ Dày (mm)"]),
-                "opening_ratio": max(0.0, min(0.8, float(r["✍️ Cửa (%)"]) / 100.0)),
+                "opening_ratio": round(max(0.0, min(0.8, float(r["✍️ Cửa (%)"]) / 100.0)), 3),
                 "brick_type": str(r["✍️ Vật liệu"]),
-                "custom_height_m": max(0.0, float(r["✍️ H riêng (0=Tự)"])),
+                "custom_height_m": round(max(0.0, float(r["✍️ H riêng (0=Tự)"])), 2),
+                "align_mode": str(old_wc.get("align_mode", "center") or "center"),
             }
-            if new_wc != w_cfgs[sk]:
+            if (
+                int(old_wc.get("thickness_mm", 0) or 0) != new_wc["thickness_mm"]
+                or abs(float(old_wc.get("opening_ratio", 0.0) or 0.0) - new_wc["opening_ratio"]) > 1e-4
+                or str(old_wc.get("brick_type", "")) != new_wc["brick_type"]
+                or abs(float(old_wc.get("custom_height_m", 0.0) or 0.0) - new_wc["custom_height_m"]) > 1e-4
+            ):
                 w_cfgs[sk] = new_wc
                 changed = True
 

@@ -19,14 +19,77 @@ EXTRA_WALL_MATERIALS: Dict[str, Dict[str, Any]] = {
         "gamma_f": 1.1,
         "default_plaster_mm": 0.0,
     },
+    "tuong_gach_block_bt": {
+        "label": "Gạch Block bê tông (15 kN/m³)",
+        "gamma_kN_m3": 15.0,
+        "gamma_f": 1.1,
+        "default_plaster_mm": 20.0,
+    },
+    "vach_thach_cao_khung_xuong": {
+        "label": "Tường ngăn thạch cao khung xương (4.5 kN/m³)",
+        "gamma_kN_m3": 4.5,
+        "gamma_f": 1.1,
+        "default_plaster_mm": 0.0,
+    },
+    "vach_tam_cemboard_panel": {
+        "label": "Vách tấm Cemboard / Panel EPS nhẹ (6.5 kN/m³)",
+        "gamma_kN_m3": 6.5,
+        "gamma_f": 1.1,
+        "default_plaster_mm": 0.0,
+    },
+    "vach_kinh_cuong_luc": {
+        "label": "Vách kính cường lực + khung nhôm (3.5 kN/m³)",
+        "gamma_kN_m3": 3.5,
+        "gamma_f": 1.1,
+        "default_plaster_mm": 0.0,
+    },
 }
 
 WALL_MATERIAL_LABELS: Dict[str, str] = {
     "tuong_gach_ong_xay_vua": "Gạch ống rỗng (18 kN/m³)",
     "tuong_gach_dac": "Gạch đặc (20 kN/m³)",
     "tuong_gach_nhe_aac": "Gạch nhẹ AAC (8.5 kN/m³)",
-    "vach_thach_cao_kinh": "Vách thạch cao / kính (3.5 kN/m³)",
+    "tuong_gach_block_bt": "Gạch Block bê tông (15 kN/m³)",
+    "vach_thach_cao_khung_xuong": "Tường ngăn thạch cao khung xương (4.5 kN/m³)",
+    "vach_tam_cemboard_panel": "Vách tấm Cemboard / Panel EPS (6.5 kN/m³)",
+    "vach_kinh_cuong_luc": "Vách kính cường lực + nhôm (3.5 kN/m³)",
+    "vach_thach_cao_kinh": "Vách thạch cao / kính nhẹ (3.5 kN/m³)",
 }
+
+WALL_DRAW_PRESETS: List[Dict[str, Any]] = [
+    {"key": "gach_ong_200", "label": "Tường 200 — Gạch ống (4.14 kN/m²)", "thickness_mm": 200, "brick_type": "tuong_gach_ong_xay_vua", "color": "#f97316", "default_opening": 0.0},
+    {"key": "gach_ong_100", "label": "Tường 100 — Gạch ống (2.34 kN/m²)", "thickness_mm": 100, "brick_type": "tuong_gach_ong_xay_vua", "color": "#22d3ee", "default_opening": 0.15},
+    {"key": "gach_dac_200", "label": "Tường 200 — Gạch đặc (4.54 kN/m²)", "thickness_mm": 200, "brick_type": "tuong_gach_dac", "color": "#ef4444", "default_opening": 0.0},
+    {"key": "gach_dac_100", "label": "Tường 100 — Gạch đặc (2.54 kN/m²)", "thickness_mm": 100, "brick_type": "tuong_gach_dac", "color": "#fb7185", "default_opening": 0.15},
+    {"key": "aac_200", "label": "Tường 200 — Gạch nhẹ AAC (1.97 kN/m²)", "thickness_mm": 200, "brick_type": "tuong_gach_nhe_aac", "color": "#10b981", "default_opening": 0.0},
+    {"key": "aac_100", "label": "Tường 100 — Gạch nhẹ AAC (1.12 kN/m²)", "thickness_mm": 100, "brick_type": "tuong_gach_nhe_aac", "color": "#34d399", "default_opening": 0.15},
+    {"key": "block_200", "label": "Tường 200 — Gạch Block BT (3.36 kN/m²)", "thickness_mm": 200, "brick_type": "tuong_gach_block_bt", "color": "#f59e0b", "default_opening": 0.0},
+    {"key": "block_100", "label": "Tường 100 — Gạch Block BT (1.86 kN/m²)", "thickness_mm": 100, "brick_type": "tuong_gach_block_bt", "color": "#fbbf24", "default_opening": 0.15},
+    {"key": "thach_cao_100", "label": "Tường ngăn thạch cao khung xương 100 (0.45 kN/m²)", "thickness_mm": 100, "brick_type": "vach_thach_cao_khung_xuong", "color": "#e879f9", "default_opening": 0.10},
+    {"key": "cemboard_100", "label": "Vách tấm Cemboard / Panel EPS 100 (0.65 kN/m²)", "thickness_mm": 100, "brick_type": "vach_tam_cemboard_panel", "color": "#a78bfa", "default_opening": 0.10},
+    {"key": "kinh_cuong_luc", "label": "Vách kính cường lực + khung nhôm (0.35 kN/m²)", "thickness_mm": 100, "brick_type": "vach_kinh_cuong_luc", "color": "#38bdf8", "default_opening": 0.0},
+]
+
+
+def get_wall_material_physics_map() -> Dict[str, Dict[str, float]]:
+    """Xuất bảng thông số vật lý từng loại tường (gamma, gamma_f, plaster_mm) dùng chung cho Python & CAD JS."""
+    out: Dict[str, Dict[str, float]] = {}
+    for k in WALL_MATERIAL_LABELS.keys():
+        if k in EXTRA_WALL_MATERIALS:
+            em = EXTRA_WALL_MATERIALS[k]
+            out[k] = {
+                "gamma_kN_m3": float(em["gamma_kN_m3"]),
+                "gamma_f": float(em["gamma_f"]),
+                "plaster_mm": float(em["default_plaster_mm"]),
+            }
+        else:
+            bm = MATERIAL_UNIT_WEIGHTS.get(k, MATERIAL_UNIT_WEIGHTS["tuong_gach_ong_xay_vua"])
+            out[k] = {
+                "gamma_kN_m3": float(bm["gamma_kN_m3"]),
+                "gamma_f": float(bm["gamma_f"]),
+                "plaster_mm": 30.0,
+            }
+    return out
 
 
 @dataclass
@@ -198,7 +261,7 @@ def calc_wall_line_load(
     extra_mat = EXTRA_WALL_MATERIALS.get(brick_type)
     if extra_mat is not None:
         brick = extra_mat
-        if brick_type == "vach_thach_cao_kinh":
+        if float(extra_mat.get("default_plaster_mm", 0.0)) <= 0.0:
             eff_plaster_mm = 0.0
         else:
             eff_plaster_mm = extra_mat["default_plaster_mm"] if plaster_thickness_mm is None else float(plaster_thickness_mm)
