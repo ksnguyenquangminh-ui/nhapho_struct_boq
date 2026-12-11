@@ -108,6 +108,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
   .st-WARN { background: __ST_WARN_BG__; color: __ST_WARN_FG__; border: 1px solid #D97706; }
   .st-FAIL { background: __ST_FAIL_BG__; color: __ST_FAIL_FG__; border: 1px solid #DC2626; }
   .st-NONE { background: rgba(100,116,139,0.20); color: __MUTED__; border: 1px solid __BORDER__; }
+__EXT_CSS__
 </style>
 </head>
 <body>
@@ -131,6 +132,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
     <label><input type="checkbox" data-layer="slab1" checked /><span class="dot" style="background:#14B8A6"></span>Sàn nền T1</label>
     <label><input type="checkbox" data-layer="slab" checked /><span class="dot" style="background:#3B82F6"></span>Sàn T2–Mái</label>
     <label><input type="checkbox" data-layer="balcony" checked /><span class="dot" style="background:#F59E0B"></span>Ban công</label>
+    <label title="Tường xây Tầng 1 trên Đà kiềng, tường các tầng trên &amp; vách ngăn (SSOT)"><input type="checkbox" data-layer="wall" checked /><span class="dot" style="background:#E07A5F"></span>Tường 3D</label>
     <label><input type="checkbox" data-layer="stair" checked /><span class="dot" style="background:#C084FC"></span>Cầu thang</label>
     <label><input type="checkbox" data-layer="fnd" checked /><span class="dot" style="background:#10B981"></span>Móng &amp; Cọc</label>
     <label><input type="checkbox" data-layer="levels" checked /><span class="dot" style="background:#38BDF8"></span>Cos cao độ</label>
@@ -138,6 +140,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
     <label><input type="checkbox" id="chkEdges" checked />Viền cạnh CAD</label>
     <label class="xray-toggle" title="Làm trong suốt bê tông để soi lồng thép dọc, thép đai và giao cắt nút khung dầm-cột"><input type="checkbox" id="chkXrayRebar" /><span class="dot" style="background:#EF4444"></span>🦴 X-ray Lồng thép 3D</label>
   </div>
+__EXT_BAR_HTML__
   <div id="modeBar" class="mode-bar">
     <div class="mode-btns">
       <button type="button" id="btnModeType" class="mode-btn active">🎨 Màu theo cấu kiện</button>
@@ -298,8 +301,10 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       balcony: new THREE.Group(),
       stair: new THREE.Group(),
       fnd: new THREE.Group(),
+      wall: new THREE.Group(),
       levels: new THREE.Group(),
-      fem_links: new THREE.Group()
+      fem_links: new THREE.Group(),
+      analytical: new THREE.Group()
     };
     Object.values(layerGroups).forEach(g => scene.add(g));
 
@@ -382,13 +387,14 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       const mesh = new THREE.Mesh(unitBoxGeo, mat);
       mesh.position.set(0.5 * (bb[0] + bb[3]), 0.5 * (bb[2] + bb[5]), -0.5 * (bb[1] + bb[4]));
       mesh.scale.set(dx, dz, dy);
-      const _elInfo = BY_UID[uid] || {}; const _stC = _elInfo.check_status || 'NONE'; const _isSlabG = (groupKey === 'slab' || groupKey === 'slab1' || groupKey === 'balcony'); const _stM = statusMats[_stC + (_isSlabG ? '_slab' : '_solid')] || statusMats.NONE_solid; mesh.userData = { uid: uid, group: groupKey, baseMat: mat, statusMat: _stM };
+      const _elInfo = BY_UID[uid] || {}; const _stC = _elInfo.check_status || 'NONE'; const _sIdx = (_elInfo.story_index != null ? Number(_elInfo.story_index) : 0); const _isSlabG = (groupKey === 'slab' || groupKey === 'slab1' || groupKey === 'balcony'); const _stM = statusMats[_stC + (_isSlabG ? '_slab' : '_solid')] || statusMats.NONE_solid; mesh.userData = { uid: uid, group: groupKey, story_index: _sIdx, baseMat: mat, statusMat: _stM };
       parentGrp.add(mesh);
       pickableMeshes.push(mesh);
       if (addEdge) {
         const ln = new THREE.LineSegments(unitEdgeGeo, edgeMat);
         ln.position.copy(mesh.position);
         ln.scale.copy(mesh.scale);
+        ln.userData = { uid: uid, group: groupKey, story_index: _sIdx };
         parentGrp.add(ln);
         edgeLines.push(ln);
       }
@@ -405,7 +411,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       geo.setIndex(rampIndices);
       geo.computeVertexNormals();
       const mesh = new THREE.Mesh(geo, mat);
-      const _elInfo = BY_UID[uid] || {}; const _stC = _elInfo.check_status || 'NONE'; const _isSlabG = (groupKey === 'slab' || groupKey === 'slab1' || groupKey === 'balcony'); const _stM = statusMats[_stC + (_isSlabG ? '_slab' : '_solid')] || statusMats.NONE_solid; mesh.userData = { uid: uid, group: groupKey, baseMat: mat, statusMat: _stM };
+      const _elInfo = BY_UID[uid] || {}; const _stC = _elInfo.check_status || 'NONE'; const _sIdx = (_elInfo.story_index != null ? Number(_elInfo.story_index) : 0); const _isSlabG = (groupKey === 'slab' || groupKey === 'slab1' || groupKey === 'balcony'); const _stM = statusMats[_stC + (_isSlabG ? '_slab' : '_solid')] || statusMats.NONE_solid; mesh.userData = { uid: uid, group: groupKey, story_index: _sIdx, baseMat: mat, statusMat: _stM };
       parentGrp.add(mesh);
       pickableMeshes.push(mesh);
     }
@@ -957,6 +963,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
           let vis = true;
           while (obj) { if (!obj.visible) { vis = false; break; } obj = obj.parent; }
           if (!vis) continue;
+          if (window.__isClipped3d && window.__isClipped3d(rawHits[i].point)) continue;
           const u = rawHits[i].object.userData && rawHits[i].object.userData.uid;
           if (u && !seen[u]) { seen[u] = true; hitUids.push(u); }
         }
@@ -982,6 +989,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       requestRender();
     }, { passive: false });
 
+__EXT_JS__
     canvas.addEventListener('dblclick', () => setPresetView('reset'));
     window.addEventListener('resize', requestRender);
     requestRender();

@@ -95,7 +95,13 @@ def _build_scene_core(
     t1_s = info.stories[0] if info.stories else None
     first_st_name = t1_s.name if t1_s else "Tầng 1"
 
-    from core.geometry.layout_resolver import resolve_beam_placement, resolve_column_placement
+    from core.geometry.layout_resolver import resolve_column_placement
+    from core.geometry.unified_3d_scene import (
+        build_unified_3d_extension_payload,
+        resolve_3d_plinth_beam_bbox,
+        resolve_3d_story_beam_bbox,
+        tag_catalog_story_indices,
+    )
     from ui.components.p1_overview_helpers import (
         is_beam_story_drawn,
         is_column_story_drawn,
@@ -183,7 +189,8 @@ def _build_scene_core(
                     bbox=bb,
                 )
 
-    # 2. HỆ DẦM THÂN & ĐÀ KIỀNG (căn biên Dầm biên / Dầm giữa chuẩn SSOT)
+    # 2. HỆ DẦM THÂN & ĐÀ KIỀNG (đọc trực tiếp SSOT core/geometry/unified_cad_scene.py)
+    _z_plinth_3d = 0.0
     if show_beams:
         for s_idx, st_cfg in enumerate(info.stories):
             if only_drawn and not is_beam_story_drawn(info, s_idx):
@@ -193,21 +200,8 @@ def _build_scene_core(
             for b_idx, bm in enumerate(st_cfg.beams):
                 if not bm.active:
                     continue
-                bh = max(0.20, bm.h_mm / 1000.0)
-                pl_b = resolve_beam_placement(
-                    info,
-                    float(bm.x1_m),
-                    float(bm.y1_m),
-                    float(bm.x2_m),
-                    float(bm.y2_m),
-                    b_mm=int(bm.b_mm),
-                    position_role=str(getattr(bm, "position_role", "") or ""),
-                    is_secondary=bool(getattr(bm, "is_secondary", False)),
-                )
-                bx0, by0, bx1, by1 = pl_b["bbox_2d"]
-                span_l = math.hypot(pl_b["x2_m"] - pl_b["x1_m"], pl_b["y2_m"] - pl_b["y1_m"])
+                bb, pl_b, span_l = resolve_3d_story_beam_bbox(info, bm, z_top)
                 uid = f"BM-S{s_idx + 1}-{b_idx}-{bm.beam_id}"
-                bb = (bx0, by0, z_top - bh, bx1, by1, z_top)
                 dir_txt = (
                     f"{pl_b['position_role']} — Phương {pl_b['orientation']} "
                     f"({pl_b['x1_m']:.2f},{pl_b['y1_m']:.2f}) → ({pl_b['x2_m']:.2f},{pl_b['y2_m']:.2f}) m"
@@ -275,23 +269,10 @@ def _build_scene_core(
                 bbox=bb,
             )
 
-        # 2b. Hệ ĐÀ KIỀNG (ĐK) đọc đúng tọa độ căn biên theo cột từ Tab 5 (Phần ngầm)
+        # 2b. Hệ ĐÀ KIỀNG (ĐK) đọc trực tiếp SSOT unified_cad_scene (khớp 100% mép CAD 2D)
+        _z_plinth_3d = round(float(_resolved_sub_3d.z_plinth_m), 3)
         for _pb in (_resolved_sub_3d.active_plinth_beams if _fnd_drawn_3d else []):
-            _pb_b = max(0.10, float(_pb.b_mm) / 1000.0)
-            _pb_h = max(0.15, float(_pb.h_mm) / 1000.0)
-            _half_b = _pb_b / 2.0
-            _z_top = round(float(_resolved_sub_3d.z_plinth_m), 3)
-            _z_bot = round(_z_top - _pb_h, 3)
-            _dx_o = float(getattr(_pb, "dx_off_m", 0.0) or 0.0)
-            _dy_o = float(getattr(_pb, "dy_off_m", 0.0) or 0.0)
-            _x1, _y1 = float(_pb.x1_m) + _dx_o, float(_pb.y1_m) + _dy_o
-            _x2, _y2 = float(_pb.x2_m) + _dx_o, float(_pb.y2_m) + _dy_o
-            if str(_pb.axis_dir).upper() == "X" or abs(_x2 - _x1) >= abs(_y2 - _y1):
-                _ym = 0.5 * (_y1 + _y2)
-                bb = (min(_x1, _x2), _ym - _half_b, _z_bot, max(_x1, _x2), _ym + _half_b, _z_top)
-            else:
-                _xm = 0.5 * (_x1 + _x2)
-                bb = (_xm - _half_b, min(_y1, _y2), _z_bot, _xm + _half_b, max(_y1, _y2), _z_top)
+            bb, _z_bot, _z_top, _ = resolve_3d_plinth_beam_bbox(info, _pb, _z_plinth_3d)
             uid = f"DK-{_pb.segment_id}"
             _append_box(plinth_buf, ex, ey, ez, *bb, uid=uid)
             _register_element(
@@ -806,10 +787,22 @@ def _build_scene_core(
     title_plain = f"Mô hình Kết cấu 3D (BIM-lite) — {info.project_name} ({info.num_stories} tầng + Tầng Mái, H={info.total_height_m:.2f}m{neck_ttl})"
 
     fem_overlays = build_step1_3d_fem_overlays(info, z_levels, only_drawn=only_drawn) if (show_beams or show_columns) else {"releases": [], "submesh_nodes": [], "rigid_offsets": []}
+    tag_catalog_story_indices(info, catalog, z_levels)
+    unified_3d_ext = build_unified_3d_extension_payload(
+        info=info,
+        catalog=catalog,
+        z_levels=z_levels,
+        neck_h_m=neck_h_m,
+        z_top_f=z_top_f,
+        z_bot_f=z_bot_f,
+        z_plinth_m=_z_plinth_3d,
+        only_drawn=only_drawn,
+    )
 
     scene_payload: Dict[str, Any] = {
         "title": title_plain,
         "fem_overlays": fem_overlays,
+        "unified_3d": unified_3d_ext,
         "ftype": ftype,
         "first_st_name": first_st_name,
         "neck_h_m": neck_h_m,

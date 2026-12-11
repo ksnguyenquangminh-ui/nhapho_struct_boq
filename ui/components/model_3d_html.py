@@ -7,6 +7,7 @@ import math
 from typing import Any, Dict, List, Optional
 
 import plotly.graph_objects as go
+from ui.components.model_3d_webgl_ext import MODEL_3D_EXT_BAR_HTML, MODEL_3D_EXT_CSS, MODEL_3D_EXT_JS
 from ui.components.model_3d_webgl_tpl import MODEL_3D_WEBGL_TEMPLATE
 
 def build_interactive_3d_html(
@@ -77,6 +78,11 @@ def build_interactive_3d_html(
     st_fail_bg = "rgba(239,68,68,0.25)" if dark_bg else "#FEE2E2"
     st_fail_fg = "#F87171" if dark_bg else "#991B1B"
 
+    tpl = (
+        tpl.replace("__EXT_CSS__", MODEL_3D_EXT_CSS)
+        .replace("__EXT_BAR_HTML__", MODEL_3D_EXT_BAR_HTML)
+        .replace("__EXT_JS__", MODEL_3D_EXT_JS)
+    )
     return (
         tpl.replace("__BG__", bg)
                 .replace("__HUD_BG__", hud_bg)

@@ -415,10 +415,10 @@ def ensure_foundation_layout(info: ProjectInfo) -> Dict[str, Any]:
                 it["n_piles"] = int(prev.get("n_piles", it["n_piles"]))
                 it["concentric"] = bool(prev.get("concentric", False))
         fresh["items"].extend(old_custom)
-        if isinstance(cur, dict) and "substructure_v2" in cur:
-            fresh["substructure_v2"] = cur["substructure_v2"]
-        if isinstance(cur, dict) and "ground_floor_slab" in cur:
-            fresh["ground_floor_slab"] = cur["ground_floor_slab"]
+        if isinstance(cur, dict):
+            for _k_keep, _v_keep in cur.items():
+                if _k_keep not in fresh:
+                    fresh[_k_keep] = _v_keep
         auto_align_foundations_from_columns(info, fresh, force_non_concentric=False)
         soil.foundation_layout = fresh
         return soil.foundation_layout
