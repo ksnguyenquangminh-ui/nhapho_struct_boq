@@ -303,7 +303,9 @@ def build_story_beam_cad_payload(
         it["support_label"] = sup["support_label"]
         it["support_note"] = sup["support_note"]
 
-    return {
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+
+    payload = {
         "story_index": int(story_index),
         "story_label": str(slab_lvl_lbl),
         "locked": bool(locked),
@@ -329,6 +331,7 @@ def build_story_beam_cad_payload(
             for c in active_cols
         ],
     }
+    return attach_unified_scene_to_payload(payload, info, int(story_index), mode="beams")
 
 
 def apply_story_beam_cad_commit(
@@ -603,7 +606,9 @@ def build_plinth_beam_cad_payload(
         it["support_label"] = sup["support_label"]
         it["support_note"] = sup["support_note"]
 
-    return {
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+
+    payload = {
         "story_index": -1,
         "story_label": dk_title,
         "is_plinth": True,
@@ -631,6 +636,7 @@ def build_plinth_beam_cad_payload(
             for c in active_cols
         ],
     }
+    return attach_unified_scene_to_payload(payload, info, -1, mode="beams")
 
 
 def apply_plinth_beam_cad_commit(

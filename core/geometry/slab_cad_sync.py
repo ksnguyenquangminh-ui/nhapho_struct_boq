@@ -487,18 +487,9 @@ def _match_slab_el_pure(bay_key: str, panel_tag: str, story_slab_els: List[Any],
 
 def _collect_ground_support_beams(info: Any) -> List[Dict[str, Any]]:
     try:
-        from models.substructure_model import get_or_sync_substructure_config
-        cfg = get_or_sync_substructure_config(info)
-        return [
-            {
-                "label": str(pb.name),
-                "x1_m": round(float(pb.x1_m), 4), "y1_m": round(float(pb.y1_m), 4),
-                "x2_m": round(float(pb.x2_m), 4), "y2_m": round(float(pb.y2_m), 4),
-                "b_mm": int(pb.b_mm),
-            }
-            for pb in (cfg.plinth_beams or [])
-            if bool(pb.enabled)
-        ]
+        from core.geometry.unified_cad_scene import resolve_unified_ground_support_beams
+
+        return resolve_unified_ground_support_beams(info, include_same_elev_ties=True)
     except Exception:
         return []
 
@@ -589,26 +580,11 @@ def build_story_slab_cad_payload(
         s_idx = max(0, min(int(story_index), len(stories) - 1))
         story = stories[s_idx]
 
-        # Thu thập toàn bộ dầm đang bật của tầng TRƯỚC để phân nhỏ ô sàn chính xác
+        # Thu thập toàn bộ dầm đang bật của tầng từ lõi Unified Scene (khớp 100% Tab 2 Dầm)
+        from core.geometry.unified_cad_scene import resolve_unified_level_beams
+
         active_cols = _get_story_active_bboxes(info, s_idx)
-        for bm in getattr(story, "beams", None) or []:
-            if not getattr(bm, "active", True):
-                continue
-            pl_b = resolve_beam_placement(
-                info, float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
-                b_mm=int(bm.b_mm), position_role=str(getattr(bm, "position_role", "") or ""),
-                is_secondary=bool(bm.is_secondary),
-            )
-            support_beams.append(
-                {
-                    "beam_id": str(bm.beam_id),
-                    "label": str(bm.label),
-                    "x1_m": pl_b["x1_m"], "y1_m": pl_b["y1_m"],
-                    "x2_m": pl_b["x2_m"], "y2_m": pl_b["y2_m"],
-                    "b_mm": int(bm.b_mm),
-                    "is_balcony_beam": str(bm.beam_id).startswith(BALCONY_BEAM_PREFIX),
-                }
-            )
+        support_beams = resolve_unified_level_beams(info, s_idx)
 
         sub_ov = getattr(story, "slab_subpanel_overrides", None) or {}
         main_c, roof_c = 0, 0
@@ -731,7 +707,9 @@ def build_story_slab_cad_payload(
             if norm is not None:
                 openings.append(norm)
 
-    return {
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+
+    payload = {
         "story_index": int(story_index),
         "story_label": str(slab_lvl_lbl),
         "is_ground": is_ground,
@@ -752,6 +730,7 @@ def build_story_slab_cad_payload(
             for c in active_cols
         ],
     }
+    return attach_unified_scene_to_payload(payload, info, int(story_index), mode="slabs")
 
 
 def apply_story_slab_cad_commit(

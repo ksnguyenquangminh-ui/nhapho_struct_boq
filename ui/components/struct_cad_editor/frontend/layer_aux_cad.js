@@ -5,8 +5,10 @@
     let out = [];
     const PX_M = state.PX_M || 64.0;
     const bmFill = dark ? "rgba(100,116,139,0.22)" : "rgba(100,116,139,0.18)";
-    const bmStroke = dark ? "rgba(148,163,184,0.42)" : "rgba(71,85,105,0.42)";
-    if (state.showGhost !== false) {
+    const bmStroke = dark ? "rgba(148,163,184,0.55)" : "rgba(71,85,105,0.52)";
+    const showRefBeams = (state.showGhost !== false) && (!window.StructUnifiedScene || window.StructUnifiedScene.isLayerVisible(state, "beams"));
+    const showRefCols = !window.StructUnifiedScene || window.StructUnifiedScene.isLayerVisible(state, "columns");
+    if (showRefBeams) {
       (state.supportBeams || []).forEach(bm => {
         const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
         const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
@@ -15,10 +17,11 @@
         const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
         const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
         out.push(`<g transform="translate(${mx},${my}) rotate(${ang})" pointer-events="none">
-          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${bmFill}" stroke="${bmStroke}" stroke-width="0.9"/>
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${bmFill}" stroke="${bmStroke}" stroke-width="1.0" stroke-dasharray="5 3"/>
         </g>`);
       });
     }
+    if (!showRefCols) return out.join("");
     (state.supportColumns || []).forEach(c => {
       const a = worldToSvg(c.x0_m, c.y0_m), b = worldToSvg(c.x1_m, c.y1_m);
       const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);

@@ -29,17 +29,13 @@ from models.substructure_model import save_substructure_config
 
 
 def _resolve_story_support_beams(info: Any, story: Any) -> List[Dict[str, Any]]:
+    from core.geometry.unified_cad_scene import resolve_unified_story_beam_geometry
+
     out: List[Dict[str, Any]] = []
     for bm in getattr(story, "beams", None) or []:
         if not getattr(bm, "active", True):
             continue
-        pl = resolve_beam_placement(
-            info,
-            float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
-            b_mm=int(bm.b_mm),
-            position_role=str(getattr(bm, "position_role", "") or ""),
-            is_secondary=bool(bm.is_secondary),
-        )
+        g = resolve_unified_story_beam_geometry(info, bm)
         out.append(
             {
                 "beam_id": str(bm.beam_id),
@@ -48,36 +44,25 @@ def _resolve_story_support_beams(info: Any, story: Any) -> List[Dict[str, Any]]:
                 "is_secondary": bool(bm.is_secondary),
                 "b_mm": int(bm.b_mm),
                 "h_mm": int(bm.h_mm),
-                "x1_m": round(float(pl["x1_m"]), 3),
-                "y1_m": round(float(pl["y1_m"]), 3),
-                "x2_m": round(float(pl["x2_m"]), 3),
-                "y2_m": round(float(pl["y2_m"]), 3),
+                "x1_m": g["x1_m"],
+                "y1_m": g["y1_m"],
+                "x2_m": g["x2_m"],
+                "y2_m": g["y2_m"],
             }
         )
     return out
 
 
 def _wall_segment_coords(info: Any, story: Any, w: Any) -> Tuple[float, float, float, float, bool, int]:
-    """Lấy tọa độ tim dầm mang tường (x1, y1, x2, y2), trạng thái active dầm và h_dầm."""
+    """Lấy tọa độ tim dầm mang tường (đã ép mép cột thống nhất qua Unified Scene), trạng thái active dầm và h_dầm."""
+    from core.geometry.unified_cad_scene import resolve_unified_story_beam_geometry
+
     bid = str(getattr(w, "beam_id", "") or f"B{str(w.direction).upper()}-{w.axis_label}-{w.span_index}")
     bm_map = {str(b.beam_id): b for b in getattr(story, "beams", None) or []}
     bm = bm_map.get(bid)
     if bm is not None:
-        pl = resolve_beam_placement(
-            info,
-            float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
-            b_mm=int(bm.b_mm),
-            position_role=str(getattr(bm, "position_role", "") or ""),
-            is_secondary=bool(bm.is_secondary),
-        )
-        return (
-            round(float(pl["x1_m"]), 3),
-            round(float(pl["y1_m"]), 3),
-            round(float(pl["x2_m"]), 3),
-            round(float(pl["y2_m"]), 3),
-            bool(bm.active),
-            int(bm.h_mm),
-        )
+        g = resolve_unified_story_beam_geometry(info, bm)
+        return (g["x1_m"], g["y1_m"], g["x2_m"], g["y2_m"], bool(bm.active), int(bm.h_mm))
     xs, ys = list(info.grid.x_coords_m), list(info.grid.y_coords_m)
     xl, yl = list(info.grid.x_labels), list(info.grid.y_labels)
     d_up = str(getattr(w, "direction", "X") or "X").upper()
@@ -164,11 +149,16 @@ def build_story_wall_cad_payload(
             get_or_sync_ground_wall_configs,
         )
 
+        from core.geometry.unified_cad_scene import resolve_unified_ground_support_beams
+
         segs = _get_datum_wall_support_segments(info)
+        unified_g_beams = resolve_unified_ground_support_beams(info, include_same_elev_ties=True)
+        unified_g_by_key = {str(b["seg_key"]): b for b in unified_g_beams}
         w_cfgs = get_or_sync_ground_wall_configs(info)
         support_beams: List[Dict[str, Any]] = []
         for seg in segs:
             sk = str(seg["seg_key"])
+            ub = unified_g_by_key.get(sk)
             wc = w_cfgs.get(sk, {})
             th = int(wc.get("thickness_mm", 0) or 0)
             op_r = round(float(wc.get("opening_ratio", 0.0) or 0.0), 3)
@@ -179,7 +169,10 @@ def build_story_wall_cad_payload(
             eff_h = cust_h if cust_h > 0.05 else auto_h
             align_m = str(wc.get("align_mode", "center") or "center")
             wl = calc_wall_line_load(eff_h, th, brick_type=bt, opening_ratio=op_r) if th > 0 else {"gk_kN_m": 0.0, "gd_kN_m": 0.0}
-            x1, y1, x2, y2 = round(float(seg["x1_m"]), 3), round(float(seg["y1_m"]), 3), round(float(seg["x2_m"]), 3), round(float(seg["y2_m"]), 3)
+            if ub is not None:
+                x1, y1, x2, y2 = float(ub["x1_m"]), float(ub["y1_m"]), float(ub["x2_m"]), float(ub["y2_m"])
+            else:
+                x1, y1, x2, y2 = round(float(seg["x1_m"]), 4), round(float(seg["y1_m"]), 4), round(float(seg["x2_m"]), 4), round(float(seg["y2_m"]), 4)
             bm_b = int(seg.get("b_mm", 200) or 200)
             bm_h = int(seg.get("h_mm", 350) or 350)
             support_beams.append(
@@ -203,7 +196,7 @@ def build_story_wall_cad_payload(
                     "beam_h_mm": bm_h,
                     "beam_active": True,
                     "x1_m": x1, "y1_m": y1, "x2_m": x2, "y2_m": y2,
-                    "length_m": round(math.hypot(x2 - x1, y2 - y1), 2),
+                    "length_m": round(float(seg.get("length_m", math.hypot(x2 - x1, y2 - y1))), 2),
                     "thickness_mm": th,
                     "opening_ratio": op_r,
                     "brick_type": bt,
@@ -348,7 +341,9 @@ def build_story_wall_cad_payload(
             for iy in range(len(info.grid.y_spans_m))
         }
 
-    return {
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+
+    payload = {
         "story_index": s_idx_out,
         "story_label": str(story_label),
         "is_ground": is_ground,
@@ -372,6 +367,7 @@ def build_story_wall_cad_payload(
         "wall_presets": list(WALL_DRAW_PRESETS),
         "wall_physics": get_wall_material_physics_map(),
     }
+    return attach_unified_scene_to_payload(payload, info, s_idx_out, mode="walls")
 
 
 def apply_story_wall_cad_commit(
@@ -691,7 +687,9 @@ def build_story_stair_cad_payload(
     ev = info.elevator
     ev_rect = _compute_elevator_rect(info, s_idx)
 
-    return {
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+
+    payload_st = {
         "story_index": s_idx,
         "story_label": str(story_label),
         "story_height_m": round(float(story.height_m), 2),
@@ -743,6 +741,7 @@ def build_story_stair_cad_payload(
         "stair_type_options": dict(STAIR_TYPE_OPTIONS),
         "anchor_options": list(STAIR_ANCHORS),
     }
+    return attach_unified_scene_to_payload(payload_st, info, s_idx, mode="stairs")
 
 
 def apply_story_stair_cad_commit(
@@ -812,38 +811,38 @@ def build_substructure_cad_payload(
     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
     cols = _get_story_active_bboxes(info, -1 if has_bm else 0)
 
-    ties_out = [
-        {
-            "pair_id": str(t.pair_id),
-            "name": str(t.name),
-            "node_start": str(t.node_start),
-            "node_end": str(t.node_end),
-            "x1_m": round(float(t.x1_m) + float(getattr(t, "dx_off_m", 0.0) or 0.0), 3),
-            "y1_m": round(float(t.y1_m) + float(getattr(t, "dy_off_m", 0.0) or 0.0), 3),
-            "x2_m": round(float(t.x2_m) + float(getattr(t, "dx_off_m", 0.0) or 0.0), 3),
-            "y2_m": round(float(t.y2_m) + float(getattr(t, "dy_off_m", 0.0) or 0.0), 3),
-            "b_mm": int(t.b_mm),
-            "h_mm": int(t.h_mm),
-            "enabled": bool(t.enabled),
-            "length_m": round(float(t.length_m), 2),
-        }
-        for t in getattr(cfg, "tie_pairs", None) or []
-    ]
-    plinths_out = [
-        {
-            "segment_id": str(p.segment_id),
-            "name": str(p.name),
-            "x1_m": round(float(p.x1_m) + float(getattr(p, "dx_off_m", 0.0) or 0.0), 3),
-            "y1_m": round(float(p.y1_m) + float(getattr(p, "dy_off_m", 0.0) or 0.0), 3),
-            "x2_m": round(float(p.x2_m) + float(getattr(p, "dx_off_m", 0.0) or 0.0), 3),
-            "y2_m": round(float(p.y2_m) + float(getattr(p, "dy_off_m", 0.0) or 0.0), 3),
-            "b_mm": int(p.b_mm),
-            "h_mm": int(p.h_mm),
-        }
-        for p in getattr(resolved, "active_plinth_beams", None) or []
-    ]
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload, resolve_unified_plinth_beam_geometry
 
-    return {
+    ties_out = []
+    for t in getattr(cfg, "tie_pairs", None) or []:
+        gt = resolve_unified_plinth_beam_geometry(info, t)
+        ties_out.append(
+            {
+                "pair_id": str(t.pair_id),
+                "name": str(t.name),
+                "node_start": str(t.node_start),
+                "node_end": str(t.node_end),
+                "x1_m": gt["x1_m"], "y1_m": gt["y1_m"], "x2_m": gt["x2_m"], "y2_m": gt["y2_m"],
+                "b_mm": int(t.b_mm),
+                "h_mm": int(t.h_mm),
+                "enabled": bool(t.enabled),
+                "length_m": round(float(t.length_m), 2),
+            }
+        )
+    plinths_out = []
+    for p in getattr(resolved, "active_plinth_beams", None) or []:
+        gp = resolve_unified_plinth_beam_geometry(info, p)
+        plinths_out.append(
+            {
+                "segment_id": str(p.segment_id),
+                "name": str(p.name),
+                "x1_m": gp["x1_m"], "y1_m": gp["y1_m"], "x2_m": gp["x2_m"], "y2_m": gp["y2_m"],
+                "b_mm": int(p.b_mm),
+                "h_mm": int(p.h_mm),
+            }
+        )
+
+    payload_sub = {
         "story_index": -2,
         "story_label": f"Phần ngầm ({ft})",
         "locked": bool(locked),
@@ -866,6 +865,7 @@ def build_substructure_cad_payload(
         "tie_beams": ties_out,
         "plinth_beams": plinths_out,
     }
+    return attach_unified_scene_to_payload(payload_sub, info, -2, mode="substructure")
 
 
 def apply_substructure_cad_commit(

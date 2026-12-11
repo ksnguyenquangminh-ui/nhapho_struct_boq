@@ -604,6 +604,9 @@
       if (state.elevator && state.elevator.enabled && Array.isArray(state.elevator.rect)) {
         pushBoxSnaps(state.elevator.rect[0], state.elevator.rect[1], state.elevator.rect[2], state.elevator.rect[3]);
       }
+    }
+    if (window.StructUnifiedScene && window.StructUnifiedScene.collectCrossLayerOsnapPoints) {
+      window.StructUnifiedScene.collectCrossLayerOsnapPoints(state, pts, computeBeamRectBBox);
     } else if (state.mode === "walls") {
       (state.partitionWalls || []).forEach(pw => {
         if (os.end) {

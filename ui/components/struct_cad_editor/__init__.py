@@ -183,3 +183,32 @@ def render_struct_substructure_cad_editor(
     )
     sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
     return _struct_cad_component(sig=sig, mode="substructure", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)
+
+
+def render_struct_overview_cad_editor(
+    payload: Dict[str, Any],
+    key: str,
+    rev: int = 0,
+    dark_bg: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Hiển thị Khung CAD Tổng hợp (Tab Sơ bộ toàn nhà — mở toàn bộ Layer: Cột, Dầm/ĐK, Sàn, Tường, Cầu thang)."""
+    sc = payload.get("scene_layers") or {}
+    sig_raw = json.dumps(
+        {
+            "mode": "overview",
+            "rev": int(rev),
+            "st": payload.get("story_index"),
+            "dark": bool(dark_bg),
+            "counts": [
+                len(sc.get("columns") or []),
+                len(sc.get("beams") or []),
+                len(sc.get("slabs") or []),
+                len(sc.get("walls") or []),
+                len(sc.get("partition_walls") or []),
+            ],
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
+    return _struct_cad_component(sig=sig, mode="overview", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)

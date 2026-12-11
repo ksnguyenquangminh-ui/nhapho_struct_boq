@@ -27,16 +27,9 @@ _PLOTLY_CFG = {"scrollZoom": True, "doubleClick": "reset", "displayModeBar": "ho
 from ui.components.p1_geotech_foundation import _render_foundation_workspace
 from ui.components.p1_guides_materials import _render_materials_section
 from ui.components.p1_prelim_helpers import (
-    _el_matches_story,
-    _get_cached_prelim_report,
-    _invalidate_prelim_cache,
-    _match_bay_prelim_el,
-    _match_beam_prelim_el,
-    _match_cant_prelim_el,
-    _match_col_prelim_el,
+    _el_matches_story, _get_cached_prelim_report, _invalidate_prelim_cache,
+    _match_bay_prelim_el, _match_beam_prelim_el, _match_cant_prelim_el, _match_col_prelim_el,
 )
-
-
 from ui.components.p1_workspace_panels import render_p1_right_preview_column, render_p1_story_toolbar
 
 @_fragment
@@ -764,6 +757,11 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
                 ),
             ):
                 _go_to_step2_and_scroll()
+
+    if active_sub == "overview_3d":
+        from ui.components.p1_overview_cad_panel import render_p1_overview_cad_expander
+        from ui.components.struct_cad_editor import render_struct_overview_cad_editor
+        render_p1_overview_cad_expander(info, ver, plan_dark_bg, renderer=render_struct_overview_cad_editor)
 
     exp1, exp2 = st.columns(2, gap="small")
     with exp1:

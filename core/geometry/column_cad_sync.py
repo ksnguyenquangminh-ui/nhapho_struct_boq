@@ -678,7 +678,9 @@ def build_story_column_cad_payload(
             }
         )
 
-    return {
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+
+    payload_col = {
         "story_index": int(story_index),
         "story_label": str(story_label),
         "locked": bool(locked),
@@ -701,6 +703,7 @@ def build_story_column_cad_payload(
             for g in ghost_cols
         ],
     }
+    return attach_unified_scene_to_payload(payload_col, info, int(story_index), mode="columns")
 
 
 def apply_story_column_cad_commit(
