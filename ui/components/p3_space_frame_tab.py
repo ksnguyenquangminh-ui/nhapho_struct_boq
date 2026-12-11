@@ -155,6 +155,18 @@ def render_space_frame_3d_tab(
                         key=f"p3_3d_load_chart_{ver}",
                         config=_PLOTLY_CFG,
                     )
+                _m3_list = sf_model.get("members") or []
+                _n3_list = sf_model.get("nodes") or []
+                _n_sec3 = sum(1 for _mm in _m3_list if str(_mm.id).upper().startswith(("DP", "DCX", "DM")))
+                _n_rel3 = sum(1 for _mm in _m3_list if _mm.member_type == "beam" and str(getattr(_mm, "end_release", "fixed_fixed") or "fixed_fixed").lower() in ("pin_pin", "semi_fixed"))
+                _n_off3 = sum(1 for _mm in _m3_list if any(abs(float(_v)) > 1e-4 for _v in (*(getattr(_mm, "ecc_i_m", (0, 0, 0)) or (0, 0, 0)), *(getattr(_mm, "ecc_j_m", (0, 0, 0)) or (0, 0, 0)))))
+                _n_sub3 = sum(1 for _mm in _m3_list if str(getattr(_mm, "parent_member_id", "") or ""))
+                if _n_sec3 or _n_rel3 or _n_off3 or _n_sub3:
+                    st.caption(
+                        f"🔬 **Chi tiết ma trận 3D 6-DOF:** **{_n_sec3}** thanh DP/DCX/DM trực tiếp • "
+                        f"**{_n_sub3}** đoạn dầm chia Sub-mesh • **{_n_rel3}** thanh giải phóng khớp (End Release) • "
+                        f"**{_n_off3}** phần tử gắn Rigid Offset (tổng {len(_n3_list)} nút / {len(_m3_list)} thanh)."
+                    )
         else:
             fig_sf_pv = cached_plotly_figure(
                 "sf3d_geom_preview",
@@ -481,7 +493,7 @@ def render_space_frame_3d_tab(
             sols_3d = sf_model["combo_solutions"]
             uls_codes = sf_model.get("uls_combo_codes") or list(sols_3d.keys())
             combo_opts = [f"BAO ({len(uls_codes)} Tổ hợp ULS)"] + list(sols_3d.keys())
-            scope_opts: List[str] = ["Toàn nhà 3D"]
+            scope_opts: List[str] = ["Toàn nhà 3D", "Chỉ Dầm phụ • Console • Môi (DP/DCX/DM)"]
             scope_opts.extend([f"Khung X — Trục {yl}" for yl in info.grid.y_labels])
             scope_opts.extend([f"Khung Y — Trục {xl}" for xl in info.grid.x_labels])
             scope_opts.extend([f"Tầng: {s.name}" for s in info.stories])

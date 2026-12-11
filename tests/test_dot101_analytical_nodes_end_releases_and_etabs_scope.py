@@ -149,9 +149,9 @@ def test_dot101_etabs_edit_scope_one_typical_and_all() -> None:
     bc["has_edge_beam"] = True
     apply_story_slab_cad_commit(info, 0, panels, [], [], draft, lock_after_commit=True)
     synced_sl, extra_bc = propagate_slab_commit_by_scope(info, 0, EDIT_SCOPE_TYPICAL, lock_state=True)
-    assert 1 in synced_sl and roof_idx not in synced_sl and extra_bc >= 3
+    assert 1 in synced_sl and roof_idx not in synced_sl and extra_bc == 0
     assert info.stories[1].front_cantilever_m == 1.2
-    assert any(b.beam_id.startswith(BALCONY_BEAM_PREFIX) and b.end_release == "cantilever" for b in info.stories[1].beams)
+    assert not any(b.beam_id.startswith(BALCONY_BEAM_PREFIX) for b in info.stories[1].beams)
     assert info.stories[roof_idx].front_cantilever_m == 0.0
 
     ax0 = next(iter(info.stories[0].column_sections.keys()))

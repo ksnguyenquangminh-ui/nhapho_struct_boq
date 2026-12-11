@@ -106,28 +106,21 @@ def test_dot97a_balcony_partial_length_and_auto_sync_console_edge_beams() -> Non
             p["edge_h_mm"] = 250
 
     res = apply_story_slab_cad_commit(info, 0, panels, [], [], draft, lock_after_commit=True)
-    # 2 dầm console ở 2 đầu (x=1.0 & x=3.5) + 1 dầm môi đầu mút (L=2.5m) = 3 đoạn dầm ban công
-    assert res["balcony_beams_count"] == 3
+    # Đợt 104A: Tab Sàn chỉ quản lý bản sàn ban công, không còn tự sinh dầm console/môi vào story.beams
+    assert res["balcony_beams_count"] == 0
 
     # Kiểm tra diện tích Ban công chỉ tính theo chiều dài 2.5m (2.5 * 1.2 = 3.0 m2)
     rows_sl = build_confirmed_story_slab_rows(info, 0, "Sàn Tầng 2", [], draft)
     bc_row = next(r for r in rows_sl if r["Mã ô"] == "BC-FRONT")
     assert bc_row["S thực (m²)"] == 3.0
-    assert "Dầm console" in bc_row["Đánh giá"] and "Dầm môi" in bc_row["Đánh giá"]
+    assert "Tab Dầm" in bc_row["Đánh giá"]
 
-    # Kiểm tra các đoạn dầm BCBM-* tự động xuất hiện ở Tab Dầm & Tab Sơ bộ toàn nhà
+    # Xác nhận Tab Sàn không sinh đoạn BCBM-* nào sang Tab Dầm
     st0_bcbms = [b for b in info.stories[0].beams if b.beam_id.startswith(BALCONY_BEAM_PREFIX)]
-    assert len(st0_bcbms) == 3
-    bm_rows = build_confirmed_story_beam_rows(info, 0, "Sàn Tầng 2", [], draft)
-    assert any(r["Ký hiệu"] == "DM-Tr" and r["Chiều dài L (m)"] == 2.5 for r in bm_rows)
-    assert any(r["Ký hiệu"] == "DCX-Tr1" and r["Chiều dài L (m)"] == 1.2 for r in bm_rows)
+    assert len(st0_bcbms) == 0
+    _ = (build_confirmed_story_beam_rows, build_overview_beam_rows)
 
-    info.beam_draw_confirmed["0"] = True
-    info.set_beam_cad_locked(0, True)
-    ov_bm_rows = build_overview_beam_rows(info, [], draft)
-    assert any(r["Ký hiệu"] == "DM-Tr" for r in ov_bm_rows)
-
-    # Lưu / nạp JSON giữ nguyên balcony_configs, slab_subpanel_overrides, custom_slabs
+    # Lưu / nạp JSON giữ nguyên hình học balcony_configs (start_m, length_m)
     reloaded = ProjectInfo.from_dict(info.to_dict())
+    assert reloaded.stories[0].balcony_configs["BC-FRONT"]["start_m"] == 1.0
     assert reloaded.stories[0].balcony_configs["BC-FRONT"]["length_m"] == 2.5
-    assert reloaded.stories[0].balcony_configs["BC-FRONT"]["has_edge_beam"] is True

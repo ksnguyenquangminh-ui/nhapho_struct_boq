@@ -15,7 +15,7 @@ from core.geometry.slab_cad_sync import (
     apply_story_slab_cad_commit,
     build_story_slab_cad_payload,
 )
-from models.project_model import ProjectInfo
+from models.project_model import ProjectInfo, StoryBeam
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,13 +54,22 @@ def test_dot98_balcony_beams_survive_ensure_story_layouts_and_align_flush_with_p
             p["edge_h_mm"] = 250
 
     res = apply_story_slab_cad_commit(info, 0, panels, [], [], draft, lock_after_commit=True)
-    assert res["balcony_beams_count"] == 6
+    assert res["balcony_beams_count"] == 0
+    # Đợt 104A: Dầm console & dầm môi được vẽ độc lập ở Tab 2. Dầm và phải sống sót qua ensure_story_layouts()
+    info.stories[0].beams.extend(
+        [
+            StoryBeam(f"{BALCONY_BEAM_PREFIX}Tr-C1", "DCX-Tr1", "Dầm console", 0.10, 0.0, 0.10, -1.20, 200, 350, True, True, "Dầm giữa", end_release="cantilever"),
+            StoryBeam(f"{BALCONY_BEAM_PREFIX}Tr-C2", "DCX-Tr2", "Dầm console", round(W - 0.10, 3), 0.0, round(W - 0.10, 3), -1.20, 200, 350, True, True, "Dầm giữa", end_release="cantilever"),
+            StoryBeam(f"{BALCONY_BEAM_PREFIX}Tr-EDGE", "DM-Tr", "Dầm môi", 0.0, -1.125, W, -1.125, 150, 250, True, True, "Dầm giữa", end_release="pin_pin"),
+            StoryBeam(f"{BALCONY_BEAM_PREFIX}S-EDGE", "DM-S", "Dầm môi", 0.0, round(L + 0.925, 3), W, round(L + 0.925, 3), 150, 250, True, True, "Dầm giữa", end_release="pin_pin"),
+        ]
+    )
 
     info.ensure_story_layouts()
 
     bm_pl = build_story_beam_cad_payload(info, 0, "Sàn Tầng 2", [], draft, locked=False)
     bcbms = {b["beam_id"]: b for b in bm_pl["beams"] if b["beam_id"].startswith(BALCONY_BEAM_PREFIX)}
-    assert len(bcbms) == 6, "Dầm console/môi ban công không được bị mất khi chạy ensure_story_layouts()"
+    assert len(bcbms) == 4, "Dầm console/môi vẽ ở Tab 2. Dầm không được bị mất khi chạy ensure_story_layouts()"
 
     dcx_tr1 = bcbms["BCBM-Tr-C1"]
     dcx_tr2 = bcbms["BCBM-Tr-C2"]
@@ -95,8 +104,8 @@ def test_dot98_frontend_has_3layer_dims_and_autocad_d_enter_dim_tool() -> None:
         assert "renderGridAnd3LayerDimsSVG" in src, f"{name} chưa dùng 3 lớp Dim"
         assert "renderUserDimsSVG" in src, f"{name} chưa vẽ Dim tay AutoCAD"
 
-    assert "const halfCb = (cbMm / 1000.0) * 0.5;" in slab_js
-    assert "const halfEb = Math.min(" in slab_js
+    assert "const halfCb = (cbMm / 1000.0) * 0.5;" not in slab_js
+    assert "const halfEb = Math.min(" not in slab_js
 
     for tok in ("btnToolDim", "3 Lớp Dim", 'state.cmdBuffer = kLow.toUpperCase()', 'cmd === "D"', 'state.tool === "dim"', "renderUserDimInspector", "computePlanExtents"):
         assert tok in index_html, f"Thiếu '{tok}' trong index.html"

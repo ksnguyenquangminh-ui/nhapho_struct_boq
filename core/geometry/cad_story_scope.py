@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core.geometry.column_cad_sync import get_story_custom_columns, sync_cad_planted_columns_to_project
 from core.geometry.layout_resolver import sync_story_column_layout
-from core.geometry.slab_cad_sync import BALCONY_BEAM_PREFIX, sync_balcony_beams_to_story
+from core.geometry.slab_cad_sync import BALCONY_BEAM_PREFIX
 from core.room_function_catalog import sync_bay_function_to_load_config
 from models.project_submodels import StoryBeam, make_story_tag
 
@@ -244,9 +244,8 @@ def propagate_slab_commit_by_scope(
         st_t.slab_subpanel_overrides = copy.deepcopy(getattr(src, "slab_subpanel_overrides", {}) or {})
         st_t.custom_slabs = copy.deepcopy(getattr(src, "custom_slabs", []) or [])
         st_t.balcony_configs = copy.deepcopy(getattr(src, "balcony_configs", {}) or {})
-        extra_bc_beams += sync_balcony_beams_to_story(info, st_t, t_idx)
         info.slab_draw_confirmed[str(t_idx)] = True
         info.set_slab_cad_locked(t_idx, bool(lock_state))
 
-    purge_story_draft_keys(draft, others, ("slab", "sàn", "bc-", "beam", "dầm"))
+    purge_story_draft_keys(draft, others, ("slab", "sàn", "bc-"))
     return others, extra_bc_beams

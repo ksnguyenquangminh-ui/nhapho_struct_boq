@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import plotly.graph_objects as go
 
-from models.project_model import ProjectInfo, make_column_axis_id
+from models.project_model import ProjectInfo, make_beam_full_id, make_column_axis_id
 
 
 
@@ -137,25 +137,201 @@ def build_preview_space_frame_geometry(info: ProjectInfo, rigid_diaphragm: bool 
                 by_h = int(bm_y.h_mm) if bm_y is not None else info.preliminary.sec_beam_h_mm
                 members.append(FrameMember3D(f"DD{s_idx+1}-{x_labels[ix]}-{iy+1}", ng[(lvl, ix, iy)], ng[(lvl, ix, iy + 1)], "beam", story.name, by_b, by_h, 30000.0, axis_dir="Y"))
 
+    # Đợt 104B: Bổ sung Dầm phụ (DP), Dầm console (DCX), Dầm môi (DM), nút Sub-mesh & Rigid Offset vào Preview 3D
+    from core.analysis.space_frame_secondary_3d import _align_sec_line_to_grid, apply_orthogonal_rigid_offsets_3d
+
+    node_by_id = {n.id: n for n in nodes}
+    member_story_idx: Dict[str, int] = {}
+    beam_meta_map: Dict[str, Dict[str, Any]] = {}
+    for m_p in members:
+        if m_p.member_type == "column" and m_p.story_name in ("Cổ móng", "Tầng hầm", "Bán hầm"):
+            member_story_idx[m_p.id] = -1 if _has_bm_pv else 0
+        else:
+            st_i = next((i for i, st_c in enumerate(info.stories) if st_c.name == m_p.story_name), 0)
+            member_story_idx[m_p.id] = st_i
+
+    if bool(getattr(info, "use_eccentric_fem_coords", False)):
+        apply_orthogonal_rigid_offsets_3d(
+            info=info,
+            members=members,
+            node_by_id=node_by_id,
+            member_story_idx=member_story_idx,
+            has_basement=_has_bm_pv,
+        )
+
+    next_nid = max((n.id for n in nodes), default=0) + 1
+    grid_splits: Dict[str, List[Tuple[float, int]]] = {}
+    existing_mids = {m.id for m in members}
+
+    def _find_or_add_pv_node(lvl_k: int, px: float, py: float, pz: float, tag: str) -> int:
+        nonlocal next_nid
+        for nd in nodes:
+            if nd.level_idx == lvl_k and math.hypot(nd.x_m - px, nd.y_m - py) <= 0.16:
+                return nd.id
+        nd_new = FrameNode3D(next_nid, round(px, 4), round(py, 4), round(pz, 4), tag, lvl_k, (False,) * 6)
+        nodes.append(nd_new)
+        node_by_id[next_nid] = nd_new
+        next_nid += 1
+        return nd_new.id
+
+    for s_idx, story in enumerate(info.stories):
+        lvl = s_idx + 1
+        z_lvl = float(level_z[lvl])
+        lvl_grid_beams = [
+            m for m in members
+            if m.member_type == "beam" and m.story_name == story.name and node_by_id[m.node_i].level_idx == lvl
+        ]
+        sec_bms = [b for b in (getattr(story, "beams", None) or []) if getattr(b, "active", True) and getattr(b, "is_secondary", False)]
+        for k_s, bm in enumerate(sec_bms, start=1):
+            ax1, ay1, ax2, ay2 = _align_sec_line_to_grid(float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m), xs, ys)
+            seg_l = math.hypot(ax2 - ax1, ay2 - ay1)
+            if seg_l < 0.15:
+                continue
+            end_nids: List[int] = []
+            for end_i, (px, py) in enumerate(((ax1, ay1), (ax2, ay2)), start=1):
+                hit_host = None
+                hit_a = 0.0
+                for gm in lvl_grid_beams:
+                    gni, gnj = node_by_id[gm.node_i], node_by_id[gm.node_j]
+                    dx, dy = gnj.x_m - gni.x_m, gnj.y_m - gni.y_m
+                    l2 = dx * dx + dy * dy
+                    if l2 < 1e-6:
+                        continue
+                    t_p = ((px - gni.x_m) * dx + (py - gni.y_m) * dy) / l2
+                    if 0.04 < t_p < 0.96:
+                        cx, cy = gni.x_m + t_p * dx, gni.y_m + t_p * dy
+                        if math.hypot(px - cx, py - cy) <= 0.22:
+                            hit_host = gm.id
+                            hit_a = math.sqrt(l2) * t_p
+                            px, py = cx, cy
+                            break
+                tag_n = f"SUB-L{lvl}-{k_s}_{end_i}" if hit_host else f"SEC-L{lvl}-{k_s}_{end_i}"
+                nid_e = _find_or_add_pv_node(lvl, px, py, z_lvl, tag_n)
+                if hit_host:
+                    grid_splits.setdefault(hit_host, []).append((hit_a, nid_e))
+                end_nids.append(nid_e)
+            if end_nids[0] == end_nids[1]:
+                continue
+            sec_mid = make_beam_full_id(bm.label, s_idx)
+            if sec_mid in existing_mids:
+                sec_mid = f"{sec_mid}_PV{k_s}"
+            existing_mids.add(sec_mid)
+            raw_rel = str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed")
+            d_u = "X" if abs(ax2 - ax1) >= abs(ay2 - ay1) else "Y"
+            members.append(
+                FrameMember3D(
+                    id=sec_mid,
+                    node_i=end_nids[0],
+                    node_j=end_nids[1],
+                    member_type="beam",
+                    story_name=story.name,
+                    b_mm=int(bm.b_mm),
+                    h_mm=int(bm.h_mm),
+                    E_MPa=30000.0,
+                    axis_dir=d_u,
+                    end_release=("cantilever" if str(bm.beam_type) == "Dầm console" else raw_rel),
+                )
+            )
+            beam_meta_map[sec_mid] = {"real_beam_type": str(bm.beam_type), "is_sec_3d": True, "end_release": raw_rel}
+
+    if grid_splits:
+        new_mems: List[FrameMember3D] = []
+        for m in members:
+            if m.id not in grid_splits:
+                new_mems.append(m)
+                continue
+            pts_sp = sorted(grid_splits[m.id], key=lambda item: item[0])
+            clean_sp: List[Tuple[float, int]] = []
+            for a_v, sp_nid in pts_sp:
+                if clean_sp and abs(a_v - clean_sp[-1][0]) < 0.08:
+                    continue
+                clean_sp.append((a_v, sp_nid))
+            chain = [m.node_i] + [sp_n for _, sp_n in clean_sp] + [m.node_j]
+            for seg_i in range(len(chain) - 1):
+                new_mems.append(
+                    FrameMember3D(
+                        id=f"{m.id}__s{seg_i}",
+                        node_i=chain[seg_i],
+                        node_j=chain[seg_i + 1],
+                        member_type=m.member_type,
+                        story_name=m.story_name,
+                        b_mm=m.b_mm,
+                        h_mm=m.h_mm,
+                        E_MPa=m.E_MPa,
+                        axis_dir=m.axis_dir,
+                        end_release=m.end_release,
+                        ecc_i_m=m.ecc_i_m,
+                        ecc_j_m=m.ecc_j_m,
+                        parent_member_id=m.id,
+                    )
+                )
+        members = new_mems
+
     _used_pv_nids = {m.node_i for m in members} | {m.node_j for m in members}
     nodes = [n for n in nodes if n.id in _used_pv_nids]
 
     return {
         "nodes": nodes,
         "members": members,
+        "beam_meta_map": beam_meta_map,
         "diaphragm_levels": [lv for lv in all_lvls if lv >= 1] if rigid_diaphragm else [],
         "level_z": level_z,
         "rigid_diaphragm": bool(rigid_diaphragm),
     }
 
 
-def _classify_member_group(m: Any) -> str:
+def _build_story_beam_type_lookup(info: ProjectInfo) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for s_idx, st_c in enumerate(getattr(info, "stories", None) or []):
+        for bm in getattr(st_c, "beams", None) or []:
+            if getattr(bm, "active", True):
+                out[make_beam_full_id(bm.label, s_idx)] = str(getattr(bm, "beam_type", "") or "")
+    return out
+
+
+def _classify_member_group(
+    m: Any,
+    meta_map: Optional[Dict[str, Any]] = None,
+    node_deg: Optional[Dict[int, int]] = None,
+    story_beam_types: Optional[Dict[str, str]] = None,
+) -> str:
     mid = str(m.id)
+    mid_u = mid.upper()
     if m.member_type == "column":
-        return "neck" if (mid.startswith("CM-") or mid.startswith("CH-") or m.story_name in ("Cổ móng", "Tầng hầm", "Bán hầm")) else "col"
-    if mid.startswith("DK") or "Đà kiềng" in str(m.story_name):
+        return "neck" if (mid_u.startswith("CM-") or mid_u.startswith("CH-") or m.story_name in ("Cổ móng", "Tầng hầm", "Bán hầm")) else "col"
+    if mid_u.startswith("DK") or "Đà kiềng" in str(m.story_name):
         return "tie"
+    meta = (meta_map or {}).get(mid) or {}
+    base_mid = mid.split("_3D")[0].split("_PV")[0]
+    real_bt = str(meta.get("real_beam_type") or (story_beam_types or {}).get(mid) or (story_beam_types or {}).get(base_mid) or "").lower()
+    rel = str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed").lower()
+    is_console_deg = bool(node_deg and (node_deg.get(m.node_i, 2) <= 1 or node_deg.get(m.node_j, 2) <= 1))
+    if "console" in real_bt or rel == "cantilever" or mid_u.startswith("DCX") or is_console_deg:
+        return "beam_console"
+    if "môi" in real_bt or "moi" in real_bt or mid_u.startswith("DM"):
+        return "beam_edge"
+    if bool(meta.get("is_sec_3d")) or "phụ" in real_bt or mid_u.startswith("DP") or (not mid_u.startswith("DC") and not mid_u.startswith("DD") and not mid_u.startswith("DCN")):
+        return "beam_sec"
     return "beam_x" if str(getattr(m, "axis_dir", "X")).upper() == "X" else "beam_y"
+
+
+def _detect_submesh_node_ids(nodes: List[Any], members: List[Any]) -> set:
+    """Nhận diện các nút chia Sub-mesh nội bộ trên dầm khung đỡ và nút phụ tạo từ Đợt 103."""
+    sub_ids = set()
+    parent_touch: Dict[Tuple[str, int], int] = {}
+    for m in members:
+        pid = str(getattr(m, "parent_member_id", "") or "")
+        if pid:
+            parent_touch[(pid, m.node_i)] = parent_touch.get((pid, m.node_i), 0) + 1
+            parent_touch[(pid, m.node_j)] = parent_touch.get((pid, m.node_j), 0) + 1
+    for (_pid, nid), cnt in parent_touch.items():
+        if cnt >= 2:
+            sub_ids.add(nid)
+    for n in nodes:
+        lbl_u = str(getattr(n, "label", "") or "").upper()
+        if lbl_u.startswith(("SUB-", "SP-", "SPLIT-")):
+            sub_ids.add(n.id)
+    return sub_ids
 
 
 def plot_space_frame_geometry_3d(
@@ -173,6 +349,14 @@ def plot_space_frame_geometry_3d(
 
     fig = go.Figure()
 
+    meta_map = sf_model.get("beam_meta_map") or {}
+    story_bt_map = _build_story_beam_type_lookup(info)
+    node_deg: Dict[int, int] = {}
+    for m in members:
+        node_deg[m.node_i] = node_deg.get(m.node_i, 0) + 1
+        node_deg[m.node_j] = node_deg.get(m.node_j, 0) + 1
+    submesh_nids = _detect_submesh_node_ids(nodes, members)
+
     _ch_bm_m = next((m for m in members if str(m.id).startswith("CH-") or str(m.story_name) in ("Tầng hầm", "Bán hầm")), None)
     _nk_leg_3d = f"Cột {_ch_bm_m.story_name} (CH)" if _ch_bm_m is not None else "Cổ móng (CM)"
     _dk_leg_3d = "Dầm nắp hầm / Đà kiềng cốt ±0.00 (DK)" if _ch_bm_m is not None else "Đà kiềng cốt ±0.00 (DK)"
@@ -181,24 +365,79 @@ def plot_space_frame_geometry_3d(
         "neck": (_nk_leg_3d, "#C084FC" if dark_bg else "#7E22CE", 4.6),
         "beam_x": ("Dầm chính phương X (DC)", "#F59E0B" if dark_bg else "#D97706", 3.4),
         "beam_y": ("Dầm dọc phương Y (DD)", "#10B981" if dark_bg else "#059669", 3.0),
+        "beam_sec": ("Dầm phụ (DP)", "#2DD4BF" if dark_bg else "#0D9488", 3.4),
+        "beam_console": ("Dầm console (DCX)", "#FB923C" if dark_bg else "#EA580C", 3.9),
+        "beam_edge": ("Dầm môi (DM)", "#E879F9" if dark_bg else "#C026D3", 3.4),
         "tie": (_dk_leg_3d, "#FB7185" if dark_bg else "#E11D48", 3.2),
     }
+
+    rel_lbl_map = {
+        "fixed_fixed": "Ngàm cứng",
+        "pin_pin": "Khớp 2 đầu (M=0)",
+        "semi_fixed": "Bán ngàm",
+        "cantilever": "Console (ngàm 1 đầu)",
+    }
+
+    rel_x, rel_y, rel_z, rel_t = [], [], [], []
+    off_x, off_y, off_z, off_t = [], [], [], []
+    ecc_line_x, ecc_line_y, ecc_line_z = [], [], []
 
     for gkey, (gname, gcol, gwid) in groups.items():
         gx, gy, gz, gtxt = [], [], [], []
         for m in members:
-            if _classify_member_group(m) != gkey:
+            if _classify_member_group(m, meta_map=meta_map, node_deg=node_deg, story_beam_types=story_bt_map) != gkey:
                 continue
             ni = node_map.get(m.node_i)
             nj = node_map.get(m.node_j)
             if ni is None or nj is None:
                 continue
             L_m = math.sqrt((nj.x_m - ni.x_m) ** 2 + (nj.y_m - ni.y_m) ** 2 + (nj.z_m - ni.z_m) ** 2)
-            tip = f"{m.id} ({m.story_name}) | {m.b_mm}×{m.h_mm}mm | L={L_m:.2f}m"
+            rel_k = str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed").lower()
+            pid = str(getattr(m, "parent_member_id", "") or "")
+            ei = getattr(m, "ecc_i_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)
+            ej = getattr(m, "ecc_j_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)
+            has_ecc = any(abs(float(v)) > 1e-4 for v in (*ei, *ej))
+            extra_bits = []
+            if m.member_type == "beam" and rel_k != "fixed_fixed":
+                extra_bits.append(f"Liên kết: {rel_lbl_map.get(rel_k, rel_k)}")
+            if pid:
+                extra_bits.append(f"Sub-mesh của {pid}")
+            if has_ecc:
+                extra_bits.append(f"Rigid Offset e=({round(float(ei[0])*1000)}, {round(float(ei[1])*1000)})mm")
+            tail = (" | " + " • ".join(extra_bits)) if extra_bits else ""
+            tip = f"{m.id} ({m.story_name}) | {m.b_mm}×{m.h_mm}mm | L={L_m:.2f}m{tail}"
             gx.extend([ni.x_m, nj.x_m, None])
             gy.extend([ni.y_m, nj.y_m, None])
             gz.extend([ni.z_m, nj.z_m, None])
             gtxt.extend([tip, tip, ""])
+
+            if m.member_type == "beam" and rel_k in ("pin_pin", "semi_fixed") and L_m > 0.15:
+                frac = min(0.12, 0.22 / L_m)
+                for tf in (frac, 1.0 - frac):
+                    rel_x.append(ni.x_m + tf * (nj.x_m - ni.x_m))
+                    rel_y.append(ni.y_m + tf * (nj.y_m - ni.y_m))
+                    rel_z.append(ni.z_m + tf * (nj.z_m - ni.z_m))
+                    rel_t.append(f"○ Khớp đầu thanh {m.id} — {rel_lbl_map.get(rel_k, rel_k)}")
+
+            if has_ecc:
+                ex_i, ey_i, ez_i = float(ei[0]), float(ei[1]), float(ei[2])
+                ex_j, ey_j, ez_j = float(ej[0]), float(ej[1]), float(ej[2])
+                if abs(ex_i) > 1e-4 or abs(ey_i) > 1e-4 or abs(ez_i) > 1e-4:
+                    off_x.extend([ni.x_m, ni.x_m + ex_i, None])
+                    off_y.extend([ni.y_m, ni.y_m + ey_i, None])
+                    off_z.extend([ni.z_m, ni.z_m + ez_i, None])
+                    ot_i = f"Rigid Offset đầu i ({m.id}): e=({round(ex_i*1000)}, {round(ey_i*1000)})mm"
+                    off_t.extend([ot_i, ot_i, ""])
+                if abs(ex_j) > 1e-4 or abs(ey_j) > 1e-4 or abs(ez_j) > 1e-4:
+                    off_x.extend([nj.x_m, nj.x_m + ex_j, None])
+                    off_y.extend([nj.y_m, nj.y_m + ey_j, None])
+                    off_z.extend([nj.z_m, nj.z_m + ez_j, None])
+                    ot_j = f"Rigid Offset đầu j ({m.id}): e=({round(ex_j*1000)}, {round(ey_j*1000)})mm"
+                    off_t.extend([ot_j, ot_j, ""])
+                ecc_line_x.extend([ni.x_m + ex_i, nj.x_m + ex_j, None])
+                ecc_line_y.extend([ni.y_m + ey_i, nj.y_m + ey_j, None])
+                ecc_line_z.extend([ni.z_m + ez_i, nj.z_m + ez_j, None])
+
         if gx:
             fig.add_trace(
                 go.Scatter3d(
@@ -211,8 +450,41 @@ def plot_space_frame_geometry_3d(
                 )
             )
 
-    # Nút ngàm đáy móng & Nút khung tự do
+    if rel_x:
+        fig.add_trace(
+            go.Scatter3d(
+                x=rel_x, y=rel_y, z=rel_z,
+                mode="markers",
+                marker=dict(size=6.0, symbol="circle-open", color="#FB923C", line=dict(color="#FB923C", width=2.4)),
+                name=f"Khớp đầu thanh End Release ({len(rel_x) // 2} thanh)",
+                text=rel_t,
+                hoverinfo="text",
+            )
+        )
+    if off_x:
+        fig.add_trace(
+            go.Scatter3d(
+                x=off_x, y=off_y, z=off_z,
+                mode="lines",
+                line=dict(color="#F43F5E", width=4.0),
+                name="Liên kết cứng lệch tâm (Rigid Offset)",
+                text=off_t,
+                hoverinfo="text",
+            )
+        )
+        fig.add_trace(
+            go.Scatter3d(
+                x=ecc_line_x, y=ecc_line_y, z=ecc_line_z,
+                mode="lines",
+                line=dict(color="rgba(244,63,94,0.45)", width=1.8, dash="dot"),
+                name="Tim thực phần tử (sau Rigid Offset)",
+                hoverinfo="skip",
+            )
+        )
+
+    # Nút ngàm đáy móng, Nút chia Sub-mesh & Nút khung tự do
     sup_x, sup_y, sup_z, sup_t = [], [], [], []
+    sub_x, sub_y, sub_z, sub_t = [], [], [], []
     free_x, free_y, free_z, free_t = [], [], [], []
     for n in nodes:
         if any(n.restraints):
@@ -220,6 +492,11 @@ def plot_space_frame_geometry_3d(
             sup_y.append(n.y_m)
             sup_z.append(n.z_m)
             sup_t.append(f"Ngàm {n.label} ({n.x_m:.2f}, {n.y_m:.2f}, {n.z_m:.2f}m) — 6 DOF cố định")
+        elif n.id in submesh_nids:
+            sub_x.append(n.x_m)
+            sub_y.append(n.y_m)
+            sub_z.append(n.z_m)
+            sub_t.append(f"Nút chia Sub-mesh {n.label} ({n.x_m:.2f}, {n.y_m:.2f}, {n.z_m:.2f}m) — giao cắt dầm phụ/console")
         else:
             free_x.append(n.x_m)
             free_y.append(n.y_m)
@@ -234,6 +511,17 @@ def plot_space_frame_geometry_3d(
                 marker=dict(size=6.5, symbol="diamond", color="#EF4444", line=dict(color="#FFFFFF", width=1.0)),
                 name=f"Gối ngàm đáy ({len(sup_x)} nút)",
                 text=sup_t,
+                hoverinfo="text",
+            )
+        )
+    if sub_x:
+        fig.add_trace(
+            go.Scatter3d(
+                x=sub_x, y=sub_y, z=sub_z,
+                mode="markers",
+                marker=dict(size=5.0, symbol="square", color="#FACC15", line=dict(color="#0F172A", width=1.0)),
+                name=f"Nút chia Sub-mesh ({len(sub_x)})",
+                text=sub_t,
                 hoverinfo="text",
             )
         )

@@ -10,13 +10,11 @@ import streamlit as st
 
 from core.design.preliminary_sizing import DetailedPreliminaryElement
 from core.geometry.slab_cad_sync import (
-    BALCONY_BEAM_PREFIX,
     apply_story_slab_cad_commit,
     build_confirmed_story_slab_rows,
     build_story_slab_cad_payload,
     evaluate_slab_thickness_warning,
     recommend_slab_thickness_mm,
-    sync_balcony_beams_to_story,
 )
 from core.geometry.cad_story_scope import EDIT_SCOPE_LABELS, propagate_slab_commit_by_scope
 from core.geometry.topology_validator import validate_story_topology
@@ -56,14 +54,10 @@ def _safe_slab_ui_fn_label(fn_raw: Any, default: str = "phong_ngu") -> str:
 
 
 def format_slab_commit_notice(slab_lvl_lbl: str, res_cm: Dict[str, Any]) -> str:
-    """Tạo thông báo kết quả chốt bản vẽ sàn kèm số đoạn Dầm console / Dầm môi đã đồng bộ sang Tab Dầm."""
+    """Tạo thông báo kết quả chốt bản vẽ sàn (Dầm console & Dầm môi được quản lý độc lập ở Tab 2. Dầm)."""
     n_act = int(res_cm.get("active_panels", 0) or 0)
     n_op = int(res_cm.get("opening_count", 0) or 0)
-    n_bc = int(res_cm.get("balcony_beams_count", 0) or 0)
-    base = f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl}: {n_act} ô/BC (Lỗ mở: {n_op})."
-    if n_bc > 0:
-        return f"{base} Đã tự động cập nhật {n_bc} đoạn Dầm console / Dầm môi sang Tab 2. Dầm & Tab Sơ bộ toàn nhà."
-    return base
+    return f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl}: {n_act} ô/BC (Lỗ mở: {n_op})."
 
 
 def copy_story_slab_layout_to_all_upper_stories(
@@ -98,7 +92,6 @@ def copy_story_slab_layout_to_all_upper_stories(
             st_t.custom_slabs = copy.deepcopy(getattr(src, "custom_slabs", []) or [])
             st_t.balcony_configs = copy.deepcopy(getattr(src, "balcony_configs", {}) or {})
             n_copied += 1
-        total_bc_beams += sync_balcony_beams_to_story(info, st_t, s_i)
         info.slab_draw_confirmed[str(s_i)] = True
         if lock_state is not None:
             info.set_slab_cad_locked(s_i, bool(lock_state))
@@ -461,14 +454,11 @@ def _render_upper_slab_setup_expander(
             info.slab_draw_confirmed[str(sel_s_idx)] = True
             info.set_slab_cad_locked(sel_s_idx, False)
             if _do_sl_all:
-                _, _n_bc_all = copy_story_slab_layout_to_all_upper_stories(info, sel_s_idx, lock_state=False)
+                copy_story_slab_layout_to_all_upper_stories(info, sel_s_idx, lock_state=False)
                 info.slab_draw_confirmed["-1"] = True
-                _bc_note = f" (tự đồng bộ {_n_bc_all} đoạn Dầm console/Dầm môi sang Tab Dầm)" if _n_bc_all > 0 else ""
-                st.session_state.tab4_flash = f"Đã xác nhận vẽ & áp bố trí ô sàn cho toàn bộ {len(info.stories)} tầng (Tầng 2 → Tầng Mái){_bc_note}."
+                st.session_state.tab4_flash = f"Đã xác nhận vẽ & áp bố trí ô sàn cho toàn bộ {len(info.stories)} tầng (Tầng 2 → Tầng Mái)."
             else:
-                _n_bc_one = sync_balcony_beams_to_story(info, story, sel_s_idx)
-                _bc_note = f" — đã đồng bộ {_n_bc_one} đoạn Dầm console/Dầm môi sang Tab 2. Dầm" if _n_bc_one > 0 else ""
-                st.session_state.tab4_flash = f"Đã nạp bố trí sàn {slab_lvl_lbl} vào Khung CAD tương tác{_bc_note}."
+                st.session_state.tab4_flash = f"Đã nạp bố trí sàn {slab_lvl_lbl} vào Khung CAD tương tác."
             _invalidate_prelim_cache()
             st.session_state.layout_rev = lrev + 1
             st.session_state.prelim_reset_rev += 1
@@ -581,13 +571,7 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                     key=f"btn_lock_slab_cad_{ver}_{eff_s_idx}",
                     help="Chốt bản vẽ sàn hiện tại, tạo/cập nhật bảng sơ bộ chiều dày sàn thực tế bên dưới và đồng bộ sang Tab Sơ bộ toàn nhà.",
                 ):
-                    _n_bc_lk = 0 if is_ground else sync_balcony_beams_to_story(info, story, sel_s_idx)
                     info.set_slab_cad_locked(eff_s_idx, True)
-                    if _n_bc_lk > 0:
-                        st.session_state.tab4_flash = (
-                            f"🔒 Đã chốt bản vẽ sàn {slab_lvl_lbl} và tự động cập nhật {_n_bc_lk} đoạn "
-                            f"Dầm console / Dầm môi sang Tab 2. Dầm & Tab Sơ bộ toàn nhà."
-                        )
                     _invalidate_prelim_cache()
                     st.session_state.layout_rev = lrev + 1
                     st.rerun()
@@ -616,12 +600,11 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                     for _si_a in range(len(info.stories)):
                         info.set_slab_cad_locked(_si_a, slab_is_locked)
                 else:
-                    _n_cp_st, _n_bc_tot = copy_story_slab_layout_to_all_upper_stories(
+                    _n_cp_st, _ = copy_story_slab_layout_to_all_upper_stories(
                         info, sel_s_idx, lock_state=slab_is_locked
                     )
-                    _bc_tail = f" — tự động cập nhật {_n_bc_tot} đoạn Dầm console/Dầm môi sang Tab 2. Dầm" if _n_bc_tot > 0 else ""
                     st.session_state.tab4_flash = (
-                        f"📋 Đã áp bản vẽ sàn (gồm ô con, sàn 4 điểm, ban công & lỗ mở) sang {_n_cp_st} tầng còn lại{_bc_tail}."
+                        f"📋 Đã áp bản vẽ sàn (gồm ô con, sàn 4 điểm, ban công & lỗ mở) sang {_n_cp_st} tầng còn lại."
                     )
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
@@ -667,12 +650,9 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
         if big_ops:
             st.info(f"🔩 Có **{len(big_ops)} lỗ mở ≥ 1.0 m** — hệ thống đã tự động ghi nhận thép gia cường mép **2Ø12–2Ø14** (TCVN 5574:2018) sang BOQ & BBS.")
         if not is_ground:
-            bc_synced_beams = [
-                bm for bm in (getattr(story, "beams", None) or [])
-                if getattr(bm, "active", True) and str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
-            ]
-            if bc_synced_beams:
-                st.info(f"🏗️ Đã tự động đồng bộ **{len(bc_synced_beams)} đoạn Dầm console / Dầm môi ban công** sang **Tab 2. Dầm** & **Tab Sơ bộ toàn nhà**.")
+            has_any_bc = any(str(r.get("Mã ô", "")).startswith("BC-") for r in confirmed_rows)
+            if has_any_bc:
+                st.caption("💡 Bản sàn ban công chỉ quản lý hình học & chiều dày sàn; mọi **Dầm console (DCX)** và **Dầm môi (DM)** được vẽ và quản lý độc lập tại **Tab 2. Dầm**.")
 
         if confirmed_rows:
             st.dataframe(pd.DataFrame(confirmed_rows), width="stretch", hide_index=True)

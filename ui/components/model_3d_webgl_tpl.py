@@ -125,7 +125,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
   <div class="layers">
     <label><input type="checkbox" data-layer="col" checked /><span class="dot" style="background:#22D3EE"></span>Cột</label>
     <label><input type="checkbox" data-layer="neck" checked /><span class="dot" style="background:#FB7185"></span>Cổ móng</label>
-    <label><input type="checkbox" data-layer="beam" checked /><span class="dot" style="background:#FACC15"></span>Dầm thân</label>
+    <label title="Dầm chính/dọc (vàng), Dầm phụ DP (ngọc), Dầm console DCX (cam), Dầm môi DM (tím hồng)"><input type="checkbox" data-layer="beam" checked /><span class="dot" style="background:#FACC15"></span>Dầm thân (DC/DP/DCX/DM)</label>
     <label><input type="checkbox" data-layer="tie" checked /><span class="dot" style="background:#F97316"></span>Giằng móng</label>
     <label><input type="checkbox" data-layer="plinth" checked /><span class="dot" style="background:#A3E635"></span>Đà kiềng</label>
     <label><input type="checkbox" data-layer="slab1" checked /><span class="dot" style="background:#14B8A6"></span>Sàn nền T1</label>
@@ -134,6 +134,7 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
     <label><input type="checkbox" data-layer="stair" checked /><span class="dot" style="background:#C084FC"></span>Cầu thang</label>
     <label><input type="checkbox" data-layer="fnd" checked /><span class="dot" style="background:#10B981"></span>Móng &amp; Cọc</label>
     <label><input type="checkbox" data-layer="levels" checked /><span class="dot" style="background:#38BDF8"></span>Cos cao độ</label>
+    <label title="Hiển thị Khớp đầu thanh End Release (vòng cam), Nút chia Sub-mesh (xanh lá) &amp; Liên kết cứng Rigid Offset (đỏ hồng)"><input type="checkbox" data-layer="fem_links" checked /><span class="dot" style="background:#FB923C"></span>Khớp &amp; Offset FEM</label>
     <label><input type="checkbox" id="chkEdges" checked />Viền cạnh CAD</label>
     <label class="xray-toggle" title="Làm trong suốt bê tông để soi lồng thép dọc, thép đai và giao cắt nút khung dầm-cột"><input type="checkbox" id="chkXrayRebar" /><span class="dot" style="background:#EF4444"></span>🦴 X-ray Lồng thép 3D</label>
   </div>
@@ -297,7 +298,8 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       balcony: new THREE.Group(),
       stair: new THREE.Group(),
       fnd: new THREE.Group(),
-      levels: new THREE.Group()
+      levels: new THREE.Group(),
+      fem_links: new THREE.Group()
     };
     Object.values(layerGroups).forEach(g => scene.add(g));
 
@@ -305,6 +307,9 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       col:     { color: DARK_BG ? 0x22D3EE : 0x0284C7, opacity: 1.0, transparent: false },
       neck:    { color: DARK_BG ? 0xFB7185 : 0xE11D48, opacity: 1.0, transparent: false },
       beam:    { color: DARK_BG ? 0xFACC15 : 0xD97706, opacity: 1.0, transparent: false },
+      beam_secondary: { color: DARK_BG ? 0x2DD4BF : 0x0D9488, opacity: 1.0, transparent: false },
+      beam_console:   { color: DARK_BG ? 0xFB923C : 0xEA580C, opacity: 1.0, transparent: false },
+      beam_edge:      { color: DARK_BG ? 0xE879F9 : 0xC026D3, opacity: 1.0, transparent: false },
       tie:     { color: DARK_BG ? 0xF97316 : 0xEA580C, opacity: 1.0, transparent: false },
       plinth:  { color: DARK_BG ? 0xA3E635 : 0x65A30D, opacity: 1.0, transparent: false },
       slab1:   { color: DARK_BG ? 0x14B8A6 : 0x2DD4BF, opacity: 0.48, transparent: true },
@@ -405,10 +410,11 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
       pickableMeshes.push(mesh);
     }
 
-    // Dựng toàn bộ cấu kiện từ danh mục BIM
+    // Dựng toàn bộ cấu kiện từ danh mục BIM (phân màu riêng Dầm phụ DP, Dầm console DCX & Dầm môi DM)
     CATALOG.forEach(el => {
       const grp = layerGroups[el.group] || layerGroups.col;
-      const mat = mats[el.group] || mats.col;
+      const matKey = (el.group === 'beam' && el.beam_subtype && mats['beam_' + el.beam_subtype]) ? ('beam_' + el.beam_subtype) : el.group;
+      const mat = mats[matKey] || mats.col;
       const drawEdge = (el.group !== 'pile');
       if (el.ramps && el.ramps.length) {
         (el.boxes || []).forEach(b => addBoxMesh(b, mat, grp, el.uid, el.group, drawEdge));
@@ -422,6 +428,50 @@ MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
         el.piles.forEach(pb => addBoxMesh(pb, mats.pile, grp, el.uid, el.group, false));
       }
     });
+
+    // Lớp phủ phân tích FEM 3D: Khớp đầu thanh (End Releases), Nút chia Sub-mesh & Tay đòn cứng Rigid Offset
+    const femOv = SCENE_META.fem_overlays || {};
+    const femRelList = femOv.releases || [];
+    const femSubList = femOv.submesh_nodes || [];
+    const femOffList = femOv.rigid_offsets || [];
+    if (femRelList.length) {
+      const ringGeo = new THREE.TorusGeometry(0.11, 0.026, 8, 18);
+      const pinMat = new THREE.MeshBasicMaterial({ color: 0xFB923C });
+      const semiMat = new THREE.MeshBasicMaterial({ color: 0xFDE047 });
+      femRelList.forEach(r => {
+        const rm = (r.kind === 'pin_pin') ? pinMat : semiMat;
+        const pT = toT(r.x, r.y, r.z);
+        const t1 = new THREE.Mesh(ringGeo, rm);
+        t1.position.copy(pT);
+        const t2 = new THREE.Mesh(ringGeo, rm);
+        t2.position.copy(pT);
+        t2.rotation.y = Math.PI * 0.5;
+        layerGroups.fem_links.add(t1, t2);
+      });
+    }
+    if (femSubList.length) {
+      const subGeo = new THREE.OctahedronGeometry(0.105, 0);
+      const subMat = new THREE.MeshBasicMaterial({ color: 0x22C55E });
+      femSubList.forEach(sn => {
+        const mSub = new THREE.Mesh(subGeo, subMat);
+        mSub.position.copy(toT(sn.x, sn.y, sn.z));
+        layerGroups.fem_links.add(mSub);
+      });
+    }
+    if (femOffList.length) {
+      const offLineMat = new THREE.LineBasicMaterial({ color: 0xF43F5E });
+      const offDotGeo = new THREE.SphereGeometry(0.055, 8, 8);
+      const offDotMat = new THREE.MeshBasicMaterial({ color: 0xF43F5E });
+      femOffList.forEach(of => {
+        const p0 = toT(of.x0, of.y0, of.z0);
+        const p1 = toT(of.x1, of.y1, of.z1);
+        const gOff = new THREE.BufferGeometry().setFromPoints([p0, p1]);
+        layerGroups.fem_links.add(new THREE.Line(gOff, offLineMat));
+        const d0 = new THREE.Mesh(offDotGeo, offDotMat);
+        d0.position.copy(p0);
+        layerGroups.fem_links.add(d0);
+      });
+    }
 
     // Dựng Cos cao độ tầng & Nhãn lưới trục (Sprite chữ siêu nét luôn hướng về camera)
     function makeTextSprite(text, colorHex, bgRgba, scaleW) {

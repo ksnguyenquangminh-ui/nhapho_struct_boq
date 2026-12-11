@@ -1,0 +1,1881 @@
+=== DOT 104 CONTEXT SCAN (SLAB BALCONY BEAMS + 3D VIEWER STEP 1 & 3) ===
+
+## 1. INVENTORY: SLAB / BALCONY FILES
+- core/analysis/load_transfer_balcony_special.py (481 lines)
+- core/analysis/slab_analysis.py (167 lines)
+- core/analysis/space_frame_slab_loads.py (777 lines)
+- core/design/slab_continuity.py (234 lines)
+- core/design/slab_design.py (402 lines)
+- core/geometry/slab_cad_sync.py (1116 lines)
+- exporters/dxf_sheet_beam_slab_plans.py (463 lines)
+- tests/test_dot30c_foundations_beam_slab_plans.py (159 lines)
+- tests/test_dot77a_slab_toolbar_sync.py (47 lines)
+- tests/test_dot92a_slab_cad_core_sync.py (72 lines)
+- tests/test_dot92b_slab_cad_editor.py (38 lines)
+- tests/test_dot92c_slab_tab_integration.py (50 lines)
+- tests/test_dot97a_slab_subdivision_custom_balcony_beams.py (133 lines)
+- tests/test_dot97b_slab_cad_ui_and_balcony_beams.py (156 lines)
+- tests/test_dot98_balcony_beam_align_3layer_and_interactive_dim.py (102 lines)
+- tests/test_slab_design.py (52 lines)
+- tests/test_stair_opening_slab_sync.py (211 lines)
+- ui/components/p1_ground_slab.py (349 lines)
+- ui/components/p1_slab_draw_panel.py (684 lines)
+- ui/components/p2_slab_wall_tabs.py (685 lines)
+- ui/components/p4_slab_beam_tabs.py (766 lines)
+- ui/components/rebar_drawings_slab.py (17 lines)
+- ui/components/rebar_drawings_slab_plan.py (884 lines)
+- ui/components/rebar_drawings_slab_section.py (864 lines)
+- ui/components/struct_cad_editor/frontend/layer_slabs.js (915 lines)
+
+## 2. INVENTORY: 3D VIEWER / SCENE FILES
+- core/analysis/compare_2d_3d.py (341 lines)
+- core/analysis/eccentricity_and_release_3d.py (135 lines)
+- core/analysis/space_frame_secondary_3d.py (612 lines)
+- core/analysis/space_frame_solver_3d.py (611 lines)
+- core/design/status_map_3d.py (358 lines)
+- core/steel/steel_space_frame_3d.py (941 lines)
+- tests/test_3d_click_and_roof_input.py (83 lines)
+- tests/test_dot103b_fem3d_secondary_console_edge_and_rigid_offset.py (114 lines)
+- tests/test_dot25_3d_hud_and_overview_cad_2d.py (65 lines)
+- tests/test_dot28b_3d_ssi_shortcol_stepecc.py (76 lines)
+- tests/test_dot58a_steel_3d_and_guides.py (69 lines)
+- tests/test_dot58b_steel_space_frame_3d.py (93 lines)
+- tests/test_dot59_steel_3d_forces_compare_switch.py (107 lines)
+- tests/test_dot68_3d_lock_zamil_suggest_guides.py (59 lines)
+- tests/test_dot6_3d_audit_memo.py (105 lines)
+- tests/test_dot6_tcvn_3d_audit.py (85 lines)
+- tests/test_dot86_mep_webgl_3d_and_boq_sync.py (49 lines)
+- tests/test_dot88_mep_step1_story_dropdown_and_3d_cad.py (75 lines)
+- tests/test_dot89c_cad_3d_routing_and_hud.py (35 lines)
+- tests/test_dot94_column_three_placement_modes.py (99 lines)
+- tests/test_model_3d_viewer.py (42 lines)
+- tests/test_p3_space_frame_3d_and_compare.py (118 lines)
+- tests/test_p3_space_frame_3d_visuals.py (128 lines)
+- tests/test_tie_beam_separation_and_3d.py (94 lines)
+- ui/components/mep_3d_scene_payload.py (331 lines)
+- ui/components/mep_3d_viewer.py (201 lines)
+- ui/components/mep_3d_webgl_html.py (397 lines)
+- ui/components/model_3d_geom_helpers.py (268 lines)
+- ui/components/model_3d_html.py (106 lines)
+- ui/components/model_3d_primitives.py (33 lines)
+- ui/components/model_3d_scene.py (940 lines)
+- ui/components/model_3d_viewer.py (172 lines)
+- ui/components/model_3d_webgl_tpl.py (945 lines)
+- ui/components/p3_compare_2d_3d_tab.py (433 lines)
+- ui/components/steel_3d_threejs.py (735 lines)
+- ui/components/steel_space_frame_3d_plot.py (226 lines)
+- ui/components/mep_cad_editor/frontend/cad3d.js (754 lines)
+- utils/plotting_3d_frame.py (631 lines)
+- utils/plotting_3d_frame_results.py (514 lines)
+
+## 3. INVENTORY: DOT 103 3D SOLVER / ENVELOPE FILES
+- core/analysis/eccentricity_and_release_3d.py (135 lines)
+- core/analysis/space_frame_envelopes_builder.py (676 lines)
+- core/analysis/space_frame_secondary_3d.py (612 lines)
+- core/analysis/space_frame_setup.py (698 lines)
+- core/analysis/space_frame_solver_3d.py (611 lines)
+- core/analysis/space_frame_solver_runner.py (632 lines)
+
+## 4. MATCHES: BALCONY SLAB AUTO-CREATING CONSOLE / MOI BEAMS
+
+### core/analysis/load_transfer_balcony_special.py (17 hits)
+  L40: balcony_railing_kN_m: float,
+  L58: if story.front_cantilever_m > 0:
+  L63: float(story.front_cantilever_m),
+  L64: int(getattr(story, "front_cantilever_h_mm", info.preliminary.slab_h_mm)),
+  L68: if story.rear_cantilever_m > 0:
+  L73: float(story.rear_cantilever_m),
+  L74: int(getattr(story, "rear_cantilever_h_mm", info.preliminary.slab_h_mm)),
+  L86: bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+  L104: p_extra_std = sl_bc["extra_gk"] * bc_area_tot + balcony_railing_kN_m * grid.total_width_m
+  L105: p_extra_des = (sl_bc["extra_gd"] * bc_area_tot + balcony_railing_kN_m * grid.total_width_m * 1.1) * gamma_n
+  L200: _lc_m = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+  L201: _rc_m = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+  L204: ("BC-LEFT", f"BC-Trai-{s_tag}", _lc_m, int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm)), 0)
+  L208: ("BC-RIGHT", f"BC-Phai-{s_tag}", _rc_m, int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm)), nx_axes - 1)
+  L216: bc_usage = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+  L231: p_extra_std = sl_bc["extra_gk"] * bc_area_tot + balcony_railing_kN_m * grid.total_length_m
+  L232: p_extra_des = (sl_bc["extra_gd"] * bc_area_tot + balcony_railing_kN_m * grid.total_length_m * 1.1) * gamma_n
+
+### core/analysis/slab_analysis.py (3 hits)
+  L91: cantilever_edge_line_load_kN_m: float = 0.0,
+  L104: 0.5 * q_design_kN_m2 * (l_cant ** 2) + cantilever_edge_line_load_kN_m * l_cant,
+  L107: v_max = round(q_design_kN_m2 * l_cant + cantilever_edge_line_load_kN_m, 3)
+
+### core/analysis/space_frame_slab_loads.py (15 hits)
+  L62: is_balcony: bool = False
+  L110: for m in members:
+  L162: for bid, bm in grid_beam_by_id.items():
+  L428: if float(getattr(story, "front_cantilever_m", 0.0) or 0.0) > 1e-4:
+  L429: bc_defs.append(("BC-FRONT", float(story.front_cantilever_m), int(getattr(story, "front_cantilever_h_mm", info.preliminary.slab_h_mm)), 0, 0, +1.0))
+  L430: if float(getattr(story, "rear_cantilever_m", 0.0) or 0.0) > 1e-4:
+  L431: bc_defs.append(("BC-REAR", float(story.rear_cantilever_m), int(getattr(story, "rear_cantilever_h_mm", info.preliminary.slab_h_mm)), ny - 1, max(0, len(y_spans) - 1), -1.0))
+  L443: eff_u_bc = bc_cfg.usage_code if bc_cfg.usage_code else "H_BAN_CONG"
+  L472: is_balcony=True,
+  L497: _lc_3 = float(getattr(story, "left_cantilever_m", 0.0) or 0.0)
+  L498: _rc_3 = float(getattr(story, "right_cantilever_m", 0.0) or 0.0)
+  L500: bc_side_3d.append(("BC-LEFT", _lc_3, int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm)), 0, 0, -1.0))
+  L502: bc_side_3d.append(("BC-RIGHT", _rc_3, int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm)), nx - 1, max(0, len(x_spans) - 1), +1.0))
+  L514: eff_u_bc = bc_cfg.usage_code if bc_cfg.usage_code else "A1_BAN_CONG"
+  L543: is_balcony=True,
+
+### core/design/slab_design.py (8 hits)
+  L85: valid_spacings = [s for s in STANDARD_SPACINGS_MM if s <= max_spacing]
+  L182: cantilever_edge_line_load_std_kN_m: float = 0.0,
+  L194: p_tip_N = max(0.0, float(cantilever_edge_line_load_std_kN_m)) * 1000.0
+  L228: cantilever_edge_line_load_kN_m: float = 0.0,
+  L249: cant_eff = round(cantilever_edge_line_load_kN_m * 1.1 * gn, 3)
+  L256: cantilever_edge_line_load_kN_m=cant_eff,
+  L262: and panel.usage == "A1_BAN_CONG"
+  L358: cantilever_edge_line_load_std_kN_m=cantilever_edge_line_load_kN_m,
+
+### core/geometry/cad_story_scope.py (8 hits)
+  L14: from core.geometry.slab_cad_sync import BALCONY_BEAM_PREFIX, sync_balcony_beams_to_story
+  L158: # Đồng bộ kích thước dầm console/môi vào balcony_configs tầng đích nếu có BCBM-* để tránh Tab Sàn ghi đè về 150×250
+  L162: if bid.startswith(BALCONY_BEAM_PREFIX):
+  L163: parts = bid[len(BALCONY_BEAM_PREFIX):].split("-")
+  L191: if not str(cb.beam_id).startswith(BALCONY_BEAM_PREFIX):
+  L201: st_t.balcony_configs[bc_k]["console_b_mm"] = dims_map["console"][0]
+  L202: st_t.balcony_configs[bc_k]["console_h_mm"] = dims_map["console"][1]
+  L247: extra_bc_beams += sync_balcony_beams_to_story(info, st_t, t_idx)
+
+### core/geometry/slab_cad_sync.py (100 hits)
+  L10: chế độ vẽ **Dầm console** & **Dầm môi** — tự động đồng bộ ngược sang `story.beams` (Tab 2. Dầm & Tab Sơ bộ toàn nhà).
+  L36: BALCONY_BEAM_PREFIX = "BCBM-"
+  L118: is_cantilever: bool = False,
+  L121: if is_cantilever:
+  L123: "work_code": "cantilever",
+  L124: "work_label": "Bản Console",
+  L140: is_cantilever: bool = False,
+  L145: if is_cantilever:
+  L148: wm = classify_slab_working_mode(lx_m, ly_m, is_cantilever=False)
+  L160: is_cantilever: bool = False,
+  L167: ratio_h = (float(l_short_m) * 1000.0) / (12.0 if is_cantilever else 40.0)
+  L185: msg = f"⚠️ h={hi}mm nhỏ hơn tỷ lệ nhịp L/{12 if is_cantilever else 40} (L={l_short_m:.2f}m)"
+  L210: for bm in beams:
+  L225: for bm in beams:
+  L249: for bm in active_beams or []:
+  L356: rec_h = recommend_slab_thickness_mm(lx_m, ly_m, is_cantilever=False)
+  L357: wm = classify_slab_working_mode(lx_m, ly_m, is_cantilever=False)
+  L358: sw = evaluate_slab_thickness_warning(h_mm, rec_h, min(lx_m, ly_m), is_cantilever=False)
+  L373: "cantilever_m": 0.0,
+  L382: # 3. BAN CÔNG TÙY CHỈNH CHIỀU DÀI + TỰ SINH DẦM CONSOLE & DẦM MÔI (SSOT)
+  L385: def get_balcony_config(story: Any, bc_id: str, host_len_m: float) -> Dict[str, Any]:
+  L386: """Đọc cấu hình mở rộng (start_m, length_m, dầm console, dầm môi) của 1 phía ban công."""
+  L387: cfgs = getattr(story, "balcony_configs", None)
+  L399: "has_console_beams": bool(raw.get("has_console_beams", True)),
+  L400: "console_b_mm": max(150, min(400, int(raw.get("console_b_mm", 200) or 200))),
+  L401: "console_h_mm": max(200, min(600, int(raw.get("console_h_mm", 350) or 350))),
+  L402: "has_edge_beam": bool(raw.get("has_edge_beam", True)),
+  L408: def _balcony_rect(bc_id: str, v: float, start_m: float, length_m: float, width_m: float, length_tot_m: float) -> Tuple[float, float, float, float]:
+  L423: def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
+  L424: """Tự động sinh / cập nhật / xóa các đoạn Dầm console & Dầm môi ban công (`BCBM-*`) vào `story.beams` để đồng bộ sang Tab Dầm & Tab Sơ bộ toàn nhà."""
+  L431: bm for bm in (getattr(story, "beams", None) or [])
+  L432: if not str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
+  L437: ("BC-FRONT", "Tr", float(story.front_cantilever_m), width_m, xs_g),
+  L438: ("BC-REAR", "S", float(story.rear_cantilever_m), width_m, xs_g),
+  L439: ("BC-LEFT", "L", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), length_m, ys_g),
+  L440: ("BC-RIGHT", "R", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), length_m, ys_g),
+  L447: bcfg = get_balcony_config(story, bc_id, host_l)
+  L453: # 1. Dầm console vươn ra tại 2 đầu ban công (ép phẳng mép ngoài vào trong b/2 trùng dầm biên) + các trục cột giữa
+  L454: if bcfg["has_console_beams"]:
+  L457: cb, ch = bcfg["console_b_mm"], bcfg["console_h_mm"]
+  L476: beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-C{k_i}",
+  L477: label=f"DCX-{code_s}{k_i}",
+  L478: beam_type="Dầm console",
+  L479: end_release="cantilever",
+  L490: if bcfg["has_edge_beam"]:
+  L503: beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-EDGE",
+  L655: rec_h = recommend_slab_thickness_mm(lx, ly, is_cantilever=False, is_ground=True, has_basement=has_bm)
+  L656: wm = classify_slab_working_mode(lx, ly, is_cantilever=False)
+  L657: sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False, is_ground_non_struct=is_non_struct)
+  L673: "cantilever_m": 0.0,
+  L692: for bm in getattr(story, "beams", None) or []:
+  L707: "is_balcony_beam": str(bm.beam_id).startswith(BALCONY_BEAM_PREFIX),
+  L744: rec_h = int(el_s.rec_h_mm) if el_s is not None else recommend_slab_thickness_mm(lx, ly, is_cantilever=False)
+  L752: wm = classify_slab_working_mode(lx, ly, is_cantilever=False)
+  L753: sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False)
+  L769: "cantilever_m": 0.0,
+  L783: # 4 phía Ban công (tùy chỉnh chiều dài + điểm đầu + chế độ Dầm console & Dầm môi)
+  L785: ("BC-FRONT", "Ban công trước", float(story.front_cantilever_m), int(story.front_cantilever_h_mm), width_m),
+  L786: ("BC-REAR", "Ban công sau", float(story.rear_cantilever_m), int(story.rear_cantilever_h_mm), width_m),
+  L787: ("BC-LEFT", "Ban công trái", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), int(getattr(story, "left_cantilever_h_mm", 120) or 120), length_m),
+  L788: ("BC-RIGHT", "Ban công phải", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), int(getattr(story, "right_cantilever_h_mm", 120) or 120), length_m),
+  L793: bcfg = get_balcony_config(story, bc_id, host_l)
+  L794: x0, y0, x1, y1 = _balcony_rect(bc_id, eff_v, bcfg["start_m"], bcfg["length_m"], width_m, length_m)
+  L798: rec_h = int(el_c.rec_h_mm) if el_c is not None else recommend_slab_thickness_mm(max(0.9, eff_v), max(bcfg["length_m"], 1.0), is_cantilever=True)
+  L800: fn_k = _sanitize_ui_fn_key(str((story.bay_functions or {}).get(bc_id, "ban_cong") or "ban_cong"), default="ban_cong")
+  L801: sw = evaluate_slab_thickness_warning(cur_h, rec_h, max(0.5, eff_v), is_cantilever=True)
+  L805: "kind": "balcony",
+  L812: "func_label": get_room_function_label(fn_k, default="ban_cong"),
+  L816: "cantilever_m": eff_v,
+  L820: "has_console_beams": bcfg["has_console_beams"],
+  L821: "console_b_mm": bcfg["console_b_mm"],
+  L822: "console_h_mm": bcfg["console_h_mm"],
+  L823: "has_edge_beam": bcfg["has_edge_beam"],
+  L827: "work_code": "cantilever", "work_label": "Bản Console",
+  L835: if norm is not None:
+  L870: """Lưu toàn bộ thay đổi Ô sàn (gồm ô con tách theo dầm, xóa ô, sàn 4 điểm), Ban công (+ tự sinh Dầm console & Dầm môi) & Lỗ mở về ProjectInfo."""
+  L932: return {"active_panels": len(act_p), "opening_count": 0, "small_count": sum(1 for p in act_p if p["is_smaller_than_prelim"]), "balcony_beams_count": 0}
+  L939: if not isinstance(getattr(story, "balcony_configs", None), dict):
+  L940: story.balcony_configs = {}
+  L963: if kind == "balcony" or kb in ("BC-FRONT", "BC-REAR", "BC-LEFT", "BC-RIGHT"):
+  L964: v_bc = round(max(0.0, min(2.5, float(p.get("cantilever_m", 0.0) or 0.0))), 2) if active else 0.0
+  L967: host_l = width_m if kb in ("BC-FRONT", "BC-REAR") else length_m
+  L973: story.front_cantilever_m, story.front_cantilever_h_mm = v_bc, nh
+  L975: story.rear_cantilever_m, story.rear_cantilever_h_mm = v_bc, nh
+  L977: story.left_cantilever_m, story.left_cantilever_h_mm = v_bc, nh
+  L979: story.right_cantilever_m, story.right_cantilever_h_mm = v_bc, nh
+  L981: story.balcony_configs[kb] = {
+  L984: "has_console_beams": bool(p.get("has_console_beams", True)),
+  L985: "console_b_mm": max(150, min(400, int(p.get("console_b_mm", 200) or 200))),
+  L986: "console_h_mm": max(200, min(600, int(p.get("console_h_mm", 350) or 350))),
+  L987: "has_edge_beam": bool(p.get("has_edge_beam", True)),
+  L991: sync_bay_function_to_load_config(story, kb, fn_k if active else "ban_cong", overwrite_custom=True)
+  L1028: # Đồng bộ tự động Dầm console & Dầm môi ban công ngược về Tab Dầm & Tab Sơ bộ toàn nhà
+  L1029: n_bc_beams = sync_balcony_beams_to_story(info, story, s_idx)
+  L1034: if norm is not None:
+  L1059: "balcony_beams_count": n_bc_beams,
+  L1093: if p["kind"] == "balcony":
+  L1095: if p.get("has_console_beams"):
+  L1096: bm_tags.append(f"Dầm console {p.get('console_b_mm', 200)}×{p.get('console_h_mm', 350)}")
+  L1097: if p.get("has_edge_beam"):
+
+### exporters/dxf_sheet_beam_slab_plans.py (9 hits)
+  L106: tuple((bc.side, bc.cantilever_mm) for bc in spec.balconies),
+  L142: h_coords = spec.y_coords_mm if rotate_plan else spec.x_coords_mm
+  L161: for bm in spec.beams:
+  L183: for _ax, cx0_m, cy0_m, cx1_m, cy1_m in spec.columns:
+  L273: h_coords = spec.y_coords_mm if rotate_plan else spec.x_coords_mm
+  L299: for bm in spec.beams:
+  L302: for _ax, cx0_m, cy0_m, cx1_m, cy1_m in spec.columns:
+  L388: anc = max(1000.0, 1.5 * float(bc.cantilever_mm))
+  L430: tuple((bc.side, bc.cantilever_mm, bc.top_rebar_label) for bc in spec.balconies),
+
+### tests/test_dot101_analytical_nodes_end_releases_and_etabs_scope.py (2 hits)
+  L25: from core.geometry.slab_cad_sync import BALCONY_BEAM_PREFIX, apply_story_slab_cad_commit, build_story_slab_cad_payload
+  L154: assert any(b.beam_id.startswith(BALCONY_BEAM_PREFIX) and b.end_release == "cantilever" for b in info.stories[1].beams)
+
+### tests/test_dot102a_scope_draft_sync_fem_nodes_and_audit.py (2 hits)
+  L2: 1. Đồng bộ dầm console 200×350 sang Tầng 3, 4 (kể cả khi `draft` và `balcony_configs` tầng đích còn lưu 150×250) không bị nhảy ngược về 150×250.
+  L28: info.stories[1].balcony_configs["BC-REAR"] = {"console_b_mm": 150, "console_h_mm": 250, "edge_b_mm": 150, "edge_h_mm": 250}
+
+### tests/test_dot29_full_sync_and_word_appendix.py (2 hits)
+  L19: from ui.components.p4_design_helpers import _autogenerate_slabs_with_keys, _calc_beam_balcony_torsion_kNm
+  L73: t_left, ctx_left = _calc_beam_balcony_torsion_kNm(info, bm_dd_left, layers)
+
+### tests/test_dot30c_foundations_beam_slab_plans.py (4 hits)
+  L26: st0.front_cantilever_m = 1.2
+  L27: st0.rear_cantilever_m = 0.8
+  L28: if hasattr(st0, "left_cantilever_m"):
+  L29: st0.left_cantilever_m = 0.6
+
+### tests/test_dot39b_overview_only_drawn_and_readonly.py (1 hits)
+  L45: assert not (groups_drawn & {"col", "beam", "slab", "slab1", "balcony", "fnd", "tie", "plinth"})
+
+### tests/test_dot77a_slab_toolbar_sync.py (1 hits)
+  L37: assert not any("3. Sàn" in m for m in stat["missing_labels"])
+
+### tests/test_dot92a_slab_cad_core_sync.py (6 hits)
+  L21: # 1. Phân loại bản 2 phương / 1 phương / Console & cảnh báo bề dày < Sơ bộ
+  L24: assert classify_slab_working_mode(1.2, 4.5, is_cantilever=True)["work_code"] == "cantilever"
+  L26: warn_thin = evaluate_slab_thickness_warning(90, 120, 4.2, is_cantilever=False)
+  L41: p_bc["cantilever_m"] = 1.2
+  L49: assert info.stories[0].front_cantilever_m == 1.2
+  L57: assert any(r["Mã ô"] == "BC-FRONT" and r["Làm việc"] == "Bản Console" for r in rows0)
+
+### tests/test_dot92b_slab_cad_editor.py (3 hits)
+  L32: # 2. Layer Sàn có cảnh báo < Sơ bộ, phương chịu lực 2 phương/1 phương/Console, ban công & lỗ mở 2Ø12
+  L34: assert "recomputeBalconyGeom" in js_sl
+  L36: assert "cantilever" in js_sl
+
+### tests/test_dot97a_slab_subdivision_custom_balcony_beams.py (17 hits)
+  L1: """Kiểm thử Đợt 97A: Tự phân nhỏ ô sàn theo dầm đi qua, xóa từng ô con, bỏ công năng ô ghép, vẽ sàn 4 điểm & ban công tùy chỉnh chiều dài + tự sinh Dầm console / Dầm môi."""
+  L7: BALCONY_BEAM_PREFIX,
+  L86: def test_dot97a_balcony_partial_length_and_auto_sync_console_edge_beams() -> None:
+  L94: # Kèm bật cả Dầm console 200x350 & Dầm môi 150x250
+  L98: p["cantilever_m"] = 1.2
+  L101: p["has_console_beams"] = True
+  L102: p["console_b_mm"] = 200
+  L103: p["console_h_mm"] = 350
+  L104: p["has_edge_beam"] = True
+  L109: # 2 dầm console ở 2 đầu (x=1.0 & x=3.5) + 1 dầm môi đầu mút (L=2.5m) = 3 đoạn dầm ban công
+  L110: assert res["balcony_beams_count"] == 3
+  L116: assert "Dầm console" in bc_row["Đánh giá"] and "Dầm môi" in bc_row["Đánh giá"]
+  L119: st0_bcbms = [b for b in info.stories[0].beams if b.beam_id.startswith(BALCONY_BEAM_PREFIX)]
+  L123: assert any(r["Ký hiệu"] == "DCX-Tr1" and r["Chiều dài L (m)"] == 1.2 for r in bm_rows)
+  L130: # Lưu / nạp JSON giữ nguyên balcony_configs, slab_subpanel_overrides, custom_slabs
+  L132: assert reloaded.stories[0].balcony_configs["BC-FRONT"]["length_m"] == 2.5
+  L133: assert reloaded.stories[0].balcony_configs["BC-FRONT"]["has_edge_beam"] is True
+
+### tests/test_dot97b_slab_cad_ui_and_balcony_beams.py (20 hits)
+  L9: BALCONY_BEAM_PREFIX,
+  L24: def test_dot97b_frontend_slabs_assets_have_4pt_delete_and_balcony_beam_controls() -> None:
+  L32: "buildBalconyPreviewBeams",
+  L38: "insBcHasConsole",
+  L80: def test_dot97b_copy_all_stories_and_commit_notice_sync_balcony_beams() -> None:
+  L127: bc["cantilever_m"] = 1.2
+  L130: bc["has_console_beams"] = True
+  L131: bc["console_b_mm"] = 200
+  L132: bc["console_h_mm"] = 350
+  L133: bc["has_edge_beam"] = True
+  L138: assert res["balcony_beams_count"] >= 3
+  L140: assert "Dầm console / Dầm môi" in notice
+  L141: assert str(res["balcony_beams_count"]) in notice
+  L145: assert n_bc_total >= res["balcony_beams_count"] * len(info.stories)
+  L150: assert st1.balcony_configs["BC-FRONT"]["start_m"] == 0.8
+  L151: assert st1.balcony_configs["BC-FRONT"]["length_m"] == 2.4
+  L152: st1_bc_beams = [bm for bm in st1.beams if bm.beam_id.startswith(BALCONY_BEAM_PREFIX)]
+  L153: assert len(st1_bc_beams) == res["balcony_beams_count"]
+  L155: st1.balcony_configs["BC-FRONT"]["start_m"] = 0.2
+  L156: assert st0.balcony_configs["BC-FRONT"]["start_m"] == 0.8
+
+### tests/test_dot98_balcony_beam_align_3layer_and_interactive_dim.py (29 hits)
+  L2: 1. Dầm console & dầm môi ban công (BCBM-*) không bị kẹp tụt về lưới trục khi ensure_story_layouts() chạy & quay lại Tab 2. Dầm.
+  L3: 2. Dầm console căn phẳng mép ngoài trùng khít dầm biên phía trong (không nhảy ra ngoài biên), dầm môi phẳng ranh ngoài ban công.
+  L14: BALCONY_BEAM_PREFIX,
+  L23: def test_dot98_balcony_beams_survive_ensure_story_layouts_and_align_flush_with_perimeter() -> None:
+  L35: p["cantilever_m"] = 1.2
+  L38: p["has_console_beams"] = True
+  L39: p["console_b_mm"] = 200
+  L40: p["console_h_mm"] = 350
+  L41: p["has_edge_beam"] = True
+  L46: p["cantilever_m"] = 1.0
+  L49: p["has_console_beams"] = True
+  L50: p["console_b_mm"] = 200
+  L51: p["console_h_mm"] = 350
+  L52: p["has_edge_beam"] = True
+  L57: assert res["balcony_beams_count"] == 6
+  L62: bcbms = {b["beam_id"]: b for b in bm_pl["beams"] if b["beam_id"].startswith(BALCONY_BEAM_PREFIX)}
+  L63: assert len(bcbms) == 6, "Dầm console/môi ban công không được bị mất khi chạy ensure_story_layouts()"
+  L65: dcx_tr1 = bcbms["BCBM-Tr-C1"]
+  L66: dcx_tr2 = bcbms["BCBM-Tr-C2"]
+  L67: dm_tr = bcbms["BCBM-Tr-EDGE"]
+  L68: assert abs(dcx_tr1["x1_eff_m"] - 0.10) < 1e-3 and abs(dcx_tr1["x2_eff_m"] - 0.10) < 1e-3
+  L69: assert abs(dcx_tr1["y1_eff_m"] - 0.0) < 1e-3 and abs(dcx_tr1["y2_eff_m"] - (-1.20)) < 1e-3
+  L70: assert abs(dcx_tr2["x1_eff_m"] - (W - 0.10)) < 1e-3
+  L71: assert abs(dm_tr["y1_eff_m"] - (-1.125)) < 1e-3 and abs(dm_tr["y2_eff_m"] - (-1.125)) < 1e-3
+  L72: assert abs(dm_tr["length_m"] - W) < 1e-2
+  L74: pl_c1 = resolve_beam_placement(info, dcx_tr1["x1_m"], dcx_tr1["y1_m"], dcx_tr1["x2_m"], dcx_tr1["y2_m"], dcx_tr1["b_mm"], dcx_tr1["position_role"], is_secondary=True)
+  L75: pl_edge = resolve_beam_placement(info, dm_tr["x1_m"], dm_tr["y1_m"], dm_tr["x2_m"], dm_tr["y2_m"], dm_tr["b_mm"], dm_tr["position_role"], is_secondary=True)
+  L79: dm_s = bcbms["BCBM-S-EDGE"]
+  L80: assert abs(dm_s["y1_eff_m"] - (L + 0.925)) < 1e-3
+
+### tests/test_dot99_console_beam_types_check_model_and_analytical.py (1 hits)
+  L26: def test_dot99_manual_console_beam_in_tab2_not_clipped_without_balcony() -> None:
+
+### tests/test_slab_design.py (5 hits)
+  L27: def test_cantilever_balcony_slab():
+  L28: balcony = SlabPanel(
+  L34: usage="A1_BAN_CONG",
+  L38: balcony,
+  L41: cantilever_edge_line_load_kN_m=2.5,
+
+### ui/components/p1_ground_slab.py (1 hits)
+  L336: "is_balcony": (md == "Sân / Khu ẩm"),
+
+### ui/components/p1_slab_draw_panel.py (45 hits)
+  L13: BALCONY_BEAM_PREFIX,
+  L19: sync_balcony_beams_to_story,
+  L59: """Tạo thông báo kết quả chốt bản vẽ sàn kèm số đoạn Dầm console / Dầm môi đã đồng bộ sang Tab Dầm."""
+  L62: n_bc = int(res_cm.get("balcony_beams_count", 0) or 0)
+  L65: return f"{base} Đã tự động cập nhật {n_bc} đoạn Dầm console / Dầm môi sang Tab 2. Dầm & Tab Sơ bộ toàn nhà."
+  L92: st_t.front_cantilever_m, st_t.front_cantilever_h_mm = float(src.front_cantilever_m), int(src.front_cantilever_h_mm)
+  L93: st_t.rear_cantilever_m, st_t.rear_cantilever_h_mm = float(src.rear_cantilever_m), int(src.rear_cantilever_h_mm)
+  L94: st_t.left_cantilever_m, st_t.left_cantilever_h_mm = float(src.left_cantilever_m), int(src.left_cantilever_h_mm)
+  L95: st_t.right_cantilever_m, st_t.right_cantilever_h_mm = float(src.right_cantilever_m), int(src.right_cantilever_h_mm)
+  L99: st_t.balcony_configs = copy.deepcopy(getattr(src, "balcony_configs", {}) or {})
+  L101: total_bc_beams += sync_balcony_beams_to_story(info, st_t, s_i)
+  L186: rec_h = recommend_slab_thickness_mm(lx, ly, is_cantilever=False, is_ground=True, has_basement=has_bm)
+  L187: sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False, is_ground_non_struct=is_non_struct)
+  L289: story.front_cantilever_h_mm = int(qs_h)
+  L290: story.rear_cantilever_h_mm = int(qs_h)
+  L291: story.left_cantilever_h_mm = int(qs_h)
+  L292: story.right_cantilever_h_mm = int(qs_h)
+  L304: _st_a.front_cantilever_h_mm = int(qs_h)
+  L305: _st_a.rear_cantilever_h_mm = int(qs_h)
+  L306: _st_a.left_cantilever_h_mm = int(qs_h)
+  L307: _st_a.right_cantilever_h_mm = int(qs_h)
+  L325: story.bay_thickness_mm[f"{ix}-{iy}"] = recommend_slab_thickness_mm(lx, ly, is_cantilever=False)
+  L349: rec_h = int(el_b.rec_h_mm) if el_b is not None else recommend_slab_thickness_mm(lx, ly, is_cantilever=False)
+  L351: sw = evaluate_slab_thickness_warning(cur_h, rec_h, min(lx, ly), is_cantilever=False)
+  L368: ("front", "BC-FRONT", f"Ban công trước (ngoài trục {info.grid.y_labels[0]})", "front_cantilever_m", "front_cantilever_h_mm"),
+  L369: ("rear", "BC-REAR", f"Ban công sau (ngoài trục {info.grid.y_labels[-1]})", "rear_cantilever_m", "rear_cantilever_h_mm"),
+  L370: ("left", "BC-LEFT", f"Ban công trái (ngoài trục {info.grid.x_labels[0]})", "left_cantilever_m", "left_cantilever_h_mm"),
+  L371: ("right", "BC-RIGHT", f"Ban công phải (ngoài trục {info.grid.x_labels[-1]})", "right_cantilever_m", "right_cantilever_h_mm"),
+  L376: rec_h = int(el_c.rec_h_mm) if el_c is not None else recommend_slab_thickness_mm(max(0.9, bc_val), 4.0, is_cantilever=True)
+  L378: sw_c = evaluate_slab_thickness_warning(cur_h, rec_h, max(0.5, bc_val), is_cantilever=True)
+  L384: "✍️ Công năng phòng": _safe_slab_ui_fn_label((story.bay_functions or {}).get(bc_id, "ban_cong"), default="ban_cong"),
+  L436: story.front_cantilever_m, story.front_cantilever_h_mm = val_bc, nh
+  L439: story.rear_cantilever_m, story.rear_cantilever_h_mm = val_bc, nh
+  L442: story.left_cantilever_m, story.left_cantilever_h_mm = val_bc, nh
+  L445: story.right_cantilever_m, story.right_cantilever_h_mm = val_bc, nh
+  L458: if el_m is not None:
+  L466: _bc_note = f" (tự đồng bộ {_n_bc_all} đoạn Dầm console/Dầm môi sang Tab Dầm)" if _n_bc_all > 0 else ""
+  L469: _n_bc_one = sync_balcony_beams_to_story(info, story, sel_s_idx)
+  L470: _bc_note = f" — đã đồng bộ {_n_bc_one} đoạn Dầm console/Dầm môi sang Tab 2. Dầm" if _n_bc_one > 0 else ""
+  L584: _n_bc_lk = 0 if is_ground else sync_balcony_beams_to_story(info, story, sel_s_idx)
+  L589: f"Dầm console / Dầm môi sang Tab 2. Dầm & Tab Sơ bộ toàn nhà."
+  L622: _bc_tail = f" — tự động cập nhật {_n_bc_tot} đoạn Dầm console/Dầm môi sang Tab 2. Dầm" if _n_bc_tot > 0 else ""
+  L671: bm for bm in (getattr(story, "beams", None) or [])
+  L672: if getattr(bm, "active", True) and str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
+  L675: st.info(f"🏗️ Đã tự động đồng bộ **{len(bc_synced_beams)} đoạn Dầm console / Dầm môi ban công** sang **Tab 2. Dầm** & **Tab Sơ bộ toàn nhà**.")
+
+### ui/components/p2_slab_wall_tabs.py (8 hits)
+  L342: ("BC-FRONT", float(getattr(story, "front_cantilever_m", 0.0) or 0.0), int(getattr(story, "front_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban c
+  L343: ("BC-REAR", float(getattr(story, "rear_cantilever_m", 0.0) or 0.0), int(getattr(story, "rear_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban công
+  L344: ("BC-LEFT", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), int(getattr(story, "left_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban công
+  L345: ("BC-RIGHT", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), int(getattr(story, "right_cantilever_h_mm", info.preliminary.slab_h_mm) or info.preliminary.slab_h_mm), "Ban c
+  L351: eff_u = cfg.usage_code if cfg.usage_code else "A1_BAN_CONG"
+  L359: "✍️ Công năng phòng": get_room_function_label((story.bay_functions or {}).get(bc_key, "ban_cong")),
+  L451: from ui.components.p2_pro_widgets import render_balcony_edge_load_control, render_special_loads_pro_manager
+  L458: render_balcony_edge_load_control(info, ver, on_change=_invalidate_load_caches)
+
+### ui/components/rebar_drawings_slab_plan.py (7 hits)
+  L45: fc = float(story.front_cantilever_m or 0.0)
+  L46: rc = float(story.rear_cantilever_m or 0.0)
+  L358: if y_m is None:
+  L480: if x_m is None:
+  L568: h_bc = int(rec_fc["thickness_mm"]) if rec_fc else int(getattr(story, "front_cantilever_h_mm", getattr(info.preliminary, "slab_h_mm", 120)))
+  L604: h_bc = int(rec_rc["thickness_mm"]) if rec_rc else int(getattr(story, "rear_cantilever_h_mm", getattr(info.preliminary, "slab_h_mm", 120)))
+  L650: anc_s = min(x_spans[0] * 0.65, max(1.0, (bc.cantilever_mm / 1000.0) * 1.5))
+
+### ui/components/rebar_drawings_slab_section.py (6 hits)
+  L834: if float(story.front_cantilever_m or 0.0) > 0:
+  L837: "length_m": float(story.front_cantilever_m),
+  L838: "h_mm": int(rec_fc["thickness_mm"]) if rec_fc else int(getattr(story, "front_cantilever_h_mm", getattr(info.preliminary, "slab_h_mm", 120))),
+  L842: if float(story.rear_cantilever_m or 0.0) > 0:
+  L845: "length_m": float(story.rear_cantilever_m),
+  L846: "h_mm": int(rec_rc["thickness_mm"]) if rec_rc else int(getattr(story, "rear_cantilever_h_mm", getattr(info.preliminary, "slab_h_mm", 120))),
+
+### ui/components/struct_cad_editor/frontend/layer_slabs.js (69 hits)
+  L8: const CONSOLE_B_OPTS = [150, 180, 200, 220, 250, 300, 350, 400];
+  L9: const CONSOLE_H_OPTS = [200, 250, 300, 350, 400, 450, 500, 600];
+  L100: cantilever_m: 0.0,
+  L110: function recomputeBalconyGeom(p, state) {
+  L111: if (p.kind !== "balcony") return;
+  L126: if (p.has_console_beams === undefined) p.has_console_beams = true;
+  L127: p.console_b_mm = Math.max(150, Math.min(400, Number(p.console_b_mm || 200)));
+  L128: p.console_h_mm = Math.max(200, Math.min(600, Number(p.console_h_mm || 350)));
+  L129: if (p.has_edge_beam === undefined) p.has_edge_beam = true;
+  L133: const v = p.active ? Math.max(0.3, Math.min(2.5, Number(p.cantilever_m || 1.0))) : 0.0;
+  L134: p.cantilever_m = Number(v.toFixed(2));
+  L149: function buildBalconyPreviewBeams(p, state) {
+  L150: if (!p || p.kind !== "balcony" || !p.active || Number(p.cantilever_m || 0) <= 0.01) return [];
+  L152: const v = Number(p.cantilever_m || 0);
+  L163: if (p.has_console_beams) {
+  L169: const cbMm = Number(p.console_b_mm || 200);
+  L181: role: "console",
+  L182: label: `DCX${idx + 1}`,
+  L186: h_mm: Number(p.console_h_mm || 350)
+  L191: if (p.has_edge_beam) {
+  L223: } else if (sel.kind === "balcony") {
+  L225: sel.cantilever_m = 0.0;
+  L226: recomputeBalconyGeom(sel, state);
+  L262: if (p.kind === "balcony") recomputeBalconyGeom(p, state);
+  L332: if (p.kind === "balcony") recomputeBalconyGeom(p, state);
+  L336: if (p.kind === "balcony" && !p.active) {
+  L420: const lShort = (p.kind === "balcony") ? Math.max(0.5, p.cantilever_m) : Math.min(p.lx_m, p.ly_m);
+  L421: const sw = evalSlabWarn(p.h_mm, p.rec_h_mm, lShort, p.kind === "balcony", state.isGround);
+  L428: else if (p.kind === "balcony") { fillCol = dark ? "rgba(168,85,247,0.24)" : "rgba(168,85,247,0.18)"; strokeCol = "#a855f7"; }
+  L445: } else if (wc === "cantilever") {
+  L461: // Xem trước trực tiếp Dầm console & Dầm môi của Ban công trên CAD Sàn
+  L462: if (p.kind === "balcony" && p.active) {
+  L463: const prevBeams = buildBalconyPreviewBeams(p, state);
+  L467: const colBm = (bm.role === "console") ? "#f59e0b" : "#c084fc";
+  L478: if (bm.is_balcony_beam) return;
+  L491: // Nét xem trước Dầm console / Dầm môi ban công nằm trên lớp dầm đỡ
+  L493: parts.push(`<g id="balconyBeamPreviews" pointer-events="none">${bcBeamPreviewParts.join("")}</g>`);
+  L661: ${(state.panels || []).filter(p => p.kind === "balcony").map(bc => `<button class="btn bc-pick" data-id="${bc.id}">${bc.active ? "✅" : "➕"} ${bc.panel_tag}</button>`).join("")}
+  L670: ${!state.isGround ? `• Chọn 4 phía Ban công để chỉnh <b>Vị trí đầu</b>, <b>Chiều dài BC</b>, bật/tắt <b>Dầm console</b> &amp; <b>Dầm môi</b> (tự đồng bộ sang Tab Dầm).<br><br>` : "
+  L692: const isBc = (sel.kind === "balcony");
+  L694: if (isBc) recomputeBalconyGeom(sel, state);
+  L695: const lShort = isBc ? Math.max(0.5, sel.cantilever_m || 1.0) : Math.min(Number(sel.lx_m || 1), Number(sel.ly_m || 1));
+  L711: const conBHtml = Array.from(new Set([...CONSOLE_B_OPTS, sel.console_b_mm])).sort((a, b) => a - b)
+  L712: .map(v => `<option value="${v}" ${v === sel.console_b_mm ? "selected" : ""}>b=${v}</option>`).join("");
+  L713: const conHHtml = Array.from(new Set([...CONSOLE_H_OPTS, sel.console_h_mm])).sort((a, b) => a - b)
+  L714: .map(v => `<option value="${v}" ${v === sel.console_h_mm ? "selected" : ""}>h=${v}</option>`).join("");
+  L719: const prevBeams = buildBalconyPreviewBeams(sel, state);
+  L720: const disCon = (dis || !sel.active || !sel.has_console_beams) ? "disabled" : "";
+  L721: const disEdge = (dis || !sel.active || !sel.has_edge_beam) ? "disabled" : "";
+  L729: <input id="insBcHasConsole" type="checkbox" ${sel.has_console_beams ? "checked" : ""} ${dis || (!sel.active ? "disabled" : "")}/>
+  L730: Dầm console vươn ra (màu cam)
+  L733: <label class="ins-field">b console (mm)<select id="insBcConB" ${disCon}>${conBHtml}</select></label>
+  L734: <label class="ins-field">h console (mm)<select id="insBcConH" ${disCon}>${conHHtml}</select></label>
+  L737: <input id="insBcHasEdge" type="checkbox" ${sel.has_edge_beam ? "checked" : ""} ${dis || (!sel.active ? "disabled" : "")}/>
+  L766: <label class="ins-field">Độ vươn BC (m)<input id="insBcLen" type="number" step="0.1" min="0.0" max="2.5" value="${Number(sel.cantilever_m || 0).toFixed(2)}" ${dis}/></label>
+  L795: if (sel.active && (!sel.cantilever_m || sel.cantilever_m < 0.3)) sel.cantilever_m = 1.2;
+  L796: if (!sel.active) sel.cantilever_m = 0.0;
+  L797: recomputeBalconyGeom(sel, state);
+  L828: sel.cantilever_m = v;
+  L830: recomputeBalconyGeom(sel, state);
+  L842: recomputeBalconyGeom(sel, state);
+  L852: recomputeBalconyGeom(sel, state);
+  L856: document.getElementById("insBcHasConsole").onchange = e => {
+  L858: sel.has_console_beams = Boolean(e.target.checked);
+  L864: sel.console_b_mm = Number(e.target.value);
+  L870: sel.console_h_mm = Number(e.target.value);
+  L876: sel.has_edge_beam = Boolean(e.target.checked);
+  L907: recomputeBalconyGeom,
+  L908: buildBalconyPreviewBeams,
+
+## 5. AST OUTLINE: 3D VIEWER, DOT 103 & SLAB SYNC MODULES
+
+### core/analysis/compare_2d_3d.py (341 lines)
+  class ComparisonNote (L13-L18)
+  class Frame2Dvs3DComparison (L22-L32)
+  def _pct_diff (L35-L38)
+  def compare_2d_vs_3d_analysis (L41-L341)
+
+### core/analysis/eccentricity_and_release_3d.py (135 lines)
+  def _rigid_arm_6x6 (L16-L30)
+  def build_rigid_offset_transform_3d (L33-L41)
+  def has_nonzero_eccentricity (L44-L49)
+  def apply_rigid_offset_3d (L52-L65)
+  def resolve_release_dofs_from_mode (L68-L80)
+  def condense_local_stiffness_and_fef_3d (L83-L135)
+
+### core/analysis/load_transfer_balcony_special.py (481 lines)
+  def _transfer_story_balconies_and_special_loads (L23-L481)
+
+### core/analysis/slab_analysis.py (167 lines)
+  class SlabInternalForces (L53-L62)
+  def _interpolate_two_way (L65-L83)
+  def analyze_slab_panel (L86-L167)
+
+### core/analysis/space_frame_envelopes_builder.py (676 lines)
+  def _build_space_frame_3d_envelopes (L20-L676)
+
+### core/analysis/space_frame_secondary_3d.py (612 lines)
+  def _pt_seg_proj (L24-L32)
+  def _align_sec_line_to_grid (L35-L50)
+  def apply_orthogonal_rigid_offsets_3d (L53-L127)
+  def _remove_matching_point_load (L130-L141)
+  def integrate_secondary_beams_into_3d_model (L144-L538)
+  def map_live_patterns_for_split_and_secondary_3d (L541-L577)
+  def compute_orthogonal_col_xy_3d (L580-L612)
+
+### core/analysis/space_frame_setup.py (698 lines)
+  def _scale_pts (L49-L52)
+  def _extract_beam_loads_from_2d (L55-L124)
+  def _prepare_space_frame_3d_context (L127-L698)
+
+### core/analysis/space_frame_slab_loads.py (777 lines)
+  class SlabLivePanel3D (L34-L62)
+  def _merge_pts_dict (L65-L78)
+  def build_3d_slab_live_panels (L81-L702)
+  def assemble_3d_live_pattern (L705-L777)
+
+### core/analysis/space_frame_solver_3d.py (611 lines)
+  class FrameNode3D (L12-L19)
+  class FrameMember3D (L23-L89)
+    .area_m2 (L47-L48)
+    .E_kN_m2 (L51-L52)
+    .G_kN_m2 (L55-L56)
+    .section_properties (L58-L89)
+  class MemberForce3D (L93-L120)
+  class FrameSolution3D (L124-L134)
+  def _local_axes_3d (L137-L161)
+  def _local_stiffness_3d (L164-L198)
+  def _transformation_3d (L201-L207)
+  def _fixed_end_udl_local_3d (L210-L219)
+  def _fixed_end_point_local_3d (L222-L235)
+  def solve_space_frame_3d (L238-L611)
+
+### core/analysis/space_frame_solver_runner.py (632 lines)
+  def _solve_space_frame_3d_and_envelopes (L20-L632)
+
+### core/design/slab_continuity.py (234 lines)
+  def _select_slab_rebar_tcvn (L16-L47)
+  def _parse_bay_ix_iy (L50-L57)
+  def _read_slot_moment_kNm_m (L60-L73)
+  def _read_slot_as_prov (L76-L80)
+  def _rebar_moment_cap_kNm_m (L83-L89)
+  def _upgrade_slab_top_slot (L92-L151)
+  def apply_continuous_slab_support_balancing (L154-L211)
+  def build_slab_continuity_memo (L214-L234)
+
+### core/design/slab_design.py (402 lines)
+  class StripRebarDesign (L23-L34)
+  class SlabDesignResult (L38-L70)
+    .to_dict (L69-L70)
+  def _select_slab_rebar (L73-L105)
+  def _design_strip_1m (L108-L172)
+  def _estimate_deflection_mm (L175-L219)
+  def design_slab_panel (L222-L402)
+
+### core/design/status_map_3d.py (358 lines)
+  def _is_fail_status (L19-L21)
+  def _worst_status (L24-L25)
+  def _eval_column_record (L28-L46)
+  def _eval_beam_record (L49-L91)
+  def _eval_slab_record (L94-L112)
+  def _eval_foundation_record (L115-L134)
+  def _eval_stair_record (L137-L144)
+  def enrich_3d_catalog_with_design_results (L147-L358)
+
+### core/geometry/slab_cad_sync.py (1116 lines)
+  def _round_up_10 (L39-L40)
+  def _pick_stair_fallback_fn_key (L43-L50)
+  def _sanitize_ui_fn_key (L53-L59)
+  def _get_or_init_ground_slab_pure (L62-L112)
+  def classify_slab_working_mode (L115-L134)
+  def recommend_slab_thickness_mm (L137-L153)
+  def evaluate_slab_thickness_warning (L156-L191)
+  def _dedup_sorted_coords (L198-L204)
+  def _edge_has_beam_vertical (L207-L219)
+  def _edge_has_beam_horizontal (L222-L234)
+  def subdivide_bay_by_beams (L237-L302)
+  def polygon_area_m2 (L309-L319)
+  def normalize_custom_slab_dict (L322-L378)
+  def get_balcony_config (L385-L405)
+  def _balcony_rect (L408-L420)
+  def sync_balcony_beams_to_story (L423-L517)
+  def _find_bay_key_for_point (L520-L523)
+  def _normalize_opening_dict (L526-L567)
+  def _match_slab_el_pure (L570-L583)
+  def _collect_ground_support_beams (L586-L601)
+  def build_story_slab_cad_payload (L604-L858)
+  def apply_story_slab_cad_commit (L861-L1060)
+  def _opening_overlap_area (L1063-L1070)
+  def build_confirmed_story_slab_rows (L1073-L1116)
+
+### core/steel/steel_space_frame_3d.py (941 lines)
+  class SteelMember3D (L21-L44)
+    .E_kN_m2 (L39-L40)
+    .G_kN_m2 (L43-L44)
+  def _section_to_3d_props (L47-L63)
+  def _local_stiffness_3d_rhr (L66-L94)
+  def _pct_diff (L97-L101)
+  def _truss_pin_ended_stiffness_3d (L104-L110)
+  def solve_steel_space_frame_3d_batch (L113-L220)
+  def solve_tension_only_3d_combo (L223-L264)
+  def _combine_3d_cases (L267-L347)
+  def _build_base_reactions_3d_table (L350-L385)
+  def run_zamil_space_frame_3d (L391-L711)
+  def run_steel_townhouse_space_frame_3d (L717-L941)
+
+### exporters/dxf_sheet_beam_slab_plans.py (463 lines)
+  def _draw_plan_grid_and_dims (L45-L80)
+  def draw_beam_plan_sheets (L86-L205)
+  def _draw_slab_hatch_legend_dxf (L211-L236)
+  def _draw_slab_single_layer_sheet (L239-L407)
+  def draw_slab_rebar_plan_sheets (L410-L448)
+  def export_beam_slab_plans_dxf_bytes (L451-L463)
+
+### tests/test_3d_click_and_roof_input.py (83 lines)
+  def test_3d_has_ground_slab_t1_and_click_lookup_works_for_all_types (L13-L47)
+  def test_step1_guide_explicitly_mentions_5_stories_plus_roof (L50-L52)
+  def test_interactive_3d_html_contains_plotly_click_and_element_catalog (L55-L63)
+  def test_3d_performance_defaults_and_o1_box_uid_mapping (L66-L83)
+
+### tests/test_dot103b_fem3d_secondary_console_edge_and_rigid_offset.py (114 lines)
+  def _get_uls1_sol (L18-L20)
+  def test_dot103b_fem3d_console_and_pin_edge_beam_direct_matrix (L23-L49)
+  def test_dot103b_interior_secondary_beam_submesh_torsion_and_conservation (L52-L84)
+  def test_dot103b_eccentric_mode_keeps_orthogonal_nodes_and_applies_rigid_offsets (L87-L114)
+
+### tests/test_dot25_3d_hud_and_overview_cad_2d.py (65 lines)
+  def test_3d_scene_uses_eccentric_coords_and_skips_inactive_columns (L9-L31)
+  def test_3d_html_step1_hides_xray_and_enables_floating_hud (L34-L50)
+  def test_overview_cad_2d_plan_and_elevation_render_cleanly (L53-L65)
+
+### tests/test_dot28b_3d_ssi_shortcol_stepecc.py (76 lines)
+  def _make_2story_project (L10-L15)
+  def test_3d_fem_with_ssi_6dof_springs_settlement_and_equilibrium (L18-L34)
+  def test_3d_fem_with_short_column_h2_and_step_eccentricity_combined (L37-L76)
+
+### tests/test_dot58a_steel_3d_and_guides.py (69 lines)
+  def test_dot58a_zamil_and_townhouse_3d_payloads_and_threejs_html (L23-L49)
+  def test_dot58a_e2e_3d_and_tcvn_guides_in_both_steel_branches (L52-L69)
+
+### tests/test_dot58b_steel_space_frame_3d.py (93 lines)
+  def test_dot58b_3d_cantilever_analytical_benchmark_6dof (L24-L48)
+  def test_dot58b_zamil_and_townhouse_space_frame_3d_equilibrium_and_compare (L51-L68)
+  def test_dot58b_e2e_step3_space_frame_3d_in_both_branches_and_help (L71-L93)
+
+### tests/test_dot59_steel_3d_forces_compare_switch.py (107 lines)
+  def test_dot59_3d_force_diagrams_all_modes_and_detailed_compare (L27-L48)
+  def test_dot59_2d_vs_3d_force_source_switch_updates_design_and_connections (L51-L80)
+  def test_dot59_e2e_step3_three_tabs_and_force_source_radio_and_help (L83-L107)
+
+### tests/test_dot68_3d_lock_zamil_suggest_guides.py (59 lines)
+  def test_dot68_steel_3d_threejs_has_click_to_activate_lock_shield (L14-L22)
+  def test_dot68_zamil_suggest_preliminary_sections_passes_sanity_guard_zero_errors (L25-L37)
+  def test_dot68_unified_6step_guide_merges_disclaimer_and_sidebar_removed_duplicate (L40-L49)
+  def test_dot68_steel_tcvn_guides_include_concrete_standard_excerpts (L52-L59)
+
+### tests/test_dot6_3d_audit_memo.py (105 lines)
+  def test_dot6_3d_hand_checks_and_joint_equilibrium_standard_and_basement (L30-L79)
+  def test_dot6_3d_audit_word_and_report_exporters_sync (L82-L105)
+
+### tests/test_dot6_tcvn_3d_audit.py (85 lines)
+  def _make_semi_basement_vach_project (L13-L21)
+  def test_dot6_3d_tcvn2737_2023_wind_and_favorable_dead_combos (L24-L57)
+  def test_dot6_3d_equilibrium_and_wind_shear_standard_and_basement (L60-L85)
+
+### tests/test_dot86_mep_webgl_3d_and_boq_sync.py (49 lines)
+  def test_mep_3d_webgl_html_contains_threejs_pipes_walls_and_slicer (L11-L22)
+  def test_boq_reflects_custom_3d_cad_placements (L25-L49)
+
+### tests/test_dot88_mep_step1_story_dropdown_and_3d_cad.py (75 lines)
+  def test_dot88_story_options_and_auto_sync_for_7_story_building (L16-L39)
+  def test_dot88_step1_uses_dropdown_removes_fig2_and_has_widget_help (L42-L56)
+  def test_dot88_cad_editor_has_interactive_3d_mode_and_improved_2d_controls (L59-L75)
+
+### tests/test_dot89c_cad_3d_routing_and_hud.py (35 lines)
+  def test_dot89c_cad_frontend_removes_iso_front_clarifies_xy_and_renders_cb_struct (L10-L35)
+
+### tests/test_dot94_column_three_placement_modes.py (99 lines)
+  def test_dot94_three_column_placement_modes_and_ghost_exact_alignment (L19-L82)
+  def test_dot94_ui_replaced_ep_trai_phai_with_three_modes (L85-L99)
+
+### tests/test_model_3d_viewer.py (42 lines)
+  def test_3d_model_syncs_neck_height_story_count_and_level_markers (L8-L42)
+
+### tests/test_p3_space_frame_3d_and_compare.py (118 lines)
+  def test_space_frame_3d_fixed_beam_exact_analytical (L20-L37)
+  def test_space_frame_3d_simple_beam_exact_analytical (L40-L55)
+  def test_space_frame_3d_portal_biaxial_and_diaphragm (L58-L90)
+  def test_full_building_3d_conservation_and_2d_vs_3d_comparison (L93-L118)
+
+### tests/test_p3_space_frame_3d_visuals.py (128 lines)
+  def test_space_frame_3d_geometry_loads_combos_and_mqnt_diagrams (L16-L56)
+  def test_space_frame_3d_slab_panel_live_load_purity_complementarity_and_solver_match (L59-L127)
+
+### tests/test_tie_beam_separation_and_3d.py (94 lines)
+  def test_tie_beam_role_separation_and_2d_foundation_plan_label (L13-L40)
+  def test_tie_beam_auto_rebar_design_with_axial_tie_force (L43-L59)
+  def test_3d_viewer_renders_foundation_tie_beams_at_pile_cap_level_and_separate_layer (L62-L94)
+
+### ui/components/mep_3d_scene_payload.py (331 lines)
+  def _build_mep_webgl_scene_payload (L12-L331)
+
+### ui/components/mep_3d_viewer.py (201 lines)
+  def plot_mep_3d_overlay (L15-L201)
+
+### ui/components/mep_3d_webgl_html.py (397 lines)
+  def build_mep_3d_webgl_html (L13-L377)
+  def render_mep_3d_webgl_viewer (L380-L397)
+
+### ui/components/model_3d_geom_helpers.py (268 lines)
+  def _append_hex8 (L30-L56)
+  def _append_box (L59-L78)
+  def _make_ramp_verts (L81-L98)
+  def _append_ramp (L101-L122)
+  def _make_mesh_trace (L125-L150)
+  def _register_element (L153-L191)
+  def find_clicked_3d_element (L194-L267)
+
+### ui/components/model_3d_html.py (106 lines)
+  def build_interactive_3d_html (L12-L106)
+
+### ui/components/model_3d_primitives.py (33 lines)
+
+### ui/components/model_3d_scene.py (940 lines)
+  def _build_scene_core (L23-L939)
+
+### ui/components/model_3d_viewer.py (172 lines)
+  def build_building_3d_model_with_catalog (L46-L77)
+  def plot_building_3d_model (L80-L103)
+  def render_building_3d_expander (L106-L139)
+  def render_building_3d_inline (L142-L172)
+
+### ui/components/model_3d_webgl_tpl.py (945 lines)
+
+### ui/components/p1_ground_slab.py (349 lines)
+  def _cum_coords (L31-L37)
+  def get_or_sync_ground_slab (L40-L95)
+  def calc_ground_slab_stats (L98-L123)
+  def apply_ground_slab_to_all_stories (L126-L148)
+  def render_ground_slab_editor (L151-L296)
+  def plot_ground_slab_plan_2d (L300-L349)
+
+### ui/components/p1_slab_draw_panel.py (684 lines)
+  def _safe_slab_ui_fn_label (L47-L55)
+  def format_slab_commit_notice (L58-L66)
+  def copy_story_slab_layout_to_all_upper_stories (L69-L105)
+  def _render_ground_slab_setup_expander (L108-L251)
+  def _render_upper_slab_setup_expander (L254-L475)
+  def render_p1_slab_subtab (L478-L684)
+
+### ui/components/p2_slab_wall_tabs.py (685 lines)
+  def _render_slab_loads_fragment (L40-L515)
+  def _render_walls_fragment (L518-L685)
+
+### ui/components/p3_compare_2d_3d_tab.py (433 lines)
+  def _build_kpi_pct_bar (L24-L63)
+  def _build_drift_compare_chart (L66-L136)
+  def _build_top_diff_chart (L139-L179)
+  def render_compare_2d_3d_tab (L182-L433)
+
+### ui/components/p4_slab_beam_tabs.py (766 lines)
+  def _render_slab_design_tab (L48-L292)
+  def _render_beam_design_tab (L296-L766)
+
+### ui/components/rebar_drawings_slab.py (17 lines)
+
+### ui/components/rebar_drawings_slab_plan.py (884 lines)
+  def plot_slab_rebar_plan_2d (L10-L883)
+
+### ui/components/rebar_drawings_slab_section.py (864 lines)
+  def _build_slab_section_2d_core (L9-L720)
+  def plot_slab_cross_section_x_2d (L723-L783)
+  def plot_slab_long_section_y_2d (L786-L863)
+
+### ui/components/steel_3d_threejs.py (735 lines)
+  def _dc_color_hex (L19-L26)
+  def build_zamil_3d_payload (L29-L214)
+  def build_steel_townhouse_3d_payload (L217-L373)
+  def build_steel_threejs_html (L376-L721)
+  def render_zamil_3d_viewer (L724-L728)
+  def render_steel_townhouse_3d_viewer (L731-L735)
+
+### ui/components/steel_space_frame_3d_plot.py (226 lines)
+  def plot_steel_space_frame_3d (L15-L201)
+  def plot_2d_vs_3d_comparison_bar (L204-L226)
+
+### utils/plotting_3d_frame.py (631 lines)
+  def _scene_layout (L15-L43)
+  def build_preview_space_frame_geometry (L46-L149)
+  def _classify_member_group (L152-L158)
+  def plot_space_frame_geometry_3d (L161-L300)
+  def plot_space_frame_load_3d (L303-L623)
+
+### utils/plotting_3d_frame_results.py (514 lines)
+  def _filter_members_3d (L14-L42)
+  def _eval_member_profile_3d (L45-L110)
+  def plot_space_frame_deformed_3d (L113-L257)
+  def plot_space_frame_diagram_3d (L260-L514)
+
+## 6. CALL SITES OF 3D VIEWER IN ui/
+
+### ui/components/mep_3d_scene_payload.py (23 hits, total 331 lines)
+  L1: """Bộ dựng dữ liệu không gian 3D MEP (kết cấu, tường thật, ống trụ, thiết bị CAD) cho Three.js WebGL."""
+  L12: def _build_mep_webgl_scene_payload(full_res: MEPFullDesignResult) -> Dict[str, Any]:
+  L13: """Chuẩn bị dữ liệu hình học 3D cho trình kết xuất Three.js WebGL."""
+  L44: walls_3d: List[Dict[str, Any]] = []
+  L49: walls_3d.append(
+  L62: # 2. Thiết bị điện đặt theo tọa độ 3D thực tế từ CAD 2D
+  L63: devices_3d: List[Dict[str, Any]] = []
+  L64: pipes_3d: List[Dict[str, Any]] = []
+  L68: devices_3d.append(
+  L94: pipes_3d.append(
+  L126: devices_3d.append(
+  L143: pipes_3d.append(
+  L158: # 3. Hệ thống Cấp nước & Thoát nước 3D
+  L165: pipes_3d.append(
+  L176: pipes_3d.append(
+  L188: pipes_3d.append(
+  L201: devices_3d.extend(
+  L233: devices_3d.append(
+  L251: pipes_3d.extend(
+  L300: devices_3d.append(
+  L327: "walls": walls_3d,
+  L328: "pipes": pipes_3d,
+  L329: "devices": devices_3d,
+
+### ui/components/mep_3d_viewer.py (21 hits, total 201 lines)
+  L1: """Facade Mô hình 3D MEP: Three.js WebGL 60 FPS (re-export) + lớp dự phòng Plotly 3D tương thích ngược."""
+  L8: from ui.components.mep_3d_scene_payload import _build_mep_webgl_scene_payload  # noqa: F401
+  L9: from ui.components.mep_3d_webgl_html import (  # noqa: F401
+  L10: build_mep_3d_webgl_html,
+  L11: render_mep_3d_webgl_viewer,
+  L15: def plot_mep_3d_overlay(
+  L22: """Biểu đồ Plotly 3D đầy đủ 4 lớp (Kết cấu + Điện + Cấp nước + Thoát nước), tương thích ngược."""
+  L61: go.Scatter3d(
+  L86: fig.add_trace(go.Scatter3d(x=ex, y=ey, z=ez, mode="lines", line=dict(color="#F59E0B", width=5), name="Trục cáp Điện (MSB → DB)"))
+  L88: go.Scatter3d(
+  L108: fig.add_trace(go.Scatter3d(x=lx, y=ly, z=lz, mode="markers", marker=dict(size=3.2, color="#FBBF24"), name=f"Đèn LED ({len(lx)} bộ)"))
+  L118: go.Scatter3d(
+  L129: go.Scatter3d(
+  L139: go.Scatter3d(
+  L153: go.Scatter3d(
+  L163: go.Scatter3d(
+  L168: line=dict(color="#15803D", width=5),
+  L173: go.Scatter3d(
+  L183: go.Scatter3d(
+  L195: title="Mô hình 3D Hệ thống MEP chồng lớp Khung Kết cấu",
+  L196: scene=dict(xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Cao độ Z (m)", aspectmode="data"),
+
+### ui/components/mep_3d_webgl_html.py (66 hits, total 397 lines)
+  L1: """Trình kết xuất HTML/Three.js WebGL 60 FPS cho mô hình 3D MEP chồng khung Kết cấu."""
+  L10: from ui.components.mep_3d_scene_payload import _build_mep_webgl_scene_payload
+  L13: def build_mep_3d_webgl_html(
+  L21: """Sinh HTML Three.js WebGL 60 FPS tương tác 3D MEP + Kết cấu."""
+  L22: scene_data = _build_mep_webgl_scene_payload(full_res)
+  L23: scene_json = json.dumps(scene_data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+  L29: <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.147.0/bu
+  L74: <div id="hud"><b>Mô hình 3D MEP WebGL (Three.js)</b><br><span style="color:#94a3b8">Click trực tiếp lên tủ điện, thiết bị, ống nước hoặc bể chứa để xem thông số kỹ thuật.</span></d
+  L78: <span id="statTxt">Three.js WebGL 60 FPS</span>
+  L84: const DATA = __SCENE_JSON__;
+  L100: if (typeof THREE === "undefined") {
+  L101: stage.innerHTML = `<div style="padding:20px;color:#cbd5e1;">Đang chạy ở chế độ ngoại tuyến (không tải được Three.js CDN) — Dữ liệu 3D đã sẵn sàng (${DATA.devices.length} thiết bị, 
+  L105: const scene = new THREE.Scene();
+  L106: scene.background = new THREE.Color(0x0b1220);
+  L108: const camera = new THREE.PerspectiveCamera(44, stage.clientWidth / Math.max(1, stage.clientHeight), 0.1, 250);
+  L109: const renderer = new THREE.WebGLRenderer({ antialias: true });
+  L115: scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+  L116: const dir1 = new THREE.DirectionalLight(0xffffff, 0.75);
+  L118: scene.add(dir1);
+  L119: const dir2 = new THREE.DirectionalLight(0x93c5fd, 0.35);
+  L121: scene.add(dir2);
+  L123: // Coordinate mapping: CAD (x_m, y_m, z_m) -> Three.js (X = x_m - W/2, Y = z_m, Z = y_m - L/2)
+  L126: const to3 = (x, y, z) => new THREE.Vector3(x - cx0, z, y - cy0);
+  L129: const gridHelper = new THREE.GridHelper(Math.max(24, DATA.length_m + 10), 24, 0x334155, 0x1e293b);
+  L131: scene.add(gridHelper);
+  L133: const grpStruct = new THREE.Group();
+  L134: const grpElec = new THREE.Group();
+  L135: const grpWater = new THREE.Group();
+  L136: const grpDrain = new THREE.Group();
+  L137: scene.add(grpStruct, grpElec, grpWater, grpDrain);
+  L143: const slabMat = new THREE.MeshPhongMaterial({ color: 0x64748b, transparent: true, opacity: 0.24, depthWrite: false });
+  L144: const balcMat = new THREE.MeshPhongMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, depthWrite: false });
+  L145: const colMat = new THREE.MeshPhongMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.42 });
+  L146: const beamMat = new THREE.MeshPhongMaterial({ color: 0x64748b, transparent: true, opacity: 0.36 });
+  L156: const mesh = new THREE.Mesh(new THREE.BoxGeometry(sw, sth, slen), sl.kind === "balcony" ? balcMat : slabMat);
+  L165: const mesh = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cl), colMat);
+  L174: const mesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bl), beamMat);
+  L181: const slabGeo = new THREE.BoxGeometry(DATA.width_m, 0.12, DATA.length_m);
+  L182: const mesh = new THREE.Mesh(slabGeo, slabMat);
+  L187: const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(DATA.width_m, 0.12, DATA.length_m), slabMat);
+  L194: const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, totH, 0.22), colMat);
+  L203: const wallMat = new THREE.MeshPhongMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.18, depthWrite: false });
+  L209: const wMesh = new THREE.Mesh(new THREE.BoxGeometry(len, w.h, w.th), wallMat);
+  L216: // 2. Build 3D Cylindrical Pipes & Conduits
+  L220: const dir = new THREE.Vector3().subVectors(v1, v0);
+  L223: const geo = new THREE.CylinderGeometry(r, r, len, 10);
+  L224: const mat = new THREE.MeshPhongMaterial({ color: new THREE.Color(colorHex) });
+  L225: const mesh = new THREE.Mesh(geo, mat);
+  L227: mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  L243: // 3. Build 3D Equipment & Placed CAD Devices
+  L246: const mat = new THREE.MeshPhongMaterial({ color: new THREE.Color(d.color || "#38bdf8") });
+  L249: geo = new THREE.BoxGeometry(d.w || 1.4, d.h || 1.3, d.l || 2.0);
+  L251: geo = new THREE.CylinderGeometry(0.62, 0.62, 1.45, 20);
+  L253: geo = new THREE.BoxGeometry(1.5, 0.45, 1.8);
+  L255: geo = new THREE.BoxGeometry(0.35, 0.55, 0.16);
+  L257: geo = new THREE.CylinderGeometry(0.14, 0.14, 0.05, 14);
+  L259: geo = new THREE.BoxGeometry(0.18, 0.18, 0.12);
+  L261: const mesh = new THREE.Mesh(geo, mat);
+  L271: let target = new THREE.Vector3(0, DATA.z_roof * 0.45, 0);
+  L313: const mouse = new THREE.Vector2(
+  ... (+6 more hits)
+
+### ui/components/model_3d_geom_helpers.py (6 hits, total 268 lines)
+  L1: """Hàm hình học cơ sở BIM 3D (Hex8, hộp, bản dốc, danh mục cấu kiện & tra cứu click)."""
+  L116: """Thêm 1 bản thang nghiêng BTCT (1 khối 8 đỉnh) và trả về tọa độ đỉnh cho Three.js."""
+  L131: ) -> Optional[go.Mesh3d]:
+  L135: return go.Mesh3d(
+  L194: def find_clicked_3d_element(
+  L198: """Ánh xạ điểm vừa click trên biểu đồ 3D về đúng cấu kiện trong danh mục."""
+
+### ui/components/model_3d_html.py (11 hits, total 106 lines)
+  L1: """Trình xem Three.js WebGL 60 FPS tương tác 3D cho mô hình nhà phố."""
+  L10: from ui.components.model_3d_webgl_tpl import MODEL_3D_WEBGL_TEMPLATE
+  L12: def build_interactive_3d_html(
+  L17: scene_payload: Optional[Dict[str, Any]] = None,
+  L23: """Trình xem Three.js WebGL 60 FPS — Raycaster click tức thì, xoay mượt không lag, bật/tắt lớp & góc nhìn client-side."""
+  L24: if scene_payload is None:
+  L29: scene_payload = {
+  L30: "title": "Mô hình Kết cấu 3D (BIM-lite)",
+  L46: scene_json = json.dumps(scene_payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+  L58: tpl = MODEL_3D_WEBGL_TEMPLATE
+  L103: .replace("__SCENE_JSON__", scene_json)
+
+### ui/components/model_3d_primitives.py (8 hits, total 33 lines)
+  L1: """Primitives dựng hình học BIM 3D (Hex8, hộp, bản dốc, danh mục cấu kiện & tra cứu click)."""
+  L5: from ui.components.model_3d_geom_helpers import (  # noqa: F401
+  L9: from ui.components.model_3d_geom_helpers import (  # noqa: F401
+  L16: find_clicked_3d_element,
+  L18: from ui.components.model_3d_scene import (  # noqa: F401
+  L19: _build_scene_core,
+  L31: "find_clicked_3d_element",
+  L32: "_build_scene_core",
+
+### ui/components/model_3d_scene.py (53 hits, total 940 lines)
+  L1: """Lắp dựng toàn cảnh mô hình kết cấu 3D toàn nhà đồng bộ Geometric SSOT."""
+  L15: from ui.components.model_3d_geom_helpers import (
+  L23: def _build_scene_core(
+  L38: """Dựng đồng bộ dữ liệu hình học BIM (cho cả Three.js WebGL siêu mượt và Plotly tương thích ngược)."""
+  L44: _bm_3d_cfg = getattr(info, "basement", None)
+  L45: _has_bm_3d = bool(_bm_3d_cfg is not None and getattr(_bm_3d_cfg, "enabled", False))
+  L46: if _has_bm_3d:
+  L47: _bm_ch_3d = max(1.80, round(float(getattr(_bm_3d_cfg, "clear_height_m", 2.40) or 2.40), 3))
+  L48: _bm_tb_3d = max(0.25, round(float(getattr(_bm_3d_cfg, "bottom_slab_mm", 300) or 300) / 1000.0, 3))
+  L49: neck_h_m = round(_bm_ch_3d + _bm_tb_3d, 3)
+  L51: _bm_ch_3d = 0.0
+  L52: _bm_tb_3d = 0.0
+  L101: _fnd_drawn_3d = (not only_drawn) or is_foundation_prelim_suggested(info)
+  L135: _neck_drawn_3d = (
+  L137: or (is_column_story_drawn(info, -1) if _has_bm_3d else (is_column_story_drawn(info, 0) or _fnd_drawn_3d))
+  L139: if neck_h_m > 1e-4 and (show_columns or show_foundations) and _neck_drawn_3d:
+  L140: _bm_lbl_3d = ("Bán hầm" if str(getattr(_bm_3d_cfg, "mode", "ban_ham")) == "ban_ham" else "Tầng hầm") if _has_bm_3d else "Cổ móng"
+  L144: if hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=(-1 if _has_bm_3d else 0)):
+  L146: if _has_bm_3d:
+  L149: z_col_bot = -_bm_ch_3d
+  L150: col_nm = f"Cột {_bm_lbl_3d} CH-{ax}"
+  L151: col_cat = f"Cột BTCT {_bm_lbl_3d}"
+  L152: col_dim = f"b×h = {cb}×{ch} mm • Chiều cao thông thủy H = {_bm_ch_3d:.2f} m"
+  L153: col_lvl = f"{_bm_lbl_3d} (Sàn hầm → {first_st_name}) • Cos -{_bm_ch_3d:.2f} → ±0.00 m"
+  L154: col_note = "Cột tầng hầm chịu nén lệch tâm 2 phương từ FEM 2D/3D, ngàm vào bản đáy & hệ móng bên dưới."
+  L200: is_secondary=bool(getattr(bm, "is_secondary", False)),
+  L232: _sub_cfg_3d = get_or_sync_substructure_config(info)
+  L233: _resolved_sub_3d = resolve_substructure_beams(_sub_cfg_3d, neck_column_height_m=neck_h_m)
+  L236: for _tb in (_resolved_sub_3d.active_tie_beams if _fnd_drawn_3d else []):
+  L240: _z_top = round(float(_resolved_sub_3d.z_tie_m), 3)
+  L269: for _pb in (_resolved_sub_3d.active_plinth_beams if _fnd_drawn_3d else []):
+  L273: _z_top = round(float(_resolved_sub_3d.z_plinth_m), 3)
+  L616: z_pit_top = -_bm_ch_3d if _has_bm_3d else 0.0
+  L679: if show_foundations and _fnd_drawn_3d:
+  L687: is_pile_3d = ftype == "Móng cọc ép"
+  L726: _f3d_si = -1 if bool(getattr(getattr(info, "basement", None), "enabled", False)) else 0
+  L727: if ax and not it.get("is_custom", False) and hasattr(info, "is_column_active") and not info.is_column_active(ax, story_index=_f3d_si):
+  L729: dx_f, dy_f = get_effective_footing_xy_dims(it, is_pile=is_pile_3d)
+  L741: n_p = int(it.get("n_piles", 2) or 2) if is_pile_3d else 0
+  L742: if is_pile_3d:
+  L751: if is_pile_3d
+  L760: dimensions=f"X×Y×H = {dx_f:.2f}×{dy_f:.2f}×{hm_f:.2f} m" + (f" • {n_p} cọc" if is_pile_3d else ""),
+  L790: lbl_3d = f"{slab_lvl} (+{zv:.2f}m)"
+  L791: hov_3d = f"{slab_lvl} (Đỉnh {st_cfg.name} • {scope_txt}) | Chiều cao H = {st_cfg.height_m:.2f} m | Cao độ: +{zv:.2f} m"
+  L792: levels_info.append((zv, lbl_3d, hov_3d))
+  L796: title_plain = f"Mô hình Kết cấu 3D (BIM-lite) — {info.project_name} ({info.num_stories} tầng + Tầng Mái, H={info.total_height_m:.2f}m{neck_ttl})"
+  L798: scene_payload: Dict[str, Any] = {
+  L844: go.Scatter3d(
+  L864: go.Scatter3d(
+  L900: go.Scatter3d(
+  L907: go.Scatter3d(
+  L930: scene=dict(
+  L939: return fig, catalog, scene_payload
+
+### ui/components/model_3d_viewer.py (35 hits, total 172 lines)
+  L1: """Trình xem Mô hình Kết cấu 3D toàn công trình (Facade tương thích ngược — Three.js WebGL & Plotly)."""
+  L10: from core.design.status_map_3d import enrich_3d_catalog_with_design_results
+  L12: from ui.components.model_3d_html import build_interactive_3d_html
+  L13: from ui.components.model_3d_primitives import (
+  L19: _build_scene_core,
+  L23: find_clicked_3d_element,
+  L35: "find_clicked_3d_element",
+  L36: "_build_scene_core",
+  L37: "build_building_3d_model_with_catalog",
+  L38: "plot_building_3d_model",
+  L39: "build_interactive_3d_html",
+  L40: "render_building_3d_expander",
+  L41: "render_building_3d_inline",
+  L42: "enrich_3d_catalog_with_design_results",
+  L46: def build_building_3d_model_with_catalog(
+  L61: """Dựng mô hình kết cấu 3D kèm danh mục cấu kiện."""
+  L62: fig, catalog, _ = _build_scene_core(
+  L80: def plot_building_3d_model(
+  L91: """Hàm dựng mô hình 3D tương thích ngược (trả về đối tượng Figure)."""
+  L92: fig, _, _ = _build_scene_core(
+  L106: def render_building_3d_expander(
+  L113: """Hộp thu gọn hiển thị Mô hình Kết cấu 3D Three.js WebGL siêu mượt + Bản đồ Kiểm tra Đạt / Không đạt."""
+  L116: "🚦 Bản đồ 3D Kiểm tra Đạt / Sát ngưỡng / Không đạt (Three.js — Click cấu kiện xem thép Bước 4)"
+  L118: else "🧊 Xem Mô hình Kết cấu 3D Toàn công trình (BIM-lite — xoay 360° & Click soi cấu kiện)"
+  L121: "👁️ Hiển thị Bản đồ màu 3D Đạt / Sát ngưỡng / Không đạt toàn công trình"
+  L123: else f"👁️ Dựng mô hình khối 3D ({(info.get_sub_column_role_labels()['col_label'] if hasattr(info, 'get_sub_column_role_labels') else 'Cổ móng')}, Cột, Dầm, Sàn Tầng 1 → Tầng Mái, C
+  L126: if st.toggle(tgl_txt, value=(default_color_mode == "status" and expanded), key=f"tgl_3d_{key_prefix}", help="Bật để tô màu cấu kiện 3D theo trạng thái kiểm tra Bước 4 (Xanh = ĐẠT, 
+  L127: from utils.perf_cache import cached_building_3d_html
+  L130: html_3d = cached_building_3d_html(
+  L139: st.iframe(html_3d, height=890, width="stretch")
+  L142: def render_building_3d_inline(
+  L155: """Nhúng trực tiếp Mô hình 3D sơ bộ (HUD nổi ngay trên khung bản vẽ, ẩn panel dưới & ẩn X-ray ở Bước 1)."""
+  L156: from utils.perf_cache import cached_building_3d_html
+  L160: html_3d = cached_building_3d_html(
+  L172: st.iframe(html_3d, height=iframe_height, width="stretch")
+
+### ui/components/model_3d_webgl_tpl.py (130 hits, total 945 lines)
+  L1: """Template HTML/CSS/Three.js WebGL 60 FPS cho mô hình 3D Nhà phố (tách từ model_3d_html.py)."""
+  L5: MODEL_3D_WEBGL_TEMPLATE = r"""<!DOCTYPE html>
+  L9: <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.147.0/bu
+  L116: <div id="sceneTitle" class="ttl"></div>
+  L118: <button type="button" data-view="iso">🧊 Iso 3D</button>
+  L138: <label class="xray-toggle" title="Làm trong suốt bê tông để soi lồng thép dọc, thép đai và giao cắt nút khung dầm-cột"><input type="checkbox" id="chkXrayRebar" /><span class="dot" 
+  L148: <div id="liveBadge" class="badge">🖱️ Click trực tiếp lên bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết</div>
+  L166: const SCENE_META = __SCENE_JSON__;
+  L172: document.getElementById('sceneTitle').textContent = SCENE_META.title || 'Mô hình Kết cấu 3D (BIM-lite)';
+  L201: badge.textContent = '🖱️ Click trực tiếp lên bất kỳ cấu kiện nào trên mô hình 3D để xem thông tin chi tiết';
+  L255: function startThree() {
+  L256: if (!window.THREE) {
+  L257: setTimeout(startThree, 70);
+  L260: const THREE = window.THREE;
+  L266: renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: 'high-performance' });
+  L274: const scene = new THREE.Scene();
+  L275: const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+  L278: scene.add(new THREE.HemisphereLight(0xFFFFFF, DARK_BG ? 0x1E293B : 0x94A3B8, 0.72));
+  L279: const dir1 = new THREE.DirectionalLight(0xFFFFFF, 0.78);
+  L281: scene.add(dir1);
+  L282: const dir2 = new THREE.DirectionalLight(0xBAE6FD, 0.32);
+  L284: scene.add(dir2);
+  L286: // Hệ trục BIM (x, y, z) -> Three.js right-handed (x, z, -y) để Z hướng lên trời & Mặt tiền y=0 hướng về người xem
+  L287: function toT(x, y, z) { return new THREE.Vector3(x, z, -y); }
+  L290: col: new THREE.Group(),
+  L291: neck: new THREE.Group(),
+  L292: beam: new THREE.Group(),
+  L293: tie: new THREE.Group(),
+  L294: plinth: new THREE.Group(),
+  L295: slab1: new THREE.Group(),
+  L296: slab: new THREE.Group(),
+  L297: balcony: new THREE.Group(),
+  L298: stair: new THREE.Group(),
+  L299: fnd: new THREE.Group(),
+  L300: levels: new THREE.Group()
+  L302: Object.values(layerGroups).forEach(g => scene.add(g));
+  L321: mats[k] = new THREE.MeshLambertMaterial({
+  L326: side: (k === 'stair') ? THREE.DoubleSide : THREE.FrontSide
+  L340: statusMats[st + '_solid'] = new THREE.MeshLambertMaterial({
+  L346: side: THREE.DoubleSide
+  L348: statusMats[st + '_slab'] = new THREE.MeshLambertMaterial({
+  L354: side: THREE.DoubleSide
+  L357: let currentColorMode = (SCENE_META.default_color_mode === 'status' && SCENE_META.status_stats && SCENE_META.status_stats.has_design) ? 'status' : 'type';
+  L363: const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  L364: const unitEdgeGeo = new THREE.EdgesGeometry(unitBoxGeo);
+  L365: const edgeMat = new THREE.LineBasicMaterial({
+  L377: const mesh = new THREE.Mesh(unitBoxGeo, mat);
+  L384: const ln = new THREE.LineSegments(unitEdgeGeo, edgeMat);
+  L398: const geo = new THREE.BufferGeometry();
+  L399: geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  L402: const mesh = new THREE.Mesh(geo, mat);
+  L447: const tex = new THREE.CanvasTexture(c);
+  L448: tex.minFilter = THREE.LinearFilter;
+  L449: const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  L456: const maxX = SCENE_META.max_x || 4.5;
+  L457: const maxY = SCENE_META.max_y || 15.0;
+  L458: const frontExt = SCENE_META.front_ext || 0.0;
+  L459: const levels = SCENE_META.levels || [];
+  L465: const poleMat = new THREE.LineDashedMaterial({ color: DARK_BG ? 0x38BDF8 : 0x0369A1, dashSize: 0.35, gapSize: 0.22 });
+  L466: const poleGeo = new THREE.BufferGeometry().setFromPoints([toT(pxLbl, pyLbl, zMinP), toT(pxLbl, pyLbl, zMaxP)]);
+  ... (+70 more hits)
+
+### ui/components/p1_beam_draw_panel.py (16 hits, total 664 lines)
+  L117: pos_r = infer_default_beam_position_role(info, pb.x1_m, pb.y1_m, pb.x2_m, pb.y2_m, is_secondary=str(pb.segment_id).startswith("DK-CAD-"))
+  L118: sz_w = evaluate_beam_size_warning(int(pb.b_mm), int(pb.h_mm), rec_b, rec_h, length_m=pb.length_m, is_secondary=False)
+  L168: help="Nạp toàn bộ hệ Đà kiềng & tiết diện b×h từ bảng trên vào Khung CAD và đồng bộ với Phần ngầm, 3D & FEM.",
+  L253: help="Chốt bản vẽ Đà kiềng, tạo Bảng sơ bộ Đà kiềng bên dưới và đồng bộ sang Phần ngầm, 3D, FEM & BOQ.",
+  L283: st.markdown(f"**3. Bảng Kích thước Sơ bộ {slab_lvl_lbl} Đã Chốt ({n_total} đoạn — đồng bộ Phần ngầm, 3D, FEM & BOQ)**")
+  L295: f"💡 Chỉnh sửa trực tiếp Đà kiềng trên bản vẽ (chọn đổi b×h, vẽ thêm ĐK phụ, Move/Copy), sau đó nhấn **🔒 Chốt bản vẽ {slab_lvl_lbl}** để sinh Bảng sơ bộ & đồng bộ sang Phần ngầm, 3D
+  L367: rb_i, rh_i = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary), beam_type=str(b.beam_type))
+  L377: info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+  L381: info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+  L388: rec_b, rec_h = recommend_beam_section_mm(info, b.length_m, is_secondary=bool(b.is_secondary), beam_type=str(b.beam_type))
+  L391: sz_w = evaluate_beam_size_warning(cur_b, cur_h, rec_b, rec_h, length_m=b.length_m, is_secondary=bool(b.is_secondary), beam_type=str(b.beam_type))
+  L460: if not bm.is_secondary:
+  L471: if not _bm_b.is_secondary and _bm_b.beam_id in grid_rules:
+  L600: if _n_err_m > 0 or _n_warn_m > 0 or _chk_m["fem_mode_advice"] == "3D_RECOMMENDED":
+  L603: + (" • 🧭 Khuyến nghị FEM 3D" if _chk_m["fem_mode_advice"] == "3D_RECOMMENDED" else "")
+  L613: st.info("🧭 **Khuyến nghị nguồn nội lực Bước 3 (FEM 3D 6-DOF):** " + " • ".join(_chk_m["fem_reasons"]))
+
+### ui/components/p1_body_subtabs.py (12 hits, total 931 lines)
+  L65: info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+  L69: info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+  L150: sec_count = sum(1 for b in story.beams if b.is_secondary) + 1
+  L158: active=True, is_secondary=True,
+  L166: sec_list = [b for b in story.beams if b.is_secondary]
+  L204: if not bm.is_secondary:
+  L210: if not _bm_b.is_secondary and _bm_b.beam_id in grid_rules:
+  L278: info, b.x1_m, b.y1_m, b.x2_m, b.y2_m, is_secondary=bool(b.is_secondary)
+  L731: key=f"sw_type_p1_{ver}_{p1_sw_rev}", help="Chọn hình dạng cầu thang (2 vế chữ U, 3 vế chữ U, chữ L, 1 vế thẳng) — nguồn hình học duy nhất cho 2D/3D, tải trọng và tính thép Bước 4."
+  L760: sw.anchor = sd3.selectbox("Neo về phía:", STAIR_ANCHORS, index=anc_idx, key=f"sw_anc_{ver}_{p1_sw_rev}", help="Chọn góc/mép ô lưới mà ô thang bộ áp sát vào để định vị chính xác trê
+  L830: key=f"ev_sht_{ver}_{p1_sw_rev}", help="Chọn khung 4 cột + dầm giằng BTCT (nhà 3–5 tầng) hoặc lõi vách BTCT liền khối (tăng độ cứng ngang trong FEM 3D)."
+  L872: help="Chọn áp sát giếng thang máy vào biên trái/phải/trước/sau hay giữa ô lưới (ảnh hưởng đến vị trí trừ sàn BOQ và mô hình 3D).",
+
+### ui/components/p1_input_workspace.py (25 hits, total 800 lines)
+  L91: "all": "overview_3d",
+  L92: "overview_3d": "overview_3d",
+  L109: "overview_3d": "📋 Sơ bộ toàn nhà",
+  L147: # Trạng thái xác nhận dựng 3D ở tab "6. Sơ bộ toàn nhà" (mặc định tắt để nhẹ máy & mượt khi chuyển tab)
+  L148: _ov_3d_flag_key = f"p1_ov_confirm_3d_{ver}"
+  L149: _ov_3d_run_key = f"p1_ov_confirm_3d_run_{ver}"
+  L150: _cur_run_id_3d = int(st.session_state.get("_render_run_id", 0))
+  L151: if active_sub_id != "overview_3d":
+  L152: st.session_state[_ov_3d_flag_key] = False
+  L153: st.session_state.pop(_ov_3d_run_key, None)
+  L155: _last_run_id_3d = int(st.session_state.get(_ov_3d_run_key, 0))
+  L157: st.session_state.get(_ov_3d_flag_key, False)
+  L158: and _cur_run_id_3d > 0
+  L159: and _last_run_id_3d > 0
+  L160: and (_cur_run_id_3d - _last_run_id_3d) > 1
+  L162: st.session_state[_ov_3d_flag_key] = False
+  L163: if st.session_state.get(_ov_3d_flag_key, False) and _cur_run_id_3d > 0:
+  L164: st.session_state[_ov_3d_run_key] = _cur_run_id_3d
+  L270: sub_opts = ["beam", "slab", "col", "stair", "substructure", "overview_3d"]
+  L315: "overview_3d": "Tổng hợp Sơ bộ Tiết diện Toàn công trình",
+  L525: render_p1_right_preview_column({"_ov_3d_flag_key": _ov_3d_flag_key, "_ov_3d_run_key": _ov_3d_run_key, "active_sub_id": active_sub_id, "ax": ax, "build_layered_plan_for_subtab": bui
+  L542: if active_sub_id != "overview_3d":
+  L648: ov_status = evaluate_node_status("step1_overview_3d", _cur_sub_payload)
+  L737: _post_payload = build_subtab_payload("overview_3d", info, draft, apply_res["drawn_els"], k_ecc)
+  L738: commit_node("step1_overview_3d", _post_payload, invalidate_downstream=True)
+
+### ui/components/p1_layered_adapter.py (4 hits, total 596 lines)
+  L158: is_secondary=bool(getattr(bm, "is_secondary", False)),
+  L166: "is_secondary": bool(getattr(bm, "is_secondary", False)),
+  L403: """Tạo chữ ký dữ liệu chuẩn cho từng sub-tab (col/beam/slab/stair/substructure/overview_3d)."""
+  L443: bool(b.is_secondary),
+
+### ui/components/p1_overview_helpers.py (10 hits, total 685 lines)
+  L252: if not bm.active or not bm.is_secondary:
+  L256: rb, rh = recommend_beam_section_mm(info, bm.length_m, is_secondary=True)
+  L257: sw = evaluate_beam_size_warning(int(bm.b_mm), int(bm.h_mm), rb, rh, length_m=bm.length_m, is_secondary=True)
+  L652: + (" • 🧭 Khuyến nghị FEM 3D" if fem_adv == "3D_RECOMMENDED" else " • ✅ Đạt chuẩn FEM 2D/3D")
+  L659: c4.metric("Nguồn nội lực đề xuất", "FEM 3D (6 DOF)" if fem_adv == "3D_RECOMMENDED" else "FEM 2D / 3D")
+  L665: if aud["fem3d_reasons"]:
+  L666: st.info("🧭 **Lý do khuyến nghị FEM 3D (6 DOF):** " + " • ".join(aud["fem3d_reasons"][:5]))
+  L667: if aud["fem3d_modeling_gaps"]:
+  L668: st.caption("🔬 **Lưu ý Bước 3:** " + " ".join(aud["fem3d_modeling_gaps"]))
+  L674: "Dầm phụ/Console": s["secondary_beams"],
+
+### ui/components/p1_substructure_helpers.py (1 hits, total 583 lines)
+  L169: | **Khoảng cách tim cọc** | $s \ge 3d$ với cọc ma sát (nhà phố thường dùng $3.0d$); có thể giảm tới $2.5d$ với cọc chống đặt vào lớp đất tốt/đá. | **TCVN 10304:2025** *(Thiết kế mó
+
+### ui/components/p1_wall_editor.py (2 hits, total 352 lines)
+  L4: `soil.foundation_layout["ground_walls"]` để hiển thị đầy đủ trên Sơ bộ toàn nhà (2D/3D),
+  L49: "4. Thiết lập Hình học Tường bao & Tường ngăn phòng (Đồng bộ Sơ bộ 3D, Tải trọng & MEP)",
+
+### ui/components/p1_workspace_panels.py (32 hits, total 587 lines)
+  L1: """Các cụm giao diện phụ tách từ p1_input_workspace.py (Thanh chọn tầng & Cột bản vẽ 2D/3D)."""
+  L10: from ui.components.model_3d_viewer import render_building_3d_inline
+  L122: help="Chọn cos cao độ đỉnh Đà kiềng (mặc định ±0.000 m bằng cos chân Tầng 1; tự đồng bộ với Phần ngầm, 3D & FEM).",
+  L313: """Cột phải Bước 1: Mô hình 3D Sơ bộ / Mặt bằng & Mặt đứng 2D AutoCAD tương tác."""
+  L314: _ov_3d_flag_key = ctx["_ov_3d_flag_key"]
+  L315: _ov_3d_run_key = ctx["_ov_3d_run_key"]
+  L338: if active_sub_id == "overview_3d":
+  L341: render_zone_header("Mô hình 3D Sơ bộ & Bản vẽ 2D chuẩn AutoCAD toàn công trình", "auto")
+  L344: ["🧊 Mô hình 3D sơ bộ", "📐 Mặt bằng 2D (AutoCAD)", "🏗️ Mặt đứng 2D (AutoCAD)"],
+  L347: help="Chuyển đổi nhanh giữa Mô hình 3D sơ bộ (click hiện thông tin trực tiếp trên khung bản vẽ), Mặt bằng 2D chuẩn AutoCAD theo từng tầng và Mặt đứng 2D theo từng trục.",
+  L350: if ov_view_mode == "🧊 Mô hình 3D sơ bộ":
+  L351: def _enable_ov_3d() -> None:
+  L352: st.session_state[_ov_3d_flag_key] = True
+  L353: st.session_state[_ov_3d_run_key] = int(st.session_state.get("_render_run_id", 0))
+  L355: def _disable_ov_3d() -> None:
+  L356: st.session_state[_ov_3d_flag_key] = False
+  L357: st.session_state.pop(_ov_3d_run_key, None)
+  L359: if not bool(st.session_state.get(_ov_3d_flag_key, False)):
+  L360: _c3d_l, _c3d_m, _c3d_r = st.columns([0.6, 1.8, 0.6])
+  L361: with _c3d_m:
+  L363: "🧊 Xác nhận vẽ mô hình 3D",
+  L364: key=f"btn_confirm_render_3d_{ver}",
+  L367: on_click=_enable_ov_3d, help='Áp dụng và đồng bộ kết quả: Xác nhận vẽ mô hình 3D.',
+  L370: _bar3d_l, _bar3d_r = st.columns([2.4, 1.0], gap="small")
+  L371: with _bar3d_l:
+  L372: st.caption("✅ Click trực tiếp lên bất kỳ cấu kiện nào để xem thông tin ngay trên khung 3D.")
+  L373: with _bar3d_r:
+  L375: "🙈 Ẩn mô hình 3D",
+  L376: key=f"btn_hide_render_3d_{ver}",
+  L378: on_click=_disable_ov_3d, help='Thực hiện thao tác: Ẩn mô hình 3D.',
+  L380: render_building_3d_inline(
+  L570: n_sec = sum(1 for b in story.beams if b.active and b.is_secondary)
+
+### ui/components/p3_advanced_panel.py (15 hits, total 441 lines)
+  L29: bool(getattr(info, "enable_short_column_fem_3d", False)),
+  L50: or getattr(info, "enable_short_column_fem_3d", False)
+  L70: "trong ma trận độ cứng FEM 2D & 3D theo TCVN 5574:2018 & TCVN 9386:2012 §4.3.1. Tắt để dùng phần tử Euler–Bernoulli tâm-đến-tâm."
+  L94: "✍️ Phổ phản ứng đa Mode RSA – CQC / SRSS (3D)",
+  L99: "Bật (khi đã bật Động đất) để giải phổ phản ứng đa mode trên nền Modal Eigenvalue 3D và tổ hợp CQC/SRSS "
+  L100: "theo TCVN 9386:2012 §4.3.3.3 (chặn dưới ≥ 85% lực cắt đáy ELF), hợp nhất trực tiếp vào bao nội lực dầm & cột 3D."
+  L159: "Bật để dùng đúng tọa độ tâm cột thực đã ép biên từ Tab 1 trong FEM 2D/3D (nhịp tim-tim thực tế) "
+  L166: en_sc3d = st.checkbox(
+  L167: "✍️ Cột ngắn chiếu nghỉ cầu thang (Nút H/2 — 3D)",
+  L168: value=bool(getattr(info, "enable_short_column_fem_3d", False)),
+  L172: "Bật (khi công trình có bật cầu thang ở Tab 1) để chèn nút trung gian tại cao độ H/2 và dầm chiếu nghỉ vào FEM 3D, "
+  L176: info.enable_short_column_fem_3d = bool(en_sc3d)
+  L212: st.markdown(ADVANCED_MECHANICS_GUIDES["short_column_fem_3d"])
+  L246: bool(en_ecc), bool(en_sc3d), bool(en_ssi),
+  L250: def render_advanced_mechanics_results_panel(info: ProjectInfo, res: Any, ver: int, mode: str = "3D") -> None:
+
+### ui/components/p3_compare_2d_3d_tab.py (63 hits, total 433 lines)
+  L1: """Tab 3 Bước 3: Đối chiếu trực quan Khung phẳng (2D) vs Khung không gian (3D), phân tích sai khác & khuyến nghị."""
+  L12: from core.analysis.compare_2d_3d import compare_2d_vs_3d_analysis
+  L40: v3d_vals = [float(r["Khung không gian 3D"]) for r in kpi_subset]
+  L50: customdata=list(zip(v2d_vals, v3d_vals)),
+  L51: hovertemplate="<b>%{x}</b><br>2D: %{customdata[0]:.2f}<br>3D: %{customdata[1]:.2f}<br>Sai khác: %{y:+.2f}%<extra></extra>",
+  L57: title="Sai khác định lượng (%) của Khung không gian 3D so với Khung phẳng 2D — (3D − 2D) / 2D",
+  L66: def _build_drift_compare_chart(res2d: FullBuildingAnalysis, res3d: FullBuildingAnalysis) -> Optional[go.Figure]:
+  L68: dx3 = getattr(res3d, "story_drift_x", None) or []
+  L70: dy3 = getattr(res3d, "story_drift_y", None) or []
+  L90: name="3D Phương X",
+  L113: name="3D Phương Y",
+  L118: lim = float(getattr(res3d, "drift_limit_mm", 0.0) or 0.0)
+  L129: title="Đối chiếu Đường cong Chuyển vị ngang tích lũy theo chiều cao: 2D (nét đứt) vs 3D (nét liền)",
+  L146: v3 = [float(r["M_gối 3D (kNm)"]) for r in rows]
+  L147: title = "Top 8 Dầm có độ chênh Mô-men gối lớn nhất (2D vs 3D)"
+  L155: v3 = [max(float(r["Mx 3D (kNm)"]), float(r["My 3D (kNm)"])) for r in rows]
+  L156: title = "Top 8 Cột có độ chênh Mô-men lớn nhất (2D vs 3D)"
+  L164: v3 = [float(r["N_max 3D (kN)"]) for r in rows]
+  L165: title = "Top 8 Chân móng có độ chênh Phản lực nén lớn nhất (2D vs 3D)"
+  L170: fig.add_trace(go.Bar(name="Khung không gian 3D", x=labels, y=v3, marker_color="#0EA5E9", text=[f"{x:.1f}" for x in v3], textposition="outside"))
+  L182: def render_compare_2d_3d_tab(
+  L186: res3d: Optional[FullBuildingAnalysis],
+  L188: is_3d_synced: bool,
+  L192: """Hiển thị bảng & biểu đồ so sánh định lượng 2D vs 3D, giải thích nguyên nhân cơ học & khuyến nghị chọn phương án."""
+  L194: "⚖️ Đối chiếu Khung phẳng (2D) vs Khung không gian (3D) & Khuyến nghị Phương án Thiết kế",
+  L199: if res2d is None or res3d is None or (not is_2d_synced) or (not is_3d_synced):
+  L203: if res3d is None or not is_3d_synced:
+  L204: missing_parts.append("Khung không gian 3D")
+  L209: "⚡ Giải song song đồng bộ cả 2D & 3D để so sánh ngay",
+  L212: key=f"btn_p3_solve_both_cmp_{ver}", help='Áp dụng và đồng bộ kết quả: Giải song song đồng bộ cả 2D & 3D để so sánh ngay.',
+  L216: if res2d is None or res3d is None:
+  L219: comp = compare_2d_vs_3d_analysis(info, res2d, res3d)
+  L221: sp = getattr(res3d, "space_frame_summary", None) or {}
+  L234: f"2D: {r_rz.get('Khung phẳng 2D', 0):,.0f} | 3D: {r_rz.get('Khung không gian 3D', 0):,.0f} kN",
+  L237: "🤖 Chuyển vị đỉnh Δx (3D vs 2D)",
+  L238: f"{r_dx.get('Khung không gian 3D', 0):.1f} mm",
+  L242: "🤖 Mô-men Dầm max (3D vs 2D)",
+  L243: f"{r_mb.get('Khung không gian 3D', 0):.1f} kNm",
+  L247: "🤖 Hiệu ứng không gian 3D",
+  L252: st.subheader("📈 Biểu đồ Đối chiếu Trực quan 2D vs 3D")
+  L258: ["% Sai khác KPI tổng quan", "Đường cong Chuyển vị 2D vs 3D", "Top 8 Cấu kiện lệch lớn nhất"],
+  L261: help="Chuyển nhanh giữa biểu đồ % chênh lệch tổng quan, đường cong chuyển vị tầng 2D vs 3D và Top 8 cấu kiện chênh lệch cao nhất.",
+  L271: help="Chọn nhóm cấu kiện (Dầm / Cột / Móng) để đối chiếu trực tiếp 8 vị trí chênh lệch lớn nhất giữa 2D và 3D.",
+  L277: elif chart_mode == "Đường cong Chuyển vị 2D vs 3D":
+  L278: fig_show = _build_drift_compare_chart(res2d, res3d)
+  L287: if comp.recommended_mode == "3D":
+  L302: "Khung không gian (3D)": "1 ma trận 12×12 toàn nhà (6 DOF/nút) + Sàn cứng Rigid Diaphragm + Xoắn St. Venant GJ/L (tương tự ETABS).",
+  L307: "Khung không gian (3D)": "Tự phân phối gió theo độ cứng thực từng trục & tính đúng hiệu ứng xoắn khi có cầu thang/lõi vách lệch tâm.",
+  L312: "Khung không gian (3D)": "Giải đồng thời (N, Mx, My, T) trong cùng tổ hợp; kể đồng thời lò xo vách hầm 2 phương & lõi vách thang máy.",
+  L317: "Khung không gian (3D)": " • ".join(comp.when_to_use_3d[:2]) if comp.when_to_use_3d else "Nhà ≥ 4 tầng, có bán hầm/tầng hầm, thang máy vách BTCT, cột cấy hoặc mặt bằng lệch cứng.",
+  L329: type="secondary" if cur_mode != "2D" else "primary",
+  L338: "🧊 Chọn nguồn nội lực Khung không gian (3D)" + (" — Đang dùng" if cur_mode == "3D" else " (Khuyến nghị)" if comp.recommended_mode == "3D" else ""),
+  L339: type="primary" if (cur_mode == "3D" or comp.recommended_mode == "3D") else "secondary",
+  L340: disabled=(cur_mode == "3D"),
+  L342: key=f"btn_p3_pick_3d_{ver}", help='Thực hiện thao tác điều khiển trên giao diện thiết kế.',
+  L344: on_select_mode("3D")
+  L347: st.subheader("📊 Bảng KPI Tổng quan — Sai lệch định lượng 3D so với 2D")
+  L350: st.subheader("🔎 Giải thích Kỹ thuật nguyên nhân Sai khác giữa 2D và 3D")
+  L364: st.subheader("📋 Bảng Đối chiếu Chi tiết từng Cấu kiện (2D vs 3D)")
+  L381: help="Chọn các tầng cần đối chiếu mô-men gối, mô-men nhịp, lực cắt và mô-men xoắn T_3D của dầm.",
+  ... (+3 more hits)
+
+### ui/components/p3_preview_and_helpers.py (2 hits, total 394 lines)
+  L88: """Chữ ký hình học/tải trọng độc lập với chế độ chọn 2D/3D (tránh giải lại vô ích khi chuyển nguồn)."""
+  L97: "rigid_diaphragm_3d",
+
+### ui/components/p3_results_2d_view.py (1 hits, total 916 lines)
+  L734: combined_loads = list(bundle.beam_load_details) + list(full_res.secondary_beam_loads)
+
+### ui/components/p3_seismic_panel.py (6 hits, total 158 lines)
+  L1: """Panel hiển thị kết quả Phân tích Dao động riêng 3D (Modal), CM–CR, Chuyển vị động đất d_r·ν & P-Delta."""
+  L17: def render_seismic_and_modal_panel(info: ProjectInfo, res: Any, ver: int, mode: str = "3D") -> None:
+  L18: """Hiển thị đồng bộ kết quả Động đất TCVN 9386:2012 & Modal 3D trong Tab 2D hoặc Tab 3D Bước 3."""
+  L59: # 1. Modal Eigenvalue & CM-CR (khi ở chế độ 3D)
+  L61: st.markdown("##### 🎛️ Bảng Dao động riêng 3D (Modal Eigenvalue) & Tọa độ Tâm khối lượng (CM) – Tâm cứng (CR)")
+  L85: title=dict(text=f"Dạng dao động riêng 3D chuẩn hóa (ΣUX={modal.get('sum_UX_pct', 0):.1f}%, ΣUY={modal.get('sum_UY_pct', 0):.1f}%, ΣRZ={modal.get('sum_RZ_pct', 0):.1f}%)", font=dict
+
+### ui/components/p3_space_frame_tab.py (240 hits, total 782 lines)
+  L1: """Tab 2 Bước 3: Phân tích Khung không gian 3D (Sơ đồ tính 3D, Truyền tải 3D, Tổ hợp 3D & Biểu đồ M-Q-N-T 3D)."""
+  L13: from core.analysis.space_frame_audit_report import (
+  L14: build_3d_joint_equilibrium_check,
+  L15: build_3d_members_audit_rows,
+  L16: build_3d_nodes_audit_rows,
+  L17: build_3d_stiffness_summary_rows,
+  L18: build_space_frame_calc_memo,
+  L19: export_space_frame_audit_word_bytes,
+  L20: pick_default_3d_combo,
+  L21: pick_default_3d_wind_combo,
+  L22: pick_governing_3d_beam_id,
+  L23: pick_governing_3d_col_id,
+  L31: from utils.plotting_3d_frame import (
+  L32: build_preview_space_frame_geometry,
+  L33: plot_space_frame_diagram_3d,
+  L34: plot_space_frame_geometry_3d,
+  L35: plot_space_frame_load_3d,
+  L49: def render_space_frame_3d_tab(
+  L54: res3d: Optional[FullBuildingAnalysis],
+  L55: is_3d_synced: bool,
+  L56: on_solve_3d: Callable[[bool], None],
+  L58: """Hiển thị đầy đủ Sơ đồ tính 3D, Sơ đồ truyền tải 3D, Bảng tổ hợp 3D, Biểu đồ M-Q-N-T 3D & Bảng bao 3D."""
+  L60: "🧊 Mô hình Phần tử Hữu hạn Khung không gian 3D (6 bậc tự do/nút • TCVN 5574 & 2737)",
+  L69: value=bool(getattr(info, "rigid_diaphragm_3d", True)),
+  L70: key=f"p3_3d_rigid_diaphragm_{ver}",
+  L76: info.rigid_diaphragm_3d = bool(rigid_diaphragm)
+  L78: dark_bg_3d = st.checkbox(
+  L79: "⬛ Nền đen CAD 3D",
+  L81: key=f"p3_3d_dark_bg_{ver}", help="Chuyển nền biểu đồ khung không gian 3D giữa nền tối phong cách AutoCAD và nền sáng phục vụ in ấn."
+  L89: sf_model = (getattr(res3d, "space_frame_model", None) or {}) if res3d is not None else {}
+  L92: # KHỐI 1: SƠ ĐỒ TÍNH 3D, SƠ ĐỒ TRUYỀN TẢI 3D & BẢNG TỔ HỢP 3D
+  L94: with st.expander("⚙️ Sơ đồ tính Khung không gian 3D, Sơ đồ Truyền tải 3D & Bảng Tổ hợp 3D", expanded=True):
+  L104: sum(abs(float(getattr(b, "M_mid_pos_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_left_neg_kNm", 0.0) or 0.0)) + abs(float(getattr(b, "M_right_neg_kNm", 0.0) or 0.0)) for b in (get
+  L107: if res3d is not None
+  L111: "eq": bool(getattr(res3d, "include_seismic", False)) if res3d is not None else False,
+  L113: "dark": bool(dark_bg_3d),
+  L117: blc_3d = sf_model["basic_load_cases"]
+  L118: lc_keys = list(blc_3d.keys())
+  L119: lc_labels = {k: str(v.get("label", k)) for k, v in blc_3d.items()}
+  L120: lc_state_key = f"p3_3d_load_case_{ver}"
+  L125: "✍️ Chọn trường hợp tải hiển thị trên Sơ đồ Truyền tải 3D:",
+  L129: key=lc_state_key, help="Chọn trường hợp tải cơ bản 3D (TT, HT ô sàn toàn phần/cách nhịp/bàn cờ, Gió ±X/±Y) để kiểm tra tải đặt lên mô hình 3D."
+  L133: "sf3d_geom",
+  L135: lambda: plot_space_frame_geometry_3d(info, sf_model, dark_bg=dark_bg_3d, show_diaphragm=bool(rigid_diaphragm), height=460),
+  L138: "sf3d_load",
+  L140: lambda: plot_space_frame_load_3d(info, sf_model, load_case=sel_lc, dark_bg=dark_bg_3d, height=460),
+  L148: key=f"p3_3d_geom_chart_{ver}",
+  L155: key=f"p3_3d_load_chart_{ver}",
+  L160: "sf3d_geom_preview",
+  L161: {"info": _sf_info_sig, "rigid": bool(rigid_diaphragm), "dark": bool(dark_bg_3d)},
+  L162: lambda: plot_space_frame_geometry_3d(
+  L164: build_preview_space_frame_geometry(info, rigid_diaphragm=bool(rigid_diaphragm)),
+  L165: dark_bg=dark_bg_3d,
+  L173: key=f"p3_3d_geom_preview_{ver}",
+  L176: st.caption("ℹ️ Nhấn nút **🚀 Chạy phân tích Khung không gian 3D** bên dưới để hiển thị đầy đủ **Sơ đồ Truyền tải 3D**, **Bảng Tổ hợp 3D** và **Biểu đồ Nội lực M-Q-N-T 3D**.")
+  L178: # Bảng Tổ hợp Tải trọng 3D & Kiểm soát cân bằng tổng thể
+  L181: "🔗 Bảng Tổ hợp Tải trọng & Kiểm soát Tổ hợp Nội lực Khung không gian 3D (TCVN 2737:2023)",
+  L191: "🤖 Mã tổ hợp 3D": r["code"],
+  L207: st.caption("Bảng tổ hợp 3D chi tiết (gồm tổng phản lực đáy ΣRz, ΣRx, ΣRy, chuyển vị đỉnh & sai số cân bằng ΣF = 0) sẽ tự cập nhật ngay sau khi bấm chạy giải 3D.")
+  L209: btn_3d_done = bool(is_3d_synced and res3d is not None and bool(sf_model))
+  ... (+180 more hits)
+
+### ui/components/steel_3d_threejs.py (83 hits, total 735 lines)
+  L1: """Trình xem Mô hình 3D Three.js WebGL 60 FPS tương tác cho Khung Zamil & Nhà phố Khung thép + Sàn Deck."""
+  L29: def build_zamil_3d_payload(
+  L34: """Dựng danh sách đối tượng 3D (thanh vát, xà gồ, giằng X, cầu trục, móng) cho Khung Zamil."""
+  L208: "title": f"Mô hình 3D Khung Zamil ({W:.1f}×{L_tot:.1f} m • {n_bays + 1} khung • {cfg.steel_grade})",
+  L217: def build_steel_townhouse_3d_payload(
+  L222: """Dựng danh sách đối tượng 3D (Cột H/SHS, Dầm chính X, Dầm dọc Y, Dầm phụ Deck, Sàn Deck & Móng) cho Nhà phố Khung thép."""
+  L367: "title": f"Mô hình 3D Nhà phố Khung thép ({g['num_stories']} tầng • {W:.1f}×{L:.1f} m • {cfg.col_profile})",
+  L376: def build_steel_threejs_html(payload: Dict[str, Any], dark_bg: bool = True, height: int = 520) -> str:
+  L377: """Sinh trang HTML Three.js WebGL 60 FPS tự chủ (xoay/zoom/pan mượt, click soi HUD, bật/tắt lớp, màu D/C)."""
+  L393: <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r147/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.147.0/bu
+  L421: <button class="btn" onclick="setView('iso')">3D Phối cảnh</button>
+  L436: <div id="steel-3d-shield" title="Click chuột trái để kích hoạt xoay / phóng to mô hình 3D" style="position:absolute;inset:0;z-index:40;cursor:pointer;display:flex;align-items:flex-
+  L437: <span style="font-family:system-ui,sans-serif;font-size:12px;font-weight:600;color:#0f172a;background:rgba(255,255,255,0.92);border:1px solid rgba(148,163,184,0.7);border-radius:99
+  L439: <button id="steel-3d-exit" type="button" style="display:none;position:absolute;top:10px;right:10px;z-index:45;font-family:system-ui,sans-serif;font-size:11.5px;font-weight:600;colo
+  L440: <div class="hint">Click vào khung để mở khóa 3D • Kéo trái: Xoay • Cuộn: Zoom • Kéo phải: Di chuyển • Esc: Khóa lại</div>
+  L445: document.getElementById("titleTxt").textContent = DATA.title || "Mô hình 3D Kết cấu Thép";
+  L449: let scene, camera, renderer, raycaster, selectedMesh = null, selectedOrigColor = null;
+  L453: // Tọa độ cầu camera (Z hướng lên trong kỹ thuật -> ánh xạ sang Three.js Y hướng lên: (x, z, -y))
+  L460: function toThree(p) { return new THREE.Vector3(p[0], p[2], -p[1]); }
+  L463: const p0 = toThree(m.p0), p1 = toThree(m.p1);
+  L464: const dir = new THREE.Vector3().subVectors(p1, p0);
+  L468: const geom = new THREE.BoxGeometry(1, 1, 1);
+  L478: const mat = new THREE.MeshStandardMaterial({
+  L479: color: new THREE.Color(m.color),
+  L483: const mesh = new THREE.Mesh(geom, mat);
+  L488: let up = new THREE.Vector3(0, 1, 0);
+  L489: if (Math.abs(ex.dot(up)) > 0.99) up = new THREE.Vector3(1, 0, 0);
+  L490: const ez = new THREE.Vector3().crossVectors(ex, up).normalize();
+  L491: const ey = new THREE.Vector3().crossVectors(ez, ex).normalize();
+  L492: const rotM = new THREE.Matrix4().makeBasis(ex, ey, ez);
+  L539: function initThree() {
+  L540: if (typeof THREE === "undefined") { setTimeout(initThree, 120); return; }
+  L544: scene = new THREE.Scene();
+  L545: scene.background = new THREE.Color(__CANVAS_BG__);
+  L547: camera = new THREE.PerspectiveCamera(42, w / h, 0.1, spanDiag * 20);
+  L548: renderer = new THREE.WebGLRenderer({ antialias: true });
+  L553: scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+  L554: const dl1 = new THREE.DirectionalLight(0xffffff, 0.78);
+  L556: scene.add(dl1);
+  L557: const dl2 = new THREE.DirectionalLight(0x93c5fd, 0.35);
+  L559: scene.add(dl2);
+  L562: const grid = new THREE.GridHelper(gridSize, Math.min(40, Math.max(10, Math.round(gridSize / 2))), __GRID1__, __GRID2__);
+  L564: scene.add(grid);
+  L568: const grp = new THREE.Group();
+  L570: scene.add(grp);
+  L581: (layerGroups[m.layer] || scene).add(mesh);
+  L586: const geom = new THREE.BoxGeometry(s.sx, s.sz, s.sy);
+  L587: const mat = new THREE.MeshStandardMaterial({
+  L588: color: new THREE.Color(s.color),
+  L594: const mesh = new THREE.Mesh(geom, mat);
+  L597: (layerGroups[s.layer] || scene).add(mesh);
+  L601: raycaster = new THREE.Raycaster();
+  L611: const mouse = new THREE.Vector2(
+  L641: const forward = new THREE.Vector3();
+  L643: const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  L653: let viewerActive3d = false;
+  L654: const shield3d = document.getElementById("steel-3d-shield");
+  L655: const exit3d = document.getElementById("steel-3d-exit");
+  L656: function setViewer3dActive(on) {
+  L657: viewerActive3d = !!on;
+  ... (+23 more hits)
+
+### ui/components/steel_space_frame_3d_plot.py (23 hits, total 226 lines)
+  L1: """Đồ họa Plotly 3D Biểu đồ Nội lực (My, Mz, V, N, T, Biến dạng) & Biểu đồ So sánh 2D vs 3D cho Nhà Thép."""
+  L11: from core.analysis.space_frame_solver_3d import _local_axes_3d
+  L15: def plot_steel_space_frame_3d(res_3d: Dict[str, Any], combo_code: str, mode: str = "MY") -> go.Figure:
+  L17: Vẽ biểu đồ nội lực không gian 3D có tung độ thực bám dọc từng thanh:
+  L23: - DEFORM: Hình dạng biến dạng 3D phóng đại
+  L26: nodes = res_3d["nodes"]
+  L27: members = res_3d["members"]
+  L28: cr = res_3d["combo_results"][combo_code]
+  L50: go.Scatter3d(
+  L70: go.Scatter3d(
+  L73: name=f"Biến dạng 3D ({scale:.0f}×)",
+  L77: title_txt = f"Biến dạng 3D ({combo_code}, {scale:.0f}×) — Max ux={cr['max_ux_mm']}mm | uy={cr['max_uy_mm']}mm | uz={cr['max_uz_mm']}mm"
+  L126: _, R = _local_axes_3d(ni, nj)
+  L162: fig.add_trace(go.Scatter3d(x=pos_x, y=pos_y, z=pos_z, mode="lines", line=dict(color=c_pos, width=3.6), name=n_pos, text=pos_t, hoverinfo="text"))
+  L164: fig.add_trace(go.Scatter3d(x=neg_x, y=neg_y, z=neg_z, mode="lines", line=dict(color=c_neg, width=3.6), name=n_neg, text=neg_t, hoverinfo="text"))
+  L166: # Gắn nhãn số trực tiếp cho top 8 cực trị cao nhất trên mô hình 3D (không gây rối)
+  L171: go.Scatter3d(
+  L184: title_txt = f"Biểu đồ 3D {lbl_map.get(mode_u, mode_u)} — {combo_code} (Cực đại = {max_val:.1f} {unit})"
+  L192: scene=dict(
+  L204: def plot_2d_vs_3d_comparison_bar(detailed_rows: List[Dict[str, Any]], title: str) -> go.Figure:
+  L205: """Biểu đồ cột ghép so sánh trực quan Nội lực & Chuyển vị giữa Khung phẳng 2D và Khung Không gian 3D."""
+  L209: v3d = [float(r["3D"]) for r in detailed_rows]
+  L213: fig.add_trace(go.Bar(y=labels, x=v3d, name="Khung Không gian 3D (6 DOF)", orientation="h", marker_color=c["wind"]))
+
+### ui/components/steel_townhouse_step1_2.py (5 hits, total 240 lines)
+  L21: from ui.components.steel_3d_threejs import render_steel_townhouse_3d_viewer
+  L79: type="secondary",
+  L134: t_3d, t_2d, t_plan = st.tabs(["🧊 Mô hình 3D Three.js", "📐 Mặt đứng Khung 2D", "🗺️ Mặt bằng Sàn Deck"])
+  L135: with t_3d:
+  L136: render_steel_townhouse_3d_viewer(info, height=480)
+
+### ui/components/steel_townhouse_step3_4.py (70 hits, total 412 lines)
+  L1: """Giao diện Bước 3 (3 Tab: Khung 2D X–Y | Khung Không gian 3D | So sánh 2D–3D & Chọn nguồn) và Bước 4 Nhà phố Khung thép."""
+  L11: from ui.components.steel_3d_threejs import render_steel_townhouse_3d_viewer
+  L12: from ui.components.steel_space_frame_3d_plot import (
+  L13: plot_2d_vs_3d_comparison_bar,
+  L14: plot_steel_space_frame_3d,
+  L28: """Bước 3 Nhà phố Khung thép: 3 Tab (1. Khung phẳng 2D | 2. Khung Không gian 3D | 3. So sánh 2D vs 3D & Chọn nguồn)."""
+  L30: fem, fem_3d = get_cached_townhouse_analysis(info)
+  L32: st.session_state[f"_st_fem3d_cache_{ver}"] = fem_3d
+  L36: src_badge = "🧊 Khung Không gian 3D (6 DOF)" if cur_src == "3D" else "📐 Khung phẳng 2D"
+  L37: st.info(f"**Nguồn nội lực đang chọn cho Thiết kế Bước 4–6:** {src_badge} *(chuyển đổi tại Tab «⚖️ So sánh 2D vs 3D & Chọn nguồn»)*.")
+  L40: tab_2d, tab_3d, tab_cmp = st.tabs(
+  L43: "🧊 2. Phân tích Khung Không gian 3D (6 DOF)",
+  L44: "⚖️ 3. So sánh 2D vs 3D & Chọn nguồn Thiết kế",
+  L95: # TAB 2: KHUNG KHÔNG GIAN 3D (6 DOF/NÚT) — BIỂU ĐỒ NỘI LỰC 3D THẬT + BẢNG CHI TIẾT
+  L97: with tab_3d:
+  L99: "3.2. Giải Khung thép Không gian 3D (6 DOF/nút — Đồng thời 2 phương & Xoắn)",
+  L101: "Giải đồng thời toàn bộ cột, dầm chính X và dầm dọc Y trong không gian 3D; vẽ trực tiếp tung độ biểu đồ nội lực 3D bám dọc thanh.",
+  L104: s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
+  L105: s2.metric("Cân bằng 3D (ΣFxyz=0)", "ĐẠT" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
+  L106: s3.metric("Chuyển vị đỉnh 3D X / Y", f"{fem_3d['drift_x_3d_mm']} / {fem_3d['drift_y_3d_mm']} mm", f"[H/300] = {srv['top_limit_mm']} mm")
+  L107: s4.metric("Cột 3D: N max & Xoắn T", f"{fem_3d['col_N_max_3d_kN']:.1f} kN", f"T max = {fem_3d['max_torsion_kNm']:.2f} kN·m")
+  L110: c3_codes = list(fem_3d["combo_results"].keys())
+  L112: sel_3d_c = str(
+  L114: "Chọn Tổ hợp Không gian 3D:",
+  L116: index=c3_codes.index("ULS-3D-BIAX") if "ULS-3D-BIAX" in c3_codes else 0,
+  L117: format_func=lambda k: f"{k} — {fem_3d['combo_results'][k]['desc']}",
+  L118: key=f"st_s3_3d_combo_{ver}",
+  L119: help="Chọn tổ hợp không gian 3D (như ULS-3D-BIAX để xem đồng thời 2 phương X–Y và xoắn).",
+  L124: sel_3d_m = str(
+  L126: "Biểu đồ Nội lực 3D:",
+  L130: key=f"st_s3_3d_mode_{ver}",
+  L131: help="Vẽ trực tiếp tung độ biểu đồ Mô-men My/Mz, Lực cắt V, Lực dọc N, Mô-men xoắn T hoặc Hình biến dạng phóng đại lên khung 3D.",
+  L134: st.plotly_chart(plot_steel_space_frame_3d(fem_3d, sel_3d_c, sel_3d_m), width="stretch")
+  L136: grp_opts = ["Tất cả thanh 3D", "Cột thép các tầng", "Dầm chính X", "Dầm dọc Y"]
+  L139: f"Lọc bảng nội lực phần tử 3D ({sel_3d_c}):",
+  L142: key=f"st_s3_3d_filter_{ver}",
+  L143: help="Lọc danh sách thanh 3D để kiểm tra chi tiết (N, My, Mz, V, T) từng cấu kiện.",
+  L146: mf3 = fem_3d["combo_results"][sel_3d_c]["member_forces"]
+  L147: rows_3d = []
+  L148: for m in fem_3d["members"]:
+  L156: rows_3d.append(
+  L158: "Mã thanh 3D": m.id,
+  L167: st.dataframe(pd.DataFrame(rows_3d), width="stretch", hide_index=True)
+  L169: with st.expander("🔩 Bảng Bao Phản lực Chân cột Không gian 3D (6 thành phần Rx, Ry, Rz, Mx, My, Mz)", expanded=False):
+  L174: "Chân cột 3D": r["label"],
+  L182: for r in fem_3d["base_reactions_3d"]
+  L189: with st.expander("📝 Thuyết minh Phân tích Nội lực FEM 2 phương & Khung Không gian 3D (6 DOF/nút)", expanded=False):
+  L190: st.markdown(build_steel_townhouse_fem_memo(info, fem, fem_3d))
+  L193: # TAB 3: SO SÁNH 2D VS 3D & CHỌN NGUỒN THIẾT KẾ BƯỚC 4–6
+  L197: "3.3. So sánh Chi tiết Nội lực 2D vs Không gian 3D & Chọn Nguồn Thiết kế",
+  L199: "Đối chiếu trực tiếp độ chênh lệch (%) giữa khung phẳng 2D (tách X–Y) và khung không gian 3D để chọn nguồn nội lực cho Bước 4–6.",
+  L202: st.markdown(f"**💡 Khuyến nghị kỹ sư:** {fem_3d['recommend_reason']}")
+  L203: src_opts = ["2D", "3D"]
+  L206: "3D": "🧊 Dùng Nội lực Khung Không gian 3D (xét nén uốn đồng thời 2 phương ULS-3D-BIAX & phân phối tải thực)",
+  L222: st.markdown("**Bảng 3.2. Đối chiếu Nội lực & Chuyển vị giữa Khung phẳng 2D và Không gian 3D:**")
+  L223: st.dataframe(pd.DataFrame(fem_3d["detailed_compare_2d_3d"]), width="stretch", hide_index=True)
+  L225: plot_2d_vs_3d_comparison_bar(fem_3d["detailed_compare_2d_3d"], "Biểu đồ So sánh Nội lực & Chuyển vị: Khung 2D vs Không gian 3D (Nhà phố Thép)"),
+  L288: """Bước 4: Thiết kế Sàn Deck 2 giai đoạn, Dầm liên hợp Stud & Cột 2 phương theo nguồn nội lực 2D hoặc 3D."""
+  L291: if cur_src not in ("2D", "3D"):
+  L297: f"4.1. Kiểm tra Sàn Deck, Dầm & Cột 2 phương (Nguồn: {'Không gian 3D' if cur_src == '3D' else 'Khung phẳng 2D'})",
+  ... (+10 more hits)
+
+### ui/components/steel_zamil_step1_2.py (5 hits, total 432 lines)
+  L19: from ui.components.steel_3d_threejs import render_zamil_3d_viewer
+  L155: type="secondary",
+  L258: t_3d, t_2d, t_plan = st.tabs(["🧊 Mô hình 3D Three.js", "📐 Mặt đứng Khung 2D", "🗺️ Mặt bằng Lưới khung"])
+  L259: with t_3d:
+  L260: render_zamil_3d_viewer(info, height=480)
+
+### ui/components/steel_zamil_step3_4.py (72 hits, total 417 lines)
+  L1: """Giao diện Bước 3 (3 Tab: Khung 2D | Khung Không gian 3D 6-DOF | So sánh 2D–3D & Chọn nguồn) và Bước 4 Khung Zamil."""
+  L11: from ui.components.steel_3d_threejs import render_zamil_3d_viewer
+  L12: from ui.components.steel_space_frame_3d_plot import (
+  L13: plot_2d_vs_3d_comparison_bar,
+  L14: plot_steel_space_frame_3d,
+  L26: """Bước 3 Khung Zamil: 3 Tab (1. Khung phẳng 2D | 2. Khung Không gian 3D | 3. So sánh 2D vs 3D & Chọn nguồn Thiết kế)."""
+  L28: fem, fem_3d = get_cached_zamil_analysis(info)
+  L30: st.session_state[f"_zamil_fem3d_cache_{ver}"] = fem_3d
+  L35: src_badge = "🧊 Khung Không gian 3D (6 DOF)" if cur_src == "3D" else "📐 Khung phẳng 2D"
+  L36: st.info(f"**Nguồn nội lực đang chọn cho Thiết kế Bước 4–6:** {src_badge} *(chuyển đổi tại Tab «⚖️ So sánh 2D vs 3D & Chọn nguồn»)*.")
+  L39: tab_2d, tab_3d, tab_cmp = st.tabs(
+  L42: "🧊 2. Phân tích Khung Không gian 3D (6 DOF)",
+  L43: "⚖️ 3. So sánh 2D vs 3D & Chọn nguồn Thiết kế",
+  L126: # TAB 2: KHUNG KHÔNG GIAN 3D (6 DOF/NÚT) — BIỂU ĐỒ NỘI LỰC 3D THẬT + BẢNG CHI TIẾT
+  L128: with tab_3d:
+  L130: "3.2. Giải Khung thép Không gian 3D (6 DOF/nút — Gió dọc hồi & Hệ giằng chữ X)",
+  L132: "Giải đồng thời toàn bộ các khung vát, thanh chống dọc vai/đỉnh và hệ giằng mái/cột chữ X; vẽ tung độ biểu đồ nội lực 3D thực bám dọc từng thanh.",
+  L135: s1.metric("Quy mô mô hình 3D", f"{fem_3d['n_nodes']} nút / {fem_3d['n_members']} thanh", f"{fem_3d['n_dofs']} bậc tự do (6 DOF/nút)")
+  L136: s2.metric("Cân bằng 3D (ΣFxyz=0)", "ĐẠT" if fem_3d["equilibrium_ok"] else "CẦN SOÁT", f"Sai số max = {fem_3d['max_equilibrium_err_kN']:.4f} kN")
+  L137: to_m = fem_3d.get("tension_only_meta") or {}
+  L140: f"{fem_3d['brace_max_axial_kN']:.1f} kN (D/C={fem_3d.get('brace_dc_ratio', 0):.2f})",
+  L141: f"{to_m.get('active_tension_braces', 0)} kéo / tắt {to_m.get('deactivated_comp_braces', 0)} nén • ΔY={fem_3d['drift_y_3d_mm']:.1f}mm",
+  L143: s4.metric("Mô-men xoắn T max", f"{fem_3d['max_torsion_kNm']:.2f} kN·m", f"Δ_ngang X = {fem_3d['drift_x_3d_mm']:.2f} mm")
+  L146: c3_codes = list(fem_3d["combo_results"].keys())
+  L148: sel_3d_c = str(
+  L150: "Chọn Tổ hợp Không gian 3D:",
+  L153: format_func=lambda k: f"{k} — {fem_3d['combo_results'][k]['desc']}",
+  L154: key=f"zm_s3_3d_combo_{ver}",
+  L155: help="Chọn tổ hợp không gian 3D (ULS-1, ULS-3, ULS-5, ULS-LONG gió dọc hồi, ULS-3D-COMB 2 phương, hoặc SLS).",
+  L160: sel_3d_m = str(
+  L162: "Biểu đồ Nội lực 3D:",
+  L166: key=f"zm_s3_3d_mode_{ver}",
+  L167: help="Vẽ trực tiếp tung độ biểu đồ Mô-men My/Mz, Lực cắt V, Lực dọc N, Mô-men xoắn T hoặc Hình biến dạng phóng đại lên khung 3D.",
+  L170: st.plotly_chart(plot_steel_space_frame_3d(fem_3d, sel_3d_c, sel_3d_m), width="stretch")
+  L172: # Bảng Nội lực chi tiết từng phần tử 3D theo tổ hợp đang chọn
+  L176: f"Lọc bảng nội lực phần tử 3D ({sel_3d_c}):",
+  L179: key=f"zm_s3_3d_filter_{ver}",
+  L180: help="Lọc danh sách thanh 3D để soi chi tiết nội lực (N, My, Mz, V, T) của từng phần tử.",
+  L183: cr3 = fem_3d["combo_results"][sel_3d_c]
+  L185: mid_fi = fem_3d["mid_frame_idx"]
+  L186: rows_3d_mems = []
+  L187: for m in fem_3d["members"]:
+  L193: rows_3d_mems.append(
+  L195: "Mã thanh 3D": m.id,
+  L204: st.dataframe(pd.DataFrame(rows_3d_mems), width="stretch", hide_index=True)
+  L206: with st.expander("🔩 Bảng Bao Phản lực Chân cột Không gian 3D (6 thành phần Rx, Ry, Rz, Mx, My, Mz)", expanded=False):
+  L211: "Chân cột 3D": r["label"],
+  L220: for r in fem_3d["base_reactions_3d"]
+  L227: with st.expander("📝 Thuyết minh Phân tích Nội lực FEM 2D vát & Không gian 3D (6 DOF/nút)", expanded=False):
+  L228: st.markdown(build_zamil_fem_memo(info, fem, fem_3d))
+  L231: # TAB 3: SO SÁNH NỘI LỰC 2D VS 3D & CHỌN NGUỒN THIẾT KẾ BƯỚC 4–6
+  L235: "3.3. So sánh Chi tiết Nội lực 2D vs Không gian 3D & Chọn Nguồn Thiết kế",
+  L237: "Đối chiếu trực tiếp độ chênh lệch (%) giữa mô hình phẳng 2D và mô hình không gian 3D để chốt nguồn nội lực tính toán Bước 4–6.",
+  L240: st.markdown(f"**💡 Khuyến nghị kỹ sư:** {fem_3d['recommend_reason']}")
+  L241: src_opts = ["2D", "3D"]
+  L244: "3D": "🧊 Dùng Nội lực Khung Không gian 3D (xét giằng X, gió dọc hồi & mô-men ngoài mặt phẳng Mz)",
+  L260: st.markdown("**Bảng 3.3. Đối chiếu Nội lực & Chuyển vị giữa Khung phẳng 2D và Không gian 3D:**")
+  L261: st.dataframe(pd.DataFrame(fem_3d["detailed_compare_2d_3d"]), width="stretch", hide_index=True)
+  L263: plot_2d_vs_3d_comparison_bar(fem_3d["detailed_compare_2d_3d"], "Biểu đồ So sánh Nội lực & Chuyển vị: Khung 2D vs Không gian 3D (Zamil)"),
+  L269: """Bước 4: Kiểm tra Bền – Ổn định Cột/Kèo vát (TCVN 5575:2024) theo nguồn 2D hoặc 3D & Thiết kế Xà gồ Z/C."""
+  ... (+12 more hits)
+
+### ui/components/mep_cad_editor/frontend/cad3d.js (154 hits, total 754 lines)
+  L4: function createCad3DEngine(opts) {
+  L15: let scene = null;
+  L44: let cfg3d = {
+  L52: function to3D(xM, yM, zM) {
+  L61: function from3D(vx, vz) {
+  L129: const THREE = window.THREE;
+  L130: const v1 = new THREE.Vector3(p1.x, p1.y, p1.z);
+  L131: const v2 = new THREE.Vector3(p2.x, p2.y, p2.z);
+  L134: const geom = new THREE.CylinderGeometry(radius, radius, dist, 8);
+  L135: const mat = new THREE.MeshStandardMaterial({
+  L142: const mesh = new THREE.Mesh(geom, mat);
+  L144: mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+  L149: const THREE = window.THREE;
+  L150: const geom = new THREE.BufferGeometry().setFromPoints([
+  L151: new THREE.Vector3(p1.x, p1.y, p1.z),
+  L152: new THREE.Vector3(p2.x, p2.y, p2.z)
+  L154: const mat = new THREE.LineBasicMaterial({ color: colorHex });
+  L155: parent.add(new THREE.Line(geom, mat));
+  L159: const THREE = window.THREE;
+  L162: const col = new THREE.Color(sp.color || "#38bdf8");
+  L163: const g = new THREE.Group();
+  L166: const baseMat = new THREE.MeshStandardMaterial({
+  L170: emissive: isSelected ? new THREE.Color("#38bdf8") : col,
+  L173: const trimMat = new THREE.MeshStandardMaterial({
+  L181: const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 18), trimMat);
+  L182: const lens = new THREE.Mesh(
+  L183: new THREE.CylinderGeometry(0.12, 0.12, 0.045, 16),
+  L184: new THREE.MeshStandardMaterial({ color: "#fef08a", emissive: "#facc15", emissiveIntensity: 0.85 })
+  L191: const bar = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.10), trimMat);
+  L192: const glow = new THREE.Mesh(
+  L193: new THREE.BoxGeometry(0.78, 0.03, 0.07),
+  L194: new THREE.MeshStandardMaterial({ color: "#fef9c3", emissive: "#fde047", emissiveIntensity: 0.8 })
+  L201: const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.14), baseMat);
+  L202: const door = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.48, 0.03), new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.4 }));
+  L208: const cbM = new THREE.Mesh(
+  L209: new THREE.BoxGeometry(0.045, 0.11, 0.04),
+  L210: new THREE.MeshStandardMaterial({ color: cc, emissive: cc, emissiveIntensity: 0.25 })
+  L218: const body = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.22), trimMat);
+  L219: const band = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.06, 0.04), baseMat);
+  L225: const hob = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.42), new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.2 }));
+  L226: const z1 = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.11, 18), new THREE.MeshBasicMaterial({ color: "#fb923c", side: THREE.DoubleSide }));
+  L235: const tank = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.30, 0.26), trimMat);
+  L236: const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.06, 0.03), baseMat);
+  L242: const cab = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.78, 0.54), trimMat);
+  L243: const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 18), baseMat);
+  L250: const plate = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.05), trimMat);
+  L251: const face = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.03), baseMat);
+  L259: const ring = new THREE.Mesh(
+  L260: new THREE.TorusGeometry(0.34, 0.024, 10, 28),
+  L261: new THREE.MeshBasicMaterial({ color: "#38bdf8" })
+  L267: const pos = to3D(item.x_m, item.y_m, item.z_m);
+  L281: function rebuildScene() {
+  L283: const THREE = window.THREE;
+  L286: scene.background = new THREE.Color(dark ? "#0b1220" : "#eef2f6");
+  L303: const grid = new THREE.GridHelper(gridSize, gridSize, dark ? 0x334155 : 0x94a3b8, dark ? 0x1e293b : 0xcbd5e1);
+  L307: const oP = to3D(0, 0, 0.04);
+  L308: const oBall = new THREE.Mesh(
+  L309: new THREE.SphereGeometry(0.10, 14, 14),
+  L310: new THREE.MeshBasicMaterial({ color: "#fbbf24" })
+  L314: addPipeSegment(worldGroup, oP, to3D(1.5, 0, 0.04), 0.025, "#ef4444"); // +X đỏ (từ Trục 1 sang phải)
+  ... (+94 more hits)
+
+### ui/pages/p1_project_setup.py (1 hits, total 952 lines)
+  L12: from ui.components.model_3d_viewer import render_building_3d_expander, render_building_3d_inline
+
+### ui/pages/p3_analysis.py (72 hits, total 496 lines)
+  L1: """Trang 3: Tổ hợp & Phân tích Nội lực FEM 2D, Khung không gian 3D & So sánh 2D vs 3D (Bảng Tổ hợp Tải trọng)."""
+  L5: from core.analysis.space_frame_analysis import analyze_full_building_3d
+  L7: from ui.components.p3_space_frame_tab import render_space_frame_3d_tab
+  L8: from ui.components.p3_compare_2d_3d_tab import render_compare_2d_3d_tab
+  L44: if active_mode not in ("2D", "3D"):
+  L52: st.header("3. Tổ hợp & Phân tích Nội lực Toàn công trình (Khung phẳng 2D • Khung không gian 3D • So sánh)")
+  L93: help="Bật để đưa đầy đủ tải tường xây, ô sàn, ban công và cầu thang từ Bước 2 vào bộ giải FEM 2D & 3D (khuyến nghị luôn bật).",
+  L108: help="Bật để chạy đồng bộ tổ hợp đặc biệt Động đất TCVN 9386:2012 cho cả Khung 2D (EQ-1/2) và Khung 3D (Modal Eigenvalue + 8 tổ hợp ±1.0Ex ±0.3Ey + xoắn ngẫu nhiên + kiểm tra d_r·ν
+  L146: elif _ex_mode == "3D" and st.session_state.get("building_analysis_3d") is None:
+  L147: st.session_state["building_analysis_3d"] = _existing_active
+  L149: st.session_state["_p3_solved_3d_sig"] = (
+  L151: bool((_existing_active.space_frame_summary or {}).get("rigid_diaphragm", True)),
+  L153: st.session_state["_p3_solved_3d_opts"] = st.session_state.get("_p3_solved_opts", _cur_opts)
+  L156: mode_u = "3D" if str(mode).upper() == "3D" else "2D"
+  L188: def _run_solve_3d(rigid_diaphragm: bool, activate_if_selected: bool = True) -> FullBuildingAnalysis:
+  L189: info.rigid_diaphragm_3d = bool(rigid_diaphragm)
+  L197: res3d_new = analyze_full_building_3d(
+  L206: st.session_state["building_analysis_3d"] = res3d_new
+  L207: st.session_state["_p3_solved_3d_sig"] = (base_sig, bool(rigid_diaphragm))
+  L208: st.session_state["_p3_solved_3d_opts"] = _cur_opts
+  L209: if activate_if_selected and str(getattr(info, "analysis_mode", "2D")).upper() == "3D":
+  L210: _set_active_analysis_source("3D", res3d_new)
+  L212: return res3d_new
+  L220: if active_mode == "3D" or st.session_state.get("building_analysis_3d") is not None:
+  L221: _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=(active_mode == "3D"))
+  L232: res3d_cur: FullBuildingAnalysis | None = st.session_state.get("building_analysis_3d")
+  L238: is_3d_synced = (
+  L239: res3d_cur is not None
+  L240: and st.session_state.get("_p3_solved_3d_sig") == (base_sig, bool(getattr(info, "rigid_diaphragm_3d", True)))
+  L241: and st.session_state.get("_p3_solved_3d_opts") == _cur_opts
+  L246: "🧊 2. Khung không gian (3D)",
+  L247: "⚖️ 3. So sánh 2D vs 3D & Khuyến nghị",
+  L293: def _cb_solve_3d(rigid_diaph: bool) -> None:
+  L294: with st.spinner("Đang dựng và giải mô hình FEM Khung không gian 3D (6 DOF/nút)..."):
+  L295: _r3 = _run_solve_3d(rigid_diaph, activate_if_selected=(active_mode == "3D"))
+  L296: sp = _r3.space_frame_summary or {}
+  L298: f"✅ Đã giải xong **Khung không gian 3D** ({sp.get('n_nodes', 0)} nút · {sp.get('n_members', 0)} thanh · "
+  L300: f"Sai số cân bằng ΣF={sp.get('max_equilibrium_err_kN', 0.0):.4f} kN, đối chiếu Tab 2 ↔ FEM 3D: **{_r3.lt_vs_fem_diff_pct:.2f}%**!"
+  L304: render_space_frame_3d_tab(
+  L309: res3d=res3d_cur,
+  L310: is_3d_synced=is_3d_synced,
+  L311: on_solve_3d=_cb_solve_3d,
+  L316: with st.spinner("Đang giải song song đồng bộ cả Khung phẳng 2D & Khung không gian 3D..."):
+  L318: _run_solve_3d(bool(getattr(info, "rigid_diaphragm_3d", True)), activate_if_selected=(active_mode == "3D"))
+  L320: "✅ Đã giải đồng bộ cả **Khung phẳng (2D)** và **Khung không gian (3D)** — sẵn sàng đối chiếu & chọn nguồn nội lực!"
+  L325: mode_u = "3D" if str(new_mode).upper() == "3D" else "2D"
+  L328: target = st.session_state.get("building_analysis_3d") if mode_u == "3D" else st.session_state.get("building_analysis_2d")
+  L333: f"🎯 Đã chuyển nguồn nội lực sang **Khung {'không gian (3D)' if mode_u == '3D' else 'phẳng (2D)'}** cho Bước 4–5–6!"
+  L337: render_compare_2d_3d_tab(
+  L341: res3d=res3d_cur,
+  L343: is_3d_synced=is_3d_synced,
+  L352: if st.session_state.get(src_key) not in ("2D", "3D"):
+  L357: ["2D", "3D"],
+  L362: else "🧊 Dùng nội lực Khung không gian (3D) — 6 DOF/nút + Sàn cứng Diaphragm + Xoắn không gian"
+  L364: key=src_key, help="Chọn nguồn nội lực chính thức (Khung phẳng 2D hoặc Khung không gian 3D) truyền sang thiết kế cốt thép Bước 4, BOQ Bước 5 và Xuất hồ sơ Bước 6."
+  L373: elif chosen_mode == "3D" and is_3d_synced and res3d_cur is not None:
+  L374: _set_active_analysis_source("3D", res3d_cur)
+  L386: elif active_mode == "3D" and is_3d_synced and res3d_cur is not None:
+  L387: if _active_res is not res3d_cur or st.session_state.get("_p3_solved_sig") != cur_sig:
+  L388: _set_active_analysis_source("3D", res3d_cur)
+  ... (+12 more hits)
+
+### ui/pages/p_mep_step1_setup.py (13 hits, total 516 lines)
+  L1: """Giao diện Bước 1 MEP: Cổng Nạp Mô hình từ Sơ bộ toàn nhà, Công năng theo tầng, Catalog Thiết bị & CAD 2D/3D."""
+  L100: "Bước 1 — Nạp Mô hình, Chọn Công năng, Danh sách Thiết bị & Bố trí CAD 2D / 3D Tương tác",
+  L102: "Chọn tầng trong danh sách thả xuống để khai báo phòng & thiết bị, sau đó bố trí trực quan trên Bản vẽ CAD 2D, Mặt cắt Tường 2D và Mô hình 3D tương tác trực tiếp.",
+  L257: # (Đã bỏ hình mặt bằng Plotly dư thừa để tập trung tối đa cho đồ họa CAD 2D & 3D)
+  L425: # BỘ BIÊN TẬP CAD 2D & 3D TƯƠNG TÁC TRỰC TIẾP (MẶT BẰNG • MẶT CẮT • 3D WEBGL)
+  L429: f"3. Bố trí Trực quan Ổ cắm, Công tắc, Đèn & Tủ DB — CAD 2D & 3D Tương tác ({active_fl_name})",
+  L431: "Hỗ trợ 3 chế độ đồng bộ trực tiếp: Mặt bằng 2D (Wall Snap & Xoay ngang), Mặt cắt Tường 2D (kéo cao độ Z) và 3D Tương tác WebGL (click chọn, kéo di chuyển, chỉnh X/Y/Z & đặt mới tr
+  L447: help="Tách riêng 2 hệ thống: Chiếu sáng (Đèn + Công tắc) luôn đi âm trần; Ổ cắm & tải thấp có thể chọn đi lên trần hoặc đi âm sàn. Tự động cập nhật chiều dài ống/dây 3D & BOQ.",
+  L463: calc_3d_wire_lengths_from_placements,
+  L482: st.toast(f"✅ Đã lưu tọa độ 3D của {n_saved} thiết bị trên {active_fl_name}!", icon="💾")
+  L486: w_stats = calc_3d_wire_lengths_from_placements(mep_in, active_fl, cur_pl)
+  L489: sc2.metric("Tổng chiều dài ống PVC (3D)", f"{w_stats['total_conduit_m']:.1f} m")
+  L490: sc3.metric("Tổng chiều dài dây đồng (3D)", f"{w_stats['total_wire_m']:.1f} m")
+
+## 7. LINE BUDGET RULES IN tests/
+
+### tests/test_dot102b_aux_cad_wall_stair_sub_and_audit_ui.py
+  L4: 3. Kiểm tra AST `help=` trên các panel UI vừa cập nhật & giữ ngân sách dòng `p1_input_workspace.py` <= 805 dòng.
+  L23: from ui.components.p1_substructure_helpers import _build_cad_foundations_from_layout
+  L51: assert len(info.stories[1].slab_partition_walls) == 1
+  L52: assert info.stories[1].slab_partition_walls[0].name == "Vách WC CAD"
+  L53: assert len(info.stories[roof_idx].slab_partition_walls) == 0
+  L81: def test_dot102b_frontend_wiring_line_budget_and_widget_help() -> None:
+  L89: ws_lines = len((ROOT / "ui/components/p1_input_workspace.py").read_text(encoding="utf-8").splitlines())
+  L90: assert ws_lines <= 805, f"p1_input_workspace.py vượt trần dòng: {ws_lines}"
+  L93: for rel in ("ui/components/p1_wall_editor.py", "ui/components/p1_stair_draw_panel.py", "ui/components/p1_substructure_tab.py"):
+
+### tests/test_dot70c_unified_pricing_and_refactor.py
+  L3: 2. Kiểm tra kiến trúc tách gọn facade của p1_substructure_tab.py & space_frame_setup.py (không gãy import/chức năng)."""
+  L9: from core.analysis.space_frame_analysis import analyze_full_building_3d
+  L22: from ui.components.p1_substructure_tab import (
+  L84: def test_dot70c_refactored_facades_line_limits_and_3d_parity():
+  L85: """Hai tệp dài nhất đã được tách gọn < 750 dòng, bảo toàn đầy đủ API facade và cân bằng FEM 3D."""
+  L86: n_sub = len(Path("ui/components/p1_substructure_tab.py").read_text(encoding="utf-8").splitlines())
+  L88: assert n_sub < 500, f"p1_substructure_tab.py van con {n_sub} dong"
+  L97: # Kiểm tra giải Khung không gian 3D đầy đủ (cả Gió & Động đất) sau tách lateral_setup
+  L101: res_3d = analyze_full_building_3d(info, include_wind=True, include_seismic=True)
+  L102: assert res_3d is not None
+
+### tests/test_dot71b_unified_summary_and_refactor.py
+  L4: 3. 71B-3: Tách gọn 2 tệp >= 1.000 dòng (p1_input_workspace.py & space_frame_solver_runner.py) đạt chuẩn facade & 0 BOM.
+  L21: from core.steel.steel_space_frame_3d import (
+  L22: run_steel_townhouse_space_frame_3d,
+  L23: run_zamil_space_frame_3d,
+  L54: "ui/components/steel_townhouse_step3_4.py",
+  L56: "ui/components/steel_zamil_step3_4.py",
+  L89: zf3 = run_zamil_space_frame_3d(p_zm, p_zm.steel_zamil, fem_2d=zf)
+  L90: zd = run_zamil_design_checks(p_zm, fem_result=zf, cfg=p_zm.steel_zamil, fem_3d=zf3)
+  L98: tf3 = run_steel_townhouse_space_frame_3d(p_st, p_st.steel_townhouse, fem_2d=tf)
+  L99: td = run_steel_townhouse_design(p_st, fem_result=tf, cfg=p_st.steel_townhouse, fem_3d=tf3)
+  L110: assert s.drift_limit_mm > 0.0
+  L126: def test_dot71b_refactored_files_line_budgets_and_no_bom():
+  L128: budgets = {
+  L129: "ui/components/p1_input_workspace.py": 850,
+  L130: "ui/components/p1_workspace_panels.py": 600,
+  L135: for rel, max_lines in budgets.items():
+  L140: assert n_lines < max_lines, f"{rel} dài {n_lines} dòng (vượt trần {max_lines})"
+
+### tests/test_p31_refactor_facades.py
+  L10: def test_p31_facade_and_submodule_line_budgets():
+  L22: "ui/components/p2_slab_wall_tabs.py",
+  L34: assert n <= 1150, f"Submodule {rel} exceeds budget: {n} lines"
+  L51: _ensure_slab_layers,
+  L54: _render_slab_loads_fragment,
+  L68: assert callable(_render_slab_loads_fragment)
+  L73: assert callable(_ensure_slab_layers)
+
+### tests/test_p32_refactor_facades.py
+  L1: """Kiểm thử hồi quy Đợt P3.2: Tách module model_3d_viewer, rebar_bbs_generator và word_report_exporter giữ facade 100%."""
+  L10: def test_p32_facade_and_submodule_line_budgets():
+  L12: "ui/components/model_3d_viewer.py",
+  L17: "ui/components/model_3d_primitives.py",
+  L18: "ui/components/model_3d_html.py",
+  L34: assert n <= 1150, f"Submodule {rel} exceeds budget: {n} lines"
+  L51: from ui.components.model_3d_viewer import (
+  L52: _build_scene_core,
+  L53: build_building_3d_model_with_catalog,
+  L54: build_interactive_3d_html,
+  L55: find_clicked_3d_element,
+  L56: plot_building_3d_model,
+  L57: render_building_3d_expander,
+  L58: render_building_3d_inline,
+  L61: assert callable(render_building_3d_expander)
+  L62: assert callable(render_building_3d_inline)
+  L69: # 1. Model 3D facade & primitives/HTML smoke
+  L70: fig, catalog, payload = _build_scene_core(info)
+  L73: fig2, catalog2 = build_building_3d_model_with_catalog(info)
+  L75: fig3 = plot_building_3d_model(info)
+  L77: html = build_interactive_3d_html(fig2, catalog2, scene_payload=payload)
+  L79: hit = find_clicked_3d_element(catalog2, {"customdata": catalog2[0]["uid"]})
+
+### tests/test_p33_refactor_facades.py
+  L10: def test_p33_facade_and_submodule_line_budgets():
+  L32: assert n <= 1150, f"Submodule {rel} exceeds budget: {n} lines"
+  L46: _split_slab_load_to_beam_and_col,
+  L55: SlabLoadTransferItem,
+  L73: assert callable(_split_slab_load_to_beam_and_col)
+  L86: SlabLoadTransferItem,

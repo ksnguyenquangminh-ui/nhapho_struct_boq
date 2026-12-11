@@ -5,10 +5,6 @@
   const UPPER_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"];
   const CUSTOM_MODES = ["Sàn chính", "Sân thượng", "Cầu thang"];
   const GROUND_MODES = ["Sàn chính", "Cầu thang", "Trống"];
-  const CONSOLE_B_OPTS = [150, 180, 200, 220, 250, 300, 350, 400];
-  const CONSOLE_H_OPTS = [200, 250, 300, 350, 400, 450, 500, 600];
-  const EDGE_B_OPTS = [120, 150, 180, 200, 220, 250, 300, 350];
-  const EDGE_H_OPTS = [200, 220, 250, 300, 350, 400, 450, 500];
 
   function evalSlabWarn(hMm, recH, lShortM, isCant, isGround) {
     const hi = Math.max(60, Number(hMm || 120));
@@ -123,13 +119,6 @@
     p.bc_start_m = s0;
     p.bc_length_m = bl;
 
-    if (p.has_console_beams === undefined) p.has_console_beams = true;
-    p.console_b_mm = Math.max(150, Math.min(400, Number(p.console_b_mm || 200)));
-    p.console_h_mm = Math.max(200, Math.min(600, Number(p.console_h_mm || 350)));
-    if (p.has_edge_beam === undefined) p.has_edge_beam = true;
-    p.edge_b_mm = Math.max(120, Math.min(350, Number(p.edge_b_mm || 150)));
-    p.edge_h_mm = Math.max(200, Math.min(500, Number(p.edge_h_mm || 250)));
-
     const v = p.active ? Math.max(0.3, Math.min(2.5, Number(p.cantilever_m || 1.0))) : 0.0;
     p.cantilever_m = Number(v.toFixed(2));
     const s1 = Number(Math.min(hostL, s0 + bl).toFixed(3));
@@ -146,67 +135,7 @@
     p.rec_h_mm = Math.max(100, Math.min(220, Math.ceil((spanC * 1000.0 / 10.0) / 10.0) * 10));
   }
 
-  function buildBalconyPreviewBeams(p, state) {
-    if (!p || p.kind !== "balcony" || !p.active || Number(p.cantilever_m || 0) <= 0.01) return [];
-    const W = Number(state.widthM || 4.5), L = Number(state.lengthM || 16.5);
-    const v = Number(p.cantilever_m || 0);
-    const s0 = Number(p.bc_start_m || 0);
-    const hostL = (p.bay_key === "BC-FRONT" || p.bay_key === "BC-REAR") ? W : L;
-    const s1 = Number(Math.min(hostL, s0 + Number(p.bc_length_m || hostL)).toFixed(3));
-    if (s1 - s0 < 0.30) return [];
-
-    const axisCoords = (p.bay_key === "BC-FRONT" || p.bay_key === "BC-REAR")
-      ? (state.gridX || [0, W])
-      : (state.gridY || [0, L]);
-    const segs = [];
-
-    if (p.has_console_beams) {
-      const rawPos = [s0, s1];
-      axisCoords.forEach(ax => {
-        if (ax > s0 + 0.35 && ax < s1 - 0.35) rawPos.push(ax);
-      });
-      const cPos = dedupSortedCoords(rawPos, 0.25);
-      const cbMm = Number(p.console_b_mm || 200);
-      const halfCb = (cbMm / 1000.0) * 0.5;
-      cPos.forEach((cp, idx) => {
-        let cpEff = cp;
-        if (Math.abs(cp - s0) <= 0.05 && (s1 - s0) >= (2.0 * halfCb + 0.05)) cpEff = cp + halfCb;
-        else if (Math.abs(cp - s1) <= 0.05 && (s1 - s0) >= (2.0 * halfCb + 0.05)) cpEff = cp - halfCb;
-        let x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-        if (p.bay_key === "BC-FRONT") { x1 = cpEff; y1 = 0; x2 = cpEff; y2 = -v; }
-        else if (p.bay_key === "BC-REAR") { x1 = cpEff; y1 = L; x2 = cpEff; y2 = L + v; }
-        else if (p.bay_key === "BC-LEFT") { x1 = 0; y1 = cpEff; x2 = -v; y2 = cpEff; }
-        else { x1 = W; y1 = cpEff; x2 = W + v; y2 = cpEff; }
-        segs.push({
-          role: "console",
-          label: `DCX${idx + 1}`,
-          x1_m: Number(x1.toFixed(3)), y1_m: Number(y1.toFixed(3)),
-          x2_m: Number(x2.toFixed(3)), y2_m: Number(y2.toFixed(3)),
-          b_mm: cbMm,
-          h_mm: Number(p.console_h_mm || 350)
-        });
-      });
-    }
-
-    if (p.has_edge_beam) {
-      const ebMm = Number(p.edge_b_mm || 150);
-      const halfEb = Math.min(v * 0.45, (ebMm / 1000.0) * 0.5);
-      let x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-      if (p.bay_key === "BC-FRONT") { x1 = s0; y1 = -v + halfEb; x2 = s1; y2 = -v + halfEb; }
-      else if (p.bay_key === "BC-REAR") { x1 = s0; y1 = L + v - halfEb; x2 = s1; y2 = L + v - halfEb; }
-      else if (p.bay_key === "BC-LEFT") { x1 = -v + halfEb; y1 = s0; x2 = -v + halfEb; y2 = s1; }
-      else { x1 = W + v - halfEb; y1 = s0; x2 = W + v - halfEb; y2 = s1; }
-      segs.push({
-        role: "edge",
-        label: "DM",
-        x1_m: Number(x1.toFixed(3)), y1_m: Number(y1.toFixed(3)),
-        x2_m: Number(x2.toFixed(3)), y2_m: Number(y2.toFixed(3)),
-        b_mm: ebMm,
-        h_mm: Number(p.edge_h_mm || 250)
-      });
-    }
-    return segs;
-  }
+  // Đợt 104A: Không vẽ xem trước dầm console / dầm môi trong CAD Sàn (vẽ độc lập ở Tab 2. Dầm)
 
   function deleteSelectedSlabPanel(state, helpers) {
     if (state.locked || state.notDrawn) return false;
@@ -458,27 +387,14 @@
         <text x="${cx}" y="${cy + 9.5}" text-anchor="middle" fill="${sw.warn ? '#f87171' : subCol}" font-size="7.6" font-weight="${sw.warn ? '800' : '600'}">${lbl2}</text>
       </g>`);
 
-      // Xem trước trực tiếp Dầm console & Dầm môi của Ban công trên CAD Sàn
-      if (p.kind === "balcony" && p.active) {
-        const prevBeams = buildBalconyPreviewBeams(p, state);
-        prevBeams.forEach(bm => {
-          const bp1 = worldToSvg(bm.x1_m, bm.y1_m), bp2 = worldToSvg(bm.x2_m, bm.y2_m);
-          const wPx = Math.max(4.5, (bm.b_mm / 1000.0) * PX_M);
-          const colBm = (bm.role === "console") ? "#f59e0b" : "#c084fc";
-          bcBeamPreviewParts.push(
-            `<line class="bc-beam-preview" x1="${bp1.x}" y1="${bp1.y}" x2="${bp2.x}" y2="${bp2.y}" stroke="${colBm}" stroke-opacity="0.88" stroke-width="${wPx}" stroke-linecap="butt" pointer-events="none"/>`
-          );
-        });
-      }
     });
 
-    // 3. Nền Dầm & Cột đỡ (toggleable via btnGhost; bỏ qua dầm BCBM cũ để tránh trùng nét xem trước trực tiếp)
+    // 3. Nền Dầm & Cột đỡ thật từ Tab 1 & Tab 2 (kể cả Dầm console / Dầm môi do người dùng vẽ bên Tab 2. Dầm)
     if (state.showGhost) {
       (state.supportBeams || []).forEach(bm => {
-        if (bm.is_balcony_beam) return;
         const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
         const wPx = Math.max(4.5, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
-        parts.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${dark ? '#64748b' : '#475569'}" stroke-opacity="0.55" stroke-width="${wPx}" pointer-events="none"/>`);
+        parts.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${dark ? '#64748b' : '#475569'}" stroke-opacity="0.58" stroke-width="${wPx}" pointer-events="none"/>`);
       });
       (state.supportColumns || []).forEach(c => {
         const pA = worldToSvg(c.x0_m, c.y0_m), pB = worldToSvg(c.x1_m, c.y1_m);
@@ -486,11 +402,6 @@
         const rw = Math.max(7, Math.abs(pB.x - pA.x)), rh = Math.max(7, Math.abs(pB.y - pA.y));
         parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? '#94a3b8' : '#334155'}" fill-opacity="0.82" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1" pointer-events="none"/>`);
       });
-    }
-
-    // Nét xem trước Dầm console / Dầm môi ban công nằm trên lớp dầm đỡ
-    if (bcBeamPreviewParts.length) {
-      parts.push(`<g id="balconyBeamPreviews" pointer-events="none">${bcBeamPreviewParts.join("")}</g>`);
     }
 
     // 4. Lỗ mở Giếng trời / Hộp kỹ thuật (tương tác chọn, kéo-thả, Auto-Dim, cảnh báo 2Ø12)
@@ -667,8 +578,8 @@
         <div style="color:var(--muted);line-height:1.48;">
           • Click trực tiếp vào <b>bất kỳ ô sàn, ô con tách theo dầm hoặc ban công nào</b> để đổi <b>bề dày h(mm)</b>, <b>Công năng</b> hoặc bấm <b>🗑️ Xóa ô sàn</b> (phím <b>Delete</b>).<br><br>
           • Dùng <b>📐 Vẽ sàn 4 điểm</b> để vẽ thêm ô sàn bất kỳ (hỗ trợ OSNAP &amp; F8).<br><br>
-          ${!state.isGround ? `• Chọn 4 phía Ban công để chỉnh <b>Vị trí đầu</b>, <b>Chiều dài BC</b>, bật/tắt <b>Dầm console</b> &amp; <b>Dầm môi</b> (tự đồng bộ sang Tab Dầm).<br><br>` : ""}
-          • Bấm <b>🔒 Chốt bản vẽ ${state.storyLabel}</b> để đồng bộ SSOT sang Tab Dầm, Tab Sơ bộ toàn nhà, Tải trọng &amp; MEP.
+          ${!state.isGround ? `• Chọn 4 phía Ban công để chỉnh <b>Vị trí đầu</b>, <b>Chiều dài BC</b> &amp; <b>Độ vươn</b> (Dầm console &amp; Dầm môi vẽ riêng tại <b>Tab 2. Dầm</b>).<br><br>` : ""}
+          • Bấm <b>🔒 Chốt bản vẽ ${state.storyLabel}</b> để đồng bộ SSOT sang Tab Sơ bộ toàn nhà, Tải trọng &amp; MEP.
         </div>
         ${bcBtns}
       `;
@@ -708,40 +619,14 @@
     let bcExtraHtml = "";
     if (isBc) {
       const hostL = Number(sel.bc_host_len_m || ((sel.bay_key === "BC-FRONT" || sel.bay_key === "BC-REAR") ? state.widthM : state.lengthM));
-      const conBHtml = Array.from(new Set([...CONSOLE_B_OPTS, sel.console_b_mm])).sort((a, b) => a - b)
-        .map(v => `<option value="${v}" ${v === sel.console_b_mm ? "selected" : ""}>b=${v}</option>`).join("");
-      const conHHtml = Array.from(new Set([...CONSOLE_H_OPTS, sel.console_h_mm])).sort((a, b) => a - b)
-        .map(v => `<option value="${v}" ${v === sel.console_h_mm ? "selected" : ""}>h=${v}</option>`).join("");
-      const edBHtml = Array.from(new Set([...EDGE_B_OPTS, sel.edge_b_mm])).sort((a, b) => a - b)
-        .map(v => `<option value="${v}" ${v === sel.edge_b_mm ? "selected" : ""}>b=${v}</option>`).join("");
-      const edHHtml = Array.from(new Set([...EDGE_H_OPTS, sel.edge_h_mm])).sort((a, b) => a - b)
-        .map(v => `<option value="${v}" ${v === sel.edge_h_mm ? "selected" : ""}>h=${v}</option>`).join("");
-      const prevBeams = buildBalconyPreviewBeams(sel, state);
-      const disCon = (dis || !sel.active || !sel.has_console_beams) ? "disabled" : "";
-      const disEdge = (dis || !sel.active || !sel.has_edge_beam) ? "disabled" : "";
       bcExtraHtml = `
         <div class="ins-row">
           <label class="ins-field">Vị trí đầu (m)<input id="insBcStart" type="number" step="0.1" min="0.0" max="${Math.max(0, hostL - 0.4).toFixed(2)}" value="${Number(sel.bc_start_m || 0).toFixed(2)}" ${dis}/></label>
           <label class="ins-field">Chiều dài BC (m)<input id="insBcSpan" type="number" step="0.1" min="0.4" max="${hostL.toFixed(2)}" value="${Number(sel.bc_length_m || hostL).toFixed(2)}" ${dis}/></label>
         </div>
-        <div class="ins-title" style="margin-top:2px;font-size:11px;">🏗️ Dầm ban công (đồng bộ Tab Dầm)</div>
-        <label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;">
-          <input id="insBcHasConsole" type="checkbox" ${sel.has_console_beams ? "checked" : ""} ${dis || (!sel.active ? "disabled" : "")}/>
-          Dầm console vươn ra (màu cam)
-        </label>
-        <div class="ins-row">
-          <label class="ins-field">b console (mm)<select id="insBcConB" ${disCon}>${conBHtml}</select></label>
-          <label class="ins-field">h console (mm)<select id="insBcConH" ${disCon}>${conHHtml}</select></label>
+        <div style="font-size:10.3px;color:var(--muted);padding:5px 7px;border:1px dashed var(--border);border-radius:5px;line-height:1.42;">
+          🏗️ <b>Dầm console (DCX)</b> &amp; <b>Dầm môi (DM)</b> được vẽ và chỉnh tiết diện riêng tại <b>Tab 2. Dầm</b> để không lẫn lộn mô hình.
         </div>
-        <label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;">
-          <input id="insBcHasEdge" type="checkbox" ${sel.has_edge_beam ? "checked" : ""} ${dis || (!sel.active ? "disabled" : "")}/>
-          Dầm môi viền ngoài (màu tím)
-        </label>
-        <div class="ins-row">
-          <label class="ins-field">b môi (mm)<select id="insBcEdgeB" ${disEdge}>${edBHtml}</select></label>
-          <label class="ins-field">h môi (mm)<select id="insBcEdgeH" ${disEdge}>${edHHtml}</select></label>
-        </div>
-        <div style="font-size:10.2px;color:var(--muted);">Xem trước: <b>${prevBeams.length}</b> đoạn dầm BC sẽ tự cập nhật sang Tab 2. Dầm khi Chốt.</div>
       `;
     }
 
@@ -853,42 +738,7 @@
         state.dirty = true;
         helpers.renderAll();
       };
-      document.getElementById("insBcHasConsole").onchange = e => {
-        helpers.pushUndo();
-        sel.has_console_beams = Boolean(e.target.checked);
-        state.dirty = true;
-        helpers.renderAll();
-      };
-      document.getElementById("insBcConB").onchange = e => {
-        helpers.pushUndo();
-        sel.console_b_mm = Number(e.target.value);
-        state.dirty = true;
-        helpers.renderAll();
-      };
-      document.getElementById("insBcConH").onchange = e => {
-        helpers.pushUndo();
-        sel.console_h_mm = Number(e.target.value);
-        state.dirty = true;
-        helpers.renderAll();
-      };
-      document.getElementById("insBcHasEdge").onchange = e => {
-        helpers.pushUndo();
-        sel.has_edge_beam = Boolean(e.target.checked);
-        state.dirty = true;
-        helpers.renderAll();
-      };
-      document.getElementById("insBcEdgeB").onchange = e => {
-        helpers.pushUndo();
-        sel.edge_b_mm = Number(e.target.value);
-        state.dirty = true;
-        helpers.renderAll();
-      };
-      document.getElementById("insBcEdgeH").onchange = e => {
-        helpers.pushUndo();
-        sel.edge_h_mm = Number(e.target.value);
-        state.dirty = true;
-        helpers.renderAll();
-      };
+
     } else {
       document.getElementById("insSlMode").onchange = e => {
         helpers.pushUndo();
@@ -905,7 +755,6 @@
     polygonAreaM2,
     createCustomSlabFromPoints,
     recomputeBalconyGeom,
-    buildBalconyPreviewBeams,
     deleteSelectedSlabPanel,
     findBayKey,
     getSlabExtents,

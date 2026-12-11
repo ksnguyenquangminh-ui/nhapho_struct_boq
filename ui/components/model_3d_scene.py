@@ -12,6 +12,11 @@ from models.project_model import (
     make_column_axis_id,
 )
 
+from ui.components.model_3d_fem_overlays import (
+    build_step1_3d_fem_overlays,
+    classify_story_beam_subtype,
+    format_end_release_vn,
+)
 from ui.components.model_3d_geom_helpers import (
     _append_box,
     _append_ramp,
@@ -208,6 +213,9 @@ def _build_scene_core(
                     f"({pl_b['x1_m']:.2f},{pl_b['y1_m']:.2f}) → ({pl_b['x2_m']:.2f},{pl_b['y2_m']:.2f}) m"
                 )
                 _append_box(b_buf, ex, ey, ez, *bb, uid=uid)
+                bm_sub = classify_story_beam_subtype(bm)
+                rel_raw = str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed")
+                rel_vn = format_end_release_vn(rel_raw, bm_sub)
                 _register_element(
                     catalog,
                     uid=uid,
@@ -218,9 +226,11 @@ def _build_scene_core(
                     location=dir_txt,
                     level=f"{slab_lvl} • Cao độ đỉnh dầm +{z_top:.2f} m",
                     material=mat_frame,
-                    note=f"Mã dầm {bm.beam_id} thuộc mặt bằng kết cấu {slab_lvl}.",
+                    note=f"Mã dầm {bm.beam_id} • Liên kết đầu thanh: {rel_vn} • Mặt bằng {slab_lvl}.",
                     bbox=bb,
                 )
+                catalog[-1]["beam_subtype"] = bm_sub
+                catalog[-1]["end_release"] = rel_raw
 
         from models.substructure_model import (
             get_or_sync_substructure_config,
@@ -795,8 +805,11 @@ def _build_scene_core(
     neck_ttl = f" | Cổ móng={neck_h_m:.2f}m" if neck_h_m > 1e-4 else ""
     title_plain = f"Mô hình Kết cấu 3D (BIM-lite) — {info.project_name} ({info.num_stories} tầng + Tầng Mái, H={info.total_height_m:.2f}m{neck_ttl})"
 
+    fem_overlays = build_step1_3d_fem_overlays(info, z_levels, only_drawn=only_drawn) if (show_beams or show_columns) else {"releases": [], "submesh_nodes": [], "rigid_offsets": []}
+
     scene_payload: Dict[str, Any] = {
         "title": title_plain,
+        "fem_overlays": fem_overlays,
         "ftype": ftype,
         "first_st_name": first_st_name,
         "neck_h_m": neck_h_m,

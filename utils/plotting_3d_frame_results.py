@@ -8,7 +8,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import plotly.graph_objects as go
 
-from utils.plotting_3d_frame import _scene_layout
+from utils.plotting_3d_frame import (
+    _build_story_beam_type_lookup,
+    _classify_member_group,
+    _detect_submesh_node_ids,
+    _scene_layout,
+)
 
 
 def _filter_members_3d(
@@ -16,10 +21,22 @@ def _filter_members_3d(
     members: List[Any],
     node_map: Dict[int, Any],
     scope_filter: str,
+    meta_map: Optional[Dict[str, Any]] = None,
 ) -> List[Any]:
-    """Lọc danh sách thanh 3D theo chế độ xem (Toàn nhà / Từng tầng / Từng trục X hoặc Y)."""
+    """Lọc danh sách thanh 3D theo chế độ xem (Toàn nhà / Thanh phụ DP-DCX-DM / Từng tầng / Từng trục X hoặc Y)."""
     if not scope_filter or scope_filter == "Toàn nhà 3D":
         return members
+    if "Dầm phụ" in scope_filter and "Console" in scope_filter:
+        sbt = _build_story_beam_type_lookup(info)
+        deg_f: Dict[int, int] = {}
+        for m in members:
+            deg_f[m.node_i] = deg_f.get(m.node_i, 0) + 1
+            deg_f[m.node_j] = deg_f.get(m.node_j, 0) + 1
+        sec_only = [
+            m for m in members
+            if _classify_member_group(m, meta_map=meta_map, node_deg=deg_f, story_beam_types=sbt) in ("beam_sec", "beam_console", "beam_edge")
+        ]
+        return sec_only if sec_only else members
     if scope_filter.startswith("Tầng: "):
         st_name = scope_filter.replace("Tầng: ", "", 1).strip()
         return [m for m in members if str(m.story_name) == st_name]
@@ -140,7 +157,7 @@ def plot_space_frame_deformed_3d(
         fig_empty.update_layout(**_scene_layout(dark_bg, "Chưa có dữ liệu chuyển vị 3D", height=height))
         return fig_empty, []
 
-    filt_members = _filter_members_3d(info, members, node_map, scope_filter)
+    filt_members = _filter_members_3d(info, members, node_map, scope_filter, meta_map=sf_model.get("beam_meta_map") or {})
     active_nids = {m.node_i for m in filt_members} | {m.node_j for m in filt_members}
     disp = sol.displacements
 
@@ -279,7 +296,24 @@ def plot_space_frame_diagram_3d(
     uls_codes: List[str] = sf_model.get("uls_combo_codes") or list(solutions.keys())
     combo_loads: Dict[str, Any] = sf_model.get("combo_member_loads") or {}
 
-    members = _filter_members_3d(info, members_all, node_map, scope_filter)
+    meta_map = sf_model.get("beam_meta_map") or {}
+    story_bt_map = _build_story_beam_type_lookup(info)
+    node_deg_all: Dict[int, int] = {}
+    for m_a in members_all:
+        node_deg_all[m_a.node_i] = node_deg_all.get(m_a.node_i, 0) + 1
+        node_deg_all[m_a.node_j] = node_deg_all.get(m_a.node_j, 0) + 1
+    members = _filter_members_3d(info, members_all, node_map, scope_filter, meta_map=meta_map)
+    grp_vn = {
+        "beam_x": "Dầm chính",
+        "beam_y": "Dầm dọc",
+        "beam_sec": "Dầm phụ",
+        "beam_console": "Dầm console",
+        "beam_edge": "Dầm môi",
+        "tie": "Đà kiềng",
+        "col": "Cột",
+        "neck": "Cổ móng/Hầm",
+    }
+    rel_vn_s = {"fixed_fixed": "Ngàm", "pin_pin": "Khớp M=0", "semi_fixed": "Bán ngàm", "cantilever": "Console"}
     is_env = str(combo_code).startswith("BAO")
     d_type = str(diagram_type).upper()
 
@@ -333,7 +367,8 @@ def plot_space_frame_diagram_3d(
                 summary_rows.append(
                     {
                         "Mã thanh": m.id,
-                        "Loại": "Dầm" if m.member_type == "beam" else "Cột",
+                        "Loại": grp_vn.get(_classify_member_group(m, meta_map=meta_map, node_deg=node_deg_all, story_beam_types=story_bt_map), "Dầm" if m.member_type == "beam" else "Cột"),
+                        "Liên kết": rel_vn_s.get(str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed").lower(), "Ngàm") if m.member_type == "beam" else "Ngàm",
                         "Tầng": m.story_name,
                         "Tiết diện": f"{m.b_mm}×{m.h_mm}",
                         f"Max (+) ({d_unit})": round(max(vmax), 2),
@@ -355,7 +390,8 @@ def plot_space_frame_diagram_3d(
             summary_rows.append(
                 {
                     "Mã thanh": m.id,
-                    "Loại": "Dầm" if m.member_type == "beam" else "Cột",
+                    "Loại": grp_vn.get(_classify_member_group(m, meta_map=meta_map, node_deg=node_deg_all, story_beam_types=story_bt_map), "Dầm" if m.member_type == "beam" else "Cột"),
+                    "Liên kết": rel_vn_s.get(str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed").lower(), "Ngàm") if m.member_type == "beam" else "Ngàm",
                     "Tầng": m.story_name,
                     "Tiết diện": f"{m.b_mm}×{m.h_mm}",
                     f"Đầu i ({d_unit})": round(vals[0], 2),
@@ -367,24 +403,79 @@ def plot_space_frame_diagram_3d(
 
     fig = go.Figure()
 
-    # 1. Khung dây kết cấu mảnh
+    # 1. Khung dây kết cấu (tách nét nổi cho hệ DP/DCX/DM + hiện Khớp đầu thanh & Nút chia Sub-mesh)
     fx, fy, fz = [], [], []
+    sx_f, sy_f, sz_f = [], [], []
+    rx_d, ry_d, rz_d, rt_d = [], [], [], []
     for m in members:
         ni, nj = node_map.get(m.node_i), node_map.get(m.node_j)
         if ni is None or nj is None:
             continue
-        fx.extend([ni.x_m, nj.x_m, None])
-        fy.extend([ni.y_m, nj.y_m, None])
-        fz.extend([ni.z_m, nj.z_m, None])
-    fig.add_trace(
-        go.Scatter3d(
-            x=fx, y=fy, z=fz,
-            mode="lines",
-            line=dict(color="rgba(148,163,184,0.55)" if dark_bg else "rgba(71,85,105,0.48)", width=2.4),
-            name="Trục phần tử khung 3D",
-            hoverinfo="skip",
+        g_k = _classify_member_group(m, meta_map=meta_map, node_deg=node_deg_all, story_beam_types=story_bt_map)
+        if g_k in ("beam_sec", "beam_console", "beam_edge"):
+            sx_f.extend([ni.x_m, nj.x_m, None])
+            sy_f.extend([ni.y_m, nj.y_m, None])
+            sz_f.extend([ni.z_m, nj.z_m, None])
+        else:
+            fx.extend([ni.x_m, nj.x_m, None])
+            fy.extend([ni.y_m, nj.y_m, None])
+            fz.extend([ni.z_m, nj.z_m, None])
+        rel_k = str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed").lower()
+        L_seg = math.sqrt((nj.x_m - ni.x_m) ** 2 + (nj.y_m - ni.y_m) ** 2 + (nj.z_m - ni.z_m) ** 2)
+        if m.member_type == "beam" and rel_k in ("pin_pin", "semi_fixed") and L_seg > 0.15:
+            tf = min(0.12, 0.22 / L_seg)
+            for t_p in (tf, 1.0 - tf):
+                rx_d.append(ni.x_m + t_p * (nj.x_m - ni.x_m))
+                ry_d.append(ni.y_m + t_p * (nj.y_m - ni.y_m))
+                rz_d.append(ni.z_m + t_p * (nj.z_m - ni.z_m))
+                rt_d.append(f"○ Khớp {m.id} ({rel_vn_s.get(rel_k, rel_k)})")
+    if fx:
+        fig.add_trace(
+            go.Scatter3d(
+                x=fx, y=fy, z=fz,
+                mode="lines",
+                line=dict(color="rgba(148,163,184,0.55)" if dark_bg else "rgba(71,85,105,0.48)", width=2.4),
+                name="Trục phần tử khung 3D",
+                hoverinfo="skip",
+            )
         )
-    )
+    if sx_f:
+        fig.add_trace(
+            go.Scatter3d(
+                x=sx_f, y=sy_f, z=sz_f,
+                mode="lines",
+                line=dict(color="#2DD4BF" if dark_bg else "#0D9488", width=3.2),
+                name="Trục Dầm phụ / Console / Môi",
+                hoverinfo="skip",
+            )
+        )
+    if rx_d:
+        fig.add_trace(
+            go.Scatter3d(
+                x=rx_d, y=ry_d, z=rz_d,
+                mode="markers",
+                marker=dict(size=5.5, symbol="circle-open", color="#FB923C", line=dict(color="#FB923C", width=2.2)),
+                name="Khớp đầu thanh (M=0)",
+                text=rt_d,
+                hoverinfo="text",
+            )
+        )
+    sub_nids_d = _detect_submesh_node_ids(nodes, members_all)
+    used_nids_d = {m.node_i for m in members} | {m.node_j for m in members}
+    sub_pts_d = [node_map[nid] for nid in sorted(sub_nids_d & used_nids_d) if nid in node_map]
+    if sub_pts_d:
+        fig.add_trace(
+            go.Scatter3d(
+                x=[n.x_m for n in sub_pts_d],
+                y=[n.y_m for n in sub_pts_d],
+                z=[n.z_m for n in sub_pts_d],
+                mode="markers",
+                marker=dict(size=4.5, symbol="square", color="#FACC15", line=dict(color="#0F172A", width=0.9)),
+                name=f"Nút Sub-mesh ({len(sub_pts_d)})",
+                text=[f"Nút Sub-mesh {n.label}" for n in sub_pts_d],
+                hoverinfo="text",
+            )
+        )
 
     h_story_avg = (info.total_height_m / max(1, info.num_stories)) if info.num_stories else 3.4
     diag_scale = (0.38 * h_story_avg) / max(max_abs, 1e-6)

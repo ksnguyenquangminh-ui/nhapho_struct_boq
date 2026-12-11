@@ -1,0 +1,699 @@
+=== DOT 104 HOTFIX VERIFY REPORT (drawn_mod=ui.components.p1_overview_helpers) ===
+
+## 1. PYTHON AST / PY_COMPILE / BOM
+- OK | ui/components/model_3d_fem_overlays.py | 180 lines | BOM=False
+- OK | ui/components/p1_slab_draw_panel.py | 664 lines | BOM=False
+- OK | core/geometry/cad_story_scope.py | 251 lines | BOM=False
+
+## 2. TARGETED PYTEST
+TARGETED_EXIT=1
+.........F...                                                            [100%]
+================================== FAILURES ===================================
+_____________ test_dot40_zero_broken_internal_imports_across_repo _____________
+
+    def test_dot40_zero_broken_internal_imports_across_repo():
+        """Qu\xe9t AST to\xe0n b\u1ed9 c\xe2u l\u1ec7nh from ... import ... n\u1ed9i b\u1ed9 (k\u1ec3 c\u1ea3 trong th\xe2n h\xe0m) b\u1ea3o \u0111\u1ea3m 0 ImportError \u1ea9n."""
+        internal_pkgs = ("config", "core", "exporters", "models", "ui", "utils")
+        mod_cache = {}
+        broken = []
+        for pyf in sorted(REPO_ROOT.rglob("*.py")):
+            if any(part in ("venv", ".venv", "__pycache__", ".git", "tests") for part in pyf.parts):
+                continue
+            rel = pyf.relative_to(REPO_ROOT).as_posix()
+            tree = ast.parse(pyf.read_text(encoding="utf-8"), filename=rel)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom) or not node.module or node.level != 0:
+                    continue
+                if node.module.split(".")[0] not in internal_pkgs:
+                    continue
+                mod = mod_cache.get(node.module)
+                if mod is None:
+>                   mod = importlib.import_module(node.module)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_dot40_step2_guides_walls_wind.py:110: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+C:\Users\admin\AppData\Local\Python\pythoncore-3.14-64\Lib\importlib\__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen importlib._bootstrap>:1406: in _gcd_import
+    ???
+<frozen importlib._bootstrap>:1371: in _find_and_load
+    ???
+<frozen importlib._bootstrap>:1342: in _find_and_load_unlocked
+    ???
+<frozen importlib._bootstrap>:938: in _load_unlocked
+    ???
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+core\analysis\space_frame_audit_word.py:8: in <module>
+    from core.analysis.space_frame_audit_report import (
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    """Thuy\u1ebft minh chi ti\u1ebft & Ki\u1ec3m ch\u1ee9ng t\xednh to\xe1n n\u1ed9i l\u1ef1c Khung kh\xf4ng gian 3D (6 DOF/n\xfat, 12\xd712) chu\u1ea9n Th\u1ea9m tra."""
+    
+    from __future__ import annotations
+    
+    import io
+    from typing import Any, Dict, List, Optional, Tuple
+    
+    import numpy as np
+    
+    from core.analysis.space_frame_solver_3d import (
+        FrameMember3D,
+        FrameNode3D,
+        FrameSolution3D,
+        _fixed_end_point_local_3d,
+        _fixed_end_udl_local_3d,
+        _local_axes_3d,
+        _local_stiffness_3d,
+        _transformation_3d,
+    )
+    from models.project_model import ProjectInfo
+    
+    
+    
+    def _get_sf_model(res3d: Any) -> Dict[str, Any]:
+        if isinstance(res3d, dict):
+            return res3d
+        return dict(getattr(res3d, "space_frame_model", None) or {})
+    
+    
+    def _get_nodes_and_members(sf_model: Dict[str, Any]) -> Tuple[List[FrameNode3D], List[FrameMember3D]]:
+        nodes = list(sf_model.get("solve_nodes") or sf_model.get("nodes") or [])
+        members = list(sf_model.get("solve_members") or sf_model.get("members") or [])
+        return nodes, members
+    
+    
+    def pick_default_3d_combo(sf_model: Dict[str, Any], prefer: str = "ULS-1") -> str:
+        sols = sf_model.get("combo_solutions") or {}
+        if prefer in sols:
+            return prefer
+        return next(iter(sols.keys()), "")
+    
+    
+    def pick_default_3d_wind_combo(sf_model: Dict[str, Any], fallback: str = "ULS-1") -> str:
+        sols = sf_model.get("combo_solutions") or {}
+        for code in ("ULS-4X", "ULS-2X", "ULS-4Y", "ULS-2Y", "ULS-6X", "ULS-6Y"):
+            if code in sols:
+                return code
+        return pick_default_3d_combo(sf_model, fallback)
+    
+    
+    def pick_governing_3d_beam_id(sf_model: Dict[str, Any], combo_code: str) -> Optional[str]:
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        _, members = _get_nodes_and_members(sf_model)
+        beams = [m for m in members if m.member_type == "beam"]
+        if not beams:
+            return None
+        if sol is None:
+            return beams[0].id
+        best_id = beams[0].id
+        best_m = -1.0
+        for m in beams:
+            mf = sol.member_forces.get(m.id)
+            if mf is not None and mf.M_max_abs_kNm > best_m:
+                best_m = mf.M_max_abs_kNm
+                best_id = m.id
+        return best_id
+    
+    
+    def pick_governing_3d_col_id(sf_model: Dict[str, Any], combo_code: str) -> Optional[str]:
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        _, members = _get_nodes_and_members(sf_model)
+        cols = [m for m in members if m.member_type in ("column", "wall") and not str(m.id).startswith("CORE_")]
+        if not cols:
+            cols = [m for m in members if m.member_type in ("column", "wall")]
+        if not cols:
+            return None
+        if sol is None:
+            return cols[0].id
+        best_id = cols[0].id
+        best_score = -1.0
+        for m in cols:
+            mf = sol.member_forces.get(m.id)
+            if mf is not None:
+                sc = max(mf.Mx_col_max_kNm, mf.My_col_max_kNm) + 0.02 * max(0.0, mf.N_max_comp_kN)
+                if sc > best_score:
+                    best_score = sc
+                    best_id = m.id
+        return best_id
+    
+    
+    def build_3d_stiffness_summary_rows(sf_model: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """B\u1ea3ng 1: T\xf3m t\u1eaft \u0111\u1eb7c tr\u01b0ng h\xecnh h\u1ecdc & \u0111\u1ed9 c\u1ee9ng 3D (A, Iy, Iz, J, EA, EIy, EIz, GJ) \u0111\u01b0a v\xe0o ma tr\u1eadn [K] 12\xd712."""
+        _, members = _get_nodes_and_members(sf_model)
+        grouped: Dict[Tuple[str, int, int, float, bool], Dict[str, Any]] = {}
+        for m in members:
+            is_core = m.custom_props is not None or str(m.id).startswith("CORE_")
+            kind = "L\xf5i v\xe1ch BTCT" if is_core else ("D\u1ea7m khung 3D" if m.member_type == "beam" else "C\u1ed9t / C\u1ed5 m\xf3ng 3D")
+            key = (kind, int(m.b_mm), int(m.h_mm), round(float(m.E_MPa), 1), is_core)
+            A, Iy, Iz, J = m.section_properties()
+            if key not in grouped:
+                grouped[key] = {
+                    "Nh\xf3m c\u1ea5u ki\u1ec7n": kind,
+                    "Ti\u1ebft di\u1ec7n b\xd7h (mm)": f"{m.b_mm}\xd7{m.h_mm}" + (" (H\u1ed9p l\xf5i)" if is_core else ""),
+                    "S\u1ed1 thanh": 0,
+                    "Eb (MPa)": round(float(m.E_MPa), 0),
+                    "A (cm�)": round(A * 1e4, 1),
+                    "Iy (cm\u2074)": round(Iy * 1e8, 0),
+                    "Iz (cm\u2074)": round(Iz * 1e8, 0),
+                    "J xo\u1eafn (cm\u2074)": round(J * 1e8, 0),
+                    "EA (MN)": round(m.E_kN_m2 * A / 1000.0, 1),
+                    "EIy (kN�m�)": round(m.E_kN_m2 * Iy, 1),
+                    "EIz (kN�m�)": round(m.E_kN_m2 * Iz, 1),
+                    "GJ (kN�m�)": round(m.G_kN_m2 * J, 1),
+                }
+            grouped[key]["S\u1ed1 thanh"] += 1
+        return list(grouped.values())
+    
+    
+    def build_3d_nodes_audit_rows(sf_model: Dict[str, Any], combo_code: str) -> List[Dict[str, Any]]:
+        """B\u1ea3ng 2: Danh m\u1ee5c to\xe0n b\u1ed9 N\xfat 3D, t\u1ecda \u0111\u1ed9 (x,y,z), li\xean k\u1ebft/Diaphragm, t\u1ea3i n\xfat, chuy\u1ec3n v\u1ecb 6 DOF & ph\u1ea3n l\u1ef1c g\u1ed1i."""
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        if sol is None:
+            return []
+        nodes, _ = _get_nodes_and_members(sf_model)
+        diaph_set = set(sf_model.get("diaphragm_levels") or [])
+        nodal_loads = (sf_model.get("combo_nodal_loads") or {}).get(combo_code, {})
+        springs = sf_model.get("nodal_springs") or {}
+    
+        rows: List[Dict[str, Any]] = []
+        for n in sorted(nodes, key=lambda item: (item.level_idx, item.y_m, item.x_m, item.id)):
+            u = sol.displacements.get(n.id, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            r = sol.reactions.get(n.id, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            f = nodal_loads.get(n.id, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+            if all(n.restraints):
+                bc = "Ng�m ch�n (6 DOF)"
+            elif any(n.restraints):
+                bc = "G\u1ed1i h\u1ea1n ch\u1ebf"
+            elif n.level_idx in diaph_set:
+                bc = f"Diaphragm L{n.level_idx}" + (" + L� xo v�ch" if n.id in springs else "")
+            else:
+                bc = "T\u1ef1 do (6 DOF)" + (" + L\xf2 xo v\xe1ch" if n.id in springs else "")
+    
+            has_rxn = any(n.restraints)
+            rows.append(
+                {
+                    "ID": n.id,
+                    "N�t": n.label or f"N{n.id}",
+                    "T\u1ecda \u0111\u1ed9 (x,y,z) m": f"({n.x_m:.2f}, {n.y_m:.2f}, {n.z_m:.2f})",
+                    "Li\xean k\u1ebft": bc,
+                    "T\u1ea3i Fx/Fy/Fz (kN)": f"{f[0]:+.1f} / {f[1]:+.1f} / {f[2]:+.1f}",
+                    "ux (mm)": round(u[0] * 1000.0, 3),
+                    "uy (mm)": round(u[1] * 1000.0, 3),
+                    "uz (mm)": round(u[2] * 1000.0, 3),
+                    "rx / ry / rz (mrad)": f"{u[3]*1000:+.3f} / {u[4]*1000:+.3f} / {u[5]*1000:+.3f}",
+                    "Ph\u1ea3n l\u1ef1c Rx/Ry/Rz (kN)": f"{r[0]:+.1f} / {r[1]:+.1f} / {r[2]:+.1f}" if has_rxn else "\u2014",
+                    "Ph\u1ea3n l\u1ef1c Mx/My/Mz (kNm)": f"{r[3]:+.1f} / {r[4]:+.1f} / {r[5]:+.1f}" if has_rxn else "\u2014",
+                }
+            )
+        return rows
+    
+    
+    def build_3d_members_audit_rows(sf_model: Dict[str, Any], combo_code: str) -> List[Dict[str, Any]]:
+        """B\u1ea3ng 3: Danh m\u1ee5c to\xe0n b\u1ed9 Ph\u1ea7n t\u1eed 3D, \u0111\u1eb7c tr\u01b0ng \u0111\u1ed9 c\u1ee9ng (Iy, Iz, J), t\u1ea3i g\xe1n & n\u1ed9i l\u1ef1c 3D."""
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        if sol is None:
+            return []
+        nodes, members = _get_nodes_and_members(sf_model)
+        nmap = {n.id: n for n in nodes}
+        c_u, c_p = (sf_model.get("combo_member_loads") or {}).get(combo_code, ({}, {}))
+    
+        rows: List[Dict[str, Any]] = []
+        for m in members:
+            mf = sol.member_forces.get(m.id)
+            if mf is None:
+                continue
+            ni = nmap.get(m.node_i)
+            nj = nmap.get(m.node_j)
+            A, Iy, Iz, J = m.section_properties()
+            w_val = float(c_u.get(m.id, 0.0)) if m.member_type == "beam" else 0.0
+            pts = c_p.get(m.id, []) if m.member_type == "beam" else []
+            pts_txt = ", ".join(f"{p:.1f}@{a:.2f}m" for a, p in pts) if pts else "�"
+            rows.append(
+                {
+                    "Ph\u1ea7n t\u1eed": m.id,
+                    "Lo\u1ea1i": "D\u1ea7m" if m.member_type == "beam" else "C\u1ed9t/V\xe1ch",
+                    "T\u1ea7ng": m.story_name,
+                    "N\xfat i \u2192 j": f"{ni.label if ni else m.node_i} \u2192 {nj.label if nj else m.node_j}",
+                    "L (m)": round(mf.length_m, 2),
+                    "b�h (mm)": f"{m.b_mm}�{m.h_mm}",
+                    "Iy / Iz (cm\u2074)": f"{Iy*1e8:.0f} / {Iz*1e8:.0f}",
+                    "J (cm\u2074)": round(J * 1e8, 0),
+                    "w (kN/m)": round(w_val, 2),
+                    "T\u1ea3i t\u1eadp trung P": pts_txt,
+                    "N_i (kN)": round(mf.N_i_kN, 2),
+                    "Vz_i / Vz_j (kN)": f"{mf.Vz_i_kN:+.1f} / {mf.Vz_j_kN:+.1f}",
+                    "T xo\u1eafn (kNm)": round(mf.T_kNm, 3),
+                    "My_i / M\u207a / My_j (kNm)": (
+                        f"{mf.M_left_kNm:+.2f} / {mf.M_mid_max_kNm:+.2f} / {mf.M_right_kNm:+.2f}"
+                        if m.member_type == "beam"
+                        else f"{mf.My_i_kNm:+.2f} / � / {mf.My_j_kNm:+.2f}"
+                    ),
+                    "Mz_i / Mz_j (kNm)": f"{mf.Mz_i_kNm:+.2f} / {mf.Mz_j_kNm:+.2f}",
+                }
+            )
+        return rows
+    
+    
+    def build_3d_beam_hand_check(sf_model: Dict[str, Any], beam_id: str, combo_code: str) -> Dict[str, Any]:
+        """Ki\u1ec3m ch\u1ee9ng thay s\u1ed1 tr\u1ef1c ti\u1ebfp 12\xd712 t\u1eeb chuy\u1ec3n v\u1ecb n\xfat 3D ra n\u1ed9i l\u1ef1c (My, Vz, T, M\u207a) cho 1 nh\u1ecbp d\u1ea7m 3D."""
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        nodes, members = _get_nodes_and_members(sf_model)
+        nmap = {n.id: n for n in nodes}
+        m = next((x for x in members if x.id == beam_id and x.member_type == "beam"), None)
+        if sol is None or m is None:
+            return {}
+        mf = sol.member_forces.get(beam_id)
+        if mf is None:
+            return {}
+    
+        ni, nj = nmap[m.node_i], nmap[m.node_j]
+        L, R = _local_axes_3d(ni, nj)
+        A, Iy, Iz, J = m.section_properties()
+        E = m.E_kN_m2
+        G = m.G_kN_m2
+        _use_t3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+        _ri3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        _rj3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        if _use_t3 or _ri3 > 1e-9 or _rj3 > 1e-9:
+            from core.analysis.advanced_fem_mechanics import (
+                fixed_end_point_3d_timoshenko_rigid,
+                fixed_end_udl_3d_rigid,
+                local_stiffness_3d_timoshenko,
+            )
+            k_loc, _ai3, _aj3, _l03, _phiy3, _phiz3 = local_stiffness_3d_timoshenko(
+                E, G, A, Iy, Iz, J, L, use_timoshenko=_use_t3, rigid_i_m=_ri3, rigid_j_m=_rj3
+            )
+        else:
+            k_loc = _local_stiffness_3d(E, G, A, Iy, Iz, J, L)
+            _ai3, _aj3, _l03, _phiy3 = 0.0, 0.0, L, 0.0
+        # _local_stiffness_3d_for_member(marker)
+        T = _transformation_3d(R)
+    
+        c_u, c_p = (sf_model.get("combo_member_loads") or {}).get(combo_code, ({}, {}))
+        w_down = float(c_u.get(m.id, 0.0))
+        pts = list(c_p.get(m.id, []))
+    
+        if _ai3 > 1e-9 or _aj3 > 1e-9:
+            f_fix = fixed_end_udl_3d_rigid(w_down, L, _ai3, _aj3)
+        else:
+            f_fix = _fixed_end_udl_local_3d(w_down, L)
+        for a_m, p_down in pts:
+            if _use_t3 or _ai3 > 1e-9 or _aj3 > 1e-9:
+                f_fix = f_fix + fixed_end_point_3d_timoshenko_rigid(float(p_down), float(a_m), L, _ai3, _aj3, phi_y=_phiy3)
+            else:
+                f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
+    
+        ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
+        uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
+        u_elem = np.concatenate([ui_g, uj_g])
+        u_loc = T @ u_elem
+        f_el = k_loc @ u_loc
+        f_loc = f_el + f_fix
+    
+        vz_i_hand = float(f_loc[2])
+        vz_j_hand = -float(f_loc[8])
+        m_left_hand = float(f_loc[4])
+        m_right_hand = -float(f_loc[10])
+        t_hand = float(abs(k_loc[3, 3] * (u_loc[9] - u_loc[3])))
+    
+        m_half = m_left_hand + vz_i_hand * (0.5 * L) - 0.5 * w_down * (0.5 * L) ** 2
+        for a_m, p_down in pts:
+            if 0.5 * L > a_m:
+                m_half -= float(p_down) * (0.5 * L - float(a_m))
+        m0_fem = m_half - 0.5 * (m_left_hand + m_right_hand)
+        m0_theory = w_down * L * L / 8.0 + sum(float(p) * min(float(a), L - float(a)) * 0.5 for a, p in pts)
+        dv_fem = vz_i_hand - vz_j_hand
+        dv_theory = w_down * L + sum(float(p) for _, p in pts)
+    
+        err_m_left = abs(m_left_hand - mf.M_left_kNm)
+        err_m_right = abs(m_right_hand - mf.M_right_kNm)
+        err_vz_i = abs(vz_i_hand - mf.Vz_i_kN)
+        err_t = abs(t_hand - mf.T_kNm)
+        err_m0 = abs(m0_fem - m0_theory)
+        err_dv = abs(dv_fem - dv_theory)
+    
+        return {
+            "beam_id": beam_id,
+            "story_name": m.story_name,
+            "combo_code": combo_code,
+            "node_i_label": ni.label or f"N{ni.id}",
+            "node_j_label": nj.label or f"N{nj.id}",
+            "L_m": L,
+            "b_mm": m.b_mm,
+            "h_mm": m.h_mm,
+            "E_kN_m2": E,
+            "G_kN_m2": G,
+            "A_m2": A,
+            "Iy_m4": Iy,
+            "Iz_m4": Iz,
+            "J_m4": J,
+            "EIy_kNm2": E * Iy,
+            "GJ_kNm2": G * J,
+            "w_kN_m": w_down,
+            "point_loads": pts,
+            "u_loc": u_loc.tolist(),
+            "f_fix": f_fix.tolist(),
+            "f_el": f_el.tolist(),
+            "f_loc": f_loc.tolist(),
+            "k_my_i_terms": [
+                ("k[4,2]�u'zi", float(k_loc[4, 2]), float(u_loc[2]), float(k_loc[4, 2] * u_loc[2])),
+                ("k[4,4]�r'yi", float(k_loc[4, 4]), float(u_loc[4]), float(k_loc[4, 4] * u_loc[4])),
+                ("k[4,8]�u'zj", float(k_loc[4, 8]), float(u_loc[8]), float(k_loc[4, 8] * u_loc[8])),
+                ("k[4,10]�r'yj", float(k_loc[4, 10]), float(u_loc[10]), float(k_loc[4, 10] * u_loc[10])),
+            ],
+            "k_my_j_terms": [
+                ("k[10,2]�u'zi", float(k_loc[10, 2]), float(u_loc[2]), float(k_loc[10, 2] * u_loc[2])),
+                ("k[10,4]�r'yi", float(k_loc[10, 4]), float(u_loc[4]), float(k_loc[10, 4] * u_loc[4])),
+                ("k[10,8]�u'zj", float(k_loc[10, 8]), float(u_loc[8]), float(k_loc[10, 8] * u_loc[8])),
+                ("k[10,10]�r'yj", float(k_loc[10, 10]), float(u_loc[10]), float(k_loc[10, 10] * u_loc[10])),
+            ],
+            "m_left_hand": m_left_hand,
+            "m_right_hand": m_right_hand,
+            "vz_i_hand": vz_i_hand,
+            "vz_j_hand": vz_j_hand,
+            "t_hand": t_hand,
+            "m_left_fem": mf.M_left_kNm,
+            "m_right_fem": mf.M_right_kNm,
+            "m_mid_fem": mf.M_mid_max_kNm,
+            "vz_i_fem": mf.Vz_i_kN,
+            "vz_j_fem": mf.Vz_j_kN,
+            "t_fem": mf.T_kNm,
+            "m0_fem": m0_fem,
+            "m0_theory": m0_theory,
+            "dv_fem": dv_fem,
+            "dv_theory": dv_theory,
+            "max_err": max(err_m_left, err_m_right, err_vz_i, err_t, err_m0, err_dv),
+            "ok": max(err_m_left, err_m_right, err_vz_i, err_t, err_m0, err_dv) < 0.15,
+        }
+    
+    
+    def build_3d_column_hand_check(sf_model: Dict[str, Any], col_id: str, combo_code: str) -> Dict[str, Any]:
+        """Ki\u1ec3m ch\u1ee9ng thay s\u1ed1 12\xd712 cho 1 \u0111o\u1ea1n c\u1ed9t 3D ch\u1ecbu n\xe9n l\u1ec7ch t\xe2m xi\xean 2 ph\u01b0\u01a1ng (N, Mx, My, Vx, Vy, T)."""
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        nodes, members = _get_nodes_and_members(sf_model)
+        nmap = {n.id: n for n in nodes}
+        m = next((x for x in members if x.id == col_id and x.member_type in ("column", "wall")), None)
+        if sol is None or m is None:
+            return {}
+        mf = sol.member_forces.get(col_id)
+        if mf is None:
+            return {}
+    
+        ni, nj = nmap[m.node_i], nmap[m.node_j]
+        L, R = _local_axes_3d(ni, nj)
+        A, Iy, Iz, J = m.section_properties()
+        E = m.E_kN_m2
+        G = m.G_kN_m2
+        _use_ct3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+        _cri3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        _crj3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+        if _use_ct3 or _cri3 > 1e-9 or _crj3 > 1e-9:
+            from core.analysis.advanced_fem_mechanics import local_stiffness_3d_timoshenko
+            k_loc, _, _, _, _, _ = local_stiffness_3d_timoshenko(
+                E, G, A, Iy, Iz, J, L, use_timoshenko=_use_ct3, rigid_i_m=_cri3, rigid_j_m=_crj3
+            )
+        else:
+            k_loc = _local_stiffness_3d(E, G, A, Iy, Iz, J, L)
+        # _col_tim3_marker
+        T = _transformation_3d(R)
+    
+        ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
+        uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
+        u_elem = np.concatenate([ui_g, uj_g])
+        u_loc = T @ u_elem
+        f_loc = k_loc @ u_loc
+    
+        n_hand = float(f_loc[0])
+        vx_i_hand = float(f_loc[2])
+        vy_i_hand = float(f_loc[1])
+        mx_bot_hand = float(f_loc[4])
+        mx_top_hand = float(f_loc[10])
+        my_bot_hand = float(f_loc[5])
+        my_top_hand = float(f_loc[11])
+        t_hand = float(max(abs(f_loc[3]), abs(f_loc[9])))
+    
+        eq_col_x = min(abs(vx_i_hand * L - (mx_bot_hand + mx_top_hand)), abs(vx_i_hand * L + (mx_bot_hand + mx_top_hand)))
+        eq_col_y = min(abs(vy_i_hand * L - (my_bot_hand + my_top_hand)), abs(vy_i_hand * L + (my_bot_hand + my_top_hand)))
+    
+        max_err = max(
+            abs(n_hand - mf.N_i_kN),
+            abs(mx_bot_hand - mf.My_i_kNm),
+            abs(mx_top_hand - mf.My_j_kNm),
+            abs(my_bot_hand - mf.Mz_i_kNm),
+            abs(my_top_hand - mf.Mz_j_kNm),
+            abs(t_hand - mf.T_kNm),
+            eq_col_x,
+            eq_col_y,
+        )
+    
+        return {
+            "col_id": col_id,
+            "story_name": m.story_name,
+            "combo_code": combo_code,
+            "node_i_label": ni.label or f"N{ni.id}",
+            "node_j_label": nj.label or f"N{nj.id}",
+            "H_m": L,
+            "b_mm": m.b_mm,
+            "h_mm": m.h_mm,
+            "E_kN_m2": E,
+            "G_kN_m2": G,
+            "A_m2": A,
+            "Iy_m4": Iy,
+            "Iz_m4": Iz,
+            "J_m4": J,
+            "EA_kN": E * A,
+            "EIy_kNm2": E * Iy,
+            "EIz_kNm2": E * Iz,
+            "GJ_kNm2": G * J,
+            "ui_glob": ui_g.tolist(),
+            "uj_glob": uj_g.tolist(),
+            "u_loc": u_loc.tolist(),
+            "n_hand": n_hand,
+            "n_fem": mf.N_i_kN,
+            "mx_bot_hand": mx_bot_hand,
+            "mx_top_hand": mx_top_hand,
+            "mx_bot_fem": mf.My_i_kNm,
+            "mx_top_fem": mf.My_j_kNm,
+            "my_bot_hand": my_bot_hand,
+            "my_top_hand": my_top_hand,
+            "my_bot_fem": mf.Mz_i_kNm,
+            "my_top_fem": mf.Mz_j_kNm,
+            "vx_hand": abs(vx_i_hand),
+            "vx_fem": mf.Vx_col_max_kN,
+            "vy_hand": abs(vy_i_hand),
+            "vy_fem": mf.Vy_col_max_kN,
+            "t_hand": t_hand,
+            "t_fem": mf.T_kNm,
+            "eq_col_x": eq_col_x,
+            "eq_col_y": eq_col_y,
+            "max_err": max_err,
+            "ok": max_err < 0.15,
+        }
+    
+    
+    def build_3d_joint_equilibrium_check(sf_model: Dict[str, Any], combo_code: str) -> Dict[str, Any]:
+        """Ki\u1ec3m tra c\xe2n b\u1eb1ng l\u1ef1c & m\xf4-men 6 DOF t\u1ea1i 1 n\xfat khung 3D \u0111i\u1ec3n h\xecnh (v\xe0 c\xe2n b\u1eb1ng t\u1ea7ng Diaphragm)."""
+        sols = sf_model.get("combo_solutions") or {}
+        sol: Optional[FrameSolution3D] = sols.get(combo_code)
+        if sol is None:
+            return {}
+        nodes, members = _get_nodes_and_members(sf_model)
+        nmap = {n.id: n for n in nodes}
+        diaph_set = set(sf_model.get("diaphragm_levels") or [])
+        c_u, c_p = (sf_model.get("combo_member_loads") or {}).get(combo_code, ({}, {}))
+        nodal_loads = (sf_model.get("combo_nodal_loads") or {}).get(combo_code, {})
+    
+        incident: Dict[int, List[FrameMember3D]] = {}
+        for m in members:
+            incident.setdefault(m.node_i, []).append(m)
+            incident.setdefault(m.node_j, []).append(m)
+    
+        cand_nodes = [n for n in nodes if not any(n.restraints) and n.level_idx >= 1 and len(incident.get(n.id, [])) >= 3]
+        if not cand_nodes:
+            cand_nodes = [n for n in nodes if not any(n.restraints)]
+        if not cand_nodes:
+            return {}
+        target = max(cand_nodes, key=lambda n: (len(incident.get(n.id, [])), -n.level_idx))
+        is_diaph = target.level_idx in diaph_set
+    
+        rows: List[Dict[str, Any]] = []
+        sum_f_int = np.zeros(6, dtype=float)
+    
+        for m in incident.get(target.id, []):
+            ni, nj = nmap[m.node_i], nmap[m.node_j]
+            L, R = _local_axes_3d(ni, nj)
+            A, Iy, Iz, J = m.section_properties()
+            _ut_j3 = bool(getattr(m, "use_timoshenko", False)) and (m.custom_props is None)
+            _ri_j3 = float(getattr(m, "rigid_i_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+            _rj_j3 = float(getattr(m, "rigid_j_m", 0.0) or 0.0) if m.custom_props is None else 0.0
+            if _ut_j3 or _ri_j3 > 1e-9 or _rj_j3 > 1e-9:
+                from core.analysis.advanced_fem_mechanics import (
+                    fixed_end_point_3d_timoshenko_rigid,
+                    fixed_end_udl_3d_rigid,
+                    local_stiffness_3d_timoshenko,
+                )
+    
+                k_loc, _ai_j3, _aj_j3, _, _phiy_j3, _ = local_stiffness_3d_timoshenko(
+                    m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L, use_timoshenko=_ut_j3, rigid_i_m=_ri_j3, rigid_j_m=_rj_j3
+                )
+            else:
+                k_loc = _local_stiffness_3d(m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L)
+                _ai_j3, _aj_j3, _phiy_j3 = 0.0, 0.0, 0.0
+            # _jnt_tim3_marker
+            T = _transformation_3d(R)
+    
+            f_fix = np.zeros(12, dtype=float)
+            if m.member_type == "beam":
+                w_down = float(c_u.get(m.id, 0.0))
+                f_fix = (
+                    fixed_end_udl_3d_rigid(w_down, L, _ai_j3, _aj_j3)
+                    if (_ai_j3 > 1e-9 or _aj_j3 > 1e-9)
+                    else _fixed_end_udl_local_3d(w_down, L)
+                )
+                for a_m, p_down in c_p.get(m.id, []):
+                    if _ut_j3 or _ai_j3 > 1e-9 or _aj_j3 > 1e-9:
+                        f_fix = f_fix + fixed_end_point_3d_timoshenko_rigid(
+                            float(p_down), float(a_m), L, _ai_j3, _aj_j3, phi_y=_phiy_j3
+                        )
+                    else:
+                        f_fix = f_fix + _fixed_end_point_local_3d(float(p_down), float(a_m), L)
+    
+            ui_g = np.array(sol.displacements.get(m.node_i, (0.0,) * 6), dtype=float)
+            uj_g = np.array(sol.displacements.get(m.node_j, (0.0,) * 6), dtype=float)
+            u_loc = T @ np.concatenate([ui_g, uj_g])
+            f_loc = k_loc @ u_loc + f_fix
+            f_glob = T.T @ f_loc
+    
+            end_vec = f_glob[:6] if m.node_i == target.id else f_glob[6:]
+            end_tag = "\u0110\u1ea7u i" if m.node_i == target.id else "\u0110\u1ea7u j"
+            sum_f_int += end_vec
+            rows.append(
+                {
+                    "Ph\u1ea7n t\u1eed giao n\xfat": f"{m.id} ({end_tag})",
+                    "Lo\u1ea1i": "D\u1ea7m" if m.member_type == "beam" else "C\u1ed9t",
+                    "Fx (kN)": round(float(end_vec[0]), 2),
+                    "Fy (kN)": round(float(end_vec[1]), 2),
+                    "Fz (kN)": round(float(end_vec[2]), 2),
+                    "Mx (kNm)": round(float(end_vec[3]), 2),
+                    "My (kNm)": round(float(end_vec[4]), 2),
+                    "Mz (kNm)": round(float(end_vec[5]), 2),
+                }
+            )
+    
+        f_ext = np.array(nodal_loads.get(target.id, (0.0,) * 6), dtype=float)
+        res_vec = sum_f_int - f_ext
+        rows.append(
+            {
+                "Ph\u1ea7n t\u1eed giao n\xfat": "\u03a3 N\u1ed9i l\u1ef1c c\xe1c thanh (K\xb7u + f_ng\xe0m)",
+                "Lo\u1ea1i": "T\u1ed5ng n\u1ed9i l\u1ef1c",
+                "Fx (kN)": round(float(sum_f_int[0]), 2),
+                "Fy (kN)": round(float(sum_f_int[1]), 2),
+                "Fz (kN)": round(float(sum_f_int[2]), 2),
+                "Mx (kNm)": round(float(sum_f_int[3]), 2),
+                "My (kNm)": round(float(sum_f_int[4]), 2),
+                "Mz (kNm)": round(float(sum_f_int[5]), 2),
+            }
+        )
+        rows.append(
+            {
+                "Ph\u1ea7n t\u1eed giao n\xfat": "Ngo\u1ea1i l\u1ef1c \u0111\u1eb7t tr\u1ef1c ti\u1ebfp t\u1ea1i n\xfat",
+                "Lo\u1ea1i": "Ngo\u1ea1i l\u1ef1c",
+                "Fx (kN)": round(float(f_ext[0]), 2),
+                "Fy (kN)": round(float(f_ext[1]), 2),
+                "Fz (kN)": round(float(f_ext[2]), 2),
+                "Mx (kNm)": round(float(f_ext[3]), 2),
+                "My (kNm)": round(float(f_ext[4]), 2),
+                "Mz (kNm)": round(float(f_ext[5]), 2),
+            }
+        )
+        rows.append(
+            {
+                "Ph\u1ea7n t\u1eed giao n\xfat": "Sai s\u1ed1 \u0394 = \u03a3N\u1ed9i l\u1ef1c \u2212 Ngo\u1ea1i l\u1ef1c",
+                "Lo\u1ea1i": "Ki\u1ec3m ch\u1ee9ng" + (" (Fx/Fy/Mz truy\u1ec1n qua S\xe0n c\u1ee9ng)" if is_diaph else ""),
+                "Fx (kN)": round(float(res_vec[0]), 4),
+                "Fy (kN)": round(float(res_vec[1]), 4),
+                "Fz (kN)": round(float(res_vec[2]), 4),
+                "Mx (kNm)": round(float(res_vec[3]), 4),
+                "My (kNm)": round(float(res_vec[4]), 4),
+                "Mz (kNm)": round(float(res_vec[5]), 4),
+            }
+        )
+    
+        free_dof_err = float(max(abs(res_vec[2]), abs(res_vec[3]), abs(res_vec[4])))
+        if not is_diaph:
+            free_dof_err = float(max(free_dof_err, abs(res_vec[0]), abs(res_vec[1]), abs(res_vec[5])))
+    
+        return {
+            "node_id": target.id,
+            "node_label": target.label or f"N{target.id}",
+            "level_idx": target.level_idx,
+            "is_diaphragm": is_diaph,
+            "combo_code": combo_code,
+            "rows": rows,
+            "err_Fz_kN": abs(float(res_vec[2])),
+            "err_Mx_kNm": abs(float(res_vec[3])),
+            "err_My_kNm": abs(float(res_vec[4])),
+            "diaph_transfer_Fx_kN": float(res_vec[0]),
+            "diaph_transfer_Fy_kN": float(res_vec[1]),
+            "free_dof_err": free_dof_err,
+            "ok": free_dof_err < 0.05,
+        }
+    
+    
+>   from core.analysis.space_frame_audit_word import (  # noqa: E402, F401
+        append_space_frame_3d_word_section,
+        build_space_frame_calc_memo,
+        export_space_frame_audit_word_bytes,
+    )
+E   ImportError: cannot import name 'append_space_frame_3d_word_section' from partially initialized module 'core.analysis.space_frame_audit_word' (most likely due to a circular import) (D:\Tai Lieu Cho Gem\nhapho_struct_boq\core\analysis\space_frame_audit_word.py)
+
+core\analysis\space_frame_audit_report.py:600: ImportError
+---------------------------- Captured stderr call -----------------------------
+2026-12-11 12:12:10.109 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.109 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.110 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.110 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.110 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.111 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.112 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+2026-12-11 12:12:10.112 WARNING streamlit.runtime.caching.cache_data_api: No runtime found, using MemoryCacheStorageManager
+------------------------------ Captured log call ------------------------------
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+WARNING  streamlit.runtime.caching.cache_data_api:cache_data_api.py:445 No runtime found, using MemoryCacheStorageManager
+=========================== short test summary info ===========================
+FAILED tests/test_dot40_step2_guides_walls_wind.py::test_dot40_zero_broken_internal_imports_across_repo
+1 failed, 12 passed in 5.44s
+
+## 3. FULL SUITE PYTEST
+FULL_SUITE_EXIT=0
+Running parallel pytest (-n 6 --dist worksteal, BLAS=1 thread/worker)...
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 11%]
+........................................................................ [ 23%]
+........................................................................ [ 34%]
+........................................................................ [ 46%]
+........................................................................ [ 57%]
+........................................................................ [ 69%]
+........................................................................ [ 81%]
+........................................................................ [ 92%]
+..............................................                           [100%]
+622 passed in 134.09s (0:02:14)

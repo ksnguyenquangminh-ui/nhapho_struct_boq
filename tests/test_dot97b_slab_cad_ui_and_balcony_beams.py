@@ -29,21 +29,16 @@ def test_dot97b_frontend_slabs_assets_have_4pt_delete_and_balcony_beam_controls(
         "createCustomSlabFromPoints",
         "polygonAreaM2",
         "deleteSelectedSlabPanel",
-        "buildBalconyPreviewBeams",
         "<polygon points=",
         "btnDelSlab",
         "🗑️ Xóa ô sàn",
         "insBcStart",
         "insBcSpan",
-        "insBcHasConsole",
-        "insBcConB",
-        "insBcConH",
-        "insBcHasEdge",
-        "insBcEdgeB",
-        "insBcEdgeH",
-        "bc-beam-preview",
+        "Tab 2. Dầm",
     ):
         assert token in layer_js, f"Thiếu '{token}' trong layer_slabs.js"
+    for removed in ("insBcHasConsole", "insBcHasEdge", "bc-beam-preview", "buildBalconyPreviewBeams"):
+        assert removed not in layer_js, f"Đợt 104A phải bỏ '{removed}' khỏi layer_slabs.js"
 
     for token in (
         "btnToolDrawSlab",
@@ -135,14 +130,14 @@ def test_dot97b_copy_all_stories_and_commit_notice_sync_balcony_beams() -> None:
     bc["edge_h_mm"] = 250
 
     res = apply_story_slab_cad_commit(info, 0, panels, [], [], draft, lock_after_commit=True)
-    assert res["balcony_beams_count"] >= 3
+    assert res["balcony_beams_count"] == 0
     notice = format_slab_commit_notice("Sàn Tầng 2", res)
-    assert "Dầm console / Dầm môi" in notice
-    assert str(res["balcony_beams_count"]) in notice
+    assert "Đã chốt bản vẽ sàn Sàn Tầng 2" in notice
+    assert "Dầm console" not in notice
 
     n_copied, n_bc_total = copy_story_slab_layout_to_all_upper_stories(info, 0, lock_state=True)
     assert n_copied == len(info.stories) - 1
-    assert n_bc_total >= res["balcony_beams_count"] * len(info.stories)
+    assert n_bc_total == 0
 
     st1 = info.stories[1]
     assert st1.slab_subpanel_overrides.get("0-2_p1", {}).get("active") is False
@@ -150,7 +145,7 @@ def test_dot97b_copy_all_stories_and_commit_notice_sync_balcony_beams() -> None:
     assert st1.balcony_configs["BC-FRONT"]["start_m"] == 0.8
     assert st1.balcony_configs["BC-FRONT"]["length_m"] == 2.4
     st1_bc_beams = [bm for bm in st1.beams if bm.beam_id.startswith(BALCONY_BEAM_PREFIX)]
-    assert len(st1_bc_beams) == res["balcony_beams_count"]
+    assert len(st1_bc_beams) == 0
 
     st1.balcony_configs["BC-FRONT"]["start_m"] = 0.2
     assert st0.balcony_configs["BC-FRONT"]["start_m"] == 0.8

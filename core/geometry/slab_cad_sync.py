@@ -379,11 +379,11 @@ def normalize_custom_slab_dict(raw: Dict[str, Any], idx: int, default_h_mm: int 
 
 
 # =========================================================================
-# 3. BAN CÔNG TÙY CHỈNH CHIỀU DÀI + TỰ SINH DẦM CONSOLE & DẦM MÔI (SSOT)
+# 3. BAN CÔNG TÙY CHỈNH CHIỀU DÀI (CHỈ QUẢN LÝ BẢN SÀN — DẦM VẼ RIÊNG Ở TAB 2)
 # =========================================================================
 
 def get_balcony_config(story: Any, bc_id: str, host_len_m: float) -> Dict[str, Any]:
-    """Đọc cấu hình mở rộng (start_m, length_m, dầm console, dầm môi) của 1 phía ban công."""
+    """Đọc cấu hình hình học bản sàn ban công (start_m, length_m). Dầm console & dầm môi quản lý riêng bên Tab 2. Dầm."""
     cfgs = getattr(story, "balcony_configs", None)
     raw = cfgs.get(bc_id, {}) if isinstance(cfgs, dict) else {}
     if not isinstance(raw, dict):
@@ -396,12 +396,6 @@ def get_balcony_config(story: Any, bc_id: str, host_len_m: float) -> Dict[str, A
         "start_m": start_m,
         "length_m": length_m,
         "host_len_m": h_len,
-        "has_console_beams": bool(raw.get("has_console_beams", True)),
-        "console_b_mm": max(150, min(400, int(raw.get("console_b_mm", 200) or 200))),
-        "console_h_mm": max(200, min(600, int(raw.get("console_h_mm", 350) or 350))),
-        "has_edge_beam": bool(raw.get("has_edge_beam", True)),
-        "edge_b_mm": max(120, min(350, int(raw.get("edge_b_mm", 150) or 150))),
-        "edge_h_mm": max(200, min(500, int(raw.get("edge_h_mm", 250) or 250))),
     }
 
 
@@ -421,101 +415,9 @@ def _balcony_rect(bc_id: str, v: float, start_m: float, length_m: float, width_m
 
 
 def sync_balcony_beams_to_story(info: Any, story: Any, story_index: int) -> int:
-    """Tự động sinh / cập nhật / xóa các đoạn Dầm console & Dầm môi ban công (`BCBM-*`) vào `story.beams` để đồng bộ sang Tab Dầm & Tab Sơ bộ toàn nhà."""
-    width_m = round(float(info.grid.total_width_m), 3)
-    length_m = round(float(info.grid.total_length_m), 3)
-    xs_g = [round(float(v), 4) for v in info.grid.x_coords_m]
-    ys_g = [round(float(v), 4) for v in info.grid.y_coords_m]
-
-    kept = [
-        bm for bm in (getattr(story, "beams", None) or [])
-        if not str(getattr(bm, "beam_id", "")).startswith(BALCONY_BEAM_PREFIX)
-    ]
-    generated: List[StoryBeam] = []
-
-    sides = (
-        ("BC-FRONT", "Tr", float(story.front_cantilever_m), width_m, xs_g),
-        ("BC-REAR", "S", float(story.rear_cantilever_m), width_m, xs_g),
-        ("BC-LEFT", "L", float(getattr(story, "left_cantilever_m", 0.0) or 0.0), length_m, ys_g),
-        ("BC-RIGHT", "R", float(getattr(story, "right_cantilever_m", 0.0) or 0.0), length_m, ys_g),
-    )
-
-    for bc_id, code_s, v_raw, host_l, axis_coords in sides:
-        v = round(max(0.0, float(v_raw or 0.0)), 2)
-        if v <= 0.01:
-            continue
-        bcfg = get_balcony_config(story, bc_id, host_l)
-        s0 = bcfg["start_m"]
-        s1 = round(min(host_l, s0 + bcfg["length_m"]), 3)
-        if s1 - s0 < 0.30:
-            continue
-
-        # 1. Dầm console vươn ra tại 2 đầu ban công (ép phẳng mép ngoài vào trong b/2 trùng dầm biên) + các trục cột giữa
-        if bcfg["has_console_beams"]:
-            raw_pos = [s0, s1] + [ax for ax in axis_coords if (s0 + 0.35) < ax < (s1 - 0.35)]
-            c_pos = _dedup_sorted_coords(raw_pos, tol=0.25)
-            cb, ch = bcfg["console_b_mm"], bcfg["console_h_mm"]
-            half_cb = (float(cb) / 1000.0) * 0.5
-            for k_i, cp in enumerate(c_pos, start=1):
-                if abs(cp - s0) <= 0.05 and (s1 - s0) >= (2.0 * half_cb + 0.05):
-                    cp_eff = cp + half_cb
-                elif abs(cp - s1) <= 0.05 and (s1 - s0) >= (2.0 * half_cb + 0.05):
-                    cp_eff = cp - half_cb
-                else:
-                    cp_eff = cp
-                if bc_id == "BC-FRONT":
-                    x1, y1, x2, y2 = cp_eff, 0.0, cp_eff, -v
-                elif bc_id == "BC-REAR":
-                    x1, y1, x2, y2 = cp_eff, length_m, cp_eff, length_m + v
-                elif bc_id == "BC-LEFT":
-                    x1, y1, x2, y2 = 0.0, cp_eff, -v, cp_eff
-                else:
-                    x1, y1, x2, y2 = width_m, cp_eff, width_m + v, cp_eff
-                generated.append(
-                    StoryBeam(
-                        beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-C{k_i}",
-                        label=f"DCX-{code_s}{k_i}",
-                        beam_type="Dầm console",
-                        end_release="cantilever",
-                        position_role="Dầm giữa",
-                        x1_m=round(x1, 3), y1_m=round(y1, 3),
-                        x2_m=round(x2, 3), y2_m=round(y2, 3),
-                        b_mm=cb, h_mm=ch,
-                        is_secondary=True,
-                        active=True,
-                    )
-                )
-
-        # 2. Dầm môi (viền đầu mút ban công — lùi tim vào trong b_môi/2 để mép ngoài phẳng ranh ban công, không bị dịch 2 lần)
-        if bcfg["has_edge_beam"]:
-            eb, eh = bcfg["edge_b_mm"], bcfg["edge_h_mm"]
-            half_eb = min(v * 0.45, (float(eb) / 1000.0) * 0.5)
-            if bc_id == "BC-FRONT":
-                x1, y1, x2, y2 = s0, -v + half_eb, s1, -v + half_eb
-            elif bc_id == "BC-REAR":
-                x1, y1, x2, y2 = s0, length_m + v - half_eb, s1, length_m + v - half_eb
-            elif bc_id == "BC-LEFT":
-                x1, y1, x2, y2 = -v + half_eb, s0, -v + half_eb, s1
-            else:
-                x1, y1, x2, y2 = width_m + v - half_eb, s0, width_m + v - half_eb, s1
-            generated.append(
-                StoryBeam(
-                    beam_id=f"{BALCONY_BEAM_PREFIX}{code_s}-EDGE",
-                    label=f"DM-{code_s}",
-                    beam_type="Dầm môi",
-                    end_release="pin_pin",
-                    position_role="Dầm giữa",
-                    x1_m=round(x1, 3), y1_m=round(y1, 3),
-                    x2_m=round(x2, 3), y2_m=round(y2, 3),
-                    b_mm=eb, h_mm=eh,
-                    is_secondary=True,
-                    active=True,
-                )
-            )
-
-    story.beams = kept + generated
-    return len(generated)
-
+    """Giữ hàm tương thích ngược (Đợt 104A): Tab Sàn không còn tự sinh hay ghi đè dầm console/dầm môi trong `story.beams`."""
+    _ = (info, story, story_index)
+    return 0
 
 def _find_bay_key_for_point(xs: List[float], ys: List[float], x_m: float, y_m: float) -> str:
     ix = max(0, min(len(xs) - 2, next((i for i in range(len(xs) - 1) if xs[i] <= x_m <= xs[i + 1]), 0)))
@@ -817,12 +719,6 @@ def build_story_slab_cad_payload(
                     "bc_start_m": bcfg["start_m"],
                     "bc_length_m": bcfg["length_m"],
                     "bc_host_len_m": bcfg["host_len_m"],
-                    "has_console_beams": bcfg["has_console_beams"],
-                    "console_b_mm": bcfg["console_b_mm"],
-                    "console_h_mm": bcfg["console_h_mm"],
-                    "has_edge_beam": bcfg["has_edge_beam"],
-                    "edge_b_mm": bcfg["edge_b_mm"],
-                    "edge_h_mm": bcfg["edge_h_mm"],
                     "h_mm": cur_h, "rec_h_mm": rec_h,
                     "work_code": "cantilever", "work_label": "Bản Console",
                     "is_smaller_than_prelim": sw["is_smaller"] if active_bc else False,
@@ -981,12 +877,6 @@ def apply_story_slab_cad_commit(
             story.balcony_configs[kb] = {
                 "start_m": b_start,
                 "length_m": b_len,
-                "has_console_beams": bool(p.get("has_console_beams", True)),
-                "console_b_mm": max(150, min(400, int(p.get("console_b_mm", 200) or 200))),
-                "console_h_mm": max(200, min(600, int(p.get("console_h_mm", 350) or 350))),
-                "has_edge_beam": bool(p.get("has_edge_beam", True)),
-                "edge_b_mm": max(120, min(350, int(p.get("edge_b_mm", 150) or 150))),
-                "edge_h_mm": max(200, min(500, int(p.get("edge_h_mm", 250) or 250))),
             }
             sync_bay_function_to_load_config(story, kb, fn_k if active else "ban_cong", overwrite_custom=True)
             el_c = _match_slab_el_pure(kb, kb, story_slab_els, is_cant=True)
@@ -1025,8 +915,8 @@ def apply_story_slab_cad_commit(
     story.slab_subpanel_overrides = new_sub_ov
     story.custom_slabs = new_customs
 
-    # Đồng bộ tự động Dầm console & Dầm môi ban công ngược về Tab Dầm & Tab Sơ bộ toàn nhà
-    n_bc_beams = sync_balcony_beams_to_story(info, story, s_idx)
+    # Đợt 104A: Tab Sàn chỉ quản lý bản sàn (không tự sinh/ghi đè Dầm console & Dầm môi ở Tab 2. Dầm)
+    n_bc_beams = 0
 
     new_ops: List[Dict[str, Any]] = []
     for idx_o, raw_op in enumerate(cad_openings or []):
@@ -1091,13 +981,7 @@ def build_confirmed_story_slab_rows(
         if op_a > 0.0:
             status = f"{status} • Có lỗ mở (-{op_a:.2f}m²)"
         if p["kind"] == "balcony":
-            bm_tags = []
-            if p.get("has_console_beams"):
-                bm_tags.append(f"Dầm console {p.get('console_b_mm', 200)}×{p.get('console_h_mm', 350)}")
-            if p.get("has_edge_beam"):
-                bm_tags.append(f"Dầm môi {p.get('edge_b_mm', 150)}×{p.get('edge_h_mm', 250)}")
-            if bm_tags:
-                status = f"{status} • {' + '.join(bm_tags)}"
+            status = f"{status} • Ban công (dầm vẽ riêng ở Tab Dầm)"
         rows.append(
             {
                 "Tầng / Sàn": slab_lvl_lbl,
