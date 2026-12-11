@@ -634,3 +634,52 @@ def apply_overview_drawn_elements_to_project(
         "applied_snapshot": applied_snapshot,
         "readiness": readiness,
     }
+
+
+def render_full_model_audit_panel(info: Any, layers: Any, ver: int) -> None:
+    """Hiển thị Bảng Kiểm toán Toàn mô hình 7 nhóm (Bước 1 → Bước 2 → Sẵn sàng FEM Bước 3) tại Tab 7."""
+    import pandas as pd
+    import streamlit as st
+    from core.geometry.full_model_auditor import audit_full_structural_model
+
+    aud = audit_full_structural_model(info, finishing_layers=layers)
+    n_err = int(aud["error_count"])
+    n_warn = int(aud["warning_count"])
+    fem_adv = str(aud["fem_mode_advice"])
+    hdr = (
+        f"🩺 Kiểm toán Toàn mô hình 7 nhóm (Cột–Dầm–Sàn–Tường–Thang–Ngầm–Truyền tải): "
+        + (f"🚨 {n_err} lỗi đỏ • {n_warn} lưu ý" if n_err > 0 else f"✅ 0 lỗi đỏ • {n_warn} lưu ý")
+        + (" • 🧭 Khuyến nghị FEM 3D" if fem_adv == "3D_RECOMMENDED" else " • ✅ Đạt chuẩn FEM 2D/3D")
+    )
+    with st.expander(hdr, expanded=(n_err > 0)):
+        c1, c2, c3, c4 = st.columns(4, gap="small")
+        c1.metric("Trạng thái Bước 1–2", "Đạt chuẩn" if aud["ready_for_step2"] else f"{n_err} lỗi đỏ")
+        c2.metric("Tổng lực truyền về T1", f"{aud['load_transfer']['total_t1_des_kN']:.1f} kN")
+        c3.metric("Giằng móng / Đà kiềng", f"{aud['substructure']['active_tie_beams']} / {aud['substructure']['active_plinth_beams']}")
+        c4.metric("Nguồn nội lực đề xuất", "FEM 3D (6 DOF)" if fem_adv == "3D_RECOMMENDED" else "FEM 2D / 3D")
+
+        for e_txt in aud["errors"][:8]:
+            st.error(e_txt)
+        for w_txt in aud["warnings"][:8]:
+            st.warning(w_txt)
+        if aud["fem3d_reasons"]:
+            st.info("🧭 **Lý do khuyến nghị FEM 3D (6 DOF):** " + " • ".join(aud["fem3d_reasons"][:5]))
+        if aud["fem3d_modeling_gaps"]:
+            st.caption("🔬 **Lưu ý Bước 3:** " + " ".join(aud["fem3d_modeling_gaps"]))
+
+        st_rows = [
+            {
+                "Tầng": s["story_name"],
+                "Dầm hoạt động": s["active_beams"],
+                "Dầm phụ/Console": s["secondary_beams"],
+                "Tường dầm": s["active_walls"],
+                "Vách sàn": s.get("partition_walls", 0),
+                "Tường mồ côi": s["orphan_walls"],
+                "Lỗi đỏ": s["check_errors"],
+                "Lưu ý": s["check_warnings"],
+            }
+            for s in aud["story_summaries"]
+        ]
+        if st_rows:
+            st.dataframe(pd.DataFrame(st_rows), width="stretch", hide_index=True)
+        st.caption(f"🪜 **Cầu thang:** {aud['stair']['note']} • **H_cổ móng:** {aud['substructure']['neck_h_m']:.2f} m.")

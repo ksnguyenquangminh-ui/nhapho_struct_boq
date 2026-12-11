@@ -60,6 +60,134 @@ def _beam_is_collinear_continuation(
     return dot <= -0.85
 
 
+
+def _append_eccentricity_model_checks(
+    info: Any,
+    story_index: int,
+    issues: List[Dict[str, Any]],
+    fem_reasons: List[str],
+) -> None:
+    """Kiểm toán độ lệch tim dầm biên đổi bề rộng (VD: 350↔200) & lệch tim dầm–cột biên (Đợt 103A)."""
+    import math
+    from core.geometry.column_cad_sync import _get_story_active_bboxes
+    from core.geometry.layout_resolver import infer_default_beam_position_role, resolve_beam_placement
+
+    stories = getattr(info, "stories", None) or []
+    if not (0 <= int(story_index) < len(stories)):
+        return
+    story = stories[int(story_index)]
+    active_cols = _get_story_active_bboxes(info, int(story_index))
+    grid_bms = [
+        b for b in (getattr(story, "beams", None) or [])
+        if getattr(b, "active", True) and not getattr(b, "is_secondary", False)
+    ]
+    if not grid_bms:
+        return
+
+    placed: List[Dict[str, Any]] = []
+    for bm in grid_bms:
+        pos_r = getattr(bm, "position_role", "") or infer_default_beam_position_role(
+            info, bm.x1_m, bm.y1_m, bm.x2_m, bm.y2_m, is_secondary=False
+        )
+        pl = resolve_beam_placement(
+            info, float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
+            b_mm=int(bm.b_mm), position_role=pos_r, is_secondary=False,
+        )
+        placed.append(
+            {
+                "beam_id": str(bm.beam_id),
+                "label": str(bm.label),
+                "b_mm": int(bm.b_mm),
+                "h_mm": int(bm.h_mm),
+                "pos_r": pos_r,
+                "ori": pl["orientation"],
+                "ax1": (round(float(bm.x1_m), 3), round(float(bm.y1_m), 3)),
+                "ax2": (round(float(bm.x2_m), 3), round(float(bm.y2_m), 3)),
+                "px1": float(pl["x1_m"]),
+                "py1": float(pl["y1_m"]),
+                "px2": float(pl["x2_m"]),
+                "py2": float(pl["y2_m"]),
+            }
+        )
+
+    seen_pairs = set()
+    for i in range(len(placed)):
+        a = placed[i]
+        for j in range(i + 1, len(placed)):
+            b = placed[j]
+            if a["ori"] != b["ori"]:
+                continue
+            if not (set([a["ax1"], a["ax2"]]) & set([b["ax1"], b["ax2"]])):
+                continue
+            if abs(a["b_mm"] - b["b_mm"]) < 100:
+                continue
+            step_mm = int(round(
+                abs(a["py1"] - b["py1"]) * 1000.0 if a["ori"] == "X" else abs(a["px1"] - b["px1"]) * 1000.0
+            ))
+            if step_mm >= 45:
+                pk = tuple(sorted([a["beam_id"], b["beam_id"]]))
+                if pk in seen_pairs:
+                    continue
+                seen_pairs.add(pk)
+                issues.append(
+                    {
+                        "code": "CHK-ECC-BM-STEP",
+                        "severity": "warning",
+                        "scope": "beam",
+                        "element_id": a["beam_id"],
+                        "title": f"Lệch tim dầm biên {step_mm}mm giữa {a['label']} (b={a['b_mm']}) và {b['label']} (b={b['b_mm']})",
+                        "detail": "Hai đoạn dầm biên ép phẳng mép đất có bề rộng chênh lệch tạo bước nhảy tim — mô hình FEM giữ trục thẳng và xét lệch tâm cứng (Rigid Offset / Insertion Point).",
+                        "fix": "Ưu tiên giải FEM 3D (6 DOF) để xét đủ mô-men xoắn cục bộ T = V·e tại nút chuyển tiết diện.",
+                        "fixable": False,
+                    }
+                )
+                fem_reasons.append(f"Bước nhảy tim dầm biên {step_mm}mm ({a['label']} ↔ {b['label']}) — nên giải FEM 3D xét xoắn cục bộ.")
+
+    for a in placed:
+        for gx, gy in (a["ax1"], a["ax2"]):
+            near_c = next(
+                (c for c in active_cols if math.hypot(float(c["x_center_m"]) - gx, float(c["y_center_m"]) - gy) <= 0.42),
+                None,
+            )
+            if near_c is None:
+                continue
+            ecc_mm = int(round(
+                abs(a["py1"] - float(near_c["y_center_m"])) * 1000.0
+                if a["ori"] == "X"
+                else abs(a["px1"] - float(near_c["x_center_m"])) * 1000.0
+            ))
+            if ecc_mm > 65:
+                issues.append(
+                    {
+                        "code": "CHK-ECC-BM-COL",
+                        "severity": "warning",
+                        "scope": "beam",
+                        "element_id": a["beam_id"],
+                        "title": f"Tim dầm {a['label']} lệch {ecc_mm}mm so với tâm cột {near_c['id']}",
+                        "detail": "Dầm và cột biên cùng ép phẳng ranh đất nhưng khác bề rộng — cần liên kết cứng Rigid Offset trong FEM 3D thay vì kéo xéo tim thanh.",
+                        "fix": "Chạy FEM 3D (6 DOF) để tính đúng mô-men xoắn nút và uốn lệch tâm cột.",
+                        "fixable": False,
+                    }
+                )
+                fem_reasons.append(f"Lệch tim dầm–cột {ecc_mm}mm tại {a['label']}/{near_c['id']} — nên dùng FEM 3D.")
+                break
+
+
+def _apply_eccentricity_checks_to_result(info: Any, story_index: int, res: Dict[str, Any]) -> None:
+    """Cập nhật cảnh báo lệch tâm & khuyến nghị FEM 3D vào dict kết quả của check_story_cad_model."""
+    issues = res.setdefault("issues", [])
+    fem_reasons = list(res.get("fem_reasons") or [])
+    _append_eccentricity_model_checks(info, story_index, issues, fem_reasons)
+    dedup = list(dict.fromkeys(fem_reasons))
+    res["fem_reasons"] = dedup
+    res["error_count"] = sum(1 for it in issues if it.get("severity") == "error")
+    res["warning_count"] = sum(1 for it in issues if it.get("severity") == "warning")
+    if "ok" in res:
+        res["ok"] = (res["error_count"] == 0)
+    if dedup:
+        res["fem_mode_advice"] = "3D_RECOMMENDED"
+
+
 def check_story_cad_model(info: Any, story_index: int) -> Dict[str, Any]:
     """Chạy bộ Check Model chuẩn FEM 2D/3D cho 1 tầng (story_index >= 0)."""
     stories = getattr(info, "stories", None) or []
@@ -352,7 +480,7 @@ def check_story_cad_model(info: Any, story_index: int) -> Dict[str, Any]:
     err_cnt = sum(1 for it in issues if it["severity"] == "error")
     warn_cnt = sum(1 for it in issues if it["severity"] == "warning")
     fix_cnt = sum(1 for it in issues if it.get("fixable"))
-    return {
+    _chk_res = {
         "issues": issues,
         "error_count": err_cnt,
         "warning_count": warn_cnt,
@@ -360,6 +488,8 @@ def check_story_cad_model(info: Any, story_index: int) -> Dict[str, Any]:
         "fem_mode_advice": "3D_RECOMMENDED" if dedup_reasons else "2D_OK",
         "fem_reasons": dedup_reasons,
     }
+    _apply_eccentricity_checks_to_result(info, story_index, _chk_res)
+    return _chk_res
 
 
 def auto_weld_story_beams(info: Any, story_index: int, tol_m: float = 0.28) -> Dict[str, int]:

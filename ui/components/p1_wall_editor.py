@@ -26,7 +26,10 @@ from models.project_model import (
     get_story_slab_level_name,
     get_wall_height_on_story_beam_m,
 )
+from core.geometry.aux_cad_sync import apply_story_wall_cad_commit, build_story_wall_cad_payload
+from core.geometry.cad_story_scope import EDIT_SCOPE_LABELS
 from ui.components.p1_prelim_helpers import _invalidate_prelim_cache
+from ui.components.struct_cad_editor import render_struct_wall_cad_editor
 from ui.components.p2_ground_loads import render_ground_walls_editor
 from ui.components.p2_load_helpers import _PLOTLY_CFG, _invalidate_load_caches
 from ui.ui_helpers import render_lazy_tab_bar, render_zone_header
@@ -110,6 +113,39 @@ def render_p1_wall_workspace(info: ProjectInfo, ver: int) -> None:
     if hl_w_key not in st.session_state:
         st.session_state[hl_w_key] = set()
 
+    # Khung CAD Tương tác toàn chiều rộng cho Tab 4. Tường (Đợt 102B)
+    _w_lbl = get_story_slab_level_name(info.stories, sel_s_idx)
+    _w_lock_key = f"p1_wall_cad_locked_{ver}_{sel_s_idx}"
+    _w_locked = bool(st.session_state.get(_w_lock_key, False))
+    st.markdown(f"**1. Khung Bản vẽ CAD Tương tác Tường bao & Tường ngăn — {_w_lbl}**")
+    _w_payload = build_story_wall_cad_payload(info, sel_s_idx, _w_lbl, locked=_w_locked)
+    _w_ev = render_struct_wall_cad_editor(
+        payload=_w_payload,
+        key=f"struct_wall_cad_{ver}_{sel_s_idx}",
+        rev=wrev + int(st.session_state.get("layout_rev", 0)),
+        dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+    )
+    _w_ts_key = f"_p1_wall_cad_last_ts_{ver}_{sel_s_idx}"
+    if isinstance(_w_ev, dict) and _w_ev.get("event_ts"):
+        if _w_ev.get("event_ts") != st.session_state.get(_w_ts_key):
+            st.session_state[_w_ts_key] = _w_ev.get("event_ts")
+            _w_act = str(_w_ev.get("action") or "")
+            if _w_act == "commit_lock":
+                _w_sc = str(_w_ev.get("edit_scope") or "one")
+                _w_res = apply_story_wall_cad_commit(
+                    info, sel_s_idx, _w_ev.get("walls") or [], _w_ev.get("partition_walls") or [], edit_scope=_w_sc
+                )
+                st.session_state[_w_lock_key] = True
+                _on_wall_geometry_changed()
+                st.session_state["p1_wall_rev"] = wrev + 1
+                _sc_txt = f" + đồng bộ {len(_w_res['synced_stories'])} tầng ({EDIT_SCOPE_LABELS.get(_w_sc, _w_sc)})" if _w_res["synced_stories"] else ""
+                st.toast(f"🔒 Đã chốt CAD Tường {_w_lbl}: {_w_res['active_walls']} tường dầm, {_w_res['partition_walls']} vách sàn{_sc_txt}.", icon="✅")
+                st.rerun()
+            elif _w_act == "unlock_edit":
+                st.session_state[_w_lock_key] = False
+                st.rerun()
+
+    st.markdown("**2. Bảng Chi tiết Tường & Xem trước đồng bộ**")
     edit_col, plot_col = st.columns([1.28, 1.05], gap="medium")
 
     with edit_col:

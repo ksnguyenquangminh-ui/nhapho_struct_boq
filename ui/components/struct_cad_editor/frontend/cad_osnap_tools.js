@@ -99,6 +99,15 @@
           minY = Math.min(minY, g.y0); maxY = Math.max(maxY, g.y1);
         }
       });
+    } else if (state.mode === "substructure") {
+      (state.foundations || []).forEach(f => {
+        if (f.active === false) return;
+        const cx = Number(f.x_m || 0) + Number(f.ecc_x_m || 0);
+        const cy = Number(f.y_m || 0) + Number(f.ecc_y_m || 0);
+        const hx = 0.5 * Number(f.bx_m || 1.0), hy = 0.5 * Number(f.by_m || 1.0);
+        minX = Math.min(minX, cx - hx); maxX = Math.max(maxX, cx + hx);
+        minY = Math.min(minY, cy - hy); maxY = Math.max(maxY, cy + hy);
+      });
     }
 
     if (includeUserDims) {
@@ -204,6 +213,27 @@
       (state.openings || []).forEach(op => {
         detX.push(op.x0_m, op.x1_m);
         detY.push(op.y0_m, op.y1_m);
+      });
+    } else if (state.mode === "walls") {
+      (state.partitionWalls || []).forEach(pw => {
+        detX.push(pw.x1_m, pw.x2_m); detY.push(pw.y1_m, pw.y2_m);
+      });
+    } else if (state.mode === "stairs") {
+      if (state.stair && state.stair.enabled && Array.isArray(state.stair.rect)) {
+        detX.push(state.stair.rect[0], state.stair.rect[2]);
+        detY.push(state.stair.rect[1], state.stair.rect[3]);
+      }
+      if (state.elevator && state.elevator.enabled && Array.isArray(state.elevator.rect)) {
+        detX.push(state.elevator.rect[0], state.elevator.rect[2]);
+        detY.push(state.elevator.rect[1], state.elevator.rect[3]);
+      }
+    } else if (state.mode === "substructure") {
+      (state.foundations || []).forEach(f => {
+        if (f.active === false) return;
+        const cx = Number(f.x_m || 0) + Number(f.ecc_x_m || 0);
+        const cy = Number(f.y_m || 0) + Number(f.ecc_y_m || 0);
+        detX.push(cx - 0.5 * f.bx_m, cx + 0.5 * f.bx_m);
+        detY.push(cy - 0.5 * f.by_m, cy + 0.5 * f.by_m);
       });
     }
 
@@ -560,6 +590,27 @@
         if (op.id === excludeId) return;
         pushBoxSnaps(op.x0_m, op.y0_m, op.x1_m, op.y1_m);
       });
+    } else if (state.mode === "substructure") {
+      (state.foundations || []).forEach(f => {
+        if (f.active === false) return;
+        const cx = Number(f.x_m || 0) + Number(f.ecc_x_m || 0);
+        const cy = Number(f.y_m || 0) + Number(f.ecc_y_m || 0);
+        pushBoxSnaps(cx - 0.5 * f.bx_m, cy - 0.5 * f.by_m, cx + 0.5 * f.bx_m, cy + 0.5 * f.by_m);
+      });
+    } else if (state.mode === "stairs") {
+      if (state.stair && state.stair.enabled && Array.isArray(state.stair.rect)) {
+        pushBoxSnaps(state.stair.rect[0], state.stair.rect[1], state.stair.rect[2], state.stair.rect[3]);
+      }
+      if (state.elevator && state.elevator.enabled && Array.isArray(state.elevator.rect)) {
+        pushBoxSnaps(state.elevator.rect[0], state.elevator.rect[1], state.elevator.rect[2], state.elevator.rect[3]);
+      }
+    } else if (state.mode === "walls") {
+      (state.partitionWalls || []).forEach(pw => {
+        if (os.end) {
+          pts.push({ xM: pw.x1_m, yM: pw.y1_m, type: "end", prio: 2 });
+          pts.push({ xM: pw.x2_m, yM: pw.y2_m, type: "end", prio: 2 });
+        }
+      });
     }
 
     return pts;
@@ -859,7 +910,79 @@
     return dot <= -0.85;
   }
 
+  function appendBeamEccentricityChecksJS(state, res) {
+    const cols = state.supportColumns || [];
+    const gridItems = (state.beams || [])
+      .filter(bm => bm.active && !bm.is_secondary)
+      .map(bm => ({
+        bm,
+        g: window.StructBeamLayer
+          ? window.StructBeamLayer.computeBeamGeom(bm, state)
+          : { x1: bm.x1_m, y1: bm.y1_m, x2: bm.x2_m, y2: bm.y2_m }
+      }));
+    const seenEccPair = new Set();
+    for (let i = 0; i < gridItems.length; i++) {
+      const a = gridItems[i], ab = a.bm;
+      const aHoriz = Math.abs(ab.y2_m - ab.y1_m) <= Math.abs(ab.x2_m - ab.x1_m);
+      for (let j = i + 1; j < gridItems.length; j++) {
+        const b = gridItems[j], bb = b.bm;
+        const bHoriz = Math.abs(bb.y2_m - bb.y1_m) <= Math.abs(bb.x2_m - bb.x1_m);
+        if (aHoriz !== bHoriz) continue;
+        const shareEnd = (
+          Math.hypot(ab.x1_m - bb.x1_m, ab.y1_m - bb.y1_m) < 0.05 ||
+          Math.hypot(ab.x1_m - bb.x2_m, ab.y1_m - bb.y2_m) < 0.05 ||
+          Math.hypot(ab.x2_m - bb.x1_m, ab.y2_m - bb.y1_m) < 0.05 ||
+          Math.hypot(ab.x2_m - bb.x2_m, ab.y2_m - bb.y2_m) < 0.05
+        );
+        if (!shareEnd || Math.abs(Number(ab.b_mm) - Number(bb.b_mm)) < 100) continue;
+        const stepMm = Math.round((aHoriz ? Math.abs(a.g.y1 - b.g.y1) : Math.abs(a.g.x1 - b.g.x1)) * 1000);
+        if (stepMm >= 45) {
+          const pk = [ab.beam_id, bb.beam_id].sort().join("|");
+          if (seenEccPair.has(pk)) continue;
+          seenEccPair.add(pk);
+          res.issues.push({
+            code: "CHK-ECC-BM-STEP", severity: "warning", id: ab.beam_id,
+            title: `Lệch tim dầm biên ${stepMm}mm (${ab.label} b=${ab.b_mm} ↔ ${bb.label} b=${bb.b_mm})`,
+            detail: "Mô hình FEM giữ đường trục thẳng & xét lệch tâm cứng (Rigid Offset) trong FEM 3D.",
+            fixable: false
+          });
+          res.femReasons.push(`Bước nhảy tim dầm biên ${stepMm}mm (${ab.label} ↔ ${bb.label}) — khuyến nghị FEM 3D.`);
+        }
+      }
+      for (const ep of [{ x: ab.x1_m, y: ab.y1_m }, { x: ab.x2_m, y: ab.y2_m }]) {
+        const nc = cols.find(c => Math.hypot(c.x_center_m - ep.x, c.y_center_m - ep.y) <= 0.42);
+        if (!nc) continue;
+        const eccMm = Math.round((aHoriz ? Math.abs(a.g.y1 - nc.y_center_m) : Math.abs(a.g.x1 - nc.x_center_m)) * 1000);
+        if (eccMm > 65) {
+          res.issues.push({
+            code: "CHK-ECC-BM-COL", severity: "warning", id: ab.beam_id,
+            title: `Tim dầm ${ab.label} lệch ${eccMm}mm so với tâm cột ${nc.id}`,
+            detail: "Sơ đồ FEM 3D tự nối liên kết cứng Rigid Offset để xét đủ xoắn & lệch tâm cột.",
+            fixable: false
+          });
+          res.femReasons.push(`Lệch tim dầm–cột ${eccMm}mm (${ab.label}/${nc.id}) — khuyến nghị FEM 3D.`);
+          break;
+        }
+      }
+    }
+    res.femReasons = Array.from(new Set(res.femReasons || []));
+    res.errorCount = res.issues.filter(it => it.severity === "error").length;
+    res.warnCount = res.issues.filter(it => it.severity === "warning").length;
+    if (res.femReasons.length > 0) res.femAdvice = "3D_RECOMMENDED";
+  }
+
   function runCadCheckModelJS(state) {
+    const res = _runCadCheckModelCoreJS(state);
+    if (state.mode === "beams" && res && Array.isArray(res.issues)) {
+      appendBeamEccentricityChecksJS(state, res);
+    }
+    return res;
+  }
+
+  function _runCadCheckModelCoreJS(state) {
+    if ((state.mode === "walls" || state.mode === "stairs" || state.mode === "substructure") && window.StructAuxCadLayer) {
+      return window.StructAuxCadLayer.runAuxCheckModelJS(state);
+    }
     const issues = [];
     const femReasons = [];
 
@@ -1112,43 +1235,57 @@
   }
 
 
-  function resolveAnalyticalBeamEndpoints(bm, g, cols, rawGeoms) {
-    const snapCol = (x, y, maxD) => {
-      let best = null, bd = maxD;
-      for (const c of (cols || [])) {
-        const d = Math.hypot(x - c.x_center_m, y - c.y_center_m);
-        if (d <= bd) { bd = d; best = c; }
-      }
-      return best;
-    };
+  function alignSecLineToGrid(og, gxArr, gyArr) {
+    let ax1 = Number(og.x1), ay1 = Number(og.y1), ax2 = Number(og.x2), ay2 = Number(og.y2);
+    if (Math.abs(ay2 - ay1) <= 0.03 && gyArr.length) {
+      const my = 0.5 * (ay1 + ay2);
+      const nearGy = gyArr.find(gy => Math.abs(my - gy) <= 0.22);
+      if (nearGy !== undefined) { ay1 = Number(nearGy); ay2 = Number(nearGy); }
+    }
+    if (Math.abs(ax2 - ax1) <= 0.03 && gxArr.length) {
+      const mx = 0.5 * (ax1 + ax2);
+      const nearGx = gxArr.find(gx => Math.abs(mx - gx) <= 0.22);
+      if (nearGx !== undefined) { ax1 = Number(nearGx); ax2 = Number(nearGx); }
+    }
+    return { x1: ax1, y1: ay1, x2: ax2, y2: ay2 };
+  }
+
+  function resolveAnalyticalBeamEndpoints(bm, g, cols, rawGeoms, state) {
+    const gxArr = (state && state.gridX) ? state.gridX : [];
+    const gyArr = (state && state.gridY) ? state.gridY : [];
+    const hasColNear = (x, y, maxD) => (cols || []).some(c => Math.hypot(x - c.x_center_m, y - c.y_center_m) <= maxD);
 
     if (!bm.is_secondary) {
-      // Dầm khung chính/dọc lưới trục: hội tụ trực tiếp vào đúng nút tâm cột (hoặc giao trục gốc), không tách 100mm
-      const c1 = snapCol(bm.x1_m, bm.y1_m, 0.35);
-      const c2 = snapCol(bm.x2_m, bm.y2_m, 0.35);
+      // Chuẩn ETABS: dầm chính/dọc lưới trục giữ thẳng hàng & trực giao tuyệt đối trên hệ trục giải tích
       return {
-        x1: c1 ? Number(c1.x_center_m) : Number(bm.x1_m),
-        y1: c1 ? Number(c1.y_center_m) : Number(bm.y1_m),
-        x2: c2 ? Number(c2.x_center_m) : Number(bm.x2_m),
-        y2: c2 ? Number(c2.y_center_m) : Number(bm.y2_m),
-        c1: Boolean(c1),
-        c2: Boolean(c2)
+        x1: Number(bm.x1_m),
+        y1: Number(bm.y1_m),
+        x2: Number(bm.x2_m),
+        y2: Number(bm.y2_m),
+        c1: hasColNear(bm.x1_m, bm.y1_m, 0.42),
+        c2: hasColNear(bm.x2_m, bm.y2_m, 0.42)
       };
     }
 
-    // Dầm phụ / Console / Dầm môi: hội tụ vào tâm cột gần nhất hoặc chiếu gọn lên tim dầm giao cắt (tránh đầu thừa 100mm)
+    const selfAl = alignSecLineToGrid(g, gxArr, gyArr);
     const snapSecEnd = (x, y) => {
-      const cHit = snapCol(x, y, 0.28);
-      if (cHit) return { x: Number(cHit.x_center_m), y: Number(cHit.y_center_m), isCol: true };
-      let bestD = 0.18, bestP = null;
+      let bestG = null, bestGD = 0.28;
+      for (const gx of gxArr) {
+        for (const gy of gyArr) {
+          const d = Math.hypot(x - gx, y - gy);
+          if (d <= bestGD) { bestGD = d; bestG = { x: Number(gx), y: Number(gy) }; }
+        }
+      }
+      if (bestG) return { x: bestG.x, y: bestG.y, isCol: hasColNear(bestG.x, bestG.y, 0.42) };
+
+      let bestD = 0.25, bestP = null;
       for (const item of (rawGeoms || [])) {
         if (item.bm.beam_id === bm.beam_id) continue;
         const ob = item.bm;
-        const ox1 = ob.is_secondary ? item.g.x1 : ob.x1_m;
-        const oy1 = ob.is_secondary ? item.g.y1 : ob.y1_m;
-        const ox2 = ob.is_secondary ? item.g.x2 : ob.x2_m;
-        const oy2 = ob.is_secondary ? item.g.y2 : ob.y2_m;
-        const pr = ptDistSegProj(x, y, ox1, oy1, ox2, oy2);
+        const ol = ob.is_secondary
+          ? alignSecLineToGrid(item.g, gxArr, gyArr)
+          : { x1: Number(ob.x1_m), y1: Number(ob.y1_m), x2: Number(ob.x2_m), y2: Number(ob.y2_m) };
+        const pr = ptDistSegProj(x, y, ol.x1, ol.y1, ol.x2, ol.y2);
         if (pr.dist <= bestD) {
           bestD = pr.dist;
           bestP = { x: Number(pr.qx.toFixed(3)), y: Number(pr.qy.toFixed(3)), isCol: false };
@@ -1157,8 +1294,8 @@
       return bestP || { x: Number(x), y: Number(y), isCol: false };
     };
 
-    const e1 = snapSecEnd(g.x1, g.y1);
-    const e2 = snapSecEnd(g.x2, g.y2);
+    const e1 = snapSecEnd(selfAl.x1, selfAl.y1);
+    const e2 = snapSecEnd(selfAl.x2, selfAl.y2);
     return { x1: e1.x, y1: e1.y, x2: e2.x, y2: e2.y, c1: e1.isCol, c2: e2.isCol };
   }
 
@@ -1182,7 +1319,7 @@
       const resolvedList = rawGeoms.map(({ bm, g }) => ({
         bm,
         g,
-        an: resolveAnalyticalBeamEndpoints(bm, g, cols, rawGeoms)
+        an: resolveAnalyticalBeamEndpoints(bm, g, cols, rawGeoms, state)
       }));
 
       const jointMap = new Map();
@@ -1218,18 +1355,40 @@
         const segPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
         if (rel === "pin_pin" && segPx >= 26) {
           const ux = (p2.x - p1.x) / segPx, uy = (p2.y - p1.y) / segPx;
-          const offR = Math.min(13, segPx * 0.16);
+          const offR = Math.min(17, Math.max(11, segPx * 0.16));
           const h1x = p1.x + ux * offR, h1y = p1.y + uy * offR;
           const h2x = p2.x - ux * offR, h2y = p2.y - uy * offR;
-          out.push(`<circle class="fem-release-dot" cx="${h1x}" cy="${h1y}" r="4.0" fill="${state.dark ? '#080f1c' : '#ffffff'}" stroke="#22c55e" stroke-width="1.8"/>`);
-          out.push(`<circle class="fem-release-dot" cx="${h2x}" cy="${h2y}" r="4.0" fill="${state.dark ? '#080f1c' : '#ffffff'}" stroke="#22c55e" stroke-width="1.8"/>`);
+          out.push(`<circle class="fem-release-dot" cx="${h1x}" cy="${h1y}" r="3.1" fill="${state.dark ? '#080f1c' : '#ffffff'}" stroke="#fb923c" stroke-width="1.7"/>`);
+          out.push(`<circle class="fem-release-dot" cx="${h2x}" cy="${h2y}" r="3.1" fill="${state.dark ? '#080f1c' : '#ffffff'}" stroke="#fb923c" stroke-width="1.7"/>`);
         }
 
         registerJoint(an.x1, an.y1, bm.is_floating, an.c1);
         registerJoint(an.x2, an.y2, bm.is_floating, an.c2);
       });
 
-      cols.forEach(c => registerJoint(c.x_center_m, c.y_center_m, false, true));
+      const gxArr = state.gridX || [0, state.widthM || 4.5];
+      const gyArr = state.gridY || [0, state.lengthM || 16.5];
+      cols.forEach(c => {
+        const cx = Number(c.x_center_m), cy = Number(c.y_center_m);
+        let bestG = null, bestD = 0.42;
+        for (const gx of gxArr) {
+          for (const gy of gyArr) {
+            const d = Math.hypot(cx - gx, cy - gy);
+            if (d <= bestD) { bestD = d; bestG = { x: Number(gx), y: Number(gy) }; }
+          }
+        }
+        if (bestG) {
+          registerJoint(bestG.x, bestG.y, false, true);
+          const pg = worldToSvg(bestG.x, bestG.y);
+          const pc = worldToSvg(cx, cy);
+          if (Math.hypot(pc.x - pg.x, pc.y - pg.y) > 2.0) {
+            out.push(`<line class="fem-col-rigid-offset" x1="${pg.x}" y1="${pg.y}" x2="${pc.x}" y2="${pc.y}" stroke="#facc15" stroke-opacity="0.82" stroke-width="1.5" stroke-dasharray="3 2"/>`);
+            out.push(`<circle class="fem-col-phys-center" cx="${pc.x}" cy="${pc.y}" r="2.6" fill="none" stroke="#facc15" stroke-width="1.4"/>`);
+          }
+        } else {
+          registerJoint(cx, cy, false, true);
+        }
+      });
 
       // Vẽ duy nhất 1 nút hội tụ FEM tại mỗi giao điểm (không trùng lặp chấm)
       jointMap.forEach(j => {
@@ -1239,6 +1398,20 @@
         }
         out.push(`<circle class="fem-converged-joint" cx="${pj.x}" cy="${pj.y}" r="4.0" fill="${j.floating ? '#ef4444' : '#22c55e'}" stroke="#0f172a" stroke-width="1.2"/>`);
       });
+      // Chú giải gọn tránh nhầm lẫn giữa ● Nút FEM hội tụ và ○ Khớp giải phóng mô-men (M=0)
+      const pLeg = worldToSvg(0, 0);
+      const legBg = state.dark ? "rgba(8,15,28,0.88)" : "rgba(255,255,255,0.92)";
+      const legTxt = state.dark ? "#e2e8f0" : "#0f172a";
+      const lx = pLeg.x - 10, ly = Math.min(pLeg.y, worldToSvg(state.widthM || 4.5, state.lengthM || 16.5).y) - 34;
+      out.push(`<g class="fem-analytical-legend">
+        <rect x="${lx}" y="${ly}" width="268" height="20" rx="4" fill="${legBg}" stroke="#38bdf8" stroke-width="0.9"/>
+        <circle cx="${lx + 11}" cy="${ly + 10}" r="3.6" fill="#22c55e" stroke="#0f172a" stroke-width="1"/>
+        <text x="${lx + 19}" y="${ly + 13}" fill="${legTxt}" font-size="8.2" font-weight="700">Nút FEM</text>
+        <circle cx="${lx + 72}" cy="${ly + 10}" r="3.0" fill="${state.dark ? '#080f1c' : '#fff'}" stroke="#fb923c" stroke-width="1.6"/>
+        <text x="${lx + 80}" y="${ly + 13}" fill="${legTxt}" font-size="8.2" font-weight="700">Khớp M=0 (Pin)</text>
+        <line x1="${lx + 162}" y1="${ly + 10}" x2="${lx + 178}" y2="${ly + 10}" stroke="#facc15" stroke-width="1.5" stroke-dasharray="3 2"/>
+        <text x="${lx + 183}" y="${ly + 13}" fill="${legTxt}" font-size="8.2" font-weight="700">Rigid Offset</text>
+      </g>`);
     } else if (state.mode === "slabs") {
       (state.panels || []).forEach(p => {
         if (!p.active || p.mode === "Trống" || p.kind === "custom_slab") return;
@@ -1286,6 +1459,9 @@
           out.push(`<line x1="${pg.x}" y1="${pg.y}" x2="${pc.x}" y2="${pc.y}" stroke="#facc15" stroke-width="1.8"/>`);
         }
       });
+    }
+    if ((state.mode === "walls" || state.mode === "stairs" || state.mode === "substructure") && window.StructAuxCadLayer) {
+      out.push(window.StructAuxCadLayer.renderAuxAnalyticalSVG(state, worldToSvg));
     }
     out.push(`</g>`);
     return out.join("");

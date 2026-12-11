@@ -274,26 +274,21 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
     plan_dark_bg = bool(st.session_state.get("plan_dark_bg", True))
     show_beam_lbl = bool(st.session_state.get(f"sh_bl_{ver}", True))
 
-    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB TƯỜNG (BỐ TRÍ TƯỜNG BAO & NGĂN PHÒNG) ---
+    from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
+    _cad_ctx = {"active_sub": active_sub, "col_sel_idx": col_sel_idx, "col_story_lbl": col_story_lbl, "draft": draft, "info": info, "is_ground_dk_level": is_ground_dk_level, "is_ground_floor_slab": is_ground_floor_slab, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "render_ground_slab_editor": render_ground_slab_editor, "sel_s_idx": sel_s_idx, "slab_els": slab_els, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_beam_els": story_beam_els, "story_col_els": story_col_els, "story_slab_els": story_slab_els, "sub_opts": sub_opts, "sug": sug, "ver": ver}
     if active_sub == "wall":
         from ui.components.p1_wall_editor import render_p1_wall_workspace
-
         render_p1_wall_workspace(info, ver)
-
-    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG: TAB PHẦN NGẦM (MÓNG — GIẰNG MÓNG THEO CẶP — ĐÀ KIỀNG CAD TCVN) ---
     elif active_sub == "substructure":
         any_draft_changed = _render_foundation_workspace(info, ver, fnd_els, draft, prev_rev)
-
-    # --- CHẾ ĐỘ TOÀN CHIỀU RỘNG (TRÊN–DƯỚI): TAB CỘT / DẦM / SÀN (CAD TƯƠNG TÁC + CHỐT) ---
     elif active_sub == "col":
-        from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
-        any_draft_changed = render_p1_fullwidth_cad_subtab("col", {"active_sub": active_sub, "col_sel_idx": col_sel_idx, "col_story_lbl": col_story_lbl, "draft": draft, "info": info, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "story": story, "story_col_els": story_col_els, "sug": sug, "ver": ver}) or any_draft_changed
+        any_draft_changed = render_p1_fullwidth_cad_subtab("col", _cad_ctx) or any_draft_changed
     elif active_sub == "beam":
-        from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
-        any_draft_changed = render_p1_fullwidth_cad_subtab("beam", {"active_sub": active_sub, "draft": draft, "info": info, "is_ground_dk_level": is_ground_dk_level, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_beam_els": story_beam_els, "sug": sug, "ver": ver}) or any_draft_changed
+        any_draft_changed = render_p1_fullwidth_cad_subtab("beam", _cad_ctx) or any_draft_changed
     elif active_sub == "slab":
-        from ui.components.p1_cad_dispatch import render_p1_fullwidth_cad_subtab
-        any_draft_changed = render_p1_fullwidth_cad_subtab("slab", {"active_sub": active_sub, "draft": draft, "info": info, "is_ground_floor_slab": is_ground_floor_slab, "lrev": lrev, "plan_dark_bg": plan_dark_bg, "prev_rev": prev_rev, "sel_s_idx": sel_s_idx, "slab_els": slab_els, "slab_lvl_lbl": slab_lvl_lbl, "story": story, "story_slab_els": story_slab_els, "sug": sug, "ver": ver}) or any_draft_changed
+        any_draft_changed = render_p1_fullwidth_cad_subtab("slab", _cad_ctx) or any_draft_changed
+    elif active_sub == "stair":
+        any_draft_changed = render_p1_fullwidth_cad_subtab("stair", _cad_ctx) or any_draft_changed
 
     # --- CHẾ ĐỘ 2 CỘT LIỀN MẠCH: PHẦN THÂN (DẦM / SÀN / CỘT / CẦU THANG / SƠ BỘ TOÀN NHÀ) + MẶT BẰNG AUTOCAD ---
     else:
@@ -581,9 +576,11 @@ def _render_tab_input_unified_fragment(info: ProjectInfo, ver: int, layers: List
         from ui.components.p1_overview_helpers import (
             apply_overview_drawn_elements_to_project,
             evaluate_overview_apply_readiness,
+            render_full_model_audit_panel,
         )
 
         st.divider()
+        render_full_model_audit_panel(info, layers, ver)
         _ov_ready = evaluate_overview_apply_readiness(info, all_detailed, draft)
         ov_apply_els = _ov_ready["drawn_els"]
         ov_can_apply = bool(_ov_ready["can_apply"])

@@ -201,21 +201,8 @@ def _prepare_space_frame_3d_context(
         for ix in range(nx)
         for iy in range(ny)
     }
-    col_xy_3d: Dict[Tuple[int, int], Tuple[float, float]] = {}
-    if use_ecc_fem_3d and info.stories:
-        from core.geometry.layout_resolver import resolve_column_placement
-
-        t1_3d = info.stories[0]
-        for ix in range(nx):
-            for iy in range(ny):
-                ax_lbl = make_column_axis_id(x_labels[ix], y_labels[iy])
-                cb_c, ch_c = info.get_column_section_mm(t1_3d, ax_lbl)
-                pl_c = resolve_column_placement(info, ax_lbl, cb_c, ch_c, use_eccentric=True)
-                col_xy_3d[(ix, iy)] = (float(pl_c["x_center_m"]), float(pl_c["y_center_m"]))
-    else:
-        for ix in range(nx):
-            for iy in range(ny):
-                col_xy_3d[(ix, iy)] = (float(xs[ix]), float(ys[iy]))
+    from core.analysis.space_frame_secondary_3d import compute_orthogonal_col_xy_3d
+    col_xy_3d = compute_orthogonal_col_xy_3d(info, xs, ys, x_labels, y_labels, col_active_3d, use_ecc_fem_3d)
 
     # 1. Tạo lưới nút 3D (chỉ đặt ngàm đáy tại các giao trục có cột hoạt động)
     nodes: List[FrameNode3D] = []
@@ -608,6 +595,17 @@ def _prepare_space_frame_3d_context(
                         fx, fy, fz, mx, my, mz = dst_3d[nid3]
                         dst_3d[nid3] = (fx, fy, fz, mx, my - mz2, mz)
 
+    # 4b. Rigid Offset chuẩn ETABS (use_eccentric_fem_coords) & lắp trực tiếp Dầm phụ/Console/Môi vào ma trận 3D
+    from core.analysis.space_frame_secondary_3d import apply_orthogonal_rigid_offsets_3d, integrate_secondary_beams_into_3d_model
+    ecc_3d_applied_count = apply_orthogonal_rigid_offsets_3d(info, members, node_by_id, member_story_idx, _has_bm_sf) if use_ecc_fem_3d else 0
+    _sec3d_res = integrate_secondary_beams_into_3d_model(
+        info, res2d_ref, nodes, node_by_id, node_grid, members, level_z, E_MPa, gamma_n,
+        udl_tt, udl_ht, udl_tt_std, udl_ht_std, pt_tt, pt_ht, pt_tt_std, pt_ht_std,
+        nodal_tt, nodal_tt_std, nodal_ht, nodal_ht_std, beam_meta_map,
+    )
+    sec_3d_ids, beam_split_map = _sec3d_res["sec_3d_ids"], _sec3d_res["beam_split_map"]
+    beam_split_ranges, sec_bay_map = _sec3d_res["beam_split_ranges"], _sec3d_res["sec_bay_map"]
+
     from core.analysis.space_frame_lateral_setup import populate_space_frame_lateral_and_seismic_3d
 
     _loc = populate_space_frame_lateral_and_seismic_3d(dict(locals()))
@@ -692,4 +690,9 @@ def _prepare_space_frame_3d_context(
         "step_ecc_items_3d": _loc.get("step_ecc_items_3d"),
         "short_col_split_map": _loc.get("short_col_split_map"),
         "short_col_dcn_ids": _loc.get("short_col_dcn_ids"),
+        "sec_3d_ids": sec_3d_ids,
+        "beam_split_map": beam_split_map,
+        "beam_split_ranges": beam_split_ranges,
+        "sec_bay_map": sec_bay_map,
+        "ecc_3d_applied_count": ecc_3d_applied_count,
     }

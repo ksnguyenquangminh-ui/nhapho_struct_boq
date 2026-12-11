@@ -111,3 +111,75 @@ def render_struct_slab_cad_editor(
         key=key,
         default=None,
     )
+
+
+def render_struct_wall_cad_editor(
+    payload: Dict[str, Any],
+    key: str,
+    rev: int = 0,
+    dark_bg: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Hiển thị Khung CAD Tương tác cho Layer Tường (Tường trên dầm + vẽ tường ngăn trên sàn + 3 lớp Dim + MA)."""
+    sig_raw = json.dumps(
+        {
+            "mode": "walls",
+            "rev": int(rev),
+            "st": payload.get("story_index"),
+            "locked": bool(payload.get("locked", False)),
+            "dark": bool(dark_bg),
+            "walls": payload.get("walls", []),
+            "pws": payload.get("partition_walls", []),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
+    return _struct_cad_component(sig=sig, mode="walls", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)
+
+
+def render_struct_stair_cad_editor(
+    payload: Dict[str, Any],
+    key: str,
+    rev: int = 0,
+    dark_bg: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Hiển thị Khung CAD Tương tác cho Layer Cầu thang & Thang máy (chọn ô trực tiếp, 3 lớp Dim, Sơ đồ truyền tải)."""
+    sig_raw = json.dumps(
+        {
+            "mode": "stairs",
+            "rev": int(rev),
+            "st": payload.get("story_index"),
+            "locked": bool(payload.get("locked", False)),
+            "dark": bool(dark_bg),
+            "stair": payload.get("stair", {}),
+            "elev": payload.get("elevator", {}),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
+    return _struct_cad_component(sig=sig, mode="stairs", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)
+
+
+def render_struct_substructure_cad_editor(
+    payload: Dict[str, Any],
+    key: str,
+    rev: int = 0,
+    dark_bg: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Hiển thị Khung CAD Tương tác cho Layer Phần ngầm (Móng – Đài cọc – Giằng móng – Đà kiềng + 3 lớp Dim + Check chồng lấn)."""
+    sig_raw = json.dumps(
+        {
+            "mode": "substructure",
+            "rev": int(rev),
+            "locked": bool(payload.get("locked", False)),
+            "dark": bool(dark_bg),
+            "show": [payload.get("show_fnd"), payload.get("show_tie"), payload.get("show_dk")],
+            "fnds": payload.get("foundations", []),
+            "ties": payload.get("tie_beams", []),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
+    return _struct_cad_component(sig=sig, mode="substructure", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)

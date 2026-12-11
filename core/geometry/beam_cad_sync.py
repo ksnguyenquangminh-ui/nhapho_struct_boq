@@ -235,7 +235,13 @@ def build_story_beam_cad_payload(
         l_m = round(math.hypot(float(bm.x2_m) - float(bm.x1_m), float(bm.y2_m) - float(bm.y1_m)), 3)
         if el is not None:
             rec_b, rec_h = int(el.rec_b_mm), int(el.rec_h_mm)
-            cur_b, cur_h = draft.get(el.uid, (int(bm.b_mm), int(bm.h_mm)))
+            if bm.is_secondary:
+                # Dầm phụ / Dầm console / Dầm môi: luôn lấy b×h SSOT từ StoryBeam, đồng bộ ngược vào draft
+                cur_b, cur_h = int(bm.b_mm), int(bm.h_mm)
+                if isinstance(draft, dict):
+                    draft[el.uid] = (cur_b, cur_h)
+            else:
+                cur_b, cur_h = draft.get(el.uid, (int(bm.b_mm), int(bm.h_mm)))
         else:
             rec_b, rec_h = recommend_beam_section_mm(info, l_m, is_secondary=bool(bm.is_secondary), beam_type=str(bm.beam_type))
             cur_b, cur_h = int(bm.b_mm), int(bm.h_mm)

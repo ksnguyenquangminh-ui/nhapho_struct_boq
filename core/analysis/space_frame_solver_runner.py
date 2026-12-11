@@ -98,6 +98,8 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
     step_ecc_items_3d = ctx.get("step_ecc_items_3d") or []
     short_col_split_map = ctx.get("short_col_split_map") or {}
     short_col_dcn_ids = ctx.get("short_col_dcn_ids") or []
+    beam_split_ranges = ctx.get("beam_split_ranges") or {}
+    sec_bay_map = ctx.get("sec_bay_map") or {}
 
     # 6. Giải toàn bộ tổ hợp ULS & SLS trên mô hình 3D (chất hoạt tải chính xác theo Ô SÀN)
     def _combine_nodal(
@@ -143,10 +145,13 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
         s_p_ht = custom_p_ht if custom_p_ht is not None else (pt_ht_std if std_mode else pt_ht)
         out_u: Dict[str, float] = {}
         out_p: Dict[str, List[Tuple[float, float]]] = {}
-        for m in members:
+        for m in solve_members:
             if m.member_type != "beam":
                 continue
-            out_u[m.id] = f_tt * s_u_tt.get(m.id, 0.0) + f_ht * s_u_ht.get(m.id, 0.0)
+            _pid = str(getattr(m, "parent_member_id", "") or "")
+            _u_tt = s_u_tt.get(m.id, s_u_tt.get(_pid, 0.0) if _pid else 0.0)
+            _u_ht = s_u_ht.get(m.id, s_u_ht.get(_pid, 0.0) if _pid else 0.0)
+            out_u[m.id] = f_tt * _u_tt + f_ht * _u_ht
             if s_p_tt.get(m.id) or s_p_ht.get(m.id):
                 out_p[m.id] = _merge_member_point_loads(s_p_tt.get(m.id, []), f_tt, s_p_ht.get(m.id, []), f_ht)
         return out_u, out_p
@@ -187,6 +192,10 @@ def _solve_space_frame_3d_and_envelopes(ctx: Dict[str, Any]) -> FullBuildingAnal
             "nodal": n_p,
             "active_panels": panels_p,
         }
+
+    if beam_split_ranges or sec_bay_map:
+        from core.analysis.space_frame_secondary_3d import map_live_patterns_for_split_and_secondary_3d
+        map_live_patterns_for_split_and_secondary_3d(live_pattern_cases, beam_split_ranges, sec_bay_map, udl_ht)
 
     combo_defs: List[Tuple[str, float, float, float, float, Optional[str]]] = [
         ("ULS-1", gamma_n, gamma_n, 0.0, 0.0, None),

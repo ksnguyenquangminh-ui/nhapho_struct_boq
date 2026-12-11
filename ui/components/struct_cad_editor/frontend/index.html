@@ -6,6 +6,7 @@
 <title>Structural Interactive CAD Editor — Columns, Beams &amp; Slabs</title>
 <script src="./cad_osnap_tools.js"></script>
 <script src="./cad_autocad_pro.js"></script>
+<script src="./layer_aux_cad.js"></script>
 <script src="./layer_columns.js"></script>
 <script src="./layer_beams.js"></script>
 <script src="./layer_slabs.js"></script>
@@ -382,6 +383,9 @@
     offsetHover: null,
     dynInput: "",
     editScope: "one",
+    walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, storyHeightM: 3.3, wallDrawStart: null, wallDrawHover: null,
+    bays: [], stair: null, elevator: null, stairTypeOptions: {}, anchorOptions: [],
+    foundations: [], strips: [], tieBeams: [], plinthBeams: [], foundationType: "", showFnd: true, showTie: true, showDk: true,
     landscape: true,
     tool: "select",
     selectedId: null,
@@ -613,8 +617,12 @@
   function updateToolbar() {
     const isBeam = (state.mode === "beams");
     const isSlab = (state.mode === "slabs");
+    const isWall = (state.mode === "walls");
+    const isStair = (state.mode === "stairs");
+    const isSub = (state.mode === "substructure");
+    const isAux = isWall || isStair || isSub;
     const disEdit = state.locked || state.notDrawn;
-    const disAdd = disEdit || (isSlab && state.isGround);
+    const disAdd = disEdit || (isSlab && state.isGround) || isStair || isSub;
 
     const btnVp = document.getElementById("btnViewportLock");
     btnVp.textContent = state.viewportUnlocked ? "🔓 Đang mở (Khóa)" : "🔒 Khung khóa";
@@ -626,10 +634,10 @@
     document.getElementById("btnToolPan").classList.toggle("active", state.tool === "pan");
     document.getElementById("btnToolMove").classList.toggle("xform-active", state.tool === "move");
     document.getElementById("btnToolCopy").classList.toggle("xform-active", state.tool === "copy");
-    document.getElementById("btnToolMove").disabled = disEdit || (isSlab && state.isGround);
-    document.getElementById("btnToolCopy").disabled = disEdit || (isSlab && state.isGround);
+    document.getElementById("btnToolMove").disabled = disEdit || (isSlab && state.isGround) || isAux;
+    document.getElementById("btnToolCopy").disabled = disEdit || (isSlab && state.isGround) || isAux;
     const btnMA = document.getElementById("btnToolMatch");
-    if (btnMA) { btnMA.classList.toggle("xform-active", state.tool === "match"); btnMA.disabled = disEdit; }
+    if (btnMA) { btnMA.classList.toggle("xform-active", state.tool === "match"); btnMA.disabled = disEdit || isStair || isSub; }
     const btnOff = document.getElementById("btnToolOffset");
     if (btnOff) { btnOff.style.display = isBeam ? "inline-flex" : "none"; btnOff.classList.toggle("xform-active", state.tool === "offset"); btnOff.disabled = disEdit; }
     const btnTE = document.getElementById("btnToolTrimExt");
@@ -638,8 +646,11 @@
     if (btnSp) { btnSp.style.display = isBeam ? "inline-flex" : "none"; btnSp.classList.toggle("xform-active", state.tool === "split"); btnSp.disabled = disEdit; }
 
     document.getElementById("btnToolAdd").classList.toggle("add-active", state.tool === "add");
-    document.getElementById("btnToolAdd").textContent = isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ dầm" : "➕ Vẽ cột");
+    document.getElementById("btnToolAdd").textContent = isWall ? "➕ Vẽ tường ngăn" : (isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ dầm" : "➕ Vẽ cột"));
+    document.getElementById("btnToolAdd").style.display = (isStair || isSub) ? "none" : "inline-flex";
     document.getElementById("btnToolAdd").disabled = disAdd;
+    const addBarEl = document.getElementById("addSizeBar");
+    if (addBarEl) addBarEl.style.display = isAux ? "none" : "inline-flex";
     document.getElementById("selAddB").disabled = disAdd;
     document.getElementById("selAddH").disabled = disAdd;
     const selAddBt = document.getElementById("selAddBeamType");
@@ -657,7 +668,7 @@
     document.getElementById("btnSnap").classList.toggle("active", state.showSnap);
     document.getElementById("btnOrtho").classList.toggle("active", state.ortho);
     document.getElementById("btnGhost").classList.toggle("active", state.showGhost);
-    document.getElementById("btnGhost").textContent = isSlab ? "🏛️ Cột/Dầm" : (isBeam ? "🏛️ Cột đỡ" : "👻 Tầng dưới");
+    document.getElementById("btnGhost").textContent = isSub ? "📏 Đà kiềng" : ((isSlab || isWall || isStair) ? "🏛️ Cột/Dầm" : (isBeam ? "🏛️ Cột đỡ" : "👻 Tầng dưới"));
     const btnToolDim = document.getElementById("btnToolDim");
     if (btnToolDim) {
       btnToolDim.classList.toggle("add-active", state.tool === "dim");
@@ -673,7 +684,7 @@
     }
     const selSc = document.getElementById("selEditScope");
     if (selSc) {
-      const hideScope = state.notDrawn || state.locked || (isSlab && state.isGround) || (isBeam && state.isPlinth);
+      const hideScope = state.notDrawn || state.locked || (isSlab && state.isGround) || (isBeam && state.isPlinth) || isStair || isSub;
       selSc.style.display = hideScope ? "none" : "inline-flex";
       selSc.value = state.editScope || "one";
     }
@@ -1017,6 +1028,9 @@
   function renderSVGOnly() {
     if (state.mode === "beams") return window.StructBeamLayer.renderBeamsSVG(svg, state, worldToSvg);
     if (state.mode === "slabs") return window.StructSlabLayer.renderSlabsSVG(svg, state, worldToSvg);
+    if (state.mode === "walls" && window.StructAuxCadLayer) return window.StructAuxCadLayer.renderWallsSVG(svg, state, worldToSvg);
+    if (state.mode === "stairs" && window.StructAuxCadLayer) return window.StructAuxCadLayer.renderStairsSVG(svg, state, worldToSvg);
+    if (state.mode === "substructure" && window.StructAuxCadLayer) return window.StructAuxCadLayer.renderSubstructureSVG(svg, state, worldToSvg);
     return window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
   }
 
@@ -1115,6 +1129,15 @@
     } else if (state.mode === "slabs") {
       if (!skipStdIns) window.StructSlabLayer.renderSlabInspector(inspector, state, { pushUndo, renderAll });
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activePanels}</b> ô sàn/BC • S thực: <b>${stats.netArea.toFixed(1)} m²</b> • Lỗ mở: <b>${stats.openingCount}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
+    } else if ((state.mode === "walls" || state.mode === "stairs" || state.mode === "substructure") && window.StructAuxCadLayer) {
+      if (!skipStdIns) window.StructAuxCadLayer.renderAuxInspector(inspector, state, { pushUndo, renderAll });
+      if (state.mode === "walls") {
+        statusRight.innerHTML = `<b>${state.storyLabel}</b> • T200: <b>${stats.cnt200 || 0}</b> • T100: <b>${stats.cnt100 || 0}</b> • Vách sàn: <b>${stats.partCount || 0}</b> • ΣL=${(stats.totLen || 0).toFixed(1)}m`;
+      } else if (state.mode === "stairs") {
+        statusRight.innerHTML = `<b>${state.storyLabel}</b> • Cầu thang: <b>${stats.stairOn ? "Bật" : "Tắt"}</b> • Thang máy: <b>${stats.elevOn ? "Bật" : "Tắt"}</b>`;
+      } else {
+        statusRight.innerHTML = `<b>${state.storyLabel}</b> • Móng: <b>${stats.activeFnd || 0}</b> • Giằng móng: <b>${stats.activeTie || 0}</b> đoạn`;
+      }
     } else {
       if (!skipStdIns) renderColumnInspector();
       statusRight.innerHTML = `<b>${state.storyLabel}</b> • <b>${stats.activeCount}</b> cột • Cột cấy: <b style="color:#fb923c">${stats.plantedCount}</b> • Cảnh báo FEM: <b style="color:#f87171">${stats.femWarnCount || 0}</b> • &lt; SB: <b style="color:#f87171">${stats.smallCount}</b>`;
@@ -1339,6 +1362,10 @@
       }
     };
 
+    if ((state.mode === "walls" || state.mode === "stairs" || state.mode === "substructure") && window.StructAuxCadLayer) {
+      if (window.StructAuxCadLayer.handleAuxClick(state, wPt, targetEl, snapWorld, shiftKey, { pushUndo, renderAll })) return;
+    }
+
     if (state.mode === "columns") {
       const colG = targetEl.closest && targetEl.closest(".col-node");
       if (colG) {
@@ -1447,6 +1474,10 @@
     let sn = needOsnap ? snapWorld(wPt.xM, wPt.yM, excludeId) : { xM: Number(wPt.xM.toFixed(3)), yM: Number(wPt.yM.toFixed(3)), type: null, snapped: false };
     state.activeSnap = needOsnap ? sn : null;
     statusCoords.textContent = `X=${sn.xM.toFixed(2)}m, Y=${sn.yM.toFixed(2)}m${sn.label ? " • " + sn.label : ""}`;
+
+    if ((state.mode === "walls" || state.mode === "stairs" || state.mode === "substructure") && window.StructAuxCadLayer) {
+      if (window.StructAuxCadLayer.handleAuxHover(state, wPt, snapWorld, shiftKey, renderSVGOnly)) return;
+    }
 
     if (!state.locked && !state.notDrawn && state.mode === "beams" && state.tool === "offset" && state.offsetSrcId) {
       state.offsetHover = wPt;
@@ -2019,6 +2050,9 @@
     };
     if (state.mode === "beams") outPayload.beams = state.beams;
     else if (state.mode === "slabs") { outPayload.panels = state.panels; outPayload.openings = state.openings; }
+    else if (state.mode === "walls") { outPayload.walls = state.walls; outPayload.partition_walls = state.partitionWalls; }
+    else if (state.mode === "stairs") { outPayload.stair = state.stair; outPayload.elevator = state.elevator; }
+    else if (state.mode === "substructure") { outPayload.foundations = state.foundations; outPayload.tie_beams = state.tieBeams; }
     else outPayload.columns = state.columns;
     postToStreamlit("streamlit:setComponentValue", { value: outPayload, dataType: "json" });
   };
@@ -2040,7 +2074,7 @@
     const newSig = String(args.sig || "");
     if (newSig !== state.sig) {
       const pl = args.payload || {};
-      const nextMode = (args.mode === "beams" || args.mode === "slabs") ? args.mode : "columns";
+      const nextMode = (["beams", "slabs", "walls", "stairs", "substructure"].includes(args.mode)) ? args.mode : "columns";
       const nextStoryIdx = Number(pl.story_index || 0);
       if (nextMode !== state.mode || nextStoryIdx !== state.storyIndex) {
         state.userDims = [];
@@ -2078,6 +2112,37 @@
         state.supportColumns = pl.support_columns || [];
         state.selectedKind = null;
         state.selectedId = null;
+      } else if (state.mode === "walls") {
+        state.walls = JSON.parse(JSON.stringify(pl.walls || []));
+        state.partitionWalls = JSON.parse(JSON.stringify(pl.partition_walls || []));
+        state.supportBeams = pl.support_beams || [];
+        state.supportColumns = pl.support_columns || [];
+        state.brickTypes = pl.brick_types || [];
+        state.brickLabels = pl.brick_labels || {};
+        state.storyHeightM = Number(pl.story_height_m || 3.3);
+        state.wallDrawStart = null; state.wallDrawHover = null;
+        state.selectedKind = null; state.selectedId = null;
+      } else if (state.mode === "stairs") {
+        state.bays = pl.bays || [];
+        state.stair = JSON.parse(JSON.stringify(pl.stair || {}));
+        state.elevator = JSON.parse(JSON.stringify(pl.elevator || {}));
+        state.supportBeams = pl.support_beams || [];
+        state.supportColumns = pl.support_columns || [];
+        state.stairTypeOptions = pl.stair_type_options || {};
+        state.anchorOptions = pl.anchor_options || [];
+        state.storyHeightM = Number(pl.story_height_m || 3.3);
+        state.selectedKind = "stair"; state.selectedId = "stair";
+      } else if (state.mode === "substructure") {
+        state.foundationType = String(pl.foundation_type || "");
+        state.showFnd = (pl.show_fnd !== false);
+        state.showTie = (pl.show_tie !== false);
+        state.showDk = Boolean(pl.show_dk);
+        state.foundations = JSON.parse(JSON.stringify(pl.foundations || []));
+        state.strips = JSON.parse(JSON.stringify(pl.strips || []));
+        state.tieBeams = JSON.parse(JSON.stringify(pl.tie_beams || []));
+        state.plinthBeams = JSON.parse(JSON.stringify(pl.plinth_beams || []));
+        state.supportColumns = pl.support_columns || [];
+        state.selectedKind = null; state.selectedId = null;
       } else {
         state.defaultRecB = Number(pl.default_rec_b_mm || 200);
         state.defaultRecH = Number(pl.default_rec_h_mm || 300);

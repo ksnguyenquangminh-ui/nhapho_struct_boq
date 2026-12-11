@@ -17,7 +17,6 @@ from core.geometry.column_cad_sync import (
     build_story_column_cad_payload,
     compute_outer_boundary_snap,
     evaluate_column_size_warning,
-    get_story_custom_columns,
     infer_column_placement_mode,
     sync_cad_planted_columns_to_project,
 )
@@ -344,7 +343,7 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                     lock_after_commit=True,
                 )
                 _ev_scope = str(cad_event.get("edit_scope") or "one")
-                _synced_st = propagate_column_commit_by_scope(info, col_sel_idx, _ev_scope, lock_state=True)
+                _synced_st = propagate_column_commit_by_scope(info, col_sel_idx, _ev_scope, lock_state=True, draft=draft)
                 _scope_tail = f" + đồng bộ {len(_synced_st)} tầng ({EDIT_SCOPE_LABELS.get(_ev_scope, _ev_scope)})" if _synced_st else ""
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
@@ -395,23 +394,9 @@ def render_p1_column_subtab(ctx: Dict[str, Any]) -> bool:
                 key=f"btn_copy_col_cad_all_{ver}_{col_sel_idx}",
                 help="Sao chép toàn bộ bố trí cột (gồm cả cột vẽ thêm, kiểu định vị, hướng xoay & b×h) từ tầng này áp cho các tầng còn lại.",
             ):
-                cur_lay = copy.deepcopy(sync_story_column_layout(info, col_sel_idx, mutate=False))
-                cur_sec = copy.deepcopy(getattr(cont_story, "column_sections", {}) or {})
-                cur_cust = copy.deepcopy(get_story_custom_columns(info, col_sel_idx))
-                has_bm = bool(getattr(info, "basement", None) is not None and info.basement.enabled)
-                if has_bm:
-                    info.basement.column_layout = copy.deepcopy(cur_lay)
-                    info.basement.column_sections = copy.deepcopy(cur_sec)
-                    info.basement.custom_columns = copy.deepcopy(cur_cust)
-                    info.set_column_draw_confirmed(-1, True)
-                    info.set_column_cad_locked(-1, col_is_locked)
-                for _si_a, _st_a in enumerate(info.stories):
-                    _st_a.column_layout = copy.deepcopy(cur_lay)
-                    _st_a.column_sections = copy.deepcopy(cur_sec)
-                    _st_a.custom_columns = copy.deepcopy(cur_cust)
-                    info.set_column_draw_confirmed(_si_a, True)
-                    info.set_column_cad_locked(_si_a, col_is_locked)
-                sync_cad_planted_columns_to_project(info)
+                propagate_column_commit_by_scope(
+                    info, col_sel_idx, "all", lock_state=col_is_locked, draft=draft
+                )
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1

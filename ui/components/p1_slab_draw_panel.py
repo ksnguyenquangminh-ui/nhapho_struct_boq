@@ -557,7 +557,7 @@ def render_p1_slab_subtab(ctx: Dict[str, Any]) -> bool:
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1
                 _ev_scope = str(cad_event.get("edit_scope") or "one")
-                _synced_st, _extra_bc = ([], 0) if is_ground else propagate_slab_commit_by_scope(info, sel_s_idx, _ev_scope, lock_state=True)
+                _synced_st, _extra_bc = ([], 0) if is_ground else propagate_slab_commit_by_scope(info, sel_s_idx, _ev_scope, lock_state=True, draft=draft)
                 _commit_msg = format_slab_commit_notice(slab_lvl_lbl, res_cm)
                 if _synced_st:
                     _commit_msg += f" (Đồng bộ {len(_synced_st)} tầng — {EDIT_SCOPE_LABELS.get(_ev_scope, _ev_scope)})"

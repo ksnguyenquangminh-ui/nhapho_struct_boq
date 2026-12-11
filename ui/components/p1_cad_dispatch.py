@@ -40,4 +40,14 @@ def render_p1_fullwidth_cad_subtab(active_sub: str, ctx: Dict[str, Any]) -> bool
         )
         return bool(render_p1_slab_subtab(ctx))
 
+    if active_sub == "stair":
+        from ui.components.p1_stair_draw_panel import render_p1_stair_subtab
+
+        render_subtab_header_with_guide(
+            title=f"Thiết lập, Vẽ CAD Tương tác Cầu thang & Thang máy — {ctx['slab_lvl_lbl']}",
+            guide_kind="stair",
+            ver=ver,
+        )
+        return bool(render_p1_stair_subtab(ctx))
+
     return False

@@ -197,7 +197,7 @@ def build_3d_slab_live_panels(
                 # Truyền phản lực 2 đầu dầm phụ DP (50% - 50%) làm tải tập trung lên 2 dầm chính đỡ nó
                 sup_hits: List[Tuple[str, float]] = []
                 for px, py in ((float(dp.x1_m), float(dp.y1_m)), (float(dp.x2_m), float(dp.y2_m))):
-                    sup_id = _find_supporting_grid_beam(px, py, grid_beam_by_id, set(edge_to_3d.keys()), xs, ys)
+                    sup_id, _ = _find_supporting_grid_beam(px, py, info, set(edge_to_3d.keys()))
                     if sup_id and sup_id in edge_to_3d:
                         m3_id, L_m, ni_id, nj_id = edge_to_3d[sup_id]
                         ni_n = node_by_id[ni_id]

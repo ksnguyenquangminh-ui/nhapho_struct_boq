@@ -537,6 +537,10 @@ def populate_space_frame_lateral_and_seismic_3d(ctx: Dict[str, Any]) -> Dict[str
             use_timoshenko=bool(getattr(m, "use_timoshenko", False)),
             rigid_i_m=float(getattr(m, "rigid_i_m", 0.0) or 0.0),
             rigid_j_m=float(getattr(m, "rigid_j_m", 0.0) or 0.0),
+            end_release=str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed"),
+            ecc_i_m=tuple(getattr(m, "ecc_i_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)),
+            ecc_j_m=tuple(getattr(m, "ecc_j_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0)),
+            parent_member_id=str(getattr(m, "parent_member_id", "") or ""),
         )
         for m in solve_members
     ]

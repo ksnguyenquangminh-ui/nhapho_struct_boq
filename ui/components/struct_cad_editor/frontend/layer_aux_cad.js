@@ -1,0 +1,698 @@
+(function() {
+  "use strict";
+
+  function renderSupportFrameSVG(state, worldToSvg, dark) {
+    let out = [];
+    const PX_M = state.PX_M || 64.0;
+    const bmFill = dark ? "rgba(100,116,139,0.22)" : "rgba(100,116,139,0.18)";
+    const bmStroke = dark ? "rgba(148,163,184,0.42)" : "rgba(71,85,105,0.42)";
+    if (state.showGhost !== false) {
+      (state.supportBeams || []).forEach(bm => {
+        const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
+        const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (lenPx < 2) return;
+        const wPx = Math.max(4, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
+        const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+        out.push(`<g transform="translate(${mx},${my}) rotate(${ang})" pointer-events="none">
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${bmFill}" stroke="${bmStroke}" stroke-width="0.9"/>
+        </g>`);
+      });
+    }
+    (state.supportColumns || []).forEach(c => {
+      const a = worldToSvg(c.x0_m, c.y0_m), b = worldToSvg(c.x1_m, c.y1_m);
+      const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
+      const rw = Math.max(6, Math.abs(b.x - a.x)), rh = Math.max(6, Math.abs(b.y - a.y));
+      out.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? 'rgba(203,213,225,0.52)' : 'rgba(51,65,85,0.48)'}" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1.2" pointer-events="none"/>`);
+    });
+    return out.join("");
+  }
+
+  function renderWallsSVG(svg, state, worldToSvg) {
+    const dark = state.dark;
+    const PX_M = state.PX_M || 64.0;
+    const pillBg = dark ? "rgba(8,15,28,0.90)" : "rgba(255,255,255,0.94)";
+    let parts = [];
+    parts.push(`<g transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+    if (window.CadOsnapTools) parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
+    parts.push(renderSupportFrameSVG(state, worldToSvg, dark));
+
+    let cnt200 = 0, cnt100 = 0, totLen = 0;
+    (state.walls || []).forEach(w => {
+      const p1 = worldToSvg(w.x1_m, w.y1_m), p2 = worldToSvg(w.x2_m, w.y2_m);
+      const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (lenPx < 2) return;
+      const th = Number(w.thickness_mm || 0);
+      if (th >= 200) cnt200 += 1;
+      else if (th > 0) cnt100 += 1;
+      if (th > 0) totLen += Number(w.length_m || 0);
+
+      const isSel = (state.selectedKind === "wall" && state.selectedId === w.segment_id) || (state.tool === "match" && state.matchSourceId === w.segment_id);
+      const wPx = th > 0 ? Math.max(4.5, (th / 1000.0) * PX_M * 1.15) : 4.0;
+      const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+      let ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+      const col = th >= 200 ? "#f97316" : (th > 0 ? "#22d3ee" : (dark ? "#475569" : "#94a3b8"));
+      const fillOp = th > 0 ? (w.beam_active ? 0.62 : 0.35) : 0.08;
+      const dash = th === 0 ? ' stroke-dasharray="5 4"' : (!w.beam_active ? ' stroke-dasharray="3 2"' : "");
+      let lblAng = ang;
+      if (lblAng > 90) lblAng -= 180;
+      if (lblAng < -90) lblAng += 180;
+      const lbl = th > 0 ? `T${th}${w.opening_ratio > 0 ? " (" + Math.round(w.opening_ratio * 100) + "%)" : ""}` : "0mm";
+
+      parts.push(`<g class="wall-node" data-id="${w.segment_id}" style="cursor:pointer;">
+        <g transform="translate(${mx},${my}) rotate(${ang})">
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${col}" fill-opacity="${fillOp}" stroke="${isSel ? '#facc15' : col}" stroke-width="${isSel ? 2.4 : 1.2}"${dash}/>
+          <rect x="${-lenPx * 0.5}" y="-11" width="${lenPx}" height="22" fill="transparent"/>
+        </g>
+        ${(th > 0 || isSel) && lenPx > 36 ? `<g transform="translate(${mx},${my}) rotate(${lblAng})" pointer-events="none">
+          <rect x="-28" y="-8" width="56" height="14" rx="3" fill="${pillBg}" stroke="${isSel ? '#facc15' : col}" stroke-width="0.8"/>
+          <text x="0" y="2" text-anchor="middle" fill="${isSel ? '#facc15' : col}" font-size="8.0" font-weight="800">${lbl}</text>
+        </g>` : ""}
+      </g>`);
+    });
+
+    (state.partitionWalls || []).forEach(pw => {
+      const p1 = worldToSvg(pw.x1_m, pw.y1_m), p2 = worldToSvg(pw.x2_m, pw.y2_m);
+      const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (lenPx < 2) return;
+      const isSel = (state.selectedKind === "pwall" && state.selectedId === pw.wall_id);
+      const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+      const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+      const wPx = Math.max(4.5, (Number(pw.thickness_mm || 100) / 1000.0) * PX_M * 1.15);
+      parts.push(`<g class="pwall-node" data-id="${pw.wall_id}" style="cursor:pointer;">
+        <g transform="translate(${mx},${my}) rotate(${ang})">
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="#e879f9" fill-opacity="0.65" stroke="${isSel ? '#facc15' : '#f5d0fe'}" stroke-width="${isSel ? 2.4 : 1.3}"/>
+          <rect x="${-lenPx * 0.5}" y="-10" width="${lenPx}" height="20" fill="transparent"/>
+        </g>
+        <text x="${mx}" y="${my - 6}" text-anchor="middle" fill="#f0abfc" font-size="8.0" font-weight="800" pointer-events="none">${pw.name} (${pw.thickness_mm})</text>
+      </g>`);
+    });
+
+    if (!state.locked && state.tool === "add" && state.wallDrawStart && state.wallDrawHover) {
+      const p1 = worldToSvg(state.wallDrawStart.xM, state.wallDrawStart.yM);
+      const p2 = worldToSvg(state.wallDrawHover.xM, state.wallDrawHover.yM);
+      const dMm = Math.round(Math.hypot(state.wallDrawHover.xM - state.wallDrawStart.xM, state.wallDrawHover.yM - state.wallDrawStart.yM) * 1000);
+      parts.push(`<g pointer-events="none">
+        <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#e879f9" stroke-width="5" stroke-dasharray="6 3"/>
+        <text x="${0.5 * (p1.x + p2.x)}" y="${0.5 * (p1.y + p2.y) - 8}" text-anchor="middle" fill="#facc15" font-size="9" font-weight="800">L=${dMm}mm</text>
+      </g>`);
+    }
+
+    if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderAnalyticalOverlaySVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+    }
+    parts.push(`</g>`);
+    svg.innerHTML = parts.join("");
+    return { cnt200, cnt100, totLen, partCount: (state.partitionWalls || []).length };
+  }
+
+  function renderStairsSVG(svg, state, worldToSvg) {
+    const dark = state.dark;
+    const pillBg = dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+    let parts = [];
+    parts.push(`<g transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+    if (window.CadOsnapTools) parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
+
+    // Các ô lưới click chọn nhanh vị trí đặt cầu thang / thang máy
+    (state.bays || []).forEach(b => {
+      const a = worldToSvg(b.x0_m, b.y0_m), c = worldToSvg(b.x1_m, b.y1_m);
+      const rx = Math.min(a.x, c.x), ry = Math.min(a.y, c.y);
+      const rw = Math.abs(c.x - a.x), rh = Math.abs(c.y - a.y);
+      const isSwBay = state.stair && state.stair.enabled && state.stair.bay_ix === b.bay_ix && state.stair.bay_iy === b.bay_iy;
+      parts.push(`<g class="stair-bay-node" data-ix="${b.bay_ix}" data-iy="${b.bay_iy}" style="cursor:pointer;">
+        <rect x="${rx + 2}" y="${ry + 2}" width="${Math.max(4, rw - 4)}" height="${Math.max(4, rh - 4)}" fill="${isSwBay ? 'rgba(250,204,21,0.10)' : 'rgba(56,189,248,0.05)'}" stroke="${isSwBay ? '#facc15' : 'rgba(148,163,184,0.22)'}" stroke-width="${isSwBay ? 1.5 : 0.8}"/>
+        <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5}" text-anchor="middle" fill="${dark ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.45)'}" font-size="9" font-weight="600" pointer-events="none">${b.label}</text>
+      </g>`);
+    });
+
+    parts.push(renderSupportFrameSVG(state, worldToSvg, dark));
+
+    // Vẽ chi tiết ô Cầu thang bộ (bậc thang, chiếu nghỉ, DCN, mũi tên hướng lên)
+    const sw = state.stair;
+    if (sw && sw.enabled) {
+      const bay = (state.bays || []).find(b => b.bay_ix === sw.bay_ix && b.bay_iy === sw.bay_iy);
+      if (bay) {
+        let sx0 = bay.x0_m, sy0 = bay.y0_m, sx1 = bay.x1_m, sy1 = bay.y1_m;
+        if (!sw.full_bay) {
+          const w = Math.min(Number(sw.width_m || 2.4), bay.x1_m - bay.x0_m);
+          const l = Math.min(Number(sw.length_m || 4.0), bay.y1_m - bay.y0_m);
+          if (sw.anchor === "Phải") { sx0 = bay.x1_m - w; sx1 = bay.x1_m; sy0 = bay.y0_m; sy1 = bay.y0_m + l; }
+          else if (sw.anchor === "Trên") { sx0 = bay.x0_m; sx1 = bay.x0_m + w; sy0 = bay.y1_m - l; sy1 = bay.y1_m; }
+          else { sx0 = bay.x0_m; sx1 = bay.x0_m + w; sy0 = bay.y0_m; sy1 = bay.y0_m + l; }
+        }
+        sw.rect = [sx0, sy0, sx1, sy1];
+        const p0 = worldToSvg(sx0, sy0), p1 = worldToSvg(sx1, sy1);
+        const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
+        const rw = Math.abs(p1.x - p0.x), rh = Math.abs(p1.y - p0.y);
+        const isSel = (state.selectedKind === "stair");
+        let treadLines = "";
+        const horizSteps = (sw.span_direction === "Y") ? (!state.landscape) : state.landscape;
+        const nDraw = Math.min(14, Math.max(6, Math.floor((sw.num_steps || 21) / 2)));
+        if (horizSteps) {
+          const pad = rh * 0.22;
+          for (let i = 0; i <= nDraw; i++) {
+            const yy = ry + pad + ((rh - 2 * pad) * i) / nDraw;
+            treadLines += `<line x1="${rx + 3}" y1="${yy}" x2="${rx + rw - 3}" y2="${yy}" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1"/>`;
+          }
+          if (sw.stair_type_code !== "1_ve_thang") {
+            treadLines += `<line x1="${rx + rw * 0.5}" y1="${ry + pad}" x2="${rx + rw * 0.5}" y2="${ry + rh - pad}" stroke="#f59e0b" stroke-width="1.6"/>`;
+            treadLines += `<line x1="${rx + 2}" y1="${ry + pad}" x2="${rx + rw - 2}" y2="${ry + pad}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          }
+        } else {
+          const pad = rw * 0.22;
+          for (let i = 0; i <= nDraw; i++) {
+            const xx = rx + pad + ((rw - 2 * pad) * i) / nDraw;
+            treadLines += `<line x1="${xx}" y1="${ry + 3}" x2="${xx}" y2="${ry + rh - 3}" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1"/>`;
+          }
+          if (sw.stair_type_code !== "1_ve_thang") {
+            treadLines += `<line x1="${rx + pad}" y1="${ry + rh * 0.5}" x2="${rx + rw - pad}" y2="${ry + rh * 0.5}" stroke="#f59e0b" stroke-width="1.6"/>`;
+            treadLines += `<line x1="${rx + pad}" y1="${ry + 2}" x2="${rx + pad}" y2="${ry + rh - 2}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          }
+        }
+        parts.push(`<g class="stair-obj-node" style="cursor:pointer;">
+          <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(245,158,11,0.22)" stroke="${isSel ? '#38bdf8' : '#f59e0b'}" stroke-width="${isSel ? 2.6 : 1.8}"/>
+          ${treadLines}
+          <rect x="${rx + rw * 0.5 - 54}" y="${ry + rh * 0.5 - 11}" width="108" height="22" rx="4" fill="${pillBg}" stroke="#f59e0b" stroke-width="1"/>
+          <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="#fbbf24" font-size="8.6" font-weight="800">THANG ${sw.num_steps}b (${sw.waist_mm}mm)</text>
+        </g>`);
+      }
+    }
+
+    // Vẽ giếng Thang máy (nếu bật)
+    const ev = state.elevator;
+    if (ev && ev.enabled) {
+      let er = ev.rect;
+      if (!er || er.length < 4) {
+        const bay = (state.bays || []).find(b => b.bay_ix === ev.bay_ix && b.bay_iy === ev.bay_iy) || (state.bays || [])[0];
+        if (bay) {
+          const cx = (ev.inside_stair_u3 && sw && sw.enabled && sw.rect) ? 0.5 * (sw.rect[0] + sw.rect[2]) : 0.5 * (bay.x0_m + bay.x1_m);
+          const cy = (ev.inside_stair_u3 && sw && sw.enabled && sw.rect) ? 0.5 * (sw.rect[1] + sw.rect[3]) : 0.5 * (bay.y0_m + bay.y1_m);
+          er = [cx - 0.5 * ev.shaft_w_m, cy - 0.5 * ev.shaft_l_m, cx + 0.5 * ev.shaft_w_m, cy + 0.5 * ev.shaft_l_m];
+          ev.rect = er;
+        }
+      }
+      if (er && er.length >= 4) {
+        const p0 = worldToSvg(er[0], er[1]), p1 = worldToSvg(er[2], er[3]);
+        const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
+        const rw = Math.abs(p1.x - p0.x), rh = Math.abs(p1.y - p0.y);
+        const isSel = (state.selectedKind === "elevator");
+        parts.push(`<g class="elev-obj-node" style="cursor:pointer;">
+          <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(168,85,247,0.28)" stroke="${isSel ? '#38bdf8' : '#c084fc'}" stroke-width="${isSel ? 2.6 : 2.0}"/>
+          <line x1="${rx}" y1="${ry}" x2="${rx + rw}" y2="${ry + rh}" stroke="#c084fc" stroke-opacity="0.7" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <line x1="${rx + rw}" y1="${ry}" x2="${rx}" y2="${ry + rh}" stroke="#c084fc" stroke-opacity="0.7" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <rect x="${rx + rw * 0.5 - 32}" y="${ry + rh * 0.5 - 9}" width="64" height="17" rx="3" fill="${pillBg}" stroke="#c084fc" stroke-width="0.9"/>
+          <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="#e9d5ff" font-size="8.4" font-weight="800">TM ${ev.capacity_kg}kg</text>
+        </g>`);
+      }
+    }
+
+    if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderAnalyticalOverlaySVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+    }
+    parts.push(`</g>`);
+    svg.innerHTML = parts.join("");
+    return { stairOn: Boolean(sw && sw.enabled), elevOn: Boolean(ev && ev.enabled) };
+  }
+
+  function renderSubstructureSVG(svg, state, worldToSvg) {
+    const dark = state.dark;
+    const PX_M = state.PX_M || 64.0;
+    const pillBg = dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+    let parts = [];
+    parts.push(`<g transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+    if (window.CadOsnapTools) parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
+
+    let activeFnd = 0, activeTie = 0;
+
+    // 1. Lớp Móng băng (nếu có)
+    if (state.showFnd !== false && Array.isArray(state.strips) && state.strips.length > 0) {
+      state.strips.forEach(st => {
+        if (!st.active) return;
+        const w = Number(st.width_m || 1.2), ecc = Number(st.ecc_m || 0), coord = Number(st.coord_m || 0);
+        const exS = Number(st.ext_start_m || 0.15), exE = Number(st.ext_end_m || 0.15);
+        let x0, y0, x1, y1;
+        if (String(st.axis_dir || "Y").toUpperCase() === "X") {
+          x0 = -exS; x1 = state.widthM + exE; y0 = coord + ecc - 0.5 * w; y1 = coord + ecc + 0.5 * w;
+        } else {
+          y0 = -exS; y1 = state.lengthM + exE; x0 = coord + ecc - 0.5 * w; x1 = coord + ecc + 0.5 * w;
+        }
+        const a = worldToSvg(x0, y0), b = worldToSvg(x1, y1);
+        parts.push(`<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(b.x - a.x)}" height="${Math.abs(b.y - a.y)}" fill="rgba(56,189,248,0.20)" stroke="#38bdf8" stroke-width="1.6"/>`);
+      });
+    }
+
+    // 2. Lớp Móng đơn / Đài cọc (click chọn chỉnh trực tiếp b×l, số cọc, H, lệch tâm e_x, e_y)
+    if (state.showFnd !== false) {
+      (state.foundations || []).forEach(f => {
+        const cx = Number(f.x_m || 0) + Number(f.ecc_x_m || 0);
+        const cy = Number(f.y_m || 0) + Number(f.ecc_y_m || 0);
+        const bx = Number(f.bx_m || 1.2), by = Number(f.by_m || 1.4);
+        const a = worldToSvg(cx - 0.5 * bx, cy - 0.5 * by), b = worldToSvg(cx + 0.5 * bx, cy + 0.5 * by);
+        const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
+        const rw = Math.abs(b.x - a.x), rh = Math.abs(b.y - a.y);
+        const isSel = (state.selectedKind === "fnd" && state.selectedId === f.uid);
+        if (f.active !== false) activeFnd += 1;
+        const fillCol = (f.active === false) ? "rgba(100,116,139,0.12)" : (f.type === "pile" ? "rgba(245,158,11,0.24)" : "rgba(56,189,248,0.24)");
+        const strCol = isSel ? "#facc15" : (f.active === false ? "#64748b" : (f.type === "pile" ? "#f59e0b" : "#38bdf8"));
+        let pilesSvg = "";
+        if (f.active !== false && Array.isArray(f.pile_offsets_m)) {
+          f.pile_offsets_m.forEach(po => {
+            const pp = worldToSvg(cx + Number(po[0] || 0), cy + Number(po[1] || 0));
+            pilesSvg += `<circle cx="${pp.x}" cy="${pp.y}" r="5.2" fill="rgba(251,146,60,0.45)" stroke="#fb923c" stroke-width="1.3"/>`;
+          });
+        }
+        const lbl = f.type === "pile" ? `${f.name} (${f.n_piles}c)` : `${f.name} (${bx.toFixed(1)}×${by.toFixed(1)})`;
+        parts.push(`<g class="fnd-node" data-id="${f.uid}" style="cursor:pointer;">
+          <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${fillCol}" stroke="${strCol}" stroke-width="${isSel ? 2.6 : 1.5}" ${f.active === false ? 'stroke-dasharray="4 3"' : ""}/>
+          ${pilesSvg}
+          <rect x="${rx + rw * 0.5 - 38}" y="${ry + rh + 2}" width="76" height="14" rx="3" fill="${pillBg}" stroke="${strCol}" stroke-width="0.7" pointer-events="none"/>
+          <text x="${rx + rw * 0.5}" y="${ry + rh + 12}" text-anchor="middle" fill="${strCol}" font-size="7.8" font-weight="800" pointer-events="none">${lbl}</text>
+        </g>`);
+      });
+    }
+
+    // 3. Lớp Đà kiềng (tham chiếu từ Tab 2)
+    if (state.showDk && state.showGhost !== false) {
+      (state.plinthBeams || []).forEach(pb => {
+        const p1 = worldToSvg(pb.x1_m, pb.y1_m), p2 = worldToSvg(pb.x2_m, pb.y2_m);
+        const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (lenPx < 2) return;
+        const wPx = Math.max(4, (Number(pb.b_mm || 200) / 1000.0) * PX_M);
+        const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+        parts.push(`<g transform="translate(${mx},${my}) rotate(${ang})" pointer-events="none">
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="rgba(168,85,247,0.18)" stroke="#a855f7" stroke-width="1.0" stroke-dasharray="5 3"/>
+        </g>`);
+      });
+    }
+
+    // 4. Lớp Giằng móng (click chọn đổi b×h / bật-tắt)
+    if (state.showTie !== false) {
+      (state.tieBeams || []).forEach(tb => {
+        const p1 = worldToSvg(tb.x1_m, tb.y1_m), p2 = worldToSvg(tb.x2_m, tb.y2_m);
+        const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (lenPx < 2) return;
+        if (tb.enabled) activeTie += 1;
+        const isSel = (state.selectedKind === "tie" && state.selectedId === tb.pair_id);
+        const wPx = Math.max(4.5, (Number(tb.b_mm || 200) / 1000.0) * PX_M);
+        const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+        const col = tb.enabled ? "#10b981" : "#64748b";
+        parts.push(`<g class="tie-node" data-id="${tb.pair_id}" style="cursor:pointer;">
+          <g transform="translate(${mx},${my}) rotate(${ang})">
+            <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${col}" fill-opacity="${tb.enabled ? 0.50 : 0.10}" stroke="${isSel ? '#facc15' : col}" stroke-width="${isSel ? 2.4 : 1.2}" ${tb.enabled ? "" : 'stroke-dasharray="4 3"'}/>
+            <rect x="${-lenPx * 0.5}" y="-10" width="${lenPx}" height="20" fill="transparent"/>
+          </g>
+        </g>`);
+      });
+    }
+
+    // 5. Cổ cột
+    (state.supportColumns || []).forEach(c => {
+      const a = worldToSvg(c.x0_m, c.y0_m), b = worldToSvg(c.x1_m, c.y1_m);
+      parts.push(`<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.max(6, Math.abs(b.x - a.x))}" height="${Math.max(6, Math.abs(b.y - a.y))}" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.3" pointer-events="none"/>`);
+    });
+
+    if (window.CadOsnapTools) {
+      parts.push(window.CadOsnapTools.renderAnalyticalOverlaySVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
+      parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+    }
+    parts.push(`</g>`);
+    svg.innerHTML = parts.join("");
+    return { activeFnd, activeTie };
+  }
+
+  function renderAuxInspector(inspector, state, helpers) {
+    const dis = state.locked ? "disabled" : "";
+    if (state.mode === "walls") {
+      if (state.selectedKind === "wall" && state.selectedId) {
+        const w = (state.walls || []).find(it => it.segment_id === state.selectedId);
+        if (w) {
+          const thOpts = [0, 100, 110, 150, 200, 220, 250].map(v => `<option value="${v}" ${v === Number(w.thickness_mm) ? "selected" : ""}>${v === 0 ? "0 mm (Không xây)" : v + " mm"}</option>`).join("");
+          const matOpts = (state.brickTypes || []).map(k => `<option value="${k}" ${k === w.brick_type ? "selected" : ""}>${(state.brickLabels || {})[k] || k}</option>`).join("");
+          inspector.innerHTML = `
+            <div class="ins-title">🧱 Tường trên dầm — ${w.span_name}</div>
+            ${!w.beam_active ? `<div class="ins-warn">⚠️ Đoạn dầm mang tường này đang TẮT ở Tab 2!</div>` : `<div class="ins-ok">📏 Dài L=${w.length_m}m • H=${w.eff_height_m}m • gd≈<b>${w.gd_kN_m} kN/m</b></div>`}
+            <label class="ins-field">Chiều dày tường (mm)<select id="insWTh" ${dis}>${thOpts}</select></label>
+            <label class="ins-field">Tỷ lệ cửa / lỗ mở (%)<input id="insWOp" type="number" min="0" max="60" step="5" value="${Math.round((w.opening_ratio || 0) * 100)}" ${dis}/></label>
+            <label class="ins-field">Vật liệu gạch<select id="insWMat" ${dis}>${matOpts}</select></label>
+            <label class="ins-field">Chiều cao riêng H (m, 0=Tự tính)<input id="insWH" type="number" min="0" max="6" step="0.1" value="${w.custom_height_m || 0}" ${dis}/></label>
+          `;
+          if (!state.locked) {
+            document.getElementById("insWTh").onchange = e => { helpers.pushUndo(); w.thickness_mm = Number(e.target.value); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insWOp").onchange = e => { helpers.pushUndo(); w.opening_ratio = Math.max(0, Math.min(0.6, Number(e.target.value) / 100.0)); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insWMat").onchange = e => { helpers.pushUndo(); w.brick_type = e.target.value; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insWH").onchange = e => { helpers.pushUndo(); w.custom_height_m = Math.max(0, Number(e.target.value) || 0); state.dirty = true; helpers.renderAll(); };
+          }
+          return true;
+        }
+      }
+      if (state.selectedKind === "pwall" && state.selectedId) {
+        const pw = (state.partitionWalls || []).find(it => it.wall_id === state.selectedId);
+        if (pw) {
+          const thOpts = [100, 150, 200].map(v => `<option value="${v}" ${v === Number(pw.thickness_mm) ? "selected" : ""}>${v} mm</option>`).join("");
+          inspector.innerHTML = `
+            <div class="ins-title">🏠 Tường ngăn trên sàn — ${pw.name}</div>
+            <div class="ins-ok">Ô ${pw.bay_key} • Dài L=${pw.length_m}m • H=${pw.height_m}m</div>
+            <label class="ins-field">Tên đoạn tường<input id="insPwName" type="text" value="${pw.name}" ${dis}/></label>
+            <div class="ins-row">
+              <label class="ins-field">Dày (mm)<select id="insPwTh" ${dis}>${thOpts}</select></label>
+              <label class="ins-field">Cao H (m)<input id="insPwH" type="number" min="0.5" max="5" step="0.1" value="${pw.height_m}" ${dis}/></label>
+            </div>
+            <button class="btn danger" id="btnDelPwall" ${dis}>🗑️ Xóa tường ngăn này</button>
+          `;
+          if (!state.locked) {
+            document.getElementById("insPwName").onchange = e => { helpers.pushUndo(); pw.name = e.target.value || "Tường ngăn"; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insPwTh").onchange = e => { helpers.pushUndo(); pw.thickness_mm = Number(e.target.value); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insPwH").onchange = e => { helpers.pushUndo(); pw.height_m = Math.max(0.5, Number(e.target.value) || 2.8); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("btnDelPwall").onclick = () => {
+              helpers.pushUndo();
+              state.partitionWalls = state.partitionWalls.filter(x => x.wall_id !== pw.wall_id);
+              state.selectedId = null; state.selectedKind = null; state.dirty = true; helpers.renderAll();
+            };
+          }
+          return true;
+        }
+      }
+      inspector.innerHTML = `
+        <div class="ins-title">🧱 Thuộc tính Tường — ${state.storyLabel}</div>
+        <div class="ins-empty">• Click vào <b>bất kỳ đoạn tường trên dầm</b> để đổi chiều dày (0 / 100 / 200 mm), tỷ lệ cửa hoặc loại gạch.<br><br>• Dùng <b>➕ Vẽ tường ngăn</b> (click 2 điểm + OSNAP/F8) để vẽ trực tiếp vách ngăn phòng trên ô sàn.<br><br>• Dùng <b>🖌️ MA</b> chép nhanh thuộc tính tường &amp; chọn <b>🏢 Tầng điển hình</b> rồi bấm <b>🔒 Chốt bản vẽ</b>.</div>
+      `;
+      return true;
+    }
+
+    if (state.mode === "stairs") {
+      const sw = state.stair || {};
+      const ev = state.elevator || {};
+      const stOpts = Object.entries(state.stairTypeOptions || {}).map(([k, v]) => `<option value="${k}" ${k === sw.stair_type_code ? "selected" : ""}>${v}</option>`).join("");
+      const ancOpts = (state.anchorOptions || ["Trái", "Phải", "Dưới", "Trên"]).map(a => `<option value="${a}" ${a === sw.anchor ? "selected" : ""}>${a}</option>`).join("");
+      inspector.innerHTML = `
+        <div class="ins-title">🪜 Cầu thang &amp; Thang máy CAD</div>
+        <div class="ins-ok">Click vào <b>bất kỳ ô lưới</b> trên bản vẽ để dời ô Cầu thang sang ô đó ngay lập tức!</div>
+        <label class="ins-field"><input id="insSwEn" type="checkbox" ${sw.enabled ? "checked" : ""} ${dis}/> Bật Cầu thang bộ (Ô ${sw.bay_ix}-${sw.bay_iy})</label>
+        <label class="ins-field">Dạng cầu thang<select id="insSwType" ${dis}>${stOpts}</select></label>
+        <div class="ins-row">
+          <label class="ins-field">Phương vế<select id="insSwDir" ${dis}><option value="Y" ${sw.span_direction === "Y" ? "selected" : ""}>Dọc Y</option><option value="X" ${sw.span_direction === "X" ? "selected" : ""}>Ngang X</option></select></label>
+          <label class="ins-field">Neo mép<select id="insSwAnc" ${dis}>${ancOpts}</select></label>
+        </div>
+        <label class="ins-field"><input id="insSwFull" type="checkbox" ${sw.full_bay ? "checked" : ""} ${dis}/> Chiếm trọn ô lưới</label>
+        <div class="ins-row">
+          <label class="ins-field">Rộng X (m)<input id="insSwW" type="number" step="0.1" min="0.8" max="8" value="${sw.width_m || 2.4}" ${dis || (sw.full_bay ? "disabled" : "")}/></label>
+          <label class="ins-field">Dài Y (m)<input id="insSwL" type="number" step="0.1" min="0.8" max="8" value="${sw.length_m || 4.0}" ${dis || (sw.full_bay ? "disabled" : "")}/></label>
+        </div>
+        <div class="ins-row">
+          <label class="ins-field">Số bậc<input id="insSwSteps" type="number" step="2" min="13" max="31" value="${sw.num_steps || 21}" ${dis}/></label>
+          <label class="ins-field">Bản (mm)<input id="insSwWaist" type="number" step="10" min="100" max="220" value="${sw.waist_mm || 130}" ${dis}/></label>
+        </div>
+        <hr style="border:0;border-top:1px solid var(--border);margin:4px 0;"/>
+        <label class="ins-field"><input id="insEvEn" type="checkbox" ${ev.enabled ? "checked" : ""} ${dis}/> 🛗 Bật Thang máy (${ev.shaft_w_m || 1.6}×${ev.shaft_l_m || 1.6}m)</label>
+      `;
+      if (!state.locked) {
+        document.getElementById("insSwEn").onchange = e => { helpers.pushUndo(); sw.enabled = e.target.checked; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwType").onchange = e => { helpers.pushUndo(); sw.stair_type_code = e.target.value; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwDir").onchange = e => { helpers.pushUndo(); sw.span_direction = e.target.value; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwAnc").onchange = e => { helpers.pushUndo(); sw.anchor = e.target.value; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwFull").onchange = e => { helpers.pushUndo(); sw.full_bay = e.target.checked; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwW").onchange = e => { helpers.pushUndo(); sw.width_m = Math.max(0.8, Number(e.target.value) || 2.4); state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwL").onchange = e => { helpers.pushUndo(); sw.length_m = Math.max(0.8, Number(e.target.value) || 4.0); state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwSteps").onchange = e => { helpers.pushUndo(); sw.num_steps = Number(e.target.value) || 21; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insSwWaist").onchange = e => { helpers.pushUndo(); sw.waist_mm = Number(e.target.value) || 130; state.dirty = true; helpers.renderAll(); };
+        document.getElementById("insEvEn").onchange = e => { helpers.pushUndo(); ev.enabled = e.target.checked; ev.rect = null; state.dirty = true; helpers.renderAll(); };
+      }
+      return true;
+    }
+
+    if (state.mode === "substructure") {
+      if (state.selectedKind === "fnd" && state.selectedId) {
+        const f = (state.foundations || []).find(it => it.uid === state.selectedId);
+        if (f) {
+          const isPile = (f.type === "pile");
+          inspector.innerHTML = `
+            <div class="ins-title">⚓ ${f.name} — Trục ${f.axis_id}</div>
+            <label class="ins-field"><input id="insFAct" type="checkbox" ${f.active !== false ? "checked" : ""} ${dis}/> Kích hoạt móng này</label>
+            ${isPile
+              ? `<div class="ins-row"><label class="ins-field">Số cọc<input id="insFNp" type="number" min="1" max="9" step="1" value="${f.n_piles || 2}" ${dis}/></label><label class="ins-field">H đài (m)<input id="insFH" type="number" min="0.4" max="2" step="0.05" value="${f.hm_m || 0.7}" ${dis}/></label></div>`
+              : `<div class="ins-row"><label class="ins-field">Rộng Bx (m)<input id="insFBx" type="number" min="0.6" max="5" step="0.1" value="${f.bx_m || 1.2}" ${dis}/></label><label class="ins-field">Dài By (m)<input id="insFBy" type="number" min="0.6" max="5" step="0.1" value="${f.by_m || 1.4}" ${dis}/></label></div><label class="ins-field">Chiều cao H (m)<input id="insFH" type="number" min="0.3" max="2" step="0.05" value="${f.hm_m || 0.5}" ${dis}/></label>`
+            }
+            <div class="ins-row">
+              <label class="ins-field">Lệch tâm ex (m)<input id="insFEx" type="number" min="-2" max="2" step="0.05" value="${f.ecc_x_m || 0}" ${dis}/></label>
+              <label class="ins-field">Lệch tâm ey (m)<input id="insFEy" type="number" min="-2" max="2" step="0.05" value="${f.ecc_y_m || 0}" ${dis}/></label>
+            </div>
+          `;
+          if (!state.locked) {
+            document.getElementById("insFAct").onchange = e => { helpers.pushUndo(); f.active = e.target.checked; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insFH").onchange = e => { helpers.pushUndo(); f.hm_m = Math.max(0.3, Number(e.target.value) || 0.6); state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insFEx").onchange = e => { helpers.pushUndo(); f.ecc_x_m = Number(e.target.value) || 0; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insFEy").onchange = e => { helpers.pushUndo(); f.ecc_y_m = Number(e.target.value) || 0; state.dirty = true; helpers.renderAll(); };
+            if (isPile) {
+              document.getElementById("insFNp").onchange = e => { helpers.pushUndo(); f.n_piles = Math.max(1, Math.min(9, Number(e.target.value) || 2)); state.dirty = true; helpers.renderAll(); };
+            } else {
+              document.getElementById("insFBx").onchange = e => { helpers.pushUndo(); f.bx_m = Math.max(0.6, Number(e.target.value) || 1.2); state.dirty = true; helpers.renderAll(); };
+              document.getElementById("insFBy").onchange = e => { helpers.pushUndo(); f.by_m = Math.max(0.6, Number(e.target.value) || 1.4); state.dirty = true; helpers.renderAll(); };
+            }
+          }
+          return true;
+        }
+      }
+      if (state.selectedKind === "tie" && state.selectedId) {
+        const tb = (state.tieBeams || []).find(it => it.pair_id === state.selectedId);
+        if (tb) {
+          inspector.innerHTML = `
+            <div class="ins-title">🔗 Giằng móng — ${tb.name}</div>
+            <div class="ins-ok">Nối ${tb.node_start} ↔ ${tb.node_end} • L=${tb.length_m}m</div>
+            <label class="ins-field"><input id="insTbEn" type="checkbox" ${tb.enabled ? "checked" : ""} ${dis}/> Kích hoạt giằng móng này</label>
+            <div class="ins-row">
+              <label class="ins-field">b (mm)<input id="insTbB" type="number" min="150" max="500" step="50" value="${tb.b_mm || 200}" ${dis}/></label>
+              <label class="ins-field">h (mm)<input id="insTbH" type="number" min="200" max="800" step="50" value="${tb.h_mm || 400}" ${dis}/></label>
+            </div>
+          `;
+          if (!state.locked) {
+            document.getElementById("insTbEn").onchange = e => { helpers.pushUndo(); tb.enabled = e.target.checked; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insTbB").onchange = e => { helpers.pushUndo(); tb.b_mm = Number(e.target.value) || 200; state.dirty = true; helpers.renderAll(); };
+            document.getElementById("insTbH").onchange = e => { helpers.pushUndo(); tb.h_mm = Number(e.target.value) || 400; state.dirty = true; helpers.renderAll(); };
+          }
+          return true;
+        }
+      }
+      inspector.innerHTML = `
+        <div class="ins-title">⚓ Phần ngầm CAD — ${state.foundationType || ""}</div>
+        <div class="ins-empty">• Click vào <b>từng Đế móng / Đài cọc</b> để chỉnh kích thước, số cọc, H đài hoặc độ lệch tâm e_x, e_y.<br><br>• Click vào <b>từng đoạn Giằng móng</b> để bật/tắt hoặc đổi b×h.<br><br>• Bấm <b>🩺 Check Model</b> để kiểm tra chồng lấn móng &amp; <b>D+Enter</b> để đo kích thước trực tiếp.</div>
+      `;
+      return true;
+    }
+    return false;
+  }
+
+  function handleAuxClick(state, wPt, targetEl, snapWorld, shiftKey, helpers) {
+    if (state.mode === "walls") {
+      if (!state.locked && state.tool === "match") {
+        const wg = targetEl.closest && targetEl.closest(".wall-node");
+        if (!wg) return true;
+        const wid = wg.getAttribute("data-id");
+        if (!state.matchSourceId) {
+          state.matchSourceId = wid; state.selectedKind = "wall"; state.selectedId = wid;
+          helpers.renderAll();
+        } else if (state.matchSourceId !== wid) {
+          const s = (state.walls || []).find(x => x.segment_id === state.matchSourceId);
+          const d = (state.walls || []).find(x => x.segment_id === wid);
+          if (s && d) {
+            helpers.pushUndo();
+            d.thickness_mm = s.thickness_mm; d.opening_ratio = s.opening_ratio;
+            d.brick_type = s.brick_type; d.custom_height_m = s.custom_height_m;
+            state.selectedKind = "wall"; state.selectedId = wid; state.dirty = true;
+            helpers.renderAll();
+          }
+        }
+        return true;
+      }
+      if (!state.locked && state.tool === "add") {
+        let sn = snapWorld(wPt.xM, wPt.yM, null);
+        if (!state.wallDrawStart) {
+          state.wallDrawStart = { xM: sn.xM, yM: sn.yM };
+          state.wallDrawHover = { xM: sn.xM, yM: sn.yM };
+          helpers.renderAll();
+          return true;
+        }
+        if ((state.ortho || shiftKey) && window.CadOsnapTools) sn = window.CadOsnapTools.applyOrtho(state.wallDrawStart, sn, true);
+        const lenM = Math.hypot(sn.xM - state.wallDrawStart.xM, sn.yM - state.wallDrawStart.yM);
+        if (lenM >= 0.40) {
+          const wid = `SPW-${state.storyIndex}-${(state.partitionWalls || []).length + 1}-${Date.now() % 10000}`;
+          helpers.pushUndo();
+          state.partitionWalls.push({
+            wall_id: wid,
+            bay_key: "",
+            name: `Vách ngăn ${(state.partitionWalls || []).length + 1}`,
+            orientation: Math.abs(sn.xM - state.wallDrawStart.xM) >= Math.abs(sn.yM - state.wallDrawStart.yM) ? "X" : "Y",
+            offset_ratio: 0.5,
+            length_m: Number(lenM.toFixed(2)),
+            height_m: Number(Math.max(1.0, (state.storyHeightM || 3.3) - 0.12).toFixed(2)),
+            thickness_mm: 100,
+            opening_ratio: 0.15,
+            brick_type: (state.brickTypes || ["tuong_gach_ong_xay_vua"])[0],
+            x1_m: state.wallDrawStart.xM, y1_m: state.wallDrawStart.yM,
+            x2_m: sn.xM, y2_m: sn.yM
+          });
+          state.selectedKind = "pwall"; state.selectedId = wid; state.dirty = true;
+        }
+        state.wallDrawStart = null; state.wallDrawHover = null;
+        helpers.renderAll();
+        return true;
+      }
+      const pwg = targetEl.closest && targetEl.closest(".pwall-node");
+      if (pwg) { state.selectedKind = "pwall"; state.selectedId = pwg.getAttribute("data-id"); helpers.renderAll(); return true; }
+      const wg = targetEl.closest && targetEl.closest(".wall-node");
+      if (wg) { state.selectedKind = "wall"; state.selectedId = wg.getAttribute("data-id"); helpers.renderAll(); return true; }
+      state.selectedKind = null; state.selectedId = null; helpers.renderAll();
+      return true;
+    }
+
+    if (state.mode === "stairs") {
+      const evg = targetEl.closest && targetEl.closest(".elev-obj-node");
+      if (evg) { state.selectedKind = "elevator"; state.selectedId = "elev"; helpers.renderAll(); return true; }
+      const swg = targetEl.closest && targetEl.closest(".stair-obj-node");
+      if (swg) { state.selectedKind = "stair"; state.selectedId = "stair"; helpers.renderAll(); return true; }
+      const bg = targetEl.closest && targetEl.closest(".stair-bay-node");
+      if (bg && !state.locked && state.stair) {
+        const ix = Number(bg.getAttribute("data-ix")), iy = Number(bg.getAttribute("data-iy"));
+        helpers.pushUndo();
+        state.stair.enabled = true; state.stair.bay_ix = ix; state.stair.bay_iy = iy; state.stair.rect = null;
+        if (state.elevator && state.elevator.inside_stair_u3) state.elevator.rect = null;
+        state.selectedKind = "stair"; state.selectedId = "stair"; state.dirty = true;
+        helpers.renderAll();
+        return true;
+      }
+      return true;
+    }
+
+    if (state.mode === "substructure") {
+      const fg = targetEl.closest && targetEl.closest(".fnd-node");
+      if (fg) { state.selectedKind = "fnd"; state.selectedId = fg.getAttribute("data-id"); helpers.renderAll(); return true; }
+      const tg = targetEl.closest && targetEl.closest(".tie-node");
+      if (tg) { state.selectedKind = "tie"; state.selectedId = tg.getAttribute("data-id"); helpers.renderAll(); return true; }
+      state.selectedKind = null; state.selectedId = null; helpers.renderAll();
+      return true;
+    }
+    return false;
+  }
+
+  function handleAuxHover(state, wPt, snapWorld, shiftKey, renderSVGOnly) {
+    if (state.mode === "walls" && !state.locked && state.tool === "add" && state.wallDrawStart) {
+      let sn = snapWorld(wPt.xM, wPt.yM, null);
+      if ((state.ortho || shiftKey) && window.CadOsnapTools) sn = window.CadOsnapTools.applyOrtho(state.wallDrawStart, sn, true);
+      state.wallDrawHover = { xM: sn.xM, yM: sn.yM };
+      renderSVGOnly();
+      return true;
+    }
+    return false;
+  }
+
+  function runAuxCheckModelJS(state) {
+    const issues = [];
+    const femReasons = [];
+    if (state.mode === "walls") {
+      (state.walls || []).forEach(w => {
+        if (Number(w.thickness_mm || 0) > 0 && !w.beam_active) {
+          issues.push({ code: "AUD-WALL-NOBM", severity: "warning", id: w.segment_id, title: `Tường ${w.span_name} (${w.thickness_mm}mm) đặt lên dầm đang tắt`, detail: "Hãy bật lại dầm ở Tab 2 hoặc đưa chiều dày tường về 0 mm.", fixable: false });
+        }
+      });
+      (state.partitionWalls || []).forEach(pw => {
+        if (pw.bay_mode === "Trống") {
+          issues.push({ code: "AUD-PW-VOID", severity: "warning", id: pw.wall_id, title: `Tường ngăn '${pw.name}' đặt trên ô Trống`, detail: "Ô sàn không có bản đỡ — kiểm tra lại vị trí tường ngăn.", fixable: false });
+        }
+      });
+    } else if (state.mode === "stairs") {
+      const sw = state.stair;
+      if (sw && sw.enabled) {
+        const riserMm = ((state.storyHeightM || 3.3) * 1000.0) / Math.max(1, sw.num_steps || 21);
+        const stride = 2.0 * riserMm + Number(sw.tread_mm || 260);
+        if (riserMm < 135 || riserMm > 195 || stride < 550 || stride > 680) {
+          issues.push({ code: "AUD-STAIR-STEP", severity: "warning", id: "stair", title: `Bậc thang h=${Math.round(riserMm)}mm, 2h+b=${Math.round(stride)}mm ngoài vùng tối ưu`, detail: "TCVN 13967 khuyến nghị 2h+b trong khoảng 550–680 mm.", fixable: false });
+        }
+      }
+      if (state.elevator && state.elevator.enabled) {
+        femReasons.push("Có Thang máy gia đình — nên dùng FEM 3D (6 DOF) để xét độ cứng lõi.");
+      }
+    } else if (state.mode === "substructure") {
+      const activeF = (state.foundations || []).filter(f => f.active !== false);
+      for (let i = 0; i < activeF.length; i++) {
+        const a = activeF[i];
+        const ax0 = a.x_m + a.ecc_x_m - 0.5 * a.bx_m, ax1 = a.x_m + a.ecc_x_m + 0.5 * a.bx_m;
+        const ay0 = a.y_m + a.ecc_y_m - 0.5 * a.by_m, ay1 = a.y_m + a.ecc_y_m + 0.5 * a.by_m;
+        for (let j = i + 1; j < activeF.length; j++) {
+          const b = activeF[j];
+          const bx0 = b.x_m + b.ecc_x_m - 0.5 * b.bx_m, bx1 = b.x_m + b.ecc_x_m + 0.5 * b.bx_m;
+          const by0 = b.y_m + b.ecc_y_m - 0.5 * b.by_m, by1 = b.y_m + b.ecc_y_m + 0.5 * b.by_m;
+          const ox = Math.min(ax1, bx1) - Math.max(ax0, bx0);
+          const oy = Math.min(ay1, by1) - Math.max(ay0, by0);
+          if (ox > 0.03 && oy > 0.03) {
+            issues.push({ code: "AUD-FND-OVERLAP", severity: "warning", id: a.uid, title: `Móng ${a.name} chồng lấn ${b.name} (${Math.round(ox * 1000)}×${Math.round(oy * 1000)}mm)`, detail: "Cân nhắc giảm kích thước, dịch lệch tâm hoặc gộp móng chung.", fixable: false });
+          }
+        }
+      }
+    }
+    return {
+      issues,
+      errorCount: issues.filter(i => i.severity === "error").length,
+      warnCount: issues.filter(i => i.severity === "warning").length,
+      fixableCount: 0,
+      femAdvice: femReasons.length ? "3D_RECOMMENDED" : "2D_OK",
+      femReasons
+    };
+  }
+
+  function renderAuxAnalyticalSVG(state, worldToSvg) {
+    let out = [];
+    const pillBg = state.dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+    if (state.mode === "walls") {
+      (state.walls || []).forEach(w => {
+        if (Number(w.thickness_mm || 0) <= 0 || !w.beam_active) return;
+        const p1 = worldToSvg(w.x1_m, w.y1_m), p2 = worldToSvg(w.x2_m, w.y2_m);
+        const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+        out.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#facc15" stroke-width="2.0" stroke-dasharray="4 2"/>`);
+        out.push(`<rect x="${mx - 28}" y="${my + 6}" width="56" height="13" rx="3" fill="${pillBg}" stroke="#facc15" stroke-width="0.8"/>`);
+        out.push(`<text x="${mx}" y="${my + 15.5}" text-anchor="middle" fill="#facc15" font-size="7.8" font-weight="800">${w.gd_kN_m} kN/m</text>`);
+      });
+    } else if (state.mode === "stairs" && state.stair && state.stair.enabled && state.stair.rect) {
+      const r = state.stair.rect;
+      const mid = worldToSvg(0.5 * (r[0] + r[2]), 0.5 * (r[1] + r[3]));
+      const a = (state.stair.span_direction === "Y") ? worldToSvg(0.5 * (r[0] + r[2]), r[1]) : worldToSvg(r[0], 0.5 * (r[1] + r[3]));
+      const b = (state.stair.span_direction === "Y") ? worldToSvg(0.5 * (r[0] + r[2]), r[3]) : worldToSvg(r[2], 0.5 * (r[1] + r[3]));
+      out.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#facc15" stroke-width="2.4" stroke-dasharray="6 3"/>`);
+      out.push(`<circle cx="${a.x}" cy="${a.y}" r="4.5" fill="#22c55e"/><circle cx="${b.x}" cy="${b.y}" r="4.5" fill="#22c55e"/>`);
+      out.push(`<circle cx="${mid.x}" cy="${mid.y}" r="3.5" fill="#facc15"/>`);
+    } else if (state.mode === "substructure") {
+      (state.foundations || []).forEach(f => {
+        if (f.active === false) return;
+        const pc = worldToSvg(f.x_m, f.y_m);
+        const pf = worldToSvg(f.x_m + f.ecc_x_m, f.y_m + f.ecc_y_m);
+        if (Math.hypot(pf.x - pc.x, pf.y - pc.y) > 2) {
+          out.push(`<line x1="${pc.x}" y1="${pc.y}" x2="${pf.x}" y2="${pf.y}" stroke="#facc15" stroke-width="2.0"/>`);
+          out.push(`<circle cx="${pf.x}" cy="${pf.y}" r="3.8" fill="#fb923c"/>`);
+        }
+        out.push(`<circle cx="${pc.x}" cy="${pc.y}" r="4.2" fill="#22c55e" stroke="#0f172a" stroke-width="1"/>`);
+      });
+      (state.tieBeams || []).forEach(tb => {
+        if (!tb.enabled) return;
+        const p1 = worldToSvg(tb.x1_m, tb.y1_m), p2 = worldToSvg(tb.x2_m, tb.y2_m);
+        out.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#38bdf8" stroke-width="2.2"/>`);
+      });
+    }
+    return out.join("");
+  }
+
+  window.StructAuxCadLayer = {
+    renderWallsSVG,
+    renderStairsSVG,
+    renderSubstructureSVG,
+    renderAuxInspector,
+    handleAuxClick,
+    handleAuxHover,
+    runAuxCheckModelJS,
+    renderAuxAnalyticalSVG
+  };
+})();

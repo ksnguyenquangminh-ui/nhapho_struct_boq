@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -30,7 +29,7 @@ from core.geometry.layout_resolver import (
 from core.geometry.cad_model_checker import auto_weld_story_beams, check_story_cad_model
 from core.geometry.cad_story_scope import EDIT_SCOPE_LABELS, propagate_beam_commit_by_scope
 from core.geometry.topology_validator import validate_story_topology
-from models.project_model import BEAM_TYPES, ProjectInfo, StoryBeam
+from models.project_model import BEAM_TYPES, ProjectInfo
 from models.substructure_model import (
     get_or_sync_substructure_config,
     resolve_substructure_beams,
@@ -527,7 +526,7 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                     lock_after_commit=True,
                 )
                 _ev_scope = str(cad_event.get("edit_scope") or "one")
-                _synced_st = propagate_beam_commit_by_scope(info, sel_s_idx, _ev_scope, lock_state=True)
+                _synced_st = propagate_beam_commit_by_scope(info, sel_s_idx, _ev_scope, lock_state=True, draft=draft)
                 _scope_tail = f" + đồng bộ {len(_synced_st)} tầng ({EDIT_SCOPE_LABELS.get(_ev_scope, _ev_scope)})" if _synced_st else ""
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
@@ -577,34 +576,9 @@ def render_p1_beam_subtab(ctx: Dict[str, Any]) -> bool:
                 key=f"btn_copy_beam_cad_all_{ver}_{sel_s_idx}",
                 help="Sao chép toàn bộ bố trí dầm (gồm dầm lưới, tiết diện b×h, Dầm biên/Dầm giữa và cả các dầm phụ đã vẽ) sang tất cả các tầng khác.",
             ):
-                src_grid = {
-                    b.beam_id: (b.beam_type, b.position_role, int(b.b_mm), int(b.h_mm), bool(b.active))
-                    for b in story.beams
-                    if not b.is_secondary
-                }
-                src_secs = [copy.deepcopy(b) for b in story.beams if b.is_secondary and b.active]
-                for _si_a, _st_a in enumerate(info.stories):
-                    if _si_a == sel_s_idx:
-                        continue
-                    kept_grid: List[StoryBeam] = []
-                    for _bm_a in _st_a.beams:
-                        if not _bm_a.is_secondary:
-                            if _bm_a.beam_id in src_grid:
-                                bt_a, pr_a, bb_a, bh_a, act_a = src_grid[_bm_a.beam_id]
-                                _bm_a.beam_type = bt_a
-                                _bm_a.position_role = pr_a
-                                _bm_a.b_mm = bb_a
-                                _bm_a.h_mm = bh_a
-                                _bm_a.active = act_a
-                            kept_grid.append(_bm_a)
-                    cloned_secs: List[StoryBeam] = []
-                    for _k_s, _sb in enumerate(src_secs, start=1):
-                        _cb = copy.deepcopy(_sb)
-                        _cb.beam_id = f"DP-{_si_a}-{_k_s}-{lrev}"
-                        cloned_secs.append(_cb)
-                    _st_a.beams = kept_grid + cloned_secs
-                    info.beam_draw_confirmed[str(_si_a)] = True
-                    info.set_beam_cad_locked(_si_a, beam_is_locked)
+                propagate_beam_commit_by_scope(
+                    info, sel_s_idx, "all", lock_state=beam_is_locked, draft=draft
+                )
                 _invalidate_prelim_cache()
                 st.session_state.layout_rev = lrev + 1
                 st.session_state.prelim_reset_rev += 1

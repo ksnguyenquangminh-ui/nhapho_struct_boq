@@ -1,19 +1,19 @@
-"""Đồng bộ phạm vi chỉnh sửa đa tầng kiểu ETABS (1 Tầng / Tầng điển hình / Mọi tầng) — Đợt 101.
+"""Đồng bộ phạm vi chỉnh sửa đa tầng kiểu ETABS (1 Tầng / Tầng điển hình / Mọi tầng) — Đợt 101–102A.
 
 Thuần Python (0 import streamlit, 0 import ui).
-Dùng chung cho cả 3 Tab CAD: Cột, Dầm và Sàn.
+Dùng chung cho cả 3 Tab CAD: Cột, Dầm và Sàn, kèm đồng bộ/dọn sạch bộ đệm `draft` tầng đích để tránh nhảy lại kích thước cũ.
 """
 
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core.geometry.column_cad_sync import get_story_custom_columns, sync_cad_planted_columns_to_project
 from core.geometry.layout_resolver import sync_story_column_layout
 from core.geometry.slab_cad_sync import BALCONY_BEAM_PREFIX, sync_balcony_beams_to_story
 from core.room_function_catalog import sync_bay_function_to_load_config
-from models.project_submodels import StoryBeam
+from models.project_submodels import StoryBeam, make_story_tag
 
 EDIT_SCOPE_ONE = "one"
 EDIT_SCOPE_TYPICAL = "typical"
@@ -24,6 +24,32 @@ EDIT_SCOPE_LABELS = {
     EDIT_SCOPE_TYPICAL: "Tầng điển hình",
     EDIT_SCOPE_ALL: "Mọi tầng",
 }
+
+
+def purge_story_draft_keys(
+    draft: Optional[Dict[str, Tuple[int, int]]],
+    story_indices: Iterable[int],
+    cat_prefixes: Tuple[str, ...],
+) -> int:
+    """Xóa các khóa bộ đệm `draft` cũ thuộc tầng đích để tầng đích nạp đúng tiết diện b×h mới vừa đồng bộ."""
+    if not isinstance(draft, dict) or not draft:
+        return 0
+    tags = {
+        ("Hầm" if int(i) < 0 else make_story_tag(int(i)))
+        for i in story_indices
+    }
+    tag_tokens = {f"-{t}" for t in tags} | {f"::{t}" for t in tags} | {f"_{t}_" for t in tags} | {f" {t}" for t in tags}
+    to_del: List[str] = []
+    for k in list(draft.keys()):
+        ks = str(k)
+        ks_low = ks.lower()
+        if cat_prefixes and not any(p in ks_low for p in cat_prefixes):
+            continue
+        if any(tok in ks for tok in tag_tokens) or any(ks.endswith(t) for t in tags):
+            to_del.append(k)
+    for k in to_del:
+        draft.pop(k, None)
+    return len(to_del)
 
 
 def resolve_target_story_indices(
@@ -50,7 +76,6 @@ def resolve_target_story_indices(
             out.insert(0, src)
         return out
 
-    # EDIT_SCOPE_TYPICAL: mọi tầng thân (không bao gồm Tầng Mái is_roof và Tầng hầm -1)
     if src < 0 or src >= n_st:
         return [src]
     if bool(getattr(stories[src], "is_roof", False)):
@@ -66,6 +91,7 @@ def propagate_column_commit_by_scope(
     source_story_index: int,
     edit_scope: str,
     lock_state: bool = True,
+    draft: Optional[Dict[str, Tuple[int, int]]] = None,
 ) -> List[int]:
     """Nhân bản bố trí cột đã chốt từ tầng nguồn sang các tầng thuộc phạm vi ETABS."""
     targets = resolve_target_story_indices(info, source_story_index, edit_scope, include_basement_in_all=True)
@@ -96,6 +122,7 @@ def propagate_column_commit_by_scope(
         info.set_column_draw_confirmed(t_idx, True)
         info.set_column_cad_locked(t_idx, bool(lock_state))
 
+    purge_story_draft_keys(draft, others, ("col", "cột"))
     sync_cad_planted_columns_to_project(info)
     return others
 
@@ -105,8 +132,9 @@ def propagate_beam_commit_by_scope(
     source_story_index: int,
     edit_scope: str,
     lock_state: bool = True,
+    draft: Optional[Dict[str, Tuple[int, int]]] = None,
 ) -> List[int]:
-    """Nhân bản bố trí dầm (gồm loại KC, biên/giữa, end_release, b×h và dầm phụ) sang các tầng thuộc phạm vi ETABS."""
+    """Nhân bản bố trí dầm (gồm loại KC, biên/giữa, end_release, b×h và dầm phụ/console) sang các tầng thuộc phạm vi ETABS."""
     targets = resolve_target_story_indices(info, source_story_index, edit_scope, include_basement_in_all=False)
     others = [t for t in targets if t != int(source_story_index) and 0 <= t < len(info.stories)]
     if not others or not (0 <= int(source_story_index) < len(info.stories)):
@@ -127,6 +155,18 @@ def propagate_beam_commit_by_scope(
         if not b.is_secondary
     }
     src_secs = [copy.deepcopy(b) for b in src_st.beams if b.is_secondary and b.active]
+    # Đồng bộ kích thước dầm console/môi vào balcony_configs tầng đích nếu có BCBM-* để tránh Tab Sàn ghi đè về 150×250
+    bc_dim_by_code: Dict[str, Dict[str, Tuple[int, int]]] = {}
+    for sb in src_secs:
+        bid = str(sb.beam_id)
+        if bid.startswith(BALCONY_BEAM_PREFIX):
+            parts = bid[len(BALCONY_BEAM_PREFIX):].split("-")
+            if parts:
+                code_s = parts[0]
+                role_k = "edge" if bid.endswith("-EDGE") else "console"
+                bc_dim_by_code.setdefault(code_s, {})[role_k] = (int(sb.b_mm), int(sb.h_mm))
+    code_to_bc_key = {"Tr": "BC-FRONT", "S": "BC-REAR", "T": "BC-LEFT", "P": "BC-RIGHT"}
+
     if not isinstance(getattr(info, "beam_draw_confirmed", None), dict):
         info.beam_draw_confirmed = {}
 
@@ -152,8 +192,22 @@ def propagate_beam_commit_by_scope(
                 cb.beam_id = f"DP-{t_idx}-SC{k_i}"
             cloned_secs.append(cb)
         st_t.beams = kept_grid + cloned_secs
+
+        if bc_dim_by_code and isinstance(getattr(st_t, "balcony_configs", None), dict):
+            for code_s, dims_map in bc_dim_by_code.items():
+                bc_k = code_to_bc_key.get(code_s)
+                if bc_k and isinstance(st_t.balcony_configs.get(bc_k), dict):
+                    if "console" in dims_map:
+                        st_t.balcony_configs[bc_k]["console_b_mm"] = dims_map["console"][0]
+                        st_t.balcony_configs[bc_k]["console_h_mm"] = dims_map["console"][1]
+                    if "edge" in dims_map:
+                        st_t.balcony_configs[bc_k]["edge_b_mm"] = dims_map["edge"][0]
+                        st_t.balcony_configs[bc_k]["edge_h_mm"] = dims_map["edge"][1]
+
         info.beam_draw_confirmed[str(t_idx)] = True
         info.set_beam_cad_locked(t_idx, bool(lock_state))
+
+    purge_story_draft_keys(draft, others, ("beam", "dầm", "dp", "dc", "dd"))
     return others
 
 
@@ -162,6 +216,7 @@ def propagate_slab_commit_by_scope(
     source_story_index: int,
     edit_scope: str,
     lock_state: bool = True,
+    draft: Optional[Dict[str, Tuple[int, int]]] = None,
 ) -> Tuple[List[int], int]:
     """Nhân bản bố trí sàn (ô con, sàn 4 điểm, ban công, lỗ mở & tự đồng bộ dầm BC) sang các tầng thuộc phạm vi ETABS."""
     targets = resolve_target_story_indices(info, source_story_index, edit_scope, include_basement_in_all=False)
@@ -192,4 +247,6 @@ def propagate_slab_commit_by_scope(
         extra_bc_beams += sync_balcony_beams_to_story(info, st_t, t_idx)
         info.slab_draw_confirmed[str(t_idx)] = True
         info.set_slab_cad_locked(t_idx, bool(lock_state))
+
+    purge_story_draft_keys(draft, others, ("slab", "sàn", "bc-", "beam", "dầm"))
     return others, extra_bc_beams

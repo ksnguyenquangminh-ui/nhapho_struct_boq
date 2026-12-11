@@ -79,7 +79,9 @@ from ui.components.p1_substructure_helpers import (
     sync_single_foundation_to_draft,
 )
 from ui.components.p1_substructure_fnd_panel import render_substructure_fnd_panel
+from core.geometry.aux_cad_sync import apply_substructure_cad_commit, build_substructure_cad_payload
 from ui.components.p1_substructure_beams_panel import render_substructure_beams_panel
+from ui.components.struct_cad_editor import render_struct_substructure_cad_editor
 
 
 def render_substructure_tie_plinth_editor(
@@ -210,11 +212,12 @@ def render_substructure_tie_plinth_editor(
 
         view_mode = st.radio(
             "✍️ Chế độ bản vẽ 2D:",
-            ["📐 Mặt bằng 2D (AutoCAD TCVN)", "🏗️ Mặt đứng 2D (Cao độ)"],
+            ["🛠️ CAD Tương tác (OSNAP / 3 Lớp Dim)", "📐 Mặt bằng 2D (AutoCAD TCVN)", "🏗️ Mặt đứng 2D (Cao độ)"],
             horizontal=True,
             key=f"sub_cad_view_mode_{ver}",
-            help="Chuyển nhanh giữa Mặt bằng Phần ngầm và Mặt cắt đứng Móng – Cổ móng/Hầm – Giằng móng – Đà kiềng.",
+            help="Chuyển giữa Khung CAD Phần ngầm tương tác (click sửa móng/giằng, 3 lớp Dim, Check chồng lấn), Mặt bằng Plotly TCVN và Mặt cắt đứng cao độ.",
         )
+        is_cad_interactive = "CAD Tương tác" in view_mode
         is_elev_mode = "Mặt đứng" in view_mode
 
         t1, t2, t3 = st.columns(3, gap="small")
@@ -332,12 +335,46 @@ def render_substructure_tie_plinth_editor(
             )
 
         with sub_chart_box:
-            st.plotly_chart(
-                fig_cad,
-                width="stretch",
-                key=f"substructure_cad_{ver}_{cad_sig}",
-                config=plotly_cfg or {"scrollZoom": True, "displaylogo": False},
-            )
+            if is_cad_interactive:
+                _sub_lock_key = f"p1_sub_cad_locked_{ver}"
+                _sub_locked = bool(st.session_state.get(_sub_lock_key, False))
+                _sub_pl = build_substructure_cad_payload(
+                    info, layout, cfg, resolved, foundations_cad, strips_cad,
+                    show_fnd=show_fnd, show_tie=show_tie, show_dk=show_dk, locked=_sub_locked,
+                )
+                _sub_ev = render_struct_substructure_cad_editor(
+                    payload=_sub_pl,
+                    key=f"struct_sub_cad_{ver}",
+                    rev=tbl_rev + fnd_rev + int(st.session_state.get("layout_rev", 0)),
+                    dark_bg=bool(st.session_state.get("plan_dark_bg", True)),
+                )
+                _sub_ts_key = f"_p1_sub_cad_last_ts_{ver}"
+                if isinstance(_sub_ev, dict) and _sub_ev.get("event_ts"):
+                    if _sub_ev.get("event_ts") != st.session_state.get(_sub_ts_key):
+                        st.session_state[_sub_ts_key] = _sub_ev.get("event_ts")
+                        _s_act = str(_sub_ev.get("action") or "")
+                        if _s_act == "commit_lock":
+                            _s_res = apply_substructure_cad_commit(
+                                info, layout, cfg, _sub_ev.get("foundations") or [], _sub_ev.get("tie_beams") or []
+                            )
+                            for _fit in layout.get("items") or []:
+                                sync_single_foundation_to_draft(info, _fit, fnd_els, draft)
+                            st.session_state[_sub_lock_key] = True
+                            st.session_state[fnd_rev_key] = fnd_rev + 1
+                            st.session_state[f"sub_tbl_rev_{ver}"] = tbl_rev + 1
+                            st.session_state.layout_rev = int(st.session_state.get("layout_rev", 0)) + 1
+                            st.toast(f"🔒 Đã chốt CAD Phần ngầm: cập nhật {_s_res['foundations_updated']} móng & {_s_res['ties_updated']} giằng móng.", icon="✅")
+                            st.rerun()
+                        elif _s_act == "unlock_edit":
+                            st.session_state[_sub_lock_key] = False
+                            st.rerun()
+            else:
+                st.plotly_chart(
+                    fig_cad,
+                    width="stretch",
+                    key=f"substructure_cad_{ver}_{cad_sig}",
+                    config=plotly_cfg or {"scrollZoom": True, "displaylogo": False},
+                )
 
         m1, m2, m3 = st.columns(3, gap="small")
         m1.metric("Giằng móng hiệu lực", f"{summary['tie_count']} đoạn", f"ΣL = {summary['tie_length_total_m']} m")

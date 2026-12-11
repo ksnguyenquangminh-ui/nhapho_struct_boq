@@ -187,9 +187,20 @@ def _build_space_frame_3d_envelopes(env_ctx: Dict[str, Any]) -> FullBuildingAnal
         )
 
     all_beams_3d: List[BeamEnvelope] = [_build_beam_env(mid) for mid in beam_ids]
-    # Giữ nguyên Dầm phụ (DP) từ giải đồng bộ 2D (vì DP là dầm phụ nội ô không thay đổi sơ đồ gối đỡ)
+    # Đợt 103B: Lấy trực tiếp nội lực bao 3D (6 DOF, gồm mô-men uốn, cắt & xoắn T) cho các Dầm phụ/Console/Môi đã lắp vào ma trận 3D
+    _sec_3d_mids = [
+        mid for mid, meta in beam_meta_map.items()
+        if meta.get("is_sec_3d") and mid not in beam_ids and all(mid in sol.member_forces for sol in combo_solutions.values())
+    ]
+    _covered_2d_dp_ids = set()
+    for _smid in _sec_3d_mids:
+        all_beams_3d.append(_build_beam_env(_smid))
+        _orig2d = str(beam_meta_map[_smid].get("orig_2d_id") or _smid)
+        _covered_2d_dp_ids.add(_orig2d)
+        _covered_2d_dp_ids.add(_smid)
+    # Dự phòng: chỉ mượn bao 2D cho dầm phụ nào chưa liên thông vào lưới 3D
     for dp_env in res2d_ref.all_beam_envelopes:
-        if dp_env.beam_type == "Dầm phụ":
+        if dp_env.beam_type == "Dầm phụ" and dp_env.member_id not in _covered_2d_dp_ids:
             all_beams_3d.append(dp_env)
 
     story_rank = {s.name: idx for idx, s in enumerate(info.stories)}

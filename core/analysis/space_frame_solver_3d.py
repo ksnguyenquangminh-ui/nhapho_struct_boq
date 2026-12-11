@@ -38,6 +38,10 @@ class FrameMember3D:
     use_timoshenko: bool = False
     rigid_i_m: float = 0.0
     rigid_j_m: float = 0.0
+    end_release: str = "fixed_fixed"  # "fixed_fixed" | "pin_pin" | "semi_fixed" | "cantilever"
+    ecc_i_m: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    ecc_j_m: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    parent_member_id: str = ""
 
     @property
     def area_m2(self) -> float:
@@ -259,7 +263,7 @@ def solve_space_frame_3d(
         for d in range(6):
             F[6 * idx + d] += float(loads[d])
 
-    elem_cache: List[Tuple[FrameMember3D, float, np.ndarray, np.ndarray, np.ndarray, float, List[Tuple[float, float]], List[int]]] = []
+    elem_cache: List[Tuple[FrameMember3D, float, np.ndarray, np.ndarray, Optional[np.ndarray], np.ndarray, float, List[Tuple[float, float]], List[int]]] = []
     pts_map = member_point_loads or {}
 
     for m in members:
@@ -286,9 +290,6 @@ def solve_space_frame_3d(
         else:
             k_loc = _local_stiffness_3d(m.E_kN_m2, m.G_kN_m2, A, Iy, Iz, J, L)
             _ai3, _aj3, _phiy3 = 0.0, 0.0, 0.0
-        T = _transformation_3d(R)
-        k_glob = T.T @ k_loc @ T
-
         w_down = float(member_udls.get(m.id, 0.0)) if m.member_type == "beam" else 0.0
         m_pts = list(pts_map.get(m.id, [])) if m.member_type == "beam" else []
 
@@ -302,7 +303,29 @@ def solve_space_frame_3d(
             else:
                 f_fix_loc += _fixed_end_point_local_3d(p_down, a_m, L)
 
-        f_eq_glob = -(T.T @ f_fix_loc)
+        # Khử tĩnh học (Static Condensation) cho giải phóng liên kết đầu thanh (End Releases: pin_pin / semi_fixed)
+        _end_rel = str(getattr(m, "end_release", "fixed_fixed") or "fixed_fixed")
+        if m.member_type == "beam" and _end_rel in ("pin_pin", "semi_fixed"):
+            from core.analysis.eccentricity_and_release_3d import (
+                condense_local_stiffness_and_fef_3d,
+                resolve_release_dofs_from_mode,
+            )
+            _rel_dofs, _rel_alpha = resolve_release_dofs_from_mode(_end_rel)
+            k_loc, f_fix_loc = condense_local_stiffness_and_fef_3d(k_loc, f_fix_loc, _rel_dofs, _rel_alpha)
+
+        T = _transformation_3d(R)
+        k_glob = T.T @ k_loc @ T
+        f_fix_glob = T.T @ f_fix_loc
+
+        # Biến đổi lệch tâm cứng chuẩn ETABS (Insertion Point / Rigid Offset) khi phần tử có lệch tâm khác 0
+        _ecc_i = tuple(getattr(m, "ecc_i_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+        _ecc_j = tuple(getattr(m, "ecc_j_m", (0.0, 0.0, 0.0)) or (0.0, 0.0, 0.0))
+        T_off: Optional[np.ndarray] = None
+        if any(abs(float(v)) > 1e-6 for v in (*_ecc_i, *_ecc_j)):
+            from core.analysis.eccentricity_and_release_3d import apply_rigid_offset_3d
+            k_glob, f_fix_glob, T_off = apply_rigid_offset_3d(k_glob, f_fix_glob, _ecc_i, _ecc_j)
+
+        f_eq_glob = -f_fix_glob
 
         dofs = [6 * i_idx + d for d in range(6)] + [6 * j_idx + d for d in range(6)]
         for a_loc, a_glob in enumerate(dofs):
@@ -310,7 +333,7 @@ def solve_space_frame_3d(
             for b_loc, b_glob in enumerate(dofs):
                 K[a_glob, b_glob] += k_glob[a_loc, b_loc]
 
-        elem_cache.append((m, L, k_loc, T, f_fix_loc, w_down, m_pts, dofs))
+        elem_cache.append((m, L, k_loc, T, T_off, f_fix_loc, w_down, m_pts, dofs))
 
     # Lắp độ cứng gối đàn hồi (vách chắn đất tầng hầm / liên kết nền) vào đường chéo K
     if nodal_springs:
@@ -433,7 +456,7 @@ def solve_space_frame_3d(
     ext_Fx = sum(float(v[0]) for v in nodal_loads.values())
     ext_Fy = sum(float(v[1]) for v in nodal_loads.values())
     ext_Fz = sum(float(v[2]) for v in nodal_loads.values())
-    for m, L, _, _, _, w_down, m_pts, _ in elem_cache:
+    for m, L, _, _, _, _, w_down, m_pts, _ in elem_cache:
         if m.member_type == "beam":
             ext_Fz -= w_down * L
             ext_Fz -= sum(float(p) for _, p in m_pts)
@@ -441,9 +464,10 @@ def solve_space_frame_3d(
 
     # Trích xuất nội lực từng thanh
     member_forces: Dict[str, MemberForce3D] = {}
-    for m, L, k_loc, T, f_fix_loc, w_down, m_pts, dofs in elem_cache:
+    for m, L, k_loc, T, T_off, f_fix_loc, w_down, m_pts, dofs in elem_cache:
         u_elem = U[dofs]
-        u_loc = T @ u_elem
+        u_elem_phys = (T_off @ u_elem) if T_off is not None else u_elem
+        u_loc = T @ u_elem_phys
         f_loc = k_loc @ u_loc + f_fix_loc
 
         # Quy ước f_loc: [Fx_i, Fy_i, Fz_i, Mx_i, My_i, Mz_i, Fx_j, Fy_j, Fz_j, Mx_j, My_j, Mz_j]
@@ -537,6 +561,41 @@ def solve_space_frame_3d(
                 Vx_col_max_kN=round(vx_col, 2),
                 Vy_col_max_kN=round(vy_col, 2),
             )
+
+    # Tổng hợp tự động nội lực cho các dầm khung bị chia nhỏ (sub-mesh) tại nút giao dầm phụ
+    _parent_groups: Dict[str, List[str]] = {}
+    for m in members:
+        _pid = str(getattr(m, "parent_member_id", "") or "")
+        if _pid and m.id in member_forces:
+            _parent_groups.setdefault(_pid, []).append(m.id)
+    for _pid, _sids in _parent_groups.items():
+        if _pid in member_forces or not _sids:
+            continue
+        _sub_mfs = [member_forces[sid] for sid in _sids]
+        _f0, _fl = _sub_mfs[0], _sub_mfs[-1]
+        member_forces[_pid] = MemberForce3D(
+            member_id=_pid,
+            member_type=_f0.member_type,
+            story_name=_f0.story_name,
+            length_m=round(sum(x.length_m for x in _sub_mfs), 4),
+            N_i_kN=_f0.N_i_kN,
+            N_j_kN=_fl.N_j_kN,
+            Vy_i_kN=_f0.Vy_i_kN,
+            Vy_j_kN=_fl.Vy_j_kN,
+            Vz_i_kN=_f0.Vz_i_kN,
+            Vz_j_kN=_fl.Vz_j_kN,
+            T_kNm=round(max(abs(x.T_kNm) for x in _sub_mfs), 3),
+            My_i_kNm=_f0.My_i_kNm,
+            My_j_kNm=_fl.My_j_kNm,
+            Mz_i_kNm=_f0.Mz_i_kNm,
+            Mz_j_kNm=_fl.Mz_j_kNm,
+            M_left_kNm=_f0.M_left_kNm,
+            M_right_kNm=_fl.M_right_kNm,
+            M_mid_max_kNm=round(max(x.M_mid_max_kNm for x in _sub_mfs), 2),
+            M_max_abs_kNm=round(max(x.M_max_abs_kNm for x in _sub_mfs), 2),
+            V_max_abs_kN=round(max(x.V_max_abs_kN for x in _sub_mfs), 2),
+            N_max_comp_kN=round(max(x.N_max_comp_kN for x in _sub_mfs), 2),
+        )
 
     return FrameSolution3D(
         combo_code=combo_code,
