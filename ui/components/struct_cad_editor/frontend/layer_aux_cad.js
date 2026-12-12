@@ -318,7 +318,7 @@
       const rw = Math.abs(c.x - a.x), rh = Math.abs(c.y - a.y);
       const isSwBay = state.stair && state.stair.enabled && state.stair.bay_ix === b.bay_ix && state.stair.bay_iy === b.bay_iy;
       parts.push(`<g class="stair-bay-node" data-ix="${b.bay_ix}" data-iy="${b.bay_iy}" style="cursor:pointer;">
-        <rect x="${rx + 2}" y="${ry + 2}" width="${Math.max(4, rw - 4)}" height="${Math.max(4, rh - 4)}" fill="${isSwBay ? 'rgba(250,204,21,0.10)' : 'rgba(56,189,248,0.05)'}" stroke="${isSwBay ? '#facc15' : 'rgba(148,163,184,0.22)'}" stroke-width="${isSwBay ? 1.5 : 0.8}"/>
+        <rect x="${rx + 2}" y="${ry + 2}" width="${Math.max(4, rw - 4)}" height="${Math.max(4, rh - 4)}" fill="${isSwBay ? 'rgba(250,204,21,0.06)' : 'transparent'}" stroke="${isSwBay ? '#facc15' : 'rgba(148,163,184,0.20)'}" stroke-width="${isSwBay ? 1.3 : 0.7}"/>
         <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5}" text-anchor="middle" fill="${dark ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.45)'}" font-size="9" font-weight="600" pointer-events="none">${b.label}</text>
       </g>`);
     });
@@ -358,62 +358,77 @@
       const dtBm = dtId ? dtBeams.find(b => String(b.beam_id) === dtId) : null;
       const dtAnc = String(swObj.dt_anchor || "Giữa");
       const extSide = (Number(swObj.dt_extend_side || 1) < 0) ? -1 : 1;
+      const dtOff = Number(swObj.dt_offset_m || 0.0);
+
       if (dtBm) {
         const x1 = Number(dtBm.x1_m), y1 = Number(dtBm.y1_m), x2 = Number(dtBm.x2_m), y2 = Number(dtBm.y2_m);
-        const isHoriz = Math.abs(y2 - y1) <= Math.abs(x2 - x1);
-        if (isHoriz) {
+        const halfB = 0.5 * Math.max(0.15, Number(dtBm.b_mm || 200) / 1000.0);
+        const isWorldHoriz = Math.abs(y2 - y1) <= Math.abs(x2 - x1);
+        let sx0, sy0, sx1, sy1;
+
+        if (isWorldHoriz) {
           const bxMin = Math.min(x1, x2), bxMax = Math.max(x1, x2), by = 0.5 * (y1 + y2);
-          let sx0, sx1;
-          if (dtAnc === "Trái") { sx0 = bxMin; sx1 = bxMin + w; }
-          else if (dtAnc === "Phải") { sx1 = bxMax; sx0 = bxMax - w; }
-          else { const m = 0.5 * (bxMin + bxMax); sx0 = m - 0.5 * w; sx1 = m + 0.5 * w; }
+          if (dtAnc === "Trái") { sx0 = bxMin + dtOff; sx1 = sx0 + w; }
+          else if (dtAnc === "Phải") { sx1 = bxMax + dtOff; sx0 = sx1 - w; }
+          else { const m = 0.5 * (bxMin + bxMax) + dtOff; sx0 = m - 0.5 * w; sx1 = m + 0.5 * w; }
           if (sx0 < 0) { sx0 = 0; sx1 = Math.min(totW, w); }
           if (sx1 > totW) { sx1 = totW; sx0 = Math.max(0, totW - w); }
-          let sy0, sy1;
+
+          // Bám đúng mép trong của dầm DT (+- halfB), tuyệt đối không tự lật ngược sang phía đối diện
           if (extSide >= 0) {
-            sy0 = by; sy1 = by + l;
-            if (sy1 > totL + 1e-3 && by - l >= -1e-3) { sy0 = by - l; sy1 = by; }
+            sy0 = Math.min(totL - 0.4, by + halfB);
+            sy1 = Math.min(totL, sy0 + l);
           } else {
-            sy0 = by - l; sy1 = by;
-            if (sy0 < -1e-3 && by + l <= totL + 1e-3) { sy0 = by; sy1 = by + l; }
+            sy1 = Math.max(0.4, by - halfB);
+            sy0 = Math.max(0, sy1 - l);
           }
-          sy0 = Math.max(0, Math.min(totL - 0.4, sy0));
-          sy1 = Math.max(sy0 + 0.4, Math.min(totL, sy1));
-          return [sx0, sy0, sx1, sy1];
-        }
-        const byMin = Math.min(y1, y2), byMax = Math.max(y1, y2), bx = 0.5 * (x1 + x2);
-        let sy0, sy1;
-        if (dtAnc === "Trái") { sy0 = byMin; sy1 = byMin + l; }
-        else if (dtAnc === "Phải") { sy1 = byMax; sy0 = byMax - l; }
-        else { const m = 0.5 * (byMin + byMax); sy0 = m - 0.5 * l; sy1 = m + 0.5 * l; }
-        if (sy0 < 0) { sy0 = 0; sy1 = Math.min(totL, l); }
-        if (sy1 > totL) { sy1 = totL; sy0 = Math.max(0, totL - l); }
-        let sx0, sx1;
-        if (extSide >= 0) {
-          sx0 = bx; sx1 = bx + w;
-          if (sx1 > totW + 1e-3 && bx - w >= -1e-3) { sx0 = bx - w; sx1 = bx; }
         } else {
-          sx0 = bx - w; sx1 = bx;
-          if (sx0 < -1e-3 && bx + w <= totW + 1e-3) { sx0 = bx; sx1 = bx + w; }
+          const byMin = Math.min(y1, y2), byMax = Math.max(y1, y2), bx = 0.5 * (x1 + x2);
+          if (dtAnc === "Trái") { sy0 = byMin + dtOff; sy1 = sy0 + l; }
+          else if (dtAnc === "Phải") { sy1 = byMax + dtOff; sy0 = sy1 - l; }
+          else { const m = 0.5 * (byMin + byMax) + dtOff; sy0 = m - 0.5 * l; sy1 = m + 0.5 * l; }
+          if (sy0 < 0) { sy0 = 0; sy1 = Math.min(totL, l); }
+          if (sy1 > totL) { sy1 = totL; sy0 = Math.max(0, totL - l); }
+
+          if (extSide >= 0) {
+            sx0 = Math.min(totW - 0.4, bx + halfB);
+            sx1 = Math.min(totW, sx0 + w);
+          } else {
+            sx1 = Math.max(0.4, bx - halfB);
+            sx0 = Math.max(0, sx1 - w);
+          }
         }
-        sx0 = Math.max(0, Math.min(totW - 0.4, sx0));
-        sx1 = Math.max(sx0 + 0.4, Math.min(totW, sx1));
-        return [sx0, sy0, sx1, sy1];
+
+        // Xác định chính xác cạnh nào của hình bao SVG tiếp giáp mép dầm DT ("bottom" | "top" | "left" | "right")
+        const pDt = worldToSvg(0.5 * (x1 + x2), 0.5 * (y1 + y2));
+        const pSt = worldToSvg(0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1));
+        const pA = worldToSvg(x1, y1), pB = worldToSvg(x2, y2);
+        const dtSvgHoriz = Math.abs(pB.y - pA.y) <= Math.abs(pB.x - pA.x);
+        const dtEdge = dtSvgHoriz
+          ? (pSt.y < pDt.y ? "bottom" : "top")
+          : (pSt.x < pDt.x ? "right" : "left");
+        return { rect: [sx0, sy0, sx1, sy1], dtEdge, dtBm };
       }
+
       const bay = (state.bays || []).find(b => b.bay_ix === swObj.bay_ix && b.bay_iy === swObj.bay_iy) || (state.bays || [])[0];
       if (!bay) return null;
       const wb = Math.min(w, bay.x1_m - bay.x0_m), lb = Math.min(l, bay.y1_m - bay.y0_m);
-      if (dtAnc === "Phải") return [bay.x1_m - wb, bay.y0_m, bay.x1_m, bay.y0_m + lb];
-      if (dtAnc === "Giữa") { const mx = 0.5 * (bay.x0_m + bay.x1_m); return [mx - 0.5 * wb, bay.y0_m, mx + 0.5 * wb, bay.y0_m + lb]; }
-      return [bay.x0_m, bay.y0_m, bay.x0_m + wb, bay.y0_m + lb];
+      let rect;
+      if (dtAnc === "Phải") rect = [bay.x1_m - wb, bay.y0_m, bay.x1_m, bay.y0_m + lb];
+      else if (dtAnc === "Giữa") { const mx = 0.5 * (bay.x0_m + bay.x1_m); rect = [mx - 0.5 * wb, bay.y0_m, mx + 0.5 * wb, bay.y0_m + lb]; }
+      else rect = [bay.x0_m, bay.y0_m, bay.x0_m + wb, bay.y0_m + lb];
+      const horizStepsDef = (swObj.span_direction === "Y") ? (!state.landscape) : state.landscape;
+      const dtEdge = horizStepsDef ? (extSide >= 0 ? "bottom" : "top") : (extSide >= 0 ? "left" : "right");
+      return { rect, dtEdge, dtBm: null };
     }
 
-    // Vẽ chi tiết ô Cầu thang bộ (bậc thang, chiếu nghỉ, DCN, mũi tên hướng lên)
+    // Vẽ chi tiết ô Cầu thang bộ theo hệ trục cục bộ (u, v): v = 0 LUÔN LÀ MÉP DẦM CHIẾU TỚI (DT)
     const sw = state.stair;
     if (sw && sw.enabled) {
-      const compR = computeStairRectJS(sw);
-      if (compR) {
-        const [sx0, sy0, sx1, sy1] = compR;
+      const comp = computeStairRectJS(sw);
+      if (comp && comp.rect) {
+        const [sx0, sy0, sx1, sy1] = comp.rect;
+        const dtEdge = comp.dtEdge || "bottom";
         sw.rect = [sx0, sy0, sx1, sy1];
         const p0 = worldToSvg(sx0, sy0), p1 = worldToSvg(sx1, sy1);
         const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
@@ -421,170 +436,183 @@
         const isSel = (state.selectedKind === "stair");
         const stc = String(sw.stair_type_code || "2_ve_chu_U");
         const stStroke = isSel ? "#38bdf8" : "#f59e0b";
-        const stSw = isSel ? 2.6 : 1.8;
+        const stSw = isSel ? 2.5 : 1.7;
         const stFill = "rgba(245,158,11,0.22)";
         const cnFill = "rgba(251,191,36,0.13)";
         const showDcn = !["1_ve_thang", "thang_tron", "thang_xoan_oc"].includes(stc) && (sw.has_landing_beam !== false);
-        const horizSteps = (sw.span_direction === "Y") ? (!state.landscape) : state.landscape;
+        const mirror = Boolean(sw.mirror_flip);
         const nTot = Math.max(12, Number(sw.num_steps || 21));
-        let bodySvg = "";
-        let shortTag = "2V-U";
 
-        const drawStepsInBox = (bx, by, bw, bh, isHorizTread, cnt) => {
+        // Ánh xạ tọa độ cục bộ (u: dọc DT [0..U], v: vuông góc ra xa mép DT [0..V]) sang SVG (x, y)
+        const isDtHorizSvg = (dtEdge === "bottom" || dtEdge === "top");
+        const U = isDtHorizSvg ? rw : rh;
+        const V = isDtHorizSvg ? rh : rw;
+        const uvToSvg = (u, v) => {
+          const uEff = mirror ? (U - u) : u;
+          if (dtEdge === "bottom") return { x: rx + uEff, y: ry + rh - v };
+          if (dtEdge === "top") return { x: rx + uEff, y: ry + v };
+          if (dtEdge === "right") return { x: rx + rw - v, y: ry + uEff };
+          return { x: rx + v, y: ry + uEff };
+        };
+        const uvLine = (u1, v1, u2, v2, stroke, width, extra) => {
+          const a = uvToSvg(u1, v1), b = uvToSvg(u2, v2);
+          return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${stroke}" stroke-width="${width}" ${extra || ""}/>`;
+        };
+        const uvRect = (u0, v0, u1, v1, fill, stroke, width, extra) => {
+          const a = uvToSvg(u0, v0), b = uvToSvg(u1, v1);
+          const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+          return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.abs(b.x - a.x).toFixed(1)}" height="${Math.abs(b.y - a.y).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${width}" ${extra || ""}/>`;
+        };
+        const uvPoly = (ptsUv, fill, stroke, width) => {
+          const s = ptsUv.map(([u, v]) => { const p = uvToSvg(u, v); return `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }).join(" ");
+          return `<polygon points="${s}" fill="${fill}" stroke="${stroke}" stroke-width="${width}"/>`;
+        };
+        const uvSteps = (u0, v0, u1, v1, alongV, cnt) => {
           let s = "";
           const n = Math.max(3, Math.min(18, cnt));
-          if (isHorizTread) {
-            for (let i = 1; i < n; i++) {
-              const yy = by + (bh * i) / n;
-              s += `<line x1="${bx + 1.5}" y1="${yy}" x2="${bx + bw - 1.5}" y2="${yy}" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1"/>`;
-            }
-          } else {
-            for (let i = 1; i < n; i++) {
-              const xx = bx + (bw * i) / n;
-              s += `<line x1="${xx}" y1="${by + 1.5}" x2="${xx}" y2="${by + bh - 1.5}" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1"/>`;
+          for (let i = 1; i < n; i++) {
+            const t = i / n;
+            if (alongV) {
+              const vv = v0 + (v1 - v0) * t;
+              s += uvLine(u0 + 1.2, vv, u1 - 1.2, vv, "#fbbf24", 1, 'stroke-opacity="0.68"');
+            } else {
+              const uu = u0 + (u1 - u0) * t;
+              s += uvLine(uu, v0 + 1.2, uu, v1 - 1.2, "#fbbf24", 1, 'stroke-opacity="0.68"');
             }
           }
           return s;
         };
-        const drawWinderCorner = (cx, cy, x0c, y0c, x1c, y1c, kW) => {
-          let s = `<line x1="${cx}" y1="${cy}" x2="${(cx === x0c ? x1c : x0c)}" y2="${(cy === y0c ? y1c : y0c)}" stroke="#fbbf24" stroke-opacity="0.85" stroke-width="1.15"/>`;
+        const uvArrow = (u1, v1, u2, v2) => {
+          const a = uvToSvg(u1, v1), b = uvToSvg(u2, v2);
+          const ang = Math.atan2(b.y - a.y, b.x - a.x), al = 7;
+          const ax1 = b.x - al * Math.cos(ang - 0.45), ay1 = b.y - al * Math.sin(ang - 0.45);
+          const ax2 = b.x - al * Math.cos(ang + 0.45), ay2 = b.y - al * Math.sin(ang + 0.45);
+          return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="#38bdf8" stroke-width="1.65"/>` +
+            `<polyline points="${ax1.toFixed(1)},${ay1.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)} ${ax2.toFixed(1)},${ay2.toFixed(1)}" fill="none" stroke="#38bdf8" stroke-width="1.65"/>`;
+        };
+        const uvWinder = (uc, vc, uo, vo, kW) => {
+          let s = uvLine(uc, vc, uo, vo, "#fbbf24", 1.15, 'stroke-opacity="0.88"');
           if (kW >= 3) {
-            const ox = (cx === x0c) ? x1c : x0c, oy = (cy === y0c) ? y1c : y0c;
-            s += `<line x1="${cx}" y1="${cy}" x2="${ox}" y2="${cy + (oy - cy) * 0.52}" stroke="#fbbf24" stroke-opacity="0.7" stroke-width="1"/>`;
-            s += `<line x1="${cx}" y1="${cy}" x2="${cx + (ox - cx) * 0.52}" y2="${oy}" stroke="#fbbf24" stroke-opacity="0.7" stroke-width="1"/>`;
+            s += uvLine(uc, vc, uo, vc + (vo - vc) * 0.52, "#fbbf24", 1, 'stroke-opacity="0.72"');
+            s += uvLine(uc, vc, uc + (uo - uc) * 0.52, vo, "#fbbf24", 1, 'stroke-opacity="0.72"');
           }
           return s;
         };
-        const drawArrow = (x1, y1, x2, y2) => {
-          const ang = Math.atan2(y2 - y1, x2 - x1), al = 7;
-          const ax1 = x2 - al * Math.cos(ang - 0.45), ay1 = y2 - al * Math.sin(ang - 0.45);
-          const ax2 = x2 - al * Math.cos(ang + 0.45), ay2 = y2 - al * Math.sin(ang + 0.45);
-          return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#38bdf8" stroke-width="1.6"/>` +
-            `<polyline points="${ax1},${ay1} ${x2},${y2} ${ax2},${ay2}" fill="none" stroke="#38bdf8" stroke-width="1.6"/>`;
-        };
+
+        let bodySvg = "";
+        let shortTag = "2V-U";
+        const pxPerM = state.PX_M || 64.0;
+        const fwPxRaw = Math.max(18, Number(sw.flight_width_m || 1.1) * pxPerM);
+        const lwPxRaw = Math.max(18, Number(sw.landing_width_m || 1.1) * pxPerM);
 
         if (stc === "1_ve_thang") {
           shortTag = "1V-I";
-          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
-          bodySvg += drawStepsInBox(rx, ry, rw, rh, horizSteps, Math.min(18, nTot - 1));
-          bodySvg += horizSteps ? drawArrow(rx + rw * 0.5, ry + rh - 8, rx + rw * 0.5, ry + 8) : drawArrow(rx + 8, ry + rh * 0.5, rx + rw - 8, ry + rh * 0.5);
+          bodySvg += uvRect(0, 0, U, V, stFill, stStroke, stSw);
+          bodySvg += uvSteps(0, 0, U, V, true, Math.min(18, nTot - 1));
+          // Mũi tên đi từ chân thang (v = V) thẳng vào mép dầm DT (v = 0)
+          bodySvg += uvArrow(U * 0.5, V - 7, U * 0.5, 6);
         } else if (stc === "2_ve_chu_L") {
           shortTag = "2V-L";
-          const fwPx = Math.max(18, Math.min(rw * 0.44, rh * 0.44));
-          const polyPts = `${rx},${ry} ${rx + rw},${ry} ${rx + rw},${ry + fwPx} ${rx + fwPx},${ry + fwPx} ${rx + fwPx},${ry + rh} ${rx},${ry + rh}`;
-          bodySvg += `<polygon points="${polyPts}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
-          bodySvg += `<rect x="${rx}" y="${ry}" width="${fwPx}" height="${fwPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-          bodySvg += drawStepsInBox(rx, ry + fwPx, fwPx, rh - fwPx, true, Math.max(5, Math.round(nTot * 0.5)));
-          bodySvg += drawStepsInBox(rx + fwPx, ry, rw - fwPx, fwPx, false, Math.max(5, Math.round(nTot * 0.5)));
-          bodySvg += drawArrow(rx + fwPx * 0.5, ry + rh - 8, rx + fwPx * 0.5, ry + fwPx * 0.5);
-          bodySvg += drawArrow(rx + fwPx * 0.5, ry + fwPx * 0.5, rx + rw - 8, ry + fwPx * 0.5);
-          if (showDcn) bodySvg += `<line x1="${rx}" y1="${ry + fwPx}" x2="${rx + fwPx}" y2="${ry + fwPx}" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="5 3"/>`;
+          // Vế 1 đi ngang phía xa DT (u: U -> fU), tới chiếu nghỉ góc [0..fU, V-fV..V], rồi Vế 2 đi thẳng vào mép DT (v: V-fV -> 0)
+          const fU = Math.max(18, Math.min(fwPxRaw, U * 0.45));
+          const fV = Math.max(18, Math.min(lwPxRaw, V * 0.45));
+          const nF1 = Math.max(4, Math.min(14, Number(sw.flight1_steps || Math.round(nTot * 0.5))));
+          const nF2 = Math.max(4, Math.min(14, nTot - nF1));
+          bodySvg += uvPoly([[0, 0], [fU, 0], [fU, V - fV], [U, V - fV], [U, V], [0, V]], stFill, stStroke, stSw);
+          bodySvg += uvRect(0, V - fV, fU, V, cnFill, "#f59e0b", 1.2);
+          bodySvg += uvSteps(fU, V - fV, U, V, false, nF1);
+          bodySvg += uvSteps(0, 0, fU, V - fV, true, nF2);
+          bodySvg += uvArrow(U - 7, V - fV * 0.5, fU * 0.5, V - fV * 0.5);
+          bodySvg += uvArrow(fU * 0.5, V - fV * 0.5, fU * 0.5, 6);
+          if (showDcn) bodySvg += uvLine(0, V - fV, fU, V - fV, "#38bdf8", 2.2, 'stroke-dasharray="5 3"');
         } else if (["3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"].includes(stc)) {
           shortTag = stc === "3_ve_chu_U" ? "3V-U" : (stc === "3_ve_chu_U_2cn_chia_bac" ? "3V-2CN" : "3V-1CN");
           const kW = Number(sw.winder_steps_per_landing || 2);
           const wPos = String(sw.winder_landing_pos || "Dưới");
           const wCN1 = (stc === "3_ve_chu_U_2cn_chia_bac") || (stc === "3_ve_chu_U_1cn_chia_bac" && wPos !== "Trên");
           const wCN2 = (stc === "3_ve_chu_U_2cn_chia_bac") || (stc === "3_ve_chu_U_1cn_chia_bac" && wPos === "Trên");
-          const nSide = Math.max(4, Math.floor((nTot - Number(sw.middle_flight_steps || 3)) / 2));
           const nMid = Math.max(2, Number(sw.middle_flight_steps || 3));
-          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="none" stroke="${stStroke}" stroke-width="${stSw}"/>`;
-          if (horizSteps) {
-            const fPx = Math.max(16, Math.min(rw * 0.30, rh * 0.32));
-            const lPx = Math.max(18, Math.min(rh * 0.30, rw * 0.32));
-            // Vế 1 (trái), CN1, Vế giữa (trên), CN2, Vế 3 (phải) + Lõi rỗng giữa
-            bodySvg += `<rect x="${rx}" y="${ry + lPx}" width="${fPx}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + rw - fPx}" y="${ry + lPx}" width="${fPx}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + fPx}" y="${ry}" width="${rw - 2 * fPx}" height="${lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx}" y="${ry}" width="${fPx}" height="${lPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + rw - fPx}" y="${ry}" width="${fPx}" height="${lPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + fPx}" y="${ry + lPx}" width="${rw - 2 * fPx}" height="${rh - lPx}" fill="rgba(15,23,42,0.45)" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>`;
-            bodySvg += drawStepsInBox(rx, ry + lPx, fPx, rh - lPx, true, nSide);
-            bodySvg += drawStepsInBox(rx + fPx, ry, rw - 2 * fPx, lPx, false, nMid + 1);
-            bodySvg += drawStepsInBox(rx + rw - fPx, ry + lPx, fPx, rh - lPx, true, nSide);
-            if (wCN1) bodySvg += drawWinderCorner(rx + fPx, ry + lPx, rx, ry, rx + fPx, ry + lPx, kW);
-            if (wCN2) bodySvg += drawWinderCorner(rx + rw - fPx, ry + lPx, rx + rw - fPx, ry, rx + rw, ry + lPx, kW);
-            bodySvg += drawArrow(rx + fPx * 0.5, ry + rh - 6, rx + fPx * 0.5, ry + lPx * 0.5);
-            bodySvg += drawArrow(rx + fPx * 0.5, ry + lPx * 0.5, rx + rw - fPx * 0.5, ry + lPx * 0.5);
-            bodySvg += drawArrow(rx + rw - fPx * 0.5, ry + lPx * 0.5, rx + rw - fPx * 0.5, ry + rh - 6);
-            if (showDcn) bodySvg += `<line x1="${rx + 2}" y1="${ry + lPx}" x2="${rx + rw - 2}" y2="${ry + lPx}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
-          } else {
-            const fPx = Math.max(16, Math.min(rh * 0.30, rw * 0.32));
-            const lPx = Math.max(18, Math.min(rw * 0.30, rh * 0.32));
-            bodySvg += `<rect x="${rx + lPx}" y="${ry}" width="${rw - lPx}" height="${fPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + lPx}" y="${ry + rh - fPx}" width="${rw - lPx}" height="${fPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx}" y="${ry + fPx}" width="${lPx}" height="${rh - 2 * fPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx}" y="${ry}" width="${lPx}" height="${fPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx}" y="${ry + rh - fPx}" width="${lPx}" height="${fPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + lPx}" y="${ry + fPx}" width="${rw - lPx}" height="${rh - 2 * fPx}" fill="rgba(15,23,42,0.45)" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>`;
-            bodySvg += drawStepsInBox(rx + lPx, ry, rw - lPx, fPx, false, nSide);
-            bodySvg += drawStepsInBox(rx, ry + fPx, lPx, rh - 2 * fPx, true, nMid + 1);
-            bodySvg += drawStepsInBox(rx + lPx, ry + rh - fPx, rw - lPx, fPx, false, nSide);
-            if (wCN1) bodySvg += drawWinderCorner(rx + lPx, ry + fPx, rx, ry, rx + lPx, ry + fPx, kW);
-            if (wCN2) bodySvg += drawWinderCorner(rx + lPx, ry + rh - fPx, rx, ry + rh - fPx, rx + lPx, ry + rh, kW);
-            bodySvg += drawArrow(rx + rw - 6, ry + fPx * 0.5, rx + lPx * 0.5, ry + fPx * 0.5);
-            bodySvg += drawArrow(rx + lPx * 0.5, ry + fPx * 0.5, rx + lPx * 0.5, ry + rh - fPx * 0.5);
-            bodySvg += drawArrow(rx + lPx * 0.5, ry + rh - fPx * 0.5, rx + rw - 6, ry + rh - fPx * 0.5);
-            if (showDcn) bodySvg += `<line x1="${rx + lPx}" y1="${ry + 2}" x2="${rx + lPx}" y2="${ry + rh - 2}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
-          }
+          const nSide = Math.max(4, Math.floor((nTot - nMid) / 2));
+          const fU = Math.max(16, Math.min(fwPxRaw, U * 0.32));
+          const lV = Math.max(18, Math.min(lwPxRaw, V * 0.36));
+
+          // Vế 1 (u: 0..fU), CN1, Vế giữa (v: V-lV..V), CN2, Vế 3 (u: U-fU..U đi thẳng vào DT tại v=0)
+          bodySvg += uvPoly(
+            [[0, 0], [fU, 0], [fU, V - lV], [U - fU, V - lV], [U - fU, 0], [U, 0], [U, V], [0, V]],
+            stFill, stStroke, stSw
+          );
+          bodySvg += uvRect(0, V - lV, fU, V, cnFill, "#f59e0b", 1.15);
+          bodySvg += uvRect(U - fU, V - lV, U, V, cnFill, "#f59e0b", 1.15);
+          bodySvg += uvSteps(0, 0, fU, V - lV, true, nSide);
+          bodySvg += uvSteps(fU, V - lV, U - fU, V, false, nMid + 1);
+          bodySvg += uvSteps(U - fU, 0, U, V - lV, true, nSide);
+          if (wCN1) bodySvg += uvWinder(fU, V - lV, 0, V, kW);
+          if (wCN2) bodySvg += uvWinder(U - fU, V - lV, U, V, kW);
+          // Chỉ kẻ 3 cạnh bên trong của lõi rỗng (không vẽ cạnh v=0 đè lên dầm DT)
+          bodySvg += uvLine(fU, 0, fU, V - lV, "#94a3b8", 1.0, 'stroke-dasharray="3 3"');
+          bodySvg += uvLine(fU, V - lV, U - fU, V - lV, "#94a3b8", 1.0, 'stroke-dasharray="3 3"');
+          bodySvg += uvLine(U - fU, V - lV, U - fU, 0, "#94a3b8", 1.0, 'stroke-dasharray="3 3"');
+          // Mũi tên 3 vế: Vế 1 (từ v=0 ra xa DT) -> Vế giữa -> Vế 3 (về thẳng mép DT tại v=0)
+          bodySvg += uvArrow(fU * 0.5, 6, fU * 0.5, V - lV * 0.5);
+          bodySvg += uvArrow(fU * 0.5, V - lV * 0.5, U - fU * 0.5, V - lV * 0.5);
+          bodySvg += uvArrow(U - fU * 0.5, V - lV * 0.5, U - fU * 0.5, 6);
+          if (showDcn) bodySvg += uvLine(2, V - lV, U - 2, V - lV, "#38bdf8", 2.1, 'stroke-dasharray="5 3"');
         } else if (stc === "thang_tron" || stc === "thang_xoan_oc") {
           const isSp = (stc === "thang_xoan_oc");
           shortTag = isSp ? "XOẮN ỐC" : "TRÒN";
-          const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
-          const rOut = Math.max(22, Math.min(rw, rh) * 0.48);
+          const rOut = Math.max(20, Math.min(U, V) * 0.48);
           const rIn = isSp ? Math.max(7, rOut * 0.19) : Math.max(12, rOut * 0.40);
-          const sweepDeg = isSp ? 315 : 240;
-          const a0 = -Math.PI * 0.5;
-          const a1 = a0 + (sweepDeg * Math.PI) / 180.0;
-          const largeArc = sweepDeg > 180 ? 1 : 0;
-          const ox0 = cx + rOut * Math.cos(a0), oy0 = cy + rOut * Math.sin(a0);
-          const ox1 = cx + rOut * Math.cos(a1), oy1 = cy + rOut * Math.sin(a1);
-          const ix1 = cx + rIn * Math.cos(a1), iy1 = cy + rIn * Math.sin(a1);
-          const ix0 = cx + rIn * Math.cos(a0), iy0 = cy + rIn * Math.sin(a0);
-          const dPath = `M ${ox0} ${oy0} A ${rOut} ${rOut} 0 ${largeArc} 1 ${ox1} ${oy1} L ${ix1} ${iy1} A ${rIn} ${rIn} 0 ${largeArc} 0 ${ix0} ${iy0} Z`;
-          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="none" stroke="rgba(245,158,11,0.28)" stroke-width="0.9" stroke-dasharray="3 3"/>`;
-          bodySvg += `<path d="${dPath}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
+          const uc = U * 0.5, vc = V * 0.5;
+          const sweepRad = ((isSp ? 315 : 240) * Math.PI) / 180.0;
+          // Điểm kết thúc (chiếu tới) nằm tại góc -pi/2 trong (u,v) => v = vc - rOut (hướng về mép DT v = 0)
+          const aEnd = -Math.PI * 0.5;
+          const aStart = aEnd - sweepRad;
+          const nArc = 32;
+          const outerPts = [], innerPts = [];
+          for (let i = 0; i <= nArc; i++) {
+            const ang = aStart + (sweepRad * i) / nArc;
+            outerPts.push(uvToSvg(uc + rOut * Math.cos(ang), vc + rOut * Math.sin(ang)));
+            innerPts.push(uvToSvg(uc + rIn * Math.cos(ang), vc + rIn * Math.sin(ang)));
+          }
+          const dParts = [`M ${outerPts[0].x.toFixed(1)} ${outerPts[0].y.toFixed(1)}`];
+          for (let i = 1; i <= nArc; i++) dParts.push(`L ${outerPts[i].x.toFixed(1)} ${outerPts[i].y.toFixed(1)}`);
+          for (let i = nArc; i >= 0; i--) dParts.push(`L ${innerPts[i].x.toFixed(1)} ${innerPts[i].y.toFixed(1)}`);
+          dParts.push("Z");
+          bodySvg += uvRect(0, 0, U, V, "none", "rgba(245,158,11,0.26)", 0.9, 'stroke-dasharray="3 3"');
+          bodySvg += `<path d="${dParts.join(" ")}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
           const nRad = Math.max(12, Math.min(24, nTot));
           for (let i = 1; i < nRad; i++) {
-            const ang = a0 + ((a1 - a0) * i) / nRad;
-            bodySvg += `<line x1="${cx + rIn * Math.cos(ang)}" y1="${cy + rIn * Math.sin(ang)}" x2="${cx + rOut * Math.cos(ang)}" y2="${cy + rOut * Math.sin(ang)}" stroke="#fbbf24" stroke-opacity="0.72" stroke-width="1"/>`;
+            const ang = aStart + (sweepRad * i) / nRad;
+            bodySvg += uvLine(uc + rIn * Math.cos(ang), vc + rIn * Math.sin(ang), uc + rOut * Math.cos(ang), vc + rOut * Math.sin(ang), "#fbbf24", 1, 'stroke-opacity="0.72"');
           }
           const rWalk = 0.5 * (rIn + rOut);
-          const wa0 = a0 + 0.14, wa1 = a1 - 0.14;
-          bodySvg += `<path d="M ${cx + rWalk * Math.cos(wa0)} ${cy + rWalk * Math.sin(wa0)} A ${rWalk} ${rWalk} 0 ${largeArc} 1 ${cx + rWalk * Math.cos(wa1)} ${cy + rWalk * Math.sin(wa1)}" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4 2"/>`;
+          const wPts = [];
+          for (let i = 2; i <= nArc - 2; i++) {
+            const ang = aStart + (sweepRad * i) / nArc;
+            const wp = uvToSvg(uc + rWalk * Math.cos(ang), vc + rWalk * Math.sin(ang));
+            wPts.push(`${wp.x.toFixed(1)},${wp.y.toFixed(1)}`);
+          }
+          bodySvg += `<polyline points="${wPts.join(" ")}" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4 2"/>`;
+          const cSvg = uvToSvg(uc, vc);
           if (isSp) {
-            bodySvg += `<circle cx="${cx}" cy="${cy}" r="${rIn}" fill="#ec4899" fill-opacity="0.65" stroke="#fbcfe8" stroke-width="1.8"/>`;
+            bodySvg += `<circle cx="${cSvg.x.toFixed(1)}" cy="${cSvg.y.toFixed(1)}" r="${rIn.toFixed(1)}" fill="#ec4899" fill-opacity="0.68" stroke="#fbcfe8" stroke-width="1.8"/>`;
           } else {
-            bodySvg += `<circle cx="${cx}" cy="${cy}" r="${rIn}" fill="rgba(15,23,42,0.55)" stroke="#f59e0b" stroke-width="1.1" stroke-dasharray="3 3"/>`;
+            bodySvg += `<circle cx="${cSvg.x.toFixed(1)}" cy="${cSvg.y.toFixed(1)}" r="${rIn.toFixed(1)}" fill="rgba(15,23,42,0.55)" stroke="#f59e0b" stroke-width="1.1" stroke-dasharray="3 3"/>`;
           }
         } else {
           shortTag = stc === "ban_gap_khuc" ? "ZICZAC" : "2V-U";
           const nHalf = Math.max(5, Math.ceil(nTot / 2));
-          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="none" stroke="${stStroke}" stroke-width="${stSw}"/>`;
-          if (horizSteps) {
-            const lPx = Math.max(16, rh * 0.28);
-            const gPx = Math.max(4, rw * 0.06);
-            const fW = (rw - gPx) * 0.5;
-            bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${lPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx}" y="${ry + lPx}" width="${fW}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + fW + gPx}" y="${ry + lPx}" width="${fW}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += drawStepsInBox(rx, ry + lPx, fW, rh - lPx, true, nHalf);
-            bodySvg += drawStepsInBox(rx + fW + gPx, ry + lPx, fW, rh - lPx, true, nHalf);
-            bodySvg += drawArrow(rx + fW * 0.5, ry + rh - 6, rx + fW * 0.5, ry + lPx * 0.5);
-            bodySvg += drawArrow(rx + fW + gPx + fW * 0.5, ry + lPx * 0.5, rx + fW + gPx + fW * 0.5, ry + rh - 6);
-            if (showDcn) bodySvg += `<line x1="${rx + 2}" y1="${ry + lPx}" x2="${rx + rw - 2}" y2="${ry + lPx}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
-          } else {
-            const lPx = Math.max(16, rw * 0.28);
-            const gPx = Math.max(4, rh * 0.06);
-            const fH = (rh - gPx) * 0.5;
-            bodySvg += `<rect x="${rx}" y="${ry}" width="${lPx}" height="${rh}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + lPx}" y="${ry}" width="${rw - lPx}" height="${fH}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += `<rect x="${rx + lPx}" y="${ry + fH + gPx}" width="${rw - lPx}" height="${fH}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
-            bodySvg += drawStepsInBox(rx + lPx, ry, rw - lPx, fH, false, nHalf);
-            bodySvg += drawStepsInBox(rx + lPx, ry + fH + gPx, rw - lPx, fH, false, nHalf);
-            bodySvg += drawArrow(rx + rw - 6, ry + fH * 0.5, rx + lPx * 0.5, ry + fH * 0.5);
-            bodySvg += drawArrow(rx + lPx * 0.5, ry + fH + gPx + fH * 0.5, rx + rw - 6, ry + fH + gPx + fH * 0.5);
-            if (showDcn) bodySvg += `<line x1="${rx + lPx}" y1="${ry + 2}" x2="${rx + lPx}" y2="${ry + rh - 2}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
-          }
+          const lV = Math.max(16, Math.min(lwPxRaw, V * 0.34));
+          const gU = Math.max(4, U * 0.06);
+          const fU = (U - gU) * 0.5;
+          bodySvg += uvRect(0, V - lV, U, V, cnFill, stStroke, stSw);
+          bodySvg += uvRect(0, 0, fU, V - lV, stFill, stStroke, stSw);
+          bodySvg += uvRect(fU + gU, 0, U, V - lV, stFill, stStroke, stSw);
+          bodySvg += uvSteps(0, 0, fU, V - lV, true, nHalf);
+          bodySvg += uvSteps(fU + gU, 0, U, V - lV, true, nHalf);
+          bodySvg += uvArrow(fU * 0.5, 6, fU * 0.5, V - lV * 0.5);
+          bodySvg += uvArrow(fU + gU + fU * 0.5, V - lV * 0.5, fU + gU + fU * 0.5, 6);
+          if (showDcn) bodySvg += uvLine(2, V - lV, U - 2, V - lV, "#38bdf8", 2.1, 'stroke-dasharray="5 3"');
         }
 
         const badgeTxt = `${shortTag} • ${sw.num_steps}b (${sw.waist_mm}mm)`;
@@ -969,8 +997,32 @@
       const sbStat = state.stairBeamStatus || {};
       const isEvTab = (state.selectedKind === "elevator");
       const stOpts = Object.entries(state.stairTypeOptions || {}).map(([k, v]) => `<option value="${k}" ${k === sw.stair_type_code ? "selected" : ""}>${v}</option>`).join("");
+      const curDtObj = dtList.find(b => String(b.beam_id) === String(sw.landing_dt_beam_id || "")) || null;
+      let sidePosLbl = "⬇️ Phía dưới dầm DT", sideNegLbl = "⬆️ Phía trên dầm DT";
+      let ancLblMap = { "Trái": "Trái (đầu DT)", "Giữa": "Giữa DT", "Phải": "Phải (cuối DT)" };
+      let dtTightNote = "";
+      if (curDtObj) {
+        const dxD = Number(curDtObj.x2_m) - Number(curDtObj.x1_m), dyD = Number(curDtObj.y2_m) - Number(curDtObj.y1_m);
+        const isWH = Math.abs(dyD) <= Math.abs(dxD);
+        const dtLenM = Math.hypot(dxD, dyD);
+        const spanAlongDt = isWH ? Number(sw.width_m || 2.4) : Number(sw.length_m || 4.0);
+        if (spanAlongDt >= dtLenM - 0.05) {
+          dtTightNote = `<div style="font-size:10px;color:#fbbf24;padding:3px 6px;border-radius:4px;background:rgba(245,158,11,0.12);border:1px dashed rgba(245,158,11,0.45);">ℹ️ Chiều ${isWH ? "Rộng X" : "Dài Y"} (${spanAlongDt.toFixed(1)}m) ≥ chiều dài DT (${dtLenM.toFixed(1)}m): giảm kích thước hoặc dùng <b>Lệch dọc DT</b> để dịch vị trí.</div>`;
+        }
+        // Ánh xạ đúng hướng màn hình (landscape / portrait) cho +1 / -1
+        const isDtSvgHoriz = isWH ? (!state.landscape) : Boolean(state.landscape);
+        if (isDtSvgHoriz) {
+          if (state.landscape) { sidePosLbl = "⬇️ Phía dưới dầm DT"; sideNegLbl = "⬆️ Phía trên dầm DT"; }
+          else { sidePosLbl = "⬆️ Phía trên dầm DT"; sideNegLbl = "⬇️ Phía dưới dầm DT"; }
+          ancLblMap = { "Trái": "⬅️ Đầu trái DT", "Giữa": "⏺️ Giữa DT", "Phải": "➡️ Đầu phải DT" };
+        } else {
+          if (state.landscape) { sidePosLbl = "➡️ Phía phải dầm DT"; sideNegLbl = "⬅️ Phía trái dầm DT"; }
+          else { sidePosLbl = "➡️ Phía phải dầm DT"; sideNegLbl = "⬅️ Phía trái dầm DT"; }
+          ancLblMap = { "Trái": "⬇️ Đầu dưới DT", "Giữa": "⏺️ Giữa DT", "Phải": "⬆️ Đầu trên DT" };
+        }
+      }
       const dtAncVal = String(sw.dt_anchor || "Giữa");
-      const dtAncOpts = ["Trái", "Giữa", "Phải"].map(a => `<option value="${a}" ${a === dtAncVal ? "selected" : ""}>${a}</option>`).join("");
+      const dtAncOpts = ["Trái", "Giữa", "Phải"].map(a => `<option value="${a}" ${a === dtAncVal ? "selected" : ""}>${ancLblMap[a] || a}</option>`).join("");
       const dtBeamOpts = dtList.length
         ? dtList.map(b => `<option value="${b.beam_id}" ${String(b.beam_id) === String(sw.landing_dt_beam_id || "") ? "selected" : ""}>${b.label} (${b.story_name || ""})</option>`).join("")
         : `<option value="">⚠️ Chưa có Dầm chiếu tới (DT)</option>`;
@@ -1076,9 +1128,18 @@
         : `<label class="ins-field"><input id="insSwEn" type="checkbox" ${sw.enabled ? "checked" : ""} ${dis}/> 🪜 Bật Cầu thang bộ đồng bộ toàn công trình</label>
            <label class="ins-field">Dạng cầu thang<select id="insSwType" ${dis}>${stOpts}</select></label>
            <label class="ins-field">Dầm chiếu tới neo thang (DT)<select id="insSwDtId" ${dis}>${dtBeamOpts}</select></label>
+           <div style="display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 4px 0;">
+             <button class="btn" id="btnQuickFlipDtSide" style="flex:1;justify-content:center;font-size:10.5px;" ${dis}>⇅ Đổi bên DT</button>
+             <button class="btn" id="btnQuickMirrorStair" style="flex:1;justify-content:center;font-size:10.5px;" ${dis}>⇄ Đảo chiều lên</button>
+           </div>
            <div class="ins-row">
              <label class="ins-field">Neo trên dầm DT<select id="insSwDtAnc" ${dis}>${dtAncOpts}</select></label>
-             <label class="ins-field">Phía vươn từ DT<select id="insSwDtSide" ${dis}><option value="1" ${Number(sw.dt_extend_side || 1) >= 0 ? "selected" : ""}>Phía thuận (+)</option><option value="-1" ${Number(sw.dt_extend_side || 1) < 0 ? "selected" : ""}>Đảo phía (−)</option></select></label>
+             <label class="ins-field">Vị trí so với DT<select id="insSwDtSide" ${dis}><option value="-1" ${Number(sw.dt_extend_side || 1) < 0 ? "selected" : ""}>${sideNegLbl}</option><option value="1" ${Number(sw.dt_extend_side || 1) >= 0 ? "selected" : ""}>${sidePosLbl}</option></select></label>
+           </div>
+           ${dtTightNote}
+           <div class="ins-row">
+             <label class="ins-field">Lệch dọc DT (m)<input id="insSwDtOff" type="number" step="0.1" min="-6" max="6" value="${Number(sw.dt_offset_m || 0).toFixed(1)}" ${dis}/></label>
+             <label class="ins-field" style="justify-content:flex-end;"><input id="insSwMirror" type="checkbox" ${sw.mirror_flip ? "checked" : ""} ${dis}/> Lật gương Trái↔Phải</label>
            </div>
            <label class="ins-field">Dầm chân thang dưới cùng (CT)<select id="insSwCtId" ${dis}>${ctBeamOpts}</select></label>
            <div class="ins-row">
@@ -1122,8 +1183,14 @@
           bindEl("insSwType", e => { helpers.pushUndo(); sw.stair_type_code = e.target.value; if (["1_ve_thang", "thang_tron", "thang_xoan_oc"].includes(sw.stair_type_code)) sw.has_landing_beam = false; state.dirty = true; helpers.renderAll(); });
           bindEl("insSwDtId", e => { helpers.pushUndo(); sw.landing_dt_beam_id = e.target.value; sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
           bindEl("insSwCtId", e => { helpers.pushUndo(); sw.foot_ct_beam_id = e.target.value; state.dirty = true; helpers.renderAll(); });
-          bindEl("insSwDtAnc", e => { helpers.pushUndo(); sw.dt_anchor = e.target.value; sw.anchor = e.target.value; sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDtAnc", e => { helpers.pushUndo(); sw.dt_anchor = e.target.value; sw.anchor = e.target.value; sw.dt_offset_m = 0; sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
           bindEl("insSwDtSide", e => { helpers.pushUndo(); sw.dt_extend_side = Number(e.target.value) < 0 ? -1 : 1; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDtOff", e => { helpers.pushUndo(); sw.dt_offset_m = Number(e.target.value) || 0; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwMirror", e => { helpers.pushUndo(); sw.mirror_flip = Boolean(e.target.checked); state.dirty = true; helpers.renderAll(); });
+          const bFlipSide = document.getElementById("btnQuickFlipDtSide");
+          if (bFlipSide) bFlipSide.onclick = () => { helpers.pushUndo(); sw.dt_extend_side = (Number(sw.dt_extend_side || 1) < 0) ? 1 : -1; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); };
+          const bMir = document.getElementById("btnQuickMirrorStair");
+          if (bMir) bMir.onclick = () => { helpers.pushUndo(); sw.mirror_flip = !Boolean(sw.mirror_flip); state.dirty = true; helpers.renderAll(); };
           bindEl("insSwDir", e => { helpers.pushUndo(); sw.span_direction = e.target.value; state.dirty = true; helpers.renderAll(); });
           bindEl("insSwFw", e => { helpers.pushUndo(); sw.flight_width_m = Math.max(0.8, Number(e.target.value) || 1.1); state.dirty = true; helpers.renderAll(); });
           bindEl("insSwW", e => { helpers.pushUndo(); sw.width_m = Math.max(0.8, Number(e.target.value) || 2.4); sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });

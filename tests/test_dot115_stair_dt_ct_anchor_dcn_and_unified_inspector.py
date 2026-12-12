@@ -106,7 +106,8 @@ def test_dot115_dt_ct_anchor_warning_and_load_transfer_priority() -> None:
         rect = pl_chk["stair"]["rect"]
         assert rect is not None
         assert abs(rect[0] - expected_x0) < 0.05
-        assert abs(rect[1] - 6.0) < 0.05 or abs(rect[3] - 6.0) < 0.05
+        # Mép ô bậc thang phải dừng đúng mép trong dầm DT (6.0 + b_dt/2 = 6.10 m), không ăn vào thân dầm
+        assert abs(rect[1] - 6.10) < 0.02 or abs(rect[3] - 5.90) < 0.02
 
     # 5. Truyền tải ưu tiên trực tiếp vào DT1 & bảo toàn 100% diện tích
     active_ids = {b.beam_id for b in info.stories[0].beams if b.active}

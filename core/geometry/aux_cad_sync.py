@@ -757,6 +757,8 @@ def build_story_stair_cad_payload(
             "anchor": str(sw.anchor),
             "dt_anchor": str(getattr(sw, "dt_anchor", "Giữa") or "Giữa"),
             "dt_extend_side": -1 if int(getattr(sw, "dt_extend_side", 1) or 1) < 0 else 1,
+            "dt_offset_m": round(float(getattr(sw, "dt_offset_m", 0.0) or 0.0), 2),
+            "mirror_flip": bool(getattr(sw, "mirror_flip", False)),
             "landing_dt_beam_id": cur_dt_id,
             "foot_ct_beam_id": cur_ct_id,
             "has_landing_beam": bool(getattr(sw, "has_landing_beam", True)),
@@ -826,6 +828,8 @@ def apply_story_stair_cad_commit(
         if anc in ("Trái", "Giữa", "Phải", "Dưới", "Trên"):
             sw.anchor = anc
         sw.dt_extend_side = -1 if int(cad_stair.get("dt_extend_side", getattr(sw, "dt_extend_side", 1)) or 1) < 0 else 1
+        sw.dt_offset_m = round(max(-6.0, min(6.0, float(cad_stair.get("dt_offset_m", getattr(sw, "dt_offset_m", 0.0)) or 0.0))), 2)
+        sw.mirror_flip = bool(cad_stair.get("mirror_flip", getattr(sw, "mirror_flip", False)))
         sw.landing_dt_beam_id = str(cad_stair.get("landing_dt_beam_id", getattr(sw, "landing_dt_beam_id", "")) or "").strip()
         sw.foot_ct_beam_id = str(cad_stair.get("foot_ct_beam_id", getattr(sw, "foot_ct_beam_id", "")) or "").strip()
         sw.has_landing_beam = bool(cad_stair.get("has_landing_beam", getattr(sw, "has_landing_beam", True)))

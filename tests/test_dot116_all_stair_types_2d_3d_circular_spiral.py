@@ -88,7 +88,7 @@ def test_dot116_3d_scene_and_2d_cad_match_all_stair_types() -> None:
         '"3_ve_chu_U_1cn_chia_bac"',
         'stc === "thang_tron"',
         'stc === "thang_xoan_oc"',
-        'drawWinderCorner',
+        'uvWinder',
         'XOẮN ỐC',
     ):
         assert tok in laux, f"Thiếu '{tok}' trong layer_aux_cad.js"

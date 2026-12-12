@@ -94,12 +94,20 @@
     let out = [];
     const op = opacity || 0.16;
     (slabs || []).forEach(p => {
-      if (p.active === false) return;
-      const a = worldToSvg(p.x0_m, p.y0_m), b = worldToSvg(p.x1_m, p.y1_m);
-      const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
-      const rw = Math.abs(b.x - a.x), rh = Math.abs(b.y - a.y);
+      if (p.active === false || p.mode === "Trống") return;
       const col = (p.mode === "Ban công") ? "#38bdf8" : ((p.mode === "Cầu thang") ? "#f59e0b" : "#14b8a6");
-      out.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-opacity="0.38" stroke-width="0.9" pointer-events="none"/>`);
+      if (Array.isArray(p.points) && p.points.length >= 3) {
+        const ptsStr = p.points.map(pt => {
+          const sp = worldToSvg(Number(pt[0]), Number(pt[1]));
+          return `${sp.x.toFixed(1)},${sp.y.toFixed(1)}`;
+        }).join(" ");
+        out.push(`<polygon points="${ptsStr}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-opacity="0.38" stroke-width="0.9" pointer-events="none"/>`);
+      } else {
+        const a = worldToSvg(p.x0_m, p.y0_m), b = worldToSvg(p.x1_m, p.y1_m);
+        const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
+        const rw = Math.abs(b.x - a.x), rh = Math.abs(b.y - a.y);
+        out.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${col}" fill-opacity="${op}" stroke="${col}" stroke-opacity="0.38" stroke-width="0.9" pointer-events="none"/>`);
+      }
     });
     (openings || []).forEach(o => {
       const a = worldToSvg(o.x0_m, o.y0_m), b = worldToSvg(o.x1_m, o.y1_m);

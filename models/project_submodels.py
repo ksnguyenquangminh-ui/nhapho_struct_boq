@@ -228,6 +228,8 @@ class StairwellConfig:
     foot_ct_beam_id: str = ""              # Mã dầm chân thang (CT) đỡ chân vế tầng dưới
     dt_anchor: str = "Giữa"                # "Trái" | "Giữa" | "Phải" dọc theo dầm chiếu tới (DT)
     dt_extend_side: int = 1                # +1 | -1: phía vươn của cầu thang so với dầm chiếu tới (DT)
+    dt_offset_m: float = 0.0               # Dịch chuyển dọc theo trục dầm DT (m)
+    mirror_flip: bool = False              # True = lật gương chiều lên (Trái <-> Phải / đổi chiều xoắn)
 
 
 @dataclass

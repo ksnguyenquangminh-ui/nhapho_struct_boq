@@ -252,7 +252,7 @@ def _pi_get_effective_special_loads(self) -> List[SpecialLoadItem]:
 def _resolve_stairwell_global_rect_from_dt(
     info: Any, story_index: int
 ) -> Tuple[float, float, float, float] | None:
-    """Tính tọa độ (x0, y0, x1, y1) toàn mặt bằng của cầu thang khi neo trực tiếp vào Dầm chiếu tới (DT)."""
+    """Tính tọa độ (x0, y0, x1, y1) toàn mặt bằng của cầu thang khi neo trực tiếp vào mép Dầm chiếu tới (DT)."""
     sw = getattr(info, "stairwell", None)
     if sw is None or not getattr(sw, "enabled", False):
         return None
@@ -276,63 +276,68 @@ def _resolve_stairwell_global_rect_from_dt(
                 break
     if target_bm is None:
         return None
+
     tot_w = max(1.0, float(getattr(info.grid, "total_width_m", 4.5) or 4.5))
     tot_l = max(1.0, float(getattr(info.grid, "total_length_m", 16.5) or 16.5))
     w_st = min(max(0.8, float(getattr(sw, "width_m", 2.4) or 2.4)), tot_w)
     l_st = min(max(0.8, float(getattr(sw, "length_m", 4.0) or 4.0)), tot_l)
     dt_anc = str(getattr(sw, "dt_anchor", "Giữa") or "Giữa")
     ext_side = -1 if int(getattr(sw, "dt_extend_side", 1) or 1) < 0 else 1
+    dt_off = float(getattr(sw, "dt_offset_m", 0.0) or 0.0)
+    half_b = 0.5 * max(0.15, float(getattr(target_bm, "b_mm", 200) or 200) / 1000.0)
+
     x1, y1 = float(target_bm.x1_m), float(target_bm.y1_m)
     x2, y2 = float(target_bm.x2_m), float(target_bm.y2_m)
     is_horiz = abs(y2 - y1) <= abs(x2 - x1)
+
     if is_horiz:
         bx_min, bx_max = min(x1, x2), max(x1, x2)
         by = 0.5 * (y1 + y2)
         if dt_anc == "Trái":
-            sx0, sx1 = bx_min, bx_min + w_st
+            sx0 = bx_min + dt_off
+            sx1 = sx0 + w_st
         elif dt_anc == "Phải":
-            sx0, sx1 = bx_max - w_st, bx_max
+            sx1 = bx_max + dt_off
+            sx0 = sx1 - w_st
         else:
-            mid_x = 0.5 * (bx_min + bx_max)
+            mid_x = 0.5 * (bx_min + bx_max) + dt_off
             sx0, sx1 = mid_x - 0.5 * w_st, mid_x + 0.5 * w_st
         if sx0 < 0.0:
             sx0, sx1 = 0.0, min(tot_w, w_st)
         if sx1 > tot_w:
-            sx0, sx1 = max(0.0, tot_w - w_st), tot_w
+            sx1, sx0 = tot_w, max(0.0, tot_w - w_st)
+
+        # Bám đúng mép trong của dầm DT (+- half_b), tuyệt đối không tự lật ngược phía người dùng chọn
         if ext_side >= 0:
-            sy0, sy1 = by, by + l_st
-            if sy1 > tot_l + 1e-3 and by - l_st >= -1e-3:
-                sy0, sy1 = by - l_st, by
+            sy0 = min(tot_l - 0.4, by + half_b)
+            sy1 = min(tot_l, sy0 + l_st)
         else:
-            sy0, sy1 = by - l_st, by
-            if sy0 < -1e-3 and by + l_st <= tot_l + 1e-3:
-                sy0, sy1 = by, by + l_st
-        sy0 = max(0.0, min(tot_l - 0.4, sy0))
-        sy1 = max(sy0 + 0.4, min(tot_l, sy1))
+            sy1 = max(0.4, by - half_b)
+            sy0 = max(0.0, sy1 - l_st)
         return (round(sx0, 3), round(sy0, 3), round(sx1, 3), round(sy1, 3))
+
     by_min, by_max = min(y1, y2), max(y1, y2)
     bx = 0.5 * (x1 + x2)
     if dt_anc == "Trái":
-        sy0, sy1 = by_min, by_min + l_st
+        sy0 = by_min + dt_off
+        sy1 = sy0 + l_st
     elif dt_anc == "Phải":
-        sy0, sy1 = by_max - l_st, by_max
+        sy1 = by_max + dt_off
+        sy0 = sy1 - l_st
     else:
-        mid_y = 0.5 * (by_min + by_max)
+        mid_y = 0.5 * (by_min + by_max) + dt_off
         sy0, sy1 = mid_y - 0.5 * l_st, mid_y + 0.5 * l_st
     if sy0 < 0.0:
         sy0, sy1 = 0.0, min(tot_l, l_st)
     if sy1 > tot_l:
-        sy0, sy1 = max(0.0, tot_l - l_st), tot_l
+        sy1, sy0 = tot_l, max(0.0, tot_l - l_st)
+
     if ext_side >= 0:
-        sx0, sx1 = bx, bx + w_st
-        if sx1 > tot_w + 1e-3 and bx - w_st >= -1e-3:
-            sx0, sx1 = bx - w_st, bx
+        sx0 = min(tot_w - 0.4, bx + half_b)
+        sx1 = min(tot_w, sx0 + w_st)
     else:
-        sx0, sx1 = bx - w_st, bx
-        if sx0 < -1e-3 and bx + w_st <= tot_w + 1e-3:
-            sx0, sx1 = bx, bx + w_st
-    sx0 = max(0.0, min(tot_w - 0.4, sx0))
-    sx1 = max(sx0 + 0.4, min(tot_w, sx1))
+        sx1 = max(0.4, bx - half_b)
+        sx0 = max(0.0, sx1 - w_st)
     return (round(sx0, 3), round(sy0, 3), round(sx1, 3), round(sy1, 3))
 
 

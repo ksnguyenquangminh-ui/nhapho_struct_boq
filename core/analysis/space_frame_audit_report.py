@@ -635,8 +635,16 @@ def build_3d_joint_equilibrium_check(sf_model: Dict[str, Any], combo_code: str) 
     }
 
 
-from core.analysis.space_frame_audit_word import (  # noqa: E402, F401
-    append_space_frame_3d_word_section,
-    build_space_frame_calc_memo,
-    export_space_frame_audit_word_bytes,
-)
+def build_space_frame_calc_memo(*args: Any, **kwargs: Any) -> Any:
+    from core.analysis.space_frame_audit_word import build_space_frame_calc_memo as _fn
+    return _fn(*args, **kwargs)
+
+
+def append_space_frame_3d_word_section(*args: Any, **kwargs: Any) -> Any:
+    from core.analysis.space_frame_audit_word import append_space_frame_3d_word_section as _fn
+    return _fn(*args, **kwargs)
+
+
+def export_space_frame_audit_word_bytes(*args: Any, **kwargs: Any) -> Any:
+    from core.analysis.space_frame_audit_word import export_space_frame_audit_word_bytes as _fn
+    return _fn(*args, **kwargs)

@@ -328,7 +328,14 @@ def resolve_unified_level_columns(info: Any, story_index: int, mode: str = "over
 
 
 def _collect_lightweight_slabs_for_scene(info: Any, story_index: int) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Thu thập nhanh hình học ô sàn & lỗ mở cho lớp tham chiếu REF / VIEW (không chạy tính tải nặng)."""
+    """Thu thập hình học ô sàn (gồm ô con tách theo dầm & trạng thái xóa ô, sàn 4 điểm, ban công) & lỗ mở cho lớp tham chiếu REF / VIEW."""
+    from core.geometry.slab_cad_sync import (
+        _balcony_rect,
+        get_balcony_config,
+        normalize_custom_slab_dict,
+        subdivide_bay_by_beams,
+    )
+
     xs = [round(float(v), 4) for v in info.grid.x_coords_m]
     ys = [round(float(v), 4) for v in info.grid.y_coords_m]
     panels: List[Dict[str, Any]] = []
@@ -339,23 +346,48 @@ def _collect_lightweight_slabs_for_scene(info: Any, story_index: int) -> Tuple[L
         gcfg = lay.get("ground_floor_slab") if isinstance(lay.get("ground_floor_slab"), dict) else {}
         bay_modes = gcfg.get("bay_modes") or {}
         bay_hs = gcfg.get("bay_thickness_mm") or {}
+        sub_ov = gcfg.get("subpanel_overrides") or {}
         def_h = int(gcfg.get("default_h_mm", 100) or 100)
+        sup_beams = resolve_unified_level_beams(info, -1)
         p_no = 0
         for ix in range(len(xs) - 1):
             for iy in range(len(ys) - 1):
-                kb = f"{ix}-{iy}"
-                md = str(bay_modes.get(kb, "Sàn chính") or "Sàn chính")
-                act = md != "Trống"
-                if act:
-                    p_no += 1
+                parent_kb = f"{ix}-{iy}"
+                rects = subdivide_bay_by_beams(xs[ix], ys[iy], xs[ix + 1], ys[iy + 1], sup_beams)
+                is_split = len(rects) > 1
+                parent_md = str(bay_modes.get(parent_kb, "Sàn chính") or "Sàn chính")
+                parent_h = int(bay_hs.get(parent_kb, def_h) or def_h)
+                for sub_i, (rx0, ry0, rx1, ry1) in enumerate(rects, start=1):
+                    kb = f"{parent_kb}_p{sub_i}" if is_split else parent_kb
+                    ov = sub_ov.get(kb, {}) if (is_split and isinstance(sub_ov, dict)) else {}
+                    md = str(ov.get("mode") if ov else parent_md) or parent_md
+                    act = bool(ov.get("active", md != "Trống")) if ov else (md != "Trống")
+                    if not act:
+                        md = "Trống"
+                    if act:
+                        p_no += 1
+                    panels.append(
+                        {
+                            "id": kb,
+                            "panel_tag": f"S{p_no}" if act else "Trống",
+                            "mode": md,
+                            "active": act,
+                            "x0_m": rx0, "y0_m": ry0, "x1_m": rx1, "y1_m": ry1,
+                            "h_mm": int(ov.get("h_mm", parent_h) if ov else parent_h),
+                        }
+                    )
+        for idx_cs, raw_cs in enumerate(gcfg.get("custom_slabs") or []):
+            ncs = normalize_custom_slab_dict(raw_cs, idx_cs, default_h_mm=def_h)
+            if ncs is not None and ncs.get("active", True):
                 panels.append(
                     {
-                        "id": kb,
-                        "panel_tag": f"S{p_no}" if act else "Trống",
-                        "mode": md,
-                        "active": act,
-                        "x0_m": xs[ix], "y0_m": ys[iy], "x1_m": xs[ix + 1], "y1_m": ys[iy + 1],
-                        "h_mm": int(bay_hs.get(kb, def_h) or def_h),
+                        "id": ncs["id"],
+                        "panel_tag": ncs["panel_tag"],
+                        "mode": ncs["mode"],
+                        "active": True,
+                        "points": ncs["points"],
+                        "x0_m": ncs["x0_m"], "y0_m": ncs["y0_m"], "x1_m": ncs["x1_m"], "y1_m": ncs["y1_m"],
+                        "h_mm": ncs["h_mm"],
                     }
                 )
         return panels, openings
@@ -364,48 +396,72 @@ def _collect_lightweight_slabs_for_scene(info: Any, story_index: int) -> Tuple[L
     if not (0 <= int(story_index) < len(stories)):
         return panels, openings
     st = stories[int(story_index)]
+    sup_beams = resolve_unified_level_beams(info, int(story_index))
+    sub_ov = getattr(st, "slab_subpanel_overrides", None) or {}
+    def_h = int(getattr(getattr(info, "preliminary", None), "slab_h_mm", 120) or 120)
+
     p_no = 0
     for ix in range(len(xs) - 1):
         for iy in range(len(ys) - 1):
-            kb = f"{ix}-{iy}"
-            md = str(info.get_bay_mode(st, ix, iy))
-            act = md != "Trống"
-            if act:
-                p_no += 1
+            parent_kb = f"{ix}-{iy}"
+            rects = subdivide_bay_by_beams(xs[ix], ys[iy], xs[ix + 1], ys[iy + 1], sup_beams)
+            is_split = len(rects) > 1
+            parent_md = str(info.get_bay_mode(st, ix, iy))
+            parent_h = int(info.get_bay_thickness_mm(st, ix, iy))
+            for sub_i, (rx0, ry0, rx1, ry1) in enumerate(rects, start=1):
+                kb = f"{parent_kb}_p{sub_i}" if is_split else parent_kb
+                ov = sub_ov.get(kb, {}) if (is_split and isinstance(sub_ov, dict)) else {}
+                md = str(ov.get("mode") if ov else parent_md) or parent_md
+                act = bool(ov.get("active", md != "Trống")) if ov else (md != "Trống")
+                if not act:
+                    md = "Trống"
+                if act:
+                    p_no += 1
+                panels.append(
+                    {
+                        "id": kb,
+                        "panel_tag": ("THANG" if md == "Cầu thang" else (f"ST{p_no}" if md == "Sân thượng" else f"S{p_no}")) if act else "Trống",
+                        "mode": md,
+                        "active": act,
+                        "x0_m": rx0, "y0_m": ry0, "x1_m": rx1, "y1_m": ry1,
+                        "h_mm": int(ov.get("h_mm", parent_h) if ov else parent_h),
+                    }
+                )
+
+    for idx_cs, raw_cs in enumerate(getattr(st, "custom_slabs", None) or []):
+        ncs = normalize_custom_slab_dict(raw_cs, idx_cs, default_h_mm=def_h)
+        if ncs is not None and ncs.get("active", True):
             panels.append(
                 {
-                    "id": kb,
-                    "panel_tag": ("THANG" if md == "Cầu thang" else (f"ST{p_no}" if md == "Sân thượng" else f"S{p_no}")) if act else "Trống",
-                    "mode": md,
-                    "active": act,
-                    "x0_m": xs[ix], "y0_m": ys[iy], "x1_m": xs[ix + 1], "y1_m": ys[iy + 1],
-                    "h_mm": int(info.get_bay_thickness_mm(st, ix, iy)),
+                    "id": ncs["id"],
+                    "panel_tag": ncs["panel_tag"],
+                    "mode": ncs["mode"],
+                    "active": True,
+                    "points": ncs["points"],
+                    "x0_m": ncs["x0_m"], "y0_m": ncs["y0_m"], "x1_m": ncs["x1_m"], "y1_m": ncs["y1_m"],
+                    "h_mm": ncs["h_mm"],
                 }
             )
+
     W, L_tot = float(info.grid.total_width_m), float(info.grid.total_length_m)
     bc_specs = [
-        ("BC-FRONT", float(getattr(st, "front_cantilever_m", 0.0) or 0.0), int(getattr(st, "front_cantilever_h_mm", 120) or 120), 0.0, -1.0, W, 0.0),
-        ("BC-REAR", float(getattr(st, "rear_cantilever_m", 0.0) or 0.0), int(getattr(st, "rear_cantilever_h_mm", 120) or 120), 0.0, L_tot, W, 1.0),
-        ("BC-LEFT", float(getattr(st, "left_cantilever_m", 0.0) or 0.0), int(getattr(st, "left_cantilever_h_mm", 120) or 120), -1.0, 0.0, 0.0, L_tot),
-        ("BC-RIGHT", float(getattr(st, "right_cantilever_m", 0.0) or 0.0), int(getattr(st, "right_cantilever_h_mm", 120) or 120), W, 0.0, 1.0, L_tot),
+        ("BC-FRONT", float(getattr(st, "front_cantilever_m", 0.0) or 0.0), int(getattr(st, "front_cantilever_h_mm", 120) or 120), W),
+        ("BC-REAR", float(getattr(st, "rear_cantilever_m", 0.0) or 0.0), int(getattr(st, "rear_cantilever_h_mm", 120) or 120), W),
+        ("BC-LEFT", float(getattr(st, "left_cantilever_m", 0.0) or 0.0), int(getattr(st, "left_cantilever_h_mm", 120) or 120), L_tot),
+        ("BC-RIGHT", float(getattr(st, "right_cantilever_m", 0.0) or 0.0), int(getattr(st, "right_cantilever_h_mm", 120) or 120), L_tot),
     ]
-    for bc_id, v_m, h_bc, rx0, ry0, rx1, ry1 in bc_specs:
+    for bc_id, v_m, h_bc, host_l in bc_specs:
         if v_m <= 0.05:
             continue
-        if bc_id == "BC-FRONT":
-            x0, y0, x1, y1 = 0.0, -v_m, W, 0.0
-        elif bc_id == "BC-REAR":
-            x0, y0, x1, y1 = 0.0, L_tot, W, L_tot + v_m
-        elif bc_id == "BC-LEFT":
-            x0, y0, x1, y1 = -v_m, 0.0, 0.0, L_tot
-        else:
-            x0, y0, x1, y1 = W, 0.0, W + v_m, L_tot
+        bcfg = get_balcony_config(st, bc_id, host_l)
+        x0, y0, x1, y1 = _balcony_rect(bc_id, v_m, bcfg["start_m"], bcfg["length_m"], W, L_tot)
         panels.append(
             {
                 "id": bc_id, "panel_tag": bc_id, "mode": "Ban công", "active": True,
-                "x0_m": round(x0, 3), "y0_m": round(y0, 3), "x1_m": round(x1, 3), "y1_m": round(y1, 3), "h_mm": h_bc,
+                "x0_m": x0, "y0_m": y0, "x1_m": x1, "y1_m": y1, "h_mm": h_bc,
             }
         )
+
     for idx_o, raw_o in enumerate(getattr(st, "slab_openings", None) or []):
         if isinstance(raw_o, dict):
             openings.append(
