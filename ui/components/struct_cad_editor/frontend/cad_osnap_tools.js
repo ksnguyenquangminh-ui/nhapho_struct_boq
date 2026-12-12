@@ -751,15 +751,26 @@
     const isCopy = (state.tool === "copy");
     const col = isCopy ? "#22c55e" : "#38bdf8";
     const pillBg = state.dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+    let dxM = state.xformHover.xM - state.xformBase.xM;
+    let dyM = state.xformHover.yM - state.xformBase.yM;
+    let dynTyped = false;
+    if (state.dynInput && window.CadAutoCadPro) {
+      const vec = window.CadAutoCadPro.parseDynamicInputVectorM(state.dynInput, state.xformBase, state.xformHover, state.ortho);
+      if (vec) {
+        dxM = vec.dxM;
+        dyM = vec.dyM;
+        dynTyped = true;
+      }
+    }
     const p0 = worldToSvg(state.xformBase.xM, state.xformBase.yM);
-    const p1 = worldToSvg(state.xformHover.xM, state.xformHover.yM);
-    const dxM = state.xformHover.xM - state.xformBase.xM;
-    const dyM = state.xformHover.yM - state.xformBase.yM;
+    const p1 = worldToSvg(state.xformBase.xM + dxM, state.xformBase.yM + dyM);
     const distMm = Math.round(Math.hypot(dxM, dyM) * 1000);
     const dxMm = Math.round(dxM * 1000), dyMm = Math.round(dyM * 1000);
 
     let ghost = "";
-    if (state.mode === "columns") {
+    if (state.mode === "grid" && window.StructGridLayer && window.StructGridLayer.renderGridTransformGhost) {
+      ghost = window.StructGridLayer.renderGridTransformGhost(state, worldToSvg, dxM, dyM, col);
+    } else if (state.mode === "columns") {
       const sel = (state.columns || []).find(c => c.id === state.selectedId && c.active);
       if (sel) {
         const g = window.StructColLayer.computeColGeom(sel, state);
@@ -787,7 +798,7 @@
     }
 
     const mx = 0.5 * (p0.x + p1.x), my = 0.5 * (p0.y + p1.y);
-    const txt = `${isCopy ? "COPY" : "MOVE"} Δ(${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm}) • D=${distMm}mm`;
+    const txt = dynTyped ? `${isCopy ? "COPY" : "MOVE"} ⌨️ ${state.dynInput} mm → D=${distMm}mm (Enter)` : `${isCopy ? "COPY" : "MOVE"} D=${distMm}mm • Gõ số mm + Enter`;
     const tw = txt.length * 4.8 + 14;
     return `<g pointer-events="none">
       ${ghost}

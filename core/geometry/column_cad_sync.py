@@ -224,8 +224,14 @@ def analyze_column_fem_modeling(
     move_dy_m: float,
     is_planted: bool,
     story_index: int,
+    edge_x: int = 0,
+    edge_y: int = 0,
+    b_mm: int = 200,
+    h_mm: int = 300,
+    orientation_deg: int = 0,
+    placement_mode: str = "",
 ) -> Dict[str, Any]:
-    """Phân tích vị trí cột so với lưới trục và giải thích chính xác cách mô hình nội lực FEM tính toán."""
+    """Phân tích vị trí cột so với lưới trục và giải thích chính xác cách mô hình nội lực FEM 2D/3D tính toán."""
     xs = [float(v) for v in (getattr(info.grid, "x_coords_m", None) or [0.0])]
     ys = [float(v) for v in (getattr(info.grid, "y_coords_m", None) or [0.0])]
     x_lbls = list(getattr(info.grid, "x_labels", None) or [str(i + 1) for i in range(len(xs))])
@@ -240,18 +246,59 @@ def analyze_column_fem_modeling(
     near_ax_x = str(x_lbls[min_x_i]) if min_x_i < len(x_lbls) else str(min_x_i + 1)
     near_ax_y = str(y_lbls[min_y_i]) if min_y_i < len(y_lbls) else chr(65 + min_y_i)
 
+    ori = 90 if int(orientation_deg or 0) == 90 else 0
+    dim_x_mm = int(b_mm if ori == 90 else h_mm)
+    dim_y_mm = int(h_mm if ori == 90 else b_mm)
+    pm_norm = str(placement_mode or "").strip()
+    ex_i = int(edge_x or 0) if pm_norm in ("", "Cột biên") else 0
+    ey_i = int(edge_y or 0) if pm_norm in ("", "Cột biên") else 0
+    ecc_ex_mm = round(ex_i * 0.5 * dim_x_mm)
+    ecc_ey_mm = round(ey_i * 0.5 * dim_y_mm)
+    has_edge_ecc = bool(abs(ecc_ex_mm) >= 1 or abs(ecc_ey_mm) >= 1)
+    use_ecc_3d = bool(getattr(info, "use_eccentric_fem_coords", False))
+    has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
+
+    fem_features: List[str] = []
+    if has_edge_ecc:
+        if use_ecc_3d:
+            fem_features.append(
+                f"Lệch tâm ép biên ({ecc_ex_mm:+d}, {ecc_ey_mm:+d}) mm: FEM 3D tự gắn tay đòn cứng Rigid Offset 6 DOF; FEM 2D/3D kể đến mô-men lệch tâm bổ sung M = N·e."
+            )
+        else:
+            fem_features.append(
+                f"Đã tính lệch tâm ép biên hình học ({ecc_ex_mm:+d}, {ecc_ey_mm:+d}) mm (khớp nút khung biên & móng lệch tâm; bật Rigid Offset 3D ở Bước 3 nếu muốn kể lệch tâm thanh 6 DOF)."
+            )
+    if ori == 90:
+        fem_features.append(
+            f"Xoay tiết diện 90°: FEM 2D & 3D tự hoán đổi độ cứng uốn Ix ↔ Iy (cạnh {h_mm} mm làm việc theo phương Y, cạnh {b_mm} mm theo phương X)."
+        )
+    if int(story_index) == -1:
+        fem_features.append("Cột tầng hầm: phần tử cột ngàm xuống bản đáy móng, chịu đồng thời tải đứng phần thân và áp lực ngang đất/nước qua vách hầm trong FEM 2D/3D.")
+    elif int(story_index) == 0 and not has_bm:
+        fem_features.append("Chân cột Tầng 1: liên kết cứng vào cổ móng / đài móng (xét lò xo nền SSI 6 DOF nếu bật) và hệ Đà kiềng cốt ±0.000.")
+
     if kind == "grid":
         move_dist = math.hypot(float(move_dx_m or 0.0), float(move_dy_m or 0.0))
         dx_mm = round(float(move_dx_m or 0.0) * 1000.0)
         dy_mm = round(float(move_dy_m or 0.0) * 1000.0)
         if move_dist <= 0.01:
+            if has_edge_ecc:
+                msg_ok = (
+                    f"Cột chính nằm đúng nút giao trục {axis_id} — đã tính lệch tâm ép biên "
+                    f"(e_x={ecc_ex_mm:+d} mm, e_y={ecc_ey_mm:+d} mm). Trong FEM 2D/3D, phần tử cột liên kết cứng với dầm chính/dọc tại nút khung."
+                )
+            else:
+                msg_ok = (
+                    f"Cột chính đặt đồng tâm tại nút giao trục {axis_id}. Trong FEM 2D/3D, phần tử cột liên kết cứng "
+                    "trực tiếp với hệ dầm chính/dọc tại nút khung."
+                )
             return {
                 "fem_status": "ok",
                 "fem_badge": "✅ Nút khung FEM",
-                "fem_warning": (
-                    f"Cột chính nằm đúng nút giao trục {axis_id}. Trong FEM 2D/3D, phần tử cột liên kết cứng "
-                    "với hệ dầm chính/dọc tại nút khung (đã xét lệch tâm ép biên tiêu chuẩn)."
-                ),
+                "fem_warning": msg_ok,
+                "fem_features": fem_features,
+                "has_edge_eccentricity": has_edge_ecc,
+                "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
                 "needs_fem_warning": False,
                 "on_grid_line": True,
                 "grid_snap_dist_m": round(dist_node, 3),
@@ -267,6 +314,9 @@ def analyze_column_fem_modeling(
                 "needs_fem_warning": True,
                 "on_grid_line": True,
                 "grid_snap_dist_m": round(move_dist, 3),
+                "fem_features": fem_features,
+                "has_edge_eccentricity": has_edge_ecc,
+                "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
             }
         return {
             "fem_status": "off_grid_main",
@@ -279,6 +329,9 @@ def analyze_column_fem_modeling(
             "needs_fem_warning": True,
             "on_grid_line": on_grid_line,
             "grid_snap_dist_m": round(move_dist, 3),
+            "fem_features": fem_features,
+            "has_edge_eccentricity": has_edge_ecc,
+            "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
         }
 
     if is_planted:
@@ -295,6 +348,9 @@ def analyze_column_fem_modeling(
                 "needs_fem_warning": True,
                 "on_grid_line": True,
                 "grid_snap_dist_m": round(min(dx_line, dy_line), 3),
+                "fem_features": fem_features,
+                "has_edge_eccentricity": has_edge_ecc,
+                "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
             }
         return {
             "fem_status": "planted_on_slab",
@@ -307,6 +363,9 @@ def analyze_column_fem_modeling(
             "needs_fem_warning": True,
             "on_grid_line": False,
             "grid_snap_dist_m": round(min(dx_line, dy_line), 3),
+            "fem_features": fem_features,
+            "has_edge_eccentricity": has_edge_ecc,
+            "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
         }
 
     if dist_node <= 0.12:
@@ -320,6 +379,9 @@ def analyze_column_fem_modeling(
             "needs_fem_warning": True,
             "on_grid_line": True,
             "grid_snap_dist_m": round(dist_node, 3),
+            "fem_features": fem_features,
+            "has_edge_eccentricity": has_edge_ecc,
+            "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
         }
 
     st_txt = "Tầng hầm" if int(story_index) == -1 else f"Tầng {int(story_index) + 1}"
@@ -334,6 +396,9 @@ def analyze_column_fem_modeling(
         "needs_fem_warning": True,
         "on_grid_line": on_grid_line,
         "grid_snap_dist_m": round(dist_node, 3),
+        "fem_features": fem_features,
+        "has_edge_eccentricity": has_edge_ecc,
+        "ecc_edge_mm": [ecc_ex_mm, ecc_ey_mm],
     }
 
 
@@ -569,6 +634,31 @@ def build_story_column_cad_payload(
     default_rec_b = int(getattr(info.preliminary, "col_b_mm", 200) or 200)
     default_rec_h = int(getattr(info.preliminary, "col_h_mm", 300) or 300)
 
+    from models.project_model import get_story_slab_level_name
+
+    stories_all = list(getattr(info, "stories", None) or [])
+    first_st_nm = stories_all[0].name if stories_all else "Tầng 1"
+    if int(story_index) == -1:
+        bm_cfg = getattr(info, "basement", None)
+        col_h_m = round(max(1.80, float(getattr(bm_cfg, "clear_height_m", 2.40) or 2.40)), 3)
+        z_base_m = round(-col_h_m, 3)
+        z_top_m = 0.0
+        base_lvl_lbl = "Sàn đáy hầm"
+        top_lvl_lbl = f"Cốt ±0.000 ({first_st_nm})"
+    elif 0 <= int(story_index) < len(stories_all):
+        z_base_m = round(sum(float(s.height_m) for s in stories_all[: int(story_index)]), 3)
+        col_h_m = round(float(stories_all[int(story_index)].height_m), 3)
+        z_top_m = round(z_base_m + col_h_m, 3)
+        base_lvl_lbl = (
+            f"Cốt ±0.000 ({first_st_nm})"
+            if int(story_index) == 0
+            else f"Sàn {get_story_slab_level_name(stories_all, int(story_index) - 1)}"
+        )
+        top_lvl_lbl = f"Sàn {get_story_slab_level_name(stories_all, int(story_index))}"
+    else:
+        z_base_m, z_top_m, col_h_m = 0.0, 3.6, 3.6
+        base_lvl_lbl, top_lvl_lbl = f"Cốt ±0.000 ({first_st_nm})", "Sàn tầng trên"
+
     columns_payload: List[Dict[str, Any]] = []
     for xl in info.grid.x_labels:
         for yl in info.grid.y_labels:
@@ -592,9 +682,12 @@ def build_story_column_cad_payload(
             mdx = round(float(rec.get("move_dx_m", 0.0) or 0.0), 4)
             mdy = round(float(rec.get("move_dy_m", 0.0) or 0.0), 4)
             pmode = infer_column_placement_mode(rec, kind="grid")
+            ori_deg_g = 90 if int(rec.get("orientation_deg", 0) or 0) == 90 else 0
             fem_info = analyze_column_fem_modeling(
                 info, "grid", ax, pl["x_center_m"], pl["y_center_m"], mdx, mdy,
                 bool(cont_info["is_planted"]), story_index,
+                edge_x=int(rec.get("edge_x", 0)), edge_y=int(rec.get("edge_y", 0)),
+                b_mm=cur_b, h_mm=cur_h, orientation_deg=ori_deg_g, placement_mode=pmode,
             )
 
             columns_payload.append(
@@ -627,7 +720,12 @@ def build_story_column_cad_payload(
                     "fem_status": fem_info["fem_status"],
                     "fem_badge": fem_info["fem_badge"],
                     "fem_warning": fem_info["fem_warning"],
+                    "fem_features": fem_info.get("fem_features", []),
+                    "has_edge_eccentricity": bool(fem_info.get("has_edge_eccentricity", False)),
                     "needs_fem_warning": fem_info["needs_fem_warning"],
+                    "z_base_m": z_base_m,
+                    "z_top_m": z_top_m,
+                    "height_m": col_h_m,
                 }
             )
 
@@ -640,9 +738,12 @@ def build_story_column_cad_payload(
         pmode = infer_column_placement_mode(cc, kind="custom")
         cont_info = classify_column_continuity(bb, story_index, has_bm, ghost_cols, kind="custom")
         sz_warn = evaluate_column_size_warning(cur_b, cur_h, default_rec_b, default_rec_h)
+        ori_deg_c = 90 if int(cc.get("orientation_deg", 0) or 0) == 90 else 0
         fem_info = analyze_column_fem_modeling(
             info, "custom", "", bb["x_center_m"], bb["y_center_m"], 0.0, 0.0,
             bool(cont_info["is_planted"]), story_index,
+            edge_x=int(bb["edge_x"]), edge_y=int(bb["edge_y"]),
+            b_mm=cur_b, h_mm=cur_h, orientation_deg=ori_deg_c, placement_mode=pmode,
         )
         columns_payload.append(
             {
@@ -674,7 +775,12 @@ def build_story_column_cad_payload(
                 "fem_status": fem_info["fem_status"],
                 "fem_badge": fem_info["fem_badge"],
                 "fem_warning": fem_info["fem_warning"],
+                "fem_features": fem_info.get("fem_features", []),
+                "has_edge_eccentricity": bool(fem_info.get("has_edge_eccentricity", False)),
                 "needs_fem_warning": fem_info["needs_fem_warning"],
+                "z_base_m": z_base_m,
+                "z_top_m": z_top_m,
+                "height_m": col_h_m,
             }
         )
 
@@ -685,6 +791,12 @@ def build_story_column_cad_payload(
         "story_label": str(story_label),
         "locked": bool(locked),
         "has_basement": has_bm,
+        "z_base_m": z_base_m,
+        "z_top_m": z_top_m,
+        "story_height_m": col_h_m,
+        "base_level_label": base_lvl_lbl,
+        "top_level_label": top_lvl_lbl,
+        "use_eccentric_fem_coords": bool(getattr(info, "use_eccentric_fem_coords", False)),
         "width_m": round(float(info.grid.total_width_m), 3),
         "length_m": round(float(info.grid.total_length_m), 3),
         "grid_x_m": [round(float(v), 4) for v in info.grid.x_coords_m],

@@ -368,7 +368,7 @@ def render() -> None:
         _render_project_standards_block(info)
 
         st.divider()
-        left_col, right_col = st.columns([1.05, 1.25])
+        left_col, right_col = st.columns([0.92, 1.48])
 
         with left_col:
             render_zone_header(
@@ -599,6 +599,8 @@ def render() -> None:
                         height=0,
                     )
 
+            from ui.components.p1_grid_cad_panel import sync_pending_grid_inputs_from_cad
+            sync_pending_grid_inputs_from_cad(ver)
             x_default = "; ".join(str(v) for v in info.grid.x_spans_m)
             y_default = "; ".join(str(v) for v in info.grid.y_spans_m)
 
@@ -831,25 +833,23 @@ def render() -> None:
                     ),
                 )
                 chart_key = f"master_grid_chart_{ver}_elev_{elev_dir}"
+            if grid_view_mode.startswith("📏"):
+                with grid_chart_box:
+                    st.plotly_chart(
+                        fig_grid,
+                        width="stretch",
+                        key=chart_key,
+                        config=_PLOTLY_CFG,
+                    )
             else:
-                fig_grid = cached_plotly_figure(
-                    "master_grid_plan",
-                    {"info": _grid_info_sig, "dark": _grid_dark, "h": 460},
-                    lambda: plot_master_grid_plan(
+                from ui.components.p1_grid_cad_panel import render_p1_grid_cad_editor_panel
+                with grid_chart_box:
+                    render_p1_grid_cad_editor_panel(
                         info,
-                        height=460,
+                        ver=ver,
                         dark_bg=_grid_dark,
-                    ),
-                )
-                chart_key = f"master_grid_chart_{ver}_plan"
-
-            with grid_chart_box:
-                st.plotly_chart(
-                    fig_grid,
-                    width="stretch",
-                    key=chart_key,
-                    config=_PLOTLY_CFG,
-                )
+                        on_committed=_invalidate_prelim_cache,
+                    )
 
             k1, k2, k3 = st.columns(3)
             k1.metric("🤖 Diện tích lưới trục", f"{info.grid.footprint_area_m2} m²")

@@ -212,3 +212,26 @@ def render_struct_overview_cad_editor(
     )
     sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
     return _struct_cad_component(sig=sig, mode="overview", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)
+
+
+def render_struct_grid_cad_editor(
+    payload: Dict[str, Any],
+    key: str,
+    rev: int = 0,
+    dark_bg: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """Hiển thị Khung CAD Tương tác dùng chung cho Layer Lưới trục chuẩn X–Y tại Tab Thông tin dự án."""
+    sig_raw = json.dumps(
+        {
+            "mode": "grid",
+            "rev": int(rev),
+            "locked": bool(payload.get("locked", False)),
+            "dark": bool(dark_bg),
+            "gx": payload.get("grid_x_m", []),
+            "gy": payload.get("grid_y_m", []),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    sig = hashlib.sha256(sig_raw.encode("utf-8")).hexdigest()[:14]
+    return _struct_cad_component(sig=sig, mode="grid", dark_bg=bool(dark_bg), payload=payload, key=key, default=None)

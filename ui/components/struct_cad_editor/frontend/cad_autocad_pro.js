@@ -32,6 +32,7 @@
   function isDynamicInputActive(state) {
     if (state.locked || state.notDrawn) return false;
     if (state.mode === "beams" && state.tool === "add" && state.beamDrawStart) return true;
+    if (state.mode === "grid" && state.tool === "add" && state.gridDrawStart) return true;
     if ((state.tool === "move" || state.tool === "copy") && state.xformBase) return true;
     if (state.mode === "slabs" && state.tool === "draw_slab" && Array.isArray(state.slabPolyPts) && state.slabPolyPts.length > 0) return true;
     return false;

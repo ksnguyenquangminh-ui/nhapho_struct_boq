@@ -207,62 +207,117 @@
     const nearAxX = gxL[nx.idx] || String(nx.idx + 1);
     const nearAxY = gyL[ny.idx] || String.fromCharCode(65 + ny.idx);
 
+    const eccExMm = Math.round((geom.ex || 0) * 0.5 * geom.dimX * 1000);
+    const eccEyMm = Math.round((geom.ey || 0) * 0.5 * geom.dimY * 1000);
+    const hasEdgeEcc = (geom.mode === "Cột biên") && (Math.abs(eccExMm) >= 1 || Math.abs(eccEyMm) >= 1);
+    const oriDeg = (Number(col.orientation_deg || 0) === 90) ? 90 : 0;
+    const fmtSign = v => (v >= 0 ? `+${v}` : `${v}`);
+
+    const features = [];
+    if (hasEdgeEcc) {
+      if (state.useEccentricFemCoords) {
+        features.push(`<b>Lệch tâm ép biên (${fmtSign(eccExMm)}, ${fmtSign(eccEyMm)}) mm:</b> FEM 3D tự gắn tay đòn cứng <b>Rigid Offset 6 DOF</b>; kể mô-men lệch tâm bổ sung M = N·e.`);
+      } else {
+        features.push(`<b>Đã tính lệch tâm ép biên (${fmtSign(eccExMm)}, ${fmtSign(eccEyMm)}) mm:</b> Đồng bộ mép biên CAD/3D & móng lệch tâm (có thể bật Rigid Offset 6 DOF ở Bước 3).`);
+      }
+    }
+    if (oriDeg === 90) {
+      features.push(`<b>Xoay tiết diện 90°:</b> FEM 2D & 3D tự hoán đổi mô-men quán tính Ix ↔ Iy (cạnh ${col.h_mm} mm chịu uốn theo phương Y, cạnh ${col.b_mm} mm theo phương X).`);
+    }
+    if (Number(state.storyIndex) === -1) {
+      features.push(`<b>Cột tầng hầm:</b> Ngàm xuống bản đáy móng, chịu đồng thời tải đứng phần thân & áp lực ngang đất/nước qua vách hầm trong FEM 2D/3D.`);
+    } else if (Number(state.storyIndex) === 0 && !state.hasBasement) {
+      features.push(`<b>Chân cột Tầng 1:</b> Liên kết cứng xuống cổ móng / đài móng (có xét lò xo nền SSI 6 DOF nếu bật ở Bước 3) & hệ Đà kiềng cốt ±0.000.`);
+    }
+
     if (col.kind === "grid") {
       const moveDist = Math.hypot(col.move_dx_m || 0, col.move_dy_m || 0);
       const dxMm = Math.round((col.move_dx_m || 0) * 1000);
       const dyMm = Math.round((col.move_dy_m || 0) * 1000);
       if (moveDist <= 0.01) {
+        const msgOk = hasEdgeEcc
+          ? `Cột chính nằm đúng nút giao trục ${col.axis_id} — <b>đã tính lệch tâm ép biên (${fmtSign(eccExMm)}, ${fmtSign(eccEyMm)}) mm</b>. FEM 2D/3D liên kết cứng với dầm chính/dọc tại nút khung.`
+          : `Cột chính đặt đồng tâm đúng nút giao trục ${col.axis_id}. FEM 2D/3D liên kết cứng trực tiếp với hệ dầm chính/dọc tại nút khung.`;
         return {
           status: "ok",
           badge: "✅ Nút khung FEM",
           tag: "",
           severity: "ok",
-          msg: `Cột chính nằm đúng nút giao trục ${col.axis_id}. FEM 2D/3D liên kết cứng với dầm chính/dọc tại nút khung (đã xét lệch tâm ép biên).`
+          hasEdgeEcc,
+          eccExMm,
+          eccEyMm,
+          features,
+          msg: msgOk
         };
       }
       if (moveDist <= 0.15) {
+        features.unshift(`<b>Lệch nút lưới (${fmtSign(dxMm)}, ${fmtSign(dyMm)}) mm:</b> FEM 2D/3D quy về nút khung gốc và tự cộng mô-men lệch tâm bổ sung M = N·e.`);
         return {
           status: "eccentric",
           badge: "⚠️ Lệch nút lưới",
-          tag: `⚠ Lệch (${dxMm >= 0 ? "+" : ""}${dxMm},${dyMm >= 0 ? "+" : ""}${dyMm})`,
+          tag: `⚠ Lệch (${fmtSign(dxMm)},${fmtSign(dyMm)})`,
           severity: "warn",
-          msg: `Cột chính trục ${col.axis_id} dịch (${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm}) mm (≤ 150 mm). FEM vẫn quy về nút khung gốc và cộng mô-men lệch tâm bổ sung M = N·e.`
+          hasEdgeEcc,
+          eccExMm,
+          eccEyMm,
+          features,
+          msg: `Cột chính trục ${col.axis_id} dịch (${fmtSign(dxMm)}, ${fmtSign(dyMm)}) mm (≤ 150 mm). FEM vẫn quy về nút khung gốc và cộng mô-men lệch tâm bổ sung M = N·e.`
         };
       }
+      features.unshift(`<b>Rời lưới trục > 150 mm:</b> Nút khung FEM 2D/3D vẫn liên kết dầm tại giao trục gốc — cần đưa về nút trục hoặc chuyển sang Cột cấy/bổ sung.`);
       return {
         status: "off_grid_main",
         badge: "🚨 Rời lưới trục!",
         tag: "🚨 RỜI LƯỚI!",
         severity: "danger",
-        msg: `CẢNH BÁO NỘI LỰC: Cột chính trục ${col.axis_id} đã rời nút lưới (${dxMm >= 0 ? "+" : ""}${dxMm}, ${dyMm >= 0 ? "+" : ""}${dyMm} mm > 150 mm)! Khung FEM 2D/3D vẫn liên kết dầm tại nút gốc — kéo lệch quá xa sẽ làm sai nhịp & phân phối mô-men. Hãy đưa về đúng nút trục hoặc chuyển sang Cột cấy/bổ sung!`
+        hasEdgeEcc,
+        eccExMm,
+        eccEyMm,
+        features,
+        msg: `CẢNH BÁO NỘI LỰC: Cột chính trục ${col.axis_id} đã rời nút lưới (${fmtSign(dxMm)}, ${fmtSign(dyMm)} mm > 150 mm)! Khung FEM 2D/3D vẫn liên kết dầm tại nút gốc — kéo lệch quá xa sẽ làm sai nhịp & phân phối mô-men. Hãy đưa về đúng nút trục hoặc chuyển sang Cột cấy/bổ sung!`
       };
     }
 
     if (isPlanted) {
       if (onGridLine) {
         const beamAx = (ny.dist <= nx.dist) ? `trục ${nearAxY} (dầm phương X)` : `trục ${nearAxX} (dầm phương Y)`;
+        features.unshift(`<b>Cột cấy trên dầm chuyển (${beamAx}):</b> Tự đồng bộ PlantedColumnConfig, truyền lực tập trung P lên dầm chuyển tầng dưới (Sub-mesh 3D) & tính cốt treo/vai bò Bước 4.`);
         return {
           status: "planted_on_beam",
           badge: "⚠️ Cột cấy / Dầm",
           tag: "⚠ CỘT CẤY",
           severity: "warn",
+          hasEdgeEcc,
+          eccExMm,
+          eccEyMm,
+          features,
           msg: `CÁCH TÍNH NỘI LỰC (CỘT CẤY TRÊN DẦM CHUYỂN): Nằm dọc theo ${beamAx}, không có cột dưới đỡ. FEM tự đồng bộ sang PlantedColumnConfig, đặt tải tập trung P lên dầm chuyển tầng dưới & tính cốt treo/vai bò Bước 4.`
         };
       }
+      features.unshift(`<b>Cột cấy giữa ô sàn (không dính dầm):</b> Nguy cơ chọc thủng sàn — bắt buộc bổ sung Dầm phụ chuyển ở Tab 2 hoặc Move cột về trục dầm.`);
       return {
         status: "planted_on_slab",
         badge: "🚨 Cấy giữa sàn!",
         tag: "🚨 CẤY GIỮA SÀN",
         severity: "danger",
+        hasEdgeEcc,
+        eccExMm,
+        eccEyMm,
+        features,
         msg: `CẢNH BÁO NỘI LỰC (CỘT CẤY GIỮA Ô SÀN — KHÔNG DÍNH TRỤC DẦM): Cách trục gần nhất ${Math.min(nx.dist, ny.dist).toFixed(2)} m. FEM chỉ quy đổi gần đúng về dầm lưới gần nhất (nguy cơ CHỌC THỦNG SÀN!). Bắt buộc vẽ thêm Dầm phụ chuyển ở Tab 2 hoặc dời cột về đường trục dầm!`
       };
     }
 
+    features.unshift(`<b>Cột độc lập ngoài lưới:</b> Không thuộc khung phẳng 2D trục chính và không tự sinh đài móng riêng; chỉ kiểm tra tải đứng cục bộ & thống kê BOQ.`);
     return {
       status: "off_grid_ground",
       badge: "ℹ️ Cột ngoài lưới",
       tag: "ℹ NGOÀI LƯỚI",
       severity: "info",
+      hasEdgeEcc,
+      eccExMm,
+      eccEyMm,
+      features,
       msg: `CÁCH TÍNH NỘI LỰC (CỘT ĐỘC LẬP NGOÀI LƯỚI): Cách nút ${nearAxX}-${nearAxY} ${distNode.toFixed(2)} m. Cột KHÔNG thuộc khung phẳng 2D trục chính; được kiểm tra tải đứng cục bộ & thống kê BOQ nhưng KHÔNG tự sinh đài móng riêng trong lưới trục chính.`
     };
   }

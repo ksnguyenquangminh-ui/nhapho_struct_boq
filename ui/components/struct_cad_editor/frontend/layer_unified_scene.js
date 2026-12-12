@@ -11,11 +11,16 @@
     stairs:      { label: "Cầu thang / TM",    color: "#f59e0b" }
   };
 
+  function canToggleLayersInMode(state) {
+    return Boolean(state && state.mode === "overview");
+  }
+
   function getLayerConfig(state, key) {
     const mat = state.layerMatrix || {};
     const cfg = mat[key] || { state: "OFF", visible: false, editable: false, dashed: false, reference: false };
-    const ov = state.layerVisOverride || {};
-    const vis = (ov[key] !== undefined) ? Boolean(ov[key]) : Boolean(cfg.visible);
+    const allowToggle = canToggleLayersInMode(state);
+    const ov = allowToggle ? (state.layerVisOverride || {}) : {};
+    const vis = (allowToggle && ov[key] !== undefined) ? Boolean(ov[key]) : Boolean(cfg.visible);
     return {
       state: cfg.state || "OFF",
       visible: cfg.editable ? true : vis,
@@ -30,20 +35,34 @@
   }
 
   function renderLayerMenuHTML(state) {
+    const allowToggle = canToggleLayersInMode(state);
     let html = `<div style="font-weight:700;font-size:11.2px;border-bottom:1px solid var(--border);padding-bottom:4px;display:flex;justify-content:space-between;align-items:center;">
-      <span>📑 Quản lý Layer bản vẽ</span>
-      <button class="btn" id="btnResetLayers" style="min-height:20px;padding:1px 6px;font-size:10px;">Mặc định</button>
+      <span>📑 ${allowToggle ? "Quản lý Layer bản vẽ" : "Trạng thái Layer (Chỉ xem)"}</span>
+      ${allowToggle ? `<button class="btn" id="btnResetLayers" style="min-height:20px;padding:1px 6px;font-size:10px;">Mặc định</button>` : `<span style="font-size:9.5px;color:var(--muted);">🔒 Khóa</span>`}
     </div>`;
+    if (!allowToggle) {
+      html += `<div style="font-size:10px;color:var(--muted);padding:2px 2px 4px;line-height:1.35;">Chế độ chỉ xem theo từng bước thiết kế. Chỉ bật/tắt tự do tại <b>Tab Sơ bộ toàn nhà</b>.</div>`;
+    }
+    if (state && state.mode === "grid") {
+      html += `<label class="osnap-item" style="justify-content:flex-start;cursor:default;opacity:0.95;">
+        <input type="checkbox" class="chk-cad-layer" data-layer="grid" checked disabled/>
+        <span class="osnap-dot" style="background:#f87171;"></span>
+        <span>Lưới trục chuẩn X–Y</span>
+        <span style="margin-left:auto;font-size:9.5px;padding:1px 5px;border-radius:4px;background:rgba(34,197,94,0.20);color:#4ade80;font-weight:800;">EDIT</span>
+      </label>`;
+    }
     LAYER_ORDER.forEach(k => {
       const c = getLayerConfig(state, k);
       const m = LAYER_META[k];
       const badge = c.editable
         ? `<span style="margin-left:auto;font-size:9.5px;padding:1px 5px;border-radius:4px;background:rgba(34,197,94,0.20);color:#4ade80;font-weight:800;">EDIT</span>`
         : (c.visible
-            ? `<span style="margin-left:auto;font-size:9.5px;padding:1px 5px;border-radius:4px;background:rgba(56,189,248,0.16);color:#38bdf8;font-weight:700;">${state.mode === "overview" ? "VIEW" : (c.dashed ? "REF đứt" : "REF")}</span>`
+            ? `<span style="margin-left:auto;font-size:9.5px;padding:1px 5px;border-radius:4px;background:rgba(56,189,248,0.16);color:#38bdf8;font-weight:700;">${allowToggle ? "VIEW" : (c.dashed ? "REF đứt" : "REF")}</span>`
             : `<span style="margin-left:auto;font-size:9.5px;color:var(--muted);">OFF</span>`);
-      html += `<label class="osnap-item" style="justify-content:flex-start;">
-        <input type="checkbox" class="chk-cad-layer" data-layer="${k}" ${c.visible ? "checked" : ""} ${c.editable ? "disabled" : ""}/>
+      const disAttr = (!allowToggle || c.editable) ? "disabled" : "";
+      const rowStyle = allowToggle ? "justify-content:flex-start;" : "justify-content:flex-start;cursor:default;opacity:0.86;";
+      html += `<label class="osnap-item" style="${rowStyle}">
+        <input type="checkbox" class="chk-cad-layer" data-layer="${k}" ${c.visible ? "checked" : ""} ${disAttr}/>
         <span class="osnap-dot" style="background:${m.color};"></span>
         <span>${m.label}</span>
         ${badge}
@@ -53,7 +72,7 @@
   }
 
   function bindLayerMenuEvents(menuEl, state, renderAll) {
-    if (!menuEl) return;
+    if (!menuEl || !canToggleLayersInMode(state)) return;
     menuEl.querySelectorAll(".chk-cad-layer").forEach(chk => {
       chk.onchange = e => {
         const k = e.target.getAttribute("data-layer");
@@ -180,6 +199,7 @@
   }
 
   function injectReferenceOverlays(svg, state, worldToSvg) {
+    if (state && state.mode === "grid") return;
     if (!svg || !state || !state.sceneLayers || state.mode === "overview") return;
     const sc = state.sceneLayers;
     const dark = Boolean(state.dark);
