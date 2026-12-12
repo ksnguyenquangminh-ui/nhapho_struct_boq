@@ -255,12 +255,15 @@ def build_story_beam_cad_payload(
             info, float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
             b_mm=int(cur_b), position_role=pos_r, is_secondary=bool(bm.is_secondary),
         )
+        eff_pos_r = str(pl["position_role"])
+        if not bm.is_secondary and getattr(bm, "position_role", "") != eff_pos_r:
+            bm.position_role = eff_pos_r
         raw_items.append(
             {
                 "beam_id": str(bm.beam_id),
                 "label": str(bm.label),
                 "beam_type": str(bm.beam_type) if str(bm.beam_type) in _VALID_BEAM_TYPES else ("Dầm phụ" if bm.is_secondary else "Dầm chính"),
-                "position_role": pos_r,
+                "position_role": eff_pos_r,
                 "end_release": (
                     str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed")
                     if str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed") in _VALID_END_RELEASES
@@ -563,12 +566,13 @@ def build_plinth_beam_cad_payload(
             info, float(pb.x1_m), float(pb.y1_m), float(pb.x2_m), float(pb.y2_m),
             b_mm=int(pb.b_mm), position_role=pos_r, is_secondary=is_cad_extra,
         )
+        eff_dk_pos = str(pl["position_role"])
         raw_items.append(
             {
                 "beam_id": str(pb.segment_id),
                 "label": str(pb.name or pb.segment_id),
                 "beam_type": "Đà kiềng",
-                "position_role": pos_r,
+                "position_role": eff_dk_pos,
                 "is_secondary": is_cad_extra,
                 "active": bool(pb.enabled),
                 "x1_m": round(float(pb.x1_m), 4),

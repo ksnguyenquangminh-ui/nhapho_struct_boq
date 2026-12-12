@@ -9,25 +9,33 @@
     const showRefBeams = (state.showGhost !== false) && (!window.StructUnifiedScene || window.StructUnifiedScene.isLayerVisible(state, "beams"));
     const showRefCols = !window.StructUnifiedScene || window.StructUnifiedScene.isLayerVisible(state, "columns");
     if (showRefBeams) {
-      (state.supportBeams || []).forEach(bm => {
-        const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
-        const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        if (lenPx < 2) return;
-        const wPx = Math.max(4, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
-        const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
-        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
-        out.push(`<g transform="translate(${mx},${my}) rotate(${ang})" pointer-events="none">
-          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${bmFill}" stroke="${bmStroke}" stroke-width="1.0" stroke-dasharray="5 3"/>
-        </g>`);
-      });
+      if (window.StructUnifiedScene && window.StructUnifiedScene.drawRefBeamsSVG) {
+        out.push(window.StructUnifiedScene.drawRefBeamsSVG(state.supportBeams || [], worldToSvg, PX_M, dark, true));
+      } else {
+        (state.supportBeams || []).forEach(bm => {
+          const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
+          const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+          if (lenPx < 2) return;
+          const wPx = Math.max(4, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
+          const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+          const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+          out.push(`<g transform="translate(${mx},${my}) rotate(${ang})" pointer-events="none">
+            <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${bmFill}" stroke="${bmStroke}" stroke-width="1.0" stroke-dasharray="5 3"/>
+          </g>`);
+        });
+      }
     }
     if (!showRefCols) return out.join("");
-    (state.supportColumns || []).forEach(c => {
-      const a = worldToSvg(c.x0_m, c.y0_m), b = worldToSvg(c.x1_m, c.y1_m);
-      const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
-      const rw = Math.max(6, Math.abs(b.x - a.x)), rh = Math.max(6, Math.abs(b.y - a.y));
-      out.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? 'rgba(203,213,225,0.52)' : 'rgba(51,65,85,0.48)'}" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1.2" pointer-events="none"/>`);
-    });
+    if (window.StructUnifiedScene && window.StructUnifiedScene.drawRefColumnsSVG) {
+      out.push(window.StructUnifiedScene.drawRefColumnsSVG(state.supportColumns || [], worldToSvg, dark));
+    } else {
+      (state.supportColumns || []).forEach(c => {
+        const a = worldToSvg(c.x0_m, c.y0_m), b = worldToSvg(c.x1_m, c.y1_m);
+        const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
+        const rw = Math.max(6, Math.abs(b.x - a.x)), rh = Math.max(6, Math.abs(b.y - a.y));
+        out.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? 'rgba(203,213,225,0.52)' : 'rgba(51,65,85,0.48)'}" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1.2" pointer-events="none"/>`);
+      });
+    }
     return out.join("");
   }
 

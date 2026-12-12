@@ -37,15 +37,20 @@
     const isHoriz = Math.abs(y2 - y1) <= Math.abs(x2 - x1);
     const midX = state.widthM * 0.5;
     const midY = state.lengthM * 0.5;
+    const tolEdge = 1e-3;
     let dxOff = 0, dyOff = 0;
 
     if (bm.position_role === "Dầm biên" && !bm.is_secondary) {
       if (isHoriz) {
         const ym = 0.5 * (y1 + y2);
-        dyOff = (ym <= midY + 1e-6 ? 1 : -1) * halfB;
+        if (ym <= tolEdge || ym >= state.lengthM - tolEdge) {
+          dyOff = (ym <= midY + 1e-6 ? 1 : -1) * halfB;
+        }
       } else {
         const xm = 0.5 * (x1 + x2);
-        dxOff = (xm <= midX + 1e-6 ? 1 : -1) * halfB;
+        if (xm <= tolEdge || xm >= state.widthM - tolEdge) {
+          dxOff = (xm <= midX + 1e-6 ? 1 : -1) * halfB;
+        }
       }
     }
     const ex1 = x1 + dxOff, ey1 = y1 + dyOff;

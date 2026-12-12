@@ -99,7 +99,7 @@ def apply_orthogonal_rigid_offsets_3d(
                 cb_c, ch_c = info.get_basement_column_section_mm(ax_lbl)
             else:
                 cb_c, ch_c = info.get_column_section_mm(st_ref, ax_lbl)
-            pl_c = resolve_column_placement(info, ax_lbl, int(cb_c), int(ch_c), use_eccentric=True)
+            pl_c = resolve_column_placement(info, ax_lbl, int(cb_c), int(ch_c), use_eccentric=True, story_index=s_idx)
             ex = round(float(pl_c["x_center_m"]) - ni.x_m, 4)
             ey = round(float(pl_c["y_center_m"]) - ni.y_m, 4)
             if abs(ex) > 1e-4 or abs(ey) > 1e-4:

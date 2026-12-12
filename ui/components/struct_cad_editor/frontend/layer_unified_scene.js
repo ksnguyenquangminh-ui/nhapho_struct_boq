@@ -326,6 +326,8 @@
     getLayerConfig,
     isLayerVisible,
     renderLayerMenuHTML,
+    drawRefBeamsSVG: _drawRefBeams,
+    drawRefColumnsSVG: _drawRefColumns,
     bindLayerMenuEvents,
     injectReferenceOverlays,
     renderOverviewSVG,

@@ -125,8 +125,6 @@ def resolve_plinth_position_role(info: Any, pb: Any) -> str:
         return BEAM_POS_INNER
     if pm in ("edge", "edge_flip"):
         return "Dầm biên"
-    if abs(float(getattr(pb, "dx_off_m", 0.0) or 0.0)) > 1e-5 or abs(float(getattr(pb, "dy_off_m", 0.0) or 0.0)) > 1e-5:
-        return "Dầm biên"
     seg_id = str(getattr(pb, "segment_id", "") or getattr(pb, "pair_id", "") or "")
     return infer_default_beam_position_role(
         info,
@@ -158,7 +156,9 @@ def resolve_unified_plinth_beam_geometry(info: Any, pb: Any) -> Dict[str, Any]:
         "y1_m": round(float(pl["y1_m"]), 4),
         "x2_m": round(float(pl["x2_m"]), 4),
         "y2_m": round(float(pl["y2_m"]), 4),
-        "position_role": pos_r,
+        "position_role": str(pl["position_role"]),
+        "dx_off_m": float(pl["dx_off_m"]),
+        "dy_off_m": float(pl["dy_off_m"]),
         "orientation": str(pl["orientation"]),
         "length_m": round(l_m, 2),
         "is_secondary": is_cad_extra,
@@ -191,7 +191,9 @@ def resolve_unified_story_beam_geometry(info: Any, bm: Any) -> Dict[str, Any]:
         "y1_m": round(float(pl["y1_m"]), 4),
         "x2_m": round(float(pl["x2_m"]), 4),
         "y2_m": round(float(pl["y2_m"]), 4),
-        "position_role": pos_r,
+        "position_role": str(pl["position_role"]),
+        "dx_off_m": float(pl["dx_off_m"]),
+        "dy_off_m": float(pl["dy_off_m"]),
         "orientation": str(pl["orientation"]),
         "length_m": round(l_m, 2),
         "is_secondary": is_sec,

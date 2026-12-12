@@ -551,6 +551,9 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
             ]
 
         # 2. Tiết diện cột riêng từng nút trục trong tầng
+        if isinstance(getattr(self, "column_layout", None), dict) and self.column_layout and idx == 0:
+            from core.geometry.layout_resolver import sync_column_layout_with_grid
+            sync_column_layout_with_grid(self, mutate=True)
         if isinstance(getattr(story, 'column_layout', None), dict) and story.column_layout:
             from core.geometry.layout_resolver import sync_story_column_layout
             sync_story_column_layout(self, idx)
@@ -568,6 +571,8 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
         # 3. Hệ dầm tầng: LUÔN đồng bộ tọa độ bám khít lưới trục mới, bảo toàn b/h/active & dầm phụ DP
         cur_grid_beams = [b for b in story.beams if not b.is_secondary]
         old_b_map = {b.beam_id: b for b in cur_grid_beams}
+        old_max_x = max((max(float(b.x1_m), float(b.x2_m)) for b in cur_grid_beams), default=max_x)
+        old_max_y = max((max(float(b.y1_m), float(b.y2_m)) for b in cur_grid_beams), default=max_y)
         fresh_beams = generate_default_story_beams(self.grid, self.preliminary)
         if not force_reset:
             for nb in fresh_beams:
@@ -578,8 +583,20 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
                     nb.active = ob.active
                     nb.beam_type = ob.beam_type
                     nb.label = ob.label
-                    if getattr(ob, "position_role", ""):
-                        nb.position_role = ob.position_role
+                    ob_role = str(getattr(ob, "position_role", "") or "")
+                    if ob_role:
+                        nb_is_edge = (str(nb.position_role) == "Dầm biên")
+                        ob_is_horiz = abs(float(ob.y2_m) - float(ob.y1_m)) <= abs(float(ob.x2_m) - float(ob.x1_m))
+                        if ob_is_horiz:
+                            ym_o = 0.5 * (float(ob.y1_m) + float(ob.y2_m))
+                            ob_was_edge = (abs(ym_o) <= 1e-3 or abs(ym_o - old_max_y) <= 1e-3)
+                        else:
+                            xm_o = 0.5 * (float(ob.x1_m) + float(ob.x2_m))
+                            ob_was_edge = (abs(xm_o) <= 1e-3 or abs(xm_o - old_max_x) <= 1e-3)
+                        # Chỉ bảo toàn lựa chọn Dầm biên/Dầm giữa khi dầm vẫn thuộc biên lưới như cũ;
+                        # nếu đổi lưới khiến dầm chuyển từ biên <-> giữa thì bắt buộc nhận vai trò mới theo lưới
+                        if nb_is_edge and ob_was_edge:
+                            nb.position_role = ob_role
                     if getattr(ob, "end_release", ""):
                         nb.end_release = ob.end_release
 

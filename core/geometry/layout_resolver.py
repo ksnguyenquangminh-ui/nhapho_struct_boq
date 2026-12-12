@@ -164,6 +164,7 @@ def build_default_column_layout(info: Any) -> Dict[str, Dict[str, Any]]:
                 "x_grid_m": round(float(xs[ix]), 4),
                 "y_grid_m": round(float(ys[iy]), 4),
                 "role": role,
+                "default_role": role,
                 "edge_x": ex,
                 "edge_y": ey,
                 "orientation_deg": 0,
@@ -195,32 +196,56 @@ def sync_column_layout_with_grid(info: Any, mutate: bool = True) -> Dict[str, Di
     ys = list(info.grid.y_coords_m)
     nx, ny = len(xs), len(ys)
 
+    def _merge_prev_col_rec(rec: Dict[str, Any], prev: Dict[str, Any]) -> None:
+        default_new_role = str(rec["role"])
+        prev_role = str(prev.get("role", default_new_role) or default_new_role)
+        prev_def_role = str(prev.get("default_role", "") or "")
+        e_al = str(prev.get("edge_align", "Tự động") or "Tự động")
+        if e_al not in COLUMN_EDGE_ALIGN_OPTIONS:
+            e_al = "Tự động"
+        exp_pair = resolve_explicit_edge_align(e_al)
+        is_custom_edge = bool(prev.get("custom_edges")) or (exp_pair is not None)
+        topology_changed = (
+            (bool(prev_def_role) and prev_role == prev_def_role and prev_def_role != default_new_role)
+            or (
+                not is_custom_edge
+                and default_new_role == COLUMN_ROLE_INNER
+                and prev_role in (COLUMN_ROLE_EDGE, COLUMN_ROLE_CORNER)
+            )
+            or (
+                not is_custom_edge
+                and default_new_role in (COLUMN_ROLE_EDGE, COLUMN_ROLE_CORNER)
+                and prev_role == COLUMN_ROLE_INNER
+                and not prev_def_role
+                and (
+                    abs(float(prev.get("x_grid_m", rec["x_grid_m"]) or rec["x_grid_m"]) - rec["x_grid_m"]) > 1e-3
+                    or abs(float(prev.get("y_grid_m", rec["y_grid_m"]) or rec["y_grid_m"]) - rec["y_grid_m"]) > 1e-3
+                )
+            )
+        )
+        role = default_new_role if (topology_changed or prev_role not in COLUMN_ROLE_OPTIONS) else prev_role
+        rec["role"] = role
+        rec["default_role"] = default_new_role
+        rec["active"] = bool(prev.get("active", True))
+        rec["orientation_deg"] = 90 if int(prev.get("orientation_deg", 0) or 0) == 90 else 0
+        rec["edge_align"] = e_al
+        if exp_pair is not None:
+            rec["edge_x"], rec["edge_y"] = exp_pair
+            rec["custom_edges"] = True
+        else:
+            ov_ex = prev.get("edge_x") if (prev.get("custom_edges") and not topology_changed) else None
+            ov_ey = prev.get("edge_y") if (prev.get("custom_edges") and not topology_changed) else None
+            ex, ey = infer_edges_for_role(role, rec["ix"], rec["iy"], nx, ny, xs, ys, ov_ex, ov_ey)
+            rec["edge_x"] = ex
+            rec["edge_y"] = ey
+            if prev.get("custom_edges") and not topology_changed:
+                rec["custom_edges"] = True
+
     if isinstance(old_map, dict) and old_map:
         for ax, rec in fresh.items():
             prev = old_map.get(ax)
             if isinstance(prev, dict):
-                role = str(prev.get("role", rec["role"]) or rec["role"])
-                if role not in COLUMN_ROLE_OPTIONS:
-                    role = rec["role"]
-                rec["role"] = role
-                rec["active"] = bool(prev.get("active", True))
-                rec["orientation_deg"] = 90 if int(prev.get("orientation_deg", 0) or 0) == 90 else 0
-                e_al = str(prev.get("edge_align", "Tự động") or "Tự động")
-                if e_al not in COLUMN_EDGE_ALIGN_OPTIONS:
-                    e_al = "Tự động"
-                rec["edge_align"] = e_al
-                exp_pair = resolve_explicit_edge_align(e_al)
-                if exp_pair is not None:
-                    rec["edge_x"], rec["edge_y"] = exp_pair
-                    rec["custom_edges"] = True
-                else:
-                    ov_ex = prev.get("edge_x") if prev.get("custom_edges") else None
-                    ov_ey = prev.get("edge_y") if prev.get("custom_edges") else None
-                    ex, ey = infer_edges_for_role(role, rec["ix"], rec["iy"], nx, ny, xs, ys, ov_ex, ov_ey)
-                    rec["edge_x"] = ex
-                    rec["edge_y"] = ey
-                    if prev.get("custom_edges"):
-                        rec["custom_edges"] = True
+                _merge_prev_col_rec(rec, prev)
 
     _preserve_move_offsets(fresh, old_map)
     if mutate:
@@ -256,27 +281,48 @@ def sync_story_column_layout(info: Any, story_index: int, mutate: bool = True) -
         if not isinstance(prev, dict):
             prev = base_map.get(ax)
         if isinstance(prev, dict):
-            role = str(prev.get("role", rec["role"]) or rec["role"])
-            if role not in COLUMN_ROLE_OPTIONS:
-                role = rec["role"]
-            rec["role"] = role
-            rec["active"] = bool(prev.get("active", True))
-            rec["orientation_deg"] = 90 if int(prev.get("orientation_deg", 0) or 0) == 90 else 0
+            default_new_role = str(rec["role"])
+            prev_role = str(prev.get("role", default_new_role) or default_new_role)
+            prev_def_role = str(prev.get("default_role", "") or "")
             e_al = str(prev.get("edge_align", "Tự động") or "Tự động")
             if e_al not in COLUMN_EDGE_ALIGN_OPTIONS:
                 e_al = "Tự động"
-            rec["edge_align"] = e_al
             exp_pair = resolve_explicit_edge_align(e_al)
+            is_custom_edge = bool(prev.get("custom_edges")) or (exp_pair is not None)
+            topology_changed = (
+                (bool(prev_def_role) and prev_role == prev_def_role and prev_def_role != default_new_role)
+                or (
+                    not is_custom_edge
+                    and default_new_role == COLUMN_ROLE_INNER
+                    and prev_role in (COLUMN_ROLE_EDGE, COLUMN_ROLE_CORNER)
+                )
+                or (
+                    not is_custom_edge
+                    and default_new_role in (COLUMN_ROLE_EDGE, COLUMN_ROLE_CORNER)
+                    and prev_role == COLUMN_ROLE_INNER
+                    and not prev_def_role
+                    and (
+                        abs(float(prev.get("x_grid_m", rec["x_grid_m"]) or rec["x_grid_m"]) - rec["x_grid_m"]) > 1e-3
+                        or abs(float(prev.get("y_grid_m", rec["y_grid_m"]) or rec["y_grid_m"]) - rec["y_grid_m"]) > 1e-3
+                    )
+                )
+            )
+            role = default_new_role if (topology_changed or prev_role not in COLUMN_ROLE_OPTIONS) else prev_role
+            rec["role"] = role
+            rec["default_role"] = default_new_role
+            rec["active"] = bool(prev.get("active", True))
+            rec["orientation_deg"] = 90 if int(prev.get("orientation_deg", 0) or 0) == 90 else 0
+            rec["edge_align"] = e_al
             if exp_pair is not None:
                 rec["edge_x"], rec["edge_y"] = exp_pair
                 rec["custom_edges"] = True
             else:
-                ov_ex = prev.get("edge_x") if prev.get("custom_edges") else None
-                ov_ey = prev.get("edge_y") if prev.get("custom_edges") else None
+                ov_ex = prev.get("edge_x") if (prev.get("custom_edges") and not topology_changed) else None
+                ov_ey = prev.get("edge_y") if (prev.get("custom_edges") and not topology_changed) else None
                 ex, ey = infer_edges_for_role(role, rec["ix"], rec["iy"], nx, ny, xs, ys, ov_ex, ov_ey)
                 rec["edge_x"] = ex
                 rec["edge_y"] = ey
-                if prev.get("custom_edges"):
+                if prev.get("custom_edges") and not topology_changed:
                     rec["custom_edges"] = True
 
     _preserve_move_offsets(fresh, raw_map if (isinstance(raw_map, dict) and raw_map) else base_map)
@@ -452,8 +498,13 @@ def resolve_beam_placement(
     half_b = 0.5 * b_m
     xs = info.grid.x_coords_m
     ys = info.grid.y_coords_m
-    mid_x = 0.5 * (float(xs[0]) + float(xs[-1])) if xs else 0.0
-    mid_y = 0.5 * (float(ys[0]) + float(ys[-1])) if ys else 0.0
+    x_min = float(xs[0]) if xs else 0.0
+    x_max = float(xs[-1]) if xs else 0.0
+    y_min = float(ys[0]) if ys else 0.0
+    y_max = float(ys[-1]) if ys else 0.0
+    mid_x = 0.5 * (x_min + x_max)
+    mid_y = 0.5 * (y_min + y_max)
+    tol_edge = 1e-3
 
     is_horiz = abs(y2_m - y1_m) <= abs(x2_m - x1_m)
     dx_off = 0.0
@@ -463,12 +514,18 @@ def resolve_beam_placement(
     if role == BEAM_POS_EDGE:
         if is_horiz:
             ym = 0.5 * (y1_m + y2_m)
-            edge_sign = 1 if ym <= mid_y + 1e-6 else -1
-            dy_off = edge_sign * half_b
+            if (ym <= y_min + tol_edge) or (ym >= y_max - tol_edge):
+                edge_sign = 1 if ym <= mid_y + 1e-6 else -1
+                dy_off = edge_sign * half_b
+            else:
+                role = BEAM_POS_INNER
         else:
             xm = 0.5 * (x1_m + x2_m)
-            edge_sign = 1 if xm <= mid_x + 1e-6 else -1
-            dx_off = edge_sign * half_b
+            if (xm <= x_min + tol_edge) or (xm >= x_max - tol_edge):
+                edge_sign = 1 if xm <= mid_x + 1e-6 else -1
+                dx_off = edge_sign * half_b
+            else:
+                role = BEAM_POS_INNER
 
     ex1 = round(float(x1_m) + dx_off, 4)
     ey1 = round(float(y1_m) + dy_off, 4)
@@ -621,7 +678,9 @@ def resolve_substructure_beam_placement(
     - 'edge_flip': ép là dầm biên nhưng đảo chiều ép mép sang phía ngược lại.
     - 'inner': đặt là dầm giữa (đồng tâm trục lưới, dx_off = dy_off = 0).
     """
-    cmap = sync_column_layout_with_grid(info)
+    _bm_sub = getattr(info, "basement", None)
+    _has_bm_sub = bool(_bm_sub is not None and getattr(_bm_sub, "enabled", False))
+    cmap = sync_story_column_layout(info, -1 if _has_bm_sub else 0, mutate=False)
     c1 = cmap.get(axis_id_start) or {}
     c2 = cmap.get(axis_id_end) or {}
     b_m = max(0.12, float(b_mm) / 1000.0)
@@ -661,9 +720,11 @@ def resolve_substructure_beam_placement(
             dy_off = sign * half_b
             role = BEAM_POS_EDGE
         else:
-            # auto: theo 2 cột biên hoặc trùng biên lưới ngoài cùng
-            eff_sign = col_sign
-            if eff_sign == 0 and (abs(y_mid) <= 1e-4 or abs(y_mid - max_y) <= 1e-4):
+            # auto: chỉ ép biên khi nằm đúng chu vi biên lưới (hoặc 2 cột cùng bị khóa ép mép thủ công)
+            on_y_perim = (abs(y_mid) <= 1e-4 or abs(y_mid - max_y) <= 1e-4)
+            both_custom_y = bool(c1.get("custom_edges") and c2.get("custom_edges"))
+            eff_sign = (col_sign if (on_y_perim or both_custom_y) else 0)
+            if eff_sign == 0 and on_y_perim:
                 eff_sign = grid_sign
             if eff_sign != 0:
                 dy_off = eff_sign * half_b
@@ -692,8 +753,10 @@ def resolve_substructure_beam_placement(
             dx_off = sign * half_b
             role = BEAM_POS_EDGE
         else:
-            eff_sign = col_sign
-            if eff_sign == 0 and (abs(x_mid) <= 1e-4 or abs(x_mid - max_x) <= 1e-4):
+            on_x_perim = (abs(x_mid) <= 1e-4 or abs(x_mid - max_x) <= 1e-4)
+            both_custom_x = bool(c1.get("custom_edges") and c2.get("custom_edges"))
+            eff_sign = (col_sign if (on_x_perim or both_custom_x) else 0)
+            if eff_sign == 0 and on_x_perim:
                 eff_sign = grid_sign
             if eff_sign != 0:
                 dx_off = eff_sign * half_b

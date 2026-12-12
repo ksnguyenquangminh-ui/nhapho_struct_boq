@@ -380,7 +380,7 @@
       const boxW = Math.max(54, Math.min(Math.max(rw - 8, 64), Math.max(lbl1.length * 4.9 + 12, lbl2.length * 4.4 + 12, 84)));
 
       parts.push(`<g class="slab-node" data-id="${p.id}" style="cursor:pointer;">
-        <rect x="${rx + 2}" y="${ry + 2}" width="${rw - 4}" height="${rh - 4}" fill="${fillCol}" stroke="${isSel ? '#38bdf8' : strokeCol}" stroke-width="${isSel ? 2.8 : (p.is_subpanel ? 1.5 : 1.3)}" ${p.is_subpanel ? 'stroke-dasharray="6 2"' : ''}/>
+        <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${fillCol}" stroke="${isSel ? '#38bdf8' : strokeCol}" stroke-opacity="${isSel ? 1.0 : (p.is_subpanel ? 0.72 : 0.42)}" stroke-width="${isSel ? 2.6 : (p.is_subpanel ? 1.4 : 1.0)}" ${p.is_subpanel ? 'stroke-dasharray="6 2"' : ''}/>
         ${dirArrows}
         <rect x="${cx - boxW * 0.5}" y="${cy - 14}" width="${boxW}" height="27" rx="4" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sw.warn ? '#ef4444' : 'none')}" stroke-width="0.9"/>
         <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="${txtCol}" font-size="8.4" font-weight="700">${lbl1}</text>
@@ -389,19 +389,27 @@
 
     });
 
-    // 3. Nền Dầm & Cột đỡ thật từ Tab 1 & Tab 2 (kể cả Dầm console / Dầm môi do người dùng vẽ bên Tab 2. Dầm)
+    // 3. Nền Dầm & Cột đỡ SSOT dùng chung duy nhất 1 bộ vẽ với mọi Tab (Tab Dầm, Tường, Cầu thang, Sơ bộ toàn nhà)
     if (state.showGhost) {
-      (state.supportBeams || []).forEach(bm => {
-        const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
-        const wPx = Math.max(4.5, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
-        parts.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${dark ? '#64748b' : '#475569'}" stroke-opacity="0.58" stroke-width="${wPx}" pointer-events="none"/>`);
-      });
-      (state.supportColumns || []).forEach(c => {
-        const pA = worldToSvg(c.x0_m, c.y0_m), pB = worldToSvg(c.x1_m, c.y1_m);
-        const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
-        const rw = Math.max(7, Math.abs(pB.x - pA.x)), rh = Math.max(7, Math.abs(pB.y - pA.y));
-        parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? '#94a3b8' : '#334155'}" fill-opacity="0.82" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1" pointer-events="none"/>`);
-      });
+      if (window.StructUnifiedScene && window.StructUnifiedScene.drawRefBeamsSVG) {
+        parts.push(window.StructUnifiedScene.drawRefBeamsSVG(state.supportBeams || [], worldToSvg, PX_M, dark, true));
+      } else {
+        (state.supportBeams || []).forEach(bm => {
+          const p1 = worldToSvg(bm.x1_m, bm.y1_m), p2 = worldToSvg(bm.x2_m, bm.y2_m);
+          const wPx = Math.max(4.5, (Number(bm.b_mm || 200) / 1000.0) * PX_M);
+          parts.push(`<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="${dark ? '#64748b' : '#475569'}" stroke-opacity="0.58" stroke-width="${wPx}" pointer-events="none"/>`);
+        });
+      }
+      if (window.StructUnifiedScene && window.StructUnifiedScene.drawRefColumnsSVG) {
+        parts.push(window.StructUnifiedScene.drawRefColumnsSVG(state.supportColumns || [], worldToSvg, dark));
+      } else {
+        (state.supportColumns || []).forEach(c => {
+          const pA = worldToSvg(c.x0_m, c.y0_m), pB = worldToSvg(c.x1_m, c.y1_m);
+          const rx = Math.min(pA.x, pB.x), ry = Math.min(pA.y, pB.y);
+          const rw = Math.max(7, Math.abs(pB.x - pA.x)), rh = Math.max(7, Math.abs(pB.y - pA.y));
+          parts.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? '#94a3b8' : '#334155'}" fill-opacity="0.82" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1" pointer-events="none"/>`);
+        });
+      }
     }
 
     // 4. Lỗ mở Giếng trời / Hộp kỹ thuật (tương tác chọn, kéo-thả, Auto-Dim, cảnh báo 2Ø12)
