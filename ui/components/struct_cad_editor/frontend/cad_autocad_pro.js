@@ -548,6 +548,7 @@
           <label class="ins-field">Loại kết cấu<select id="batBmType" ${dis}>${btOpts}</select></label>
           <label class="ins-field">Vị trí biên/giữa<select id="batBmPos" ${dis}>${posOpts}</select></label>
         </div>
+        <label class="ins-field">Vai trò cầu thang (DT / CT)<select id="batBmStairRole" ${dis}><option value="__keep__">— Giữ nguyên từng dầm —</option><option value="">Dầm thường</option><option value="DT">🪜 Dầm chiếu tới (DT)</option><option value="CT">🪜 Dầm chân thang (CT)</option></select></label>
         <label class="ins-field">Liên kết 2 đầu (End Release)<select id="batBmRel" ${dis}>${relOpts}</select></label>
         <button class="btn active" id="btnBatApplyBm" ${dis}>⚡ Áp dụng đồng loạt ${items.length} dầm</button>
         <button class="btn danger" id="btnBatDel" ${dis}>🗑️ Xóa ${items.length} dầm đã chọn (Delete)</button>
@@ -560,8 +561,9 @@
           const nt = document.getElementById("batBmType").value;
           const np = document.getElementById("batBmPos").value;
           const nr = document.getElementById("batBmRel").value;
+          const nsr = (document.getElementById("batBmStairRole") || {}).value;
           helpers.pushUndo();
-          items.forEach(b => { b.b_mm = nb; b.h_mm = nh; b.beam_type = nt; b.position_role = np; b.end_release = nr; });
+          items.forEach(b => { b.b_mm = nb; b.h_mm = nh; b.beam_type = nt; b.position_role = np; b.end_release = nr; if (nsr !== "__keep__" && nsr !== undefined) b.stair_beam_role = nsr; });
           state.dirty = true; helpers.renderAll();
         };
         document.getElementById("btnBatDel").onclick = () => deleteMultiSelected(state, helpers);

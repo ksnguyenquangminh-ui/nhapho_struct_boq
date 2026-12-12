@@ -646,6 +646,9 @@ def _compute_stairwell_sync_sig(sw: Any) -> str:
         int(sw.landing_beam_h_mm),
         int(getattr(sw, "flight1_steps", 12)),
         int(getattr(sw, "middle_flight_steps", 3)),
+        bool(getattr(sw, "has_landing_beam", True)),
+        str(getattr(sw, "landing_dt_beam_id", "") or ""),
+        str(getattr(sw, "dt_anchor", "Giữa") or "Giữa"),
     )
     return hashlib.md5(str(payload).encode("utf-8")).hexdigest()
 

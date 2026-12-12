@@ -213,7 +213,7 @@
     <button class="btn" id="btnToolOffset" style="display:none;" title="Lệnh Offset AutoCAD (gõ O + Enter): tạo nhanh dầm phụ song song cách dầm nguồn một khoảng (mm)">∥ Offset</button>
     <button class="btn" id="btnToolTrimExt" style="display:none;" title="Lệnh Trim/Extend AutoCAD (gõ TR hoặc EX + Enter): cắt gọn đầu thừa hoặc kéo dài đầu dầm phụ chạm dầm đỡ">✂️ Trim/Ext</button>
     <button class="btn" id="btnToolSplit" style="display:none;" title="Lệnh Split/Break (gõ BR + Enter): tách dầm phụ thành 2 đoạn tại giao điểm dầm cắt ngang hoặc điểm click">⚡ Chia dầm</button>
-    <button class="btn" id="btnToolAdd" title="Vẽ thêm cấu kiện mới trực tiếp trên bản vẽ">➕ Vẽ thêm</button>
+    <button class="btn" id="btnToolAdd" title="Vẽ thêm cấu kiện mới trực tiếp trên bản vẽ (Phím tắt: CL=Cột, BM=Dầm, DT=Dầm chiếu tới, CT=Dầm chân thang, OP=Lỗ mở, WA=Tường, GR=Trục)">➕ Vẽ thêm</button>
     <select class="cad-sel" id="selGridAddDir" style="display:none;" title="Hướng trục khi vẽ thêm trực tiếp trên bản vẽ Lưới trục">
       <option value="auto" selected>🧭 Tự động hướng kéo</option>
       <option value="X">➕ Trục phương X (1,2,3...)</option>
@@ -228,6 +228,11 @@
         <option value="Dầm chính">Dầm chính</option>
         <option value="Dầm dọc">Dầm dọc</option>
       </select>
+      <select class="cad-sel" id="selAddStairRole" style="display:none;" title="Vai trò đỡ cầu thang khi vẽ dầm mới (gõ DT + Enter = Dầm chiếu tới, CT + Enter = Dầm chân thang)">
+        <option value="" selected>➖ Dầm thường</option>
+        <option value="DT">🪜 Dầm chiếu tới (DT)</option>
+        <option value="CT">🪜 Dầm chân thang (CT)</option>
+      </select>
       <select class="cad-sel" id="selAddB" title="Kích thước b / Rộng (mm)">
         <option value="200" selected>b=200</option>
       </select>
@@ -236,7 +241,7 @@
         <option value="300" selected>h=300</option>
       </select>
     </span>
-    <button class="btn" id="btnToolDrawSlab" style="display:none;" title="Vẽ thêm ô sàn mới qua 4 đỉnh (hỗ trợ OSNAP &amp; F8 vuông góc)">📐 Vẽ sàn 4 điểm</button>
+    <button class="btn" id="btnToolDrawSlab" style="display:none;" title="Vẽ thêm ô sàn mới qua 4 đỉnh (gõ SL + Enter • hỗ trợ OSNAP &amp; F8 vuông góc)">📐 Vẽ sàn 4 điểm (SL)</button>
     <button class="btn" id="btnToolEraseWall" style="display:none;" title="Xóa tường đang chọn hoặc bấm rồi click vào các đoạn tường cần xóa trên bản vẽ (phím Delete)">🗑️ Xóa tường</button>
     <span class="add-bar" id="wallDrawBar" style="display:none;">
       <select class="cad-sel" id="selWallAlign" title="Chế độ đường định vị khi vẽ tường kiểu Revit (nhấn Space khi đang vẽ để lật biên trái/phải)">
@@ -400,6 +405,9 @@
     dimShift: false,
     cmdBuffer: "",
     cmdTimer: null,
+    cmdNotice: "",
+    cmdNoticeTimer: null,
+    beamDrawRole: "",
     multiSelectedIds: [],
     marquee: null,
     matchSourceId: null,
@@ -411,8 +419,8 @@
     layerMatrix: null, sceneLayers: null, layerVisOverride: {},
     zBaseM: 0.0, zTopM: 3.6, colHeightM: 3.6, baseLevelLabel: "Cốt ±0.000", topLevelLabel: "Sàn tầng trên", useEccentricFemCoords: false, cadMeta: {},
     gridDrawStart: null, gridDrawHover: null, gridAddDir: "auto",
-    walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, wallPresets: [], wallPhysics: {}, storyHeightM: 3.3, defaultPartH: 3.0, wallDrawStart: null, wallDrawHover: null, wallAlignMode: "center", wallPresetKey: "gach_ong_200", wallHeightMode: "auto", wallCustomH: 2.8,
-    bays: [], stair: null, elevator: null, stairTypeOptions: {}, anchorOptions: [],
+    walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, wallPresets: [], wallPhysics: {}, storyHeightM: 3.3, defaultPartH: 3.0, wallDrawStart: null, wallDrawHover: null, wallOverlapWarning: null, wallAlignMode: "center", wallPresetKey: "gach_ong_200", wallHeightMode: "auto", wallCustomH: 2.8,
+    bays: [], stair: null, elevator: null, stairTypeOptions: {}, anchorOptions: [], dtBeams: [], ctBeams: [], stairBeamStatus: {}, storyNames: [],
     foundations: [], strips: [], tieBeams: [], plinthBeams: [], foundationType: "", showFnd: true, showTie: true, showDk: true,
     landscape: true,
     tool: "select",
@@ -684,7 +692,8 @@
     if (btnSp) { btnSp.style.display = isBeam ? "inline-flex" : "none"; btnSp.classList.toggle("xform-active", state.tool === "split"); btnSp.disabled = disEdit; }
 
     document.getElementById("btnToolAdd").classList.toggle("add-active", state.tool === "add");
-    document.getElementById("btnToolAdd").textContent = isGrid ? "➕ Vẽ trục" : (isWall ? "🧱 Vẽ tường" : (isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ dầm" : "➕ Vẽ cột")));
+    const bmAddLbl = (state.beamDrawRole === "DT") ? "🪜 Vẽ dầm DT" : ((state.beamDrawRole === "CT") ? "🪜 Vẽ dầm CT" : "➕ Vẽ dầm (BM)");
+    document.getElementById("btnToolAdd").textContent = isGrid ? "➕ Vẽ trục (GR)" : (isWall ? "🧱 Vẽ tường (WA)" : (isSlab ? "🕳️ Vẽ lỗ mở (OP)" : (isBeam ? bmAddLbl : "➕ Vẽ cột (CL)")));
     document.getElementById("btnToolAdd").style.display = (isStair || isSub || isOv) ? "none" : "inline-flex";
     document.getElementById("btnToolAdd").disabled = disAdd;
     const selGDir = document.getElementById("selGridAddDir");
@@ -718,6 +727,12 @@
     if (selAddBt) {
       selAddBt.style.display = (isBeam && !state.isPlinth) ? "inline-flex" : "none";
       selAddBt.disabled = disAdd;
+    }
+    const selAddSr = document.getElementById("selAddStairRole");
+    if (selAddSr) {
+      selAddSr.style.display = isBeam ? "inline-flex" : "none";
+      selAddSr.value = state.beamDrawRole || "";
+      selAddSr.disabled = disAdd;
     }
     const btnDrawSlab = document.getElementById("btnToolDrawSlab");
     if (btnDrawSlab) {
@@ -791,7 +806,7 @@
 
     const dynAct = (window.CadAutoCadPro && window.CadAutoCadPro.isDynamicInputActive(state));
     const proToolAct = (state.tool === "dim" || state.tool === "match" || state.tool === "offset" || state.tool === "trim_ext" || state.tool === "split");
-    const showCmd = (!state.notDrawn && (Boolean(state.cmdBuffer) || Boolean(state.dynInput) || proToolAct || dynAct));
+    const showCmd = (!state.notDrawn && (Boolean(state.cmdBuffer) || Boolean(state.cmdNotice) || Boolean(state.dynInput) || proToolAct || dynAct));
     if (cmdBar) {
       cmdBar.classList.toggle("visible", showCmd);
       const offWrap = document.getElementById("cmdOffsetWrap");
@@ -801,7 +816,10 @@
         document.getElementById("cmdHint").textContent = "Nhấn [Enter] để chốt kích thước (hoặc nhập @ΔX,ΔY • Backspace xóa • Esc hủy)";
       } else if (state.cmdBuffer) {
         document.getElementById("cmdPrompt").textContent = `⌨️ Command: ${state.cmdBuffer}`;
-        document.getElementById("cmdHint").textContent = "Nhấn [Enter] chạy lệnh (M=Move, C=Copy, D=Dim, MA=Chép TT, O=Offset, TR/EX=Trim/Ext, BR=Chia dầm)";
+        document.getElementById("cmdHint").textContent = "Nhấn [Enter] chạy lệnh — Vẽ: CL=Cột, BM=Dầm, DT=Chiếu tới, CT=Chân thang, SL=Sàn, OP=Lỗ mở, WA=Tường, GR=Trục | Sửa: M, C, D, MA, O, TR/EX, BR";
+      } else if (state.cmdNotice) {
+        document.getElementById("cmdPrompt").textContent = "ℹ️ Lệnh tắt CAD:";
+        document.getElementById("cmdHint").textContent = state.cmdNotice;
       } else if (state.tool === "dim") {
         const nD = (state.dimPts || []).length;
         document.getElementById("cmdPrompt").textContent = "📐 DIM (AutoCAD):";
@@ -949,17 +967,6 @@
         <label class="ins-field">Kiểu định vị<select id="insColMode" ${dis}>${modeHtml}</select></label>
       </div>
 
-      <div class="ins-title" style="margin-top:2px;font-size:11.2px;">↔️ Move (M+Enter) / 📋 Copy (C+Enter)</div>
-      <div style="font-size:10px;color:var(--muted);line-height:1.35;">Nhấn <b>M+Enter</b> hoặc <b>C+Enter</b> → chọn 1 điểm → rê chuột về hướng cần đi → gõ khoảng cách (mm) + <b>Enter</b> (hoặc nhập ΔX, ΔY bên dưới).</div>
-      <div class="ins-row">
-        <label class="ins-field">ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
-        <label class="ins-field">ΔY (mm)<input id="insMoveY" type="number" step="50" value="0" ${dis}/></label>
-      </div>
-      <div class="ins-row">
-        <button class="btn" id="btnApplyMove" ${dis}>↔️ Move (ΔX,ΔY)</button>
-        <button class="btn" id="btnApplyCopy" ${dis}>📋 Copy (ΔX,ΔY)</button>
-      </div>
-
       <div style="font-size:10.4px;color:var(--muted);padding:4px 6px;border:1px solid var(--border);border-radius:5px;">
         Tâm thực: <b>X=${g.xc.toFixed(2)}m, Y=${g.yc.toFixed(2)}m</b><br>
         Sơ bộ TCVN: <b>${sel.rec_b_mm}×${sel.rec_h_mm} mm</b>
@@ -990,16 +997,6 @@
       state.dirty = true; renderAll();
     };
     document.getElementById("btnInsRot").onclick = () => { pushUndo(); sel.orientation_deg = (sel.orientation_deg === 90) ? 0 : 90; state.dirty = true; renderAll(); };
-    document.getElementById("btnApplyMove").onclick = () => {
-      const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
-      const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
-      executeTransformDelta("move", dxM, dyM);
-    };
-    document.getElementById("btnApplyCopy").onclick = () => {
-      const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
-      const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
-      executeTransformDelta("copy", dxM, dyM);
-    };
     document.getElementById("btnInsDel").onclick = () => {
       pushUndo();
       if (sel.kind === "grid") sel.active = false;
@@ -1014,15 +1011,16 @@
     const sel = state.beams.find(b => b.beam_id === state.selectedId && b.active);
     const dis = (state.locked || state.notDrawn) ? "disabled" : "";
     if (!sel) {
+      const srDrawLbl = state.beamDrawRole === "DT" ? "Dầm chiếu tới (DT)" : (state.beamDrawRole === "CT" ? "Dầm chân thang (CT)" : "dầm mới");
       const drawHint = (state.tool === "add")
-        ? `<div class="ins-ok">✏️ <b>Vẽ thêm dầm:</b> ${state.beamDrawStart ? "Click điểm cuối để hoàn tất đoạn dầm (F8 vuông góc, Esc hủy)." : "Click điểm đầu (OSNAP vào cột, trục lưới hoặc thân dầm chính)."}</div>`
+        ? `<div class="ins-ok">✏️ <b>Đang vẽ ${srDrawLbl}:</b> ${state.beamDrawStart ? "Click điểm cuối để hoàn tất (F8 vuông góc, Esc hủy)." : "Click điểm đầu (OSNAP vào cột, trục lưới hoặc thân dầm chính)."}</div>`
         : "";
       inspector.innerHTML = `
         <div class="ins-title">➖ Thuộc tính Dầm — ${state.storyLabel}</div>
         ${drawHint}
         <div style="color:var(--muted);line-height:1.5;">
-          • Click/Chạm vào <b>bất kỳ đoạn dầm nào</b> để đổi <b>b×h</b>, đổi <b>Dầm biên / Dầm giữa</b>, <b>Move (M)</b>, <b>Copy (C)</b> hoặc xóa.<br><br>
-          • Dùng <b>➕ Vẽ dầm</b> kết hợp <b>🧲 OSNAP ▾</b> và <b>📐 F8</b> để vẽ dầm phụ / dầm chuyển nhanh và chính xác.
+          • Click/Chạm vào <b>bất kỳ đoạn dầm nào</b> để đổi <b>b×h</b>, gán <b>Dầm chiếu tới (DT)</b> / <b>Dầm chân thang (CT)</b>, đổi <b>Dầm biên / Dầm giữa</b>, <b>Move (M)</b>, <b>Copy (C)</b> hoặc xóa.<br><br>
+          • Phím tắt nhanh: <b>BM</b> (Vẽ dầm), <b>DT</b> (Vẽ dầm chiếu tới), <b>CT</b> (Vẽ dầm chân thang) + <b>Enter</b>.
         </div>
       `;
       return;
@@ -1038,6 +1036,13 @@
     const posHtml = BEAM_POS_OPTS.map(p => `<option value="${p}" ${p === sel.position_role ? "selected" : ""}>${p}</option>`).join("");
     const curRel = sel.end_release || (sel.beam_type === "Dầm console" ? "cantilever" : "semi_fixed");
     const relHtml = BEAM_RELEASE_OPTS.map(r => `<option value="${r.val}" ${r.val === curRel ? "selected" : ""}>${r.label}</option>`).join("");
+    const curStairRole = String(sel.stair_beam_role || "").toUpperCase();
+    const STAIR_ROLE_OPTS = [
+      { val: "", label: "Dầm thường (không đỡ cầu thang)" },
+      { val: "DT", label: "🪜 Dầm chiếu tới (DT — đỡ đỉnh cầu thang)" },
+      { val: "CT", label: "🪜 Dầm chân thang (CT — đỡ chân cầu thang)" }
+    ];
+    const stairRoleHtml = STAIR_ROLE_OPTS.map(r => `<option value="${r.val}" ${r.val === curStairRole ? "selected" : ""}>${r.label}</option>`).join("");
     const disMove = (state.locked || state.notDrawn || !sel.is_secondary) ? "disabled" : "";
 
     const fmtCosB = z => (Math.abs(Number(z || 0)) < 1e-4 ? "±0.00m" : `${Number(z) > 0 ? "+" : ""}${Number(z).toFixed(2)}m`);
@@ -1064,6 +1069,11 @@
       fixed_fixed: "Ngàm cứng 2 đầu (Fixed-Fixed) — truyền toàn phần mô-men nút khung.",
       cantilever: "Ngàm 1 đầu — tự do 1 đầu (Console)."
     };
+    if (curStairRole === "DT") {
+      bmFeatures.push("<b>🪜 Dầm chiếu tới (DT):</b> Tự động làm mốc neo ưu tiên khi vẽ Cầu thang bộ ở tầng này và tiếp nhận trực tiếp phản lực gối đỉnh bản thang truyền vào FEM 2D/3D.");
+    } else if (curStairRole === "CT") {
+      bmFeatures.push("<b>🪜 Dầm chân thang (CT):</b> Tự động làm gối tựa chân vế cầu thang dưới cùng, truyền trực tiếp tải chân bản thang vào khung/đà kiềng trong FEM 2D/3D.");
+    }
     bmFeatures.push(`<b>Liên kết đầu thanh:</b> ${relDescMap[curRel] || relDescMap.semi_fixed}`);
     const isEdgePerimBm = (!sel.is_secondary && sel.position_role === "Dầm biên" && (
       g.isHoriz
@@ -1103,21 +1113,9 @@
         <label class="ins-field">Loại kết cấu<select id="insBmType" ${dis}>${typeHtml}</select></label>
         <label class="ins-field">Vị trí biên/giữa<select id="insBmPos" ${dis}>${posHtml}</select></label>
       </div>
+      <label class="ins-field">Vai trò cầu thang (DT / CT)<select id="insBmStairRole" ${dis}>${stairRoleHtml}</select></label>
       <label class="ins-field">Liên kết 2 đầu — End Release (FEM Bước 3)<select id="insBmRel" ${dis}>${relHtml}</select></label>
 
-      <div class="ins-title" style="margin-top:2px;font-size:11.2px;">↔️ Move / 📋 Copy dầm (mm)</div>
-      <div class="ins-row">
-        <label class="ins-field">ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
-        <label class="ins-field">ΔY (mm)<input id="insMoveY" type="number" step="50" value="0" ${dis}/></label>
-      </div>
-      <div class="ins-row">
-        <button class="btn" id="btnApplyMove" ${disMove}>↔️ Move DP</button>
-        <button class="btn" id="btnApplyCopy" ${dis}>📋 Copy thành DP</button>
-      </div>
-
-      <div style="font-size:10.4px;color:var(--muted);padding:4px 6px;border:1px solid var(--border);border-radius:5px;">
-        Nhịp: <b>L = ${g.lenM.toFixed(2)} m</b> • Sơ bộ TCVN: <b>${sel.rec_b_mm}×${sel.rec_h_mm} mm</b>
-      </div>
       <button class="btn danger" id="btnInsDel" ${dis}>🗑️ Xóa đoạn dầm này</button>
     `;
 
@@ -1132,19 +1130,12 @@
       state.dirty = true; renderAll();
     };
     document.getElementById("insBmPos").onchange = e => { pushUndo(); sel.position_role = e.target.value; state.dirty = true; renderAll(); };
-    document.getElementById("insBmRel").onchange = e => { pushUndo(); sel.end_release = e.target.value; state.dirty = true; renderAll(); };
-    if (sel.is_secondary) {
-      document.getElementById("btnApplyMove").onclick = () => {
-        const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
-        const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
-        executeTransformDelta("move", dxM, dyM);
-      };
-    }
-    document.getElementById("btnApplyCopy").onclick = () => {
-      const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
-      const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
-      executeTransformDelta("copy", dxM, dyM);
+    document.getElementById("insBmStairRole").onchange = e => {
+      pushUndo();
+      sel.stair_beam_role = String(e.target.value || "").toUpperCase();
+      state.dirty = true; renderAll();
     };
+    document.getElementById("insBmRel").onchange = e => { pushUndo(); sel.end_release = e.target.value; state.dirty = true; renderAll(); };
     document.getElementById("btnInsDel").onclick = () => {
       pushUndo();
       if (!sel.is_secondary) sel.active = false;
@@ -1303,10 +1294,13 @@
       const bAdd = Number(document.getElementById("selAddB").value || 200);
       const hAdd = Number(document.getElementById("selAddH").value || 350);
       const selBtEl = document.getElementById("selAddBeamType");
+      const selSrEl = document.getElementById("selAddStairRole");
+      const stairRole = String(state.beamDrawRole || (selSrEl ? selSrEl.value : "") || "").toUpperCase();
       const chosenBt = state.isPlinth ? "Đà kiềng" : ((selBtEl && selBtEl.value) ? selBtEl.value : "Dầm phụ");
       const secCount = state.beams.filter(b => b.is_secondary).length + 1;
-      const pfx = state.isPlinth ? "DKP" : (chosenBt === "Dầm console" ? "DCX" : (chosenBt === "Dầm môi" ? "DM" : (chosenBt === "Dầm chuyển (đỡ cột)" ? "DCH" : "DP")));
-      const newBid = state.isPlinth ? `DK-CAD-${secCount}-${Date.now() % 10000}` : `${pfx}-${state.storyIndex}-${secCount}-${Date.now() % 10000}`;
+      const roleCount = stairRole ? (state.beams.filter(b => b.active && String(b.stair_beam_role || "").toUpperCase() === stairRole).length + 1) : secCount;
+      const pfx = (stairRole === "DT" || stairRole === "CT") ? stairRole : (state.isPlinth ? "DKP" : (chosenBt === "Dầm console" ? "DCX" : (chosenBt === "Dầm môi" ? "DM" : (chosenBt === "Dầm chuyển (đỡ cột)" ? "DCH" : "DP"))));
+      const newBid = state.isPlinth ? `DK-CAD-${stairRole ? stairRole + "-" : ""}${secCount}-${Date.now() % 10000}` : `${pfx}-${state.storyIndex}-${secCount}-${Date.now() % 10000}`;
       let recDiv = state.isPlinth ? 12.0 : 14.0, minRecH = state.isPlinth ? 300 : 250, recB = state.defaultSecB;
       if (chosenBt === "Dầm console") { recDiv = 7.0; minRecH = 250; }
       else if (chosenBt === "Dầm chuyển (đỡ cột)") { recDiv = 8.0; minRecH = 450; recB = Math.max(250, state.defaultMainB); }
@@ -1314,7 +1308,8 @@
       const recH = Math.max(minRecH, Math.ceil((lenM * 1000.0 / recDiv) / 50.0) * 50);
       pushUndo();
       state.beams.push({
-        beam_id: newBid, label: `${pfx}${secCount}`, beam_type: chosenBt, position_role: "Dầm giữa",
+        beam_id: newBid, label: `${pfx}${stairRole ? roleCount : secCount}`, beam_type: chosenBt, position_role: "Dầm giữa",
+        stair_beam_role: stairRole,
         end_release: (chosenBt === "Dầm console" ? "cantilever" : (chosenBt === "Dầm môi" ? "pin_pin" : "semi_fixed")),
         is_secondary: true, active: true,
         x1_m: Number(state.beamDrawStart.xM.toFixed(3)), y1_m: Number(state.beamDrawStart.yM.toFixed(3)),
@@ -1778,8 +1773,10 @@
 
   svg.addEventListener("contextmenu", e => {
     e.preventDefault();
-    if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool === "dim" || state.cmdBuffer) {
+    if (state.beamDrawStart || state.wallDrawStart || state.gridDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool === "dim" || state.cmdBuffer) {
       state.beamDrawStart = null; state.beamDrawHover = null;
+      state.wallDrawStart = null; state.wallDrawHover = null;
+      state.gridDrawStart = null; state.gridDrawHover = null;
       state.slabPolyPts = []; state.slabPolyHover = null;
       state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
       if (state.tool === "dim") state.tool = "select";
@@ -1883,8 +1880,10 @@
       return;
     }
     if (e.key === "Escape") {
-      if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || (state.dimPts && state.dimPts.length > 0) || state.cmdBuffer || state.dynInput || state.matchSourceId || state.offsetSrcId || (state.multiSelectedIds && state.multiSelectedIds.length > 0) || state.tool !== "select") {
+      if (state.beamDrawStart || state.wallDrawStart || state.gridDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || (state.dimPts && state.dimPts.length > 0) || state.cmdBuffer || state.dynInput || state.matchSourceId || state.offsetSrcId || (state.multiSelectedIds && state.multiSelectedIds.length > 0) || state.tool !== "select") {
         state.beamDrawStart = null; state.beamDrawHover = null;
+        state.wallDrawStart = null; state.wallDrawHover = null;
+        state.gridDrawStart = null; state.gridDrawHover = null;
         state.slabPolyPts = []; state.slabPolyHover = null;
         state.dimPts = []; state.dimHover = null;
         state.cmdBuffer = ""; state.dynInput = "";
@@ -1938,11 +1937,26 @@
       }
     }
 
-    // 2. Lệnh tắt AutoCAD / Revit (M/MOVE, C/COPY, D/DIM, MA, O, TR, EX, BR + Enter/Space)
+    // 2. Lệnh tắt AutoCAD / Revit toàn tuyến (Vẽ: CL/BM/DT/CT/SL/OP/WA/GR/ER; Sửa: M/C/D/MA/O/TR/EX/BR + Enter/Space)
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       const kLow = e.key.toLowerCase();
-      if (!state.cmdBuffer && (kLow === "d" || (!state.locked && (kLow === "m" || kLow === "c" || kLow === "o" || kLow === "t" || kLow === "e" || kLow === "b")))) {
+      const showCmdNotice = msg => {
+        state.cmdNotice = msg;
+        if (state.cmdNoticeTimer) clearTimeout(state.cmdNoticeTimer);
+        state.cmdNoticeTimer = setTimeout(() => { state.cmdNotice = ""; updateToolbar(); }, 3500);
+        updateToolbar();
+      };
+      const resetDrawDrafts = () => {
+        state.beamDrawStart = null; state.beamDrawHover = null;
+        state.wallDrawStart = null; state.wallDrawHover = null;
+        state.gridDrawStart = null; state.gridDrawHover = null;
+        state.slabPolyPts = []; state.slabPolyHover = null;
+        state.xformBase = null; state.xformHover = null; state.dynInput = "";
+      };
+      const unlockDrawStarts = "bdotewsg";
+      if (!state.cmdBuffer && (kLow === "d" || (!state.locked && (kLow === "m" || kLow === "c" || unlockDrawStarts.includes(kLow))))) {
         e.preventDefault();
+        state.cmdNotice = "";
         state.cmdBuffer = kLow.toUpperCase();
         if (state.cmdTimer) clearTimeout(state.cmdTimer);
         state.cmdTimer = setTimeout(() => { state.cmdBuffer = ""; updateToolbar(); }, 4000);
@@ -1958,13 +1972,66 @@
           if (cmd === "D" || cmd === "DIM" || cmd === "DLI" || cmd === "DAL") {
             state.tool = "dim"; state.showDims = true;
             state.dimPts = []; state.dimHover = null;
-            state.beamDrawStart = null; state.slabPolyPts = []; state.xformBase = null; state.dynInput = "";
+            resetDrawDrafts();
             renderAll();
+          } else if (!state.locked && (cmd === "CL" || cmd === "COL")) {
+            if (state.mode === "columns") {
+              resetDrawDrafts(); state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh CL (Vẽ cột) dùng tại tab Cột — hãy chuyển sang tab Cột.");
+            }
+          } else if (!state.locked && (cmd === "BM" || cmd === "BEAM" || cmd === "B")) {
+            if (state.mode === "beams") {
+              resetDrawDrafts(); state.beamDrawRole = ""; state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh BM (Vẽ dầm) dùng tại tab Dầm / Đà kiềng.");
+            }
+          } else if (!state.locked && cmd === "DT") {
+            if (state.mode === "beams") {
+              resetDrawDrafts(); state.beamDrawRole = "DT"; state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh DT (Vẽ dầm chiếu tới) dùng tại tab Dầm.");
+            }
+          } else if (!state.locked && cmd === "CT") {
+            if (state.mode === "beams") {
+              resetDrawDrafts(); state.beamDrawRole = "CT"; state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh CT (Vẽ dầm chân thang) dùng tại tab Dầm hoặc Đà kiềng.");
+            }
+          } else if (!state.locked && (cmd === "WA" || cmd === "W" || cmd === "WALL")) {
+            if (state.mode === "walls") {
+              resetDrawDrafts(); state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh WA (Vẽ tường) dùng tại tab Tường xây.");
+            }
+          } else if (!state.locked && (cmd === "ER" || cmd === "EW")) {
+            if (state.mode === "walls") {
+              resetDrawDrafts(); state.tool = "erase"; renderAll();
+            } else {
+              showCmdNotice("Lệnh ER (Xóa tường) dùng tại tab Tường xây.");
+            }
+          } else if (!state.locked && (cmd === "SL" || cmd === "SLAB" || cmd === "S")) {
+            if (state.mode === "slabs") {
+              resetDrawDrafts(); state.selectedId = null; state.selectedKind = null; state.tool = "draw_slab"; renderAll();
+            } else {
+              showCmdNotice("Lệnh SL (Vẽ sàn 4 điểm) dùng tại tab Sàn.");
+            }
+          } else if (!state.locked && (cmd === "OP" || cmd === "OPEN")) {
+            if (state.mode === "slabs" && !state.isGround) {
+              resetDrawDrafts(); state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh OP (Vẽ lỗ mở sàn) dùng tại tab Sàn các tầng trên.");
+            }
+          } else if (!state.locked && (cmd === "GR" || cmd === "GRID" || cmd === "G")) {
+            if (state.mode === "grid") {
+              resetDrawDrafts(); state.tool = "add"; renderAll();
+            } else {
+              showCmdNotice("Lệnh GR (Vẽ lưới trục) dùng tại tab Lưới trục.");
+            }
           } else if (!state.locked && (cmd === "M" || cmd === "MO" || cmd === "MOVE")) {
             const btnM = document.getElementById("btnToolMove");
             if (!btnM || !btnM.disabled) {
-              state.tool = "move"; state.xformBase = null; state.xformHover = null;
-              state.beamDrawStart = null; state.slabPolyPts = []; state.dynInput = "";
+              resetDrawDrafts(); state.tool = "move";
               renderAll();
             } else {
               updateToolbar();
@@ -1972,28 +2039,25 @@
           } else if (!state.locked && (cmd === "C" || cmd === "CO" || cmd === "CP" || cmd === "COPY")) {
             const btnC = document.getElementById("btnToolCopy");
             if (!btnC || !btnC.disabled) {
-              state.tool = "copy"; state.xformBase = null; state.xformHover = null;
-              state.beamDrawStart = null; state.slabPolyPts = []; state.dynInput = "";
+              resetDrawDrafts(); state.tool = "copy";
               renderAll();
             } else {
               updateToolbar();
             }
           } else if (!state.locked && cmd === "MA") {
-            state.tool = "match"; state.matchSourceId = null;
-            state.beamDrawStart = null; state.slabPolyPts = []; state.xformBase = null; state.dynInput = "";
+            resetDrawDrafts(); state.tool = "match"; state.matchSourceId = null;
             renderAll();
           } else if (!state.locked && state.mode === "beams" && (cmd === "O" || cmd === "OF" || cmd === "OFFSET")) {
-            state.tool = "offset"; state.offsetSrcId = null; state.offsetHover = null;
-            state.beamDrawStart = null; state.xformBase = null;
+            resetDrawDrafts(); state.tool = "offset"; state.offsetSrcId = null; state.offsetHover = null;
             renderAll();
           } else if (!state.locked && state.mode === "beams" && (cmd === "TR" || cmd === "EX" || cmd === "TRIM" || cmd === "EXT")) {
-            state.tool = "trim_ext"; state.beamDrawStart = null; state.xformBase = null;
+            resetDrawDrafts(); state.tool = "trim_ext";
             renderAll();
           } else if (!state.locked && state.mode === "beams" && (cmd === "BR" || cmd === "SP" || cmd === "SPLIT")) {
-            state.tool = "split"; state.beamDrawStart = null; state.xformBase = null;
+            resetDrawDrafts(); state.tool = "split";
             renderAll();
           } else {
-            updateToolbar();
+            showCmdNotice(`Không nhận diện lệnh "${cmd}" (thử: CL, BM, DT, CT, SL, OP, WA, GR, M, C, D, MA).`);
           }
           return;
         }
@@ -2024,7 +2088,7 @@
     if (state.locked) return;
     if (state.mode === "walls" && state.tool === "add" && e.key === " ") {
       e.preventDefault();
-      state.wallAlignMode = (state.wallAlignMode === "edge_left") ? "edge_right" : (state.wallAlignMode === "edge_right" ? "edge_left" : "edge_left");
+      state.wallAlignMode = (state.wallAlignMode === "center") ? "edge_left" : (state.wallAlignMode === "edge_left" ? "edge_right" : "center");
       updateToolbar();
       renderSVGOnly();
       return;
@@ -2127,7 +2191,7 @@
     if (state.selectedKind === "dim") { state.selectedKind = null; state.selectedId = null; }
     renderAll();
   };
-  document.getElementById("btnToolPan").onclick = () => { setViewportUnlocked(true); state.tool = (state.tool === "pan") ? "select" : "pan"; renderAll(); };
+  document.getElementById("btnToolPan").onclick = () => { setViewportUnlocked(true); state.tool = (state.tool === "pan") ? "select" : "pan"; state.wallDrawStart = null; state.wallDrawHover = null; state.beamDrawStart = null; state.gridDrawStart = null; renderAll(); };
   document.getElementById("btnToolMove").onclick = () => {
     if (!state.locked && !state.notDrawn) {
       setViewportUnlocked(true);
@@ -2186,10 +2250,25 @@
     if (!state.locked && !state.notDrawn) {
       setViewportUnlocked(true);
       state.tool = (state.tool === "add") ? "select" : "add";
-      state.beamDrawStart = null; state.beamDrawHover = null; state.slabPolyPts = []; state.slabPolyHover = null; state.xformBase = null;
+      state.beamDrawStart = null; state.beamDrawHover = null;
+      state.wallDrawStart = null; state.wallDrawHover = null;
+      state.gridDrawStart = null; state.gridDrawHover = null;
+      state.slabPolyPts = []; state.slabPolyHover = null; state.xformBase = null;
       renderAll();
     }
   };
+  const selAddSrBind = document.getElementById("selAddStairRole");
+  if (selAddSrBind) {
+    selAddSrBind.onchange = e => {
+      state.beamDrawRole = String(e.target.value || "").toUpperCase();
+      if (state.mode === "beams" && !state.locked && !state.notDrawn && state.beamDrawRole) {
+        setViewportUnlocked(true);
+        state.tool = "add";
+        state.beamDrawStart = null; state.beamDrawHover = null;
+      }
+      renderAll();
+    };
+  }
   document.getElementById("btnToolDrawSlab").onclick = () => {
     if (!state.locked && !state.notDrawn && state.mode === "slabs") {
       setViewportUnlocked(true);
@@ -2266,6 +2345,8 @@
     state.locked = true;
     state.tool = "select";
     state.beamDrawStart = null; state.beamDrawHover = null;
+    state.wallDrawStart = null; state.wallDrawHover = null; state.wallOverlapWarning = null;
+    state.gridDrawStart = null; state.gridDrawHover = null;
     state.slabPolyPts = []; state.slabPolyHover = null;
     state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
     state.xformBase = null; state.xformHover = null;
@@ -2328,6 +2409,7 @@
       state.layerMatrix = pl.layer_matrix || null;
       state.sceneLayers = pl.scene_layers || null;
       state.cadMeta = pl.cad_inspector_meta || {};
+      state.wallOverlapWarning = null;
       if (pl.cad_inspector_meta && pl.cad_inspector_meta.use_eccentric_fem_coords !== undefined) {
         state.useEccentricFemCoords = Boolean(pl.cad_inspector_meta.use_eccentric_fem_coords);
       }
@@ -2379,10 +2461,14 @@
         state.elevator = JSON.parse(JSON.stringify(pl.elevator || {}));
         state.supportBeams = pl.support_beams || [];
         state.supportColumns = pl.support_columns || [];
+        state.dtBeams = pl.dt_beams || [];
+        state.ctBeams = pl.ct_beams || [];
+        state.stairBeamStatus = pl.stair_beam_status || {};
+        state.storyNames = pl.story_names || [];
         state.stairTypeOptions = pl.stair_type_options || {};
-        state.anchorOptions = pl.anchor_options || [];
+        state.anchorOptions = pl.anchor_options || ["Trái", "Giữa", "Phải"];
         state.storyHeightM = Number(pl.story_height_m || 3.3);
-        state.selectedKind = "stair"; state.selectedId = "stair";
+        if (state.selectedKind !== "elevator") { state.selectedKind = "stair"; state.selectedId = "stair"; }
       } else if (state.mode === "substructure") {
         state.foundationType = String(pl.foundation_type || "");
         state.showFnd = (pl.show_fnd !== false);

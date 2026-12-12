@@ -532,6 +532,9 @@ def _run_all_step4_design(info: ProjectInfo, geom: BuildingGeometry, results: Pr
             flight1_steps=int(getattr(sw, "flight1_steps", round(n_steps * 0.55))),
             middle_flight_steps=int(getattr(sw, "middle_flight_steps", 3)),
             gamma_n=float(IMPORTANCE_FACTORS.get(info.importance_class, 1.0)),
+            winder_landing_pos=str(getattr(sw, "winder_landing_pos", "Dưới") or "Dưới"),
+            winder_steps_per_landing=int(getattr(sw, "winder_steps_per_landing", 2) or 2),
+            has_landing_beam=bool(getattr(sw, "has_landing_beam", True)),
         )
         d_st = res_st.to_dict()
         d_st["landing_beam_h_mm"] = dcn_h

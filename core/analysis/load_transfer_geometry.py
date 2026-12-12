@@ -179,13 +179,20 @@ def _split_stairwell_region(
     stc = str(stair_type_code or "2_ve_chu_U")
 
     # Thang chữ L (2 vế vuông góc) & Thang 3 vế ôm giếng trời -> truyền 2 phương về các dầm biên
-    if stc in ("2_ve_chu_L", "3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
+    if stc in ("2_ve_chu_L", "3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac", "thang_tron", "thang_xoan_oc"):
         sp_mode, a_b, a_t, a_l, a_r = classify_and_split_panel(lx_m, ly_m, bot_ok, top_ok, left_ok, right_ok)
         tot = a_b + a_t + a_l + a_r
         if tot <= 1e-12:
             return "Không dầm biên", 0.0, 0.0, 0.0, 0.0
         scale = area / tot
-        tag = "Thang chữ L" if stc == "2_ve_chu_L" else "Thang 3 vế U"
+        if stc == "2_ve_chu_L":
+            tag = "Thang chữ L"
+        elif stc == "thang_tron":
+            tag = "Thang tròn"
+        elif stc == "thang_xoan_oc":
+            tag = "Thang xoắn ốc"
+        else:
+            tag = "Thang 3 vế U"
         return f"{tag} ({sp_mode})", a_b * scale, a_t * scale, a_l * scale, a_r * scale
 
     one_way_tag = (
@@ -205,6 +212,60 @@ def _split_stairwell_region(
     scale = area / tot
     return f"{one_way_tag} ({sp_mode})", a_b * scale, a_t * scale, a_l * scale, a_r * scale
 
+
+
+def prioritize_stair_dt_ct_targets(
+    story: Any,
+    sw_rect: Tuple[float, float, float, float],
+    active_all_edges: set[str],
+    targets: List[Tuple[str, float, str]],
+    landing_dt_beam_id: str = "",
+    foot_ct_beam_id: str = "",
+) -> List[Tuple[str, float, str]]:
+    """Ưu tiên truyền tải cầu thang trực tiếp vào Dầm chiếu tới (DT) và Dầm chân thang (CT) tiếp giáp ô thang (bảo toàn 100% diện tích)."""
+    tot_a = sum(max(0.0, float(a)) for _, a, _ in targets)
+    if tot_a <= 1e-12 or story is None:
+        return targets
+    sx0, sy0, sx1, sy1 = sw_rect
+    tol = 0.35
+    dt_hits: List[Tuple[str, str]] = []
+    ct_hits: List[Tuple[str, str]] = []
+    for bm in getattr(story, "beams", None) or []:
+        if not getattr(bm, "active", True) or bm.beam_id not in active_all_edges:
+            continue
+        role = str(getattr(bm, "stair_beam_role", "") or "").strip().upper()
+        if role not in ("DT", "CT") and bm.beam_id not in (landing_dt_beam_id, foot_ct_beam_id):
+            continue
+        bx0, bx1 = min(float(bm.x1_m), float(bm.x2_m)), max(float(bm.x1_m), float(bm.x2_m))
+        by0, by1 = min(float(bm.y1_m), float(bm.y2_m)), max(float(bm.y1_m), float(bm.y2_m))
+        touches = (bx1 >= sx0 - tol and bx0 <= sx1 + tol and by1 >= sy0 - tol and by0 <= sy1 + tol)
+        if not touches:
+            continue
+        ax_d = "X" if abs(float(bm.y2_m) - float(bm.y1_m)) <= abs(float(bm.x2_m) - float(bm.x1_m)) else "Y"
+        if role == "DT" or bm.beam_id == landing_dt_beam_id:
+            dt_hits.append((str(bm.beam_id), ax_d))
+        elif role == "CT" or bm.beam_id == foot_ct_beam_id:
+            ct_hits.append((str(bm.beam_id), ax_d))
+    if not dt_hits and not ct_hits:
+        return targets
+    chosen_dt = next((h for h in dt_hits if h[0] == landing_dt_beam_id), dt_hits[0] if dt_hits else None)
+    chosen_ct = next((h for h in ct_hits if h[0] == foot_ct_beam_id), ct_hits[0] if ct_hits else None)
+    if chosen_dt is not None and chosen_ct is not None and chosen_dt[0] != chosen_ct[0]:
+        return [(chosen_dt[0], 0.5 * tot_a, chosen_dt[1]), (chosen_ct[0], 0.5 * tot_a, chosen_ct[1])]
+    primary = chosen_dt or chosen_ct
+    assert primary is not None
+    pid, pax = primary
+    cur_p = sum(float(a) for eid, a, _ in targets if eid == pid and a > 1e-12)
+    if cur_p >= 0.45 * tot_a:
+        return targets
+    others = [(eid, float(a), ax) for eid, a, ax in targets if eid != pid and a > 1e-12]
+    other_sum = sum(a for _, a, _ in others)
+    if other_sum <= 1e-12:
+        return [(pid, tot_a, pax)]
+    scale_o = (0.5 * tot_a) / other_sum
+    out: List[Tuple[str, float, str]] = [(pid, 0.5 * tot_a, pax)]
+    out.extend((eid, a * scale_o, ax) for eid, a, ax in others)
+    return out
 
 
 def build_bay_subpanels(

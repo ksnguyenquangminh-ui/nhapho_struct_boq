@@ -249,6 +249,93 @@ def _pi_get_effective_special_loads(self) -> List[SpecialLoadItem]:
     return out
 
 
+def _resolve_stairwell_global_rect_from_dt(
+    info: Any, story_index: int
+) -> Tuple[float, float, float, float] | None:
+    """Tính tọa độ (x0, y0, x1, y1) toàn mặt bằng của cầu thang khi neo trực tiếp vào Dầm chiếu tới (DT)."""
+    sw = getattr(info, "stairwell", None)
+    if sw is None or not getattr(sw, "enabled", False):
+        return None
+    dt_id = str(getattr(sw, "landing_dt_beam_id", "") or "").strip()
+    if not dt_id:
+        return None
+    stories = getattr(info, "stories", None) or []
+    target_bm = None
+    if 0 <= int(story_index) < len(stories):
+        for bm in getattr(stories[int(story_index)], "beams", None) or []:
+            if getattr(bm, "active", True) and str(bm.beam_id) == dt_id:
+                target_bm = bm
+                break
+    if target_bm is None:
+        for st in stories:
+            for bm in getattr(st, "beams", None) or []:
+                if getattr(bm, "active", True) and str(bm.beam_id) == dt_id:
+                    target_bm = bm
+                    break
+            if target_bm is not None:
+                break
+    if target_bm is None:
+        return None
+    tot_w = max(1.0, float(getattr(info.grid, "total_width_m", 4.5) or 4.5))
+    tot_l = max(1.0, float(getattr(info.grid, "total_length_m", 16.5) or 16.5))
+    w_st = min(max(0.8, float(getattr(sw, "width_m", 2.4) or 2.4)), tot_w)
+    l_st = min(max(0.8, float(getattr(sw, "length_m", 4.0) or 4.0)), tot_l)
+    dt_anc = str(getattr(sw, "dt_anchor", "Giữa") or "Giữa")
+    ext_side = -1 if int(getattr(sw, "dt_extend_side", 1) or 1) < 0 else 1
+    x1, y1 = float(target_bm.x1_m), float(target_bm.y1_m)
+    x2, y2 = float(target_bm.x2_m), float(target_bm.y2_m)
+    is_horiz = abs(y2 - y1) <= abs(x2 - x1)
+    if is_horiz:
+        bx_min, bx_max = min(x1, x2), max(x1, x2)
+        by = 0.5 * (y1 + y2)
+        if dt_anc == "Trái":
+            sx0, sx1 = bx_min, bx_min + w_st
+        elif dt_anc == "Phải":
+            sx0, sx1 = bx_max - w_st, bx_max
+        else:
+            mid_x = 0.5 * (bx_min + bx_max)
+            sx0, sx1 = mid_x - 0.5 * w_st, mid_x + 0.5 * w_st
+        if sx0 < 0.0:
+            sx0, sx1 = 0.0, min(tot_w, w_st)
+        if sx1 > tot_w:
+            sx0, sx1 = max(0.0, tot_w - w_st), tot_w
+        if ext_side >= 0:
+            sy0, sy1 = by, by + l_st
+            if sy1 > tot_l + 1e-3 and by - l_st >= -1e-3:
+                sy0, sy1 = by - l_st, by
+        else:
+            sy0, sy1 = by - l_st, by
+            if sy0 < -1e-3 and by + l_st <= tot_l + 1e-3:
+                sy0, sy1 = by, by + l_st
+        sy0 = max(0.0, min(tot_l - 0.4, sy0))
+        sy1 = max(sy0 + 0.4, min(tot_l, sy1))
+        return (round(sx0, 3), round(sy0, 3), round(sx1, 3), round(sy1, 3))
+    by_min, by_max = min(y1, y2), max(y1, y2)
+    bx = 0.5 * (x1 + x2)
+    if dt_anc == "Trái":
+        sy0, sy1 = by_min, by_min + l_st
+    elif dt_anc == "Phải":
+        sy0, sy1 = by_max - l_st, by_max
+    else:
+        mid_y = 0.5 * (by_min + by_max)
+        sy0, sy1 = mid_y - 0.5 * l_st, mid_y + 0.5 * l_st
+    if sy0 < 0.0:
+        sy0, sy1 = 0.0, min(tot_l, l_st)
+    if sy1 > tot_l:
+        sy0, sy1 = max(0.0, tot_l - l_st), tot_l
+    if ext_side >= 0:
+        sx0, sx1 = bx, bx + w_st
+        if sx1 > tot_w + 1e-3 and bx - w_st >= -1e-3:
+            sx0, sx1 = bx - w_st, bx
+    else:
+        sx0, sx1 = bx - w_st, bx
+        if sx0 < -1e-3 and bx + w_st <= tot_w + 1e-3:
+            sx0, sx1 = bx, bx + w_st
+    sx0 = max(0.0, min(tot_w - 0.4, sx0))
+    sx1 = max(sx0 + 0.4, min(tot_w, sx1))
+    return (round(sx0, 3), round(sy0, 3), round(sx1, 3), round(sy1, 3))
+
+
 def _pi_get_stairwell_rect_in_bay(
     self, story_index: int, ix: int, iy: int
 ) -> Tuple[float, float, float, float] | None:
@@ -269,19 +356,30 @@ def _pi_get_stairwell_rect_in_bay(
     mode = self.get_bay_mode(story, ix, iy)
 
     sw = self.stairwell
-    if self.is_stairwell_on_story(story_index) and sw.bay_ix == ix and sw.bay_iy == iy:
-        if sw.full_bay:
-            return (bx0, by0, bx1, by1)
-        w_st = min(max(0.8, float(sw.width_m)), bx1 - bx0)
-        l_st = min(max(0.8, float(sw.length_m)), by1 - by0)
-        if sw.anchor == "Phải":
-            return (round(bx1 - w_st, 3), by0, bx1, round(by0 + l_st, 3))
-        if sw.anchor == "Trên":
-            return (bx0, round(by1 - l_st, 3), round(bx0 + w_st, 3), by1)
-        if sw.anchor == "Dưới":
+    if self.is_stairwell_on_story(story_index):
+        dt_rect = _resolve_stairwell_global_rect_from_dt(self, story_index)
+        if dt_rect is not None:
+            rx0, ry0, rx1, ry1 = dt_rect
+            cx0, cy0 = max(bx0, rx0), max(by0, ry0)
+            cx1, cy1 = min(bx1, rx1), min(by1, ry1)
+            if (cx1 - cx0) > 0.15 and (cy1 - cy0) > 0.15:
+                return (round(cx0, 3), round(cy0, 3), round(cx1, 3), round(cy1, 3))
+        elif sw.bay_ix == ix and sw.bay_iy == iy:
+            if sw.full_bay:
+                return (bx0, by0, bx1, by1)
+            w_st = min(max(0.8, float(sw.width_m)), bx1 - bx0)
+            l_st = min(max(0.8, float(sw.length_m)), by1 - by0)
+            if sw.anchor == "Phải":
+                return (round(bx1 - w_st, 3), by0, bx1, round(by0 + l_st, 3))
+            if sw.anchor == "Giữa":
+                mx_b = 0.5 * (bx0 + bx1)
+                return (round(mx_b - 0.5 * w_st, 3), by0, round(mx_b + 0.5 * w_st, 3), round(by0 + l_st, 3))
+            if sw.anchor == "Trên":
+                return (bx0, round(by1 - l_st, 3), round(bx0 + w_st, 3), by1)
+            if sw.anchor == "Dưới":
+                return (bx0, by0, round(bx0 + w_st, 3), round(by0 + l_st, 3))
+            # Mặc định: "Trái"
             return (bx0, by0, round(bx0 + w_st, 3), round(by0 + l_st, 3))
-        # Mặc định: "Trái"
-        return (bx0, by0, round(bx0 + w_st, 3), round(by0 + l_st, 3))
 
     if mode == "Cầu thang":
         return (bx0, by0, bx1, by1)
@@ -599,6 +697,8 @@ def _pi_ensure_story_layouts(self, force_reset: bool = False) -> None:
                             nb.position_role = ob_role
                     if getattr(ob, "end_release", ""):
                         nb.end_release = ob.end_release
+                    if getattr(ob, "stair_beam_role", ""):
+                        nb.stair_beam_role = ob.stair_beam_role
 
         cur_sec_beams: List[StoryBeam] = []
         if not force_reset:

@@ -444,12 +444,22 @@ def _build_scene_core(
                     bbox=bb,
                 )
 
-    # 4. BẢN CẦU THANG BỘ 2 VẾ (2 bản thang nghiêng + 1 chiếu nghỉ / tầng)
+    # 4. BẢN CẦU THANG BỘ ĐA DẠNG HÌNH HỌC (1 vế I, 2 vế U/L, 3 vế U, Ziczac, Thang tròn, Thang xoắn ốc)
     if show_stairs and info.stairwell.enabled:
+        import math as _m3d
+        from core.design.stair_design import STAIR_TYPE_OPTIONS as _ST3_OPTS
+        from models.project_info_helpers import _resolve_stairwell_global_rect_from_dt
+
         sw = info.stairwell
+        stc3 = str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U")
+        st3_lbl = _ST3_OPTS.get(stc3, "Cầu thang bộ")
         waist_m = max(0.12, float(getattr(sw, "waist_mm", 140) or 140) / 1000.0)
+        fw3 = max(0.75, float(getattr(sw, "flight_width_m", 1.1) or 1.1))
+        lw3 = max(0.80, float(getattr(sw, "landing_width_m", 1.1) or 1.1))
         for s_idx in range(len(info.stories)):
-            sw_rect = info.get_stairwell_rect_in_bay(s_idx, sw.bay_ix, sw.bay_iy)
+            if not info.is_stairwell_on_story(s_idx):
+                continue
+            sw_rect = _resolve_stairwell_global_rect_from_dt(info, s_idx) or info.get_stairwell_rect_in_bay(s_idx, sw.bay_ix, sw.bay_iy)
             if sw_rect is None:
                 continue
             sx0, sy0, sx1, sy1 = sw_rect
@@ -461,45 +471,113 @@ def _build_scene_core(
             uid = f"STAIR-S{s_idx + 1}"
             land_boxes: List[Tuple[float, float, float, float, float, float]] = []
             ramps_list: List[Dict[str, List[float]]] = []
-            if str(sw.span_direction).upper() == "Y":
-                land_l = min(0.32 * ly_s, 1.1)
-                y_land = sy1 - land_l
-                xm = 0.5 * (sx0 + sx1)
-                lb = (sx0, y_land, z_mid - waist_m, sx1, sy1, z_mid)
-                _append_box(st_buf, ex, ey, ez, *lb, uid=uid)
-                land_boxes.append(lb)
-                r1 = _append_ramp(st_buf, ex, ey, ez, sx0, sy0, xm - 0.03, y_land, z0, z_mid, waist_m, "Y", uid=uid)
-                r2 = _append_ramp(st_buf, ex, ey, ez, xm + 0.03, sy0, sx1, y_land, z1, z_mid, waist_m, "Y", uid=uid)
-                if r1:
-                    ramps_list.append(r1)
-                if r2:
-                    ramps_list.append(r2)
+            is_y = str(sw.span_direction).upper() == "Y"
+
+            def _add_sbox(bb: Tuple[float, float, float, float, float, float]) -> None:
+                if bb[3] - bb[0] > 0.04 and bb[4] - bb[1] > 0.04 and bb[5] - bb[2] > 0.03:
+                    _append_box(st_buf, ex, ey, ez, *bb, uid=uid)
+                    land_boxes.append(bb)
+
+            def _add_sramp(x0r: float, y0r: float, x1r: float, y1r: float, za: float, zb: float, ax: str) -> None:
+                if x1r - x0r > 0.05 and y1r - y0r > 0.05:
+                    rr = _append_ramp(st_buf, ex, ey, ez, x0r, y0r, x1r, y1r, za, zb, waist_m, ax, uid=uid)
+                    if rr:
+                        ramps_list.append(rr)
+
+            if stc3 == "1_ve_thang":
+                if is_y:
+                    w_use = min(lx_s, max(0.85, fw3))
+                    _add_sramp(sx0, sy0, sx0 + w_use, sy1, z0, z1, "Y")
+                else:
+                    w_use = min(ly_s, max(0.85, fw3))
+                    _add_sramp(sx0, sy0, sx1, sy0 + w_use, z0, z1, "X")
+            elif stc3 == "2_ve_chu_L":
+                fw_x = min(0.48 * lx_s, max(0.80, fw3))
+                fw_y = min(0.48 * ly_s, max(0.80, fw3))
+                if is_y:
+                    y_ln = sy1 - fw_y
+                    _add_sbox((sx0, y_ln, z_mid - waist_m, sx0 + fw_x, sy1, z_mid))
+                    _add_sramp(sx0, sy0, sx0 + fw_x, y_ln, z0, z_mid, "Y")
+                    _add_sramp(sx0 + fw_x, y_ln, sx1, sy1, z_mid, z1, "X")
+                else:
+                    x_ln = sx1 - fw_x
+                    _add_sbox((x_ln, sy0, z_mid - waist_m, sx1, sy0 + fw_y, z_mid))
+                    _add_sramp(sx0, sy0, x_ln, sy0 + fw_y, z0, z_mid, "X")
+                    _add_sramp(x_ln, sy0 + fw_y, sx1, sy1, z_mid, z1, "Y")
+            elif stc3 in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
+                z_a = z0 + (z1 - z0) * 0.36
+                z_b = z0 + (z1 - z0) * 0.64
+                if is_y:
+                    fw_u = min(0.32 * lx_s, max(0.75, fw3))
+                    ll_u = min(0.30 * ly_s, max(0.80, lw3))
+                    y_ln = sy1 - ll_u
+                    _add_sramp(sx0, sy0, sx0 + fw_u, y_ln, z0, z_a, "Y")
+                    _add_sbox((sx0, y_ln, z_a - waist_m, sx0 + fw_u, sy1, z_a))
+                    _add_sramp(sx0 + fw_u, y_ln, sx1 - fw_u, sy1, z_a, z_b, "X")
+                    _add_sbox((sx1 - fw_u, y_ln, z_b - waist_m, sx1, sy1, z_b))
+                    _add_sramp(sx1 - fw_u, sy0, sx1, y_ln, z1, z_b, "Y")
+                else:
+                    fw_u = min(0.32 * ly_s, max(0.75, fw3))
+                    ll_u = min(0.30 * lx_s, max(0.80, lw3))
+                    x_ln = sx1 - ll_u
+                    _add_sramp(sx0, sy0, x_ln, sy0 + fw_u, z0, z_a, "X")
+                    _add_sbox((x_ln, sy0, z_a - waist_m, sx1, sy0 + fw_u, z_a))
+                    _add_sramp(x_ln, sy0 + fw_u, sx1, sy1 - fw_u, z_a, z_b, "Y")
+                    _add_sbox((x_ln, sy1 - fw_u, z_b - waist_m, sx1, sy1, z_b))
+                    _add_sramp(sx0, sy1 - fw_u, x_ln, sy1, z1, z_b, "X")
+            elif stc3 in ("thang_tron", "thang_xoan_oc"):
+                cx_c = 0.5 * (sx0 + sx1)
+                cy_c = 0.5 * (sy0 + sy1)
+                r_out = max(0.85, 0.5 * min(lx_s, ly_s))
+                is_spiral = (stc3 == "thang_xoan_oc")
+                r_in = max(0.14, 0.16 * r_out) if is_spiral else max(0.32, r_out - min(fw3, 0.58 * r_out))
+                if is_spiral:
+                    _add_sbox((cx_c - r_in, cy_c - r_in, z0, cx_c + r_in, cy_c + r_in, z1))
+                n_seg = max(14, min(22, int(getattr(sw, "num_steps", 21) or 21)))
+                sweep_rad = _m3d.radians(315.0 if is_spiral else 240.0)
+                r_mid = 0.5 * (r_in + r_out)
+                rad_w = max(0.35, (r_out - r_in))
+                arc_w = max(0.24, (sweep_rad * r_mid) / n_seg * 1.12)
+                dz_s = (z1 - z0) / n_seg
+                for k_s in range(n_seg):
+                    ang = -0.5 * _m3d.pi + (k_s + 0.5) * (sweep_rad / n_seg)
+                    px = cx_c + r_mid * _m3d.cos(ang)
+                    py = cy_c + r_mid * _m3d.sin(ang)
+                    hx = 0.5 * (abs(rad_w * _m3d.cos(ang)) + abs(arc_w * _m3d.sin(ang)))
+                    hy = 0.5 * (abs(rad_w * _m3d.sin(ang)) + abs(arc_w * _m3d.cos(ang)))
+                    hx = min(hx, 0.45 * lx_s)
+                    hy = min(hy, 0.45 * ly_s)
+                    zt_s = z0 + (k_s + 1) * dz_s
+                    zb_s = max(z0, zt_s - max(waist_m, dz_s * 1.15))
+                    _add_sbox((px - hx, py - hy, zb_s, px + hx, py + hy, zt_s))
             else:
-                land_l = min(0.32 * lx_s, 1.1)
-                x_land = sx1 - land_l
-                ym = 0.5 * (sy0 + sy1)
-                lb = (x_land, sy0, z_mid - waist_m, sx1, sy1, z_mid)
-                _append_box(st_buf, ex, ey, ez, *lb, uid=uid)
-                land_boxes.append(lb)
-                r1 = _append_ramp(st_buf, ex, ey, ez, sx0, sy0, x_land, ym - 0.03, z0, z_mid, waist_m, "X", uid=uid)
-                r2 = _append_ramp(st_buf, ex, ey, ez, sx0, ym + 0.03, x_land, sy1, z1, z_mid, waist_m, "X", uid=uid)
-                if r1:
-                    ramps_list.append(r1)
-                if r2:
-                    ramps_list.append(r2)
+                if is_y:
+                    land_l = min(0.34 * ly_s, max(0.9, lw3))
+                    y_land = sy1 - land_l
+                    xm = 0.5 * (sx0 + sx1)
+                    _add_sbox((sx0, y_land, z_mid - waist_m, sx1, sy1, z_mid))
+                    _add_sramp(sx0, sy0, xm - 0.03, y_land, z0, z_mid, "Y")
+                    _add_sramp(xm + 0.03, sy0, sx1, y_land, z1, z_mid, "Y")
+                else:
+                    land_l = min(0.34 * lx_s, max(0.9, lw3))
+                    x_land = sx1 - land_l
+                    ym = 0.5 * (sy0 + sy1)
+                    _add_sbox((x_land, sy0, z_mid - waist_m, sx1, sy1, z_mid))
+                    _add_sramp(sx0, sy0, x_land, ym - 0.03, z0, z_mid, "X")
+                    _add_sramp(sx0, ym + 0.03, x_land, sy1, z1, z_mid, "X")
 
             scope_txt = get_story_scope_note(info.stories, s_idx)
             _register_element(
                 catalog,
                 uid=uid,
                 group="stair",
-                name=f"Cầu thang bộ ({scope_txt})",
+                name=f"{st3_lbl} ({scope_txt})",
                 category="Cầu thang bộ BTCT",
                 dimensions=f"Ô thang {lx_s:.2f}×{ly_s:.2f} m • Bản dày {sw.waist_mm} mm • {sw.num_steps} bậc",
                 location=f"Ô lưới ({sw.bay_ix},{sw.bay_iy}) • Phương vế {sw.span_direction}",
                 level=f"{scope_txt} • Cos +{z0:.2f} → +{z1:.2f} m",
                 material=mat_slab,
-                note=f"Bề rộng vế {sw.flight_width_m:.2f} m • Chiếu nghỉ {sw.landing_width_m:.2f} m.",
+                note=f"Dạng {st3_lbl} • Bề rộng vế {sw.flight_width_m:.2f} m • DCN: {'Có' if getattr(sw, 'has_landing_beam', True) and stc3 not in ('1_ve_thang', 'thang_tron', 'thang_xoan_oc') else 'Không'}.",
                 bbox=(sx0, sy0, z0, sx1, sy1, z1),
                 boxes=land_boxes,
                 ramps=ramps_list,

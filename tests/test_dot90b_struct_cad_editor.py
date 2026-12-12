@@ -25,8 +25,8 @@ def test_dot90b_struct_cad_editor_assets_and_column_layer_features() -> None:
 
     # 2. Thao tác đầy đủ trên cột chính & cột thêm: đổi b/h, xoay, Move, xóa, Chốt/Sửa
     assert "btnToolAdd" in html
-    assert "insMoveX" in html
-    assert "insMoveY" in html
+    assert "xfDx" in html
+    assert "xfDy" in html
     assert "btnCommitLock" in html
     assert "btnUnlockEdit" in html
     assert "commit_lock" in html

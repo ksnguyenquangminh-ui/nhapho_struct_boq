@@ -684,18 +684,45 @@ def build_story_stair_cad_payload(
         for iy in range(len(ys) - 1)
     ]
 
+    from core.geometry.beam_cad_sync import collect_project_stair_beams
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
+    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+    from models.project_info_helpers import _resolve_stairwell_global_rect_from_dt
+    from models.project_submodels import STAIR_DT_ANCHORS
+
     sw = info.stairwell
-    sw_rect = info.get_stairwell_rect_in_bay(s_idx, int(sw.bay_ix), int(sw.bay_iy)) if sw.enabled else None
+    sb_col = collect_project_stair_beams(info)
+    dt_all = list(sb_col.get("dt_beams") or [])
+    ct_all = list(sb_col.get("ct_beams") or [])
+    dt_cur = [b for b in dt_all if int(b.get("story_index", -99)) == s_idx]
+    dt_list = dt_cur if dt_cur else dt_all
+    start_foot_idx = int(sw.start_story_index) - 1
+    ct_cur = [b for b in ct_all if int(b.get("story_index", -99)) in (start_foot_idx, s_idx, -1)]
+    ct_list = ct_cur if ct_cur else ct_all
+    cur_dt_id = str(getattr(sw, "landing_dt_beam_id", "") or "").strip()
+    if cur_dt_id and not any(b["beam_id"] == cur_dt_id for b in dt_all):
+        cur_dt_id = ""
+    if not cur_dt_id and dt_list:
+        cur_dt_id = str(dt_list[0]["beam_id"])
+    cur_ct_id = str(getattr(sw, "foot_ct_beam_id", "") or "").strip()
+    if not cur_ct_id and ct_list:
+        cur_ct_id = str(ct_list[0]["beam_id"])
+
+    sw_rect_global = _resolve_stairwell_global_rect_from_dt(info, s_idx) if sw.enabled else None
+    sw_rect = sw_rect_global or (info.get_stairwell_rect_in_bay(s_idx, int(sw.bay_ix), int(sw.bay_iy)) if sw.enabled else None)
     ev = info.elevator
     ev_rect = _compute_elevator_rect(info, s_idx)
 
-    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
-    from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
+    role_by_bid = {str(bm.beam_id): str(getattr(bm, "stair_beam_role", "") or "").upper() for bm in getattr(story, "beams", None) or []}
+    sup_beams = _resolve_story_support_beams(info, story)
+    for sb in sup_beams:
+        sb["stair_beam_role"] = role_by_bid.get(str(sb.get("beam_id", "")), "")
 
     payload_st = {
         "cad_inspector_meta": build_cad_inspector_meta(info, s_idx, "stairs"),
         "story_index": s_idx,
         "story_label": str(story_label),
+        "story_names": [str(st.name) for st in info.stories],
         "story_height_m": round(float(story.height_m), 2),
         "num_stories": len(info.stories),
         "locked": bool(locked),
@@ -707,7 +734,18 @@ def build_story_stair_cad_payload(
         "grid_x_labels": xl,
         "grid_y_labels": yl,
         "support_columns": _get_story_active_bboxes(info, s_idx),
-        "support_beams": _resolve_story_support_beams(info, story),
+        "support_beams": sup_beams,
+        "dt_beams": dt_list,
+        "ct_beams": ct_list,
+        "stair_beam_status": {
+            "has_dt": len(dt_all) > 0,
+            "has_ct": len(ct_all) > 0,
+            "has_dt_story": len(dt_cur) > 0,
+            "missing_dt": len(dt_all) == 0,
+            "missing_ct": len(ct_all) == 0,
+            "dt_count": len(dt_all),
+            "ct_count": len(ct_all),
+        },
         "bays": bays,
         "stair": {
             "enabled": bool(sw.enabled),
@@ -717,6 +755,11 @@ def build_story_stair_cad_payload(
             "width_m": round(float(sw.width_m), 2),
             "length_m": round(float(sw.length_m), 2),
             "anchor": str(sw.anchor),
+            "dt_anchor": str(getattr(sw, "dt_anchor", "Giữa") or "Giữa"),
+            "dt_extend_side": -1 if int(getattr(sw, "dt_extend_side", 1) or 1) < 0 else 1,
+            "landing_dt_beam_id": cur_dt_id,
+            "foot_ct_beam_id": cur_ct_id,
+            "has_landing_beam": bool(getattr(sw, "has_landing_beam", True)),
             "span_direction": str(sw.span_direction),
             "stair_type_code": str(getattr(sw, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U"),
             "num_steps": int(sw.num_steps),
@@ -725,6 +768,10 @@ def build_story_stair_cad_payload(
             "flight_width_m": round(float(sw.flight_width_m), 2),
             "landing_width_m": round(float(sw.landing_width_m), 2),
             "landing_beam_h_mm": int(sw.landing_beam_h_mm),
+            "flight1_steps": int(getattr(sw, "flight1_steps", 12) or 12),
+            "middle_flight_steps": int(getattr(sw, "middle_flight_steps", 3) or 3),
+            "winder_landing_pos": str(getattr(sw, "winder_landing_pos", "Dưới") or "Dưới"),
+            "winder_steps_per_landing": int(getattr(sw, "winder_steps_per_landing", 2) or 2),
             "start_story_index": int(sw.start_story_index),
             "end_story_index": int(sw.end_story_index),
             "rect": list(sw_rect) if sw_rect is not None else None,
@@ -740,10 +787,15 @@ def build_story_stair_cad_payload(
             "shaft_l_m": round(float(ev.shaft_l_m), 2),
             "anchor": str(getattr(ev, "anchor", "Giữa ô") or "Giữa ô"),
             "pit_depth_m": round(float(ev.pit_depth_m), 2),
+            "pit_wall_mm": int(getattr(ev, "pit_wall_mm", 200) or 200),
+            "pit_slab_mm": int(getattr(ev, "pit_slab_mm", 250) or 250),
+            "overhead_beam_h_mm": int(getattr(ev, "overhead_beam_h_mm", 350) or 350),
+            "start_story_index": int(getattr(ev, "start_story_index", 0) or 0),
+            "end_story_index": int(getattr(ev, "end_story_index", max(0, len(info.stories) - 1)) or 0),
             "rect": list(ev_rect) if ev_rect is not None else None,
         },
         "stair_type_options": dict(STAIR_TYPE_OPTIONS),
-        "anchor_options": list(STAIR_ANCHORS),
+        "anchor_options": list(STAIR_DT_ANCHORS),
     }
     return attach_unified_scene_to_payload(payload_st, info, s_idx, mode="stairs")
 
@@ -756,35 +808,85 @@ def apply_story_stair_cad_commit(
     """Ghi ngược thay đổi Cầu thang & Thang máy từ Khung CAD Tương tác vào ProjectInfo."""
     nx_b = max(1, len(info.grid.x_spans_m))
     ny_b = max(1, len(info.grid.y_spans_m))
+    n_st = max(1, len(getattr(info, "stories", None) or [1]))
     if isinstance(cad_stair, dict):
         sw = info.stairwell
         sw.enabled = bool(cad_stair.get("enabled", sw.enabled))
         sw.bay_ix = max(0, min(int(cad_stair.get("bay_ix", sw.bay_ix) or 0), nx_b - 1))
         sw.bay_iy = max(0, min(int(cad_stair.get("bay_iy", sw.bay_iy) or 0), ny_b - 1))
-        sw.full_bay = bool(cad_stair.get("full_bay", sw.full_bay))
-        sw.width_m = round(max(0.8, min(float(info.grid.x_spans_m[sw.bay_ix]), float(cad_stair.get("width_m", sw.width_m) or sw.width_m))), 2)
-        sw.length_m = round(max(0.8, min(float(info.grid.y_spans_m[sw.bay_iy]), float(cad_stair.get("length_m", sw.length_m) or sw.length_m))), 2)
-        anc = str(cad_stair.get("anchor", sw.anchor) or sw.anchor)
-        if anc in STAIR_ANCHORS:
+        sw.full_bay = False
+        max_w = max(float(info.grid.total_width_m), float(info.grid.x_spans_m[sw.bay_ix]))
+        max_l = max(float(info.grid.total_length_m), float(info.grid.y_spans_m[sw.bay_iy]))
+        sw.width_m = round(max(0.8, min(max_w, float(cad_stair.get("width_m", sw.width_m) or sw.width_m))), 2)
+        sw.length_m = round(max(0.8, min(max_l, float(cad_stair.get("length_m", sw.length_m) or sw.length_m))), 2)
+        dt_anc = str(cad_stair.get("dt_anchor", getattr(sw, "dt_anchor", "Giữa")) or "Giữa")
+        if dt_anc in ("Trái", "Giữa", "Phải"):
+            sw.dt_anchor = dt_anc
+        anc = str(cad_stair.get("anchor", dt_anc) or sw.anchor)
+        if anc in ("Trái", "Giữa", "Phải", "Dưới", "Trên"):
             sw.anchor = anc
+        sw.dt_extend_side = -1 if int(cad_stair.get("dt_extend_side", getattr(sw, "dt_extend_side", 1)) or 1) < 0 else 1
+        sw.landing_dt_beam_id = str(cad_stair.get("landing_dt_beam_id", getattr(sw, "landing_dt_beam_id", "")) or "").strip()
+        sw.foot_ct_beam_id = str(cad_stair.get("foot_ct_beam_id", getattr(sw, "foot_ct_beam_id", "")) or "").strip()
+        sw.has_landing_beam = bool(cad_stair.get("has_landing_beam", getattr(sw, "has_landing_beam", True)))
         sd = str(cad_stair.get("span_direction", sw.span_direction) or sw.span_direction).upper()
         sw.span_direction = "X" if sd == "X" else "Y"
         stc = str(cad_stair.get("stair_type_code", sw.stair_type_code) or sw.stair_type_code)
         if stc in STAIR_TYPE_OPTIONS:
             sw.stair_type_code = stc
+        if sw.stair_type_code in ("1_ve_thang", "thang_tron", "thang_xoan_oc"):
+            sw.has_landing_beam = False
         sw.num_steps = max(13, min(31, int(cad_stair.get("num_steps", sw.num_steps) or sw.num_steps)))
+        sw.tread_mm = float(max(200, min(340, float(cad_stair.get("tread_mm", sw.tread_mm) or sw.tread_mm))))
         sw.waist_mm = max(100, min(220, int(cad_stair.get("waist_mm", sw.waist_mm) or sw.waist_mm)))
         sw.flight_width_m = round(max(0.8, min(1.8, float(cad_stair.get("flight_width_m", sw.flight_width_m) or sw.flight_width_m))), 2)
         sw.landing_width_m = round(max(0.9, min(2.2, float(cad_stair.get("landing_width_m", sw.landing_width_m) or sw.landing_width_m))), 2)
+        dcn_h_in = int(cad_stair.get("landing_beam_h_mm", sw.landing_beam_h_mm) or sw.landing_beam_h_mm)
+        sw.landing_beam_h_mm = max(200, min(500, dcn_h_in))
+        sw.flight1_steps = max(4, min(sw.num_steps - 3, int(cad_stair.get("flight1_steps", getattr(sw, "flight1_steps", 12)) or 12)))
+        sw.middle_flight_steps = max(2, min(8, int(cad_stair.get("middle_flight_steps", getattr(sw, "middle_flight_steps", 3)) or 3)))
+        w_pos = str(cad_stair.get("winder_landing_pos", getattr(sw, "winder_landing_pos", "Dưới")) or "Dưới")
+        sw.winder_landing_pos = "Trên" if w_pos == "Trên" else "Dưới"
+        sw.winder_steps_per_landing = 3 if int(cad_stair.get("winder_steps_per_landing", getattr(sw, "winder_steps_per_landing", 2)) or 2) == 3 else 2
+        s0_in = max(0, min(int(cad_stair.get("start_story_index", sw.start_story_index) or 0), n_st - 1))
+        s1_in = max(s0_in, min(int(cad_stair.get("end_story_index", sw.end_story_index) or (n_st - 1)), n_st - 1))
+        sw.start_story_index = s0_in
+        sw.end_story_index = s1_in
+        if sw.landing_dt_beam_id:
+            from models.project_info_helpers import _resolve_stairwell_global_rect_from_dt
+            g_r = _resolve_stairwell_global_rect_from_dt(info, s0_in)
+            if g_r is not None:
+                cx_g = 0.5 * (g_r[0] + g_r[2])
+                cy_g = 0.5 * (g_r[1] + g_r[3])
+                xs_g = list(info.grid.x_coords_m)
+                ys_g = list(info.grid.y_coords_m)
+                for _ix in range(nx_b):
+                    if xs_g[_ix] - 1e-4 <= cx_g <= xs_g[_ix + 1] + 1e-4:
+                        sw.bay_ix = _ix
+                        break
+                for _iy in range(ny_b):
+                    if ys_g[_iy] - 1e-4 <= cy_g <= ys_g[_iy + 1] + 1e-4:
+                        sw.bay_iy = _iy
+                        break
 
     if isinstance(cad_elevator, dict):
         ev = info.elevator
         ev.enabled = bool(cad_elevator.get("enabled", ev.enabled))
+        cap_v = int(cad_elevator.get("capacity_kg", ev.capacity_kg) or ev.capacity_kg)
+        ev.capacity_kg = cap_v if cap_v in (300, 350, 450, 630) else 450
+        sh_t = str(cad_elevator.get("shaft_type", ev.shaft_type) or ev.shaft_type)
+        ev.shaft_type = sh_t if sh_t in ("khung_btct", "vach_btct") else "khung_btct"
         ev.inside_stair_u3 = bool(cad_elevator.get("inside_stair_u3", ev.inside_stair_u3))
         ev.bay_ix = max(0, min(int(cad_elevator.get("bay_ix", ev.bay_ix) or 0), nx_b - 1))
         ev.bay_iy = max(0, min(int(cad_elevator.get("bay_iy", ev.bay_iy) or 0), ny_b - 1))
         ev.shaft_w_m = round(max(1.0, min(2.8, float(cad_elevator.get("shaft_w_m", ev.shaft_w_m) or ev.shaft_w_m))), 2)
         ev.shaft_l_m = round(max(1.0, min(2.8, float(cad_elevator.get("shaft_l_m", ev.shaft_l_m) or ev.shaft_l_m))), 2)
+        ev.pit_depth_m = round(max(0.6, min(2.2, float(cad_elevator.get("pit_depth_m", ev.pit_depth_m) or ev.pit_depth_m))), 2)
+        ev.pit_wall_mm = max(150, min(300, int(cad_elevator.get("pit_wall_mm", getattr(ev, "pit_wall_mm", 200)) or 200)))
+        ev.pit_slab_mm = max(200, min(350, int(cad_elevator.get("pit_slab_mm", getattr(ev, "pit_slab_mm", 250)) or 250)))
+        ev.overhead_beam_h_mm = max(250, min(500, int(cad_elevator.get("overhead_beam_h_mm", getattr(ev, "overhead_beam_h_mm", 350)) or 350)))
+        ev.start_story_index = 0
+        ev.end_story_index = max(0, n_st - 1)
         e_anc = str(cad_elevator.get("anchor", getattr(ev, "anchor", "Giữa ô")) or "Giữa ô")
         if e_anc in ("Giữa ô", "Trái", "Phải", "Trước", "Sau"):
             ev.anchor = e_anc

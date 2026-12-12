@@ -246,10 +246,13 @@
         }
       }
 
+      const stairRole = String(bm.stair_beam_role || "").toUpperCase();
       let fillCol = isPlinth ? (dark ? "#84cc16" : "#65a30d") : (dark ? "#0ea5e9" : "#0284c7");
       let strokeCol = isPlinth ? (dark ? "#d9f99d" : "#1a2e05") : (dark ? "#bae6fd" : "#0f172a");
       if (sup.floating) { fillCol = "#f97316"; strokeCol = "#fed7aa"; }
       else if (sz.warn) { fillCol = "#ef4444"; strokeCol = "#fecaca"; }
+      else if (stairRole === "DT") { fillCol = "#f59e0b"; strokeCol = "#fef08a"; }
+      else if (stairRole === "CT") { fillCol = "#ec4899"; strokeCol = "#fbcfe8"; }
       else if (bm.beam_type === "Dầm chuyển (đỡ cột)") { fillCol = "#eab308"; strokeCol = "#fef08a"; }
       else if (bm.beam_type === "Dầm console" || sup.console) { fillCol = "#a855f7"; strokeCol = "#e9d5ff"; }
       else if (bm.beam_type === "Dầm môi") { fillCol = "#c084fc"; strokeCol = "#f3e8ff"; }
@@ -269,7 +272,9 @@
 
       // --- ĐẶT NHÃN TÊN DẦM RA NGOÀI MÉP THÂN DẦM (KHÔNG ĐÈ LÊN THÂN DẦM) ---
       const lbl1 = `${bm.label} (${bm.b_mm}×${bm.h_mm})`;
-      const tagWarn = sup.floating ? "⚠ Không gối" : (sz.warn ? "⚠ < SB" : (sup.console ? "Console" : (isSel ? `L=${Math.round(g.lenM * 1000)}` : "")));
+      const roleTag = stairRole === "DT" ? "🪜 DT Chiếu tới" : (stairRole === "CT" ? "🪜 CT Chân thang" : "");
+      const baseTag = sup.floating ? "⚠ Không gối" : (sz.warn ? "⚠ < SB" : (sup.console ? "Console" : (isSel ? `L=${Math.round(g.lenM * 1000)}` : "")));
+      const tagWarn = roleTag ? (baseTag ? `${roleTag} • ${baseTag}` : roleTag) : baseTag;
       const tw = Math.max(lbl1.length * 4.8 + 10, tagWarn ? tagWarn.length * 5.2 + 10 : 0);
       const pillH = tagWarn ? 22 : 13;
 
@@ -316,9 +321,9 @@
 
       labelParts.push(`<g class="beam-node" data-id="${bm.beam_id}" style="cursor:pointer;">
         <g transform="translate(${lx},${ly}) rotate(${txtAng})">
-          <rect x="${-tw * 0.5}" y="${-pillH * 0.5}" width="${tw}" height="${pillH}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sup.floating ? '#f97316' : (sz.warn ? '#ef4444' : (isPlinth ? '#84cc16' : 'rgba(148,163,184,0.35)')))}" stroke-width="0.85"/>
+          <rect x="${-tw * 0.5}" y="${-pillH * 0.5}" width="${tw}" height="${pillH}" rx="3" fill="${pillBg}" stroke="${isSel ? '#38bdf8' : (sup.floating ? '#f97316' : (sz.warn ? '#ef4444' : (stairRole === 'DT' ? '#f59e0b' : (stairRole === 'CT' ? '#ec4899' : (isPlinth ? '#84cc16' : 'rgba(148,163,184,0.35)')))))}" stroke-width="${roleTag ? 1.3 : 0.85}"/>
           <text x="0" y="${tagWarn ? -1.5 : 3.2}" text-anchor="middle" fill="${txtCol}" font-size="8.0" font-weight="700">${lbl1}</text>
-          ${tagWarn ? `<text x="0" y="8.2" text-anchor="middle" fill="${sup.floating ? '#fb923c' : (sz.warn ? '#f87171' : '#c084fc')}" font-size="7.6" font-weight="800">${tagWarn}</text>` : ""}
+          ${tagWarn ? `<text x="0" y="8.2" text-anchor="middle" fill="${sup.floating ? '#fb923c' : (sz.warn ? '#f87171' : (stairRole === 'DT' ? '#fbbf24' : (stairRole === 'CT' ? '#f472b6' : '#c084fc')))}" font-size="7.6" font-weight="800">${tagWarn}</text>` : ""}
         </g>
       </g>`);
     });
@@ -339,15 +344,20 @@
     // 7. Đường xem trước khi đang vẽ dầm mới (2 điểm click)
     if (!state.locked && state.tool === "add" && state.beamDrawStart) {
       const pStart = worldToSvg(state.beamDrawStart.xM, state.beamDrawStart.yM);
-      parts.push(`<circle cx="${pStart.x}" cy="${pStart.y}" r="5.5" fill="#22c55e" stroke="#fff" stroke-width="1.5"/>`);
+      const drawSr = String(state.beamDrawRole || "").toUpperCase();
+      const pvCol = drawSr === "DT" ? "#f59e0b" : (drawSr === "CT" ? "#ec4899" : "#22c55e");
+      const pvTxt = drawSr === "DT" ? "#fbbf24" : (drawSr === "CT" ? "#f472b6" : "#4ade80");
+      parts.push(`<circle cx="${pStart.x}" cy="${pStart.y}" r="5.5" fill="${pvCol}" stroke="#fff" stroke-width="1.5"/>`);
       if (state.beamDrawHover) {
         const pEnd = worldToSvg(state.beamDrawHover.xM, state.beamDrawHover.yM);
         const lMm = Math.round(Math.hypot(state.beamDrawHover.xM - state.beamDrawStart.xM, state.beamDrawHover.yM - state.beamDrawStart.yM) * 1000);
-        parts.push(`<line x1="${pStart.x}" y1="${pStart.y}" x2="${pEnd.x}" y2="${pEnd.y}" stroke="#22c55e" stroke-width="3" stroke-dasharray="6 3"/>`);
-        parts.push(`<circle cx="${pEnd.x}" cy="${pEnd.y}" r="4.5" fill="#22c55e" stroke="#fff" stroke-width="1.2"/>`);
+        const pvLbl = drawSr ? `[${drawSr}] L=${lMm}mm` : `L=${lMm}mm`;
+        const pvW = Math.max(64, pvLbl.length * 5.6 + 10);
+        parts.push(`<line x1="${pStart.x}" y1="${pStart.y}" x2="${pEnd.x}" y2="${pEnd.y}" stroke="${pvCol}" stroke-width="3" stroke-dasharray="6 3"/>`);
+        parts.push(`<circle cx="${pEnd.x}" cy="${pEnd.y}" r="4.5" fill="${pvCol}" stroke="#fff" stroke-width="1.2"/>`);
         const mx = 0.5 * (pStart.x + pEnd.x), my = 0.5 * (pStart.y + pEnd.y);
-        parts.push(`<rect x="${mx - 32}" y="${my - 18}" width="64" height="14" rx="3" fill="${pillBg}" stroke="#22c55e" stroke-width="1"/>`);
-        parts.push(`<text x="${mx}" y="${my - 8}" text-anchor="middle" fill="#4ade80" font-size="8.6" font-weight="800">L=${lMm}mm</text>`);
+        parts.push(`<rect x="${mx - pvW * 0.5}" y="${my - 18}" width="${pvW}" height="14" rx="3" fill="${pillBg}" stroke="${pvCol}" stroke-width="1"/>`);
+        parts.push(`<text x="${mx}" y="${my - 8}" text-anchor="middle" fill="${pvTxt}" font-size="8.6" font-weight="800">${pvLbl}</text>`);
       }
     }
 

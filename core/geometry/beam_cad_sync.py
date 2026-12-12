@@ -18,10 +18,17 @@ from core.geometry.layout_resolver import (
     infer_default_beam_position_role,
     resolve_beam_placement,
 )
-from models.project_submodels import BEAM_END_RELEASES, BEAM_TYPES, StoryBeam
+from models.project_submodels import BEAM_END_RELEASES, BEAM_TYPES, STAIR_BEAM_ROLES, StoryBeam
 
 _VALID_BEAM_TYPES = tuple(BEAM_TYPES)
 _VALID_END_RELEASES = tuple(BEAM_END_RELEASES)
+_VALID_STAIR_BEAM_ROLES = tuple(STAIR_BEAM_ROLES)
+
+
+def normalize_stair_beam_role(val: Any) -> str:
+    """Chuẩn hóa vai trò dầm cầu thang: '' (thường) | 'DT' (chiếu tới) | 'CT' (chân thang)."""
+    s = str(val or "").strip().upper()
+    return s if s in ("DT", "CT") else ""
 _RELEASE_SHORT_TAG = {
     "semi_fixed": "",
     "pin_pin": "Khớp 2 đầu",
@@ -269,6 +276,7 @@ def build_story_beam_cad_payload(
                     if str(getattr(bm, "end_release", "semi_fixed") or "semi_fixed") in _VALID_END_RELEASES
                     else ("cantilever" if str(bm.beam_type) == "Dầm console" else "semi_fixed")
                 ),
+                "stair_beam_role": normalize_stair_beam_role(getattr(bm, "stair_beam_role", "")),
                 "is_secondary": bool(bm.is_secondary),
                 "active": bool(bm.active),
                 "x1_m": round(float(bm.x1_m), 4),
@@ -374,6 +382,7 @@ def apply_story_beam_cad_commit(
         end_rel = str(raw.get("end_release") or ("cantilever" if b_type == "Dầm console" else "semi_fixed"))
         if end_rel not in _VALID_END_RELEASES:
             end_rel = "semi_fixed"
+        sbr = normalize_stair_beam_role(raw.get("stair_beam_role", ""))
         lbl = str(raw.get("label") or bid).strip() or bid
         active = bool(raw.get("active", True))
 
@@ -384,6 +393,7 @@ def apply_story_beam_cad_commit(
             bm.beam_type = b_type
             bm.position_role = pos_r
             bm.end_release = end_rel
+            bm.stair_beam_role = sbr
             bm.b_mm = b_mm
             bm.h_mm = h_mm
             bm.active = active
@@ -410,6 +420,7 @@ def apply_story_beam_cad_commit(
                 is_secondary=True,
                 position_role=pos_r,
                 end_release=end_rel,
+                stair_beam_role=sbr,
             )
             updated_custom.append(nbm)
             el = _match_beam_el_pure(nbm, story_beam_els)
@@ -462,7 +473,11 @@ def build_confirmed_story_beam_rows(
             {
                 "Tầng / Sàn": slab_lvl_lbl,
                 "Ký hiệu": b["label"],
-                "Loại dầm": f"{b['beam_type']} ({b['position_role']})",
+                "Loại dầm": (
+                    f"{b['beam_type']} ({b['position_role']}) • {b['stair_beam_role']}"
+                    if b.get("stair_beam_role")
+                    else f"{b['beam_type']} ({b['position_role']})"
+                ),
                 "Liên kết gối": (
                     f"{b['support_label']} • {_RELEASE_SHORT_TAG.get(str(b.get('end_release', 'semi_fixed')), '')}"
                     if _RELEASE_SHORT_TAG.get(str(b.get("end_release", "semi_fixed")), "")
@@ -575,6 +590,7 @@ def build_plinth_beam_cad_payload(
                 "label": str(pb.name or pb.segment_id),
                 "beam_type": "Đà kiềng",
                 "position_role": eff_dk_pos,
+                "stair_beam_role": normalize_stair_beam_role(getattr(pb, "stair_beam_role", "")),
                 "is_secondary": is_cad_extra,
                 "active": bool(pb.enabled),
                 "x1_m": round(float(pb.x1_m), 4),
@@ -674,6 +690,7 @@ def apply_plinth_beam_cad_commit(
         h_mm = max(200, min(1000, int(raw.get("h_mm", cfg.default_plinth_h_mm) or cfg.default_plinth_h_mm)))
         pos_r = str(raw.get("position_role") or BEAM_POS_INNER)
         pmode = "edge" if pos_r == "Dầm biên" else "inner"
+        sbr = normalize_stair_beam_role(raw.get("stair_beam_role", ""))
         lbl = str(raw.get("label") or bid).strip() or bid
         active = bool(raw.get("active", True))
 
@@ -685,6 +702,7 @@ def apply_plinth_beam_cad_commit(
             pb.h_mm = h_mm
             pb.enabled = active
             pb.position_mode = pmode
+            pb.stair_beam_role = sbr
             pb.z_m = z_dk
             updated_grid.append(pb)
         else:
@@ -699,6 +717,8 @@ def apply_plinth_beam_cad_commit(
                 continue
             seg_id = bid if bid.startswith("DK-CAD-") else f"DK-CAD-{idx_i + 1}"
             ax_dir = "X" if abs(y2 - y1) <= abs(x2 - x1) else "Y"
+            _keep_lbl = lbl.upper().startswith(("DK", "CT", "DT"))
+            _pb_name = lbl if _keep_lbl else (f"{sbr}{len(updated_extra) + 1}" if sbr in ("CT", "DT") else f"DKP{len(updated_extra) + 1}")
             updated_extra.append(
                 PlinthBeamSpec(
                     segment_id=seg_id,
@@ -711,9 +731,10 @@ def apply_plinth_beam_cad_commit(
                     enabled=True,
                     b_mm=b_mm,
                     h_mm=h_mm,
-                    name=lbl if lbl.upper().startswith("DK") else f"DKP{len(updated_extra) + 1}",
+                    name=_pb_name,
                     z_m=z_dk,
                     position_mode=pmode,
+                    stair_beam_role=sbr,
                 )
             )
 
@@ -761,7 +782,11 @@ def build_confirmed_plinth_beam_rows(info: Any) -> List[Dict[str, Any]]:
             {
                 "Cao độ (Cos)": z_txt,
                 "Ký hiệu": b["label"],
-                "Loại": f"Đà kiềng ({'Biên' if b['position_role'] == 'Dầm biên' else 'Giữa'})",
+                "Loại": (
+                    f"Đà kiềng ({'Biên' if b['position_role'] == 'Dầm biên' else 'Giữa'}) • {b['stair_beam_role']}"
+                    if b.get("stair_beam_role")
+                    else f"Đà kiềng ({'Biên' if b['position_role'] == 'Dầm biên' else 'Giữa'})"
+                ),
                 "Liên kết gối": (
                     f"{b['support_label']} • {_RELEASE_SHORT_TAG.get(str(b.get('end_release', 'semi_fixed')), '')}"
                     if _RELEASE_SHORT_TAG.get(str(b.get("end_release", "semi_fixed")), "")
@@ -775,3 +800,96 @@ def build_confirmed_plinth_beam_rows(info: Any) -> List[Dict[str, Any]]:
             }
         )
     return rows
+
+
+def collect_project_stair_beams(info: Any) -> Dict[str, Any]:
+    """Thu thập toàn bộ Dầm chiếu tới (DT) và Dầm chân thang (CT) trên Đà kiềng (story_index=-1) và mọi tầng thân."""
+    from models.substructure_model import get_or_sync_substructure_config
+
+    dt_beams: List[Dict[str, Any]] = []
+    ct_beams: List[Dict[str, Any]] = []
+    by_story: Dict[int, Dict[str, List[Dict[str, Any]]]] = {}
+
+    def _add_rec(s_idx: int, role: str, rec: Dict[str, Any]) -> None:
+        bucket = by_story.setdefault(int(s_idx), {"DT": [], "CT": []})
+        bucket[role].append(rec)
+        if role == "DT":
+            dt_beams.append(rec)
+        elif role == "CT":
+            ct_beams.append(rec)
+
+    try:
+        cfg = get_or_sync_substructure_config(info)
+        for pb in getattr(cfg, "plinth_beams", None) or []:
+            if not getattr(pb, "enabled", True):
+                continue
+            role = normalize_stair_beam_role(getattr(pb, "stair_beam_role", ""))
+            if not role:
+                continue
+            pos_r = _plinth_pos_role(info, pb)
+            pl = resolve_beam_placement(
+                info, float(pb.x1_m), float(pb.y1_m), float(pb.x2_m), float(pb.y2_m),
+                b_mm=int(pb.b_mm), position_role=pos_r, is_secondary=str(pb.segment_id).startswith("DK-CAD-"),
+            )
+            _add_rec(
+                -1,
+                role,
+                {
+                    "story_index": -1,
+                    "story_name": "Đà kiềng (Cốt ±0.000)",
+                    "beam_id": str(pb.segment_id),
+                    "label": str(pb.name or pb.segment_id),
+                    "stair_beam_role": role,
+                    "x1_m": round(float(pl["x1_m"]), 4),
+                    "y1_m": round(float(pl["y1_m"]), 4),
+                    "x2_m": round(float(pl["x2_m"]), 4),
+                    "y2_m": round(float(pl["y2_m"]), 4),
+                    "b_mm": int(pb.b_mm),
+                    "h_mm": int(pb.h_mm),
+                    "length_m": round(math.hypot(float(pl["x2_m"]) - float(pl["x1_m"]), float(pl["y2_m"]) - float(pl["y1_m"])), 3),
+                },
+            )
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).debug("collect_project_stair_beams plinth skipped: %s", exc)
+
+    for s_idx, st in enumerate(getattr(info, "stories", None) or []):
+        for bm in getattr(st, "beams", None) or []:
+            if not getattr(bm, "active", True):
+                continue
+            role = normalize_stair_beam_role(getattr(bm, "stair_beam_role", ""))
+            if not role:
+                continue
+            pos_r = getattr(bm, "position_role", "") or infer_default_beam_position_role(
+                info, bm.x1_m, bm.y1_m, bm.x2_m, bm.y2_m, is_secondary=bool(bm.is_secondary)
+            )
+            pl = resolve_beam_placement(
+                info, float(bm.x1_m), float(bm.y1_m), float(bm.x2_m), float(bm.y2_m),
+                b_mm=int(bm.b_mm), position_role=pos_r, is_secondary=bool(bm.is_secondary),
+            )
+            _add_rec(
+                s_idx,
+                role,
+                {
+                    "story_index": int(s_idx),
+                    "story_name": str(getattr(st, "name", f"Tầng {s_idx + 1}")),
+                    "beam_id": str(bm.beam_id),
+                    "label": str(bm.label or bm.beam_id),
+                    "stair_beam_role": role,
+                    "x1_m": round(float(pl["x1_m"]), 4),
+                    "y1_m": round(float(pl["y1_m"]), 4),
+                    "x2_m": round(float(pl["x2_m"]), 4),
+                    "y2_m": round(float(pl["y2_m"]), 4),
+                    "b_mm": int(bm.b_mm),
+                    "h_mm": int(bm.h_mm),
+                    "length_m": round(math.hypot(float(pl["x2_m"]) - float(pl["x1_m"]), float(pl["y2_m"]) - float(pl["y1_m"])), 3),
+                },
+            )
+
+    return {
+        "dt_beams": dt_beams,
+        "ct_beams": ct_beams,
+        "by_story": by_story,
+        "has_dt": len(dt_beams) > 0,
+        "has_ct": len(ct_beams) > 0,
+    }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from core.loads.dead_live_load import SlabLayer, calc_slab_loads, calc_slab_partition_wall_equiv_load, calc_stairwell_plan_loads, calc_wall_line_load, resolve_finishing_layers_for_preset
 from models.project_model import ProjectInfo, StoryBeam, WallSegment, get_wall_height_on_story_beam_m, make_beam_full_id, make_column_axis_id, make_slab_panel_id, make_story_tag
 from typing import Any, Dict, List, Set, Tuple
+from core.analysis.load_transfer_geometry import prioritize_stair_dt_ct_targets
 from core.analysis.load_transfer_geometry import (BeamLoadTransferItem, SlabLoadTransferItem, _add_flow, _add_src, _distribute_point_to_grid_nodes, _find_supporting_grid_beam, _rect_overlap_area, _split_stairwell_region, build_bay_subpanels, classify_and_split_panel)
 
 
@@ -201,12 +202,19 @@ def _run_story_load_transfer_pass(
                             stair_type_code=sw_type_cur,
                         )
                         st_modes.append(st_mode)
-                        targets = [
-                            (sp["bot_id"], a_b, "X"),
-                            (sp["top_id"], a_t, "X"),
-                            (sp["left_id"], a_l, "Y"),
-                            (sp["right_id"], a_r, "Y"),
-                        ]
+                        targets = prioritize_stair_dt_ct_targets(
+                            story,
+                            sw_rect,
+                            active_all_edges,
+                            [
+                                (sp["bot_id"], a_b, "X"),
+                                (sp["top_id"], a_t, "X"),
+                                (sp["left_id"], a_l, "Y"),
+                                (sp["right_id"], a_r, "Y"),
+                            ],
+                            landing_dt_beam_id=str(getattr(info.stairwell, "landing_dt_beam_id", "") or ""),
+                            foot_ct_beam_id=str(getattr(info.stairwell, "foot_ct_beam_id", "") or ""),
+                        )
                         if any(sub_a > 1e-9 for _, sub_a, _ in targets):
                             for eid, sub_a, axis_d in targets:
                                 if sub_a <= 1e-9:

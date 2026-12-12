@@ -132,7 +132,7 @@ def plot_stair_rebar_plan_2d(info: ProjectInfo, stair_rec: Dict[str, Any], dark_
         _append_cad_dim_h(shapes, annots, run, run + l_cn, -0.28, -0.05, f"{int(round(l_cn*1000))}", p["dim"], tick=0.05, font_size=8.5)
         xr, yr = [-0.55, run + l_cn + beam_w + 0.55], [-0.55, l_cn + run * 0.85 + beam_w + 0.45]
 
-    elif stype == "3_ve_chu_U":
+    elif stype in ("3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
         w_mid = max(1.1, float(stair_rec.get("middle_flight_steps", 3) or 3) * 0.27)
         tot_w = 2.0 * fw + w_mid
         _add_beam_rect(-beam_w, 0.0, 0.0, tot_w)
@@ -160,6 +160,46 @@ def plot_stair_rebar_plan_2d(info: ProjectInfo, stair_rec: Dict[str, Any], dark_
         _append_cad_dim_h(shapes, annots, run, run + lw, -0.28, -0.05, f"{int(round(lw*1000))}", p["dim"], tick=0.05, font_size=8.5)
         _append_cad_dim_v(shapes, annots, 0.0, tot_w, run + lw + beam_w + 0.28, run + lw + beam_w + 0.04, f"{int(round(tot_w*1000))}", p["txt"], tick=0.05, font_size=8.5)
         xr, yr = [-0.55, run + lw + beam_w + 0.65], [-0.55, tot_w + 0.45]
+
+    elif stype in ("thang_tron", "thang_xoan_oc"):
+        is_sp = (stype == "thang_xoan_oc")
+        r_out = max(1.15, float(stair_rec.get("well_width_m", 2.6) or 2.6) * 0.5)
+        r_in = max(0.18, 0.16 * r_out) if is_sp else max(0.38, r_out - min(fw, 0.62 * r_out))
+        n_st_d = max(12, min(24, int(stair_rec.get("total_steps", 21) or 21)))
+        sweep_d = math.radians(315.0 if is_sp else 240.0)
+        a0_d = -0.5 * math.pi
+        # Vẽ vòng cung ngoài, vòng trong / trụ lõi và bậc rẽ quạt
+        n_arc = 48
+        arc_ox = [r_out * math.cos(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)]
+        arc_oy = [r_out * math.sin(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)]
+        arc_ix = [r_in * math.cos(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)]
+        arc_iy = [r_in * math.sin(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)]
+        tread_x.extend(arc_ox + [None] + arc_ix + [None])
+        tread_y.extend(arc_oy + [None] + arc_iy + [None])
+        for k_t in range(n_st_d + 1):
+            ak = a0_d + sweep_d * k_t / n_st_d
+            tread_x.extend([r_in * math.cos(ak), r_out * math.cos(ak), None])
+            tread_y.extend([r_in * math.sin(ak), r_out * math.sin(ak), None])
+        if is_sp:
+            shapes.append(dict(type="circle", x0=-r_in, y0=-r_in, x1=r_in, y1=r_in, line=dict(color=p["stirrup"], width=2.2), fillcolor="rgba(34,197,94,0.28)")) 
+        # Thép dọc cong chịu uốn/xoắn (①) và thép mũ/console (③)
+        r_b1 = r_in + 0.35 * (r_out - r_in)
+        r_b2 = r_in + 0.70 * (r_out - r_in)
+        bot_x.extend([r_b1 * math.cos(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)] + [None])
+        bot_y.extend([r_b1 * math.sin(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)] + [None])
+        top_x.extend([r_b2 * math.cos(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)] + [None])
+        top_y.extend([r_b2 * math.sin(a0_d + sweep_d * i / n_arc) for i in range(n_arc + 1)] + [None])
+        for k_r in (2, n_st_d // 2, n_st_d - 2):
+            ak = a0_d + sweep_d * k_r / n_st_d
+            dist_x.extend([r_in * math.cos(ak), r_out * math.cos(ak), None])
+            dist_y.extend([r_in * math.sin(ak), r_out * math.sin(ak), None])
+        annots.extend([
+            dict(x=0.0, y=0.0, text=(f"<b>TRỤ LÕI<br>Ø{int(round(2*r_in*1000))}</b>" if is_sp else f"<b>LÒNG RỖNG<br>R={r_in:.2f}m</b>"), showarrow=False, font=dict(size=8.4, color=p["stirrup"] if is_sp else p["warn"]), bgcolor=p["label_bg"], borderpad=2),
+            dict(x=0.0, y=-r_out - 0.25, text=f"<b>CT (Chân thang) • ① {bot_lbl} • ③ {top_lbl} • ④ {dist_lbl}</b>", showarrow=False, font=dict(size=8.6, color=p["main_bar"]), bgcolor=p["label_bg"], borderpad=2),
+            dict(x=0.0, y=r_out + 0.24, text=f"<b>{sname} (R_ngoài={r_out:.2f}m • DT đỉnh thang)</b>", showarrow=False, font=dict(size=8.8, color=p["txt"])),
+        ])
+        _append_cad_dim_h(shapes, annots, -r_out, r_out, -r_out - 0.52, -r_out - 0.06, f"D_ngoài = {int(round(2*r_out*1000))}", p["txt"], tick=0.05, font_size=8.6)
+        xr, yr = [-r_out - 0.55, r_out + 0.55], [-r_out - 0.75, r_out + 0.52]
 
     else:
         tot_w = 2.0 * fw + gap

@@ -18,6 +18,7 @@ from core.analysis.load_transfer_geometry import (
     _find_supporting_grid_beam,
     _rect_overlap_area,
     _split_stairwell_region,
+    prioritize_stair_dt_ct_targets,
     build_bay_subpanels,
     classify_and_split_panel,
 )
@@ -314,7 +315,15 @@ def build_3d_slab_live_panels(
                             span_direction=info.stairwell.span_direction,
                             stair_type_code=sw_type_cur,
                         )
-                        targets = [(sp["bot_id"], a_b), (sp["top_id"], a_t), (sp["left_id"], a_l), (sp["right_id"], a_r)]
+                        _prio_t = prioritize_stair_dt_ct_targets(
+                            story,
+                            sw_rect,
+                            active_all_edges,
+                            [(sp["bot_id"], a_b, "X"), (sp["top_id"], a_t, "X"), (sp["left_id"], a_l, "Y"), (sp["right_id"], a_r, "Y")],
+                            landing_dt_beam_id=str(getattr(info.stairwell, "landing_dt_beam_id", "") or ""),
+                            foot_ct_beam_id=str(getattr(info.stairwell, "foot_ct_beam_id", "") or ""),
+                        )
+                        targets = [(eid, sub_a) for eid, sub_a, _ in _prio_t]
                         if any(sub_a > 1e-9 for _, sub_a in targets):
                             for eid, sub_a in targets:
                                 if sub_a > 1e-9:

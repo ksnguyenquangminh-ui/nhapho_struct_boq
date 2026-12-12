@@ -1,0 +1,525 @@
+
+=== ui/components/struct_cad_editor/frontend/layer_aux_cad.js (L35..L255 / 1084) ===
+  35:         const rw = Math.max(6, Math.abs(b.x - a.x)), rh = Math.max(6, Math.abs(b.y - a.y));
+  36:         out.push(`<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${dark ? 'rgba(203,213,225,0.52)' : 'rgba(51,65,85,0.48)'}" stroke="${dark ? '#e2e8f0' : '#0f172a'}" stroke-width="1.2" pointer-events="none"/>`);
+  37:       });
+  38:     }
+  39:     return out.join("");
+  40:   }
+  41: 
+  42:   function calcWallLoadJS(state, hM, thMm, brickType, openingRatio) {
+  43:     const h = Number(hM || 0), th = Number(thMm || 0);
+  44:     if (h <= 0 || th <= 0) return { gk: 0, gd: 0 };
+  45:     const phys = (state.wallPhysics || {})[brickType] || { gamma_kN_m3: 18.0, gamma_f: 1.1, plaster_mm: 30.0 };
+  46:     const red = Math.max(0, Math.min(1, 1.0 - Number(openingRatio || 0)));
+  47:     const bGk = (th / 1000.0) * phys.gamma_kN_m3 * h * red;
+  48:     const pGk = (phys.plaster_mm / 1000.0) * 18.0 * h * red;
+  49:     const bGd = bGk * phys.gamma_f;
+  50:     const pGd = pGk * 1.3;
+  51:     return { gk: Number((bGk + pGk).toFixed(2)), gd: Number((bGd + pGd).toFixed(2)) };
+  52:   }
+  53: 
+  54:   function getSelectedWallPreset(state) {
+  55:     const list = state.wallPresets || [];
+  56:     return list.find(p => p.key === state.wallPresetKey) || list[0] || {
+  57:       key: "gach_ong_200", label: "Tường 200 — Gạch ống", thickness_mm: 200,
+  58:       brick_type: "tuong_gach_ong_xay_vua", color: "#f97316", default_opening: 0.0
+  59:     };
+  60:   }
+  61: 
+  62:   function wallColorBySpec(th, brickType, dark) {
+  63:     if (th <= 0) return dark ? "#475569" : "#94a3b8";
+  64:     if (brickType === "vach_thach_cao_khung_xuong" || brickType === "vach_thach_cao_kinh") return "#e879f9";
+  65:     if (brickType === "vach_tam_cemboard_panel") return "#a78bfa";
+  66:     if (brickType === "vach_kinh_cuong_luc") return "#38bdf8";
+  67:     if (brickType === "tuong_gach_nhe_aac") return th >= 200 ? "#10b981" : "#34d399";
+  68:     if (brickType === "tuong_gach_dac") return th >= 200 ? "#ef4444" : "#fb7185";
+  69:     if (brickType === "tuong_gach_block_bt") return th >= 200 ? "#f59e0b" : "#fbbf24";
+  70:     return th >= 200 ? "#f97316" : "#22d3ee";
+  71:   }
+  72: 
+  73:   function wallShortTag(th, brickType, opRatio) {
+  74:     if (th <= 0) return "0mm";
+  75:     let pfx = `T${th}`;
+  76:     if (brickType === "vach_thach_cao_khung_xuong" || brickType === "vach_thach_cao_kinh") pfx = `TC${th}`;
+  77:     else if (brickType === "vach_tam_cemboard_panel") pfx = `CB${th}`;
+  78:     else if (brickType === "vach_kinh_cuong_luc") pfx = `Kính`;
+  79:     else if (brickType === "tuong_gach_nhe_aac") pfx = `AAC${th}`;
+  80:     else if (brickType === "tuong_gach_block_bt") pfx = `BLK${th}`;
+  81:     return pfx + (opRatio > 0 ? ` (${Math.round(opRatio * 100)}%)` : "");
+  82:   }
+  83: 
+  84:   function computeRevitWallCenterline(pStart, pEnd, thMm, alignMode) {
+  85:     const dx = pEnd.xM - pStart.xM, dy = pEnd.yM - pStart.yM;
+  86:     const L = Math.hypot(dx, dy);
+  87:     if (L < 1e-4) return { x1: pStart.xM, y1: pStart.yM, x2: pEnd.xM, y2: pEnd.yM, lenM: 0 };
+  88:     const nx = -dy / L, ny = dx / L;
+  89:     const halfTh = (Number(thMm || 100) / 1000.0) * 0.5;
+  90:     let off = 0.0;
+  91:     if (alignMode === "edge_left") off = -halfTh;
+  92:     else if (alignMode === "edge_right") off = +halfTh;
+  93:     return {
+  94:       x1: Number((pStart.xM + nx * off).toFixed(3)),
+  95:       y1: Number((pStart.yM + ny * off).toFixed(3)),
+  96:       x2: Number((pEnd.xM + nx * off).toFixed(3)),
+  97:       y2: Number((pEnd.yM + ny * off).toFixed(3)),
+  98:       lenM: Number(L.toFixed(2))
+  99:     };
+ 100:   }
+ 101: 
+ 102:   function deleteSelectedWall(state, helpers) {
+ 103:     if (state.locked || !state.selectedId) return false;
+ 104:     if (state.selectedKind === "wall") {
+ 105:       const w = (state.walls || []).find(it => it.segment_id === state.selectedId);
+ 106:       if (w && Number(w.thickness_mm || 0) > 0) {
+ 107:         helpers.pushUndo();
+ 108:         w.thickness_mm = 0; w.gk_kN_m = 0; w.gd_kN_m = 0;
+ 109:         state.dirty = true; helpers.renderAll();
+ 110:         return true;
+ 111:       }
+ 112:     } else if (state.selectedKind === "pwall") {
+ 113:       const before = (state.partitionWalls || []).length;
+ 114:       if (before > 0) {
+ 115:         helpers.pushUndo();
+ 116:         state.partitionWalls = state.partitionWalls.filter(x => x.wall_id !== state.selectedId);
+ 117:         state.selectedId = null; state.selectedKind = null; state.dirty = true; helpers.renderAll();
+ 118:         return true;
+ 119:       }
+ 120:     }
+ 121:     return false;
+ 122:   }
+ 123: 
+ 124:   function renderWallsSVG(svg, state, worldToSvg) {
+ 125:     const dark = state.dark;
+ 126:     const PX_M = state.PX_M || 64.0;
+ 127:     const pillBg = dark ? "rgba(8,15,28,0.90)" : "rgba(255,255,255,0.94)";
+ 128:     let parts = [];
+ 129:     parts.push(`<g transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+ 130:     if (window.CadOsnapTools) parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
+ 131:     parts.push(renderSupportFrameSVG(state, worldToSvg, dark));
+ 132: 
+ 133:     let cnt200 = 0, cnt100 = 0, totLen = 0;
+ 134:     (state.walls || []).forEach(w => {
+ 135:       const th = Number(w.thickness_mm || 0);
+ 136:       const effH = (w.height_mode === "custom" && Number(w.custom_height_m || 0) > 0.05) ? Number(w.custom_height_m) : Number(w.auto_height_m || w.eff_height_m || 3.0);
+ 137:       w.eff_height_m = Number(effH.toFixed(2));
+ 138:       const ld = w.beam_active ? calcWallLoadJS(state, effH, th, w.brick_type, w.opening_ratio) : { gk: 0, gd: 0 };
+ 139:       w.gk_kN_m = ld.gk; w.gd_kN_m = ld.gd;
+ 140: 
+ 141:       let wx1 = w.x1_m, wy1 = w.y1_m, wx2 = w.x2_m, wy2 = w.y2_m;
+ 142:       if (th > 0 && (w.align_mode === "edge_left" || w.align_mode === "edge_right")) {
+ 143:         const dx = wx2 - wx1, dy = wy2 - wy1, L = Math.hypot(dx, dy);
+ 144:         if (L > 1e-4) {
+ 145:           const bMm = Number(w.beam_b_mm || 200);
+ 146:           const shiftM = Math.max(0.02, Math.abs(bMm - th) * 0.5 / 1000.0);
+ 147:           const sgn = (w.align_mode === "edge_left") ? -1.0 : 1.0;
+ 148:           wx1 += (-dy / L) * shiftM * sgn; wy1 += (dx / L) * shiftM * sgn;
+ 149:           wx2 += (-dy / L) * shiftM * sgn; wy2 += (dx / L) * shiftM * sgn;
+ 150:         }
+ 151:       }
+ 152:       const p1 = worldToSvg(wx1, wy1), p2 = worldToSvg(wx2, wy2);
+ 153:       const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+ 154:       if (lenPx < 2) return;
+ 155:       if (th >= 200) cnt200 += 1;
+ 156:       else if (th > 0) cnt100 += 1;
+ 157:       if (th > 0) totLen += Number(w.length_m || 0);
+ 158: 
+ 159:       const isSel = (state.selectedKind === "wall" && state.selectedId === w.segment_id) || (state.tool === "match" && state.matchSourceId === w.segment_id);
+ 160:       const wPx = th > 0 ? Math.max(4.5, (th / 1000.0) * PX_M * 1.15) : 4.0;
+ 161:       const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+ 162:       let ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+ 163:       const col = wallColorBySpec(th, w.brick_type, dark);
+ 164:       const fillOp = th > 0 ? (w.beam_active ? 0.65 : 0.35) : 0.08;
+ 165:       const dash = th === 0 ? ' stroke-dasharray="5 4"' : (!w.beam_active ? ' stroke-dasharray="3 2"' : "");
+ 166:       let lblAng = ang;
+ 167:       if (lblAng > 90) lblAng -= 180;
+ 168:       if (lblAng < -90) lblAng += 180;
+ 169:       const lbl = wallShortTag(th, w.brick_type, w.opening_ratio);
+ 170: 
+ 171:       parts.push(`<g class="wall-node" data-id="${w.segment_id}" style="cursor:${state.tool === 'erase' ? 'crosshair' : 'pointer'};">
+ 172:         <g transform="translate(${mx},${my}) rotate(${ang})">
+ 173:           <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${col}" fill-opacity="${fillOp}" stroke="${isSel ? '#facc15' : col}" stroke-width="${isSel ? 2.4 : 1.2}"${dash}/>
+ 174:           <rect x="${-lenPx * 0.5}" y="-11" width="${lenPx}" height="22" fill="transparent"/>
+ 175:         </g>
+ 176:         ${(th > 0 || isSel) && lenPx > 36 ? `<g transform="translate(${mx},${my}) rotate(${lblAng})" pointer-events="none">
+ 177:           <rect x="-32" y="-8" width="64" height="14" rx="3" fill="${pillBg}" stroke="${isSel ? '#facc15' : col}" stroke-width="0.8"/>
+ 178:           <text x="0" y="2" text-anchor="middle" fill="${isSel ? '#facc15' : col}" font-size="7.8" font-weight="800">${lbl}</text>
+ 179:         </g>` : ""}
+ 180:       </g>`);
+ 181:     });
+ 182: 
+ 183:     (state.partitionWalls || []).forEach(pw => {
+ 184:       const effHp = (pw.height_mode === "auto") ? Number(pw.auto_height_m || state.defaultPartH || 3.0) : Number(pw.height_m || 2.8);
+ 185:       pw.height_m = Number(effHp.toFixed(2));
+ 186:       const ldp = calcWallLoadJS(state, effHp, pw.thickness_mm, pw.brick_type, pw.opening_ratio);
+ 187:       pw.gk_kN_m = ldp.gk; pw.gd_kN_m = ldp.gd;
+ 188:       totLen += Number(pw.length_m || 0);
+ 189: 
+ 190:       const p1 = worldToSvg(pw.x1_m, pw.y1_m), p2 = worldToSvg(pw.x2_m, pw.y2_m);
+ 191:       const lenPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+ 192:       if (lenPx < 2) return;
+ 193:       const isSel = (state.selectedKind === "pwall" && state.selectedId === pw.wall_id);
+ 194:       const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
+ 195:       const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
+ 196:       const wPx = Math.max(4.5, (Number(pw.thickness_mm || 100) / 1000.0) * PX_M * 1.15);
+ 197:       const pCol = wallColorBySpec(Number(pw.thickness_mm || 100), pw.brick_type, dark);
+ 198:       parts.push(`<g class="pwall-node" data-id="${pw.wall_id}" style="cursor:${state.tool === 'erase' ? 'crosshair' : 'pointer'};">
+ 199:         <g transform="translate(${mx},${my}) rotate(${ang})">
+ 200:           <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${pCol}" fill-opacity="0.68" stroke="${isSel ? '#facc15' : '#f8fafc'}" stroke-width="${isSel ? 2.4 : 1.2}"/>
+ 201:           <rect x="${-lenPx * 0.5}" y="-10" width="${lenPx}" height="20" fill="transparent"/>
+ 202:         </g>
+ 203:         <text x="${mx}" y="${my - 6}" text-anchor="middle" fill="${pCol}" font-size="8.0" font-weight="800" pointer-events="none">${pw.name} (${wallShortTag(pw.thickness_mm, pw.brick_type, 0)})</text>
+ 204:       </g>`);
+ 205:     });
+ 206: 
+ 207:     if (!state.locked && state.tool === "add" && state.wallDrawStart && state.wallDrawHover) {
+ 208:       const preset = getSelectedWallPreset(state);
+ 209:       const cl = computeRevitWallCenterline(state.wallDrawStart, state.wallDrawHover, preset.thickness_mm, state.wallAlignMode);
+ 210:       const loc1 = worldToSvg(state.wallDrawStart.xM, state.wallDrawStart.yM);
+ 211:       const loc2 = worldToSvg(state.wallDrawHover.xM, state.wallDrawHover.yM);
+ 212:       const c1 = worldToSvg(cl.x1, cl.y1), c2 = worldToSvg(cl.x2, cl.y2);
+ 213:       const lenPx = Math.hypot(c2.x - c1.x, c2.y - c1.y);
+ 214:       const mx = 0.5 * (c1.x + c2.x), my = 0.5 * (c1.y + c2.y);
+ 215:       const ang = Math.atan2(c2.y - c1.y, c2.x - c1.x) * (180.0 / Math.PI);
+ 216:       const wPx = Math.max(5.0, (preset.thickness_mm / 1000.0) * PX_M * 1.15);
+ 217:       const dMm = Math.round(cl.lenM * 1000);
+ 218:       const alTag = state.wallAlignMode === "edge_left" ? "Biên trái" : (state.wallAlignMode === "edge_right" ? "Biên phải" : "Tim");
+ 219:       parts.push(`<g pointer-events="none">
+ 220:         <g transform="translate(${mx},${my}) rotate(${ang})">
+ 221:           <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${preset.color || '#f97316'}" fill-opacity="0.48" stroke="${preset.color || '#f97316'}" stroke-width="1.5"/>
+ 222:         </g>
+ 223:         <line x1="${loc1.x}" y1="${loc1.y}" x2="${loc2.x}" y2="${loc2.y}" stroke="#facc15" stroke-width="1.8" stroke-dasharray="5 3"/>
+ 224:         <text x="${mx}" y="${my - 10}" text-anchor="middle" fill="#facc15" font-size="9" font-weight="800">L=${dMm}mm • ${wallShortTag(preset.thickness_mm, preset.brick_type, 0)} • ${alTag} (Space đổi bên)</text>
+ 225:       </g>`);
+ 226:     }
+ 227: 
+ 228:     if (window.CadOsnapTools) {
+ 229:       parts.push(window.CadOsnapTools.renderAnalyticalOverlaySVG(state, worldToSvg));
+ 230:       parts.push(window.CadOsnapTools.renderUserDimsSVG(state, worldToSvg));
+ 231:       parts.push(window.CadOsnapTools.renderOsnapMarkerSVG(state.activeSnap, worldToSvg, dark));
+ 232:     }
+ 233:     parts.push(`</g>`);
+ 234:     svg.innerHTML = parts.join("");
+ 235:     return { cnt200, cnt100, totLen, partCount: (state.partitionWalls || []).length };
+ 236:   }
+ 237: 
+ 238:   function renderStairsSVG(svg, state, worldToSvg) {
+ 239:     const dark = state.dark;
+ 240:     const pillBg = dark ? "rgba(8,15,28,0.92)" : "rgba(255,255,255,0.94)";
+ 241:     let parts = [];
+ 242:     parts.push(`<g transform="translate(${state.tx},${state.ty}) scale(${state.scale})">`);
+ 243:     if (window.CadOsnapTools) parts.push(window.CadOsnapTools.renderGridAnd3LayerDimsSVG(state, worldToSvg));
+ 244: 
+ 245:     // Các ô lưới click chọn nhanh vị trí đặt cầu thang / thang máy
+ 246:     (state.bays || []).forEach(b => {
+ 247:       const a = worldToSvg(b.x0_m, b.y0_m), c = worldToSvg(b.x1_m, b.y1_m);
+ 248:       const rx = Math.min(a.x, c.x), ry = Math.min(a.y, c.y);
+ 249:       const rw = Math.abs(c.x - a.x), rh = Math.abs(c.y - a.y);
+ 250:       const isSwBay = state.stair && state.stair.enabled && state.stair.bay_ix === b.bay_ix && state.stair.bay_iy === b.bay_iy;
+ 251:       parts.push(`<g class="stair-bay-node" data-ix="${b.bay_ix}" data-iy="${b.bay_iy}" style="cursor:pointer;">
+ 252:         <rect x="${rx + 2}" y="${ry + 2}" width="${Math.max(4, rw - 4)}" height="${Math.max(4, rh - 4)}" fill="${isSwBay ? 'rgba(250,204,21,0.10)' : 'rgba(56,189,248,0.05)'}" stroke="${isSwBay ? '#facc15' : 'rgba(148,163,184,0.22)'}" stroke-width="${isSwBay ? 1.5 : 0.8}"/>
+ 253:         <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5}" text-anchor="middle" fill="${dark ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.45)'}" font-size="9" font-weight="600" pointer-events="none">${b.label}</text>
+ 254:       </g>`);
+ 255:     });
+
+=== index.html GREP wallDrawStart / btnToolAdd / contextmenu / Escape ===
+  L 216: <button class="btn" id="btnToolAdd" title="Vẽ thêm cấu kiện mới trực tiếp trên bản vẽ">➕ Vẽ thêm</button>
+  L 414: walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, wallPresets: [], wallPhysics: {}, storyHeightM: 3.3, defaultPartH: 3.0, wallDrawS
+  L 686: document.getElementById("btnToolAdd").classList.toggle("add-active", state.tool === "add");
+  L 687: document.getElementById("btnToolAdd").textContent = isGrid ? "➕ Vẽ trục" : (isWall ? "🧱 Vẽ tường" : (isSlab ? "🕳️ Vẽ lỗ mở" : (isBeam ? "➕ Vẽ dầm
+  L 688: document.getElementById("btnToolAdd").style.display = (isStair || isSub || isOv) ? "none" : "inline-flex";
+  L 689: document.getElementById("btnToolAdd").disabled = disAdd;
+  L 955: <label class="ins-field">ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
+  L 959: <button class="btn" id="btnApplyMove" ${dis}>↔️ Move (ΔX,ΔY)</button>
+  L 960: <button class="btn" id="btnApplyCopy" ${dis}>📋 Copy (ΔX,ΔY)</button>
+  L 993: document.getElementById("btnApplyMove").onclick = () => {
+  L 994: const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+  L 998: document.getElementById("btnApplyCopy").onclick = () => {
+  L 999: const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+  L1110: <label class="ins-field">ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
+  L1114: <button class="btn" id="btnApplyMove" ${disMove}>↔️ Move DP</button>
+  L1115: <button class="btn" id="btnApplyCopy" ${dis}>📋 Copy thành DP</button>
+  L1137: document.getElementById("btnApplyMove").onclick = () => {
+  L1138: const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+  L1143: document.getElementById("btnApplyCopy").onclick = () => {
+  L1144: const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+  L1779: svg.addEventListener("contextmenu", e => {
+  L1885: if (e.key === "Escape") {
+  L2090: document.getElementById("btnToolSelect").onclick = () => { state.tool = "select"; state.beamDrawStart = null; state.wallDrawStart = null; state.w
+  L2100: state.wallDrawStart = null; state.wallDrawHover = null;
+  L2185: document.getElementById("btnToolAdd").onclick = () => {
+  L2374: state.wallDrawStart = null; state.wallDrawHover = null;
+
+=== ui/components/struct_cad_editor/frontend/index.html (L945..L1017 / 2430) ===
+ 945:             <option value="0" ${sel.orientation_deg === 0 ? "selected" : ""}>0° (Cạnh dài X)</option>
+ 946:             <option value="90" ${sel.orientation_deg === 90 ? "selected" : ""}>90° (Cạnh dài Y)</option>
+ 947:           </select>
+ 948:         </label>
+ 949:         <label class="ins-field">Kiểu định vị<select id="insColMode" ${dis}>${modeHtml}</select></label>
+ 950:       </div>
+ 951: 
+ 952:       <div class="ins-title" style="margin-top:2px;font-size:11.2px;">↔️ Move (M+Enter) / 📋 Copy (C+Enter)</div>
+ 953:       <div style="font-size:10px;color:var(--muted);line-height:1.35;">Nhấn <b>M+Enter</b> hoặc <b>C+Enter</b> → chọn 1 điểm → rê chuột về hướng cần đi → gõ khoảng cách (mm) + <b>Enter</b> (hoặc nhập ΔX, ΔY bên dưới).</div>
+ 954:       <div class="ins-row">
+ 955:         <label class="ins-field">ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
+ 956:         <label class="ins-field">ΔY (mm)<input id="insMoveY" type="number" step="50" value="0" ${dis}/></label>
+ 957:       </div>
+ 958:       <div class="ins-row">
+ 959:         <button class="btn" id="btnApplyMove" ${dis}>↔️ Move (ΔX,ΔY)</button>
+ 960:         <button class="btn" id="btnApplyCopy" ${dis}>📋 Copy (ΔX,ΔY)</button>
+ 961:       </div>
+ 962: 
+ 963:       <div style="font-size:10.4px;color:var(--muted);padding:4px 6px;border:1px solid var(--border);border-radius:5px;">
+ 964:         Tâm thực: <b>X=${g.xc.toFixed(2)}m, Y=${g.yc.toFixed(2)}m</b><br>
+ 965:         Sơ bộ TCVN: <b>${sel.rec_b_mm}×${sel.rec_h_mm} mm</b>
+ 966:       </div>
+ 967: 
+ 968:       <div class="ins-row" style="margin-top:2px;">
+ 969:         <button class="btn" id="btnInsRot" ${dis}>↻ Xoay 90°</button>
+ 970:         <button class="btn danger" id="btnInsDel" ${dis}>🗑️ Xóa cột</button>
+ 971:       </div>
+ 972:     `;
+ 973: 
+ 974:     if (state.locked || state.notDrawn) return;
+ 975:     if (isMovedMain && document.getElementById("btnSnapBackGrid")) {
+ 976:       document.getElementById("btnSnapBackGrid").onclick = () => {
+ 977:         pushUndo();
+ 978:         sel.move_dx_m = 0; sel.move_dy_m = 0;
+ 979:         const ob = window.StructColLayer.computeOuterBoundarySnap(sel.x_grid_m, sel.y_grid_m, state, false, 0.25);
+ 980:         window.StructColLayer.applyPlacementModeToCol(sel, (ob.ex !== 0 || ob.ey !== 0) ? "Cột biên" : "Cột giữa", state);
+ 981:         state.dirty = true; renderAll();
+ 982:       };
+ 983:     }
+ 984:     document.getElementById("insB").onchange = e => { pushUndo(); sel.b_mm = Number(e.target.value); state.dirty = true; renderAll(); };
+ 985:     document.getElementById("insH").onchange = e => { pushUndo(); sel.h_mm = Number(e.target.value); state.dirty = true; renderAll(); };
+ 986:     document.getElementById("insOri").onchange = e => { pushUndo(); sel.orientation_deg = Number(e.target.value); state.dirty = true; renderAll(); };
+ 987:     document.getElementById("insColMode").onchange = e => {
+ 988:       pushUndo();
+ 989:       window.StructColLayer.applyPlacementModeToCol(sel, e.target.value, state);
+ 990:       state.dirty = true; renderAll();
+ 991:     };
+ 992:     document.getElementById("btnInsRot").onclick = () => { pushUndo(); sel.orientation_deg = (sel.orientation_deg === 90) ? 0 : 90; state.dirty = true; renderAll(); };
+ 993:     document.getElementById("btnApplyMove").onclick = () => {
+ 994:       const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+ 995:       const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
+ 996:       executeTransformDelta("move", dxM, dyM);
+ 997:     };
+ 998:     document.getElementById("btnApplyCopy").onclick = () => {
+ 999:       const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+1000:       const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
+1001:       executeTransformDelta("copy", dxM, dyM);
+1002:     };
+1003:     document.getElementById("btnInsDel").onclick = () => {
+1004:       pushUndo();
+1005:       if (sel.kind === "grid") sel.active = false;
+1006:       else state.columns = state.columns.filter(c => c.id !== sel.id);
+1007:       state.selectedId = null;
+1008:       state.dirty = true;
+1009:       renderAll();
+1010:     };
+1011:   }
+1012: 
+1013:   function renderBeamInspector() {
+1014:     const sel = state.beams.find(b => b.beam_id === state.selectedId && b.active);
+1015:     const dis = (state.locked || state.notDrawn) ? "disabled" : "";
+1016:     if (!sel) {
+1017:       const drawHint = (state.tool === "add")
+
+=== ui/components/struct_cad_editor/frontend/index.html (L1100..L1172 / 2430) ===
+1100:         <label class="ins-field">Chiều cao h (mm)<select id="insH" ${dis}>${hOptsHtml}</select></label>
+1101:       </div>
+1102:       <div class="ins-row">
+1103:         <label class="ins-field">Loại kết cấu<select id="insBmType" ${dis}>${typeHtml}</select></label>
+1104:         <label class="ins-field">Vị trí biên/giữa<select id="insBmPos" ${dis}>${posHtml}</select></label>
+1105:       </div>
+1106:       <label class="ins-field">Liên kết 2 đầu — End Release (FEM Bước 3)<select id="insBmRel" ${dis}>${relHtml}</select></label>
+1107: 
+1108:       <div class="ins-title" style="margin-top:2px;font-size:11.2px;">↔️ Move / 📋 Copy dầm (mm)</div>
+1109:       <div class="ins-row">
+1110:         <label class="ins-field">ΔX (mm)<input id="insMoveX" type="number" step="50" value="0" ${dis}/></label>
+1111:         <label class="ins-field">ΔY (mm)<input id="insMoveY" type="number" step="50" value="0" ${dis}/></label>
+1112:       </div>
+1113:       <div class="ins-row">
+1114:         <button class="btn" id="btnApplyMove" ${disMove}>↔️ Move DP</button>
+1115:         <button class="btn" id="btnApplyCopy" ${dis}>📋 Copy thành DP</button>
+1116:       </div>
+1117: 
+1118:       <div style="font-size:10.4px;color:var(--muted);padding:4px 6px;border:1px solid var(--border);border-radius:5px;">
+1119:         Nhịp: <b>L = ${g.lenM.toFixed(2)} m</b> • Sơ bộ TCVN: <b>${sel.rec_b_mm}×${sel.rec_h_mm} mm</b>
+1120:       </div>
+1121:       <button class="btn danger" id="btnInsDel" ${dis}>🗑️ Xóa đoạn dầm này</button>
+1122:     `;
+1123: 
+1124:     if (state.locked || state.notDrawn) return;
+1125:     document.getElementById("insBmLbl").onchange = e => { pushUndo(); sel.label = (e.target.value || "").trim() || sel.label; state.dirty = true; renderAll(); };
+1126:     document.getElementById("insB").onchange = e => { pushUndo(); sel.b_mm = Number(e.target.value); state.dirty = true; renderAll(); };
+1127:     document.getElementById("insH").onchange = e => { pushUndo(); sel.h_mm = Number(e.target.value); state.dirty = true; renderAll(); };
+1128:     document.getElementById("insBmType").onchange = e => {
+1129:       pushUndo(); sel.beam_type = e.target.value;
+1130:       if (sel.beam_type === "Dầm console") sel.end_release = "cantilever";
+1131:       else if (sel.beam_type === "Dầm môi") sel.end_release = "pin_pin";
+1132:       state.dirty = true; renderAll();
+1133:     };
+1134:     document.getElementById("insBmPos").onchange = e => { pushUndo(); sel.position_role = e.target.value; state.dirty = true; renderAll(); };
+1135:     document.getElementById("insBmRel").onchange = e => { pushUndo(); sel.end_release = e.target.value; state.dirty = true; renderAll(); };
+1136:     if (sel.is_secondary) {
+1137:       document.getElementById("btnApplyMove").onclick = () => {
+1138:         const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+1139:         const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
+1140:         executeTransformDelta("move", dxM, dyM);
+1141:       };
+1142:     }
+1143:     document.getElementById("btnApplyCopy").onclick = () => {
+1144:       const dxM = (parseFloat(document.getElementById("insMoveX").value) || 0) / 1000.0;
+1145:       const dyM = (parseFloat(document.getElementById("insMoveY").value) || 0) / 1000.0;
+1146:       executeTransformDelta("copy", dxM, dyM);
+1147:     };
+1148:     document.getElementById("btnInsDel").onclick = () => {
+1149:       pushUndo();
+1150:       if (!sel.is_secondary) sel.active = false;
+1151:       else state.beams = state.beams.filter(b => b.beam_id !== sel.beam_id);
+1152:       state.selectedId = null;
+1153:       state.dirty = true;
+1154:       renderAll();
+1155:     };
+1156:   }
+1157: 
+1158:   function renderSVGOnly() {
+1159:     let stats;
+1160:     if (state.mode === "grid" && window.StructGridLayer) {
+1161:       return window.StructGridLayer.renderGridSVG(svg, state, worldToSvg);
+1162:     }
+1163:     if (state.mode === "overview" && window.StructUnifiedScene) {
+1164:       return window.StructUnifiedScene.renderOverviewSVG(svg, state, worldToSvg);
+1165:     }
+1166:     if (state.mode === "beams") stats = window.StructBeamLayer.renderBeamsSVG(svg, state, worldToSvg);
+1167:     else if (state.mode === "slabs") stats = window.StructSlabLayer.renderSlabsSVG(svg, state, worldToSvg);
+1168:     else if (state.mode === "walls" && window.StructAuxCadLayer) stats = window.StructAuxCadLayer.renderWallsSVG(svg, state, worldToSvg);
+1169:     else if (state.mode === "stairs" && window.StructAuxCadLayer) stats = window.StructAuxCadLayer.renderStairsSVG(svg, state, worldToSvg);
+1170:     else if (state.mode === "substructure" && window.StructAuxCadLayer) stats = window.StructAuxCadLayer.renderSubstructureSVG(svg, state, worldToSvg);
+1171:     else stats = window.StructColLayer.renderColumnsSVG(svg, state, worldToSvg);
+1172:     if (window.StructUnifiedScene && window.StructUnifiedScene.injectReferenceOverlays) {
+
+=== ui/components/struct_cad_editor/frontend/index.html (L1777..L1801 / 2430) ===
+1777:   }, { passive: false });
+1778: 
+1779:   svg.addEventListener("contextmenu", e => {
+1780:     e.preventDefault();
+1781:     if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || state.tool === "dim" || state.cmdBuffer) {
+1782:       state.beamDrawStart = null; state.beamDrawHover = null;
+1783:       state.slabPolyPts = []; state.slabPolyHover = null;
+1784:       state.dimPts = []; state.dimHover = null; state.cmdBuffer = "";
+1785:       if (state.tool === "dim") state.tool = "select";
+1786:       state.xformBase = null; state.xformHover = null;
+1787:       renderAll();
+1788:     }
+1789:   });
+1790: 
+1791:   svg.addEventListener("wheel", e => {
+1792:     if (!state.viewportUnlocked) return;
+1793:     e.preventDefault();
+1794:     const rect = svg.getBoundingClientRect();
+1795:     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+1796:     const f = e.deltaY < 0 ? 1.14 : 0.88;
+1797:     const ns = Math.max(0.30, Math.min(8.0, state.scale * f));
+1798:     state.tx = cx - (cx - state.tx) * (ns / state.scale);
+1799:     state.ty = cy - (cy - state.ty) * (ns / state.scale);
+1800:     state.scale = ns;
+1801:     renderSVGOnly();
+
+=== ui/components/struct_cad_editor/frontend/index.html (L1882..L1910 / 2430) ===
+1882:       updateToolbar();
+1883:       return;
+1884:     }
+1885:     if (e.key === "Escape") {
+1886:       if (state.beamDrawStart || state.xformBase || (state.slabPolyPts && state.slabPolyPts.length > 0) || (state.dimPts && state.dimPts.length > 0) || state.cmdBuffer || state.dynInput || state.matchSourceId || state.offsetSrcId || (state.multiSelectedIds && state.multiSelectedIds.length > 0) || state.tool !== "select") {
+1887:         state.beamDrawStart = null; state.beamDrawHover = null;
+1888:         state.slabPolyPts = []; state.slabPolyHover = null;
+1889:         state.dimPts = []; state.dimHover = null;
+1890:         state.cmdBuffer = ""; state.dynInput = "";
+1891:         state.matchSourceId = null; state.offsetSrcId = null; state.offsetHover = null;
+1892:         state.multiSelectedIds = [];
+1893:         state.xformBase = null; state.xformHover = null;
+1894:         state.tool = "select";
+1895:         renderAll();
+1896:       } else {
+1897:         setViewportUnlocked(false);
+1898:       }
+1899:       return;
+1900:     }
+1901:     if (state.notDrawn) return;
+1902: 
+1903:     // 1. Dynamic Input kiểu AutoCAD: gõ số mm (VD: 1200) hoặc @ΔX,ΔY rồi Enter khi đang vẽ dầm / Move / Copy / Vẽ sàn 4 điểm
+1904:     if (!e.ctrlKey && !e.metaKey && !e.altKey && window.CadAutoCadPro && window.CadAutoCadPro.isDynamicInputActive(state)) {
+1905:       if (/^[0-9.,@-]$/.test(e.key) && state.dynInput.length < 18) {
+1906:         e.preventDefault();
+1907:         state.dynInput += e.key;
+1908:         renderAll();
+1909:         return;
+1910:       }
+
+=== ui/components/struct_cad_editor/frontend/index.html (L2181..L2215 / 2430) ===
+2181:       state.beamDrawStart = null; state.xformBase = null; state.multiSelectedIds = [];
+2182:       renderAll();
+2183:     }
+2184:   };
+2185:   document.getElementById("btnToolAdd").onclick = () => {
+2186:     if (!state.locked && !state.notDrawn) {
+2187:       setViewportUnlocked(true);
+2188:       state.tool = (state.tool === "add") ? "select" : "add";
+2189:       state.beamDrawStart = null; state.beamDrawHover = null; state.slabPolyPts = []; state.slabPolyHover = null; state.xformBase = null;
+2190:       renderAll();
+2191:     }
+2192:   };
+2193:   document.getElementById("btnToolDrawSlab").onclick = () => {
+2194:     if (!state.locked && !state.notDrawn && state.mode === "slabs") {
+2195:       setViewportUnlocked(true);
+2196:       state.tool = (state.tool === "draw_slab") ? "select" : "draw_slab";
+2197:       state.slabPolyPts = []; state.slabPolyHover = null;
+2198:       state.selectedId = null; state.selectedKind = null;
+2199:       state.xformBase = null; state.xformHover = null;
+2200:       renderAll();
+2201:     }
+2202:   };
+2203: 
+2204:   document.getElementById("btnXfApply").onclick = () => {
+2205:     const dxM = (parseFloat(document.getElementById("xfDx").value) || 0) / 1000.0;
+2206:     const dyM = (parseFloat(document.getElementById("xfDy").value) || 0) / 1000.0;
+2207:     executeTransformDelta(state.tool, dxM, dyM);
+2208:   };
+2209:   document.getElementById("btnXfCancel").onclick = () => {
+2210:     state.xformBase = null; state.xformHover = null; state.tool = "select"; renderAll();
+2211:   };
+2212: 
+2213:   document.getElementById("btnSnap").onclick = () => { state.showSnap = !state.showSnap; updateToolbar(); };
+2214:   document.getElementById("btnOsnapDrop").onclick = e => { e.stopPropagation(); osnapMenu.classList.toggle("open"); };
+2215:   ["Int", "End", "Mid", "Cen", "Per", "Grid"].forEach(k => {
+
+=== core/geometry/aux_cad_sync.py GREP align_mode ===
+  L 119: def _wall_align_label(align_mode: str) -> str:
+  L 120: m = str(align_mode or "center").strip().lower()
+  L 170: align_m = str(wc.get("align_mode", "center") or "center")
+  L 203: "align_mode": align_m,
+  L 241: "align_mode": str(pw.get("align_mode") or "center"),
+  L 293: "align_mode": str(align_store.get(str(w.segment_id), "center") or "center"),
+  L 330: "align_mode": str(pm.get("align_mode") or "center"),
+  L 404: "align_mode": str(raw.get("align_mode") or "center"),
+  L 438: "align_mode": str(raw_p.get("align_mode") or "center"),
+  L 465: align_store[wid] = str(raw.get("align_mode") or "center")
+  L 514: "align_mode": str(raw_p.get("align_mode") or "center"),
+  L 565: "Định vị": _wall_align_label(str(w.get("align_mode", "center"))),
+  L 593: "Định vị": _wall_align_label(str(pw.get("align_mode", "center"))),
+
+=== TESTS GREP btnApplyMove / insMoveX / Move (M+Enter) / computeRevitWallCenterline / align_mode ===
+  test_dot107_unified_revit_wall_cad_and_loads.py:58: walls_ed[0]["align_mode"] = "edge_left"
+  test_dot107_unified_revit_wall_cad_and_loads.py:63: walls_ed[1]["align_mode"] = "edge_right"
+  test_dot107_unified_revit_wall_cad_and_loads.py:75: "align_mode": "center",
+  test_dot107_unified_revit_wall_cad_and_loads.py:116: for tok in ("calcWallLoadJS", "computeRevitWallCenterline", "deleteSelectedWall", "insWHMode", "insPwHMode", "btnDelWallSeg"):
+  test_dot109a_unified_3d_scene_ssot.py:1: """Kiểm thử hồi quy Đợt 109A: Lõi 3D hợp nhất SSOT (unified_3d_scene.py), Tường 3D (align_mode) & Analytical 3D."""
+  test_dot109a_unified_3d_scene_ssot.py:74: def test_dot109a_3d_walls_ground_and_upper_align_modes_and_heights() -> None:
+  test_dot109a_unified_3d_scene_ssot.py:83: s_left["seg_key"]: {"thickness_mm": 100, "brick_type": "tuong_gach_ong_xay_vua", "align_mode": "left", "custom_height_m": 2.85},
+  test_dot109a_unified_3d_scene_ssot.py:84: s_right["seg_key"]: {"thickness_mm": 100, "brick_type": "tuong_gach_ong_xay_vua", "align_mode": "right", "custom_height_m": 0.0},
+  test_dot109a_unified_3d_scene_ssot.py:85: s_center["seg_key"]: {"thickness_mm": 200, "brick_type": "tuong_gach_ong_xay_vua", "align_mode": "center", "custom_height_m": 0.0},
+  test_dot109b_threejs_unified_viewer_controls.py:22: g_segs[0]["seg_key"]: {"thickness_mm": 200, "brick_type": "tuong_gach_ong_xay_vua", "align_mode": "left", "custom_height_m": 0.0}
+  test_dot90b_struct_cad_editor.py:28: assert "insMoveX" in html
+  test_dot93b_viewport_lock_osnap_copy_move_touch.py:27: for tok in ("btnToolMove", "btnToolCopy", "btnToolPan", "executeTransformDelta", "btnApplyCopy", "btnSnapBackGrid"):

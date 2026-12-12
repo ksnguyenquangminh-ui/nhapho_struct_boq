@@ -19,6 +19,8 @@ STAIR_TYPE_OPTIONS: Dict[str, str] = {
     "3_ve_chu_U_2cn_chia_bac": "Thang 3 vế chữ U — 2 chiếu nghỉ đều chia bậc",
     "3_ve_chu_U_1cn_chia_bac": "Thang 3 vế chữ U — 1 chiếu nghỉ chia bậc",
     "ban_gap_khuc": "Thang bản gấp khúc (Ziczac — 2 lớp thép)",
+    "thang_tron": "Thang tròn / Thang cong không trụ (bản cong xoắn)",
+    "thang_xoan_oc": "Thang xoắn ốc có trụ giữa (bậc console ngàm trụ)",
 }
 
 
@@ -131,6 +133,7 @@ def design_staircase(
     gamma_n: float = 1.0,
     winder_landing_pos: str = "Dưới",
     winder_steps_per_landing: int = 2,
+    has_landing_beam: bool | None = None,
 ) -> StairDesignResult:
     """
     Thiết kế tổng quát 5 dạng Cầu thang bộ BTCT (TCVN 5574:2018 & TCVN 2737:2023):
@@ -244,6 +247,47 @@ def design_staircase(
             "Thang bản gấp khúc (Ziczac): đổ BTCT toàn khối theo biên bậc (không xây bậc gạch), "
             "bố trí cốt thép 2 lớp liên tục + đai kín Ø8a150 ôm từng bậc chống tách góc."
         )
+    elif stype == "thang_tron":
+        num_flights = 1
+        num_landings = 0
+        has_dcn = False
+        f1_steps = n_tot
+        eff_landing_w = 0.0
+        r_outer = max(1.1, 0.5 * float(stairwell_width_m))
+        r_inner = max(0.35, r_outer - float(flight_width_m))
+        r_mean = 0.5 * (r_outer + r_inner)
+        arc_run = round(max(2.2, min(max(1, n_tot - 1) * (step_tread_mm / 1000.0), math.pi * r_mean * 1.15)), 2)
+        flight_run_m = arc_run
+        calc_span_m = round(arc_run * 0.92, 2)
+        # Bản cong không gian chịu uốn + cắt + xoắn đồng thời (M, Q, T) ngàm 2 đầu vào DT & CT
+        moment_span_div = 8.0
+        moment_sup_div = 9.5
+        defl_k = 4.2 / 384.0
+        detail_note = (
+            f"Thang tròn/cong không trụ (R_ngoài≈{r_outer:.2f}m, R_trong≈{r_inner:.2f}m): "
+            "bản thang chịu uốn + cắt + xoắn (M, Q, T) đồng thời, không dùng DCN; "
+            "bắt buộc bố trí cốt thép 2 lớp + đai kín chống xoắn Ø8a150 và ngàm chặt vào DT & CT."
+        )
+    elif stype == "thang_xoan_oc":
+        num_flights = 1
+        num_landings = 0
+        has_dcn = False
+        f1_steps = n_tot
+        eff_landing_w = 0.0
+        r_outer = max(0.95, 0.5 * float(stairwell_width_m))
+        r_core = max(0.15, min(0.25, 0.16 * r_outer))
+        l_cant = max(0.75, min(float(flight_width_m), r_outer - r_core))
+        flight_run_m = round(max(1.8, 1.5 * math.pi * (r_core + 0.65 * l_cant)), 2)
+        # Bậc console ngàm trụ giữa (tính tương đương dầm/bản console kết hợp bản xoắn liên tục)
+        calc_span_m = round(max(1.6, 1.85 * l_cant), 2)
+        moment_span_div = 8.2
+        moment_sup_div = 6.5
+        defl_k = 4.5 / 384.0
+        detail_note = (
+            f"Thang xoắn ốc có trụ giữa (D_trụ≈{int(round(2*r_core*1000))}mm, R_ngoài≈{r_outer:.2f}m): "
+            "bậc làm việc dạng console ngàm trụ (thép lớp trên neo sâu vào lõi trụ); "
+            "~80% tải đứng truyền thẳng xuống chân trụ (cần dầm CT/dầm đỡ dưới chân trụ tránh chọc thủng sàn), đỉnh neo vào DT."
+        )
     else:  # 2_ve_chu_U
         num_flights = 2
         num_landings = 1
@@ -251,6 +295,16 @@ def design_staircase(
         f1_steps = math.ceil(n_tot / 2)
         flight_run_m = round(max(1, f1_steps - 1) * (step_tread_mm / 1000.0), 2)
         calc_span_m = round(flight_run_m + eff_landing_w, 2)
+
+    if has_landing_beam is not None and not bool(has_landing_beam) and has_dcn:
+        has_dcn = False
+        calc_span_m = round(calc_span_m * 1.12, 2)
+        moment_span_div = min(moment_span_div, 8.5)
+        defl_k = max(defl_k, 4.0 / 384.0)
+        detail_note = (
+            f"{detail_note} Không dùng DCN (bản thang gãy khúc tự mang tựa lên DT & CT): "
+            "tăng nhịp tính toán & độ dày kiểm soát võng, bắt buộc tách thép góc gãy neo sâu ≥ 40d."
+        )
 
     # 2. Tải trọng trên bản thang nghiêng (quy đổi về hình chiếu bằng, kN/m²)
     if stype == "ban_gap_khuc":
@@ -294,7 +348,14 @@ def design_staircase(
     h0_mm = float(eff_waist - MIN_CONCRETE_COVER_MM["slab"] - 6)
     db, sb, lbl_bot, ok_bot = _select_stair_rebar(M_span, h0_mm, conc.Rb, r_slab.Rs, alpha_r)
     dt, st_sp, lbl_top, ok_top = _select_stair_rebar(M_sup, h0_mm, conc.Rb, r_slab.Rs, alpha_r)
-    dist_lbl = "Ø8a150 (đai kín bậc)" if stype == "ban_gap_khuc" else "Ø8a200"
+    if stype == "ban_gap_khuc":
+        dist_lbl = "Ø8a150 (đai kín bậc)"
+    elif stype == "thang_tron":
+        dist_lbl = "Ø8a150 (đai kín chống xoắn)"
+    elif stype == "thang_xoan_oc":
+        dist_lbl = "Ø8a150 (đai xoắn trụ lõi)"
+    else:
+        dist_lbl = "Ø8a200"
 
     # 4. Kiểm tra bề rộng khe nứt (§8.2.2) & độ võng bản thang theo độ cứng hiệu dụng §8.2.3 (TCVN 5574:2018)
     from core.design.advanced_tcvn_checks import check_stair_crack_tcvn5574

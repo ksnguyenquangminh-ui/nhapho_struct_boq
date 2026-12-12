@@ -1,4 +1,4 @@
-"""Sub-tab 5. Cầu thang & Thang máy toàn chiều rộng (Đợt 102B): Thông số chi tiết + Khung CAD Tương tác."""
+"""Sub-tab 5. Cầu thang & Thang máy toàn chiều rộng (Đợt 115): Gộp trọn thông số vào Inspector CAD + Cảnh báo DT/CT."""
 
 from __future__ import annotations
 
@@ -6,14 +6,24 @@ from typing import Any, Dict
 
 import streamlit as st
 
+from core.design.stair_design import STAIR_TYPE_OPTIONS, calc_stairwell_plan_loads
 from core.geometry.aux_cad_sync import apply_story_stair_cad_commit, build_story_stair_cad_payload
-from ui.components.p1_body_subtabs import _render_p1_body_subtabs
 from ui.components.p1_prelim_helpers import _invalidate_prelim_cache
 from ui.components.struct_cad_editor import render_struct_stair_cad_editor
 
 
+def _jump_to_beam_subtab() -> None:
+    """Chuyển trực tiếp từ Sub-tab Cầu thang quay về Sub-tab Dầm để vẽ Dầm chiếu tới (DT) & Dầm chân thang (CT)."""
+    from core.workflow_state import get_workflow_state, is_p1_subtab_unlocked
+
+    wf = get_workflow_state()
+    if is_p1_subtab_unlocked("beam"):
+        wf["active_p1_subtab"] = "beam"
+    st.session_state["_need_scroll_top"] = True
+
+
 def render_p1_stair_subtab(ctx: Dict[str, Any]) -> bool:
-    """Hiển thị Sub-tab Cầu thang & Thang máy với Khung CAD Tương tác toàn chiều rộng + bảng thông số chi tiết."""
+    """Hiển thị Sub-tab Cầu thang & Thang máy toàn chiều rộng (toàn bộ thông số Cầu thang & Thang máy chỉnh trực tiếp trên Inspector CAD)."""
     info = ctx["info"]
     ver = int(ctx["ver"])
     lrev = int(ctx["lrev"])
@@ -21,21 +31,43 @@ def render_p1_stair_subtab(ctx: Dict[str, Any]) -> bool:
     slab_lvl_lbl = str(ctx["slab_lvl_lbl"])
     plan_dark_bg = bool(ctx.get("plan_dark_bg", st.session_state.get("plan_dark_bg", True)))
 
-    bay_choices = []
-    for ix, lx in enumerate(info.grid.x_spans_m):
-        for iy, ly in enumerate(info.grid.y_spans_m):
-            lbl_bay = (
-                f"Ô ({info.grid.x_labels[ix]}–{info.grid.x_labels[ix + 1]}) × "
-                f"({info.grid.y_labels[iy]}–{info.grid.y_labels[iy + 1]}) [{lx:.1f}×{ly:.1f}m]"
-            )
-            bay_choices.append((ix, iy, lbl_bay))
-
     st_lock_key = f"p1_stair_cad_locked_{ver}"
     st_locked = bool(st.session_state.get(st_lock_key, False))
 
-    st.markdown(f"**1. Khung Bản vẽ CAD Định vị Cầu thang & Thang máy Tương tác — {slab_lvl_lbl}**")
-    st.caption("💡 Click trực tiếp vào bất kỳ ô lưới trục nào trên bản vẽ để dời ô Cầu thang, bật/tắt Thang máy, xem hướng truyền tải (`🔬 Sơ đồ FEM`) và kiểm tra công thức bậc thang (`🩺 Check Model`).")
     st_payload = build_story_stair_cad_payload(info, sel_s_idx, slab_lvl_lbl, locked=st_locked)
+    sb_stat = st_payload.get("stair_beam_status") or {}
+    missing_dt = bool(sb_stat.get("missing_dt", False))
+    missing_ct = bool(sb_stat.get("missing_ct", False))
+
+    st.markdown(f"**Khung Bản vẽ CAD Định vị Cầu thang bộ & Thang máy Tương tác — {slab_lvl_lbl}**")
+
+    if missing_dt or missing_ct:
+        miss_parts = []
+        if missing_dt:
+            miss_parts.append("**Dầm chiếu tới (DT)** trên sàn tầng đến (gõ lệnh `DT + Enter` ở Tab Dầm)")
+        if missing_ct:
+            miss_parts.append("**Dầm chân thang (CT)** tại Đà kiềng / tầng xuất phát (gõ lệnh `CT + Enter` ở Tab Dầm)")
+        wc1, wc2 = st.columns([2.6, 1.0], gap="small")
+        with wc1:
+            st.warning(
+                "⚠️ **Chưa khai báo đủ dầm gối cầu thang:** Thiếu "
+                + " và ".join(miss_parts)
+                + ". Hãy quay về **Tab Dầm** để vẽ mới hoặc gán vai trò `DT`/`CT` cho dầm có sẵn để cầu thang tự động bắt dính và truyền tải chính xác vào FEM 2D/3D."
+            )
+        with wc2:
+            st.button(
+                "➖ Quay về Tab Dầm vẽ DT / CT",
+                key=f"btn_stair_jump_beam_{ver}_{sel_s_idx}",
+                width="stretch",
+                on_click=_jump_to_beam_subtab,
+                help="Chuyển thẳng sang Sub-tab 2. Dầm để vẽ hoặc gán Dầm chiếu tới (DT) và Dầm chân thang (CT).",
+            )
+    else:
+        st.caption(
+            f"✅ Đã nhận diện **{sb_stat.get('dt_count', 0)} Dầm chiếu tới (DT)** và **{sb_stat.get('ct_count', 0)} Dầm chân thang (CT)**. "
+            "Click trực tiếp vào dầm **DT** màu cam trên bản vẽ để neo cầu thang (Trái / Giữa / Phải), chọn Có/Không **DCN** và cấu hình **Thang máy** ngay tại bảng Thuộc tính bên phải."
+        )
+
     st_ev = render_struct_stair_cad_editor(
         payload=st_payload,
         key=f"struct_stair_cad_{ver}_{sel_s_idx}",
@@ -59,9 +91,19 @@ def render_p1_stair_subtab(ctx: Dict[str, Any]) -> bool:
                 st.session_state[st_lock_key] = False
                 st.rerun()
 
-    with st.expander("2. Bảng Thông số Chi tiết Cầu thang bộ & Thang máy gia đình (đồng bộ 2 chiều với CAD)", expanded=True):
-        body_ctx = dict(ctx)
-        body_ctx["bay_choices"] = bay_choices
-        body_ctx["lx"] = info.grid.x_spans_m[-1] if info.grid.x_spans_m else 4.5
-        body_ctx["ly"] = info.grid.y_spans_m[-1] if info.grid.y_spans_m else 4.0
-        return bool(_render_p1_body_subtabs(body_ctx))
+    sw = info.stairwell
+    if getattr(sw, "enabled", False):
+        st_ld = calc_stairwell_plan_loads(info, sel_s_idx)
+        stc_lbl = STAIR_TYPE_OPTIONS.get(str(getattr(sw, "stair_type_code", "2_ve_chu_U")), "Cầu thang bộ")
+        dcn_txt = (
+            f"Có DCN (200×{int(sw.landing_beam_h_mm)} mm)"
+            if bool(getattr(sw, "has_landing_beam", True)) and str(sw.stair_type_code) not in ("1_ve_thang", "thang_tron", "thang_xoan_oc")
+            else "Không DCN (bản gãy khúc tự mang)"
+        )
+        m1, m2, m3, m4 = st.columns(4, gap="small")
+        m1.metric("🤖 Tĩnh tải quy đổi", f"{st_ld['gd_eq_kN_m2']:.2f} kN/m²", f"g_k = {st_ld['gk_eq_kN_m2']:.2f} kN/m²")
+        m2.metric("🤖 Hoạt tải quy đổi", f"{st_ld['qd_eq_kN_m2']:.2f} kN/m²", f"q_k = {st_ld['qk_eq_kN_m2']:.2f} kN/m²")
+        m3.metric("🤖 Tổng tải ô thang", f"{st_ld['P_des_kN']:.1f} kN", f"P_tc = {st_ld['P_std_kN']:.1f} kN")
+        m4.metric("🤖 Sơ đồ gối", dcn_txt[:22], f"Neo DT: {getattr(sw, 'dt_anchor', 'Giữa')}")
+        st.caption(f"🪜 **{stc_lbl}** • {st_ld.get('transfer_desc', '')}")
+    return False

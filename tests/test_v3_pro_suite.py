@@ -393,7 +393,7 @@ def test_five_stair_types_and_pile_cap_full_cage():
         d_st = res_st.to_dict()
         assert d_st["stair_type_code"] == st_code
         assert d_st["M_span_kNm_m"] > 0.0
-        if st_code == "1_ve_thang":
+        if st_code in ("1_ve_thang", "thang_tron", "thang_xoan_oc"):
             assert d_st["has_landing_beam"] is False
             assert d_st["num_flights"] == 1
         elif st_code == "3_ve_chu_U":
@@ -520,7 +520,7 @@ def test_five_stair_types_sync_load_transfer_and_fem():
         totals_by_type[st_code] = st_tab2.total_des_kN
 
         # 3. Thang chữ L & 3 vế phải truyền tải về cả 2 phương dầm X & Y
-        if st_code in ("2_ve_chu_L", "3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"):
+        if st_code in ("2_ve_chu_L", "3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac", "thang_tron", "thang_xoan_oc"):
             assert st_tab2.area_to_x_edge_m2 > 0.0
             assert st_tab2.area_to_y_edge_m2 > 0.0
         else:

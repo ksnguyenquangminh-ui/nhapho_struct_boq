@@ -134,6 +134,7 @@ class PlinthBeamSpec:
     dy_off_m: float = 0.0
     position_role: str = ""
     position_mode: str = "auto"
+    stair_beam_role: str = ""
 
     @property
     def edge_key(self) -> Tuple[str, str]:

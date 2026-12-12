@@ -181,10 +181,20 @@
       const a = worldToSvg(stair.rect[0], stair.rect[1]), b = worldToSvg(stair.rect[2], stair.rect[3]);
       const rx = Math.min(a.x, b.x), ry = Math.min(a.y, b.y);
       const rw = Math.abs(b.x - a.x), rh = Math.abs(b.y - a.y);
-      out.push(`<g pointer-events="none">
-        <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(245,158,11,0.16)" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="#fbbf24" font-size="8.0" font-weight="700">THANG</text>
-      </g>`);
+      const stcRef = String(stair.stair_type_code || "2_ve_chu_U");
+      if (stcRef === "thang_tron" || stcRef === "thang_xoan_oc") {
+        const cxR = rx + rw * 0.5, cyR = ry + rh * 0.5, rR = Math.max(12, Math.min(rw, rh) * 0.48);
+        out.push(`<g pointer-events="none">
+          <circle cx="${cxR}" cy="${cyR}" r="${rR}" fill="rgba(245,158,11,0.16)" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="5 3"/>
+          ${stcRef === "thang_xoan_oc" ? `<circle cx="${cxR}" cy="${cyR}" r="${Math.max(4, rR * 0.2)}" fill="#ec4899" fill-opacity="0.6"/>` : ""}
+          <text x="${cxR}" y="${cyR + 3}" text-anchor="middle" fill="#fbbf24" font-size="7.8" font-weight="700">${stcRef === "thang_xoan_oc" ? "XOẮN" : "TRÒN"}</text>
+        </g>`);
+      } else {
+        out.push(`<g pointer-events="none">
+          <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(245,158,11,0.16)" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="5 3"/>
+          <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="#fbbf24" font-size="8.0" font-weight="700">THANG</text>
+        </g>`);
+      }
     }
     if (elev && elev.enabled && Array.isArray(elev.rect) && elev.rect.length >= 4) {
       const a = worldToSvg(elev.rect[0], elev.rect[1]), b = worldToSvg(elev.rect[2], elev.rect[3]);

@@ -354,6 +354,8 @@ def calc_stairwell_plan_loads(
         "3_ve_chu_U_2cn_chia_bac": "Thang 3 vế chữ U — 2 chiếu nghỉ đều chia bậc",
         "3_ve_chu_U_1cn_chia_bac": "Thang 3 vế chữ U — 1 chiếu nghỉ chia bậc",
         "ban_gap_khuc": "Thang bản gấp khúc (Ziczac — 2 lớp thép)",
+        "thang_tron": "Thang tròn / Thang cong không trụ (bản cong xoắn)",
+        "thang_xoan_oc": "Thang xoắn ốc có trụ giữa (bậc console ngàm trụ)",
     }
 
     stype = str(getattr(stairwell, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U")
@@ -435,12 +437,32 @@ def calc_stairwell_plan_loads(
             transfer_desc = "Thang 3 vế (1 chiếu nghỉ chia bậc + 1 CN phẳng): truyền 2P về hệ dầm bao quanh + 2 DCN"
         else:
             transfer_desc = "Truyền 2P về hệ dầm bao quanh + 2 DCN (đã trừ lỗ rỗng thang máy / giếng trời)"
+    elif stype == "thang_tron":
+        n_dcn = 0
+        A_la = 0.0
+        r_out = max(1.1, 0.5 * well_span_dcn)
+        r_in = max(0.35, r_out - fw)
+        annular_a = 0.75 * _math.pi * max(0.4, (r_out ** 2 - r_in ** 2))
+        A_fl = min(A_well_cap, max(fw * max(1, n_tot - 1) * tread_m * 0.85, annular_a))
+        transfer_desc = "Thang tròn/cong không trụ (không DCN): truyền phản lực + mô-men xoắn cục bộ vào DT & CT"
+    elif stype == "thang_xoan_oc":
+        n_dcn = 0
+        A_la = 0.0
+        r_out = max(0.95, 0.5 * well_span_dcn)
+        disc_a = _math.pi * (r_out ** 2)
+        A_fl = min(A_well_cap, max(1.8, disc_a * 0.92))
+        transfer_desc = "Thang xoắn ốc trụ giữa (không DCN): ~80% tải đứng xuống chân trụ/CT, đỉnh neo vào DT"
     else:  # 2_ve_chu_U & ban_gap_khuc
         n_dcn = 1
         f1 = _math.ceil(n_tot / 2)
         A_la = min(0.45 * A_well_cap, well_span_dcn * lw) if has_well_area else (well_span_dcn * lw)
         A_fl = min(max(0.0, A_well_cap - A_la), 2.0 * fw * max(1, f1 - 1) * tread_m)
         transfer_desc = f"Truyền 1P (50%–50%) lên 2 dầm {'chính X' if sd == 'Y' else 'dọc Y'} + 1 DCN"
+
+    user_has_dcn = bool(getattr(stairwell, "has_landing_beam", True))
+    if not user_has_dcn and n_dcn > 0:
+        n_dcn = 0
+        transfer_desc = f"{transfer_desc} (không DCN — bản gãy khúc tự mang)"
 
     A_loaded = max(0.4, A_fl + A_la)
     # Khi không truyền well_area_m2 (lời gọi đơn vị cũ), quy chiếu trực tiếp trên A_loaded để giữ nguyên qk=3.0
@@ -484,6 +506,7 @@ def calc_stairwell_plan_loads(
         "A_landing_m2": round(A_la, 2),
         "A_void_m2": round(A_void, 2),
         "n_dcn": n_dcn,
+        "has_landing_beam": bool(n_dcn > 0),
         "gk_eq_kN_m2": round(total_gk, 2),
         "gd_eq_kN_m2": round(total_gd, 2),
         "qk_eq_kN_m2": round(qk_eq, 2),

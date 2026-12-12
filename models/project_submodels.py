@@ -10,6 +10,12 @@ BAY_MODES = ["Sàn chính", "Sân thượng", "Cầu thang", "Trống"]
 
 
 BEAM_TYPES = ["Dầm chính", "Dầm dọc", "Dầm phụ", "Dầm console", "Dầm môi", "Dầm chuyển (đỡ cột)"]
+STAIR_BEAM_ROLES = ["", "DT", "CT"]
+STAIR_BEAM_ROLE_LABELS = {
+    "": "Dầm thường",
+    "DT": "Dầm chiếu tới (DT)",
+    "CT": "Dầm chân thang (CT)",
+}
 
 BEAM_END_RELEASES = ["semi_fixed", "pin_pin", "fixed_fixed", "cantilever"]
 BEAM_END_RELEASE_LABELS = {
@@ -33,6 +39,7 @@ WALL_BRICK_TYPES = [
 
 
 STAIR_ANCHORS = ["Trái", "Phải", "Dưới", "Trên"]
+STAIR_DT_ANCHORS = ["Trái", "Giữa", "Phải"]
 
 
 def make_story_tag(story_index: int) -> str:
@@ -216,6 +223,11 @@ class StairwellConfig:
     middle_flight_steps: int = 3
     winder_landing_pos: str = "Dưới"       # "Dưới" | "Trên" (áp dụng cho thang 3 vế 1 CN chia bậc)
     winder_steps_per_landing: int = 2      # 2 hoặc 3 bậc chéo trên mỗi chiếu nghỉ chia bậc
+    has_landing_beam: bool = True          # True = có dầm chiếu nghỉ (DCN); False = bản thang không DCN
+    landing_dt_beam_id: str = ""           # Mã dầm chiếu tới (DT) ưu tiên neo & truyền tải
+    foot_ct_beam_id: str = ""              # Mã dầm chân thang (CT) đỡ chân vế tầng dưới
+    dt_anchor: str = "Giữa"                # "Trái" | "Giữa" | "Phải" dọc theo dầm chiếu tới (DT)
+    dt_extend_side: int = 1                # +1 | -1: phía vươn của cầu thang so với dầm chiếu tới (DT)
 
 
 @dataclass
@@ -313,6 +325,7 @@ class StoryBeam:
     is_secondary: bool = False  # True nếu là dầm phụ do người dùng thêm vào ô sàn
     position_role: str = ""     # "Dầm biên" | "Dầm giữa" ("" = tự suy theo biên lưới trục)
     end_release: str = "semi_fixed"  # "semi_fixed" | "pin_pin" | "fixed_fixed" | "cantilever"
+    stair_beam_role: str = ""        # "" | "DT" (Dầm chiếu tới) | "CT" (Dầm chân thang)
 
     @property
     def length_m(self) -> float:

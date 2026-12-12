@@ -85,17 +85,74 @@
     const dx = pEnd.xM - pStart.xM, dy = pEnd.yM - pStart.yM;
     const L = Math.hypot(dx, dy);
     if (L < 1e-4) return { x1: pStart.xM, y1: pStart.yM, x2: pEnd.xM, y2: pEnd.yM, lenM: 0 };
-    const nx = -dy / L, ny = dx / L;
+    // Pháp tuyến hướng sang BÊN PHẢI theo hướng kéo trên màn hình (đúng cho cả Ngang và Dọc)
+    const rx = dy / L, ry = -dx / L;
     const halfTh = (Number(thMm || 100) / 1000.0) * 0.5;
     let off = 0.0;
     if (alignMode === "edge_left") off = -halfTh;
     else if (alignMode === "edge_right") off = +halfTh;
     return {
-      x1: Number((pStart.xM + nx * off).toFixed(3)),
-      y1: Number((pStart.yM + ny * off).toFixed(3)),
-      x2: Number((pEnd.xM + nx * off).toFixed(3)),
-      y2: Number((pEnd.yM + ny * off).toFixed(3)),
+      x1: Number((pStart.xM + rx * off).toFixed(3)),
+      y1: Number((pStart.yM + ry * off).toFixed(3)),
+      x2: Number((pEnd.xM + rx * off).toFixed(3)),
+      y2: Number((pEnd.yM + ry * off).toFixed(3)),
       lenM: Number(L.toFixed(2))
+    };
+  }
+
+  function resolveWallAlignForBeam(w, cl, fallbackAlign) {
+    const wdx = w.x2_m - w.x1_m, wdy = w.y2_m - w.y1_m, wL = Math.hypot(wdx, wdy);
+    if (wL < 1e-4) return fallbackAlign || "center";
+    const wrx = wdy / wL, wry = -wdx / wL;
+    const clMx = 0.5 * (cl.x1 + cl.x2), clMy = 0.5 * (cl.y1 + cl.y2);
+    const wMx = 0.5 * (w.x1_m + w.x2_m), wMy = 0.5 * (w.y1_m + w.y2_m);
+    const signed = (clMx - wMx) * wrx + (clMy - wMy) * wry;
+    const tolCenter = (fallbackAlign === "center") ? 0.025 : 0.012;
+    if (Math.abs(signed) < tolCenter) return "center";
+    return signed > 0 ? "edge_right" : "edge_left";
+  }
+
+  function detectWallOverlapJS(state, cl) {
+    const dx = cl.x2 - cl.x1, dy = cl.y2 - cl.y1, L = Math.hypot(dx, dy);
+    if (L < 0.2) return { hasOverlap: false, beamConflicts: [], beamEmpty: [], pwallConflicts: [] };
+    const ux = dx / L, uy = dy / L;
+    const beamConflicts = [];
+    const beamEmpty = [];
+    (state.walls || []).forEach(w => {
+      const wdx = w.x2_m - w.x1_m, wdy = w.y2_m - w.y1_m, wL = Math.hypot(wdx, wdy);
+      if (wL < 0.2) return;
+      const dot = Math.abs((wdx / wL) * ux + (wdy / wL) * uy);
+      if (dot < 0.96) return;
+      const mx = 0.5 * (w.x1_m + w.x2_m), my = 0.5 * (w.y1_m + w.y2_m);
+      const perp = Math.abs((mx - cl.x1) * (-uy) + (my - cl.y1) * ux);
+      if (perp > 0.28) return;
+      const t1 = (w.x1_m - cl.x1) * ux + (w.y1_m - cl.y1) * uy;
+      const t2 = (w.x2_m - cl.x1) * ux + (w.y2_m - cl.y1) * uy;
+      const ov = Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+      if (ov >= Math.min(0.45, 0.45 * wL)) {
+        if (Number(w.thickness_mm || 0) > 0) beamConflicts.push(w);
+        else beamEmpty.push(w);
+      }
+    });
+    const pwallConflicts = [];
+    (state.partitionWalls || []).forEach(pw => {
+      const pdx = pw.x2_m - pw.x1_m, pdy = pw.y2_m - pw.y1_m, pL = Math.hypot(pdx, pdy);
+      if (pL < 0.2) return;
+      const dot = Math.abs((pdx / pL) * ux + (pdy / pL) * uy);
+      if (dot < 0.96) return;
+      const pmx = 0.5 * (pw.x1_m + pw.x2_m), pmy = 0.5 * (pw.y1_m + pw.y2_m);
+      const perp = Math.abs((pmx - cl.x1) * (-uy) + (pmy - cl.y1) * ux);
+      if (perp > 0.22) return;
+      const t1 = (pw.x1_m - cl.x1) * ux + (pw.y1_m - cl.y1) * uy;
+      const t2 = (pw.x2_m - cl.x1) * ux + (pw.y2_m - cl.y1) * uy;
+      const ov = Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+      if (ov >= Math.min(0.25, 0.40 * pL)) pwallConflicts.push(pw);
+    });
+    return {
+      hasOverlap: beamConflicts.length > 0 || pwallConflicts.length > 0,
+      beamConflicts,
+      beamEmpty,
+      pwallConflicts
     };
   }
 
@@ -143,10 +200,11 @@
         const dx = wx2 - wx1, dy = wy2 - wy1, L = Math.hypot(dx, dy);
         if (L > 1e-4) {
           const bMm = Number(w.beam_b_mm || 200);
-          const shiftM = Math.max(0.02, Math.abs(bMm - th) * 0.5 / 1000.0);
+          const shiftM = Math.abs(bMm - th) * 0.5 / 1000.0;
           const sgn = (w.align_mode === "edge_left") ? -1.0 : 1.0;
-          wx1 += (-dy / L) * shiftM * sgn; wy1 += (dx / L) * shiftM * sgn;
-          wx2 += (-dy / L) * shiftM * sgn; wy2 += (dx / L) * shiftM * sgn;
+          const wrx = dy / L, wry = -dx / L;
+          wx1 += wrx * shiftM * sgn; wy1 += wry * shiftM * sgn;
+          wx2 += wrx * shiftM * sgn; wy2 += wry * shiftM * sgn;
         }
       }
       const p1 = worldToSvg(wx1, wy1), p2 = worldToSvg(wx2, wy2);
@@ -157,7 +215,7 @@
       if (th > 0) totLen += Number(w.length_m || 0);
 
       const isSel = (state.selectedKind === "wall" && state.selectedId === w.segment_id) || (state.tool === "match" && state.matchSourceId === w.segment_id);
-      const wPx = th > 0 ? Math.max(4.5, (th / 1000.0) * PX_M * 1.15) : 4.0;
+      const wPx = th > 0 ? Math.max(4.0, (th / 1000.0) * PX_M) : 4.0;
       const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
       let ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
       const col = wallColorBySpec(th, w.brick_type, dark);
@@ -193,7 +251,7 @@
       const isSel = (state.selectedKind === "pwall" && state.selectedId === pw.wall_id);
       const mx = 0.5 * (p1.x + p2.x), my = 0.5 * (p1.y + p2.y);
       const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180.0 / Math.PI);
-      const wPx = Math.max(4.5, (Number(pw.thickness_mm || 100) / 1000.0) * PX_M * 1.15);
+      const wPx = Math.max(4.0, (Number(pw.thickness_mm || 100) / 1000.0) * PX_M);
       const pCol = wallColorBySpec(Number(pw.thickness_mm || 100), pw.brick_type, dark);
       parts.push(`<g class="pwall-node" data-id="${pw.wall_id}" style="cursor:${state.tool === 'erase' ? 'crosshair' : 'pointer'};">
         <g transform="translate(${mx},${my}) rotate(${ang})">
@@ -207,21 +265,32 @@
     if (!state.locked && state.tool === "add" && state.wallDrawStart && state.wallDrawHover) {
       const preset = getSelectedWallPreset(state);
       const cl = computeRevitWallCenterline(state.wallDrawStart, state.wallDrawHover, preset.thickness_mm, state.wallAlignMode);
+      const ovPre = detectWallOverlapJS(state, cl);
       const loc1 = worldToSvg(state.wallDrawStart.xM, state.wallDrawStart.yM);
       const loc2 = worldToSvg(state.wallDrawHover.xM, state.wallDrawHover.yM);
       const c1 = worldToSvg(cl.x1, cl.y1), c2 = worldToSvg(cl.x2, cl.y2);
       const lenPx = Math.hypot(c2.x - c1.x, c2.y - c1.y);
       const mx = 0.5 * (c1.x + c2.x), my = 0.5 * (c1.y + c2.y);
       const ang = Math.atan2(c2.y - c1.y, c2.x - c1.x) * (180.0 / Math.PI);
-      const wPx = Math.max(5.0, (preset.thickness_mm / 1000.0) * PX_M * 1.15);
+      const wPx = Math.max(4.0, (preset.thickness_mm / 1000.0) * PX_M);
       const dMm = Math.round(cl.lenM * 1000);
       const alTag = state.wallAlignMode === "edge_left" ? "Biên trái" : (state.wallAlignMode === "edge_right" ? "Biên phải" : "Tim");
+      const preCol = ovPre.hasOverlap ? "#ef4444" : (preset.color || "#f97316");
+      const preTxtCol = ovPre.hasOverlap ? "#f87171" : "#facc15";
+      const ovNames = [
+        ...ovPre.beamConflicts.map(w => w.span_name),
+        ...ovPre.pwallConflicts.map(pw => pw.name)
+      ].slice(0, 2).join(", ");
+      const preLabel = ovPre.hasOverlap
+        ? `⚠️ TRÙNG TƯỜNG (${ovNames}) • L=${dMm}mm`
+        : `L=${dMm}mm • ${wallShortTag(preset.thickness_mm, preset.brick_type, 0)} • ${alTag} (Space đổi bên)`;
       parts.push(`<g pointer-events="none">
         <g transform="translate(${mx},${my}) rotate(${ang})">
-          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${preset.color || '#f97316'}" fill-opacity="0.48" stroke="${preset.color || '#f97316'}" stroke-width="1.5"/>
+          <rect x="${-lenPx * 0.5}" y="${-wPx * 0.5}" width="${lenPx}" height="${wPx}" fill="${preCol}" fill-opacity="${ovPre.hasOverlap ? "0.42" : "0.48"}" stroke="${preCol}" stroke-width="${ovPre.hasOverlap ? "2.0" : "1.5"}" ${ovPre.hasOverlap ? 'stroke-dasharray="5 3"' : ""}/>
         </g>
-        <line x1="${loc1.x}" y1="${loc1.y}" x2="${loc2.x}" y2="${loc2.y}" stroke="#facc15" stroke-width="1.8" stroke-dasharray="5 3"/>
-        <text x="${mx}" y="${my - 10}" text-anchor="middle" fill="#facc15" font-size="9" font-weight="800">L=${dMm}mm • ${wallShortTag(preset.thickness_mm, preset.brick_type, 0)} • ${alTag} (Space đổi bên)</text>
+        <line x1="${loc1.x}" y1="${loc1.y}" x2="${loc2.x}" y2="${loc2.y}" stroke="${preTxtCol}" stroke-width="1.8" stroke-dasharray="5 3"/>
+        <circle cx="${loc1.x}" cy="${loc1.y}" r="4.0" fill="${preTxtCol}" stroke="#0f172a" stroke-width="1.1"/>
+        <text x="${mx}" y="${my - 10}" text-anchor="middle" fill="${preTxtCol}" font-size="9" font-weight="800">${preLabel}</text>
       </g>`);
     }
 
@@ -256,53 +325,274 @@
 
     parts.push(renderSupportFrameSVG(state, worldToSvg, dark));
 
+    // Làm nổi bật Dầm chiếu tới (DT - cam, click để neo nhanh) và Dầm chân thang (CT - hồng)
+    const dtBeams = state.dtBeams || [];
+    const ctBeams = state.ctBeams || [];
+    const curDtId = (state.stair && state.stair.landing_dt_beam_id) ? String(state.stair.landing_dt_beam_id) : "";
+    const drawStairRefBeam = (bm, role) => {
+      const a = worldToSvg(bm.x1_m, bm.y1_m), b = worldToSvg(bm.x2_m, bm.y2_m);
+      const lPx = Math.hypot(b.x - a.x, b.y - a.y);
+      if (lPx < 4) return;
+      const mx = 0.5 * (a.x + b.x), my = 0.5 * (a.y + b.y);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x) * (180.0 / Math.PI);
+      const isDt = (role === "DT");
+      const isLinked = isDt && curDtId && String(bm.beam_id) === curDtId;
+      const col = isDt ? "#f59e0b" : "#ec4899";
+      const wPx = Math.max(9, (Number(bm.b_mm || 200) / 1000.0) * (state.PX_M || 64));
+      parts.push(`<g class="${isDt ? "stair-dt-beam-node" : "stair-ct-beam-node"}" data-beam-id="${bm.beam_id}" style="cursor:${isDt ? "pointer" : "default"};">
+        <g transform="translate(${mx},${my}) rotate(${ang})">
+          <rect x="${-lPx * 0.5}" y="${-wPx * 0.5}" width="${lPx}" height="${wPx}" fill="${col}" fill-opacity="${isLinked ? 0.58 : 0.34}" stroke="${isLinked ? "#fef08a" : col}" stroke-width="${isLinked ? 2.4 : 1.5}"/>
+        </g>
+        <rect x="${mx - 28}" y="${my - 9}" width="56" height="16" rx="3" fill="${pillBg}" stroke="${col}" stroke-width="1.1"/>
+        <text x="${mx}" y="${my + 2.5}" text-anchor="middle" fill="${isDt ? "#fbbf24" : "#f472b6"}" font-size="8.2" font-weight="800">${role}: ${bm.label || bm.beam_id}</text>
+      </g>`);
+    };
+    ctBeams.forEach(bm => drawStairRefBeam(bm, "CT"));
+    dtBeams.forEach(bm => drawStairRefBeam(bm, "DT"));
+
+    function computeStairRectJS(swObj) {
+      const totW = Number(state.widthM || 4.5), totL = Number(state.lengthM || 16.5);
+      const w = Math.max(0.8, Math.min(Number(swObj.width_m || 2.4), totW));
+      const l = Math.max(0.8, Math.min(Number(swObj.length_m || 4.0), totL));
+      const dtId = String(swObj.landing_dt_beam_id || "");
+      const dtBm = dtId ? dtBeams.find(b => String(b.beam_id) === dtId) : null;
+      const dtAnc = String(swObj.dt_anchor || "Giữa");
+      const extSide = (Number(swObj.dt_extend_side || 1) < 0) ? -1 : 1;
+      if (dtBm) {
+        const x1 = Number(dtBm.x1_m), y1 = Number(dtBm.y1_m), x2 = Number(dtBm.x2_m), y2 = Number(dtBm.y2_m);
+        const isHoriz = Math.abs(y2 - y1) <= Math.abs(x2 - x1);
+        if (isHoriz) {
+          const bxMin = Math.min(x1, x2), bxMax = Math.max(x1, x2), by = 0.5 * (y1 + y2);
+          let sx0, sx1;
+          if (dtAnc === "Trái") { sx0 = bxMin; sx1 = bxMin + w; }
+          else if (dtAnc === "Phải") { sx1 = bxMax; sx0 = bxMax - w; }
+          else { const m = 0.5 * (bxMin + bxMax); sx0 = m - 0.5 * w; sx1 = m + 0.5 * w; }
+          if (sx0 < 0) { sx0 = 0; sx1 = Math.min(totW, w); }
+          if (sx1 > totW) { sx1 = totW; sx0 = Math.max(0, totW - w); }
+          let sy0, sy1;
+          if (extSide >= 0) {
+            sy0 = by; sy1 = by + l;
+            if (sy1 > totL + 1e-3 && by - l >= -1e-3) { sy0 = by - l; sy1 = by; }
+          } else {
+            sy0 = by - l; sy1 = by;
+            if (sy0 < -1e-3 && by + l <= totL + 1e-3) { sy0 = by; sy1 = by + l; }
+          }
+          sy0 = Math.max(0, Math.min(totL - 0.4, sy0));
+          sy1 = Math.max(sy0 + 0.4, Math.min(totL, sy1));
+          return [sx0, sy0, sx1, sy1];
+        }
+        const byMin = Math.min(y1, y2), byMax = Math.max(y1, y2), bx = 0.5 * (x1 + x2);
+        let sy0, sy1;
+        if (dtAnc === "Trái") { sy0 = byMin; sy1 = byMin + l; }
+        else if (dtAnc === "Phải") { sy1 = byMax; sy0 = byMax - l; }
+        else { const m = 0.5 * (byMin + byMax); sy0 = m - 0.5 * l; sy1 = m + 0.5 * l; }
+        if (sy0 < 0) { sy0 = 0; sy1 = Math.min(totL, l); }
+        if (sy1 > totL) { sy1 = totL; sy0 = Math.max(0, totL - l); }
+        let sx0, sx1;
+        if (extSide >= 0) {
+          sx0 = bx; sx1 = bx + w;
+          if (sx1 > totW + 1e-3 && bx - w >= -1e-3) { sx0 = bx - w; sx1 = bx; }
+        } else {
+          sx0 = bx - w; sx1 = bx;
+          if (sx0 < -1e-3 && bx + w <= totW + 1e-3) { sx0 = bx; sx1 = bx + w; }
+        }
+        sx0 = Math.max(0, Math.min(totW - 0.4, sx0));
+        sx1 = Math.max(sx0 + 0.4, Math.min(totW, sx1));
+        return [sx0, sy0, sx1, sy1];
+      }
+      const bay = (state.bays || []).find(b => b.bay_ix === swObj.bay_ix && b.bay_iy === swObj.bay_iy) || (state.bays || [])[0];
+      if (!bay) return null;
+      const wb = Math.min(w, bay.x1_m - bay.x0_m), lb = Math.min(l, bay.y1_m - bay.y0_m);
+      if (dtAnc === "Phải") return [bay.x1_m - wb, bay.y0_m, bay.x1_m, bay.y0_m + lb];
+      if (dtAnc === "Giữa") { const mx = 0.5 * (bay.x0_m + bay.x1_m); return [mx - 0.5 * wb, bay.y0_m, mx + 0.5 * wb, bay.y0_m + lb]; }
+      return [bay.x0_m, bay.y0_m, bay.x0_m + wb, bay.y0_m + lb];
+    }
+
     // Vẽ chi tiết ô Cầu thang bộ (bậc thang, chiếu nghỉ, DCN, mũi tên hướng lên)
     const sw = state.stair;
     if (sw && sw.enabled) {
-      const bay = (state.bays || []).find(b => b.bay_ix === sw.bay_ix && b.bay_iy === sw.bay_iy);
-      if (bay) {
-        let sx0 = bay.x0_m, sy0 = bay.y0_m, sx1 = bay.x1_m, sy1 = bay.y1_m;
-        if (!sw.full_bay) {
-          const w = Math.min(Number(sw.width_m || 2.4), bay.x1_m - bay.x0_m);
-          const l = Math.min(Number(sw.length_m || 4.0), bay.y1_m - bay.y0_m);
-          if (sw.anchor === "Phải") { sx0 = bay.x1_m - w; sx1 = bay.x1_m; sy0 = bay.y0_m; sy1 = bay.y0_m + l; }
-          else if (sw.anchor === "Trên") { sx0 = bay.x0_m; sx1 = bay.x0_m + w; sy0 = bay.y1_m - l; sy1 = bay.y1_m; }
-          else { sx0 = bay.x0_m; sx1 = bay.x0_m + w; sy0 = bay.y0_m; sy1 = bay.y0_m + l; }
-        }
+      const compR = computeStairRectJS(sw);
+      if (compR) {
+        const [sx0, sy0, sx1, sy1] = compR;
         sw.rect = [sx0, sy0, sx1, sy1];
         const p0 = worldToSvg(sx0, sy0), p1 = worldToSvg(sx1, sy1);
         const rx = Math.min(p0.x, p1.x), ry = Math.min(p0.y, p1.y);
         const rw = Math.abs(p1.x - p0.x), rh = Math.abs(p1.y - p0.y);
         const isSel = (state.selectedKind === "stair");
-        let treadLines = "";
+        const stc = String(sw.stair_type_code || "2_ve_chu_U");
+        const stStroke = isSel ? "#38bdf8" : "#f59e0b";
+        const stSw = isSel ? 2.6 : 1.8;
+        const stFill = "rgba(245,158,11,0.22)";
+        const cnFill = "rgba(251,191,36,0.13)";
+        const showDcn = !["1_ve_thang", "thang_tron", "thang_xoan_oc"].includes(stc) && (sw.has_landing_beam !== false);
         const horizSteps = (sw.span_direction === "Y") ? (!state.landscape) : state.landscape;
-        const nDraw = Math.min(14, Math.max(6, Math.floor((sw.num_steps || 21) / 2)));
-        if (horizSteps) {
-          const pad = rh * 0.22;
-          for (let i = 0; i <= nDraw; i++) {
-            const yy = ry + pad + ((rh - 2 * pad) * i) / nDraw;
-            treadLines += `<line x1="${rx + 3}" y1="${yy}" x2="${rx + rw - 3}" y2="${yy}" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1"/>`;
+        const nTot = Math.max(12, Number(sw.num_steps || 21));
+        let bodySvg = "";
+        let shortTag = "2V-U";
+
+        const drawStepsInBox = (bx, by, bw, bh, isHorizTread, cnt) => {
+          let s = "";
+          const n = Math.max(3, Math.min(18, cnt));
+          if (isHorizTread) {
+            for (let i = 1; i < n; i++) {
+              const yy = by + (bh * i) / n;
+              s += `<line x1="${bx + 1.5}" y1="${yy}" x2="${bx + bw - 1.5}" y2="${yy}" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1"/>`;
+            }
+          } else {
+            for (let i = 1; i < n; i++) {
+              const xx = bx + (bw * i) / n;
+              s += `<line x1="${xx}" y1="${by + 1.5}" x2="${xx}" y2="${by + bh - 1.5}" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1"/>`;
+            }
           }
-          if (sw.stair_type_code !== "1_ve_thang") {
-            treadLines += `<line x1="${rx + rw * 0.5}" y1="${ry + pad}" x2="${rx + rw * 0.5}" y2="${ry + rh - pad}" stroke="#f59e0b" stroke-width="1.6"/>`;
-            treadLines += `<line x1="${rx + 2}" y1="${ry + pad}" x2="${rx + rw - 2}" y2="${ry + pad}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          return s;
+        };
+        const drawWinderCorner = (cx, cy, x0c, y0c, x1c, y1c, kW) => {
+          let s = `<line x1="${cx}" y1="${cy}" x2="${(cx === x0c ? x1c : x0c)}" y2="${(cy === y0c ? y1c : y0c)}" stroke="#fbbf24" stroke-opacity="0.85" stroke-width="1.15"/>`;
+          if (kW >= 3) {
+            const ox = (cx === x0c) ? x1c : x0c, oy = (cy === y0c) ? y1c : y0c;
+            s += `<line x1="${cx}" y1="${cy}" x2="${ox}" y2="${cy + (oy - cy) * 0.52}" stroke="#fbbf24" stroke-opacity="0.7" stroke-width="1"/>`;
+            s += `<line x1="${cx}" y1="${cy}" x2="${cx + (ox - cx) * 0.52}" y2="${oy}" stroke="#fbbf24" stroke-opacity="0.7" stroke-width="1"/>`;
+          }
+          return s;
+        };
+        const drawArrow = (x1, y1, x2, y2) => {
+          const ang = Math.atan2(y2 - y1, x2 - x1), al = 7;
+          const ax1 = x2 - al * Math.cos(ang - 0.45), ay1 = y2 - al * Math.sin(ang - 0.45);
+          const ax2 = x2 - al * Math.cos(ang + 0.45), ay2 = y2 - al * Math.sin(ang + 0.45);
+          return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#38bdf8" stroke-width="1.6"/>` +
+            `<polyline points="${ax1},${ay1} ${x2},${y2} ${ax2},${ay2}" fill="none" stroke="#38bdf8" stroke-width="1.6"/>`;
+        };
+
+        if (stc === "1_ve_thang") {
+          shortTag = "1V-I";
+          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
+          bodySvg += drawStepsInBox(rx, ry, rw, rh, horizSteps, Math.min(18, nTot - 1));
+          bodySvg += horizSteps ? drawArrow(rx + rw * 0.5, ry + rh - 8, rx + rw * 0.5, ry + 8) : drawArrow(rx + 8, ry + rh * 0.5, rx + rw - 8, ry + rh * 0.5);
+        } else if (stc === "2_ve_chu_L") {
+          shortTag = "2V-L";
+          const fwPx = Math.max(18, Math.min(rw * 0.44, rh * 0.44));
+          const polyPts = `${rx},${ry} ${rx + rw},${ry} ${rx + rw},${ry + fwPx} ${rx + fwPx},${ry + fwPx} ${rx + fwPx},${ry + rh} ${rx},${ry + rh}`;
+          bodySvg += `<polygon points="${polyPts}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
+          bodySvg += `<rect x="${rx}" y="${ry}" width="${fwPx}" height="${fwPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+          bodySvg += drawStepsInBox(rx, ry + fwPx, fwPx, rh - fwPx, true, Math.max(5, Math.round(nTot * 0.5)));
+          bodySvg += drawStepsInBox(rx + fwPx, ry, rw - fwPx, fwPx, false, Math.max(5, Math.round(nTot * 0.5)));
+          bodySvg += drawArrow(rx + fwPx * 0.5, ry + rh - 8, rx + fwPx * 0.5, ry + fwPx * 0.5);
+          bodySvg += drawArrow(rx + fwPx * 0.5, ry + fwPx * 0.5, rx + rw - 8, ry + fwPx * 0.5);
+          if (showDcn) bodySvg += `<line x1="${rx}" y1="${ry + fwPx}" x2="${rx + fwPx}" y2="${ry + fwPx}" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="5 3"/>`;
+        } else if (["3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"].includes(stc)) {
+          shortTag = stc === "3_ve_chu_U" ? "3V-U" : (stc === "3_ve_chu_U_2cn_chia_bac" ? "3V-2CN" : "3V-1CN");
+          const kW = Number(sw.winder_steps_per_landing || 2);
+          const wPos = String(sw.winder_landing_pos || "Dưới");
+          const wCN1 = (stc === "3_ve_chu_U_2cn_chia_bac") || (stc === "3_ve_chu_U_1cn_chia_bac" && wPos !== "Trên");
+          const wCN2 = (stc === "3_ve_chu_U_2cn_chia_bac") || (stc === "3_ve_chu_U_1cn_chia_bac" && wPos === "Trên");
+          const nSide = Math.max(4, Math.floor((nTot - Number(sw.middle_flight_steps || 3)) / 2));
+          const nMid = Math.max(2, Number(sw.middle_flight_steps || 3));
+          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="none" stroke="${stStroke}" stroke-width="${stSw}"/>`;
+          if (horizSteps) {
+            const fPx = Math.max(16, Math.min(rw * 0.30, rh * 0.32));
+            const lPx = Math.max(18, Math.min(rh * 0.30, rw * 0.32));
+            // Vế 1 (trái), CN1, Vế giữa (trên), CN2, Vế 3 (phải) + Lõi rỗng giữa
+            bodySvg += `<rect x="${rx}" y="${ry + lPx}" width="${fPx}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + rw - fPx}" y="${ry + lPx}" width="${fPx}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + fPx}" y="${ry}" width="${rw - 2 * fPx}" height="${lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx}" y="${ry}" width="${fPx}" height="${lPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + rw - fPx}" y="${ry}" width="${fPx}" height="${lPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + fPx}" y="${ry + lPx}" width="${rw - 2 * fPx}" height="${rh - lPx}" fill="rgba(15,23,42,0.45)" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>`;
+            bodySvg += drawStepsInBox(rx, ry + lPx, fPx, rh - lPx, true, nSide);
+            bodySvg += drawStepsInBox(rx + fPx, ry, rw - 2 * fPx, lPx, false, nMid + 1);
+            bodySvg += drawStepsInBox(rx + rw - fPx, ry + lPx, fPx, rh - lPx, true, nSide);
+            if (wCN1) bodySvg += drawWinderCorner(rx + fPx, ry + lPx, rx, ry, rx + fPx, ry + lPx, kW);
+            if (wCN2) bodySvg += drawWinderCorner(rx + rw - fPx, ry + lPx, rx + rw - fPx, ry, rx + rw, ry + lPx, kW);
+            bodySvg += drawArrow(rx + fPx * 0.5, ry + rh - 6, rx + fPx * 0.5, ry + lPx * 0.5);
+            bodySvg += drawArrow(rx + fPx * 0.5, ry + lPx * 0.5, rx + rw - fPx * 0.5, ry + lPx * 0.5);
+            bodySvg += drawArrow(rx + rw - fPx * 0.5, ry + lPx * 0.5, rx + rw - fPx * 0.5, ry + rh - 6);
+            if (showDcn) bodySvg += `<line x1="${rx + 2}" y1="${ry + lPx}" x2="${rx + rw - 2}" y2="${ry + lPx}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          } else {
+            const fPx = Math.max(16, Math.min(rh * 0.30, rw * 0.32));
+            const lPx = Math.max(18, Math.min(rw * 0.30, rh * 0.32));
+            bodySvg += `<rect x="${rx + lPx}" y="${ry}" width="${rw - lPx}" height="${fPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + lPx}" y="${ry + rh - fPx}" width="${rw - lPx}" height="${fPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx}" y="${ry + fPx}" width="${lPx}" height="${rh - 2 * fPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx}" y="${ry}" width="${lPx}" height="${fPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx}" y="${ry + rh - fPx}" width="${lPx}" height="${fPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + lPx}" y="${ry + fPx}" width="${rw - lPx}" height="${rh - 2 * fPx}" fill="rgba(15,23,42,0.45)" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>`;
+            bodySvg += drawStepsInBox(rx + lPx, ry, rw - lPx, fPx, false, nSide);
+            bodySvg += drawStepsInBox(rx, ry + fPx, lPx, rh - 2 * fPx, true, nMid + 1);
+            bodySvg += drawStepsInBox(rx + lPx, ry + rh - fPx, rw - lPx, fPx, false, nSide);
+            if (wCN1) bodySvg += drawWinderCorner(rx + lPx, ry + fPx, rx, ry, rx + lPx, ry + fPx, kW);
+            if (wCN2) bodySvg += drawWinderCorner(rx + lPx, ry + rh - fPx, rx, ry + rh - fPx, rx + lPx, ry + rh, kW);
+            bodySvg += drawArrow(rx + rw - 6, ry + fPx * 0.5, rx + lPx * 0.5, ry + fPx * 0.5);
+            bodySvg += drawArrow(rx + lPx * 0.5, ry + fPx * 0.5, rx + lPx * 0.5, ry + rh - fPx * 0.5);
+            bodySvg += drawArrow(rx + lPx * 0.5, ry + rh - fPx * 0.5, rx + rw - 6, ry + rh - fPx * 0.5);
+            if (showDcn) bodySvg += `<line x1="${rx + lPx}" y1="${ry + 2}" x2="${rx + lPx}" y2="${ry + rh - 2}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          }
+        } else if (stc === "thang_tron" || stc === "thang_xoan_oc") {
+          const isSp = (stc === "thang_xoan_oc");
+          shortTag = isSp ? "XOẮN ỐC" : "TRÒN";
+          const cx = rx + rw * 0.5, cy = ry + rh * 0.5;
+          const rOut = Math.max(22, Math.min(rw, rh) * 0.48);
+          const rIn = isSp ? Math.max(7, rOut * 0.19) : Math.max(12, rOut * 0.40);
+          const sweepDeg = isSp ? 315 : 240;
+          const a0 = -Math.PI * 0.5;
+          const a1 = a0 + (sweepDeg * Math.PI) / 180.0;
+          const largeArc = sweepDeg > 180 ? 1 : 0;
+          const ox0 = cx + rOut * Math.cos(a0), oy0 = cy + rOut * Math.sin(a0);
+          const ox1 = cx + rOut * Math.cos(a1), oy1 = cy + rOut * Math.sin(a1);
+          const ix1 = cx + rIn * Math.cos(a1), iy1 = cy + rIn * Math.sin(a1);
+          const ix0 = cx + rIn * Math.cos(a0), iy0 = cy + rIn * Math.sin(a0);
+          const dPath = `M ${ox0} ${oy0} A ${rOut} ${rOut} 0 ${largeArc} 1 ${ox1} ${oy1} L ${ix1} ${iy1} A ${rIn} ${rIn} 0 ${largeArc} 0 ${ix0} ${iy0} Z`;
+          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="none" stroke="rgba(245,158,11,0.28)" stroke-width="0.9" stroke-dasharray="3 3"/>`;
+          bodySvg += `<path d="${dPath}" fill="${stFill}" stroke="${stStroke}" stroke-width="${stSw}"/>`;
+          const nRad = Math.max(12, Math.min(24, nTot));
+          for (let i = 1; i < nRad; i++) {
+            const ang = a0 + ((a1 - a0) * i) / nRad;
+            bodySvg += `<line x1="${cx + rIn * Math.cos(ang)}" y1="${cy + rIn * Math.sin(ang)}" x2="${cx + rOut * Math.cos(ang)}" y2="${cy + rOut * Math.sin(ang)}" stroke="#fbbf24" stroke-opacity="0.72" stroke-width="1"/>`;
+          }
+          const rWalk = 0.5 * (rIn + rOut);
+          const wa0 = a0 + 0.14, wa1 = a1 - 0.14;
+          bodySvg += `<path d="M ${cx + rWalk * Math.cos(wa0)} ${cy + rWalk * Math.sin(wa0)} A ${rWalk} ${rWalk} 0 ${largeArc} 1 ${cx + rWalk * Math.cos(wa1)} ${cy + rWalk * Math.sin(wa1)}" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4 2"/>`;
+          if (isSp) {
+            bodySvg += `<circle cx="${cx}" cy="${cy}" r="${rIn}" fill="#ec4899" fill-opacity="0.65" stroke="#fbcfe8" stroke-width="1.8"/>`;
+          } else {
+            bodySvg += `<circle cx="${cx}" cy="${cy}" r="${rIn}" fill="rgba(15,23,42,0.55)" stroke="#f59e0b" stroke-width="1.1" stroke-dasharray="3 3"/>`;
           }
         } else {
-          const pad = rw * 0.22;
-          for (let i = 0; i <= nDraw; i++) {
-            const xx = rx + pad + ((rw - 2 * pad) * i) / nDraw;
-            treadLines += `<line x1="${xx}" y1="${ry + 3}" x2="${xx}" y2="${ry + rh - 3}" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1"/>`;
-          }
-          if (sw.stair_type_code !== "1_ve_thang") {
-            treadLines += `<line x1="${rx + pad}" y1="${ry + rh * 0.5}" x2="${rx + rw - pad}" y2="${ry + rh * 0.5}" stroke="#f59e0b" stroke-width="1.6"/>`;
-            treadLines += `<line x1="${rx + pad}" y1="${ry + 2}" x2="${rx + pad}" y2="${ry + rh - 2}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          shortTag = stc === "ban_gap_khuc" ? "ZICZAC" : "2V-U";
+          const nHalf = Math.max(5, Math.ceil(nTot / 2));
+          bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="none" stroke="${stStroke}" stroke-width="${stSw}"/>`;
+          if (horizSteps) {
+            const lPx = Math.max(16, rh * 0.28);
+            const gPx = Math.max(4, rw * 0.06);
+            const fW = (rw - gPx) * 0.5;
+            bodySvg += `<rect x="${rx}" y="${ry}" width="${rw}" height="${lPx}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx}" y="${ry + lPx}" width="${fW}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + fW + gPx}" y="${ry + lPx}" width="${fW}" height="${rh - lPx}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += drawStepsInBox(rx, ry + lPx, fW, rh - lPx, true, nHalf);
+            bodySvg += drawStepsInBox(rx + fW + gPx, ry + lPx, fW, rh - lPx, true, nHalf);
+            bodySvg += drawArrow(rx + fW * 0.5, ry + rh - 6, rx + fW * 0.5, ry + lPx * 0.5);
+            bodySvg += drawArrow(rx + fW + gPx + fW * 0.5, ry + lPx * 0.5, rx + fW + gPx + fW * 0.5, ry + rh - 6);
+            if (showDcn) bodySvg += `<line x1="${rx + 2}" y1="${ry + lPx}" x2="${rx + rw - 2}" y2="${ry + lPx}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
+          } else {
+            const lPx = Math.max(16, rw * 0.28);
+            const gPx = Math.max(4, rh * 0.06);
+            const fH = (rh - gPx) * 0.5;
+            bodySvg += `<rect x="${rx}" y="${ry}" width="${lPx}" height="${rh}" fill="${cnFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + lPx}" y="${ry}" width="${rw - lPx}" height="${fH}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += `<rect x="${rx + lPx}" y="${ry + fH + gPx}" width="${rw - lPx}" height="${fH}" fill="${stFill}" stroke="#f59e0b" stroke-width="1.2"/>`;
+            bodySvg += drawStepsInBox(rx + lPx, ry, rw - lPx, fH, false, nHalf);
+            bodySvg += drawStepsInBox(rx + lPx, ry + fH + gPx, rw - lPx, fH, false, nHalf);
+            bodySvg += drawArrow(rx + rw - 6, ry + fH * 0.5, rx + lPx * 0.5, ry + fH * 0.5);
+            bodySvg += drawArrow(rx + lPx * 0.5, ry + fH + gPx + fH * 0.5, rx + rw - 6, ry + fH + gPx + fH * 0.5);
+            if (showDcn) bodySvg += `<line x1="${rx + lPx}" y1="${ry + 2}" x2="${rx + lPx}" y2="${ry + rh - 2}" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 3"/>`;
           }
         }
+
+        const badgeTxt = `${shortTag} • ${sw.num_steps}b (${sw.waist_mm}mm)`;
+        const badgeW = Math.max(96, badgeTxt.length * 5.2 + 12);
         parts.push(`<g class="stair-obj-node" style="cursor:pointer;">
-          <rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" fill="rgba(245,158,11,0.22)" stroke="${isSel ? '#38bdf8' : '#f59e0b'}" stroke-width="${isSel ? 2.6 : 1.8}"/>
-          ${treadLines}
-          <rect x="${rx + rw * 0.5 - 54}" y="${ry + rh * 0.5 - 11}" width="108" height="22" rx="4" fill="${pillBg}" stroke="#f59e0b" stroke-width="1"/>
-          <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="#fbbf24" font-size="8.6" font-weight="800">THANG ${sw.num_steps}b (${sw.waist_mm}mm)</text>
+          ${bodySvg}
+          <rect x="${rx + rw * 0.5 - badgeW * 0.5}" y="${ry + rh * 0.5 - 10}" width="${badgeW}" height="20" rx="4" fill="${pillBg}" stroke="#f59e0b" stroke-width="1"/>
+          <text x="${rx + rw * 0.5}" y="${ry + rh * 0.5 + 3}" text-anchor="middle" fill="#fbbf24" font-size="8.2" font-weight="800">${badgeTxt}</text>
         </g>`);
       }
     }
@@ -459,6 +749,48 @@
     const fmtCosA = z => (Math.abs(Number(z || 0)) < 1e-4 ? "±0.00m" : `${Number(z) > 0 ? "+" : ""}${Number(z).toFixed(2)}m`);
     const metaA = state.cadMeta || {};
     if (state.mode === "walls") {
+      const ovWarn = state.wallOverlapWarning || null;
+      const ovWarnHtml = ovWarn
+        ? `<div class="ins-warn">
+             <b>⚠️ CẢNH BÁO VẼ TRÙNG LẬP TƯỜNG:</b> ${ovWarn.message}
+             <div class="ins-row" style="margin-top:5px;">
+               <button class="btn active" id="btnForceWallOverwrite" ${dis}>🔄 Ghi đè tường cũ</button>
+               <button class="btn" id="btnDismissWallWarn">✖ Bỏ qua</button>
+             </div>
+           </div>`
+        : "";
+      const bindWallWarnBtns = () => {
+        const bDis = document.getElementById("btnDismissWallWarn");
+        if (bDis) bDis.onclick = () => { state.wallOverlapWarning = null; helpers.renderAll(); };
+        const bOvr = document.getElementById("btnForceWallOverwrite");
+        if (bOvr && ovWarn && !state.locked) {
+          bOvr.onclick = () => {
+            helpers.pushUndo();
+            if (ovWarn.kind === "beam_overlap" && Array.isArray(ovWarn.beamTargets)) {
+              ovWarn.beamTargets.forEach(item => {
+                const w = (state.walls || []).find(it => it.segment_id === item.segment_id);
+                if (!w) return;
+                w.thickness_mm = ovWarn.thickness_mm;
+                w.brick_type = ovWarn.brick_type;
+                w.opening_ratio = ovWarn.opening_ratio;
+                w.align_mode = item.align_mode;
+                w.height_mode = ovWarn.height_mode;
+                w.custom_height_m = ovWarn.custom_height_m;
+              });
+              const lastT = ovWarn.beamTargets[ovWarn.beamTargets.length - 1];
+              if (lastT) { state.selectedKind = "wall"; state.selectedId = lastT.segment_id; }
+            } else if (ovWarn.kind === "pwall_overlap" && ovWarn.pendingPwall) {
+              const dropIds = new Set(ovWarn.conflictIds || []);
+              state.partitionWalls = (state.partitionWalls || []).filter(pw => !dropIds.has(pw.wall_id));
+              state.partitionWalls.push(ovWarn.pendingPwall);
+              state.selectedKind = "pwall"; state.selectedId = ovWarn.pendingPwall.wall_id;
+            }
+            state.wallOverlapWarning = null;
+            state.dirty = true;
+            helpers.renderAll();
+          };
+        }
+      };
       const presetOptsHtml = `<option value="">— Chọn nhanh mẫu tường —</option>` + (state.wallPresets || []).map(p => `<option value="${p.key}">${p.label}</option>`).join("");
       const alignOptsHtml = (cur) => [
         ["center", "⎯ Vẽ tim tường"],
@@ -488,6 +820,7 @@
                 : "Đoạn dầm này hiện không mang tải trọng tường xây.");
           inspector.innerHTML = `
             <div class="ins-title">🧱 Tường ${state.isGround ? "Đà kiềng" : "trên dầm"} — ${w.span_name}</div>
+            ${ovWarnHtml}
             <div class="${wFemCls}">
               <b>${wFemBadge}:</b> ${wFemLead}
               <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
@@ -539,6 +872,7 @@
             if (elWh) elWh.onchange = e => { helpers.pushUndo(); w.custom_height_m = Math.max(0.5, Number(e.target.value) || 2.8); state.dirty = true; helpers.renderAll(); };
             document.getElementById("btnDelWallSeg").onclick = () => deleteSelectedWall(state, helpers);
           }
+          bindWallWarnBtns();
           return true;
         }
       }
@@ -556,6 +890,7 @@
           const pwVoid = (pw.bay_mode === "Trống");
           inspector.innerHTML = `
             <div class="ins-title">🏠 Vách / Tường ngăn trên sàn — ${pw.name}</div>
+            ${ovWarnHtml}
             <div class="${pwVoid ? "ins-warn" : "ins-ok"}">
               <b>${pwVoid ? "⚠️ Đặt trên ô Trống" : "✅ Tải tường ngăn trên sàn FEM"}:</b> Ô <b>${pw.bay_key || "Tự động"}</b> • g_tc = <b>${pw.gk_kN_m || 0}</b> • g_tt = <b>${pw.gd_kN_m || 0} kN/m</b> (Σ = <b>${totGd} kN</b>).
               <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
@@ -605,6 +940,7 @@
             if (elPwh) elPwh.onchange = e => { helpers.pushUndo(); pw.height_m = Math.max(0.5, Number(e.target.value) || 2.8); state.dirty = true; helpers.renderAll(); };
             document.getElementById("btnDelPwall").onclick = () => deleteSelectedWall(state, helpers);
           }
+          bindWallWarnBtns();
           return true;
         }
       }
@@ -613,6 +949,7 @@
       const demoLd = calcWallLoadJS(state, demoH, preset.thickness_mm, preset.brick_type, preset.default_opening || 0);
       inspector.innerHTML = `
         <div class="ins-title">🧱 Công cụ Vẽ Tường — ${state.storyLabel}</div>
+        ${ovWarnHtml}
         <div class="ins-ok">Mẫu đang chọn: <b>${preset.label}</b><br>Tải quy đổi (H=${demoH}m): g_tc=<b>${demoLd.gk}</b> • g_tt=<b>${demoLd.gd} kN/m</b></div>
         <div class="ins-empty">
           • <b>🧱 Vẽ tường:</b> chọn chế độ <b>Vẽ tim / Biên trái / Biên phải</b> (nhấn <b>Space</b> để đảo bên kiểu Revit), chọn <b>Loại tường</b> &amp; <b>Chiều cao</b> (Mặc định / Tùy chọn), click 2 điểm để vẽ lên dầm hoặc chia phòng trên sàn.<br><br>
@@ -620,14 +957,32 @@
           • Nhấn <b>🔒 Chốt bản vẽ</b> để xuất <b>Bảng Tải trọng Tường</b> và đưa vào tính nội lực.
         </div>
       `;
+      bindWallWarnBtns();
       return true;
     }
 
     if (state.mode === "stairs") {
       const sw = state.stair || {};
       const ev = state.elevator || {};
+      const dtList = state.dtBeams || [];
+      const ctList = state.ctBeams || [];
+      const sbStat = state.stairBeamStatus || {};
+      const isEvTab = (state.selectedKind === "elevator");
       const stOpts = Object.entries(state.stairTypeOptions || {}).map(([k, v]) => `<option value="${k}" ${k === sw.stair_type_code ? "selected" : ""}>${v}</option>`).join("");
-      const ancOpts = (state.anchorOptions || ["Trái", "Phải", "Dưới", "Trên"]).map(a => `<option value="${a}" ${a === sw.anchor ? "selected" : ""}>${a}</option>`).join("");
+      const dtAncVal = String(sw.dt_anchor || "Giữa");
+      const dtAncOpts = ["Trái", "Giữa", "Phải"].map(a => `<option value="${a}" ${a === dtAncVal ? "selected" : ""}>${a}</option>`).join("");
+      const dtBeamOpts = dtList.length
+        ? dtList.map(b => `<option value="${b.beam_id}" ${String(b.beam_id) === String(sw.landing_dt_beam_id || "") ? "selected" : ""}>${b.label} (${b.story_name || ""})</option>`).join("")
+        : `<option value="">⚠️ Chưa có Dầm chiếu tới (DT)</option>`;
+      const ctBeamOpts = ctList.length
+        ? ctList.map(b => `<option value="${b.beam_id}" ${String(b.beam_id) === String(sw.foot_ct_beam_id || "") ? "selected" : ""}>${b.label} (${b.story_name || ""})</option>`).join("")
+        : `<option value="">⚠️ Chưa có Dầm chân thang (CT)</option>`;
+      const storyNames = (state.storyNames && state.storyNames.length) ? state.storyNames : ["Tầng 1", "Tầng 2", "Tầng 3"];
+      const s0Opts = storyNames.map((nm, i) => `<option value="${i}" ${i === Number(sw.start_story_index || 0) ? "selected" : ""}>${nm}</option>`).join("");
+      const s1Opts = storyNames.map((nm, i) => `<option value="${i}" ${i === Number(sw.end_story_index != null ? sw.end_story_index : storyNames.length - 1) ? "selected" : ""}>${nm}</option>`).join("");
+      const isNoDcnType = ["1_ve_thang", "thang_tron", "thang_xoan_oc"].includes(sw.stair_type_code);
+      const hasDcn = (!isNoDcnType) && (sw.has_landing_beam !== false);
+      const dcnHOpts = [250, 300, 350, 400].map(v => `<option value="${v}" ${v === Number(sw.landing_beam_h_mm || 300) ? "selected" : ""}>${v} mm</option>`).join("");
       const stZBot = Number(metaA.z_bot_m != null ? metaA.z_bot_m : 0.0);
       const stZTop = Number(metaA.z_top_m != null ? metaA.z_top_m : Number(state.storyHeightM || 3.3));
       const stH = Number(metaA.story_h_m != null ? metaA.story_h_m : Math.max(2.0, stZTop - stZBot));
@@ -637,13 +992,15 @@
       const riserMm = (stH * 1000.0) / Math.max(1, Number(sw.num_steps || 21));
       const strideMm = 2.0 * riserMm + Number(sw.tread_mm || 260);
       const stepOk = (riserMm >= 135 && riserMm <= 195 && strideMm >= 550 && strideMm <= 680);
-      const isEvFocus = (state.selectedKind === "elevator" && ev.enabled);
       const zPit = Number(metaA.z_pit_m != null ? metaA.z_pit_m : -(Number(ev.pit_depth_m || 1.4)));
       const zShaftTop = Number(metaA.z_shaft_top_m != null ? metaA.z_shaft_top_m : Number(metaA.total_height_m || stZTop));
+      const dtWarnBox = (sbStat.missing_dt || sbStat.missing_ct)
+        ? `<div class="ins-warn planted">⚠️ <b>Thiếu dầm gối thang:</b> ${sbStat.missing_dt ? "Chưa có <b>Dầm chiếu tới (DT)</b>" : ""}${sbStat.missing_dt && sbStat.missing_ct ? " &amp; " : ""}${sbStat.missing_ct ? "Chưa có <b>Dầm chân thang (CT)</b>" : ""}. Quay về <b>Tab Dầm</b> gõ lệnh <b>DT</b>/<b>CT</b> để vẽ hoặc gán dầm có sẵn.</div>`
+        : "";
 
-      const stFemCard = isEvFocus
-        ? `<div class="ins-ok">
-             <b>✅ Mô hình Giếng Thang máy FEM:</b> Hố thang ${ev.shaft_w_m || 1.6}×${ev.shaft_l_m || 1.6} m (tải ${ev.capacity_kg || 450} kg, kết cấu ${ev.shaft_type || "khung bao"}).
+      const stFemCard = isEvTab
+        ? `<div class="${ev.enabled ? "ins-ok" : "ins-warn info"}">
+             <b>${ev.enabled ? "✅ Mô hình Giếng Thang máy FEM" : "ℹ️ Thang máy đang TẮT"}:</b> Hố thang ${ev.shaft_w_m || 1.6}×${ev.shaft_l_m || 1.6} m (tải ${ev.capacity_kg || 450} kg, ${ev.shaft_type === "vach_btct" ? "vách BTCT liền khối" : "khung cột + dầm giằng"}).
              <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
                <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
                <div>• Trừ lỗ mở giếng thang xuyên các sàn tầng, đặt tải động cơ/cáp phòng máy lên hệ dầm đỉnh giếng tại sàn mái.</div>
@@ -657,53 +1014,147 @@
              <div>Kích thước thông thủy: <b>${ev.shaft_w_m || 1.6} × ${ev.shaft_l_m || 1.6} m</b></div>
            </div>`
         : `<div class="${!sw.enabled ? "ins-warn info" : (stepOk ? "ins-ok" : "ins-warn planted")}">
-             <b>${!sw.enabled ? "ℹ️ Cầu thang đang TẮT" : (stepOk ? "✅ Mô hình Cầu thang FEM" : "⚠️ Kiểm tra kích thước bậc thang")}:</b> Ô <b>${sw.bay_ix}-${sw.bay_iy}</b> • ${sw.num_steps || 21} bậc (h=${Math.round(riserMm)}mm, 2h+b=${Math.round(strideMm)}mm).
+             <b>${!sw.enabled ? "ℹ️ Cầu thang đang TẮT" : (stepOk ? "✅ Mô hình Cầu thang FEM" : "⚠️ Kiểm tra kích thước bậc thang")}:</b> ${sw.num_steps || 21} bậc (h=${Math.round(riserMm)}mm, 2h+b=${Math.round(strideMm)}mm).
              <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
                <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
-               <div>• Tự động <b>trừ diện tích lỗ mở thang</b> khỏi ô sàn để không đếm trùng tải bản sàn.</div>
-               <div>• Tính bản thang &amp; chiếu nghỉ theo phương <b>${sw.span_direction === "X" ? "Ngang X" : "Dọc Y"}</b>, truyền phản lực gối thang lên <b>dầm chiếu tới</b> (cốt sàn) và <b>dầm chiếu nghỉ</b> (cốt giữa tầng) vào FEM 2D/3D.</div>
+               <div>• Tự động <b>trừ diện tích lỗ mở thang</b> theo hình bao thực tế khỏi ô sàn (không chiếm trọn ô lưới).</div>
+               <div>• Truyền trực tiếp phản lực gối đỉnh lên <b>Dầm chiếu tới (DT)</b>, gối chân lên <b>Dầm chân thang (CT)</b>${hasDcn ? " và gối giữa tầng lên <b>Dầm chiếu nghỉ (DCN)</b>" : " (<b>không DCN</b> — bản thang gãy khúc tự mang)"} vào FEM 2D/3D.</div>
              </div>
            </div>
            <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
              <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ cầu thang</div>
-             <div>Sàn xuất phát: <b>${stBotLbl}</b> (<b>${fmtCosA(stZBot)}</b>)</div>
-             <div>Chiếu nghỉ (dầm giữa tầng): <b>${fmtCosA(stZMid)}</b> (dầm h=${sw.landing_beam_h_mm || 300}mm)</div>
-             <div>Sàn đích (chiếu tới): <b>${stTopLbl}</b> (<b>${fmtCosA(stZTop)}</b>) • <b>H = ${stH.toFixed(2)} m</b></div>
+             <div>Sàn xuất phát (CT): <b>${stBotLbl}</b> (<b>${fmtCosA(stZBot)}</b>)</div>
+             <div>Chiếu nghỉ: <b>${fmtCosA(stZMid)}</b> (${hasDcn ? `Có DCN 200×${sw.landing_beam_h_mm || 300}mm` : "Không dùng DCN"})</div>
+             <div>Sàn đích (DT): <b>${stTopLbl}</b> (<b>${fmtCosA(stZTop)}</b>) • <b>H = ${stH.toFixed(2)} m</b></div>
            </div>`;
 
+      const tabBarHtml = `<div style="display:flex;gap:5px;margin-bottom:6px;">
+        <button class="btn ${!isEvTab ? "active" : ""}" id="btnInsTabStair" style="flex:1;justify-content:center;">🪜 Cầu thang (${sw.enabled ? "Bật" : "Tắt"})</button>
+        <button class="btn ${isEvTab ? "active" : ""}" id="btnInsTabElev" style="flex:1;justify-content:center;">🛗 Thang máy (${ev.enabled ? "Bật" : "Tắt"})</button>
+      </div>`;
+
+      const isLType = (sw.stair_type_code === "2_ve_chu_L");
+      const isU3Type = ["3_ve_chu_U", "3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"].includes(sw.stair_type_code);
+      const isWinderType = ["3_ve_chu_U_2cn_chia_bac", "3_ve_chu_U_1cn_chia_bac"].includes(sw.stair_type_code);
+      const extraStepHtml = isLType
+        ? `<label class="ins-field">Số bậc Vế 1 (chữ L)<input id="insSwF1" type="number" min="4" max="24" step="1" value="${sw.flight1_steps || 12}" ${dis}/></label>`
+        : (isU3Type
+          ? `<div class="ins-row">
+               <label class="ins-field">Bậc Vế giữa (3 vế)<input id="insSwMid" type="number" min="2" max="8" step="1" value="${sw.middle_flight_steps || 3}" ${dis}/></label>
+               ${isWinderType ? `<label class="ins-field">Bậc chéo/CN<select id="insSwWSteps" ${dis}><option value="2" ${Number(sw.winder_steps_per_landing || 2) === 2 ? "selected" : ""}>2 bậc</option><option value="3" ${Number(sw.winder_steps_per_landing || 2) === 3 ? "selected" : ""}>3 bậc</option></select></label>` : `<div></div>`}
+             </div>
+             ${sw.stair_type_code === "3_ve_chu_U_1cn_chia_bac" ? `<label class="ins-field">CN chia bậc đặt ở<select id="insSwWPos" ${dis}><option value="Dưới" ${sw.winder_landing_pos !== "Trên" ? "selected" : ""}>Dưới (Vế 1–2)</option><option value="Trên" ${sw.winder_landing_pos === "Trên" ? "selected" : ""}>Trên (Vế 2–3)</option></select></label>` : ""}`
+          : "");
+
+      const capOpts = [300, 350, 450, 630].map(v => `<option value="${v}" ${v === Number(ev.capacity_kg || 450) ? "selected" : ""}>${v} kg</option>`).join("");
+      const pitWOpts = [150, 200, 250].map(v => `<option value="${v}" ${v === Number(ev.pit_wall_mm || 200) ? "selected" : ""}>${v} mm</option>`).join("");
+      const pitSOpts = [200, 250, 300].map(v => `<option value="${v}" ${v === Number(ev.pit_slab_mm || 250) ? "selected" : ""}>${v} mm</option>`).join("");
+      const ohHOpts = [300, 350, 400, 450].map(v => `<option value="${v}" ${v === Number(ev.overhead_beam_h_mm || 350) ? "selected" : ""}>${v} mm</option>`).join("");
+      const evBayOpts = (state.bays || []).map(b => `<option value="${b.bay_ix}-${b.bay_iy}" ${(b.bay_ix === ev.bay_ix && b.bay_iy === ev.bay_iy) ? "selected" : ""}>Ô ${b.label}</option>`).join("");
+      const evAncOpts = ["Giữa ô", "Trái", "Phải", "Trước", "Sau"].map(a => `<option value="${a}" ${a === (ev.anchor || "Giữa ô") ? "selected" : ""}>${a}</option>`).join("");
+
+      const bodyHtml = isEvTab
+        ? `<label class="ins-field"><input id="insEvEn" type="checkbox" ${ev.enabled ? "checked" : ""} ${dis}/> 🛗 Bật Thang máy gia đình (Hố pit + Giếng + Dầm đỉnh)</label>
+           <div class="ins-row">
+             <label class="ins-field">Tải trọng cabin<select id="insEvCap" ${dis || (!ev.enabled ? "disabled" : "")}>${capOpts}</select></label>
+             <label class="ins-field">Kết cấu giếng<select id="insEvShType" ${dis || (!ev.enabled ? "disabled" : "")}><option value="khung_btct" ${ev.shaft_type !== "vach_btct" ? "selected" : ""}>Khung cột + dầm</option><option value="vach_btct" ${ev.shaft_type === "vach_btct" ? "selected" : ""}>Vách BTCT liền khối</option></select></label>
+           </div>
+           <label class="ins-field"><input id="insEvU3" type="checkbox" ${(ev.inside_stair_u3 && sw.enabled) ? "checked" : ""} ${dis || (!ev.enabled || !sw.enabled ? "disabled" : "")}/> 🎯 Lồng tâm cầu thang bộ (tự căn giữa lòng thang)</label>
+           <div class="ins-row">
+             <label class="ins-field">Rộng giếng X (m)<input id="insEvW" type="number" step="0.05" min="1.0" max="2.8" value="${ev.shaft_w_m || 1.6}" ${dis || (!ev.enabled ? "disabled" : "")}/></label>
+             <label class="ins-field">Dài giếng Y (m)<input id="insEvL" type="number" step="0.05" min="1.0" max="2.8" value="${ev.shaft_l_m || 1.6}" ${dis || (!ev.enabled ? "disabled" : "")}/></label>
+           </div>
+           <div class="ins-row">
+             <label class="ins-field">Sâu hố pit (m)<input id="insEvPitD" type="number" step="0.1" min="0.6" max="2.0" value="${ev.pit_depth_m || 1.4}" ${dis || (!ev.enabled ? "disabled" : "")}/></label>
+             <label class="ins-field">Cao dầm đỉnh<select id="insEvOhH" ${dis || (!ev.enabled ? "disabled" : "")}>${ohHOpts}</select></label>
+           </div>
+           <div class="ins-row">
+             <label class="ins-field">Dày vách pit<select id="insEvPitW" ${dis || (!ev.enabled ? "disabled" : "")}>${pitWOpts}</select></label>
+             <label class="ins-field">Dày đáy pit<select id="insEvPitS" ${dis || (!ev.enabled ? "disabled" : "")}>${pitSOpts}</select></label>
+           </div>
+           ${!(ev.inside_stair_u3 && sw.enabled) ? `<div class="ins-row"><label class="ins-field">Ô đặt giếng<select id="insEvBay" ${dis || (!ev.enabled ? "disabled" : "")}>${evBayOpts}</select></label><label class="ins-field">Neo giếng<select id="insEvAnc" ${dis || (!ev.enabled ? "disabled" : "")}>${evAncOpts}</select></label></div>` : ""}`
+        : `<label class="ins-field"><input id="insSwEn" type="checkbox" ${sw.enabled ? "checked" : ""} ${dis}/> 🪜 Bật Cầu thang bộ đồng bộ toàn công trình</label>
+           <label class="ins-field">Dạng cầu thang<select id="insSwType" ${dis}>${stOpts}</select></label>
+           <label class="ins-field">Dầm chiếu tới neo thang (DT)<select id="insSwDtId" ${dis}>${dtBeamOpts}</select></label>
+           <div class="ins-row">
+             <label class="ins-field">Neo trên dầm DT<select id="insSwDtAnc" ${dis}>${dtAncOpts}</select></label>
+             <label class="ins-field">Phía vươn từ DT<select id="insSwDtSide" ${dis}><option value="1" ${Number(sw.dt_extend_side || 1) >= 0 ? "selected" : ""}>Phía thuận (+)</option><option value="-1" ${Number(sw.dt_extend_side || 1) < 0 ? "selected" : ""}>Đảo phía (−)</option></select></label>
+           </div>
+           <label class="ins-field">Dầm chân thang dưới cùng (CT)<select id="insSwCtId" ${dis}>${ctBeamOpts}</select></label>
+           <div class="ins-row">
+             <label class="ins-field">Phương vế<select id="insSwDir" ${dis}><option value="Y" ${sw.span_direction === "Y" ? "selected" : ""}>Dọc Y</option><option value="X" ${sw.span_direction === "X" ? "selected" : ""}>Ngang X</option></select></label>
+             <label class="ins-field">Rộng 1 vế (m)<input id="insSwFw" type="number" step="0.05" min="0.8" max="1.8" value="${sw.flight_width_m || 1.1}" ${dis}/></label>
+           </div>
+           <div class="ins-row">
+             <label class="ins-field">Rộng bao X (m)<input id="insSwW" type="number" step="0.1" min="0.8" max="8" value="${sw.width_m || 2.4}" ${dis}/></label>
+             <label class="ins-field">Dài bao Y (m)<input id="insSwL" type="number" step="0.1" min="0.8" max="8" value="${sw.length_m || 4.0}" ${dis}/></label>
+           </div>
+           <div class="ins-row">
+             <label class="ins-field">Từ tầng<select id="insSwS0" ${dis}>${s0Opts}</select></label>
+             <label class="ins-field">Đến tầng<select id="insSwS1" ${dis}>${s1Opts}</select></label>
+           </div>
+           <div class="ins-row">
+             <label class="ins-field">Số bậc/tầng<input id="insSwSteps" type="number" step="1" min="13" max="31" value="${sw.num_steps || 21}" ${dis}/></label>
+             <label class="ins-field">Mặt bậc (mm)<input id="insSwTread" type="number" step="10" min="220" max="320" value="${sw.tread_mm || 260}" ${dis}/></label>
+           </div>
+           <label class="ins-field">Dày bản thang (mm)<input id="insSwWaist" type="number" step="10" min="100" max="220" value="${sw.waist_mm || 130}" ${dis}/></label>
+           <label class="ins-field"><input id="insSwHasDcn" type="checkbox" ${hasDcn ? "checked" : ""} ${dis || (isNoDcnType ? "disabled" : "")}/> Có Dầm chiếu nghỉ (DCN) — bỏ tích để tính bản thang không DCN</label>
+           <div class="ins-row">
+             <label class="ins-field">Chiếu nghỉ (m)<input id="insSwLw" type="number" step="0.05" min="0.9" max="2.2" value="${sw.landing_width_m || 1.1}" ${dis || (isNoDcnType ? "disabled" : "")}/></label>
+             <label class="ins-field">Cao DCN<select id="insSwDcnH" ${dis || (!hasDcn ? "disabled" : "")}>${dcnHOpts}</select></label>
+           </div>
+           ${extraStepHtml}`;
+
       inspector.innerHTML = `
-        <div class="ins-title">${isEvFocus ? "🛗 Giếng Thang máy" : `🪜 Cầu thang bộ — Ô ${sw.bay_ix}-${sw.bay_iy}`}</div>
+        <div class="ins-title">${isEvTab ? "🛗 Thông số Thang máy gia đình" : "🪜 Thông số Cầu thang bộ"}</div>
+        ${tabBarHtml}
+        ${dtWarnBox}
         ${stFemCard}
-        <div style="font-size:10px;color:var(--muted);">💡 Click bất kỳ <b>ô lưới</b> trên bản vẽ để dời ô Cầu thang, hoặc click khối <b>TM</b> để xem thông số Thang máy.</div>
-        <label class="ins-field"><input id="insSwEn" type="checkbox" ${sw.enabled ? "checked" : ""} ${dis}/> Bật Cầu thang bộ (Ô ${sw.bay_ix}-${sw.bay_iy})</label>
-        <label class="ins-field">Dạng cầu thang<select id="insSwType" ${dis}>${stOpts}</select></label>
-        <div class="ins-row">
-          <label class="ins-field">Phương vế<select id="insSwDir" ${dis}><option value="Y" ${sw.span_direction === "Y" ? "selected" : ""}>Dọc Y</option><option value="X" ${sw.span_direction === "X" ? "selected" : ""}>Ngang X</option></select></label>
-          <label class="ins-field">Neo mép<select id="insSwAnc" ${dis}>${ancOpts}</select></label>
-        </div>
-        <label class="ins-field"><input id="insSwFull" type="checkbox" ${sw.full_bay ? "checked" : ""} ${dis}/> Chiếm trọn ô lưới</label>
-        <div class="ins-row">
-          <label class="ins-field">Rộng X (m)<input id="insSwW" type="number" step="0.1" min="0.8" max="8" value="${sw.width_m || 2.4}" ${dis || (sw.full_bay ? "disabled" : "")}/></label>
-          <label class="ins-field">Dài Y (m)<input id="insSwL" type="number" step="0.1" min="0.8" max="8" value="${sw.length_m || 4.0}" ${dis || (sw.full_bay ? "disabled" : "")}/></label>
-        </div>
-        <div class="ins-row">
-          <label class="ins-field">Số bậc<input id="insSwSteps" type="number" step="2" min="13" max="31" value="${sw.num_steps || 21}" ${dis}/></label>
-          <label class="ins-field">Bản (mm)<input id="insSwWaist" type="number" step="10" min="100" max="220" value="${sw.waist_mm || 130}" ${dis}/></label>
-        </div>
-        <hr style="border:0;border-top:1px solid var(--border);margin:4px 0;"/>
-        <label class="ins-field"><input id="insEvEn" type="checkbox" ${ev.enabled ? "checked" : ""} ${dis}/> 🛗 Bật Thang máy (${ev.shaft_w_m || 1.6}×${ev.shaft_l_m || 1.6}m)</label>
+        <div style="font-size:10px;color:var(--muted);">💡 Click trực tiếp vào <b>Dầm chiếu tới (DT)</b> màu cam trên bản vẽ để neo cầu thang nhanh.</div>
+        ${bodyHtml}
       `;
+      document.getElementById("btnInsTabStair").onclick = () => { state.selectedKind = "stair"; state.selectedId = "stair"; helpers.renderAll(); };
+      document.getElementById("btnInsTabElev").onclick = () => { state.selectedKind = "elevator"; state.selectedId = "elev"; helpers.renderAll(); };
       if (!state.locked) {
-        document.getElementById("insSwEn").onchange = e => { helpers.pushUndo(); sw.enabled = e.target.checked; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwType").onchange = e => { helpers.pushUndo(); sw.stair_type_code = e.target.value; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwDir").onchange = e => { helpers.pushUndo(); sw.span_direction = e.target.value; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwAnc").onchange = e => { helpers.pushUndo(); sw.anchor = e.target.value; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwFull").onchange = e => { helpers.pushUndo(); sw.full_bay = e.target.checked; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwW").onchange = e => { helpers.pushUndo(); sw.width_m = Math.max(0.8, Number(e.target.value) || 2.4); state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwL").onchange = e => { helpers.pushUndo(); sw.length_m = Math.max(0.8, Number(e.target.value) || 4.0); state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwSteps").onchange = e => { helpers.pushUndo(); sw.num_steps = Number(e.target.value) || 21; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insSwWaist").onchange = e => { helpers.pushUndo(); sw.waist_mm = Number(e.target.value) || 130; state.dirty = true; helpers.renderAll(); };
-        document.getElementById("insEvEn").onchange = e => { helpers.pushUndo(); ev.enabled = e.target.checked; ev.rect = null; state.dirty = true; helpers.renderAll(); };
+        if (!isEvTab) {
+          const bindEl = (id, fn) => { const el = document.getElementById(id); if (el) el.onchange = fn; };
+          bindEl("insSwEn", e => { helpers.pushUndo(); sw.enabled = e.target.checked; sw.full_bay = false; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwType", e => { helpers.pushUndo(); sw.stair_type_code = e.target.value; if (["1_ve_thang", "thang_tron", "thang_xoan_oc"].includes(sw.stair_type_code)) sw.has_landing_beam = false; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDtId", e => { helpers.pushUndo(); sw.landing_dt_beam_id = e.target.value; sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwCtId", e => { helpers.pushUndo(); sw.foot_ct_beam_id = e.target.value; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDtAnc", e => { helpers.pushUndo(); sw.dt_anchor = e.target.value; sw.anchor = e.target.value; sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDtSide", e => { helpers.pushUndo(); sw.dt_extend_side = Number(e.target.value) < 0 ? -1 : 1; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDir", e => { helpers.pushUndo(); sw.span_direction = e.target.value; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwFw", e => { helpers.pushUndo(); sw.flight_width_m = Math.max(0.8, Number(e.target.value) || 1.1); state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwW", e => { helpers.pushUndo(); sw.width_m = Math.max(0.8, Number(e.target.value) || 2.4); sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwL", e => { helpers.pushUndo(); sw.length_m = Math.max(0.8, Number(e.target.value) || 4.0); sw.full_bay = false; sw.rect = null; if (ev.inside_stair_u3) ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwS0", e => { helpers.pushUndo(); sw.start_story_index = Number(e.target.value) || 0; if (sw.end_story_index < sw.start_story_index) sw.end_story_index = sw.start_story_index; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwS1", e => { helpers.pushUndo(); sw.end_story_index = Math.max(Number(sw.start_story_index || 0), Number(e.target.value) || 0); state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwSteps", e => { helpers.pushUndo(); sw.num_steps = Number(e.target.value) || 21; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwTread", e => { helpers.pushUndo(); sw.tread_mm = Number(e.target.value) || 260; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwWaist", e => { helpers.pushUndo(); sw.waist_mm = Number(e.target.value) || 130; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwHasDcn", e => { helpers.pushUndo(); sw.has_landing_beam = e.target.checked; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwLw", e => { helpers.pushUndo(); sw.landing_width_m = Math.max(0.9, Number(e.target.value) || 1.1); state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwDcnH", e => { helpers.pushUndo(); sw.landing_beam_h_mm = Number(e.target.value) || 300; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwF1", e => { helpers.pushUndo(); sw.flight1_steps = Number(e.target.value) || 12; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwMid", e => { helpers.pushUndo(); sw.middle_flight_steps = Number(e.target.value) || 3; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwWSteps", e => { helpers.pushUndo(); sw.winder_steps_per_landing = Number(e.target.value) || 2; state.dirty = true; helpers.renderAll(); });
+          bindEl("insSwWPos", e => { helpers.pushUndo(); sw.winder_landing_pos = e.target.value || "Dưới"; state.dirty = true; helpers.renderAll(); });
+        } else {
+          const bindEv = (id, fn) => { const el = document.getElementById(id); if (el) el.onchange = fn; };
+          bindEv("insEvEn", e => { helpers.pushUndo(); ev.enabled = e.target.checked; ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvCap", e => { helpers.pushUndo(); ev.capacity_kg = Number(e.target.value) || 450; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvShType", e => { helpers.pushUndo(); ev.shaft_type = e.target.value || "khung_btct"; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvU3", e => { helpers.pushUndo(); ev.inside_stair_u3 = e.target.checked; ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvW", e => { helpers.pushUndo(); ev.shaft_w_m = Math.max(1.0, Number(e.target.value) || 1.6); ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvL", e => { helpers.pushUndo(); ev.shaft_l_m = Math.max(1.0, Number(e.target.value) || 1.6); ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvPitD", e => { helpers.pushUndo(); ev.pit_depth_m = Math.max(0.6, Number(e.target.value) || 1.4); state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvOhH", e => { helpers.pushUndo(); ev.overhead_beam_h_mm = Number(e.target.value) || 350; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvPitW", e => { helpers.pushUndo(); ev.pit_wall_mm = Number(e.target.value) || 200; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvPitS", e => { helpers.pushUndo(); ev.pit_slab_mm = Number(e.target.value) || 250; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvBay", e => { helpers.pushUndo(); const sp = String(e.target.value || "0-0").split("-"); ev.bay_ix = Number(sp[0]) || 0; ev.bay_iy = Number(sp[1]) || 0; ev.rect = null; state.dirty = true; helpers.renderAll(); });
+          bindEv("insEvAnc", e => { helpers.pushUndo(); ev.anchor = e.target.value || "Giữa ô"; ev.rect = null; state.dirty = true; helpers.renderAll(); });
+        }
       }
       return true;
     }
@@ -869,40 +1320,49 @@
         if (cl.lenM >= 0.35) {
           const isCust = (state.wallHeightMode === "custom");
           const custH = isCust ? Math.max(0.5, Number(state.wallCustomH || 2.8)) : 0.0;
-          const dx = cl.x2 - cl.x1, dy = cl.y2 - cl.y1, L = Math.hypot(dx, dy);
-          const ux = dx / L, uy = dy / L;
-          // Kiểm tra đa nhiệm: nếu vẽ dọc theo 1 hoặc nhiều đoạn dầm khung/đà kiềng -> gán trực tiếp lên tường trên dầm!
-          const matchedBeams = [];
-          (state.walls || []).forEach(w => {
-            const wdx = w.x2_m - w.x1_m, wdy = w.y2_m - w.y1_m, wL = Math.hypot(wdx, wdy);
-            if (wL < 0.2) return;
-            const dot = Math.abs((wdx / wL) * ux + (wdy / wL) * uy);
-            if (dot < 0.96) return;
-            const mx = 0.5 * (w.x1_m + w.x2_m), my = 0.5 * (w.y1_m + w.y2_m);
-            const perp = Math.abs((mx - cl.x1) * (-uy) + (my - cl.y1) * ux);
-            if (perp > 0.28) return;
-            const t1 = (w.x1_m - cl.x1) * ux + (w.y1_m - cl.y1) * uy;
-            const t2 = (w.x2_m - cl.x1) * ux + (w.y2_m - cl.y1) * uy;
-            const ov = Math.min(L, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
-            if (ov >= Math.min(0.45, 0.45 * wL)) matchedBeams.push(w);
-          });
+          const dx = cl.x2 - cl.x1, dy = cl.y2 - cl.y1;
+          const ov = detectWallOverlapJS(state, cl);
+          const matchedAll = [...ov.beamEmpty, ...ov.beamConflicts];
 
-          helpers.pushUndo();
-          if (matchedBeams.length > 0) {
-            matchedBeams.forEach(w => {
-              w.thickness_mm = preset.thickness_mm;
-              w.brick_type = preset.brick_type;
-              w.opening_ratio = Number(preset.default_opening || 0);
-              w.align_mode = state.wallAlignMode || "center";
-              w.height_mode = isCust ? "custom" : "auto";
-              w.custom_height_m = custH;
-            });
-            const lastW = matchedBeams[matchedBeams.length - 1];
-            state.selectedKind = "wall"; state.selectedId = lastW.segment_id; state.dirty = true;
+          if (matchedAll.length > 0) {
+            if (ov.beamEmpty.length > 0) {
+              helpers.pushUndo();
+              ov.beamEmpty.forEach(w => {
+                w.thickness_mm = preset.thickness_mm;
+                w.brick_type = preset.brick_type;
+                w.opening_ratio = Number(preset.default_opening || 0);
+                w.align_mode = resolveWallAlignForBeam(w, cl, state.wallAlignMode || "center");
+                w.height_mode = isCust ? "custom" : "auto";
+                w.custom_height_m = custH;
+              });
+              const lastW = ov.beamEmpty[ov.beamEmpty.length - 1];
+              state.selectedKind = "wall"; state.selectedId = lastW.segment_id; state.dirty = true;
+            }
+            if (ov.beamConflicts.length > 0) {
+              const names = ov.beamConflicts.map(w => `${w.span_name} (${wallShortTag(w.thickness_mm, w.brick_type, 0)})`).join(", ");
+              state.wallOverlapWarning = {
+                kind: "beam_overlap",
+                message: `Đoạn <b>${names}</b> đã có tường — đã chặn vẽ chồng để tránh đếm trùng tải trọng &amp; BOQ. Bấm <b>Ghi đè tường cũ</b> nếu muốn thay đổi loại tường.`,
+                beamTargets: ov.beamConflicts.map(w => ({
+                  segment_id: w.segment_id,
+                  align_mode: resolveWallAlignForBeam(w, cl, state.wallAlignMode || "center")
+                })),
+                thickness_mm: preset.thickness_mm,
+                brick_type: preset.brick_type,
+                opening_ratio: Number(preset.default_opening || 0),
+                height_mode: isCust ? "custom" : "auto",
+                custom_height_m: custH
+              };
+              if (ov.beamEmpty.length === 0) {
+                state.selectedKind = "wall"; state.selectedId = ov.beamConflicts[0].segment_id;
+              }
+            } else {
+              state.wallOverlapWarning = null;
+            }
           } else {
             const wid = `SPW-${state.storyIndex}-${(state.partitionWalls || []).length + 1}-${Date.now() % 10000}`;
             const defH = Number(state.defaultPartH || Math.max(1.0, (state.storyHeightM || 3.3) - 0.12));
-            state.partitionWalls.push({
+            const newPw = {
               wall_id: wid,
               bay_key: "",
               name: `Vách ${(state.partitionWalls || []).length + 1}`,
@@ -918,8 +1378,22 @@
               align_mode: state.wallAlignMode || "center",
               x1_m: cl.x1, y1_m: cl.y1,
               x2_m: cl.x2, y2_m: cl.y2
-            });
-            state.selectedKind = "pwall"; state.selectedId = wid; state.dirty = true;
+            };
+            if (ov.pwallConflicts.length > 0) {
+              const pNames = ov.pwallConflicts.map(pw => `${pw.name} (${wallShortTag(pw.thickness_mm, pw.brick_type, 0)})`).join(", ");
+              state.wallOverlapWarning = {
+                kind: "pwall_overlap",
+                message: `Vị trí này trùng với <b>${pNames}</b> — đã chặn tạo vách trùng để tránh đếm trùng tải trọng &amp; BOQ.`,
+                conflictIds: ov.pwallConflicts.map(pw => pw.wall_id),
+                pendingPwall: newPw
+              };
+              state.selectedKind = "pwall"; state.selectedId = ov.pwallConflicts[0].wall_id;
+            } else {
+              helpers.pushUndo();
+              state.partitionWalls.push(newPw);
+              state.wallOverlapWarning = null;
+              state.selectedKind = "pwall"; state.selectedId = wid; state.dirty = true;
+            }
           }
         }
         state.wallDrawStart = null; state.wallDrawHover = null;
@@ -935,6 +1409,19 @@
     }
 
     if (state.mode === "stairs") {
+      const dtg = targetEl.closest && targetEl.closest(".stair-dt-beam-node");
+      if (dtg && !state.locked && state.stair) {
+        const bid = dtg.getAttribute("data-beam-id");
+        helpers.pushUndo();
+        state.stair.enabled = true;
+        state.stair.full_bay = false;
+        state.stair.landing_dt_beam_id = bid;
+        state.stair.rect = null;
+        if (state.elevator && state.elevator.inside_stair_u3) state.elevator.rect = null;
+        state.selectedKind = "stair"; state.selectedId = "stair"; state.dirty = true;
+        helpers.renderAll();
+        return true;
+      }
       const evg = targetEl.closest && targetEl.closest(".elev-obj-node");
       if (evg) { state.selectedKind = "elevator"; state.selectedId = "elev"; helpers.renderAll(); return true; }
       const swg = targetEl.closest && targetEl.closest(".stair-obj-node");
@@ -983,13 +1470,38 @@
           issues.push({ code: "AUD-WALL-NOBM", severity: "warning", id: w.segment_id, title: `Tường ${w.span_name} (${w.thickness_mm}mm) đặt lên dầm đang tắt`, detail: "Hãy bật lại dầm ở Tab 2 hoặc đưa chiều dày tường về 0 mm.", fixable: false });
         }
       });
-      (state.partitionWalls || []).forEach(pw => {
+      const pws = state.partitionWalls || [];
+      pws.forEach((pw, idxP) => {
         if (pw.bay_mode === "Trống") {
           issues.push({ code: "AUD-PW-VOID", severity: "warning", id: pw.wall_id, title: `Tường ngăn '${pw.name}' đặt trên ô Trống`, detail: "Ô sàn không có bản đỡ — kiểm tra lại vị trí tường ngăn.", fixable: false });
+        }
+        const pdx = pw.x2_m - pw.x1_m, pdy = pw.y2_m - pw.y1_m, pL = Math.hypot(pdx, pdy);
+        if (pL < 0.2) return;
+        const ux = pdx / pL, uy = pdy / pL;
+        for (let j = idxP + 1; j < pws.length; j++) {
+          const pw2 = pws[j];
+          const dx2 = pw2.x2_m - pw2.x1_m, dy2 = pw2.y2_m - pw2.y1_m, l2 = Math.hypot(dx2, dy2);
+          if (l2 < 0.2) continue;
+          if (Math.abs((dx2 / l2) * ux + (dy2 / l2) * uy) < 0.96) continue;
+          const m2x = 0.5 * (pw2.x1_m + pw2.x2_m), m2y = 0.5 * (pw2.y1_m + pw2.y2_m);
+          if (Math.abs((m2x - pw.x1_m) * (-uy) + (m2y - pw.y1_m) * ux) > 0.22) continue;
+          const t1 = (pw2.x1_m - pw.x1_m) * ux + (pw2.y1_m - pw.y1_m) * uy;
+          const t2 = (pw2.x2_m - pw.x1_m) * ux + (pw2.y2_m - pw.y1_m) * uy;
+          const ovLen = Math.min(pL, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+          if (ovLen >= 0.25) {
+            issues.push({ code: "AUD-WALL-OVERLAP", severity: "warning", id: pw.wall_id, title: `Trùng lập vách '${pw.name}' và '${pw2.name}' (chồng ${ovLen.toFixed(2)}m)`, detail: "Xóa bớt 1 đoạn tường trùng để tránh tính trùng tải trọng & khối lượng gạch xây.", fixable: false });
+          }
         }
       });
     } else if (state.mode === "stairs") {
       const sw = state.stair;
+      const sbSt = state.stairBeamStatus || {};
+      if (sbSt.missing_dt) {
+        issues.push({ code: "AUD-STAIR-NODT", severity: "warning", id: "stair", title: "Chưa có Dầm chiếu tới (DT) đỡ đỉnh cầu thang", detail: "Quay về Tab Dầm (lệnh DT + Enter) để vẽ mới hoặc gán vai trò DT cho dầm có sẵn.", fixable: false });
+      }
+      if (sbSt.missing_ct) {
+        issues.push({ code: "AUD-STAIR-NOCT", severity: "warning", id: "stair", title: "Chưa có Dầm chân thang (CT) đỡ chân cầu thang", detail: "Quay về Tab Dầm / Đà kiềng (lệnh CT + Enter) để vẽ mới hoặc gán vai trò CT.", fixable: false });
+      }
       if (sw && sw.enabled) {
         const riserMm = ((state.storyHeightM || 3.3) * 1000.0) / Math.max(1, sw.num_steps || 21);
         const stride = 2.0 * riserMm + Number(sw.tread_mm || 260);
@@ -1071,6 +1583,8 @@
   window.StructAuxCadLayer = {
     calcWallLoadJS,
     computeRevitWallCenterline,
+    resolveWallAlignForBeam,
+    detectWallOverlapJS,
     deleteSelectedWall,
     renderWallsSVG,
     renderStairsSVG,

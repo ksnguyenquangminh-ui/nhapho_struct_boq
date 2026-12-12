@@ -431,6 +431,8 @@ def populate_space_frame_lateral_and_seismic_3d(ctx: Dict[str, Any]) -> Dict[str
         getattr(info, "enable_short_column_fem_3d", False)
         and _sw_sc3 is not None
         and bool(getattr(_sw_sc3, "enabled", False))
+        and bool(getattr(_sw_sc3, "has_landing_beam", True))
+        and str(getattr(_sw_sc3, "stair_type_code", "2_ve_chu_U") or "2_ve_chu_U") not in ("1_ve_thang", "thang_tron", "thang_xoan_oc")
         and n_stories >= 1
         and nx >= 2
         and ny >= 2

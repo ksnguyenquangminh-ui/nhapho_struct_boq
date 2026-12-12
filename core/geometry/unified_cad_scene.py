@@ -218,6 +218,7 @@ def resolve_unified_ground_support_beams(info: Any, include_same_elev_ties: bool
         out.append(
             {
                 "beam_id": str(pb.segment_id),
+            "stair_beam_role": str(getattr(pb, "stair_beam_role", "") or "").strip().upper(),
                 "seg_key": f"DK:{pb.segment_id}",
                 "label": str(pb.name or pb.segment_id),
                 "beam_type": "Đà kiềng",
@@ -289,6 +290,7 @@ def resolve_unified_level_beams(info: Any, story_index: int) -> List[Dict[str, A
         out.append(
             {
                 "beam_id": str(bm.beam_id),
+            "stair_beam_role": str(getattr(bm, "stair_beam_role", "") or "").strip().upper(),
                 "label": str(bm.label),
                 "beam_type": str(bm.beam_type),
                 "is_secondary": bool(bm.is_secondary),

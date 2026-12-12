@@ -358,7 +358,7 @@ def _render_stair_subtab() -> None:
     if sel_stype not in STAIR_TYPE_OPTIONS:
         sel_stype = "2_ve_chu_U"
     stype_name = STAIR_TYPE_OPTIONS[sel_stype]
-    no_dcn = sel_stype == "1_ve_thang"
+    no_dcn = (sel_stype in ("1_ve_thang", "thang_tron", "thang_xoan_oc")) or (not bool(getattr(sw, "has_landing_beam", True)))
 
     n_steps = int(sw.num_steps)
     tread_mm = float(sw.tread_mm)

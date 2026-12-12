@@ -24,7 +24,7 @@ def test_dot93b_viewport_lock_osnap_copy_move_touch_and_not_drawn_state() -> Non
         assert tok in html
 
     # 3. Thao tác Move / Copy 2 điểm chuẩn AutoCAD + thanh nhập nhanh ΔX/ΔY + nút đưa cột về đúng nút trục
-    for tok in ("btnToolMove", "btnToolCopy", "btnToolPan", "executeTransformDelta", "btnApplyCopy", "btnSnapBackGrid"):
+    for tok in ("btnToolMove", "btnToolCopy", "btnToolPan", "executeTransformDelta", "btnXfApply", "btnSnapBackGrid"):
         assert tok in html
 
     # 4. Mở rộng cảm ứng điện thoại (Pinch-to-zoom, cụm nút Zoom, ngăn kéo Inspector)
