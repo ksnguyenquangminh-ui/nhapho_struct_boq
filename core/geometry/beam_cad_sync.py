@@ -306,6 +306,7 @@ def build_story_beam_cad_payload(
         it["support_label"] = sup["support_label"]
         it["support_note"] = sup["support_note"]
 
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
     from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
 
     payload = {
@@ -333,6 +334,7 @@ def build_story_beam_cad_payload(
             }
             for c in active_cols
         ],
+        "cad_inspector_meta": build_cad_inspector_meta(info, int(story_index), "beams"),
     }
     return attach_unified_scene_to_payload(payload, info, int(story_index), mode="beams")
 
@@ -610,6 +612,7 @@ def build_plinth_beam_cad_payload(
         it["support_label"] = sup["support_label"]
         it["support_note"] = sup["support_note"]
 
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
     from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
 
     payload = {
@@ -639,6 +642,7 @@ def build_plinth_beam_cad_payload(
             }
             for c in active_cols
         ],
+        "cad_inspector_meta": build_cad_inspector_meta(info, -1, "beams", extra={"plinth_elevation_m": z_dk}),
     }
     return attach_unified_scene_to_payload(payload, info, -1, mode="beams")
 

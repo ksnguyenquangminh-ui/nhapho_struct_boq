@@ -409,7 +409,7 @@
     dynInput: "",
     editScope: "one",
     layerMatrix: null, sceneLayers: null, layerVisOverride: {},
-    zBaseM: 0.0, zTopM: 3.6, colHeightM: 3.6, baseLevelLabel: "Cốt ±0.000", topLevelLabel: "Sàn tầng trên", useEccentricFemCoords: false,
+    zBaseM: 0.0, zTopM: 3.6, colHeightM: 3.6, baseLevelLabel: "Cốt ±0.000", topLevelLabel: "Sàn tầng trên", useEccentricFemCoords: false, cadMeta: {},
     gridDrawStart: null, gridDrawHover: null, gridAddDir: "auto",
     walls: [], partitionWalls: [], brickTypes: [], brickLabels: {}, wallPresets: [], wallPhysics: {}, storyHeightM: 3.3, defaultPartH: 3.0, wallDrawStart: null, wallDrawHover: null, wallAlignMode: "center", wallPresetKey: "gach_ong_200", wallHeightMode: "auto", wallCustomH: 2.8,
     bays: [], stair: null, elevator: null, stairTypeOptions: {}, anchorOptions: [],
@@ -929,7 +929,7 @@
       ${sz.warn ? `<div class="ins-warn">${sz.msg}</div>` : `<div class="ins-ok">✅ ${sz.msg}</div>`}
 
       <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
-        <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ cột (Revit/BIM)</div>
+        <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ cột</div>
         <div>Chân cột: <b>${state.baseLevelLabel}</b> (<b>${fmtCos(zBase)}</b>)</div>
         <div>Đỉnh cột: <b>${state.topLevelLabel}</b> (<b>${fmtCos(zTop)}</b>)</div>
         <div>Chiều cao cột: <b>H = ${colH.toFixed(2)} m</b> (${Math.round(colH * 1000)} mm)</div>
@@ -1040,10 +1040,59 @@
     const relHtml = BEAM_RELEASE_OPTS.map(r => `<option value="${r.val}" ${r.val === curRel ? "selected" : ""}>${r.label}</option>`).join("");
     const disMove = (state.locked || state.notDrawn || !sel.is_secondary) ? "disabled" : "";
 
+    const fmtCosB = z => (Math.abs(Number(z || 0)) < 1e-4 ? "±0.00m" : `${Number(z) > 0 ? "+" : ""}${Number(z).toFixed(2)}m`);
+    const metaB = state.cadMeta || {};
+    const zTopBm = Number(metaB.z_top_m != null ? metaB.z_top_m : (state.isPlinth ? 0.0 : 3.6));
+    const hBmM = Number(sel.h_mm || 350) / 1000.0;
+    const zBotBm = Number((zTopBm - hBmM).toFixed(3));
+    const bmLvlLbl = String(metaB.level_label || state.storyLabel || "Sàn tầng");
+    const bmFeatures = [];
+    if (state.isPlinth || sel.beam_type === "Đà kiềng") {
+      bmFeatures.push("<b>Đà kiềng / Nắp hầm:</b> Nối các đầu cổ móng tại cốt sàn tầng 1, đỡ tường xây tầng 1 và khóa chuyển vị ngang chân khung trong FEM 2D/3D.");
+    } else if (sel.beam_type === "Dầm console") {
+      bmFeatures.push("<b>Dầm console:</b> Mô hình thanh vươn 1 đầu ngàm — 1 đầu tự do, truyền mô-men âm và lực cắt trực tiếp vào cột/dầm biên trong FEM 2D/3D.");
+    } else if (sel.beam_type === "Dầm chuyển (đỡ cột)") {
+      bmFeatures.push("<b>Dầm chuyển đỡ cột:</b> Nhận trực tiếp phản lực cột cấy bên trên (N, M, V) tại nút chia trung gian trong ma trận độ cứng FEM 3D.");
+    } else if (sel.is_secondary) {
+      bmFeatures.push("<b>Dầm phụ / Vẽ thêm:</b> FEM 2D truyền phản lực đầu thanh thành tải tập trung P lên dầm chính; <b>FEM 3D tự động chia nút</b> tại điểm giao dầm chính và lắp trực tiếp phần tử thanh 3D.");
+    } else {
+      bmFeatures.push("<b>Dầm khung lưới trục:</b> Lắp trực tiếp thành phần tử thanh 2 nút trong cả FEM 2D (3 DOF) và FEM 3D (6 DOF), liên kết khung với cột tại nút trục.");
+    }
+    const relDescMap = {
+      semi_fixed: "Bán ngàm 2 đầu (khử tĩnh học 50% độ cứng xoay) — phản ánh liên kết BTCT toàn khối.",
+      pin_pin: "Khớp 2 đầu (Pin-Pin, M=0 tại gối) — hạn chế truyền mô-men xoắn sang dầm biên đỡ.",
+      fixed_fixed: "Ngàm cứng 2 đầu (Fixed-Fixed) — truyền toàn phần mô-men nút khung.",
+      cantilever: "Ngàm 1 đầu — tự do 1 đầu (Console)."
+    };
+    bmFeatures.push(`<b>Liên kết đầu thanh:</b> ${relDescMap[curRel] || relDescMap.semi_fixed}`);
+    const isEdgePerimBm = (!sel.is_secondary && sel.position_role === "Dầm biên" && (
+      g.isHoriz
+        ? (0.5 * (Number(sel.y1_m || 0) + Number(sel.y2_m || 0)) <= 1e-3 || 0.5 * (Number(sel.y1_m || 0) + Number(sel.y2_m || 0)) >= (state.lengthM || 0) - 1e-3)
+        : (0.5 * (Number(sel.x1_m || 0) + Number(sel.x2_m || 0)) <= 1e-3 || 0.5 * (Number(sel.x1_m || 0) + Number(sel.x2_m || 0)) >= (state.widthM || 0) - 1e-3)
+    ));
+    if (isEdgePerimBm) {
+      const offMm = Math.round(Number(sel.b_mm || 200) * 0.5);
+      bmFeatures.push(
+        state.useEccentricFemCoords
+          ? `<b>Lệch tâm ép biên (${offMm}mm):</b> Đang bật tọa độ thực — FEM 3D gắn tay đòn cứng (Rigid Offset 6 DOF) giữa tim dầm biên và tâm cột.`
+          : `<b>Lệch tâm ép biên (${offMm}mm):</b> Mép ngoài phẳng cột biên; sơ đồ tính mặc định giữ tim thanh theo trục lưới (bật tọa độ thực ở Bước 3 nếu muốn xét Rigid Offset).`
+      );
+    }
+    const bmFemCls = sel.is_floating ? "ins-warn planted" : ((sel.beam_type === "Dầm chuyển (đỡ cột)") ? "ins-warn planted" : (sel.is_secondary ? "ins-warn info" : "ins-ok"));
+    const bmFemBadge = sel.is_floating ? "⚠️ KHÔNG CÓ GỐI TỰA" : `✅ ${sel.support_label || "Nút khung FEM"}`;
+    const bmFemFeatHtml = `<div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;"><div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>${bmFeatures.map(ft => `<div>• ${ft}</div>`).join("")}</div>`;
+
     inspector.innerHTML = `
-      <div class="ins-title">${sel.label} — ${sel.is_secondary ? "Dầm phụ / Vẽ thêm" : "Dầm lưới trục"}</div>
-      ${sel.is_floating ? `<div class="ins-warn planted">⚠️ <b>KHÔNG CÓ GỐI TỰA:</b> ${sel.support_note}</div>` : `<div class="ins-ok">🔩 ${sel.support_label} (${sel.support_note})</div>`}
+      <div class="ins-title">${sel.label} — ${sel.is_secondary ? "Dầm phụ / Vẽ thêm" : (state.isPlinth ? "Đà kiềng lưới trục" : "Dầm lưới trục")}</div>
+      <div class="${bmFemCls}"><b>${bmFemBadge}:</b> ${sel.support_note || ""}${bmFemFeatHtml}</div>
       ${sz.warn ? `<div class="ins-warn">${sz.msg}</div>` : `<div class="ins-ok">✅ ${sz.msg}</div>`}
+
+      <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+        <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ dầm</div>
+        <div>Đỉnh dầm: <b>${bmLvlLbl}</b> (<b>${fmtCosB(zTopBm)}</b>)</div>
+        <div>Đáy dầm: <b>${fmtCosB(zBotBm)}</b> (tiết diện <b>${sel.b_mm}×${sel.h_mm} mm</b>)</div>
+        <div>Chiều dài nhịp: <b>L = ${g.lenM.toFixed(2)} m</b> (${Math.round(g.lenM * 1000)} mm)</div>
+      </div>
 
       <label class="ins-field">Ký hiệu dầm<input id="insBmLbl" type="text" value="${sel.label}" ${dis}/></label>
       <div class="ins-row">
@@ -2278,6 +2327,10 @@
       state.gridYLabels = pl.grid_y_labels || state.gridY.map((_, i) => String.fromCharCode(65 + i));
       state.layerMatrix = pl.layer_matrix || null;
       state.sceneLayers = pl.scene_layers || null;
+      state.cadMeta = pl.cad_inspector_meta || {};
+      if (pl.cad_inspector_meta && pl.cad_inspector_meta.use_eccentric_fem_coords !== undefined) {
+        state.useEccentricFemCoords = Boolean(pl.cad_inspector_meta.use_eccentric_fem_coords);
+      }
       if (modeChanged || nextMode !== "overview") state.layerVisOverride = {};
       if (state.mode === "grid") {
         state.gridDrawStart = null; state.gridDrawHover = null;

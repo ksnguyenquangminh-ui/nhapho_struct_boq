@@ -341,6 +341,7 @@ def build_story_wall_cad_payload(
             for iy in range(len(info.grid.y_spans_m))
         }
 
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
     from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
 
     payload = {
@@ -366,6 +367,7 @@ def build_story_wall_cad_payload(
         "brick_labels": dict(WALL_MATERIAL_LABELS),
         "wall_presets": list(WALL_DRAW_PRESETS),
         "wall_physics": get_wall_material_physics_map(),
+        "cad_inspector_meta": build_cad_inspector_meta(info, s_idx_out, "walls"),
     }
     return attach_unified_scene_to_payload(payload, info, s_idx_out, mode="walls")
 
@@ -687,9 +689,11 @@ def build_story_stair_cad_payload(
     ev = info.elevator
     ev_rect = _compute_elevator_rect(info, s_idx)
 
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
     from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
 
     payload_st = {
+        "cad_inspector_meta": build_cad_inspector_meta(info, s_idx, "stairs"),
         "story_index": s_idx,
         "story_label": str(story_label),
         "story_height_m": round(float(story.height_m), 2),
@@ -811,6 +815,7 @@ def build_substructure_cad_payload(
     has_bm = bool(getattr(getattr(info, "basement", None), "enabled", False))
     cols = _get_story_active_bboxes(info, -1 if has_bm else 0)
 
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
     from core.geometry.unified_cad_scene import attach_unified_scene_to_payload, resolve_unified_plinth_beam_geometry
 
     ties_out = []
@@ -864,6 +869,7 @@ def build_substructure_cad_payload(
         "strips": copy.deepcopy(strips_cad or []),
         "tie_beams": ties_out,
         "plinth_beams": plinths_out,
+        "cad_inspector_meta": build_cad_inspector_meta(info, -2, "substructure", resolved=resolved),
     }
     return attach_unified_scene_to_payload(payload_sub, info, -2, mode="substructure")
 

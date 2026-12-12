@@ -456,6 +456,8 @@
 
   function renderAuxInspector(inspector, state, helpers) {
     const dis = state.locked ? "disabled" : "";
+    const fmtCosA = z => (Math.abs(Number(z || 0)) < 1e-4 ? "±0.00m" : `${Number(z) > 0 ? "+" : ""}${Number(z).toFixed(2)}m`);
+    const metaA = state.cadMeta || {};
     if (state.mode === "walls") {
       const presetOptsHtml = `<option value="">— Chọn nhanh mẫu tường —</option>` + (state.wallPresets || []).map(p => `<option value="${p.key}">${p.label}</option>`).join("");
       const alignOptsHtml = (cur) => [
@@ -471,9 +473,35 @@
           const matOpts = (state.brickTypes || []).map(k => `<option value="${k}" ${k === w.brick_type ? "selected" : ""}>${(state.brickLabels || {})[k] || k}</option>`).join("");
           const isCustH = (w.height_mode === "custom");
           const totGd = Number(((w.gd_kN_m || 0) * (w.length_m || 0)).toFixed(1));
+          const wZBot = Number(metaA.z_bot_m != null ? metaA.z_bot_m : 0.0);
+          const wEffH = Number(w.eff_height_m || 0);
+          const wZTop = Number((wZBot + wEffH).toFixed(2));
+          const wBotLbl = String(metaA.bot_label || (state.isGround ? "Đà kiềng / Nền Tầng 1" : state.storyLabel));
+          const wTopLbl = String(metaA.top_label || "Đáy dầm / sàn tầng trên");
+          const wHasTh = Number(w.thickness_mm || 0) > 0;
+          const wFemCls = !w.beam_active ? "ins-warn" : (wHasTh ? "ins-ok" : "ins-warn info");
+          const wFemBadge = !w.beam_active ? "⚠️ Dầm đỡ đang TẮT" : (wHasTh ? "✅ Tải tường truyền dầm FEM" : "⬜ Không xây tường (0 mm)");
+          const wFemLead = !w.beam_active
+            ? "Đoạn dầm đỡ tường này đang tắt ở Tab 2 — bật lại dầm hoặc đưa chiều dày tường về 0 mm."
+            : (wHasTh
+                ? `Tải phân bố đều g_tc = ${w.gk_kN_m || 0} kN/m • g_tt = ${w.gd_kN_m || 0} kN/m (Σ = ${totGd} kN).`
+                : "Đoạn dầm này hiện không mang tải trọng tường xây.");
           inspector.innerHTML = `
             <div class="ins-title">🧱 Tường ${state.isGround ? "Đà kiềng" : "trên dầm"} — ${w.span_name}</div>
-            ${!w.beam_active ? `<div class="ins-warn">⚠️ Đoạn dầm mang tường này đang TẮT ở Tab 2!</div>` : `<div class="ins-ok">📏 L=${w.length_m}m • H=${w.eff_height_m}m<br>⚖️ g_tc=<b>${w.gk_kN_m || 0}</b> • g_tt=<b>${w.gd_kN_m || 0} kN/m</b> (Σ=${totGd} kN)</div>`}
+            <div class="${wFemCls}">
+              <b>${wFemBadge}:</b> ${wFemLead}
+              <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+                <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+                <div>• Đặt tải phân bố đều dọc thanh ${state.isGround ? "Đà kiềng" : "Dầm khung"} trong cả FEM 2D và FEM 3D (đã xét chiều dày vữa trát &amp; hệ số trừ cửa ${Math.round((w.opening_ratio || 0) * 100)}%).</div>
+                <div>• Khối lượng tĩnh của tường được quy đổi vào khối lượng tầng khi tính tải trọng động đất &amp; kiểm tra chuyển vị ngang.</div>
+              </div>
+            </div>
+            <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+              <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ tường</div>
+              <div>Chân tường: <b>${wBotLbl}</b> (<b>${fmtCosA(wZBot)}</b>)</div>
+              <div>Đỉnh tường: <b>${wTopLbl}</b> (<b>${fmtCosA(wZTop)}</b>)</div>
+              <div>Chiều cao tường: <b>H = ${wEffH.toFixed(2)} m</b> (${Math.round(wEffH * 1000)} mm) • Dài <b>L = ${w.length_m} m</b></div>
+            </div>
             <label class="ins-field">Chọn nhanh loại tường<select id="insWPreset" ${dis}>${presetOptsHtml}</select></label>
             <div class="ins-row">
               <label class="ins-field">Chiều dày (mm)<select id="insWTh" ${dis}>${thOpts}</select></label>
@@ -521,9 +549,26 @@
           const matOpts = (state.brickTypes || []).map(k => `<option value="${k}" ${k === pw.brick_type ? "selected" : ""}>${(state.brickLabels || {})[k] || k}</option>`).join("");
           const isCustH = (pw.height_mode === "custom");
           const totGd = Number(((pw.gd_kN_m || 0) * (pw.length_m || 0)).toFixed(1));
+          const pwZBot = Number(metaA.z_bot_m != null ? metaA.z_bot_m : 0.0);
+          const pwH = Number(pw.height_m || 3.0);
+          const pwZTop = Number((pwZBot + pwH).toFixed(2));
+          const pwBotLbl = String(metaA.bot_label || state.storyLabel);
+          const pwVoid = (pw.bay_mode === "Trống");
           inspector.innerHTML = `
             <div class="ins-title">🏠 Vách / Tường ngăn trên sàn — ${pw.name}</div>
-            <div class="ins-ok">Ô ${pw.bay_key || "Tự động"} • L=${pw.length_m}m • H=${pw.height_m}m<br>⚖️ g_tc=<b>${pw.gk_kN_m || 0}</b> • g_tt=<b>${pw.gd_kN_m || 0} kN/m</b> (Σ=${totGd} kN)</div>
+            <div class="${pwVoid ? "ins-warn" : "ins-ok"}">
+              <b>${pwVoid ? "⚠️ Đặt trên ô Trống" : "✅ Tải tường ngăn trên sàn FEM"}:</b> Ô <b>${pw.bay_key || "Tự động"}</b> • g_tc = <b>${pw.gk_kN_m || 0}</b> • g_tt = <b>${pw.gd_kN_m || 0} kN/m</b> (Σ = <b>${totGd} kN</b>).
+              <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+                <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+                <div>• Quy đổi tải tường ngăn thành tải tương đương phân bố đều lên ô sàn đỡ, sau đó truyền về hệ dầm biên ô sàn vào FEM 2D/3D (không mô hình thành vách chịu lực cắt).</div>
+              </div>
+            </div>
+            <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+              <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ tường ngăn</div>
+              <div>Chân tường (mặt sàn): <b>${pwBotLbl}</b> (<b>${fmtCosA(pwZBot)}</b>)</div>
+              <div>Đỉnh tường (dưới sàn trên): <b>${fmtCosA(pwZTop)}</b></div>
+              <div>Chiều cao: <b>H = ${pwH.toFixed(2)} m</b> (${Math.round(pwH * 1000)} mm) • Dài <b>L = ${pw.length_m} m</b></div>
+            </div>
             <label class="ins-field">Tên đoạn tường<input id="insPwName" type="text" value="${pw.name}" ${dis}/></label>
             <label class="ins-field">Chọn nhanh loại tường<select id="insPwPreset" ${dis}>${presetOptsHtml}</select></label>
             <div class="ins-row">
@@ -583,9 +628,53 @@
       const ev = state.elevator || {};
       const stOpts = Object.entries(state.stairTypeOptions || {}).map(([k, v]) => `<option value="${k}" ${k === sw.stair_type_code ? "selected" : ""}>${v}</option>`).join("");
       const ancOpts = (state.anchorOptions || ["Trái", "Phải", "Dưới", "Trên"]).map(a => `<option value="${a}" ${a === sw.anchor ? "selected" : ""}>${a}</option>`).join("");
+      const stZBot = Number(metaA.z_bot_m != null ? metaA.z_bot_m : 0.0);
+      const stZTop = Number(metaA.z_top_m != null ? metaA.z_top_m : Number(state.storyHeightM || 3.3));
+      const stH = Number(metaA.story_h_m != null ? metaA.story_h_m : Math.max(2.0, stZTop - stZBot));
+      const stZMid = Number(metaA.z_landing_m != null ? metaA.z_landing_m : (0.5 * (stZBot + stZTop)));
+      const stBotLbl = String(metaA.bot_label || "Sàn tầng dưới");
+      const stTopLbl = String(metaA.top_label || "Sàn tầng trên");
+      const riserMm = (stH * 1000.0) / Math.max(1, Number(sw.num_steps || 21));
+      const strideMm = 2.0 * riserMm + Number(sw.tread_mm || 260);
+      const stepOk = (riserMm >= 135 && riserMm <= 195 && strideMm >= 550 && strideMm <= 680);
+      const isEvFocus = (state.selectedKind === "elevator" && ev.enabled);
+      const zPit = Number(metaA.z_pit_m != null ? metaA.z_pit_m : -(Number(ev.pit_depth_m || 1.4)));
+      const zShaftTop = Number(metaA.z_shaft_top_m != null ? metaA.z_shaft_top_m : Number(metaA.total_height_m || stZTop));
+
+      const stFemCard = isEvFocus
+        ? `<div class="ins-ok">
+             <b>✅ Mô hình Giếng Thang máy FEM:</b> Hố thang ${ev.shaft_w_m || 1.6}×${ev.shaft_l_m || 1.6} m (tải ${ev.capacity_kg || 450} kg, kết cấu ${ev.shaft_type || "khung bao"}).
+             <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+               <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+               <div>• Trừ lỗ mở giếng thang xuyên các sàn tầng, đặt tải động cơ/cáp phòng máy lên hệ dầm đỉnh giếng tại sàn mái.</div>
+               <div>• Trong FEM 3D, nếu chọn lõi vách BTCT sẽ gắn phần tử lõi cứng tham gia chịu gió/động đất; nếu khung cột bao sẽ truyền tải đứng xuống móng hố pít.</div>
+             </div>
+           </div>
+           <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+             <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ giếng thang máy</div>
+             <div>Đáy hố pít: <b>${fmtCosA(zPit)}</b> (sâu <b>${Number(ev.pit_depth_m || 1.4).toFixed(2)} m</b>)</div>
+             <div>Đỉnh giếng thang: <b>Sàn Mái</b> (<b>${fmtCosA(zShaftTop)}</b>)</div>
+             <div>Kích thước thông thủy: <b>${ev.shaft_w_m || 1.6} × ${ev.shaft_l_m || 1.6} m</b></div>
+           </div>`
+        : `<div class="${!sw.enabled ? "ins-warn info" : (stepOk ? "ins-ok" : "ins-warn planted")}">
+             <b>${!sw.enabled ? "ℹ️ Cầu thang đang TẮT" : (stepOk ? "✅ Mô hình Cầu thang FEM" : "⚠️ Kiểm tra kích thước bậc thang")}:</b> Ô <b>${sw.bay_ix}-${sw.bay_iy}</b> • ${sw.num_steps || 21} bậc (h=${Math.round(riserMm)}mm, 2h+b=${Math.round(strideMm)}mm).
+             <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+               <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+               <div>• Tự động <b>trừ diện tích lỗ mở thang</b> khỏi ô sàn để không đếm trùng tải bản sàn.</div>
+               <div>• Tính bản thang &amp; chiếu nghỉ theo phương <b>${sw.span_direction === "X" ? "Ngang X" : "Dọc Y"}</b>, truyền phản lực gối thang lên <b>dầm chiếu tới</b> (cốt sàn) và <b>dầm chiếu nghỉ</b> (cốt giữa tầng) vào FEM 2D/3D.</div>
+             </div>
+           </div>
+           <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+             <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ cầu thang</div>
+             <div>Sàn xuất phát: <b>${stBotLbl}</b> (<b>${fmtCosA(stZBot)}</b>)</div>
+             <div>Chiếu nghỉ (dầm giữa tầng): <b>${fmtCosA(stZMid)}</b> (dầm h=${sw.landing_beam_h_mm || 300}mm)</div>
+             <div>Sàn đích (chiếu tới): <b>${stTopLbl}</b> (<b>${fmtCosA(stZTop)}</b>) • <b>H = ${stH.toFixed(2)} m</b></div>
+           </div>`;
+
       inspector.innerHTML = `
-        <div class="ins-title">🪜 Cầu thang &amp; Thang máy CAD</div>
-        <div class="ins-ok">Click vào <b>bất kỳ ô lưới</b> trên bản vẽ để dời ô Cầu thang sang ô đó ngay lập tức!</div>
+        <div class="ins-title">${isEvFocus ? "🛗 Giếng Thang máy" : `🪜 Cầu thang bộ — Ô ${sw.bay_ix}-${sw.bay_iy}`}</div>
+        ${stFemCard}
+        <div style="font-size:10px;color:var(--muted);">💡 Click bất kỳ <b>ô lưới</b> trên bản vẽ để dời ô Cầu thang, hoặc click khối <b>TM</b> để xem thông số Thang máy.</div>
         <label class="ins-field"><input id="insSwEn" type="checkbox" ${sw.enabled ? "checked" : ""} ${dis}/> Bật Cầu thang bộ (Ô ${sw.bay_ix}-${sw.bay_iy})</label>
         <label class="ins-field">Dạng cầu thang<select id="insSwType" ${dis}>${stOpts}</select></label>
         <div class="ins-row">
@@ -624,8 +713,40 @@
         const f = (state.foundations || []).find(it => it.uid === state.selectedId);
         if (f) {
           const isPile = (f.type === "pile");
+          const hmM = Number(f.hm_m || (isPile ? 0.7 : 0.5));
+          const fEx = Number(f.ecc_x_m || 0), fEy = Number(f.ecc_y_m || 0);
+          const isEccFnd = (Math.abs(fEx) > 0.01 || Math.abs(fEy) > 0.01);
+          const zTopFnd = Number(metaA.z_fnd_top_m != null ? metaA.z_fnd_top_m : (metaA.z_tie_m != null ? metaA.z_tie_m : -1.0));
+          const zBotFnd = Number((zTopFnd - hmM).toFixed(2));
+          const neckHM = Number(metaA.neck_h_m != null ? metaA.neck_h_m : 1.0);
+          const fArea = (Number(f.bx_m || 1.2) * Number(f.by_m || 1.4)).toFixed(2);
+          const fFemFeats = [
+            metaA.use_ssi_springs
+              ? "<b>Gối đáy FEM 2D/3D:</b> Mô hình bằng <b>lò xo đất nền tương tác SSI (6 DOF)</b> tại đáy cổ móng, phản ánh lún lệch giữa các trục."
+              : "<b>Gối đáy FEM 2D/3D:</b> Mô hình <b>ngàm cứng (Fixed 6 DOF)</b> tại đỉnh móng/đáy cổ móng; xuất nội lực chân cột (N, Mx, My, Qx, Qy) sang Bước 4 kiểm tra móng.",
+            isPile
+              ? `<b>Thiết kế Đài ${f.n_piles || 2} cọc:</b> Phân phối phản lực dọc trục xuống từng cọc theo độ lệch tâm, kiểm tra chọc thủng đài cọc &amp; uốn đài theo TCVN 10304:2025.`
+              : `<b>Thiết kế Đế móng nông (${f.bx_m || 1.2}×${f.by_m || 1.4} m):</b> Kiểm tra áp lực đáy p_max/p_tb ≤ R, lún S ≤ [S], chọc thủng &amp; cốt thép đáy theo TCVN 9362 / TCVN 5574:2018.`
+          ];
+          if (isEccFnd) {
+            fFemFeats.push(`<b>Móng lệch tâm biên (ex=${fEx.toFixed(2)}m, ey=${fEy.toFixed(2)}m):</b> Phát sinh mô-men lệch tâm ΔM = N·e — phối hợp hệ Giằng móng / Đà kiềng cân bằng mô-men.`);
+          }
           inspector.innerHTML = `
             <div class="ins-title">⚓ ${f.name} — Trục ${f.axis_id}</div>
+            <div class="${isEccFnd ? "ins-warn info" : "ins-ok"}">
+              <b>${isEccFnd ? "🧭 Móng lệch tâm biên FEM" : "✅ Liên kết đáy móng FEM"}:</b> ${isPile ? `Đài ${f.n_piles || 2} cọc` : `${state.foundationType || "Móng nông"}`} tại trục <b>${f.axis_id}</b>.
+              <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+                <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+                ${fFemFeats.map(ft => `<div>• ${ft}</div>`).join("")}
+              </div>
+            </div>
+            <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+              <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ móng</div>
+              <div>Đỉnh móng / đài (chân cổ móng): <b>${fmtCosA(zTopFnd)}</b></div>
+              <div>Đáy móng / đài (cốt đặt móng): <b>${fmtCosA(zBotFnd)}</b></div>
+              <div>Chiều cao đài/móng: <b>H = ${hmM.toFixed(2)} m</b> (${Math.round(hmM * 1000)} mm) • Cổ móng: <b>${neckHM.toFixed(2)} m</b></div>
+              <div>Mặt bằng: <b>${Number(f.bx_m || 1.2).toFixed(2)} × ${Number(f.by_m || 1.4).toFixed(2)} m</b> (${fArea} m²)</div>
+            </div>
             <label class="ins-field"><input id="insFAct" type="checkbox" ${f.active !== false ? "checked" : ""} ${dis}/> Kích hoạt móng này</label>
             ${isPile
               ? `<div class="ins-row"><label class="ins-field">Số cọc<input id="insFNp" type="number" min="1" max="9" step="1" value="${f.n_piles || 2}" ${dis}/></label><label class="ins-field">H đài (m)<input id="insFH" type="number" min="0.4" max="2" step="0.05" value="${f.hm_m || 0.7}" ${dis}/></label></div>`
@@ -654,9 +775,26 @@
       if (state.selectedKind === "tie" && state.selectedId) {
         const tb = (state.tieBeams || []).find(it => it.pair_id === state.selectedId);
         if (tb) {
+          const zTieTop = Number(metaA.z_tie_m != null ? metaA.z_tie_m : -1.0);
+          const zTieBot = Number((zTieTop - Number(tb.h_mm || 400) / 1000.0).toFixed(2));
+          const zDkRef = Number(metaA.z_plinth_m != null ? metaA.z_plinth_m : 0.0);
+          const sameEl = Boolean(metaA.same_elevation);
           inspector.innerHTML = `
             <div class="ins-title">🔗 Giằng móng — ${tb.name}</div>
-            <div class="ins-ok">Nối ${tb.node_start} ↔ ${tb.node_end} • L=${tb.length_m}m</div>
+            <div class="${tb.enabled ? "ins-ok" : "ins-warn info"}">
+              <b>${tb.enabled ? "✅ Phần tử Giằng móng FEM" : "⬜ Giằng móng đang TẮT"}:</b> Nối trục <b>${tb.node_start} ↔ ${tb.node_end}</b> (L = ${tb.length_m} m).
+              <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+                <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+                <div>• Khóa liên kết giữa các đài/đế móng, truyền và triệt tiêu mô-men lệch tâm móng biên, hạn chế lún lệch giữa các cột.</div>
+                <div>• ${sameEl ? "Đang <b>cùng cao độ với Đà kiềng</b> (cổ móng = 0m): tự động gộp khử trùng thanh, mang đồng thời tải tường tầng 1 và mô-men giằng móng." : `Đặt tách biệt dưới Đà kiềng (Cốt ĐK ${fmtCosA(zDkRef)}), liên kết trực tiếp tại đỉnh đài / chân cổ móng.`}</div>
+              </div>
+            </div>
+            <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+              <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ giằng móng</div>
+              <div>Đỉnh giằng móng: <b>${fmtCosA(zTieTop)}</b></div>
+              <div>Đáy giằng móng: <b>${fmtCosA(zTieBot)}</b> (tiết diện <b>${tb.b_mm || 200}×${tb.h_mm || 400} mm</b>)</div>
+              <div>Chiều dài nhịp: <b>L = ${tb.length_m} m</b> • Cao độ Đà kiềng: <b>${fmtCosA(zDkRef)}</b></div>
+            </div>
             <label class="ins-field"><input id="insTbEn" type="checkbox" ${tb.enabled ? "checked" : ""} ${dis}/> Kích hoạt giằng móng này</label>
             <div class="ins-row">
               <label class="ins-field">b (mm)<input id="insTbB" type="number" min="150" max="500" step="50" value="${tb.b_mm || 200}" ${dis}/></label>

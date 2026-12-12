@@ -707,12 +707,14 @@ def build_story_slab_cad_payload(
             if norm is not None:
                 openings.append(norm)
 
+    from core.geometry.cad_inspector_meta import build_cad_inspector_meta
     from core.geometry.unified_cad_scene import attach_unified_scene_to_payload
 
     payload = {
         "story_index": int(story_index),
         "story_label": str(slab_lvl_lbl),
         "is_ground": is_ground,
+        "cad_inspector_meta": build_cad_inspector_meta(info, int(story_index), "slabs"),
         "locked": bool(locked),
         "width_m": width_m,
         "length_m": length_m,

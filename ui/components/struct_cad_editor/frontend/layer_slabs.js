@@ -508,11 +508,26 @@
     if (state.selectedKind === "opening") {
       const op = (state.openings || []).find(o => o.id === state.selectedId);
       if (op) {
+        const fmtCosS = z => (Math.abs(Number(z || 0)) < 1e-4 ? "±0.00m" : `${Number(z) > 0 ? "+" : ""}${Number(z).toFixed(2)}m`);
+        const metaOp = state.cadMeta || {};
+        const zOpTop = Number(metaOp.z_top_m != null ? metaOp.z_top_m : (state.isGround ? 0.0 : 3.6));
+        const opLvl = String(metaOp.level_label || state.storyLabel || "Sàn tầng");
+        const opArea = (Number(op.width_m || 0) * Number(op.length_m || 0)).toFixed(2);
         inspector.innerHTML = `
           <div class="ins-title">🕳️ Lỗ mở sàn — ${op.name}</div>
-          ${op.need_trimmer_rebar
-            ? `<div class="ins-warn planted">⚠️ Kích thước ≥ 1.0 m: cần bố trí thép gia cường mép <b>2Ø12–2Ø14</b> (tự đồng bộ sang BOQ).</div>`
-            : `<div class="ins-ok">✅ Lỗ mở nhỏ &lt; 1.0 m — đặt thép cấu tạo quanh mép lỗ.</div>`}
+          <div class="${op.need_trimmer_rebar ? "ins-warn planted" : "ins-ok"}">
+            <b>${op.need_trimmer_rebar ? "⚠️ Lỗ mở lớn ≥ 1.0 m" : "✅ Lỗ mở kỹ thuật / Giếng trời"}:</b> Cắt khoét xuyên bản sàn tại ô <b>${op.bay_key}</b> (trừ <b>${opArea} m²</b>).
+            <div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;">
+              <div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>
+              <div>• Tự động trừ diện tích lỗ mở khỏi tĩnh tải &amp; hoạt tải ô sàn trước khi truyền tải về dầm đỡ trong FEM 2D/3D.</div>
+              <div>• ${op.need_trimmer_rebar ? "Tự động cộng thép gia cường mép lỗ <b>2Ø12–2Ø14</b> vào thống kê thép (BOQ/BBS)." : "Đặt thép cấu tạo quanh mép lỗ, đồng bộ trừ bê tông &amp; ván khuôn sang BOQ."}</div>
+            </div>
+          </div>
+          <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+            <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ lỗ mở</div>
+            <div>Mặt sàn chứa lỗ mở: <b>${opLvl}</b> (<b>${fmtCosS(zOpTop)}</b>)</div>
+            <div>Kích thước lỗ mở: <b>${op.width_m.toFixed(2)} × ${op.length_m.toFixed(2)} m</b> (${opArea} m²)</div>
+          </div>
           <label class="ins-field">Tên lỗ mở<input id="insOpName" type="text" value="${op.name}" ${dis}/></label>
           <div class="ins-row">
             <label class="ins-field">Rộng X (m)<input id="insOpW" type="number" step="0.1" min="0.2" max="4.5" value="${op.width_m.toFixed(2)}" ${dis}/></label>
@@ -641,9 +656,62 @@
     const canDelete = (!state.locked && !state.notDrawn && (isCustom || sel.active));
     const delBtnLabel = isCustom ? "🗑️ Xóa ô sàn 4 điểm" : (isBc ? "🗑️ Xóa ô sàn (Tắt BC)" : "🗑️ Xóa ô sàn (→ Trống)");
 
+    const fmtCosP = z => (Math.abs(Number(z || 0)) < 1e-4 ? "±0.00m" : `${Number(z) > 0 ? "+" : ""}${Number(z).toFixed(2)}m`);
+    const metaSl = state.cadMeta || {};
+    const zTopSl = Number(metaSl.z_top_m != null ? metaSl.z_top_m : (state.isGround ? 0.0 : 3.6));
+    const zBotSl = Number((zTopSl - Number(sel.h_mm || 120) / 1000.0).toFixed(3));
+    const slLvlLbl = String(metaSl.level_label || state.storyLabel || "Sàn tầng");
+    const isGroundStruct = Boolean(metaSl.is_ground_structural || state.hasBasement);
+
+    const slFemFeats = [];
+    let slFemCls = "ins-ok";
+    let slFemBadge = "✅ Mô hình Ô sàn FEM";
+    let slFemLead = `Bản sàn ${sel.work_label || "2 phương"} truyền tải về hệ dầm đỡ xung quanh.`;
+    if (!sel.active || sel.mode === "Trống") {
+      slFemCls = "ins-warn planted";
+      slFemBadge = "⬜ Ô trống / Không bản sàn";
+      slFemLead = "Ô này không đổ bê tông bản sàn (thông tầng / giếng trời).";
+      slFemFeats.push("Không phát sinh tĩnh tải bản sàn và hoạt tải sàn lên hệ dầm xung quanh trong FEM 2D/3D.");
+    } else if (state.isGround && !isGroundStruct) {
+      slFemCls = "ins-warn info";
+      slFemBadge = "ℹ️ Sàn nền Tầng 1 (Tựa nền đất)";
+      slFemLead = "Bản bê tông nền đầm chặt trực tiếp trên đất tự nhiên.";
+      slFemFeats.push("Không truyền tĩnh tải bản sàn &amp; hoạt tải nền vào khung dầm tầng trên trong FEM 2D/3D.");
+      slFemFeats.push("Tự động tổng hợp bê tông nền &amp; thép cấu tạo lưới nền sang Bước 5 (BOQ/BBS).");
+    } else if (isBc) {
+      slFemBadge = "✅ Bản Console Ban công FEM";
+      slFemLead = `Bản console vươn ${Number(sel.cantilever_m || 0).toFixed(2)} m tại ${slLvlLbl}.`;
+      slFemFeats.push("<b>Truyền tải FEM 2D/3D:</b> Truyền lực cắt &amp; mô-men ngàm trực tiếp vào dầm biên đỡ (nếu có Dầm console DCX / Dầm môi DM ở Tab 2 thì tự phân phối về khung ban công, không đếm trùng tải).");
+      slFemFeats.push("<b>Thiết kế thép:</b> Tính cốt thép lớp trên chịu mô-men âm ngàm và kiểm tra độ võng đầu mút console theo TCVN 5574:2018.");
+    } else {
+      const wc = String(sel.work_code || "2_way");
+      if (state.isGround && isGroundStruct) {
+        slFemBadge = "✅ Sàn nắp hầm kết cấu FEM";
+        slFemLead = "Bản sàn kết cấu nắp tầng hầm chịu đồng thời tải đứng tầng 1 và đóng vai trò màng cứng.";
+      } else if (isCustom) {
+        slFemBadge = "✅ Ô sàn 4 điểm FEM";
+        slFemLead = `Ô sàn đa giác vẽ tự do (${Number(sel.area_m2 || 0).toFixed(2)} m²).`;
+      }
+      if (wc === "2_way") {
+        slFemFeats.push("<b>Sơ đồ truyền tải 2 phương:</b> Chia dải 45° truyền tải dạng <b>hình thang</b> lên 2 dầm cạnh dài và dạng <b>tam giác</b> lên 2 dầm cạnh ngắn vào FEM 2D/3D.");
+      } else {
+        slFemFeats.push("<b>Sơ đồ truyền tải 1 phương:</b> Truyền tải hình chữ nhật dọc phương cạnh ngắn lên 2 dầm đỡ song song vào FEM 2D/3D.");
+      }
+      slFemFeats.push("<b>Màng cứng (Rigid Diaphragm):</b> Liên kết cứng trong mặt phẳng ngang giúp phân phối tải gió &amp; động đất đến toàn bộ cột trong FEM 3D.");
+    }
+    const slFemHtml = `<div class="${slFemCls}"><b>${slFemBadge}:</b> ${slFemLead}<div style="margin-top:5px;padding-top:4px;border-top:1px dashed var(--border);font-size:10.2px;line-height:1.4;"><div style="font-weight:700;margin-bottom:2px;">⚙️ Mô hình nội lực 2D / 3D:</div>${slFemFeats.map(ft => `<div>• ${ft}</div>`).join("")}</div></div>`;
+
     inspector.innerHTML = `
       <div class="ins-title">${titleTxt}</div>
+      ${slFemHtml}
       ${sel.active ? (sw.warn ? `<div class="ins-warn">${sw.msg}</div>` : `<div class="ins-ok">✅ ${sw.msg}</div>`) : `<div class="ins-warn planted">⬜ Đang để <b>TRỐNG / CHƯA BẬT</b> — tích chọn bên dưới để vẽ sàn.</div>`}
+
+      <div style="font-size:10.6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);line-height:1.45;">
+        <div style="font-weight:700;color:var(--accent);margin-bottom:2px;">📏 Ràng buộc cao độ sàn</div>
+        <div>Mặt trên sàn: <b>${slLvlLbl}</b> (<b>${fmtCosP(zTopSl)}</b>)</div>
+        <div>Đáy bản sàn: <b>${fmtCosP(zBotSl)}</b> (bề dày <b>h = ${sel.h_mm} mm</b>)</div>
+        <div>Kích thước: <b>${Number(sel.lx_m || 0).toFixed(2)} × ${Number(sel.ly_m || 0).toFixed(2)} m</b> (${Number(sel.area_m2 || 0).toFixed(2)} m²)</div>
+      </div>
 
       ${!isCustom ? `
         <label style="display:flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;">
